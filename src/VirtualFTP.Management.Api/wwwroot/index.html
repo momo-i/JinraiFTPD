@@ -1,0 +1,2114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VirtualFTP Web Management Console</title>
+  <style>
+    :root { --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; --border: #334155; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
+    header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; }
+    .shell { display: flex; flex: 1; overflow: hidden; }
+    nav { width: 250px; background: var(--panel); border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; }
+    nav button { width: 100%; text-align: left; background: transparent; color: var(--text); border: 1px solid transparent; padding: 7px 10px; border-radius: 6px; cursor: pointer; margin-bottom: 3px; font-size: 13px; }
+    nav button.active { background: #0284c7; }
+    main { flex: 1; padding: 20px; overflow-y: auto; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .danger-box { border: 2px solid var(--danger); background: rgba(239,68,68,0.12); padding: 12px; border-radius: 6px; margin-bottom: 12px; }
+    input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin: 4px 4px 4px 0; }
+    button.primary { background: var(--accent); color: #0f172a; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-right: 6px; }
+    button.small { background: #334155; color: var(--text); border: none; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+    button.danger { background: var(--danger); color: #fff; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    th { background: #0f172a; color: var(--muted); }
+    code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
+    .hidden { display: none; }
+    tr.user-row { cursor: pointer; }
+    tr.user-row:hover { background: rgba(56,189,248,0.10); }
+    tr.user-row.selected { background: rgba(56,189,248,0.25); }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: var(--accent); }
+    .action-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.78); display: flex; align-items: center; justify-content: center; z-index: 100; }
+    .modal-backdrop.hidden { display: none; }
+    .modal-box { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 18px; width: 760px; max-width: 95vw; max-height: 90vh; overflow-y: auto; }
+    .modal-box.wide { width: 960px; }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>VirtualFTP Management</strong> <span id="status-screen">SCR-003</span></div>
+    <div>
+      <span id="status-user">未ログイン</span> |
+      <span id="status-role">Guest</span> |
+      <span id="status-health">Host: Running / Engine: Connected</span>
+      <button id="btn-logout" class="small hidden" style="margin-left:10px;" onclick="doLogout()">ログアウト</button>
+    </div>
+  </header>
+  <div class="shell">
+    <nav id="sidebar">
+      <button data-scr="SCR-002" onclick="showScreen('SCR-002')">SCR-002 初回ブートストラップ</button>
+      <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">SCR-003 管理者ログイン/MFA</button>
+      <button data-scr="SCR-010" onclick="showScreen('SCR-010'); loadDashboard();">SCR-010 ダッシュボード</button>
+      <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers();">SCR-020 FTPユーザー管理</button>
+      <button data-scr="SCR-030" onclick="showScreen('SCR-030'); loadMounts(); loadAcls();">SCR-030 VFS &amp; マウント管理</button>
+      <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 Quota &amp; 手動GC</button>
+      <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
+      <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
+      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins();">SCR-042 管理者＆資格情報</button>
+      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ＆検証</button>
+    </nav>
+    <main>
+      <section id="SCR-002" class="card screen hidden">
+        <h2>SCR-002 初回セットアップウィザード</h2>
+        <div id="setup-indicator" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
+          <span class="setup-pill" data-s="1" style="padding:4px 10px;border-radius:12px;background:#0284c7;font-size:12px;">Step 1/6: 管理者 &amp; MFA</span>
+          <span class="setup-pill" data-s="2" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 2/6: FTPグループ</span>
+          <span class="setup-pill" data-s="3" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 3/6: FTP管理ユーザー</span>
+          <span class="setup-pill" data-s="4" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 4/6: 仮想ルート /</span>
+          <span class="setup-pill" data-s="5" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 5/6: FTPS証明書 (任意)</span>
+          <span class="setup-pill" data-s="6" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 6/6: ネットワーク設定 (任意)</span>
+        </div>
+
+        <!-- Step 1: SuperAdmin & MFA -->
+        <div id="setup-step-1">
+          <div id="bs-step1">
+            <p><strong>Step 1/6 (必須): Web/Desktop 管理者アカウント作成</strong></p>
+            <input id="bs-token" placeholder="bootstrap.token の値" size="40" /><br />
+            <input id="bs-user" placeholder="SuperAdmin ユーザー名" value="superadmin" />
+            <input id="bs-pass" type="password" placeholder="パスワード (12文字以上・3種)" /><br />
+            <button class="primary" onclick="doBootstrap()">初期管理者を作成して MFA 設定へ進む</button>
+          </div>
+          <div id="bs-step2" class="hidden" style="margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:6px;">
+            <p><strong>Step 1/6: Authenticator 登録 ＆ 6桁コード疎通確認</strong></p>
+            <p style="color:var(--muted);">認証アプリで QR コードを読み取るか、シークレットキーを手動登録してください。</p>
+            <div style="background:#ffffff;padding:12px;display:inline-block;border-radius:6px;margin-bottom:10px;">
+              <img id="bs-qr-img" alt="TOTP QR Code" style="display:block;width:220px;height:220px;image-rendering:pixelated;" />
+            </div>
+            <div style="margin-bottom:8px;">
+              <strong>TOTP シークレット (Base32):</strong>
+              <code id="bs-secret-text"></code>
+              <button class="small" onclick="copyValue('bs-secret-text', false, 'TOTP シークレットをコピーしました')">コピー</button>
+            </div>
+            <div style="margin-bottom:8px;">
+              <strong>otpauth URI:</strong>
+              <code id="bs-otpauth-text" style="word-break:break-all;"></code>
+            </div>
+            <div style="margin-bottom:12px;">
+              <strong>バックアップコード（リカバリーコード）:</strong><br />
+              <textarea id="bs-recovery-text" readonly rows="5" cols="44" style="font-family:ui-monospace,Consolas,monospace;"></textarea><br />
+              <button class="primary" onclick="copyValue('bs-recovery-text', true, 'バックアップコードをすべてコピーしました')">バックアップコードをすべてコピー</button>
+              <span id="bs-copy-msg" style="color:var(--accent);margin-left:8px;"></span>
+            </div>
+            <hr style="border-color:var(--border);margin:14px 0;" />
+            <div>
+              <strong>認証アプリに表示された 6 桁の TOTP コード:</strong><br />
+              <input id="bs-verify-totp" placeholder="6 桁の TOTP コード" size="22" />
+              <button class="primary" onclick="verifyBootstrapMfa()">MFA を確認して Step 2 へ進む</button>
+              <button id="btn-s1-next" class="primary hidden" onclick="goSetupStep(2)">Step 2 へ進む &gt;</button>
+              <a href="#" onclick="proceedToLogin(); return false;" style="color:var(--accent);margin-left:10px;font-size:13px;">検証をスキップしてログイン画面（SCR-003）へ移動</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: FTP Initial Groups -->
+        <div id="setup-step-2" class="hidden">
+          <p><strong>Step 2/6 (必須): FTP 初期グループ作成（管理グループ ＆ 一般グループ）</strong></p>
+          <label>FTP管理グループ名:<br /><input id="s2-admin-grp" value="ftp-admins" size="30" /></label><br />
+          <label>FTP一般グループ名:<br /><input id="s2-user-grp" value="ftp-users" size="30" /></label><br />
+          <div style="margin-top:10px;">
+            <button class="small" onclick="goSetupStep(1)">&lt; 戻る</button>
+            <button class="primary" onclick="submitSetupStep2()">次へ &gt;</button>
+          </div>
+        </div>
+
+        <!-- Step 3: Initial FTP Admin User -->
+        <div id="setup-step-3" class="hidden">
+          <p><strong>Step 3/6 (必須): FTP 管理ユーザー作成（FTPS 接続用）</strong></p>
+          <label>FTPユーザー名:<br /><input id="s3-ftp-user" value="ftpadmin" size="30" /></label><br />
+          <label>パスワード:<br /><input id="s3-ftp-pass" type="text" placeholder="8文字以上" size="30" /></label>
+          <button class="small" onclick="autoGenStep3Pass()">自動</button><br />
+          <label>レベル:
+            <select id="s3-ftp-lvl">
+              <option value="Root" selected>Root</option>
+              <option value="Super">Super</option>
+              <option value="Normal">Normal</option>
+              <option value="Guest">Guest</option>
+            </select>
+          </label>
+          <label style="margin-left:10px;">所属グループ:
+            <select id="s3-ftp-grp"></select>
+          </label>
+          <div style="margin-top:10px;">
+            <button class="small" onclick="goSetupStep(2)">&lt; 戻る</button>
+            <button class="primary" onclick="submitSetupStep3()">次へ &gt;</button>
+          </div>
+        </div>
+
+        <!-- Step 4: Virtual Root '/' & Physical Path -->
+        <div id="setup-step-4" class="hidden">
+          <p><strong>Step 4/6 (必須): 仮想FTPルート（/）＆ 物理パス設定</strong></p>
+          <label>仮想パス:<br /><input id="s4-vpath" value="/" size="24" /></label><br />
+          <label>物理パス（<code>;</code> 区切りで複数指定可）:<br /><input id="s4-phys" value="D:\ftproot" size="48" /></label><br />
+          <label><input type="checkbox" id="s4-mkdir" checked /> 物理フォルダが存在しない場合は自動作成する</label><br />
+          <label>オーナーユーザー: <select id="s4-owner-user"></select></label>
+          <label style="margin-left:10px;">オーナーグループ: <select id="s4-owner-grp"></select></label>
+          <table style="margin-top:8px;">
+            <thead><tr><th>区分</th><th>読み取り</th><th>書き込み</th><th>削除</th><th>リスト</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>オーナー</td>
+                <td><input type="checkbox" id="s4-o-r" checked /></td>
+                <td><input type="checkbox" id="s4-o-w" checked /></td>
+                <td><input type="checkbox" id="s4-o-d" checked /></td>
+                <td><input type="checkbox" id="s4-o-l" checked /></td>
+              </tr>
+              <tr>
+                <td>同じグループ</td>
+                <td><input type="checkbox" id="s4-g-r" checked /></td>
+                <td><input type="checkbox" id="s4-g-w" checked /></td>
+                <td><input type="checkbox" id="s4-g-d" /></td>
+                <td><input type="checkbox" id="s4-g-l" checked /></td>
+              </tr>
+              <tr>
+                <td>他のグループ</td>
+                <td><input type="checkbox" id="s4-x-r" checked /></td>
+                <td><input type="checkbox" id="s4-x-w" /></td>
+                <td><input type="checkbox" id="s4-x-d" /></td>
+                <td><input type="checkbox" id="s4-x-l" checked /></td>
+              </tr>
+            </tbody>
+          </table>
+          <div style="margin-top:10px;">
+            <button class="small" onclick="goSetupStep(3)">&lt; 戻る</button>
+            <button class="primary" onclick="submitSetupStep4()">次へ &gt;</button>
+          </div>
+        </div>
+
+        <!-- Step 5: FTPS Certificate (Optional) -->
+        <div id="setup-step-5" class="hidden">
+          <p><strong>Step 5/6 (任意): FTPS サーバー証明書設定</strong></p>
+          <label><input type="radio" name="s5-cert-mode" value="auto" checked onchange="toggleStep5CertMode()" /> 自動生成された自己署名 TLS 証明書を使用する（規定）</label><br />
+          <label><input type="radio" name="s5-cert-mode" value="custom" onchange="toggleStep5CertMode()" /> 独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする</label>
+          <div id="s5-custom-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px;">
+            <input id="s5-cert-name" value="Custom FTPS Cert" placeholder="証明書表示名" size="30" /><br />
+            <label>PFX Base64 (任意・PEMと排他):<br /><textarea id="s5-pfx-b64" rows="2" cols="60" placeholder="PFX ファイルの Base64（または下欄に PEM を貼付）"></textarea></label><br />
+            <input id="s5-pfx-pass" type="password" placeholder="PFX パスワード（任意）" size="30" /><br />
+            <label>PEM 証明書:<br /><textarea id="s5-cert-pem" rows="3" cols="60" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><br />
+            <label>PEM 秘密鍵:<br /><textarea id="s5-key-pem" rows="3" cols="60" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+          </div>
+          <div style="margin-top:10px;">
+            <button class="small" onclick="goSetupStep(4)">&lt; 戻る</button>
+            <button class="small" onclick="goSetupStep(6)">スキップして次へ</button>
+            <button class="primary" onclick="submitSetupStep5()">次へ &gt;</button>
+          </div>
+        </div>
+
+        <!-- Step 6: Network & Security Settings (Optional) -->
+        <div id="setup-step-6" class="hidden">
+          <p><strong>Step 6/6 (任意): ネットワーク・セキュリティ基本設定 ＆ 完了</strong></p>
+          Explicit FTPS 待受ポート: <input id="s6-ftp-port" type="number" value="21" style="width:90px;" /><br />
+          PASV ポート範囲: <input id="s6-pmin" type="number" value="50000" style="width:90px;" /> 〜 <input id="s6-pmax" type="number" value="50100" style="width:90px;" /><br />
+          PASV 外部公開 IP アドレス（任意・空欄時は自動判定）: <input id="s6-ext-ip" placeholder="例: 203.0.113.10" size="24" /><br />
+          最大同時接続数: <input id="s6-maxc" type="number" value="100" style="width:90px;" />
+          アイドルタイムアウト秒数: <input id="s6-idle" type="number" value="300" style="width:90px;" /><br />
+          <div style="margin-top:12px;">
+            <button class="small" onclick="goSetupStep(5)">&lt; 戻る</button>
+            <button class="small" onclick="finishSetupWizard(true)">スキップしてダッシュボードへ完了</button>
+            <button class="primary" onclick="finishSetupWizard(false)">設定を保存してダッシュボードへ完了</button>
+          </div>
+        </div>
+
+        <div id="bs-err" style="color:var(--danger);margin-top:8px;"></div>
+        <pre id="bs-out"></pre>
+      </section>
+
+      <section id="SCR-003" class="card screen">
+        <h2>SCR-003 管理者ログイン / MFA</h2>
+        <input id="login-user" placeholder="Username" />
+        <input id="login-pass" type="password" placeholder="Password" />
+        <button class="primary" onclick="doLogin()">ログイン</button><br />
+        <div id="mfa-box" class="hidden">
+          <input id="login-mfa-token" type="hidden" />
+          <input id="login-totp" placeholder="6桁 TOTP または リカバリーコード" />
+          <button class="primary" onclick="doTotp()">MFA 検証</button>
+        </div>
+        <pre id="login-out"></pre>
+      </section>
+
+      <section id="SCR-010" class="card screen hidden">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+          <h2 style="margin:0;">SCR-010 ダッシュボード（3ペイン監視コンソール）</h2>
+          <div id="dash-speed-badge" style="background:#0f172a; border:1px solid var(--border); padding:5px 10px; border-radius:6px; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
+            Out: 0.00 KB/s | In: 0.00 KB/s | 総送信: 0.00 KB | 総受信: 0.00 KB
+          </div>
+        </div>
+        <div id="setup-summary-banner" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.12);"></div>
+
+        <!-- 制御バー -->
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 10px; background:#0f172a; border:1px solid var(--border); border-radius:6px; margin-bottom:12px;">
+          <label><input type="checkbox" id="dash-auto" checked onchange="toggleDashboardAuto()" /> リアルタイム更新</label>
+          <select id="dash-interval" onchange="toggleDashboardAuto()" style="margin:0;">
+            <option value="2000">2秒</option>
+            <option value="5000">5秒</option>
+            <option value="10000">10秒</option>
+          </select>
+          <button class="primary" type="button" onclick="loadDashboard()">更新</button>
+          <button class="small" type="button" onclick="clearDashboardLogs()">ログクリア</button>
+          <label style="margin-left:auto;"><input type="checkbox" id="dash-autoscroll" checked /> 自動最下部スクロール</label>
+        </div>
+
+        <!-- 上部ペイン: SYSTEM LOG -->
+        <div style="margin-bottom:12px;">
+          <div style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">SYSTEM LOG（直近 200 件・コマンド/イベントライブ表示）</div>
+          <pre id="dash-live-log" style="height:210px; overflow-y:auto; margin:0; white-space:pre-wrap; word-break:break-all; line-height:1.45;"></pre>
+        </div>
+
+        <!-- 下部2ペイン: 左=SERVER BROWSER / 右=詳細インスペクター -->
+        <div style="display:grid; grid-template-columns: 340px 1fr; gap:12px; align-items:start;">
+          <!-- 左下: SERVER BROWSER -->
+          <div style="background:#0f172a; border:1px solid var(--border); border-radius:6px; padding:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:13px;">SERVER BROWSER</strong>
+              <button id="btn-dash-kick" class="danger hidden" type="button" style="padding:3px 8px; font-size:11px;" onclick="kickSelectedSession()">セッション強制切断 (Kick)</button>
+            </div>
+            <div id="dash-tree" style="min-height:280px; max-height:360px; overflow-y:auto; font-size:13px;"></div>
+            <div id="dash-context-menu" class="hidden" style="position:fixed; background:#1e293b; border:1px solid var(--accent); border-radius:6px; padding:4px; z-index:300; box-shadow:0 4px 12px rgba(0,0,0,0.4);">
+              <button class="danger" type="button" style="width:100%; font-size:12px;" onclick="kickContextSession()">セッション強制切断（Kick）</button>
+            </div>
+          </div>
+
+          <!-- 右下: 詳細インスペクター -->
+          <div style="background:#0f172a; border:1px solid var(--border); border-radius:6px; padding:10px; max-height:420px; overflow-y:auto;">
+            <div id="dash-inspector-title" style="font-size:13px; font-weight:600; margin-bottom:6px; color:var(--accent);">サーバー詳細ステータス</div>
+            <table style="margin-top:0;">
+              <thead>
+                <tr><th style="width:42%;">設定</th><th>数（値）</th></tr>
+              </thead>
+              <tbody id="dash-inspector-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="SCR-020" class="card screen hidden">
+        <h2>SCR-020 FTPユーザー管理（全ユーザー簡易リスト）</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th class="sortable" onclick="sortUsers('username')">user</th>
+                <th class="sortable" onclick="sortUsers('userLevel')">lvl</th>
+                <th class="sortable" onclick="sortUsers('group')">group</th>
+                <th class="sortable" onclick="sortUsers('isEnabled')">enable</th>
+                <th class="sortable" onclick="sortUsers('expiresAtUtc')">expiration</th>
+                <th class="sortable" onclick="sortUsers('lastOnlineAtUtc')">last online</th>
+                <th class="sortable" onclick="sortUsers('uploadedBytes')">up</th>
+                <th class="sortable" onclick="sortUsers('downloadedBytes')">down</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+        <div class="action-bar">
+          <button class="primary" onclick="openAddWizard()">追加</button>
+          <button class="danger" onclick="deleteSelectedUser()">削除</button>
+          <button class="primary" onclick="loadUsers()">更新</button>
+          <button class="primary" onclick="openDetailModal()">詳細編集</button>
+          <button class="primary" onclick="setSelectedUserEnabled(true)">許可</button>
+          <button class="danger" onclick="setSelectedUserEnabled(false)">禁止</button>
+          <button class="primary" onclick="openGroupModal()">グループ変更</button>
+          <span id="user-op-msg" class="muted" style="align-self:center;margin-left:8px;"></span>
+        </div>
+
+        <!-- 4-Step Add User Wizard Modal -->
+        <div id="add-wizard-modal" class="modal-backdrop hidden">
+          <div class="modal-box">
+            <h3>新規 FTP ユーザー追加ウィザード (<span id="wiz-step-label">Step 1 / 4</span>)</h3>
+            <div id="wiz-step-1">
+              <p><strong>Step 1: アカウント・パスワード・グループ</strong></p>
+              <label>ユーザーアカウント:<br /><input id="wiz-user" placeholder="例: alice" size="30" /></label><br />
+              <label>パスワード:<br /><input id="wiz-pass" type="text" placeholder="8文字以上" size="30" /></label>
+              <button class="small" onclick="autoGenerateWizardPassword()">自動</button><br />
+              <label>グループ:<br />
+                <select id="wiz-group-select"></select>
+              </label>
+              <input id="wiz-new-group" placeholder="新規グループ名（任意）" size="24" />
+            </div>
+            <div id="wiz-step-2" class="hidden">
+              <p><strong>Step 2: ユーザーレベル選択</strong></p>
+              <label><input type="radio" name="wiz-lvl" value="Root" /> Root - 制限無し：サーバー管理者向け</label><br />
+              <label><input type="radio" name="wiz-lvl" value="Super" /> Super - 最小制限付き：グループ管理者向け</label><br />
+              <label><input type="radio" name="wiz-lvl" value="Normal" checked /> Normal - 中程度の制限付き：通常ユーザー向け（既定）</label><br />
+              <label><input type="radio" name="wiz-lvl" value="Guest" /> Guest - 最大制限付き</label>
+            </div>
+            <div id="wiz-step-3" class="hidden">
+              <p><strong>Step 3: 使用するファイルシステム</strong></p>
+              <label><input type="radio" name="wiz-fs" value="default" checked onchange="toggleWizFs()" /> サーバーVFSの設定を使用（既定：ホームパス / ）</label><br />
+              <label><input type="radio" name="wiz-fs" value="custom" onchange="toggleWizFs()" /> ユーザー別の設定を使用</label><br />
+              <label>ユーザーのホームディレクトリ:<br />
+                <input id="wiz-home" value="/" disabled size="36" />
+              </label>
+            </div>
+            <div id="wiz-step-4" class="hidden">
+              <p><strong>Step 4: その他のオプション</strong></p>
+              <label><input type="checkbox" id="wiz-ignore-ip" /> IP チェックを使わない</label><br />
+              <label><input type="checkbox" id="wiz-ignore-max" /> 最大ユーザー数制限を無視する</label><br />
+              <label><input type="checkbox" id="wiz-bw-enable" onchange="document.getElementById('wiz-bw-kbps').disabled = !this.checked" /> 帯域制限（KB/s）:</label>
+              <input id="wiz-bw-kbps" type="number" value="0" min="0" disabled style="width:100px;" /><br />
+              <label><input type="checkbox" id="wiz-temp-account" /> 一時的なアカウント（3日後に自動的に消去）</label>
+            </div>
+            <div id="wiz-err" style="color:var(--danger);margin-top:8px;"></div>
+            <div class="modal-footer">
+              <button class="small" onclick="closeAddWizard()">キャンセル</button>
+              <button id="wiz-btn-prev" class="primary" onclick="wizPrev()">&lt; 戻る</button>
+              <button id="wiz-btn-next" class="primary" onclick="wizNext()">次へ &gt;</button>
+              <button id="wiz-btn-finish" class="primary hidden" onclick="finishAddWizard()">完了</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group Change / Manage Modal -->
+        <div id="group-modal" class="modal-backdrop hidden">
+          <div class="modal-box">
+            <h3>グループ変更・グループ管理</h3>
+            <p>対象ユーザー: <strong id="grp-target-user"></strong></p>
+            <label>所属グループ選択:<br />
+              <select id="grp-user-select" style="min-width:260px;"></select>
+            </label>
+            <button class="primary" onclick="applyUserGroupChange()">所属グループを保存</button>
+            <hr style="border-color:var(--border);margin:14px 0;" />
+            <p><strong>グループ新規作成 / 削除</strong></p>
+            <input id="g-name" placeholder="新規グループ名" />
+            <input id="g-desc" placeholder="説明" />
+            <button class="primary" onclick="createGroupFromModal()">グループ作成</button>
+            <table>
+              <thead><tr><th>グループ名</th><th>GUID</th><th>メンバー数</th><th>操作</th></tr></thead>
+              <tbody id="groups-tbody"></tbody>
+            </table>
+            <div class="modal-footer">
+              <button class="small" onclick="closeGroupModal()">閉じる</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2-Column User Management Detail Modal -->
+        <div id="detail-modal" class="modal-backdrop hidden">
+          <div class="modal-box wide">
+            <h3>ユーザーマネージメント詳細画面</h3>
+            <div class="grid-2">
+              <div>
+                <div style="margin-bottom:8px;">
+                  ユーザー切替:
+                  <select id="det-user-switch" onchange="switchDetailUser(this.value)"></select>
+                  <span class="muted" style="margin-left:8px;">Last logon: <strong id="det-last-online">never</strong></span>
+                </div>
+                <label>パスワード（空欄なら変更なし）:<br /><input id="det-pass" type="password" placeholder="変更する場合のみ入力" size="30" /></label><br />
+                <label>グループ:<br />
+                  <select id="det-group-select"></select>
+                </label>
+                <button class="small" onclick="inlineCreateGroupInDetail()">+</button><br />
+                <label>レベル:<br />
+                  <select id="det-level">
+                    <option value="Root">Root</option>
+                    <option value="Super">Super</option>
+                    <option value="Normal">Normal</option>
+                    <option value="Guest">Guest</option>
+                  </select>
+                </label><br />
+                <label>メモ:<br /><textarea id="det-memo" rows="2" cols="38"></textarea></label><br />
+                <label><input type="checkbox" id="det-exp-enable" onchange="document.getElementById('det-exp-date').disabled = !this.checked" /> アカウント有効期限:</label>
+                <input id="det-exp-date" type="date" /><br />
+                <label><input type="checkbox" id="det-enabled" /> FTP アカウントの許可</label><br />
+                <label><input type="checkbox" id="det-ignore-ip" /> IP チェックを使わない</label><br />
+                <label><input type="checkbox" id="det-ignore-max" /> 最大ユーザー数制限を無視する</label><br />
+                <label>ダウンロードスピードリミット (KB/s): <input id="det-dl-kbps" type="number" min="0" style="width:90px;" /></label><br />
+                <label>アップロードスピードリミット (KB/s): <input id="det-ul-kbps" type="number" min="0" style="width:90px;" /></label><br />
+                <div style="margin:8px 0;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:4px;">
+                  アップロードされました: <strong id="det-up-bytes">0.00 KB</strong> /
+                  ダウンロードされました: <strong id="det-down-bytes">0.00 KB</strong>
+                  <button class="small" onclick="resetDetailTransferStats()" style="margin-left:8px;">リセット</button>
+                </div>
+                <div>
+                  <strong>IP 許可 / 拒否リスト</strong>（<code>!IP</code> で拒否）:<br />
+                  <input id="det-ip-input" placeholder="例: 192.168.1.* または !192.168.1.50" size="30" />
+                  <button class="small" onclick="addDetailIpPattern()">追加</button>
+                  <ul id="det-ip-list" style="margin:6px 0;padding-left:18px;"></ul>
+                </div>
+              </div>
+              <div>
+                <p><strong>使用するファイルシステム</strong></p>
+                <label><input type="radio" name="det-fs" value="default" onchange="toggleDetFs()" /> サーバーVFSの設定を使用（ホームパス / ）</label><br />
+                <label><input type="radio" name="det-fs" value="custom" onchange="toggleDetFs()" /> ユーザー別の設定を使用</label><br />
+                <label>ホーム仮想パス:<br /><input id="det-home" size="34" /></label>
+                <div style="margin-top:12px;">
+                  <strong>仮想マウント・ACL 確認</strong>
+                  <pre id="det-vfs-summary" style="max-height:180px;"></pre>
+                  <button class="primary" onclick="jumpToAclFromDetail()">ACLマトリクス（SCR-031）へ移動</button>
+                </div>
+              </div>
+            </div>
+            <div id="det-err" style="color:var(--danger);margin-top:8px;"></div>
+            <div class="modal-footer">
+              <button class="small" onclick="closeDetailModal()">キャンセル</button>
+              <button class="primary" onclick="saveDetailModal()">OK（保存）</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="SCR-030" class="card screen hidden">
+        <h2>SCR-030 VFS &amp; マウント管理（RaidenFTPD VFS エディタ）</h2>
+        <div style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
+          <!-- Left Pane: Registered Virtual Paths -->
+          <div class="card" style="margin-bottom:0;">
+            <strong>登録済み virtual path</strong>
+            <div id="vfs-mount-list" style="margin:8px 0;max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;"></div>
+            <div style="display:flex;gap:6px;">
+              <button class="primary" onclick="openMountWizard()">追加</button>
+              <button class="danger" onclick="deleteSelectedMount()">削除</button>
+              <button class="small" onclick="loadMounts()">更新</button>
+            </div>
+          </div>
+
+          <!-- Right Pane: Selected Virtual Path Detail Settings -->
+          <div class="card" style="margin-bottom:0;">
+            <strong>選択中の仮想パス詳細設定</strong>
+            <div style="margin-top:8px;">
+              <label>物理的なパス（<code>;</code> 区切りで複数指定可）:<br />
+                <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" style="width:72%;" />
+              </label>
+              <input id="vfs-phys-add" placeholder="追加パス" style="width:18%;" />
+              <button class="small" onclick="appendVfsPhysicalPath()">+</button><br />
+              <label>仮想的なパス:<br />
+                <input id="vfs-vpath" placeholder="/document" style="width:50%;" />
+              </label>
+              <label style="margin-left:10px;"><input type="checkbox" id="vfs-ro" /> 読み取り専用</label>
+              <label style="margin-left:10px;"><input type="checkbox" id="vfs-enabled" checked /> 有効</label><br />
+              <label>オーナーユーザ:
+                <select id="vfs-owner-user"></select>
+              </label>
+              <label style="margin-left:10px;">オーナーグループ:
+                <select id="vfs-owner-group"></select>
+              </label>
+            </div>
+
+            <div style="margin-top:10px;">
+              <strong>基本アクセス権（個別 ACL 未設定時に適用）</strong>
+              <table>
+                <thead><tr><th>区分</th><th>読み取り</th><th>書き込み</th><th>削除</th><th>リスト</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td>オーナー</td>
+                    <td><input type="checkbox" id="perm-o-read" checked /></td>
+                    <td><input type="checkbox" id="perm-o-write" checked /></td>
+                    <td><input type="checkbox" id="perm-o-del" checked /></td>
+                    <td><input type="checkbox" id="perm-o-list" checked /></td>
+                  </tr>
+                  <tr>
+                    <td>同じグループからのユーザ</td>
+                    <td><input type="checkbox" id="perm-g-read" checked /></td>
+                    <td><input type="checkbox" id="perm-g-write" /></td>
+                    <td><input type="checkbox" id="perm-g-del" /></td>
+                    <td><input type="checkbox" id="perm-g-list" checked /></td>
+                  </tr>
+                  <tr>
+                    <td>他のグループからのユーザ</td>
+                    <td><input type="checkbox" id="perm-x-read" /></td>
+                    <td><input type="checkbox" id="perm-x-write" /></td>
+                    <td><input type="checkbox" id="perm-x-del" /></td>
+                    <td><input type="checkbox" id="perm-x-list" /></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div style="margin-top:10px;">
+              <label>DISK QUOTA を使う (KB): <input id="vfs-quota-kb" type="number" min="0" value="0" style="width:110px;" /></label>
+              <label style="margin-left:8px;">スピード制限 DL (KB/s): <input id="vfs-dl-kbps" type="number" min="0" value="0" style="width:90px;" /></label>
+              <label style="margin-left:8px;">UL (KB/s): <input id="vfs-ul-kbps" type="number" min="0" value="0" style="width:90px;" /></label><br />
+              <label><input type="checkbox" id="vfs-enforce-read" /> 読み取りフラグは CWD と LIST も強制する</label>
+            </div>
+
+            <div style="margin-top:10px;">
+              <button class="primary" onclick="testVfsMount()">接続テスト</button>
+              <button class="primary" onclick="saveSelectedMount()">保存（適用）</button>
+              <span id="vfs-op-msg" class="muted" style="margin-left:8px;"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible / Bottom Individual Detailed ACL Section -->
+        <details id="vfs-acl-details" open style="margin-top:14px;">
+          <summary style="cursor:pointer;font-weight:bold;">個別ユーザー・グループ詳細 ACL 設定（基本アクセス権より優先）</summary>
+          <div class="grid-2" style="margin-top:10px;">
+            <div class="card">
+              <strong>ACL 追加</strong><br />
+              対象仮想パス: <input id="acl-path" list="mount-path-list" value="/" placeholder="VirtualPathPrefix" />
+              <datalist id="mount-path-list"></datalist><br />
+              プリンシパル選択: <select id="acl-principal-select" onchange="onSelectAclPrincipal()"></select><br />
+              <select id="acl-ptype"><option value="User">User</option><option value="Group">Group</option></select>
+              <input id="acl-pid" placeholder="Principal GUID (手入力フォールバック可)" size="38" /><br />
+              効果: <select id="acl-effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select><br />
+              <label><input type="checkbox" id="p-read" checked /> Read(1)</label>
+              <label><input type="checkbox" id="p-list" checked /> List(2)</label>
+              <label><input type="checkbox" id="p-write" /> Write(4)</label>
+              <label><input type="checkbox" id="p-del" /> Delete(8)</label>
+              <label><input type="checkbox" id="p-ren" /> Rename(16)</label>
+              <label><input type="checkbox" id="p-mkdir" /> CreateDir(32)</label><br />
+              <button class="primary" onclick="saveAcl()">ACL 保存</button>
+              <pre id="acl-save-out"></pre>
+            </div>
+            <div class="card">
+              <strong>登録済み ACL 一覧</strong> <button class="primary" onclick="loadAcls()">再読込</button>
+              <table>
+                <thead><tr><th>仮想パス</th><th>対象プリンシパル</th><th>効果</th><th>権限マスク</th></tr></thead>
+                <tbody id="acls-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+
+        <!-- 2-Step Add Mount Wizard Modal -->
+        <div id="mount-wizard-modal" class="modal-backdrop hidden">
+          <div class="modal-box">
+            <h3>仮想パス追加ウィザード (<span id="mwiz-step-label">Step 1 / 2</span>)</h3>
+            <div id="mwiz-step-1">
+              <p><strong>Step 1: 物理的なパスと仮想的なパスの指定</strong></p>
+              <label>物理的なパス（<code>;</code> 区切りで複数パス統合可）:<br />
+                <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" style="width:95%;" />
+              </label><br />
+              <label>仮想的なパス:<br />
+                <input id="mwiz-vpath" placeholder="例: /document" style="width:60%;" />
+              </label>
+            </div>
+            <div id="mwiz-step-2" class="hidden">
+              <p><strong>Step 2: オーナーおよび基本アクセス権の設定</strong></p>
+              <label>オーナーユーザー: <select id="mwiz-owner-user"></select></label>
+              <label style="margin-left:10px;">オーナーグループ: <select id="mwiz-owner-group"></select></label>
+              <table style="margin-top:8px;">
+                <thead><tr><th>区分</th><th>読み取り</th><th>書き込み</th><th>削除</th><th>リスト</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td>オーナー</td>
+                    <td><input type="checkbox" id="mwiz-o-read" checked /></td>
+                    <td><input type="checkbox" id="mwiz-o-write" checked /></td>
+                    <td><input type="checkbox" id="mwiz-o-del" checked /></td>
+                    <td><input type="checkbox" id="mwiz-o-list" checked /></td>
+                  </tr>
+                  <tr>
+                    <td>同じグループから</td>
+                    <td><input type="checkbox" id="mwiz-g-read" checked /></td>
+                    <td><input type="checkbox" id="mwiz-g-write" /></td>
+                    <td><input type="checkbox" id="mwiz-g-del" /></td>
+                    <td><input type="checkbox" id="mwiz-g-list" checked /></td>
+                  </tr>
+                  <tr>
+                    <td>他のグループから</td>
+                    <td><input type="checkbox" id="mwiz-x-read" /></td>
+                    <td><input type="checkbox" id="mwiz-x-write" /></td>
+                    <td><input type="checkbox" id="mwiz-x-del" /></td>
+                    <td><input type="checkbox" id="mwiz-x-list" /></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="mwiz-err" style="color:var(--danger);margin-top:8px;"></div>
+            <div class="modal-footer">
+              <button class="small" onclick="closeMountWizard()">キャンセル</button>
+              <button id="mwiz-btn-prev" class="primary" onclick="mwizPrev()">&lt; 戻る</button>
+              <button id="mwiz-btn-next" class="primary" onclick="mwizNext()">次へ &gt;</button>
+              <button id="mwiz-btn-finish" class="primary hidden" onclick="finishMountWizard()">完了</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="SCR-032" class="card screen hidden">
+        <h2>SCR-032 Quota設定 &amp; 一時ファイル手動GC</h2>
+        <select id="q-ptype"><option value="User">User</option><option value="Group">Group</option></select>
+        <input id="q-pid" placeholder="Principal GUID" size="38" />
+        <input id="q-max" type="number" value="1073741824" placeholder="MaxBytes" />
+        <button class="primary" onclick="saveQuota()">Quota 設定</button>
+        <button class="primary" onclick="runTempGc()">手動GC実行</button>
+        <pre id="quotas-out"></pre>
+      </section>
+
+      <section id="SCR-040" class="card screen hidden">
+        <h2>SCR-040 FTP/FTPS サーバー全体設定</h2>
+        <div id="plaintext-warn" class="danger-box hidden">
+          <strong>セキュリティ警告:</strong> 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。
+        </div>
+
+        <!-- セクション1: 基本ネットワーク・ポート・TLS・IPチェック設定 -->
+        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">1. 基本ネットワーク・ポート・TLS・IP チェック設定</h3>
+          <div class="grid-2">
+            <div>
+              <div>
+                <label>サーバー待受 IP (<code>bindAddress</code>):</label><br />
+                <select id="s-bind-preset" onchange="if(this.value) document.getElementById('s-bind').value=this.value;">
+                  <option value="">-- 手入力 / 選択 --</option>
+                  <option value="0.0.0.0">0.0.0.0 (すべての IPv4)</option>
+                  <option value="127.0.0.1">127.0.0.1 (ループバック)</option>
+                  <option value="::">:: (すべての IPv6)</option>
+                </select>
+                <input id="s-bind" value="0.0.0.0" style="width:160px;" />
+              </div>
+              <div>
+                <label>サーバー表示名 / Welcome バナー名 (<code>serverName</code>):</label><br />
+                <input id="s-name" value="VirtualFTP Server" style="width:92%;" />
+              </div>
+              <div>
+                <label>TLS バージョンポリシー:</label><br />
+                <select id="s-tls-policy">
+                  <option value="Tls12And13">TLS 1.2 / 1.3 (推奨)</option>
+                  <option value="Tls13Only">TLS 1.3 のみ</option>
+                </select>
+              </div>
+              <div>
+                <label>PASV 外部公開 IP (<code>pasvExternalIp</code>):</label><br />
+                <input id="s-pasv-ext" placeholder="自動判定時は空欄" style="width:170px;" />
+                <label><input type="checkbox" id="s-auto-ext" /> IP オート設定</label>
+              </div>
+            </div>
+            <div>
+              <div>
+                <label><input type="checkbox" id="s-exp-en" checked /> Explicit FTPS 有効化</label>
+                Port: <input id="s-ftp" type="number" value="21" style="width:80px;" />
+              </div>
+              <div>
+                <label><input type="checkbox" id="s-imp-en" /> Implicit FTPS 有効化</label>
+                Port: <input id="s-ftps" type="number" value="990" style="width:80px;" />
+              </div>
+              <div>
+                <label><input type="checkbox" id="s-plain" onchange="togglePlainWarn()" /> 平文 FTP 許可 (非推奨)</label>
+                Port: <input id="s-plain-port" type="number" value="2121" style="width:80px;" />
+              </div>
+              <div>
+                <label><input type="checkbox" id="s-protp" checked /> PROT P 必須 (データチャネル TLS)</label>
+                HTTPS Port: <input id="s-https" type="number" value="8443" style="width:80px;" />
+              </div>
+              <div style="margin-top:8px;">
+                <strong>IP チェックセキュリティ:</strong><br />
+                <label><input type="radio" name="s-ipcheck" value="Strict" checked /> 接続中（厳格）</label>
+                <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="AfterLogin" /> ログイン後</label>
+                <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="None" /> チェックしない</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- セクション2: 接続制限・タイムアウト・プロトコル挙動オプション -->
+        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">2. 接続制限・タイムアウト・プロトコル挙動オプション</h3>
+          <div class="grid-2">
+            <div>
+              <div>最大通常ユーザー数: <input id="s-maxc" type="number" value="100" style="width:100px;" /></div>
+              <div>同一 IP 最大同時接続数 (0=無制限): <input id="s-maxip" type="number" value="10" style="width:90px;" /></div>
+              <div>
+                PASV ポート範囲:
+                <input id="s-pmin" type="number" value="50000" style="width:85px;" /> 〜
+                <input id="s-pmax" type="number" value="50100" style="width:85px;" />
+              </div>
+              <div>アイドル切断時間 (秒): <input id="s-idle" type="number" value="300" style="width:90px;" /></div>
+              <div>全体 DL 速度制限 (KB/s, 0=無制限): <input id="s-dl-limit" type="number" value="0" style="width:90px;" /></div>
+              <div>全体 UL 速度制限 (KB/s, 0=無制限): <input id="s-ul-limit" type="number" value="0" style="width:90px;" /></div>
+            </div>
+            <div>
+              <div><label><input type="checkbox" id="s-hidden" /> 隠しファイル (<code>.</code> 始まり) を表示する</label></div>
+              <div><label><input type="checkbox" id="s-chk-data-ip" checked /> データ接続のクライアント IP 一致をチェックする (PASV ハイジャック防止)</label></div>
+              <div><label><input type="checkbox" id="s-rdns" /> ドメイン名逆引き参照を有効にする</label></div>
+              <div><label><input type="checkbox" id="s-no-noop" /> NOOP コマンドを無効化</label></div>
+              <div><label><input type="checkbox" id="s-crc32" /> アップロードの CRC32 / ハッシュ整合性チェック</label></div>
+              <div><label><input type="checkbox" id="s-unauth-files" /> 読み取り許可の無いファイルも一覧表示する</label></div>
+              <div class="muted" style="margin-top:6px;">※ 匿名ユーザー（Anonymous）許可はセキュリティ不変条件に基づき無効固定です。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
+        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">3. 転送量クォータ制御 ＆ マルチ IP 管理</h3>
+          <div class="grid-2">
+            <div>
+              <div>
+                <label><input type="checkbox" id="s-inq-en" /> 受信量上限を有効化:</label><br />
+                上限 <input id="s-inq-mb" type="number" value="1024" style="width:90px;" /> MB /
+                <input id="s-inq-min" type="number" value="60" style="width:70px;" /> 分
+              </div>
+              <div style="margin-top:8px;">
+                <label><input type="checkbox" id="s-outq-en" /> 送信量上限を有効化:</label><br />
+                上限 <input id="s-outq-mb" type="number" value="1024" style="width:90px;" /> MB /
+                <input id="s-outq-min" type="number" value="60" style="width:70px;" /> 分
+              </div>
+              <div style="margin-top:10px;">
+                <label><input type="checkbox" id="s-multi-ip" /> マルチ IP を使ってデータ接続を自動振り分けする</label>
+              </div>
+            </div>
+            <div>
+              <div>
+                <strong>追加サーバー IP リスト:</strong><br />
+                <input id="s-add-ip-in" placeholder="例: 203.0.113.10" style="width:180px;" />
+                <button class="small" type="button" onclick="addSettingsIp('add')">追加</button>
+                <div id="s-add-ip-list" style="margin-top:4px;"></div>
+              </div>
+              <div style="margin-top:10px;">
+                <strong>除外する IP リスト:</strong><br />
+                <input id="s-ex-ip-in" placeholder="例: 198.51.100.5" style="width:180px;" />
+                <button class="small" type="button" onclick="addSettingsIp('ex')">追加</button>
+                <div id="s-ex-ip-list" style="margin-top:4px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-bar" style="justify-content:flex-end;">
+          <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
+          <button class="small" type="button" onclick="loadSettings()">キャンセル（再読み込み）</button>
+          <button id="btn-save-settings" class="primary" type="button" onclick="saveSettings()">OK（保存して即時適用）</button>
+        </div>
+        <pre id="settings-out"></pre>
+      </section>
+
+      <section id="SCR-041" class="card screen hidden">
+        <h2>SCR-041 TLS証明書管理 (SuperAdmin)</h2>
+        <input id="c-name" placeholder="証明書表示名" />
+        <select id="c-usage"><option value="Ftps">Ftps</option><option value="ManagementHttps">ManagementHttps</option></select><br />
+        <textarea id="c-cert" rows="3" cols="60" placeholder="-----BEGIN CERTIFICATE-----"></textarea><br />
+        <textarea id="c-key" rows="3" cols="60" placeholder="-----BEGIN PRIVATE KEY-----"></textarea><br />
+        <button class="primary" onclick="uploadCert()">証明書インポート</button>
+        <button class="primary" onclick="loadCerts()">再読込</button>
+        <pre id="certs-out"></pre>
+      </section>
+
+      <section id="SCR-042" class="card screen hidden">
+        <h2>SCR-042 管理者＆認証資格情報管理 (SuperAdmin)</h2>
+        <input id="a-user" placeholder="Admin Username" />
+        <input id="a-pass" type="password" placeholder="Password" />
+        <select id="a-role"><option value="Operator">Operator</option><option value="Auditor">Auditor</option><option value="SuperAdmin">SuperAdmin</option></select>
+        <button class="primary" onclick="createAdmin()">管理者作成</button>
+        <button class="primary" onclick="loadAdmins()">再読込</button>
+        <pre id="admins-out"></pre>
+      </section>
+
+      <section id="SCR-043" class="card screen hidden">
+        <h2>SCR-043 監査ログビューア &amp; ハッシュチェーン検証</h2>
+        <button class="primary" onclick="loadAudits()">ログ再読込</button>
+        <button class="primary" onclick="verifyAudit()">整合性検証実行</button>
+        <pre id="audit-out"></pre>
+      </section>
+    </main>
+  </div>
+  <script>
+    let accessToken = '';
+    let isInitialized = false;
+    let isAuthenticated = false;
+    let currentRole = 'Guest';
+    let principalNameMap = {};
+    const v = id => document.getElementById(id).value;
+    const out = (id, data) => { document.getElementById(id).textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2); };
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const copyGuid = id => { navigator.clipboard?.writeText(id); };
+
+    function copyValue(elId, isTextarea, msg) {
+      const el = document.getElementById(elId);
+      const text = isTextarea ? el.value : el.textContent;
+      navigator.clipboard?.writeText(text || '');
+      document.getElementById('bs-copy-msg').textContent = msg;
+    }
+
+    function isMenuButtonVisible(scr) {
+      if (!isAuthenticated) {
+        return isInitialized ? scr === 'SCR-003' : scr === 'SCR-002';
+      }
+      if (scr === 'SCR-002' || scr === 'SCR-003') return false;
+      if (currentRole === 'SuperAdmin') return true;
+      if (currentRole === 'Operator') return scr !== 'SCR-041' && scr !== 'SCR-042';
+      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-043'].includes(scr);
+    }
+
+    function updateSidebar() {
+      document.querySelectorAll('#sidebar button[data-scr]').forEach(b => {
+        b.classList.toggle('hidden', !isMenuButtonVisible(b.dataset.scr));
+      });
+      document.getElementById('btn-logout').classList.toggle('hidden', !isAuthenticated);
+    }
+
+    function proceedToLogin() {
+      isInitialized = true;
+      isAuthenticated = false;
+      updateSidebar();
+      showScreen('SCR-003');
+    }
+
+    function doLogout() {
+      accessToken = '';
+      isAuthenticated = false;
+      isInitialized = true;
+      currentRole = 'Guest';
+      document.getElementById('status-user').textContent = '未ログイン';
+      document.getElementById('status-role').textContent = 'Guest';
+      document.getElementById('mfa-box').classList.add('hidden');
+      document.getElementById('login-pass').value = '';
+      document.getElementById('login-totp').value = '';
+      document.getElementById('login-out').textContent = '';
+      toggleDashboardAuto();
+      updateSidebar();
+      showScreen('SCR-003');
+    }
+
+    async function api(path, method = 'GET', body = null) {
+      const headers = {};
+      if (accessToken) headers['Authorization'] = 'Bearer ' + accessToken;
+      if (body !== null) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, { method, headers, body: body !== null ? JSON.stringify(body) : null });
+      const text = await res.text();
+      try { return { ok: res.ok, status: res.status, statusText: res.statusText, data: JSON.parse(text) }; }
+      catch { return { ok: res.ok, status: res.status, statusText: res.statusText, data: text }; }
+    }
+
+    function extractApiError(r) {
+      const d = r?.data;
+      if (d && typeof d === 'object') {
+        if (typeof d.detail === 'string' && d.detail.trim()) return d.detail.trim();
+        if (typeof d.error === 'string' && d.error.trim()) return d.error.trim();
+        if (Array.isArray(d.errors) && d.errors.length > 0) return d.errors.join(' / ');
+        if (d.errors && typeof d.errors === 'object') {
+          const vals = Object.values(d.errors).flat().filter(Boolean);
+          if (vals.length > 0) return vals.join(' / ');
+        }
+        if (typeof d.title === 'string' && d.title.trim()) return d.title.trim();
+      }
+      if (typeof d === 'string' && d.trim()) return d.trim();
+      return `HTTP ${r?.status || 0} ${r?.statusText || 'Error'}`.trim();
+    }
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(el => el.classList.add('hidden'));
+      document.getElementById(id).classList.remove('hidden');
+      document.querySelectorAll('#sidebar button').forEach(b => b.classList.toggle('active', b.dataset.scr === id));
+      document.getElementById('status-screen').textContent = id;
+    }
+
+    let setupStep = 1;
+    let setupAdminGroupId = '';
+    let setupUserGroupId = '';
+    let setupFtpUserId = '';
+    let setupMountId = '';
+    let setupFtpUsername = 'ftpadmin';
+    let setupRootPhysPath = 'D:\\ftproot';
+
+    function goSetupStep(step) {
+      setupStep = step;
+      document.getElementById('bs-err').textContent = '';
+      for (let i = 1; i <= 6; i++) {
+        document.getElementById(`setup-step-${i}`).classList.toggle('hidden', i !== step);
+      }
+      document.querySelectorAll('.setup-pill').forEach(p => {
+        const s = Number(p.dataset.s);
+        p.style.background = s === step ? '#0284c7' : (s < step ? '#0f766e' : '#334155');
+      });
+    }
+
+    async function doBootstrap() {
+      document.getElementById('bs-err').textContent = '';
+      const r = await api('/api/v1/auth/bootstrap', 'POST', { bootstrapToken: v('bs-token'), username: v('bs-user'), password: v('bs-pass') });
+      out('bs-out', r.data);
+      if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
+      if (r.data) {
+        document.getElementById('bs-secret-text').textContent = r.data.totpSecretBase32 || '';
+        document.getElementById('bs-otpauth-text').textContent = r.data.otpauthUri || '';
+        document.getElementById('bs-recovery-text').value = (r.data.recoveryCodes || []).join('\n');
+        document.getElementById('bs-copy-msg').textContent = '';
+        if (r.data.qrCodeDataUrl) {
+          document.getElementById('bs-qr-img').src = r.data.qrCodeDataUrl;
+        }
+        document.getElementById('bs-step1').classList.add('hidden');
+        document.getElementById('bs-step2').classList.remove('hidden');
+      }
+    }
+
+    async function verifyBootstrapMfa() {
+      document.getElementById('bs-err').textContent = '';
+      const code = (v('bs-verify-totp') || '').trim();
+      if (!code) { document.getElementById('bs-err').textContent = '6 桁の TOTP コードを入力してください。'; return; }
+      const loginRes = await api('/api/v1/auth/login', 'POST', { username: v('bs-user'), password: v('bs-pass') });
+      if (!loginRes.ok) { document.getElementById('bs-err').textContent = extractApiError(loginRes); return; }
+      let authData = loginRes.data;
+      if (loginRes.data.requiresMfa) {
+        const totpRes = await api('/api/v1/auth/totp', 'POST', { mfaToken: loginRes.data.mfaToken, code });
+        if (!totpRes.ok) { document.getElementById('bs-err').textContent = extractApiError(totpRes); return; }
+        authData = totpRes.data;
+      }
+      if (authData && authData.accessToken) {
+        accessToken = authData.accessToken;
+        document.getElementById('bs-pass').value = '';
+        document.getElementById('bs-verify-totp').value = '';
+        document.getElementById('status-user').textContent = authData.username;
+        document.getElementById('status-role').textContent = authData.role || 'SuperAdmin';
+        currentRole = authData.role || 'SuperAdmin';
+        document.getElementById('btn-s1-next').classList.remove('hidden');
+        goSetupStep(2);
+      }
+    }
+
+    async function submitSetupStep2() {
+      document.getElementById('bs-err').textContent = '';
+      const adminGrp = v('s2-admin-grp').trim();
+      const userGrp = v('s2-user-grp').trim();
+      if (!adminGrp || !userGrp) {
+        document.getElementById('bs-err').textContent = 'FTP管理グループ名とFTP一般グループ名を入力してください。';
+        return;
+      }
+      const r1 = await api('/api/v1/groups', 'POST', { name: adminGrp, description: 'FTP Administrators', isEnabled: true });
+      if (!r1.ok) { document.getElementById('bs-err').textContent = extractApiError(r1); return; }
+      const r2 = await api('/api/v1/groups', 'POST', { name: userGrp, description: 'FTP Standard Users', isEnabled: true });
+      if (!r2.ok) { document.getElementById('bs-err').textContent = extractApiError(r2); return; }
+
+      setupAdminGroupId = r1.data.id;
+      setupUserGroupId = r2.data.id;
+      const gRes = await api('/api/v1/groups');
+      if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+      populateGroupSelect('s3-ftp-grp', setupAdminGroupId);
+      goSetupStep(3);
+    }
+
+    function autoGenStep3Pass() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+      const buf = new Uint32Array(14);
+      crypto.getRandomValues(buf);
+      let pwd = '';
+      for (let i = 0; i < buf.length; i++) pwd += chars[buf[i] % chars.length];
+      document.getElementById('s3-ftp-pass').value = pwd;
+    }
+
+    async function submitSetupStep3() {
+      document.getElementById('bs-err').textContent = '';
+      const uname = v('s3-ftp-user').trim();
+      const pwd = v('s3-ftp-pass');
+      if (!uname || (!setupFtpUserId && pwd.length < 8)) {
+        document.getElementById('bs-err').textContent = 'FTPユーザー名と8文字以上のパスワードを入力してください。';
+        return;
+      }
+      const gid = v('s3-ftp-grp');
+      const payload = {
+        username: uname,
+        password: pwd || null,
+        isEnabled: true,
+        homeVirtualPath: '/',
+        maxConcurrentSessions: 0,
+        maxConcurrentTransfers: 0,
+        bandwidthLimitBps: 0,
+        groupIds: gid ? [gid] : null,
+        groupId: gid || null,
+        userLevel: v('s3-ftp-lvl') || 'Root',
+        expiresAtUtc: null,
+        uploadSpeedLimitKbps: 0,
+        downloadSpeedLimitKbps: 0,
+        ignoreIpCheck: false,
+        ignoreMaxUsersLimit: false,
+        allowedIpPatterns: [],
+        memo: 'Initial FTP Admin'
+      };
+      const r = setupFtpUserId
+        ? await api(`/api/v1/users/${setupFtpUserId}`, 'PUT', payload)
+        : await api('/api/v1/users', 'POST', payload);
+      if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
+      setupFtpUserId = r.data.id;
+      setupFtpUsername = r.data.username;
+      const [uRes, gRes] = await Promise.all([api('/api/v1/users'), api('/api/v1/groups')]);
+      if (uRes.ok && Array.isArray(uRes.data)) cachedUsers = uRes.data;
+      if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+      populateOwnerSelects('s4-owner-user', 's4-owner-grp', setupFtpUserId, setupAdminGroupId);
+      goSetupStep(4);
+    }
+
+    async function submitSetupStep4() {
+      document.getElementById('bs-err').textContent = '';
+      const vpath = v('s4-vpath').trim() || '/';
+      const phys = v('s4-phys').split(';').map(s => s.trim()).filter(Boolean);
+      if (phys.length === 0) {
+        document.getElementById('bs-err').textContent = '物理パスを入力してください。';
+        return;
+      }
+      const oMask = readMask4('s4-o-r', 's4-o-w', 's4-o-d', 's4-o-l');
+      const gMask = readMask4('s4-g-r', 's4-g-w', 's4-g-d', 's4-g-l');
+      const xMask = readMask4('s4-x-r', 's4-x-w', 's4-x-d', 's4-x-l');
+      const mountPayload = {
+        virtualPath: vpath,
+        providerType: 'Local',
+        rootPathOrConfig: phys.join(';'),
+        physicalPaths: phys,
+        isReadOnly: false,
+        isEnabled: true,
+        ownerUserId: v('s4-owner-user') || null,
+        ownerGroupId: v('s4-owner-grp') || null,
+        ownerPermissionsMask: oMask,
+        groupPermissionsMask: gMask,
+        otherPermissionsMask: xMask,
+        diskQuotaKb: 0,
+        downloadSpeedLimitKbps: 0,
+        uploadSpeedLimitKbps: 0,
+        enforceReadOnCwdAndList: false,
+        createDirectoryIfNotExists: document.getElementById('s4-mkdir').checked
+      };
+      const r = setupMountId
+        ? await api(`/api/v1/mounts/${setupMountId}`, 'PUT', mountPayload)
+        : await api('/api/v1/mounts', 'POST', mountPayload);
+      if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
+      setupMountId = r.data.id;
+      setupRootPhysPath = phys.join(';');
+      if (setupAdminGroupId) {
+        await api('/api/v1/acls', 'PUT', {
+          virtualPathPrefix: vpath,
+          principalType: 'Group',
+          principalId: setupAdminGroupId,
+          effect: 'Allow',
+          permissionsMask: 63,
+          inheritToChildren: true
+        });
+      }
+      goSetupStep(5);
+    }
+
+    function toggleStep5CertMode() {
+      const custom = document.querySelector('input[name="s5-cert-mode"]:checked').value === 'custom';
+      document.getElementById('s5-custom-box').classList.toggle('hidden', !custom);
+    }
+
+    async function submitSetupStep5() {
+      document.getElementById('bs-err').textContent = '';
+      const custom = document.querySelector('input[name="s5-cert-mode"]:checked').value === 'custom';
+      if (custom) {
+        const r = await api('/api/v1/certificates', 'POST', {
+          name: v('s5-cert-name').trim() || 'Custom FTPS Cert',
+          usage: 'Ftps',
+          certPem: v('s5-cert-pem'),
+          privateKeyPem: v('s5-key-pem'),
+          isActive: true,
+          pfxBase64: v('s5-pfx-b64').trim() || null,
+          pfxPassword: v('s5-pfx-pass') || null
+        });
+        if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
+      }
+      goSetupStep(6);
+    }
+
+    async function finishSetupWizard(skipSettings) {
+      document.getElementById('bs-err').textContent = '';
+      const ftpPort = Number(v('s6-ftp-port') || 21);
+      if (!skipSettings) {
+        const cur = await api('/api/v1/settings');
+        const d = cur.ok && cur.data ? cur.data : {};
+        const r = await api('/api/v1/settings', 'PUT', {
+          ...d,
+          ftpPort,
+          explicitFtpsPort: ftpPort,
+          implicitFtpsPort: d.implicitFtpsPort || 990,
+          managementHttpsPort: d.managementHttpsPort || 8443,
+          pasvPortMin: Number(v('s6-pmin') || 50000),
+          pasvPortMax: Number(v('s6-pmax') || 50100),
+          allowPlaintextFtp: false,
+          plainFtpEnabled: false,
+          requireProtP: true,
+          maxConnections: Number(v('s6-maxc') || 100),
+          maxNormalUsers: Number(v('s6-maxc') || 100),
+          maxConnectionsPerIp: d.maxConnectionsPerIp ?? 10,
+          pasvExternalIp: v('s6-ext-ip').trim() || null,
+          idleTimeoutSeconds: Number(v('s6-idle') || 300)
+        });
+        if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
+      }
+      const banner = document.getElementById('setup-summary-banner');
+      banner.innerHTML = `<strong>初期セットアップ完了サマリー</strong>：接続先ポート <code>${esc(ftpPort)}</code> / FTP管理ユーザー <code>${esc(setupFtpUsername)}</code> / 仮想ルート <code>/</code> 物理パス <code>${esc(setupRootPhysPath)}</code>`;
+      banner.classList.remove('hidden');
+      setAuth(document.getElementById('status-user').textContent || 'superadmin', currentRole || 'SuperAdmin');
+    }
+
+    async function doLogin() {
+      const r = await api('/api/v1/auth/login', 'POST', { username: v('login-user'), password: v('login-pass') });
+      out('login-out', r.data);
+      if (r.ok && r.data.requiresMfa) {
+        document.getElementById('login-mfa-token').value = r.data.mfaToken;
+        document.getElementById('mfa-box').classList.remove('hidden');
+      } else if (r.ok && r.data.accessToken) {
+        accessToken = r.data.accessToken;
+        setAuth(r.data.username, r.data.role);
+      }
+    }
+
+    async function doTotp() {
+      const r = await api('/api/v1/auth/totp', 'POST', { mfaToken: v('login-mfa-token'), code: v('login-totp') });
+      out('login-out', r.data);
+      if (r.ok && r.data.accessToken) {
+        accessToken = r.data.accessToken;
+        setAuth(r.data.username, r.data.role);
+      }
+    }
+
+    function setAuth(u, r) {
+      isInitialized = true;
+      isAuthenticated = true;
+      currentRole = r || 'Auditor';
+      document.getElementById('status-user').textContent = u;
+      document.getElementById('status-role').textContent = currentRole;
+      updateSidebar();
+      showScreen('SCR-010');
+      loadDashboard();
+      toggleDashboardAuto();
+    }
+
+    let dashTimer = null;
+    let dashSnapshot = null;
+    let dashLogsBuffer = [];
+    let dashLastLogId = 0;
+    let dashSelectedType = 'server'; // 'server' | 'client'
+    let dashSelectedToken = null;
+    let dashContextToken = null;
+
+    function toggleDashboardAuto() {
+      if (dashTimer) { clearInterval(dashTimer); dashTimer = null; }
+      const autoEl = document.getElementById('dash-auto');
+      if (!isAuthenticated || !autoEl || !autoEl.checked) return;
+      const ms = Number(document.getElementById('dash-interval')?.value || 2000);
+      dashTimer = setInterval(() => {
+        if (isAuthenticated && !document.getElementById('SCR-010').classList.contains('hidden')) {
+          loadDashboard();
+        }
+      }, ms);
+    }
+
+    function clearDashboardLogs() {
+      dashLogsBuffer = [];
+      const el = document.getElementById('dash-live-log');
+      if (el) el.textContent = '';
+    }
+
+    async function loadDashboard() {
+      const r = await api(`/api/v1/dashboard/snapshot?sinceLogId=${dashLastLogId}`);
+      if (!r.ok || !r.data) return;
+      dashSnapshot = r.data;
+      const srv = r.data.server;
+      if (srv) {
+        const healthEl = document.getElementById('status-health');
+        if (healthEl) healthEl.textContent = `Host: Running / Engine: ${srv.serverState === 'running' ? 'Connected' : 'Stopped'}`;
+        document.getElementById('dash-speed-badge').textContent =
+          `Out: ${Number(srv.outSpeedKbps || 0).toFixed(2)} KB/s | In: ${Number(srv.inSpeedKbps || 0).toFixed(2)} KB/s | 総送信: ${formatBytes(srv.outputBytesTotal)} | 総受信: ${formatBytes(srv.inputBytesTotal)}`;
+      }
+      if (Array.isArray(r.data.logs) && r.data.logs.length > 0) {
+        for (const l of r.data.logs) {
+          dashLogsBuffer.push(`[${formatLogTimestamp(l.timestampUtc)}] [${l.category}] ${l.message}`);
+          if (l.id > dashLastLogId) dashLastLogId = l.id;
+        }
+        if (dashLogsBuffer.length > 200) dashLogsBuffer = dashLogsBuffer.slice(-200);
+        const logEl = document.getElementById('dash-live-log');
+        if (logEl) {
+          logEl.textContent = dashLogsBuffer.join('\n');
+          if (document.getElementById('dash-autoscroll')?.checked) {
+            logEl.scrollTop = logEl.scrollHeight;
+          }
+        }
+      }
+      if (dashSelectedType === 'client' && dashSelectedToken && !(r.data.clients || []).some(c => c.sessionToken === dashSelectedToken)) {
+        dashSelectedType = 'server';
+        dashSelectedToken = null;
+      }
+      renderDashboardTree();
+      renderDashboardInspector();
+    }
+
+    function formatLogTimestamp(iso) {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '--/--/-- --:--:--';
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    }
+
+    function selectDashboardNode(type, token) {
+      dashSelectedType = type;
+      dashSelectedToken = token || null;
+      hideDashContextMenu();
+      renderDashboardTree();
+      renderDashboardInspector();
+    }
+
+    function showDashContextMenu(ev, token) {
+      ev.preventDefault();
+      dashSelectedType = 'client';
+      dashSelectedToken = token;
+      dashContextToken = token;
+      renderDashboardTree();
+      renderDashboardInspector();
+      const menu = document.getElementById('dash-context-menu');
+      menu.style.left = `${ev.clientX}px`;
+      menu.style.top = `${ev.clientY}px`;
+      menu.classList.remove('hidden');
+    }
+
+    function hideDashContextMenu() {
+      const menu = document.getElementById('dash-context-menu');
+      if (menu) menu.classList.add('hidden');
+    }
+
+    document.addEventListener('click', () => hideDashContextMenu());
+
+    function renderDashboardTree() {
+      const tree = document.getElementById('dash-tree');
+      const kickBtn = document.getElementById('btn-dash-kick');
+      if (!tree || !dashSnapshot) return;
+      const srv = dashSnapshot.server;
+      const clients = dashSnapshot.clients || [];
+      const rootSel = dashSelectedType === 'server';
+      const canKick = currentRole === 'SuperAdmin' || currentRole === 'Operator';
+      if (kickBtn) kickBtn.classList.toggle('hidden', !(dashSelectedType === 'client' && dashSelectedToken && canKick));
+
+      const statusIcon = srv.serverState === 'running' ? '●' : '■';
+      const statusColor = srv.serverState === 'running' ? '#22c55e' : '#ef4444';
+      let html = `<div onclick="selectDashboardNode('server', null)" style="padding:5px 8px; border-radius:4px; cursor:pointer; background:${rootSel ? 'rgba(56,189,248,0.22)' : 'transparent'}; font-weight:600;">
+        <span style="color:${statusColor}; margin-right:4px;">${statusIcon}</span>[${esc(srv.serverName)}] FTP
+      </div>`;
+      html += `<div style="padding:3px 8px 3px 22px; color:var(--muted); font-size:12px;">└ ${clients.length} clients</div>`;
+      for (const c of clients) {
+        const sel = dashSelectedType === 'client' && dashSelectedToken === c.sessionToken;
+        html += `<div onclick="selectDashboardNode('client', '${esc(c.sessionToken)}')" oncontextmenu="showDashContextMenu(event, '${esc(c.sessionToken)}')"
+          style="padding:4px 8px 4px 36px; border-radius:4px; cursor:pointer; background:${sel ? 'rgba(56,189,248,0.25)' : 'transparent'}; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
+          ├ ${esc(c.username)} : ${esc(c.lastCommand || 'IDLE')}
+        </div>`;
+      }
+      tree.innerHTML = html;
+    }
+
+    function renderDashboardInspector() {
+      const tbody = document.getElementById('dash-inspector-body');
+      const title = document.getElementById('dash-inspector-title');
+      if (!tbody || !dashSnapshot) return;
+      let rows = [];
+      if (dashSelectedType === 'client' && dashSelectedToken) {
+        const c = (dashSnapshot.clients || []).find(x => x.sessionToken === dashSelectedToken);
+        if (c) {
+          title.textContent = `セッション詳細情報: ${c.username} (${c.clientIp})`;
+          rows = [
+            ['接続元 IP', c.clientIp],
+            ['ドメイン', c.domainName || 'N/A'],
+            ['コメント', c.memo || 'NOT SET'],
+            ['今のバーチャルディレクトリ', c.currentVirtualDirectory || '/'],
+            ['最後のダウンロードスピード', `${Number(c.lastDownloadSpeedKbps || 0).toFixed(2)} KB/s`],
+            ['最後のアップロードスピード', `${Number(c.lastUploadSpeedKbps || 0).toFixed(2)} KB/s`],
+            ['トータルダウンロード', formatBytes(c.sessionDownloadBytes)],
+            ['トータルアップロード', formatBytes(c.sessionUploadBytes)],
+            ['トランスファー', c.transferDisplay || '0/0 bytes'],
+            ['クライアントタイプ', c.clientType || 'Unknown'],
+            ['リアルタイムの速度', `${Number(c.realtimeSpeedKbps || 0).toFixed(2)} KB/s`],
+            ['転送残り時間', c.estimatedRemainingDisplay || '-'],
+            ['接続時間', c.connectedDurationDisplay || '0sec'],
+            ['無活動時間', c.idleDurationDisplay || '0sec'],
+            ['レート', c.rateLimitDisplay || 'unlimited'],
+            ['ダウンロードされました', formatBytes(c.userDownloadedBytes)],
+            ['アップロードされました', formatBytes(c.userUploadedBytes)],
+            ['レベル', c.userLevel || 'Normal'],
+            ['グループ', c.groupNames || '-']
+          ];
+        }
+      }
+      if (rows.length === 0) {
+        const s = dashSnapshot.server;
+        title.textContent = `サーバー詳細ステータス: [${s.serverName}] FTP`;
+        rows = [
+          ['アドレス', s.address || '0.0.0.0'],
+          ['LAN IP', s.lanIps || '127.0.0.1'],
+          ['ポート', s.portsDisplay || '21 (Explicit FTPS)'],
+          ['最大ユーザー', String(s.maxUsers ?? 100)],
+          ['タイムアウト', `${s.timeoutSeconds ?? 300} sec`],
+          ['スタートアップ時間', formatLogTimestamp(s.startupTimeUtc)],
+          ['サーバー状態', s.serverState || 'running'],
+          ['アウトプット', formatBytes(s.outputBytesTotal)],
+          ['インプット', formatBytes(s.inputBytesTotal)]
+        ];
+      }
+      tbody.innerHTML = rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><code>${esc(v)}</code></td></tr>`).join('');
+    }
+
+    async function kickSelectedSession() {
+      if (!dashSelectedToken) return;
+      const r = await api(`/api/v1/sessions/${encodeURIComponent(dashSelectedToken)}/disconnect`, 'POST');
+      if (r.ok) {
+        dashSelectedType = 'server';
+        dashSelectedToken = null;
+        await loadDashboard();
+      }
+    }
+
+    async function kickContextSession() {
+      hideDashContextMenu();
+      const tok = dashContextToken || dashSelectedToken;
+      if (!tok) return;
+      await api(`/api/v1/sessions/${encodeURIComponent(tok)}/disconnect`, 'POST');
+      dashSelectedType = 'server';
+      dashSelectedToken = null;
+      await loadDashboard();
+    }
+
+    let cachedUsers = [];
+    let cachedGroups = [];
+    let selectedUserId = null;
+    let userSortKey = 'username';
+    let userSortAsc = true;
+    let wizStep = 1;
+    let detailIpPatterns = [];
+
+    function formatBytes(bytes) {
+      const b = Number(bytes || 0);
+      if (b >= 1024 ** 4) return (b / (1024 ** 4)).toFixed(2) + ' TB';
+      if (b >= 1024 ** 3) return (b / (1024 ** 3)).toFixed(2) + ' GB';
+      if (b >= 1024 ** 2) return (b / (1024 ** 2)).toFixed(2) + ' MB';
+      return (b / 1024).toFixed(2) + ' KB';
+    }
+
+    function formatDateYmd(iso) {
+      if (!iso) return 'never';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return 'never';
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+    }
+
+    function formatDateTimeYmdHm(iso) {
+      if (!iso) return 'never';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return 'never';
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+
+    function resolveUserGroupLabel(u) {
+      const gids = u.groupIds || [];
+      if (gids.length === 0) return '-';
+      const map = Object.fromEntries(cachedGroups.map(g => [g.id, g.name]));
+      const names = gids.map(id => map[id] || id).filter(Boolean);
+      return names.length > 0 ? names.join(', ') : '-';
+    }
+
+    function sortUsers(key) {
+      if (userSortKey === key) userSortAsc = !userSortAsc;
+      else { userSortKey = key; userSortAsc = true; }
+      renderUsersTable();
+    }
+
+    function renderUsersTable() {
+      const tbody = document.getElementById('users-tbody');
+      const sorted = [...cachedUsers].sort((a, b) => {
+        let va, vb;
+        if (userSortKey === 'group') { va = resolveUserGroupLabel(a); vb = resolveUserGroupLabel(b); }
+        else if (userSortKey === 'uploadedBytes' || userSortKey === 'downloadedBytes') { va = Number(a[userSortKey] || 0); vb = Number(b[userSortKey] || 0); }
+        else if (userSortKey === 'isEnabled') { va = a.isEnabled ? 1 : 0; vb = b.isEnabled ? 1 : 0; }
+        else if (userSortKey === 'expiresAtUtc' || userSortKey === 'lastOnlineAtUtc') {
+          va = a[userSortKey] ? new Date(a[userSortKey]).getTime() : 0;
+          vb = b[userSortKey] ? new Date(b[userSortKey]).getTime() : 0;
+        }
+        else { va = String(a[userSortKey] || '').toLowerCase(); vb = String(b[userSortKey] || '').toLowerCase(); }
+        if (va < vb) return userSortAsc ? -1 : 1;
+        if (va > vb) return userSortAsc ? 1 : -1;
+        return 0;
+      });
+      tbody.innerHTML = sorted.map(u => {
+        const sel = u.id === selectedUserId ? 'selected' : '';
+        return `<tr class="user-row ${sel}" onclick="selectUserRow('${esc(u.id)}')" ondblclick="selectUserRow('${esc(u.id)}'); openDetailModal();">
+          <td>${esc(u.username)}</td>
+          <td>${esc(u.userLevel || 'Normal')}</td>
+          <td>${esc(resolveUserGroupLabel(u))}</td>
+          <td>${u.isEnabled ? 'yes' : 'no'}</td>
+          <td>${esc(formatDateYmd(u.expiresAtUtc))}</td>
+          <td>${esc(formatDateTimeYmdHm(u.lastOnlineAtUtc))}</td>
+          <td>${esc(formatBytes(u.uploadedBytes))}</td>
+          <td>${esc(formatBytes(u.downloadedBytes))}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function selectUserRow(id) {
+      selectedUserId = id;
+      renderUsersTable();
+      const u = cachedUsers.find(x => x.id === id);
+      document.getElementById('user-op-msg').textContent = u ? `選択中: ${u.username}` : '';
+    }
+
+    async function loadUsers() {
+      const [uRes, gRes] = await Promise.all([api('/api/v1/users'), api('/api/v1/groups')]);
+      if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+      if (!uRes.ok || !Array.isArray(uRes.data)) {
+        document.getElementById('users-tbody').innerHTML = `<tr><td colspan="8">${esc(JSON.stringify(uRes.data))}</td></tr>`;
+        return;
+      }
+      cachedUsers = uRes.data;
+      if (selectedUserId && !cachedUsers.some(u => u.id === selectedUserId)) selectedUserId = null;
+      renderUsersTable();
+    }
+
+    async function deleteSelectedUser() {
+      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      const u = cachedUsers.find(x => x.id === selectedUserId);
+      if (!confirm(`ユーザー "${u ? u.username : selectedUserId}" を削除しますか？`)) return;
+      await api(`/api/v1/users/${selectedUserId}`, 'DELETE');
+      selectedUserId = null;
+      await loadUsers();
+      document.getElementById('user-op-msg').textContent = 'ユーザーを削除しました。';
+    }
+
+    async function setSelectedUserEnabled(enabled) {
+      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      const r = await api(`/api/v1/users/${selectedUserId}/status`, 'PATCH', { isEnabled: enabled });
+      if (r.ok) {
+        await loadUsers();
+        document.getElementById('user-op-msg').textContent = enabled ? 'ユーザーを許可 (yes) にしました。' : 'ユーザーを禁止 (no) にしました。';
+      }
+    }
+
+    function populateGroupSelect(selectId, selectedGid) {
+      const sel = document.getElementById(selectId);
+      const opts = ['<option value="">- (グループなし) -</option>'];
+      for (const g of cachedGroups) {
+        const s = g.id === selectedGid ? 'selected' : '';
+        opts.push(`<option value="${esc(g.id)}" ${s}>${esc(g.name)}</option>`);
+      }
+      sel.innerHTML = opts.join('');
+    }
+
+    // 4-Step Add Wizard
+    function openAddWizard() {
+      wizStep = 1;
+      document.getElementById('wiz-user').value = '';
+      document.getElementById('wiz-pass').value = '';
+      document.getElementById('wiz-new-group').value = '';
+      document.getElementById('wiz-home').value = '/';
+      document.getElementById('wiz-home').disabled = true;
+      document.querySelector('input[name="wiz-lvl"][value="Normal"]').checked = true;
+      document.querySelector('input[name="wiz-fs"][value="default"]').checked = true;
+      document.getElementById('wiz-ignore-ip').checked = false;
+      document.getElementById('wiz-ignore-max').checked = false;
+      document.getElementById('wiz-bw-enable').checked = false;
+      document.getElementById('wiz-bw-kbps').value = '0';
+      document.getElementById('wiz-bw-kbps').disabled = true;
+      document.getElementById('wiz-temp-account').checked = false;
+      document.getElementById('wiz-err').textContent = '';
+      populateGroupSelect('wiz-group-select', '');
+      updateWizStepUi();
+      document.getElementById('add-wizard-modal').classList.remove('hidden');
+    }
+    function closeAddWizard() { document.getElementById('add-wizard-modal').classList.add('hidden'); }
+    function toggleWizFs() {
+      const custom = document.querySelector('input[name="wiz-fs"]:checked').value === 'custom';
+      document.getElementById('wiz-home').disabled = !custom;
+      if (!custom) document.getElementById('wiz-home').value = '/';
+    }
+    function autoGenerateWizardPassword() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+      const buf = new Uint32Array(14);
+      crypto.getRandomValues(buf);
+      let pwd = '';
+      for (let i = 0; i < buf.length; i++) pwd += chars[buf[i] % chars.length];
+      document.getElementById('wiz-pass').value = pwd;
+    }
+    function updateWizStepUi() {
+      for (let i = 1; i <= 4; i++) document.getElementById(`wiz-step-${i}`).classList.toggle('hidden', i !== wizStep);
+      document.getElementById('wiz-step-label').textContent = `Step ${wizStep} / 4`;
+      document.getElementById('wiz-btn-prev').disabled = wizStep === 1;
+      document.getElementById('wiz-btn-next').classList.toggle('hidden', wizStep === 4);
+      document.getElementById('wiz-btn-finish').classList.toggle('hidden', wizStep !== 4);
+    }
+    function wizPrev() { if (wizStep > 1) { wizStep--; updateWizStepUi(); } }
+    function wizNext() {
+      document.getElementById('wiz-err').textContent = '';
+      if (wizStep === 1 && (!v('wiz-user').trim() || v('wiz-pass').length < 8)) {
+        document.getElementById('wiz-err').textContent = 'ユーザー名と8文字以上のパスワードを入力してください。';
+        return;
+      }
+      if (wizStep < 4) { wizStep++; updateWizStepUi(); }
+    }
+    async function finishAddWizard() {
+      document.getElementById('wiz-err').textContent = '';
+      let gid = v('wiz-group-select');
+      const newGrp = v('wiz-new-group').trim();
+      if (newGrp) {
+        const gr = await api('/api/v1/groups', 'POST', { name: newGrp, description: '', isEnabled: true });
+        if (!gr.ok) { document.getElementById('wiz-err').textContent = extractApiError(gr); return; }
+        gid = gr.data.id;
+      }
+      const bwEnabled = document.getElementById('wiz-bw-enable').checked;
+      const kbps = bwEnabled ? Number(v('wiz-bw-kbps') || 0) : 0;
+      const isTemp = document.getElementById('wiz-temp-account').checked;
+      const expiresAtUtc = isTemp ? new Date(Date.now() + 3 * 86400 * 1000).toISOString() : null;
+      const lvl = document.querySelector('input[name="wiz-lvl"]:checked').value;
+      const home = document.querySelector('input[name="wiz-fs"]:checked').value === 'custom' ? (v('wiz-home').trim() || '/') : '/';
+      const r = await api('/api/v1/users', 'POST', {
+        username: v('wiz-user').trim(),
+        password: v('wiz-pass'),
+        isEnabled: true,
+        homeVirtualPath: home || '/',
+        maxConcurrentSessions: 0,
+        maxConcurrentTransfers: 0,
+        bandwidthLimitBps: kbps * 1024,
+        groupIds: gid ? [gid] : null,
+        groupId: gid || null,
+        userLevel: lvl || 'Normal',
+        expiresAtUtc: expiresAtUtc || null,
+        uploadSpeedLimitKbps: kbps,
+        downloadSpeedLimitKbps: kbps,
+        ignoreIpCheck: document.getElementById('wiz-ignore-ip').checked,
+        ignoreMaxUsersLimit: document.getElementById('wiz-ignore-max').checked,
+        allowedIpPatterns: [],
+        memo: ''
+      });
+      if (!r.ok) { document.getElementById('wiz-err').textContent = extractApiError(r); return; }
+      closeAddWizard();
+      await loadUsers();
+      selectUserRow(r.data.id);
+      document.getElementById('user-op-msg').textContent = `ユーザー "${r.data.username}" を作成しました。`;
+    }
+
+    // Group Modal
+    async function openGroupModal() {
+      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      const u = cachedUsers.find(x => x.id === selectedUserId);
+      document.getElementById('grp-target-user').textContent = u ? u.username : '';
+      await renderGroupModalTable(u ? (u.groupIds || [])[0] || '' : '');
+      document.getElementById('group-modal').classList.remove('hidden');
+    }
+    function closeGroupModal() { document.getElementById('group-modal').classList.add('hidden'); }
+    async function renderGroupModalTable(selectedGid) {
+      const gRes = await api('/api/v1/groups');
+      if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+      populateGroupSelect('grp-user-select', selectedGid);
+      const memberCounts = {};
+      for (const u of cachedUsers) for (const gid of (u.groupIds || [])) memberCounts[gid] = (memberCounts[gid] || 0) + 1;
+      document.getElementById('groups-tbody').innerHTML = cachedGroups.map(g => `<tr>
+        <td>${esc(g.name)}</td>
+        <td><code>${esc(g.id)}</code></td>
+        <td>${memberCounts[g.id] || 0}</td>
+        <td><button class="danger" onclick="deleteGroupFromModal('${esc(g.id)}')">削除</button></td>
+      </tr>`).join('');
+    }
+    async function applyUserGroupChange() {
+      if (!selectedUserId) return;
+      const gid = v('grp-user-select');
+      const r = await api(`/api/v1/users/${selectedUserId}/groups`, 'PUT', { groupIds: gid ? [gid] : [] });
+      if (r.ok) { closeGroupModal(); await loadUsers(); document.getElementById('user-op-msg').textContent = '所属グループを変更しました。'; }
+    }
+    async function createGroupFromModal() {
+      const name = v('g-name').trim();
+      if (!name) return;
+      await api('/api/v1/groups', 'POST', { name, description: v('g-desc'), isEnabled: true });
+      document.getElementById('g-name').value = '';
+      document.getElementById('g-desc').value = '';
+      await renderGroupModalTable(v('grp-user-select'));
+    }
+    async function deleteGroupFromModal(gid) {
+      await api(`/api/v1/groups/${gid}`, 'DELETE');
+      await loadUsers();
+      await renderGroupModalTable('');
+    }
+
+    // 2-Column User Management Detail Modal
+    async function openDetailModal() {
+      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      const sw = document.getElementById('det-user-switch');
+      sw.innerHTML = cachedUsers.map(u => `<option value="${esc(u.id)}" ${u.id === selectedUserId ? 'selected' : ''}>${esc(u.username)}</option>`).join('');
+      await loadDetailFields(selectedUserId);
+      document.getElementById('detail-modal').classList.remove('hidden');
+    }
+    function closeDetailModal() { document.getElementById('detail-modal').classList.add('hidden'); }
+    async function switchDetailUser(uid) {
+      selectedUserId = uid;
+      renderUsersTable();
+      await loadDetailFields(uid);
+    }
+    async function loadDetailFields(uid) {
+      const u = cachedUsers.find(x => x.id === uid);
+      if (!u) return;
+      document.getElementById('det-err').textContent = '';
+      document.getElementById('det-pass').value = '';
+      document.getElementById('det-last-online').textContent = formatDateTimeYmdHm(u.lastOnlineAtUtc);
+      populateGroupSelect('det-group-select', (u.groupIds || [])[0] || '');
+      document.getElementById('det-level').value = u.userLevel || 'Normal';
+      document.getElementById('det-memo').value = u.memo || '';
+      const hasExp = !!u.expiresAtUtc;
+      document.getElementById('det-exp-enable').checked = hasExp;
+      document.getElementById('det-exp-date').disabled = !hasExp;
+      document.getElementById('det-exp-date').value = hasExp ? new Date(u.expiresAtUtc).toISOString().slice(0, 10) : '';
+      document.getElementById('det-enabled').checked = !!u.isEnabled;
+      document.getElementById('det-ignore-ip').checked = !!u.ignoreIpCheck;
+      document.getElementById('det-ignore-max').checked = !!u.ignoreMaxUsersLimit;
+      document.getElementById('det-dl-kbps').value = u.downloadSpeedLimitKbps || 0;
+      document.getElementById('det-ul-kbps').value = u.uploadSpeedLimitKbps || 0;
+      document.getElementById('det-up-bytes').textContent = formatBytes(u.uploadedBytes);
+      document.getElementById('det-down-bytes').textContent = formatBytes(u.downloadedBytes);
+      detailIpPatterns = [...(u.allowedIpPatterns || [])];
+      renderDetailIpList();
+      const customFs = u.homeVirtualPath && u.homeVirtualPath !== '/';
+      document.querySelector(`input[name="det-fs"][value="${customFs ? 'custom' : 'default'}"]`).checked = true;
+      document.getElementById('det-home').value = u.homeVirtualPath || '/';
+      document.getElementById('det-home').disabled = !customFs;
+      const [mRes, aRes] = await Promise.all([api('/api/v1/mounts'), api('/api/v1/acls')]);
+      const userAcls = (aRes.ok && Array.isArray(aRes.data)) ? aRes.data.filter(a => a.principalId === u.id || (u.groupIds || []).includes(a.principalId)) : [];
+      const mounts = (mRes.ok && Array.isArray(mRes.data)) ? mRes.data.map(m => `${m.virtualPath} (${m.isReadOnly ? 'RO' : 'RW'})`) : [];
+      document.getElementById('det-vfs-summary').textContent = `Mounts: ${mounts.join(', ') || 'None'}\nACL Rules: ${userAcls.length}`;
+    }
+    function toggleDetFs() {
+      const custom = document.querySelector('input[name="det-fs"]:checked').value === 'custom';
+      document.getElementById('det-home').disabled = !custom;
+      if (!custom) document.getElementById('det-home').value = '/';
+    }
+    function renderDetailIpList() {
+      document.getElementById('det-ip-list').innerHTML = detailIpPatterns.map((p, idx) =>
+        `<li><code>${esc(p)}</code> <button class="small" onclick="removeDetailIpPattern(${idx})">削除</button></li>`
+      ).join('');
+    }
+    function addDetailIpPattern() {
+      const val = v('det-ip-input').trim();
+      if (!val) return;
+      detailIpPatterns.push(val);
+      document.getElementById('det-ip-input').value = '';
+      renderDetailIpList();
+    }
+    function removeDetailIpPattern(idx) { detailIpPatterns.splice(idx, 1); renderDetailIpList(); }
+    async function inlineCreateGroupInDetail() {
+      const name = prompt('新規グループ名を入力してください:');
+      if (!name || !name.trim()) return;
+      const gr = await api('/api/v1/groups', 'POST', { name: name.trim(), description: '', isEnabled: true });
+      if (gr.ok) {
+        const gRes = await api('/api/v1/groups');
+        if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+        populateGroupSelect('det-group-select', gr.data.id);
+      }
+    }
+    async function resetDetailTransferStats() {
+      if (!selectedUserId) return;
+      const r = await api(`/api/v1/users/${selectedUserId}/reset-stats`, 'POST');
+      if (r.ok) {
+        document.getElementById('det-up-bytes').textContent = '0.00 KB';
+        document.getElementById('det-down-bytes').textContent = '0.00 KB';
+        await loadUsers();
+      }
+    }
+    function jumpToAclFromDetail() {
+      closeDetailModal();
+      showScreen('SCR-030');
+      loadMounts();
+      loadAcls();
+      document.getElementById('vfs-acl-details').open = true;
+    }
+    async function saveDetailModal() {
+      const u = cachedUsers.find(x => x.id === selectedUserId);
+      if (!u) return;
+      const expEnabled = document.getElementById('det-exp-enable').checked;
+      const expDate = v('det-exp-date');
+      const expiresAtUtc = expEnabled && expDate ? new Date(expDate + 'T23:59:59Z').toISOString() : null;
+      const gid = v('det-group-select');
+      const dlKbps = Number(v('det-dl-kbps') || 0);
+      const ulKbps = Number(v('det-ul-kbps') || 0);
+      const home = document.querySelector('input[name="det-fs"]:checked').value === 'custom' ? (v('det-home').trim() || '/') : '/';
+      const r = await api(`/api/v1/users/${u.id}`, 'PUT', {
+        username: u.username,
+        password: v('det-pass') || null,
+        isEnabled: document.getElementById('det-enabled').checked,
+        homeVirtualPath: home,
+        maxConcurrentSessions: u.maxConcurrentSessions || 0,
+        maxConcurrentTransfers: u.maxConcurrentTransfers || 0,
+        bandwidthLimitBps: Math.max(dlKbps, ulKbps) * 1024,
+        groupIds: gid ? [gid] : [],
+        userLevel: v('det-level'),
+        expiresAtUtc,
+        uploadSpeedLimitKbps: ulKbps,
+        downloadSpeedLimitKbps: dlKbps,
+        ignoreIpCheck: document.getElementById('det-ignore-ip').checked,
+        ignoreMaxUsersLimit: document.getElementById('det-ignore-max').checked,
+        allowedIpPatterns: detailIpPatterns,
+        memo: v('det-memo'),
+        resetTransferStats: false
+      });
+      if (!r.ok) { document.getElementById('det-err').textContent = extractApiError(r); return; }
+      closeDetailModal();
+      await loadUsers();
+      selectUserRow(u.id);
+      document.getElementById('user-op-msg').textContent = `ユーザー "${u.username}" を保存しました。`;
+    }
+    let cachedMounts = [];
+    let selectedMountId = null;
+    let mwizStep = 1;
+
+    function readMask4(rId, wId, dId, lId) {
+      let m = 0;
+      if (document.getElementById(rId).checked) m |= 1;
+      if (document.getElementById(lId).checked) m |= 2;
+      if (document.getElementById(wId).checked) m |= 4;
+      if (document.getElementById(dId).checked) m |= 8;
+      if ((m & 4) !== 0) m |= 16 | 32; // Write implies Rename/CreateDir in basic mode
+      return m;
+    }
+    function writeMask4(mask, rId, wId, dId, lId) {
+      document.getElementById(rId).checked = (mask & 1) !== 0;
+      document.getElementById(lId).checked = (mask & 2) !== 0;
+      document.getElementById(wId).checked = (mask & 4) !== 0;
+      document.getElementById(dId).checked = (mask & 8) !== 0;
+    }
+    function populateOwnerSelects(uId, gId, selectedU, selectedG) {
+      document.getElementById(uId).innerHTML = ['<option value="">- (未指定) -</option>', ...cachedUsers.map(u => `<option value="${esc(u.id)}" ${u.id === selectedU ? 'selected' : ''}>${esc(u.username)}</option>`)].join('');
+      document.getElementById(gId).innerHTML = ['<option value="">- (未指定) -</option>', ...cachedGroups.map(g => `<option value="${esc(g.id)}" ${g.id === selectedG ? 'selected' : ''}>${esc(g.name)}</option>`)].join('');
+    }
+    async function loadMounts() {
+      const [mRes, uRes, gRes] = await Promise.all([api('/api/v1/mounts'), api('/api/v1/users'), api('/api/v1/groups')]);
+      if (uRes.ok && Array.isArray(uRes.data)) cachedUsers = uRes.data;
+      if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+      if (mRes.ok && Array.isArray(mRes.data)) cachedMounts = mRes.data;
+      if (!selectedMountId && cachedMounts.length > 0) selectedMountId = cachedMounts[0].id;
+      if (selectedMountId && !cachedMounts.some(m => m.id === selectedMountId)) selectedMountId = cachedMounts[0]?.id || null;
+      renderMountList();
+      if (selectedMountId) selectMountRow(selectedMountId);
+      else populateOwnerSelects('vfs-owner-user', 'vfs-owner-group', '', '');
+    }
+    function renderMountList() {
+      document.getElementById('vfs-mount-list').innerHTML = cachedMounts.map(m => {
+        const bg = m.id === selectedMountId ? 'background:rgba(56,189,248,0.25);' : '';
+        return `<div onclick="selectMountRow('${esc(m.id)}')" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);${bg}"><strong>${esc(m.virtualPath)}</strong></div>`;
+      }).join('');
+    }
+    function selectMountRow(id) {
+      selectedMountId = id;
+      renderMountList();
+      const m = cachedMounts.find(x => x.id === id);
+      if (!m) return;
+      document.getElementById('vfs-phys-paths').value = m.rootPathOrConfig || (m.physicalPaths || []).join(';');
+      document.getElementById('vfs-vpath').value = m.virtualPath || '/';
+      document.getElementById('vfs-ro').checked = !!m.isReadOnly;
+      document.getElementById('vfs-enabled').checked = m.isEnabled !== false;
+      populateOwnerSelects('vfs-owner-user', 'vfs-owner-group', m.ownerUserId || '', m.ownerGroupId || '');
+      writeMask4(m.ownerPermissionsMask ?? 63, 'perm-o-read', 'perm-o-write', 'perm-o-del', 'perm-o-list');
+      writeMask4(m.groupPermissionsMask ?? 0, 'perm-g-read', 'perm-g-write', 'perm-g-del', 'perm-g-list');
+      writeMask4(m.otherPermissionsMask ?? 0, 'perm-x-read', 'perm-x-write', 'perm-x-del', 'perm-x-list');
+      document.getElementById('vfs-quota-kb').value = m.diskQuotaKb || 0;
+      document.getElementById('vfs-dl-kbps').value = m.downloadSpeedLimitKbps || 0;
+      document.getElementById('vfs-ul-kbps').value = m.uploadSpeedLimitKbps || 0;
+      document.getElementById('vfs-enforce-read').checked = !!m.enforceReadOnCwdAndList;
+      document.getElementById('acl-path').value = m.virtualPath || '/';
+    }
+    function appendVfsPhysicalPath() {
+      const add = v('vfs-phys-add').trim();
+      if (!add) return;
+      const cur = v('vfs-phys-paths').trim();
+      document.getElementById('vfs-phys-paths').value = cur ? `${cur};${add}` : add;
+      document.getElementById('vfs-phys-add').value = '';
+    }
+    async function testVfsMount() {
+      const r = await api('/api/v1/mounts/test-connection', 'POST', { providerType: 'Local', rootPathOrConfig: v('vfs-phys-paths') });
+      document.getElementById('vfs-op-msg').textContent = r.data?.message || JSON.stringify(r.data);
+    }
+    async function saveSelectedMount() {
+      if (!selectedMountId) return;
+      const phys = v('vfs-phys-paths').split(';').map(s => s.trim()).filter(Boolean);
+      const r = await api(`/api/v1/mounts/${selectedMountId}`, 'PUT', {
+        virtualPath: v('vfs-vpath').trim(),
+        providerType: 'Local',
+        rootPathOrConfig: phys.join(';'),
+        physicalPaths: phys,
+        isReadOnly: document.getElementById('vfs-ro').checked,
+        isEnabled: document.getElementById('vfs-enabled').checked,
+        ownerUserId: v('vfs-owner-user') || null,
+        ownerGroupId: v('vfs-owner-group') || null,
+        ownerPermissionsMask: readMask4('perm-o-read', 'perm-o-write', 'perm-o-del', 'perm-o-list'),
+        groupPermissionsMask: readMask4('perm-g-read', 'perm-g-write', 'perm-g-del', 'perm-g-list'),
+        otherPermissionsMask: readMask4('perm-x-read', 'perm-x-write', 'perm-x-del', 'perm-x-list'),
+        diskQuotaKb: Number(v('vfs-quota-kb') || 0),
+        downloadSpeedLimitKbps: Number(v('vfs-dl-kbps') || 0),
+        uploadSpeedLimitKbps: Number(v('vfs-ul-kbps') || 0),
+        enforceReadOnCwdAndList: document.getElementById('vfs-enforce-read').checked
+      });
+      document.getElementById('vfs-op-msg').textContent = r.ok ? '仮想パス設定を保存しました。' : extractApiError(r);
+      if (r.ok) { await loadMounts(); await loadAcls(); }
+    }
+    async function deleteSelectedMount() {
+      if (!selectedMountId) return;
+      await api(`/api/v1/mounts/${selectedMountId}`, 'DELETE');
+      selectedMountId = null;
+      await loadMounts();
+    }
+    function openMountWizard() {
+      mwizStep = 1;
+      document.getElementById('mwiz-phys').value = '';
+      document.getElementById('mwiz-vpath').value = '/document';
+      document.getElementById('mwiz-err').textContent = '';
+      populateOwnerSelects('mwiz-owner-user', 'mwiz-owner-group', '', '');
+      updateMountWizUi();
+      document.getElementById('mount-wizard-modal').classList.remove('hidden');
+    }
+    function closeMountWizard() { document.getElementById('mount-wizard-modal').classList.add('hidden'); }
+    function updateMountWizUi() {
+      document.getElementById('mwiz-step-1').classList.toggle('hidden', mwizStep !== 1);
+      document.getElementById('mwiz-step-2').classList.toggle('hidden', mwizStep !== 2);
+      document.getElementById('mwiz-step-label').textContent = `Step ${mwizStep} / 2`;
+      document.getElementById('mwiz-btn-prev').disabled = mwizStep === 1;
+      document.getElementById('mwiz-btn-next').classList.toggle('hidden', mwizStep === 2);
+      document.getElementById('mwiz-btn-finish').classList.toggle('hidden', mwizStep !== 2);
+    }
+    function mwizPrev() { if (mwizStep > 1) { mwizStep--; updateMountWizUi(); } }
+    function mwizNext() {
+      document.getElementById('mwiz-err').textContent = '';
+      if (!v('mwiz-phys').trim() || !v('mwiz-vpath').trim()) {
+        document.getElementById('mwiz-err').textContent = '物理パスと仮想パスを入力してください。';
+        return;
+      }
+      mwizStep = 2; updateMountWizUi();
+    }
+    async function finishMountWizard() {
+      const phys = v('mwiz-phys').split(';').map(s => s.trim()).filter(Boolean);
+      const r = await api('/api/v1/mounts', 'POST', {
+        virtualPath: v('mwiz-vpath').trim(),
+        providerType: 'Local',
+        rootPathOrConfig: phys.join(';'),
+        physicalPaths: phys,
+        isReadOnly: false,
+        isEnabled: true,
+        ownerUserId: v('mwiz-owner-user') || null,
+        ownerGroupId: v('mwiz-owner-group') || null,
+        ownerPermissionsMask: readMask4('mwiz-o-read', 'mwiz-o-write', 'mwiz-o-del', 'mwiz-o-list'),
+        groupPermissionsMask: readMask4('mwiz-g-read', 'mwiz-g-write', 'mwiz-g-del', 'mwiz-g-list'),
+        otherPermissionsMask: readMask4('mwiz-x-read', 'mwiz-x-write', 'mwiz-x-del', 'mwiz-x-list'),
+        diskQuotaKb: 0,
+        downloadSpeedLimitKbps: 0,
+        uploadSpeedLimitKbps: 0,
+        enforceReadOnCwdAndList: false
+      });
+      if (!r.ok) { document.getElementById('mwiz-err').textContent = extractApiError(r); return; }
+      closeMountWizard();
+      selectedMountId = r.data.id;
+      await loadMounts();
+      await loadAcls();
+    }
+
+    function onSelectAclPrincipal() {
+      const val = v('acl-principal-select');
+      if (!val) return;
+      const [ptype, pid] = val.split('|');
+      document.getElementById('acl-ptype').value = ptype;
+      document.getElementById('acl-pid').value = pid;
+    }
+
+    async function loadAcls() {
+      const [aRes, uRes, gRes, mRes] = await Promise.all([
+        api('/api/v1/acls'), api('/api/v1/users'), api('/api/v1/groups'), api('/api/v1/mounts')
+      ]);
+      principalNameMap = {};
+      const sel = document.getElementById('acl-principal-select');
+      const opts = ['<option value="">-- ユーザー / グループを選択 --</option>'];
+      if (uRes.ok && Array.isArray(uRes.data)) {
+        for (const u of uRes.data) {
+          principalNameMap['User:' + u.id] = `[User] ${u.username}`;
+          opts.push(`<option value="User|${esc(u.id)}">[User] ${esc(u.username)} (${esc(u.id)})</option>`);
+        }
+      }
+      if (gRes.ok && Array.isArray(gRes.data)) {
+        for (const g of gRes.data) {
+          principalNameMap['Group:' + g.id] = `[Group] ${g.name}`;
+          opts.push(`<option value="Group|${esc(g.id)}">[Group] ${esc(g.name)} (${esc(g.id)})</option>`);
+        }
+      }
+      sel.innerHTML = opts.join('');
+
+      const dl = document.getElementById('mount-path-list');
+      if (mRes.ok && Array.isArray(mRes.data)) {
+        dl.innerHTML = ['<option value="/">', ...mRes.data.map(m => `<option value="${esc(m.virtualPath)}">`)].join('');
+      }
+
+      const tbody = document.getElementById('acls-tbody');
+      if (!aRes.ok || !Array.isArray(aRes.data)) { tbody.innerHTML = `<tr><td colspan="4">${esc(JSON.stringify(aRes.data))}</td></tr>`; return; }
+      tbody.innerHTML = aRes.data.map(a => {
+        const label = principalNameMap[`${a.principalType}:${a.principalId}`] || `[${a.principalType}] ${a.principalId}`;
+        return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td></tr>`;
+      }).join('');
+    }
+
+    async function saveAcl() {
+      let mask = 0;
+      if (document.getElementById('p-read').checked) mask |= 1;
+      if (document.getElementById('p-list').checked) mask |= 2;
+      if (document.getElementById('p-write').checked) mask |= 4;
+      if (document.getElementById('p-del').checked) mask |= 8;
+      if (document.getElementById('p-ren').checked) mask |= 16;
+      if (document.getElementById('p-mkdir').checked) mask |= 32;
+      const r = await api('/api/v1/acls', 'PUT', {
+        virtualPathPrefix: v('acl-path'), principalType: v('acl-ptype'), principalId: v('acl-pid'),
+        effect: v('acl-effect'), permissionsMask: mask, inheritToChildren: true
+      });
+      out('acl-save-out', r.data);
+      await loadAcls();
+    }
+
+    async function loadQuotas() { out('quotas-out', (await api('/api/v1/quotas')).data); }
+    async function saveQuota() {
+      out('quotas-out', (await api('/api/v1/quotas', 'PUT', {
+        principalType: v('q-ptype'), principalId: v('q-pid'), mountId: null, maxBytes: Number(v('q-max'))
+      })).data);
+    }
+    async function runTempGc() { out('quotas-out', (await api('/api/v1/maintenance/gc-temp', 'POST')).data); }
+    let settingsAddIps = [];
+    let settingsExIps = [];
+    function togglePlainWarn() { document.getElementById('plaintext-warn').classList.toggle('hidden', !document.getElementById('s-plain').checked); }
+    function renderSettingsIpLists() {
+      const render = (arr, kind) => arr.length === 0
+        ? '<span class="muted">なし</span>'
+        : arr.map((ip, i) => `<span style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 6px;margin:2px;"><code>${esc(ip)}</code><button class="small" type="button" onclick="removeSettingsIp('${kind}',${i})">×</button></span>`).join('');
+      document.getElementById('s-add-ip-list').innerHTML = render(settingsAddIps, 'add');
+      document.getElementById('s-ex-ip-list').innerHTML = render(settingsExIps, 'ex');
+    }
+    function addSettingsIp(kind) {
+      const inp = document.getElementById(kind === 'add' ? 's-add-ip-in' : 's-ex-ip-in');
+      const val = (inp.value || '').trim();
+      if (!val) return;
+      const arr = kind === 'add' ? settingsAddIps : settingsExIps;
+      if (!arr.includes(val)) arr.push(val);
+      inp.value = '';
+      renderSettingsIpLists();
+    }
+    function removeSettingsIp(kind, idx) {
+      if (kind === 'add') settingsAddIps.splice(idx, 1);
+      else settingsExIps.splice(idx, 1);
+      renderSettingsIpLists();
+    }
+    async function loadSettings() {
+      const r = await api('/api/v1/settings');
+      out('settings-out', r.data);
+      if (r.ok && r.data) {
+        const d = r.data;
+        document.getElementById('s-bind').value = d.bindAddress || '0.0.0.0';
+        document.getElementById('s-name').value = d.serverName || 'VirtualFTP Server';
+        document.getElementById('s-tls-policy').value = d.tlsVersionPolicy || 'Tls12And13';
+        document.getElementById('s-exp-en').checked = d.explicitFtpsEnabled ?? true;
+        document.getElementById('s-ftp').value = d.explicitFtpsPort ?? d.ftpPort ?? 21;
+        document.getElementById('s-imp-en').checked = d.implicitFtpsEnabled ?? false;
+        document.getElementById('s-ftps').value = d.implicitFtpsPort ?? 990;
+        document.getElementById('s-plain').checked = d.plainFtpEnabled ?? d.allowPlaintextFtp ?? false;
+        document.getElementById('s-plain-port').value = d.plainFtpPort ?? 2121;
+        document.getElementById('s-protp').checked = d.requireProtP ?? true;
+        document.getElementById('s-https').value = d.managementHttpsPort ?? 8443;
+        document.getElementById('s-pasv-ext').value = d.pasvExternalIp || '';
+        document.getElementById('s-auto-ext').checked = d.autoDetectExternalIp ?? false;
+        const ipMode = d.ipCheckMode || 'Strict';
+        document.querySelectorAll('input[name="s-ipcheck"]').forEach(el => { el.checked = (el.value === ipMode); });
+        document.getElementById('s-maxc').value = d.maxNormalUsers ?? d.maxConnections ?? 100;
+        document.getElementById('s-maxip').value = d.maxConnectionsPerIp ?? 10;
+        document.getElementById('s-pmin').value = d.pasvPortMin ?? 50000;
+        document.getElementById('s-pmax').value = d.pasvPortMax ?? 50100;
+        document.getElementById('s-idle').value = d.idleTimeoutSeconds ?? 300;
+        document.getElementById('s-dl-limit').value = d.globalDownloadSpeedLimitKbps ?? 0;
+        document.getElementById('s-ul-limit').value = d.globalUploadSpeedLimitKbps ?? 0;
+        document.getElementById('s-hidden').checked = d.showHiddenFiles ?? false;
+        document.getElementById('s-chk-data-ip').checked = d.checkDataConnectionIp ?? true;
+        document.getElementById('s-rdns').checked = d.enableReverseDnsLookup ?? false;
+        document.getElementById('s-no-noop').checked = d.disableNoopCommand ?? false;
+        document.getElementById('s-crc32').checked = d.enableUploadCrc32Check ?? false;
+        document.getElementById('s-unauth-files').checked = d.showUnauthorizedFiles ?? false;
+        document.getElementById('s-inq-en').checked = d.inputPacketQuotaEnabled ?? false;
+        document.getElementById('s-inq-mb').value = d.inputPacketQuotaMb ?? 1024;
+        document.getElementById('s-inq-min').value = d.inputPacketWindowMinutes ?? 60;
+        document.getElementById('s-outq-en').checked = d.outputPacketQuotaEnabled ?? false;
+        document.getElementById('s-outq-mb').value = d.outputPacketQuotaMb ?? 1024;
+        document.getElementById('s-outq-min').value = d.outputPacketWindowMinutes ?? 60;
+        document.getElementById('s-multi-ip').checked = d.autoMultiIpDataConnection ?? false;
+        settingsAddIps = Array.isArray(d.additionalServerIps) ? [...d.additionalServerIps] : [];
+        settingsExIps = Array.isArray(d.excludedIps) ? [...d.excludedIps] : [];
+        renderSettingsIpLists();
+        document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
+        togglePlainWarn();
+      }
+    }
+    async function saveSettings() {
+      const explicitPort = Number(v('s-ftp'));
+      const plainEnabled = document.getElementById('s-plain').checked;
+      const maxNormal = Number(v('s-maxc'));
+      const checkedIp = document.querySelector('input[name="s-ipcheck"]:checked');
+      const r = await api('/api/v1/settings', 'PUT', {
+        ftpPort: explicitPort,
+        explicitFtpsEnabled: document.getElementById('s-exp-en').checked,
+        explicitFtpsPort: explicitPort,
+        implicitFtpsEnabled: document.getElementById('s-imp-en').checked,
+        implicitFtpsPort: Number(v('s-ftps')),
+        plainFtpEnabled: plainEnabled,
+        allowPlaintextFtp: plainEnabled,
+        plainFtpPort: Number(v('s-plain-port')),
+        managementHttpsPort: Number(v('s-https')),
+        requireProtP: document.getElementById('s-protp').checked,
+        bindAddress: v('s-bind').trim() || '0.0.0.0',
+        serverName: v('s-name').trim() || 'VirtualFTP Server',
+        tlsVersionPolicy: v('s-tls-policy') || 'Tls12And13',
+        pasvExternalIp: v('s-pasv-ext').trim() || null,
+        autoDetectExternalIp: document.getElementById('s-auto-ext').checked,
+        ipCheckMode: checkedIp ? checkedIp.value : 'Strict',
+        maxConnections: maxNormal,
+        maxNormalUsers: maxNormal,
+        maxConnectionsPerIp: Number(v('s-maxip')),
+        pasvPortMin: Number(v('s-pmin')),
+        pasvPortMax: Number(v('s-pmax')),
+        idleTimeoutSeconds: Number(v('s-idle')),
+        globalDownloadSpeedLimitKbps: Number(v('s-dl-limit') || 0),
+        globalUploadSpeedLimitKbps: Number(v('s-ul-limit') || 0),
+        showHiddenFiles: document.getElementById('s-hidden').checked,
+        checkDataConnectionIp: document.getElementById('s-chk-data-ip').checked,
+        enableReverseDnsLookup: document.getElementById('s-rdns').checked,
+        disableNoopCommand: document.getElementById('s-no-noop').checked,
+        enableUploadCrc32Check: document.getElementById('s-crc32').checked,
+        showUnauthorizedFiles: document.getElementById('s-unauth-files').checked,
+        inputPacketQuotaEnabled: document.getElementById('s-inq-en').checked,
+        inputPacketQuotaMb: Number(v('s-inq-mb') || 1024),
+        inputPacketWindowMinutes: Number(v('s-inq-min') || 60),
+        outputPacketQuotaEnabled: document.getElementById('s-outq-en').checked,
+        outputPacketQuotaMb: Number(v('s-outq-mb') || 1024),
+        outputPacketWindowMinutes: Number(v('s-outq-min') || 60),
+        autoMultiIpDataConnection: document.getElementById('s-multi-ip').checked,
+        additionalServerIps: settingsAddIps,
+        excludedIps: settingsExIps
+      });
+      out('settings-out', r.ok ? r.data : extractApiError(r));
+      if (r.ok && r.data) {
+        document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${r.data.generation} (適用済み)`;
+      }
+    }
+    async function loadCerts() { out('certs-out', (await api('/api/v1/certificates')).data); }
+    async function uploadCert() {
+      out('certs-out', (await api('/api/v1/certificates', 'POST', {
+        name: v('c-name'), usage: v('c-usage'), certPem: v('c-cert'), privateKeyPem: v('c-key'), isActive: true
+      })).data);
+    }
+    async function loadAdmins() { out('admins-out', (await api('/api/v1/admin-users')).data); }
+    async function createAdmin() {
+      out('admins-out', (await api('/api/v1/admin-users', 'POST', {
+        username: v('a-user'), password: v('a-pass'), role: v('a-role'), ed25519PublicKeyBase64: null, keyIdentifier: null
+      })).data);
+    }
+    async function loadAudits() { out('audit-out', (await api('/api/v1/audit-logs')).data); }
+    async function verifyAudit() { out('audit-out', (await api('/api/v1/audit-logs/verify-integrity', 'POST')).data); }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const r = await api('/api/v1/system/bootstrap-status');
+        if (r.ok && r.data && r.data.isInitialized === false) {
+          isInitialized = false;
+          isAuthenticated = false;
+          updateSidebar();
+          showScreen('SCR-002');
+          return;
+        }
+      } catch {
+        // Fallback to login state
+      }
+      isInitialized = true;
+      isAuthenticated = false;
+      updateSidebar();
+      showScreen('SCR-003');
+    });
+  </script>
+</body>
+</html>

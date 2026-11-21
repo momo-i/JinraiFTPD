@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VirtualFTP.Application/VirtualFTP.Application.csproj" />
+    <Project Path="src/VirtualFTP.Contracts/VirtualFTP.Contracts.csproj" />
+    <Project Path="src/VirtualFTP.Core/VirtualFTP.Core.csproj" />
+    <Project Path="src/VirtualFTP.Desktop/VirtualFTP.Desktop.csproj" />
+    <Project Path="src/VirtualFTP.Engine.Ipc/VirtualFTP.Engine.Ipc.csproj" />
+    <Project Path="src/VirtualFTP.Host/VirtualFTP.Host.csproj" />
+    <Project Path="src/VirtualFTP.Infrastructure/VirtualFTP.Infrastructure.csproj" />
+    <Project Path="src/VirtualFTP.Management.Api/VirtualFTP.Management.Api.csproj" />
+    <Project Path="src/VirtualFTP.Storage.Abstractions/VirtualFTP.Storage.Abstractions.csproj" />
+    <Project Path="src/VirtualFTP.Storage.Local/VirtualFTP.Storage.Local.csproj" />
+    <Project Path="src/VirtualFTP.Vfs/VirtualFTP.Vfs.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VirtualFTP.IntegrationTests/VirtualFTP.IntegrationTests.csproj" />
+    <Project Path="tests/VirtualFTP.UnitTests/VirtualFTP.UnitTests.csproj" />
+  </Folder>
+</Solution>

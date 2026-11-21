@@ -1,0 +1,61 @@
+# 06. 管理API多層認証・画面仕様・入力制約ルール
+
+## 1. 管理API (`VirtualFTP.Management.Api`) 多層認証仕様
+1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。連続5回失敗で15分ロックアウト。
+2. **Passkey (WebAuthn / FIDO2)**：`POST /api/v1/auth/passkey/options` → `/verify`（`Fido2NetLib` 使用、Web UI向け）。
+3. **Ed25519 公開鍵チャレンジ認証**：`POST /api/v1/auth/pubkey/challenge`（32Bナンス・TTL30秒） → `/verify`（Avalonia Desktop GUI がOSキーストア秘密鍵で署名）。
+4. **スコープ付き API トークン**：Bearer トークン認証（DBにはSHA-256ハッシュのみ保存）。
+5. **ローカルOS権限自動認証**：`POST /api/v1/auth/local-bootstrap`（Loopback限定、特権ディレクトリのローカルブートストラップトークン検証）。
+
+## 2. 認証・初期化状態によるメニュー遷移と統合画面仕様
+Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.Desktop`）で共通の画面ID・状態遷移・RBAC制御（`SuperAdmin` / `Operator` / `Auditor`）を採用する。
+
+### 2.1 初期化・認証状態に応じた左メニュー＆画面遷移制御
+- **状態A：システム未初期化（`isInitialized == false`）**：Web UI は `SCR-002` のみ、Desktop は `SCR-001` と `SCR-002` のみ表示し、`SCR-003` および `SCR-010`〜`SCR-043` は非表示とする。
+- **状態B：初期化済み・未ログイン（`isInitialized == true` かつ未認証）**：`SCR-002` を左メニューから完全非表示化し、自動的に `SCR-003 管理者ログイン/MFA` へ遷移する（管理メニューは非表示）。
+- **状態C：ログイン済み（認証完了後）**：`SCR-002`・`SCR-003` を左メニューから非表示化し、ロールに応じた管理メニューと上部ヘッダーの **「ログアウト」ボタン**（押下時にトークン破棄し状態Bの `SCR-003` へ復帰）を表示する。
+
+### 2.2 画面一覧（統合構成）
+- **認証・接続・初回セットアップ**：
+  - `SCR-001` 接続先サーバー選択（Desktop固有）
+  - `SCR-002` **初回セットアップウィザード（全6ステップ・ステップインジケーター・Step 2〜6 `< 戻る` ボタン・冪等再実行対応）**：
+    1. **Step 1（必須）**：Web/Desktop SuperAdmin 作成 → `QRCoder`（`PngByteQRCode`）による正規 PNG QR コード（`qrCodeDataUrl`）、Base32 シークレットコピー、読み取り専用バックアップコード一括コピー → 6桁 TOTP コード疎通検証（またはログイン画面へスキップ）。
+    2. **Step 2（必須）**：FTP 管理グループ（既定 `ftp-admins`）＆ 一般グループ（既定 `ftp-users`）作成（`POST /api/v1/groups`、既存同名グループ時は既存 ID を冪等に引き継ぎ）。
+    3. **Step 3（必須）**：FTP 管理ユーザー作成（既定 `ftpadmin`、ランダム「自動」パスワード生成、レベル既定 `Root`、`ftp-admins` 自動選択。戻る→再実行時は `PUT /api/v1/users/{id}` で冪等更新）。
+    4. **Step 4（必須）**：仮想ルート `/` ＆ `;` 区切り複数物理パス設定（「物理フォルダが存在しない場合は自動作成する」`createDirectoryIfNotExists: true` 対応、Step 2/3 のオーナー・グループ自動選択、3区分基本アクセス権初期値・`/` 初期 `Allow` ACL 登録。戻る→再実行時は冪等更新）。
+    5. **Step 5（任意・スキップ可）**：FTPS サーバー証明書設定（`自動生成された自己署名 TLS 証明書を使用する（規定）` または `独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする`）。
+    6. **Step 6（任意・スキップ可）**：Explicit FTPS 待受ポート（`21`）、PASV ポート範囲（`50000`〜`50100`）、PASV 外部公開 IP、最大同時接続数（`100`）、アイドルタイムアウト秒数（`300`）を保存後、`SCR-002` を非表示化して `SCR-010` へ遷移し完了サマリーを通知表示。
+  - `SCR-003` 管理者ログイン/MFA
+- **監視・運用（旧 `SCR-011`・`SCR-012` をダッシュボードへ統合し左メニューを整理）**：
+  - `SCR-010` **ダッシュボード（RaidenFTPD 3ペイン監視コンソール、`GET /api/v1/dashboard/snapshot`）**：
+    - **ヘッダー制御バー**：`リアルタイム更新` ON/OFF（OFF時は自動通信・再描画を完全停止、`2秒`/`5秒`/`10秒`間隔選択）、`更新`手動取得ボタン、`ログクリア`ボタン、合計速度サマリー（`Out/In KB/s`・累計転送量）。
+    - **上部ペイン（`SYSTEM LOG`）**：直近 200 件までの起動・プロトコルコマンド（`USER`, `PASS`, `CLNT`, `MLSD`, `RETR`, `STOR` 等）・認証イベントのライブビュー（モノスペース・自動最下部スクロール ON/OFF）。履歴全文検索・ハッシュチェーン検証は `SCR-043` に保持。
+    - **左下ペイン（`SERVER BROWSER` ツリー）**：`[サーバー名] FTP` ルート → `N clients` → `username : lastCommand` 子ノード。右クリックコンテキストメニューおよびボタンによるセッション強制切断（Kick：`POST /api/v1/sessions/{id}/disconnect` → `ISessionManager`＋`ForceDisconnectSessionCommand`）。
+    - **右下ペイン（詳細インスペクター `設定`/`数（値）` 表）**：ルート選択時はサーバー全体ステータス9項目（`アドレス`, `LAN IP`, `ポート`, `最大ユーザー`, `タイムアウト`, `スタートアップ時間`, `サーバー状態`, `アウトプット`, `インプット`）、クライアント選択時はセッション詳細19項目（`接続元 IP`, 非同期キャッシュ `ドメイン`, `コメント`, `今のバーチャルディレクトリ`, DL/UL速度・累計, `トランスファー`, `クライアントタイプ`, `リアルタイムの速度`, `転送残り時間`, `接続時間`, `無活動時間`, `レート`, ユーザー累計転送量, `レベル`, `グループ`）を表示。
+- **ユーザー管理（旧 `SCR-020` / `SCR-021` / `SCR-022` を統合）**：
+  - `SCR-020` **FTPユーザー管理（RaidenFTPD スタイル統合画面）**：
+    - 全8列（`user`, `lvl`, `group`, `enable`, `expiration`, `last online`, `up`, `down`［自動単位変換/`never`表示］）の列ヘッダークリック昇順・降順ソート対応「全ユーザー簡易リスト」。
+    - 下部アクションバー：`追加`（4ステップ新規ユーザー追加ウィザード起動・`自動` パスワード/レベル/VFSor個別ホーム/帯域・IP・3日一時アカウント設定）、`削除`、`更新`、`詳細編集`（または行ダブルクリック）、`許可` / `禁止` 即座切替（`PATCH /api/v1/users/{id}/status`）、`グループ変更`（グループ新規作成・削除モーダル連携）。
+    - **ユーザーマネージメント詳細画面（2カラム構成）**：左ペイン（ユーザー切替・`Last logon`・パスワード・グループ＋`+`新規作成・レベル・メモ・有効期限・フラグ・転送量表示＋リセット・`!IP` 許可/拒否リスト）、右ペイン（ファイルシステム切替・マウント/ACL確認・`SCR-030` ACL ジャンプ）。
+- **VFS・ACL・容量（旧 `SCR-030` / `SCR-031` を統合）**：
+  - `SCR-030` **VFS & マウント管理（RaidenFTPD VFS エディタ形式・左右2ペイン構成）**：
+    - 左ペイン：登録済み `virtual path` 一覧＋`追加`（2ステップ新規マウントウィザード）＋`削除`。
+    - 右ペイン：`;` 区切り複数物理パス＋`+`追加補助、仮想パス、オーナーユーザー/グループ選択、3区分×4権限の基本アクセス権マトリクス、Disk Quota (KB) / DL・UL 帯域制限 / CWD・LIST 強制、保存。
+    - 下部折りたたみセクション：「個別ユーザー・グループ詳細 ACL 設定」（ユーザー/グループ・マウント候補ドロップダウン選択＋登録済み名前解決一覧）。
+  - `SCR-032` Quota使用状況＆一時ファイル手動GC
+- **システム・監査**：
+  - `SCR-040` **FTP/FTPS サーバー全体設定（RaidenFTPD 高密度3ブロック統合構成）**：
+    - DB一元管理方針に基づき、外部ファイルパス指定欄（VFSファイル・ユーザー/グループファイル・IP許可ファイル）および匿名（Anonymous）許可は搭載しない。
+    - **ブロック1（ネットワーク・ポート・TLS・IPチェック）**：`bindAddress` / `serverName` / `tlsVersionPolicy` (`Tls12And13` / `Tls13Only`) / `explicitFtpsEnabled`+`explicitFtpsPort` / `implicitFtpsEnabled`+`implicitFtpsPort` / `plainFtpEnabled`+`plainFtpPort`（ON時赤枠警告バナー表示）/ `requireProtP` / `managementHttpsPort` / `pasvExternalIp` + `autoDetectExternalIp` / `ipCheckMode`（`Strict`・`AfterLogin`・`None`）。
+    - **ブロック2（接続・プロトコル・速度制限 2カラムグリッド）**：`maxNormalUsers`（既定 `100`）/ `maxConnectionsPerIp`（既定 `10`, `0`=無制限）/ `pasvPortMin`〜`pasvPortMax`（`50000`〜`50100`）/ `idleTimeoutSeconds`（`300`）/ `globalDownloadSpeedLimitKbps` / `globalUploadSpeedLimitKbps` / `showHiddenFiles` / `checkDataConnectionIp`（既定 `true`）/ `enableReverseDnsLookup` / `disableNoopCommand` / `enableUploadCrc32Check` / `showUnauthorizedFiles`。
+    - **ブロック3（転送量クォータ制御 ＆ マルチ IP 管理）**：`inputPacketQuotaEnabled`/`Mb`/`WindowMinutes`、`outputPacketQuotaEnabled`/`Mb`/`WindowMinutes`、`autoMultiIpDataConnection`、`additionalServerIps`（追加/削除）、`excludedIps`（追加/削除）。
+    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信） / `キャンセル（再読み込み）`。
+  - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
+  - `SCR-042` 管理者＆認証資格情報管理（TOTP 再発行・`QRCoder` QR 返却対応）
+  - `SCR-043` ログビューア＆ハッシュチェーン整合性検証
+
+## 3. 横断入力バリデーション・API 互換規則
+- パスワード以外の全テキストは前後空白（Trim）を除去し、ASCII制御文字（`0x00..0x1F, 0x7F`）を拒否する。
+- 初期管理者パスワードは12文字以上（英大・小・数字・記号のうち3種以上）、FTPパスワードは8文字以上（検証エラー時は具体的な日本語 `{ "error": "...", "errors": [...] }` を返却し、クライアント側は空文字 `""` ではなく `detail`/`error`/`errors`/`title`/`HTTP status` を抽出表示する）。
+- ポート番号は `1..65535` かつリスナー間重複禁止。PASVポート範囲は `min <= max`（`1024..65535`）。
+- API DTO の `Guid?` / `DateTimeOffset?`（`groupId`, `expiresAt`, `ownerUserId`, `ownerGroupId` 等）は空文字 `""` を `null` として許容するカスタムコンバータで受け付け、マウント作成時の `createDirectoryIfNotExists: true` 指定時はトラバーサル（`..`）・ドライブ存在検証を行った上でローカル物理ディレクトリを自動生成する。

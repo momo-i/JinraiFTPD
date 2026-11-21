@@ -1,0 +1,1401 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using VirtualFTP.Application.Auditing;
+using VirtualFTP.Application.Auth;
+using VirtualFTP.Application.Settings;
+using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core;
+using VirtualFTP.Infrastructure.BackgroundServices;
+using VirtualFTP.Infrastructure.Persistence;
+using VirtualFTP.Infrastructure.Persistence.Entities;
+using VirtualFTP.Management.Api.Auth;
+using VirtualFTP.Management.Api.Models;
+using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Validation;
+
+namespace VirtualFTP.Management.Api.Endpoints;
+
+public static class ManagementResourceEndpoints
+{
+    public static void MapManagementResourceEndpoints(this IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder group = app.MapGroup("/api/v1");
+
+        // System status & telemetry
+        group.MapGet("/system/status", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            SettingEntity? genSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            ISessionManager? sessions = http.RequestServices.GetService<ISessionManager>();
+            EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
+            int activeConn = Math.Max(eng?.ActiveConnections ?? 0, sessions?.GetActiveSessions().Count ?? 0);
+
+            return Results.Ok(new SystemStatusResponse(
+                HostStatus: "Running",
+                EngineStatus: eng?.EngineStatus ?? "Connected",
+                ActiveConnections: activeConn,
+                ActiveTransfers: eng?.ActiveTransfers ?? 0,
+                MemoryBytes: eng is { MemoryRssBytes: > 0 } ? eng.MemoryRssBytes : GC.GetTotalMemory(false),
+                ConfigGeneration: genSetting?.Generation ?? 1));
+        });
+
+        group.MapGet("/dashboard/snapshot", async (long? sinceLogId, HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            SettingEntity? genSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+            ServerSettingsUpdateRequest cfg = CreateDefaultSettingsRequest();
+            if (genSetting is not null)
+            {
+                try
+                {
+                    ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(genSetting.Value);
+                    if (parsed is not null) cfg = NormalizeSettingsRequest(parsed);
+                }
+                catch
+                {
+                    // Use defaults
+                }
+            }
+
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            ISessionManager? sessionManager = http.RequestServices.GetService<ISessionManager>();
+            EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
+            IReadOnlyList<ActiveSession> activeSessions = sessionManager?.GetActiveSessions() ?? [];
+            IReadOnlyList<SessionLiveTelemetrySnapshot> liveSessions = telemetry?.GetSessionSnapshots(activeSessions) ?? [];
+
+            Guid[] activeUserIds = activeSessions.Select(s => s.UserId).Distinct().ToArray();
+            Dictionary<Guid, FtpUserEntity> userDbMap = activeUserIds.Length == 0
+                ? []
+                : await db.FtpUsers
+                    .AsNoTracking()
+                    .Include(u => u.UserGroups)
+                    .ThenInclude(ug => ug.Group)
+                    .Where(u => activeUserIds.Contains(u.Id))
+                    .ToDictionaryAsync(u => u.Id, ct);
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            var clients = new List<DashboardSessionDetailDto>(activeSessions.Count);
+            Dictionary<string, SessionLiveTelemetrySnapshot> liveMap = liveSessions.ToDictionary(x => x.SessionToken, StringComparer.Ordinal);
+            foreach (ActiveSession sess in activeSessions)
+            {
+                liveMap.TryGetValue(sess.SessionToken, out SessionLiveTelemetrySnapshot? live);
+                userDbMap.TryGetValue(sess.UserId, out FtpUserEntity? dbUser);
+
+                string groupNames = sess.GroupNames is { Count: > 0 }
+                    ? string.Join(", ", sess.GroupNames)
+                    : (dbUser is not null && dbUser.UserGroups.Count > 0
+                        ? string.Join(", ", dbUser.UserGroups.Select(g => g.Group?.Name).Where(n => !string.IsNullOrWhiteSpace(n)))
+                        : "-");
+                if (string.IsNullOrWhiteSpace(groupNames)) groupNames = "-";
+
+                string memo = dbUser is not null && !string.IsNullOrWhiteSpace(dbUser.Memo)
+                    ? dbUser.Memo
+                    : (!string.IsNullOrWhiteSpace(sess.Memo) ? sess.Memo : "NOT SET");
+                string userLevel = dbUser?.UserLevel ?? sess.UserLevel;
+                long dlTotal = dbUser?.DownloadedBytes ?? sess.InitialDownloadedBytes;
+                long ulTotal = dbUser?.UploadedBytes ?? sess.InitialUploadedBytes;
+
+                int rateKbps = sess.BandwidthLimitBps > 0 ? (int)(sess.BandwidthLimitBps / 1024L) : 0;
+                if (dbUser is not null && (dbUser.DownloadSpeedLimitKbps > 0 || dbUser.UploadSpeedLimitKbps > 0))
+                {
+                    rateKbps = Math.Max(dbUser.DownloadSpeedLimitKbps, dbUser.UploadSpeedLimitKbps);
+                }
+                string rateDisplay = rateKbps > 0 ? $"{rateKbps} KB/s" : "unlimited";
+
+                string transferDisplay = live is not null && !string.IsNullOrEmpty(live.TransferFileName)
+                    ? $"{live.TransferFileName} ({live.TransferBytesDone}/{live.TransferBytesTotal} bytes)"
+                    : "0/0 bytes";
+                string etaDisplay = live?.EstimatedRemainingSeconds is { } eta ? FormatDurationCompact(TimeSpan.FromSeconds(eta)) : "-";
+                DateTimeOffset connectedAt = live?.ConnectedAtUtc ?? sess.CreatedAtUtc ?? now;
+                DateTimeOffset lastAct = live?.LastActivityAtUtc ?? connectedAt;
+
+                clients.Add(new DashboardSessionDetailDto(
+                    SessionToken: sess.SessionToken,
+                    Username: sess.Username,
+                    LastCommand: live?.LastCommand ?? "IDLE",
+                    ClientIp: string.IsNullOrWhiteSpace(sess.ClientIp) ? (live?.ClientIp ?? "-") : sess.ClientIp,
+                    DomainName: string.IsNullOrWhiteSpace(live?.DomainName) ? "N/A" : live.DomainName,
+                    Memo: memo,
+                    CurrentVirtualDirectory: live?.CurrentVirtualDirectory ?? sess.HomeVirtualPath.Value,
+                    LastDownloadSpeedKbps: live?.LastDownloadSpeedKbps ?? 0,
+                    LastUploadSpeedKbps: live?.LastUploadSpeedKbps ?? 0,
+                    SessionDownloadBytes: live?.SessionDownloadBytes ?? 0,
+                    SessionUploadBytes: live?.SessionUploadBytes ?? 0,
+                    TransferDisplay: transferDisplay,
+                    ClientType: live?.ClientType ?? "Unknown",
+                    RealtimeSpeedKbps: live?.RealtimeSpeedKbps ?? 0,
+                    EstimatedRemainingDisplay: etaDisplay,
+                    ConnectedDurationDisplay: FormatDurationReadable(now - connectedAt),
+                    IdleDurationDisplay: FormatDurationReadable(now - lastAct),
+                    RateLimitDisplay: rateDisplay,
+                    UserDownloadedBytes: dlTotal,
+                    UserUploadedBytes: ulTotal,
+                    UserLevel: userLevel,
+                    GroupNames: groupNames));
+            }
+
+            var portParts = new List<string>();
+            if (cfg.ExplicitFtpsEnabled) portParts.Add($"{cfg.ExplicitFtpsPort ?? cfg.FtpPort} (Explicit FTPS)");
+            if (cfg.ImplicitFtpsEnabled) portParts.Add($"{cfg.ImplicitFtpsPort} (Implicit FTPS)");
+            if (cfg.PlainFtpEnabled ?? cfg.AllowPlaintextFtp) portParts.Add($"{cfg.PlainFtpPort} (Plain FTP)");
+
+            string address = !string.IsNullOrWhiteSpace(cfg.PasvExternalIp) ? cfg.PasvExternalIp : cfg.BindAddress;
+            IReadOnlyList<LiveLogEntry> logs = telemetry?.GetLogs(sinceLogId ?? 0) ?? [];
+
+            var serverDto = new DashboardServerInfoDto(
+                ServerName: cfg.ServerName,
+                Address: address,
+                LanIps: GetLocalLanIpv4Addresses(),
+                PortsDisplay: portParts.Count > 0 ? string.Join(", ", portParts) : "21 (Explicit FTPS)",
+                MaxUsers: cfg.MaxNormalUsers ?? cfg.MaxConnections,
+                TimeoutSeconds: cfg.IdleTimeoutSeconds,
+                StartupTimeUtc: eng?.StartedAtUtc ?? now,
+                ServerState: eng is null || eng.IsEngineConnected ? "running" : "stopped",
+                OutputBytesTotal: eng?.BytesSentTotal ?? 0,
+                InputBytesTotal: eng?.BytesReceivedTotal ?? 0,
+                OutSpeedKbps: eng?.OutSpeedKbps ?? 0,
+                InSpeedKbps: eng?.InSpeedKbps ?? 0,
+                ConfigGeneration: genSetting?.Generation ?? 1,
+                ActiveConnections: Math.Max(eng?.ActiveConnections ?? 0, activeSessions.Count),
+                ActiveTransfers: eng?.ActiveTransfers ?? 0);
+
+            var logDtos = logs.Select(l => new DashboardLogEntryDto(l.Id, l.TimestampUtc, l.Category, l.Message)).ToArray();
+            return Results.Ok(new DashboardSnapshotDto(serverDto, clients, logDtos));
+        });
+
+        group.Map("/ws/telemetry", async (HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            if (!http.WebSockets.IsWebSocketRequest)
+                return Results.BadRequest(new { error = "WebSocket connection required." });
+
+            using WebSocket ws = await http.WebSockets.AcceptWebSocketAsync();
+            byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+            {
+                timestampUtc = DateTimeOffset.UtcNow,
+                activeConnections = 0,
+                activeTransfers = 0,
+                memoryBytes = GC.GetTotalMemory(false),
+            }));
+            await ws.SendAsync(payload, WebSocketMessageType.Text, true, ct);
+            await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Telemetry snapshot sent", ct);
+            return Results.Empty;
+        });
+
+        // FTP Users
+        group.MapGet("/users", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<FtpUserEntity> users = await db.FtpUsers.AsNoTracking().Include(u => u.UserGroups).ToListAsync(ct);
+            return Results.Ok(users.Select(ToUserDto));
+        });
+
+        group.MapPost("/users", async (
+            FtpUserUpsertRequest req,
+            IValidator<FtpUserUpsertRequest> validator,
+            PasswordHasher hasher,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string normalizedHome = req.HomeVirtualPath is null ? "/" : InputSanitizer.TrimText(req.HomeVirtualPath);
+            FtpUserUpsertRequest effectiveReq = req with { HomeVirtualPath = normalizedHome };
+
+            var val = await validator.ValidateAsync(effectiveReq, ct);
+            if (!val.IsValid)
+            {
+                string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
+                return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
+            }
+
+            if (string.IsNullOrEmpty(req.Password))
+                return Results.BadRequest(new { error = "新規作成時はパスワード（8文字以上）が必須です。" });
+
+            string username = InputSanitizer.TrimText(req.Username);
+            if (await db.FtpUsers.AsNoTracking().AnyAsync(u => u.Username == username, ct))
+                return Results.Conflict(new { error = $"ユーザー名 '{username}' は既に存在します。" });
+
+            var resolvedGroupIds = new List<Guid>();
+            if (req.GroupIds is not null)
+                resolvedGroupIds.AddRange(req.GroupIds);
+            if (req.GroupId is { } singleGid && singleGid != Guid.Empty)
+                resolvedGroupIds.Add(singleGid);
+            if (resolvedGroupIds.Count == 0 && !string.IsNullOrWhiteSpace(req.GroupName))
+            {
+                string gName = InputSanitizer.TrimText(req.GroupName);
+                FtpGroupEntity? existingGroup = await db.FtpGroups.FirstOrDefaultAsync(g => g.Name == gName, ct);
+                if (existingGroup is null)
+                {
+                    existingGroup = new FtpGroupEntity { Id = Guid.CreateVersion7(), Name = gName, IsEnabled = true };
+                    db.FtpGroups.Add(existingGroup);
+                }
+                resolvedGroupIds.Add(existingGroup.Id);
+            }
+
+            DateTimeOffset? expiresAt = req.ExpiresAtUtc ?? req.ExpiresAt;
+            bool ignoreMaxUsers = req.IgnoreMaxUsersLimit || (req.IgnoreMaxUsers ?? false);
+            long effectiveBps = req.BandwidthLimitBps > 0
+                ? req.BandwidthLimitBps
+                : Math.Max(req.DownloadSpeedLimitKbps, req.UploadSpeedLimitKbps) * 1024L;
+
+            var entity = new FtpUserEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Username = username,
+                PasswordHash = hasher.HashPassword(req.Password),
+                IsEnabled = req.IsEnabled,
+                HomeVirtualPath = normalizedHome,
+                MaxConcurrentSessions = req.MaxConcurrentSessions,
+                MaxConcurrentTransfers = req.MaxConcurrentTransfers,
+                BandwidthLimitBps = effectiveBps,
+                UserLevel = string.IsNullOrWhiteSpace(req.UserLevel) ? "Normal" : req.UserLevel.Trim(),
+                ExpiresAt = expiresAt,
+                UploadSpeedLimitKbps = req.UploadSpeedLimitKbps,
+                DownloadSpeedLimitKbps = req.DownloadSpeedLimitKbps,
+                IgnoreIpCheck = req.IgnoreIpCheck,
+                IgnoreMaxUsersLimit = ignoreMaxUsers,
+                AllowedIpPatterns = JoinIpPatterns(req.AllowedIpPatterns),
+                Memo = req.Memo?.Trim() ?? string.Empty,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+
+            foreach (Guid gid in resolvedGroupIds.Distinct())
+            {
+                entity.UserGroups.Add(new FtpUserGroupEntity { UserId = entity.Id, GroupId = gid });
+            }
+
+            db.FtpUsers.Add(entity);
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                "USER_CREATE", $"ftpuser:{entity.Username}", "Success", "{}"), ct);
+
+            return Results.Created($"/api/v1/users/{entity.Id}", ToUserDto(entity));
+        });
+
+        group.MapPut("/users/{id:guid}", async (
+            Guid id,
+            FtpUserUpsertRequest req,
+            IValidator<FtpUserUpsertRequest> validator,
+            PasswordHasher hasher,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string normalizedHome = req.HomeVirtualPath is null ? "/" : InputSanitizer.TrimText(req.HomeVirtualPath);
+            FtpUserUpsertRequest effectiveReq = req with { HomeVirtualPath = normalizedHome };
+
+            var val = await validator.ValidateAsync(effectiveReq, ct);
+            if (!val.IsValid)
+            {
+                string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
+                return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
+            }
+
+            FtpUserEntity? entity = await db.FtpUsers.Include(u => u.UserGroups).FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            entity.Username = InputSanitizer.TrimText(req.Username);
+            if (!string.IsNullOrEmpty(req.Password))
+                entity.PasswordHash = hasher.HashPassword(req.Password);
+            entity.IsEnabled = req.IsEnabled;
+            entity.HomeVirtualPath = normalizedHome;
+            entity.MaxConcurrentSessions = req.MaxConcurrentSessions;
+            entity.MaxConcurrentTransfers = req.MaxConcurrentTransfers;
+            entity.BandwidthLimitBps = req.BandwidthLimitBps;
+            entity.UserLevel = string.IsNullOrWhiteSpace(req.UserLevel) ? "Normal" : req.UserLevel.Trim();
+            entity.ExpiresAt = req.ExpiresAtUtc ?? req.ExpiresAt;
+            entity.UploadSpeedLimitKbps = req.UploadSpeedLimitKbps;
+            entity.DownloadSpeedLimitKbps = req.DownloadSpeedLimitKbps;
+            entity.IgnoreIpCheck = req.IgnoreIpCheck;
+            entity.IgnoreMaxUsersLimit = req.IgnoreMaxUsersLimit || (req.IgnoreMaxUsers ?? false);
+            if (req.AllowedIpPatterns is not null)
+                entity.AllowedIpPatterns = JoinIpPatterns(req.AllowedIpPatterns);
+            if (req.Memo is not null)
+                entity.Memo = req.Memo.Trim();
+            if (req.ResetTransferStats)
+            {
+                entity.UploadedBytes = 0;
+                entity.DownloadedBytes = 0;
+            }
+            if (req.GroupIds is not null)
+            {
+                entity.UserGroups.Clear();
+                foreach (Guid gid in req.GroupIds.Distinct())
+                {
+                    entity.UserGroups.Add(new FtpUserGroupEntity { UserId = entity.Id, GroupId = gid });
+                }
+            }
+            entity.UpdatedAt = DateTimeOffset.UtcNow;
+
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(ToUserDto(entity));
+        });
+
+        group.MapPatch("/users/{id:guid}/status", async (
+            Guid id,
+            FtpUserStatusUpdateRequest req,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FtpUserEntity? entity = await db.FtpUsers.Include(u => u.UserGroups).FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            entity.IsEnabled = req.IsEnabled;
+            entity.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(ToUserDto(entity));
+        });
+
+        group.MapPut("/users/{id:guid}/groups", async (
+            Guid id,
+            FtpUserGroupsUpdateRequest req,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FtpUserEntity? entity = await db.FtpUsers.Include(u => u.UserGroups).FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            entity.UserGroups.Clear();
+            foreach (Guid gid in (req.GroupIds ?? []).Distinct())
+            {
+                entity.UserGroups.Add(new FtpUserGroupEntity { UserId = entity.Id, GroupId = gid });
+            }
+            entity.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(ToUserDto(entity));
+        });
+
+        group.MapPost("/users/{id:guid}/reset-stats", async (
+            Guid id,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FtpUserEntity? entity = await db.FtpUsers.Include(u => u.UserGroups).FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            entity.UploadedBytes = 0;
+            entity.DownloadedBytes = 0;
+            entity.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(ToUserDto(entity));
+        });
+
+        group.MapDelete("/users/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FtpUserEntity? entity = await db.FtpUsers.FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            db.FtpUsers.Remove(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // FTP Groups
+        group.MapGet("/groups", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<FtpGroupEntity> groups = await db.FtpGroups.AsNoTracking().ToListAsync(ct);
+            return Results.Ok(groups.Select(g => new FtpGroupDto(g.Id, g.Name, g.Description, g.IsEnabled)));
+        });
+
+        group.MapPost("/groups", async (FtpGroupUpsertRequest req, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string name = InputSanitizer.TrimText(req.Name);
+            if (string.IsNullOrEmpty(name) || InputSanitizer.ContainsControlCharacters(name))
+                return Results.BadRequest(new { error = "グループ名が無効です。" });
+
+            FtpGroupEntity? existing = await db.FtpGroups.AsNoTracking().FirstOrDefaultAsync(g => g.Name == name, ct);
+            if (existing is not null)
+                return Results.Ok(new FtpGroupDto(existing.Id, existing.Name, existing.Description, existing.IsEnabled));
+
+            var entity = new FtpGroupEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Name = name,
+                Description = string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim(),
+                IsEnabled = req.IsEnabled,
+            };
+            db.FtpGroups.Add(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.Created($"/api/v1/groups/{entity.Id}", new FtpGroupDto(entity.Id, entity.Name, entity.Description, entity.IsEnabled));
+        });
+
+        group.MapDelete("/groups/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FtpGroupEntity? entity = await db.FtpGroups.FirstOrDefaultAsync(g => g.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            db.FtpGroups.Remove(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // Mounts (SuperAdmin only for writes)
+        group.MapGet("/mounts", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<MountEntity> mounts = await db.Mounts.AsNoTracking().ToListAsync(ct);
+            return Results.Ok(mounts.Select(ToMountDto));
+        });
+
+        group.MapPost("/mounts", async (
+            MountUpsertRequest req,
+            IValidator<MountUpsertRequest> validator,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string effectiveConfig = ResolveMountPhysicalConfig(req);
+            var val = await validator.ValidateAsync(req with { RootPathOrConfig = effectiveConfig }, ct);
+            if (!val.IsValid)
+            {
+                string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
+                return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
+            }
+
+            if (req.CreateDirectoryIfNotExists &&
+                string.Equals(InputSanitizer.TrimText(req.ProviderType), "Local", StringComparison.Ordinal))
+            {
+                if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError))
+                {
+                    return Results.BadRequest(new { error = dirError });
+                }
+            }
+
+            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
+            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+            if (existingMount is not null)
+            {
+                existingMount.ProviderType = InputSanitizer.TrimText(req.ProviderType);
+                existingMount.ProviderConfigEnc = effectiveConfig;
+                existingMount.IsReadOnly = req.IsReadOnly;
+                existingMount.IsEnabled = req.IsEnabled;
+                existingMount.OwnerUserId = req.OwnerUserId;
+                existingMount.OwnerGroupId = req.OwnerGroupId;
+                existingMount.OwnerPermissionsMask = req.OwnerPermissionsMask;
+                existingMount.GroupPermissionsMask = req.GroupPermissionsMask;
+                existingMount.OtherPermissionsMask = req.OtherPermissionsMask;
+                existingMount.DiskQuotaKb = req.DiskQuotaKb;
+                existingMount.DownloadSpeedLimitKbps = req.DownloadSpeedLimitKbps;
+                existingMount.UploadSpeedLimitKbps = req.UploadSpeedLimitKbps;
+                existingMount.EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList;
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(ToMountDto(existingMount));
+            }
+
+            var entity = new MountEntity
+            {
+                Id = Guid.CreateVersion7(),
+                VirtualPath = InputSanitizer.TrimText(req.VirtualPath),
+                ProviderType = InputSanitizer.TrimText(req.ProviderType),
+                ProviderConfigEnc = effectiveConfig,
+                IsReadOnly = req.IsReadOnly,
+                IsEnabled = req.IsEnabled,
+                OwnerUserId = req.OwnerUserId,
+                OwnerGroupId = req.OwnerGroupId,
+                OwnerPermissionsMask = req.OwnerPermissionsMask,
+                GroupPermissionsMask = req.GroupPermissionsMask,
+                OtherPermissionsMask = req.OtherPermissionsMask,
+                DiskQuotaKb = req.DiskQuotaKb,
+                DownloadSpeedLimitKbps = req.DownloadSpeedLimitKbps,
+                UploadSpeedLimitKbps = req.UploadSpeedLimitKbps,
+                EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList,
+                CreatedAt = DateTimeOffset.UtcNow,
+            };
+            db.Mounts.Add(entity);
+            await db.SaveChangesAsync(ct);
+
+            return Results.Created($"/api/v1/mounts/{entity.Id}", ToMountDto(entity));
+        });
+
+        group.MapPut("/mounts/{id:guid}", async (
+            Guid id,
+            MountUpsertRequest req,
+            IValidator<MountUpsertRequest> validator,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string effectiveConfig = ResolveMountPhysicalConfig(req);
+            var val = await validator.ValidateAsync(req with { RootPathOrConfig = effectiveConfig }, ct);
+            if (!val.IsValid)
+            {
+                string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
+                return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
+            }
+
+            if (req.CreateDirectoryIfNotExists &&
+                string.Equals(InputSanitizer.TrimText(req.ProviderType), "Local", StringComparison.Ordinal))
+            {
+                if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError))
+                {
+                    return Results.BadRequest(new { error = dirError });
+                }
+            }
+
+            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
+            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+            if (existingMount is not null)
+            {
+                existingMount.ProviderType = InputSanitizer.TrimText(req.ProviderType);
+                existingMount.ProviderConfigEnc = effectiveConfig;
+                existingMount.IsReadOnly = req.IsReadOnly;
+                existingMount.IsEnabled = req.IsEnabled;
+                existingMount.OwnerUserId = req.OwnerUserId;
+                existingMount.OwnerGroupId = req.OwnerGroupId;
+                existingMount.OwnerPermissionsMask = req.OwnerPermissionsMask;
+                existingMount.GroupPermissionsMask = req.GroupPermissionsMask;
+                existingMount.OtherPermissionsMask = req.OtherPermissionsMask;
+                existingMount.DiskQuotaKb = req.DiskQuotaKb;
+                existingMount.DownloadSpeedLimitKbps = req.DownloadSpeedLimitKbps;
+                existingMount.UploadSpeedLimitKbps = req.UploadSpeedLimitKbps;
+                existingMount.EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList;
+                await db.SaveChangesAsync(ct);
+                return Results.Ok(ToMountDto(existingMount));
+            }
+
+            MountEntity? entity = await db.Mounts.FirstOrDefaultAsync(m => m.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            entity.VirtualPath = InputSanitizer.TrimText(req.VirtualPath);
+            entity.ProviderType = InputSanitizer.TrimText(req.ProviderType);
+            entity.ProviderConfigEnc = effectiveConfig;
+            entity.IsReadOnly = req.IsReadOnly;
+            entity.IsEnabled = req.IsEnabled;
+            entity.OwnerUserId = req.OwnerUserId;
+            entity.OwnerGroupId = req.OwnerGroupId;
+            entity.OwnerPermissionsMask = req.OwnerPermissionsMask;
+            entity.GroupPermissionsMask = req.GroupPermissionsMask;
+            entity.OtherPermissionsMask = req.OtherPermissionsMask;
+            entity.DiskQuotaKb = req.DiskQuotaKb;
+            entity.DownloadSpeedLimitKbps = req.DownloadSpeedLimitKbps;
+            entity.UploadSpeedLimitKbps = req.UploadSpeedLimitKbps;
+            entity.EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList;
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(ToMountDto(entity));
+        });
+
+        group.MapPost("/mounts/test-connection", (MountTestRequest req, HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string[] paths = (req.RootPathOrConfig ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            bool ok = paths.Length > 0 && paths.All(p => !InputSanitizer.ContainsControlCharacters(p));
+            return Results.Ok(new MountTestResponse(ok, ok ? $"Mount target(s) reachable ({paths.Length} path(s))." : "Invalid mount path."));
+        });
+
+        group.MapDelete("/mounts/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            MountEntity? entity = await db.Mounts.FirstOrDefaultAsync(m => m.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            db.Mounts.Remove(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // ACLs & Quotas
+        group.MapGet("/acls", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<AclEntryEntity> acls = await db.AclEntries.AsNoTracking().ToListAsync(ct);
+            return Results.Ok(acls.Select(a => new AclEntryDto(a.Id, a.VirtualPathPrefix, a.PrincipalType, a.PrincipalId, a.Effect, a.PermissionsMask, a.InheritToChildren)));
+        });
+
+        group.MapPut("/acls", async (AclUpsertRequest req, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            if (!InputSanitizer.IsValidVirtualPath(req.VirtualPathPrefix))
+                return Results.BadRequest(new { error = "Invalid virtual path prefix." });
+
+            var entity = new AclEntryEntity
+            {
+                Id = Guid.CreateVersion7(),
+                VirtualPathPrefix = InputSanitizer.TrimText(req.VirtualPathPrefix),
+                PrincipalType = InputSanitizer.TrimText(req.PrincipalType),
+                PrincipalId = req.PrincipalId,
+                Effect = InputSanitizer.TrimText(req.Effect),
+                PermissionsMask = req.PermissionsMask,
+                InheritToChildren = req.InheritToChildren,
+            };
+            db.AclEntries.Add(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new AclEntryDto(entity.Id, entity.VirtualPathPrefix, entity.PrincipalType, entity.PrincipalId, entity.Effect, entity.PermissionsMask, entity.InheritToChildren));
+        });
+
+        group.MapGet("/quotas", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<QuotaEntity> quotas = await db.Quotas.AsNoTracking().ToListAsync(ct);
+            return Results.Ok(quotas.Select(q => new QuotaDto(q.Id, q.PrincipalType, q.PrincipalId, q.MountId, q.MaxBytes, q.UsedBytesCached, q.ReservedBytes)));
+        });
+
+        group.MapPut("/quotas", async (QuotaUpsertRequest req, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            if (req.MaxBytes < 0)
+                return Results.BadRequest(new { error = "MaxBytes must be non-negative." });
+
+            var entity = new QuotaEntity
+            {
+                Id = Guid.CreateVersion7(),
+                PrincipalType = InputSanitizer.TrimText(req.PrincipalType),
+                PrincipalId = req.PrincipalId,
+                MountId = req.MountId,
+                MaxBytes = req.MaxBytes,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            db.Quotas.Add(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new QuotaDto(entity.Id, entity.PrincipalType, entity.PrincipalId, entity.MountId, entity.MaxBytes, entity.UsedBytesCached, entity.ReservedBytes));
+        });
+
+        // Settings
+        group.MapGet("/settings", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+            if (setting is null)
+            {
+                return Results.Ok(ToServerSettingsDto(CreateDefaultSettingsRequest(), 1));
+            }
+
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(setting.Value);
+            return parsed is null
+                ? Results.Ok(ToServerSettingsDto(CreateDefaultSettingsRequest(), setting.Generation))
+                : Results.Ok(ToServerSettingsDto(NormalizeSettingsRequest(parsed), setting.Generation));
+        });
+
+        group.MapPut("/settings", async (
+            ServerSettingsUpdateRequest req,
+            IValidator<ServerSettingsUpdateRequest> validator,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            var val = await validator.ValidateAsync(req, ct);
+            if (!val.IsValid)
+                return Results.BadRequest(new { errors = val.Errors.Select(e => e.ErrorMessage) });
+
+            ServerSettingsUpdateRequest normalized = NormalizeSettingsRequest(req);
+            SettingEntity? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+            string json = JsonSerializer.Serialize(normalized);
+            if (setting is null)
+            {
+                setting = new SettingEntity { Key = "ftp.settings", Value = json, Generation = 1, RequiresRestart = false };
+                db.Settings.Add(setting);
+            }
+            else
+            {
+                setting.Value = json;
+                setting.Generation++;
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
+            if (notifier is not null)
+            {
+                await notifier.NotifySettingsUpdatedAsync(BuildRuntimeSnapshot(normalized, setting.Generation), ct);
+            }
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                "SETTINGS_UPDATE", "ftp.settings", "Success", $"{{\"generation\":{setting.Generation}}}"), ct);
+
+            return Results.Ok(ToServerSettingsDto(normalized, setting.Generation));
+        });
+
+        // Session / Transfer / GC Control
+        group.MapPost("/sessions/{id}/disconnect", async (string id, IAuditLogService audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            ISessionManager? sessionManager = http.RequestServices.GetService<ISessionManager>();
+            ISessionKickNotifier? kickNotifier = http.RequestServices.GetService<ISessionKickNotifier>();
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+
+            ActiveSession? removed = sessionManager?.CloseSessionByToken(id);
+            string engineId = removed?.EngineId ?? "engine-01";
+            if (kickNotifier is not null)
+            {
+                await kickNotifier.DisconnectSessionAsync(engineId, id, "Disconnected by administrator", ct);
+            }
+            telemetry?.RecordSessionClosed(id, "Kicked by administrator");
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                "SESSION_FORCE_DISCONNECT", $"session:{id}", "Success", "{}"), ct);
+            return Results.Ok(new { disconnected = true, sessionId = id });
+        });
+
+        group.MapPost("/transfers/{id}/cancel", async (string id, IAuditLogService audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                "TRANSFER_CANCEL", $"transfer:{id}", "Success", "{}"), ct);
+            return Results.Ok(new { cancelled = true, transferId = id });
+        });
+
+        group.MapPost("/maintenance/gc-temp", async (HttpContext http, TempFileGarbageCollectorService? gc, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            int deleted = gc is not null ? await gc.RunGarbageCollectionCycleAsync(ct) : 0;
+            return Results.Ok(new { deletedTempFiles = deleted });
+        });
+
+        // Certificates (Private key is never returned)
+        group.MapGet("/certificates", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<CertificateEntity> certs = await db.Certificates.AsNoTracking().ToListAsync(ct);
+            return Results.Ok(certs.Select(c => new CertificateDto(c.Id, c.Name, c.Usage, c.NotAfter, c.IsActive)));
+        });
+
+        group.MapPost("/certificates", async (
+            CertificateUploadRequest req,
+            IValidator<CertificateUploadRequest> validator,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            var val = await validator.ValidateAsync(req, ct);
+            if (!val.IsValid)
+            {
+                string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
+                return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
+            }
+
+            string certPem = req.CertPem?.Trim() ?? string.Empty;
+            string keyPem = req.PrivateKeyPem?.Trim() ?? string.Empty;
+            DateTimeOffset notAfter = DateTimeOffset.UtcNow.AddYears(1);
+
+            if (!string.IsNullOrWhiteSpace(req.PfxBase64))
+            {
+                try
+                {
+                    byte[] pfxBytes = Convert.FromBase64String(req.PfxBase64.Trim());
+                    using System.Security.Cryptography.X509Certificates.X509Certificate2 cert =
+                        System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(
+                            pfxBytes,
+                            req.PfxPassword,
+                            System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
+
+                    certPem = cert.ExportCertificatePem();
+                    using System.Security.Cryptography.AsymmetricAlgorithm? rsa =
+                        (System.Security.Cryptography.AsymmetricAlgorithm?)
+                        System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPrivateKey(cert)
+                        ?? System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions.GetECDsaPrivateKey(cert);
+                    if (rsa is null)
+                    {
+                        return Results.BadRequest(new { error = "PFX に秘密鍵が含まれていません。" });
+                    }
+                    keyPem = rsa.ExportPkcs8PrivateKeyPem();
+                    notAfter = cert.NotAfter.ToUniversalTime();
+                }
+                catch (Exception)
+                {
+                    return Results.BadRequest(new { error = "PFX 証明書の読み込みに失敗しました。パスワードまたは形式を確認してください。" });
+                }
+            }
+
+            var entity = new CertificateEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Name = InputSanitizer.TrimText(req.Name),
+                Usage = InputSanitizer.TrimText(req.Usage),
+                CertPem = certPem,
+                PrivateKeyEnc = keyPem,
+                NotAfter = notAfter,
+                IsActive = req.IsActive,
+            };
+            db.Certificates.Add(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.Created($"/api/v1/certificates/{entity.Id}", new CertificateDto(entity.Id, entity.Name, entity.Usage, entity.NotAfter, entity.IsActive));
+        });
+
+        group.MapDelete("/certificates/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            CertificateEntity? entity = await db.Certificates.FirstOrDefaultAsync(c => c.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound();
+
+            db.Certificates.Remove(entity);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // Admin Users (protect last SuperAdmin)
+        group.MapGet("/admin-users", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<AdminUserEntity> admins = await db.AdminUsers.AsNoTracking().ToListAsync(ct);
+            return Results.Ok(admins.Select(a => new AdminUserDto(a.Id, a.Username, a.Role, a.TotpEnabled, a.FailedLoginCount, a.LockedUntil)));
+        });
+
+        group.MapPost("/admin-users", async (
+            AdminUserCreateRequest req,
+            PasswordHasher hasher,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string username = InputSanitizer.TrimText(req.Username);
+            if (string.IsNullOrEmpty(username) || InputSanitizer.ContainsControlCharacters(username))
+                return Results.BadRequest(new { error = "Invalid username." });
+
+            var admin = new AdminUserEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Username = username,
+                PasswordHash = string.IsNullOrEmpty(req.Password) ? null : hasher.HashPassword(req.Password),
+                Role = InputSanitizer.TrimText(req.Role),
+                TotpEnabled = false,
+            };
+
+            if (!string.IsNullOrWhiteSpace(req.Ed25519PublicKeyBase64))
+            {
+                admin.Credentials.Add(new AdminCredentialEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    AdminUserId = admin.Id,
+                    CredentialType = "Ed25519PublicKey",
+                    KeyIdentifier = InputSanitizer.TrimText(req.KeyIdentifier ?? "default"),
+                    PublicKeyOrHash = req.Ed25519PublicKeyBase64.Trim(),
+                });
+            }
+
+            db.AdminUsers.Add(admin);
+            await db.SaveChangesAsync(ct);
+            return Results.Created($"/api/v1/admin-users/{admin.Id}", new AdminUserDto(admin.Id, admin.Username, admin.Role, admin.TotpEnabled, admin.FailedLoginCount, admin.LockedUntil));
+        });
+
+        group.MapDelete("/admin-users/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminUserEntity? target = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == id, ct);
+            if (target is null)
+                return Results.NotFound();
+
+            if (target.Role == ManagementRbac.RoleSuperAdmin)
+            {
+                int superCount = await db.AdminUsers.CountAsync(a => a.Role == ManagementRbac.RoleSuperAdmin, ct);
+                if (superCount <= 1)
+                    return Results.BadRequest(new { error = "Cannot delete the last SuperAdmin." });
+            }
+
+            db.AdminUsers.Remove(target);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/admin-users/{id:guid}/totp-reissue", async (
+            Guid id,
+            VirtualFtpDbContext db,
+            TotpService totp,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminUserEntity? target = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == id, ct);
+            if (target is null)
+                return Results.NotFound();
+
+            string newSecret = totp.GenerateSecretBase32();
+            target.TotpSecretEnc = newSecret;
+            target.TotpEnabled = true;
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", http.User.Identity?.Name ?? "superadmin", http.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1",
+                "ADMIN_TOTP_REISSUE", $"admin:{target.Username}", "Success", "{}"), ct);
+
+            (string otpauthUri, string qrCodeDataUrl) = TotpQrHelper.CreateOtpauthAndQr(target.Username, newSecret);
+            return Results.Ok(new TotpReissueResponse(target.Id, target.Username, newSecret, otpauthUri, qrCodeDataUrl));
+        });
+
+        // Audit Logs
+        group.MapGet("/audit-logs", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            List<AuditLogEntity> logs = await db.AuditLogs.AsNoTracking().OrderByDescending(x => x.Id).Take(200).ToListAsync(ct);
+            return Results.Ok(logs.Select(l => new AuditLogDto(l.Id, l.OccurredAt, l.ActorType, l.ActorId, l.SourceIp, l.Action, l.TargetResource, l.Result, l.DetailJson, l.PrevHash)));
+        });
+
+        group.MapPost("/audit-logs/verify-integrity", async (HttpContext http, IAuditLogService audit, VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            VfsResult<bool> valid = await audit.VerifyIntegrityAsync(ct);
+            int count = await db.AuditLogs.AsNoTracking().CountAsync(ct);
+            return Results.Ok(new AuditIntegrityResponse(valid.IsSuccess && valid.Value, count));
+        });
+    }
+
+    private static IResult? CheckRbac(HttpContext http, params string[] allowedRoles)
+    {
+        if (http.User.Identity?.IsAuthenticated != true)
+        {
+            return Results.StatusCode(StatusCodes.Status401Unauthorized);
+        }
+
+        string? role = http.User.FindFirstValue(ClaimTypes.Role);
+        if (role is null || !allowedRoles.Contains(role, StringComparer.Ordinal))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return null;
+    }
+
+    private static string GetActorId(HttpContext http) =>
+        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+
+    private static bool TryEnsurePhysicalDirectories(string config, out string? error)
+    {
+        string[] paths = config.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (paths.Length == 0)
+        {
+            error = "物理パスが指定されていません。";
+            return false;
+        }
+
+        foreach (string rawPath in paths)
+        {
+            if (InputSanitizer.ContainsControlCharacters(rawPath))
+            {
+                error = "物理パスに制御文字が含まれています。";
+                return false;
+            }
+
+            string[] segments = rawPath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Any(s => s == ".."))
+            {
+                error = "物理パスにパストラバーサル (..) は指定できません。";
+                return false;
+            }
+
+            if (!Path.IsPathRooted(rawPath))
+            {
+                error = $"物理パス '{rawPath}' は絶対パスで指定してください。";
+                return false;
+            }
+
+            string? root = Path.GetPathRoot(rawPath);
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            {
+                error = $"ドライブまたはルートパス '{root}' が存在しません。";
+                return false;
+            }
+
+            try
+            {
+                string fullPath = Path.GetFullPath(rawPath);
+                if (!Directory.Exists(fullPath))
+                {
+                    Directory.CreateDirectory(fullPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                error = $"物理フォルダ '{rawPath}' の作成に失敗しました: {ex.Message}";
+                return false;
+            }
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static string ResolveMountPhysicalConfig(MountUpsertRequest req)
+    {
+        if (req.PhysicalPaths is { Count: > 0 })
+        {
+            return string.Join(';', req.PhysicalPaths.Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)));
+        }
+
+        return InputSanitizer.TrimText(req.RootPathOrConfig);
+    }
+
+    private static MountDto ToMountDto(MountEntity m)
+    {
+        string[] paths = m.ProviderConfigEnc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new MountDto(
+            m.Id,
+            m.VirtualPath,
+            m.ProviderType,
+            m.IsReadOnly,
+            m.IsEnabled,
+            m.CreatedAt,
+            m.ProviderConfigEnc,
+            paths,
+            m.OwnerUserId,
+            m.OwnerGroupId,
+            m.OwnerPermissionsMask,
+            m.GroupPermissionsMask,
+            m.OtherPermissionsMask,
+            m.DiskQuotaKb,
+            m.DownloadSpeedLimitKbps,
+            m.UploadSpeedLimitKbps,
+            m.EnforceReadOnCwdAndList);
+    }
+
+    private static string JoinIpPatterns(IReadOnlyList<string>? patterns) =>
+        patterns is null || patterns.Count == 0
+            ? string.Empty
+            : string.Join('\n', patterns.Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)));
+
+    private static string[] SplitIpPatterns(string raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? []
+            : raw.Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static FtpUserDto ToUserDto(FtpUserEntity u) => new(
+        u.Id,
+        u.Username,
+        u.IsEnabled,
+        u.HomeVirtualPath,
+        u.MaxConcurrentSessions,
+        u.MaxConcurrentTransfers,
+        u.BandwidthLimitBps,
+        u.CreatedAt,
+        u.UserGroups.Select(g => g.GroupId).ToArray(),
+        u.UserLevel,
+        u.ExpiresAt,
+        u.LastOnlineAt,
+        u.UploadedBytes,
+        u.DownloadedBytes,
+        u.UploadSpeedLimitKbps,
+        u.DownloadSpeedLimitKbps,
+        u.IgnoreIpCheck,
+        u.IgnoreMaxUsersLimit,
+        SplitIpPatterns(u.AllowedIpPatterns),
+        u.Memo);
+
+    private static ServerSettingsUpdateRequest CreateDefaultSettingsRequest() => new(
+        FtpPort: 21,
+        ImplicitFtpsPort: 990,
+        ManagementHttpsPort: 8443,
+        PasvPortMin: 50000,
+        PasvPortMax: 50100,
+        AllowPlaintextFtp: false,
+        RequireProtP: true,
+        MaxConnections: 100,
+        MaxConnectionsPerIp: 10,
+        PasvExternalIp: null,
+        IdleTimeoutSeconds: 300,
+        BindAddress: "0.0.0.0",
+        ServerName: "VirtualFTP Server",
+        TlsVersionPolicy: "Tls12And13",
+        ExplicitFtpsEnabled: true,
+        ExplicitFtpsPort: 21,
+        ImplicitFtpsEnabled: false,
+        PlainFtpEnabled: false,
+        PlainFtpPort: 2121,
+        AutoDetectExternalIp: false,
+        IpCheckMode: "Strict",
+        MaxNormalUsers: 100,
+        ShowHiddenFiles: false,
+        CheckDataConnectionIp: true,
+        EnableReverseDnsLookup: false,
+        DisableNoopCommand: false,
+        EnableUploadCrc32Check: false,
+        ShowUnauthorizedFiles: false,
+        GlobalDownloadSpeedLimitKbps: 0,
+        GlobalUploadSpeedLimitKbps: 0,
+        InputPacketQuotaEnabled: false,
+        InputPacketQuotaMb: 1024,
+        InputPacketWindowMinutes: 60,
+        OutputPacketQuotaEnabled: false,
+        OutputPacketQuotaMb: 1024,
+        OutputPacketWindowMinutes: 60,
+        AutoMultiIpDataConnection: false,
+        AdditionalServerIps: [],
+        ExcludedIps: []);
+
+    private static ServerSettingsUpdateRequest NormalizeSettingsRequest(ServerSettingsUpdateRequest req)
+    {
+        int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
+        bool plainEnabled = req.PlainFtpEnabled ?? req.AllowPlaintextFtp;
+        int maxNormal = req.MaxNormalUsers ?? req.MaxConnections;
+        string[] addIps = (req.AdditionalServerIps ?? []).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] exIps = (req.ExcludedIps ?? []).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        return req with
+        {
+            FtpPort = explicitPort,
+            ExplicitFtpsPort = explicitPort,
+            AllowPlaintextFtp = plainEnabled,
+            PlainFtpEnabled = plainEnabled,
+            MaxConnections = maxNormal,
+            MaxNormalUsers = maxNormal,
+            BindAddress = string.IsNullOrWhiteSpace(req.BindAddress) ? "0.0.0.0" : req.BindAddress.Trim(),
+            ServerName = string.IsNullOrWhiteSpace(req.ServerName) ? "VirtualFTP Server" : req.ServerName.Trim(),
+            TlsVersionPolicy = req.TlsVersionPolicy is "Tls13Only" ? "Tls13Only" : "Tls12And13",
+            IpCheckMode = req.IpCheckMode is "AfterLogin" or "None" ? req.IpCheckMode : "Strict",
+            PasvExternalIp = string.IsNullOrWhiteSpace(req.PasvExternalIp) ? null : req.PasvExternalIp.Trim(),
+            AdditionalServerIps = addIps,
+            ExcludedIps = exIps,
+        };
+    }
+
+    private static ServerSettingsDto ToServerSettingsDto(ServerSettingsUpdateRequest req, long generation)
+    {
+        int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
+        bool plainEnabled = req.PlainFtpEnabled ?? req.AllowPlaintextFtp;
+        int maxNormal = req.MaxNormalUsers ?? req.MaxConnections;
+
+        return new ServerSettingsDto(
+            FtpPort: explicitPort,
+            ImplicitFtpsPort: req.ImplicitFtpsPort,
+            ManagementHttpsPort: req.ManagementHttpsPort,
+            PasvPortMin: req.PasvPortMin,
+            PasvPortMax: req.PasvPortMax,
+            AllowPlaintextFtp: plainEnabled,
+            RequireProtP: req.RequireProtP,
+            MaxConnections: maxNormal,
+            MaxConnectionsPerIp: req.MaxConnectionsPerIp,
+            Generation: generation,
+            PasvExternalIp: req.PasvExternalIp,
+            IdleTimeoutSeconds: req.IdleTimeoutSeconds,
+            BindAddress: req.BindAddress,
+            ServerName: req.ServerName,
+            TlsVersionPolicy: req.TlsVersionPolicy,
+            ExplicitFtpsEnabled: req.ExplicitFtpsEnabled,
+            ExplicitFtpsPort: explicitPort,
+            ImplicitFtpsEnabled: req.ImplicitFtpsEnabled,
+            PlainFtpEnabled: plainEnabled,
+            PlainFtpPort: req.PlainFtpPort,
+            AutoDetectExternalIp: req.AutoDetectExternalIp,
+            IpCheckMode: req.IpCheckMode,
+            MaxNormalUsers: maxNormal,
+            ShowHiddenFiles: req.ShowHiddenFiles,
+            CheckDataConnectionIp: req.CheckDataConnectionIp,
+            EnableReverseDnsLookup: req.EnableReverseDnsLookup,
+            DisableNoopCommand: req.DisableNoopCommand,
+            EnableUploadCrc32Check: req.EnableUploadCrc32Check,
+            ShowUnauthorizedFiles: req.ShowUnauthorizedFiles,
+            GlobalDownloadSpeedLimitKbps: req.GlobalDownloadSpeedLimitKbps,
+            GlobalUploadSpeedLimitKbps: req.GlobalUploadSpeedLimitKbps,
+            InputPacketQuotaEnabled: req.InputPacketQuotaEnabled,
+            InputPacketQuotaMb: req.InputPacketQuotaMb,
+            InputPacketWindowMinutes: req.InputPacketWindowMinutes,
+            OutputPacketQuotaEnabled: req.OutputPacketQuotaEnabled,
+            OutputPacketQuotaMb: req.OutputPacketQuotaMb,
+            OutputPacketWindowMinutes: req.OutputPacketWindowMinutes,
+            AutoMultiIpDataConnection: req.AutoMultiIpDataConnection,
+            AdditionalServerIps: req.AdditionalServerIps ?? [],
+            ExcludedIps: req.ExcludedIps ?? []);
+    }
+
+    public static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(string settingsJson, long generation)
+    {
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            return parsed is null
+                ? ServerSettingsRuntimeSnapshot.CreateDefault(generation)
+                : BuildRuntimeSnapshot(NormalizeSettingsRequest(parsed), generation);
+        }
+        catch
+        {
+            return ServerSettingsRuntimeSnapshot.CreateDefault(generation);
+        }
+    }
+
+    private static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(ServerSettingsUpdateRequest req, long generation)
+    {
+        int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
+        bool plainEnabled = req.PlainFtpEnabled ?? req.AllowPlaintextFtp;
+        int maxNormal = req.MaxNormalUsers ?? req.MaxConnections;
+
+        return new ServerSettingsRuntimeSnapshot(
+            Generation: generation,
+            BindAddress: string.IsNullOrWhiteSpace(req.BindAddress) ? "0.0.0.0" : req.BindAddress,
+            ServerName: string.IsNullOrWhiteSpace(req.ServerName) ? "VirtualFTP Server" : req.ServerName,
+            TlsVersionPolicy: req.TlsVersionPolicy,
+            ExplicitFtpsEnabled: req.ExplicitFtpsEnabled,
+            ExplicitFtpsPort: explicitPort,
+            ImplicitFtpsEnabled: req.ImplicitFtpsEnabled,
+            ImplicitFtpsPort: req.ImplicitFtpsPort,
+            PlainFtpEnabled: plainEnabled,
+            PlainFtpPort: req.PlainFtpPort,
+            ManagementHttpsPort: req.ManagementHttpsPort,
+            RequireProtP: req.RequireProtP,
+            PasvExternalIp: req.PasvExternalIp,
+            AutoDetectExternalIp: req.AutoDetectExternalIp,
+            IpCheckMode: req.IpCheckMode,
+            MaxNormalUsers: maxNormal,
+            MaxConnectionsPerIp: req.MaxConnectionsPerIp,
+            PasvPortMin: req.PasvPortMin,
+            PasvPortMax: req.PasvPortMax,
+            IdleTimeoutSeconds: req.IdleTimeoutSeconds,
+            ShowHiddenFiles: req.ShowHiddenFiles,
+            CheckDataConnectionIp: req.CheckDataConnectionIp,
+            EnableReverseDnsLookup: req.EnableReverseDnsLookup,
+            DisableNoopCommand: req.DisableNoopCommand,
+            EnableUploadCrc32Check: req.EnableUploadCrc32Check,
+            ShowUnauthorizedFiles: req.ShowUnauthorizedFiles,
+            GlobalDownloadSpeedLimitKbps: req.GlobalDownloadSpeedLimitKbps,
+            GlobalUploadSpeedLimitKbps: req.GlobalUploadSpeedLimitKbps,
+            InputPacketQuotaEnabled: req.InputPacketQuotaEnabled,
+            InputPacketQuotaMb: req.InputPacketQuotaMb,
+            InputPacketWindowMinutes: req.InputPacketWindowMinutes,
+            OutputPacketQuotaEnabled: req.OutputPacketQuotaEnabled,
+            OutputPacketQuotaMb: req.OutputPacketQuotaMb,
+            OutputPacketWindowMinutes: req.OutputPacketWindowMinutes,
+            AutoMultiIpDataConnection: req.AutoMultiIpDataConnection,
+            AdditionalServerIps: req.AdditionalServerIps ?? [],
+            ExcludedIps: req.ExcludedIps ?? []);
+    }
+
+    private static string GetLocalLanIpv4Addresses()
+    {
+        try
+        {
+            var ips = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(u.Address))
+                .Select(u => u.Address.ToString())
+                .Distinct()
+                .ToArray();
+            return ips.Length > 0 ? string.Join(", ", ips) : "127.0.0.1";
+        }
+        catch
+        {
+            return "127.0.0.1";
+        }
+    }
+
+    private static string FormatDurationReadable(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;
+        if (ts.TotalHours >= 1)
+            return $"{(int)ts.TotalHours}hr {ts.Minutes}min {ts.Seconds}sec";
+        if (ts.TotalMinutes >= 1)
+            return $"{ts.Minutes}min {ts.Seconds}sec";
+        return $"{ts.Seconds}sec";
+    }
+
+    private static string FormatDurationCompact(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+}
+

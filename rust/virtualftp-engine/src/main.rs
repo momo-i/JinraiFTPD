@@ -1,0 +1,126 @@
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use std::net::SocketAddr;
+#[cfg(not(windows))]
+use std::path::PathBuf;
+use tracing::{error, info};
+use virtualftp_engine::ipc::IpcEndpoint;
+use virtualftp_engine::server::{EngineConfig, FtpServer};
+use virtualftp_engine::session::SessionSecurityPolicy;
+use virtualftp_engine::tls::build_shared_server_config;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
+
+    let engine_id =
+        std::env::var("VIRTUALFTP_ENGINE_ID").unwrap_or_else(|_| String::from("engine-01"));
+
+    let ipc_endpoint = match std::env::var("VIRTUALFTP_IPC_ENDPOINT") {
+        Ok(val) if !val.is_empty() => {
+            #[cfg(windows)]
+            {
+                IpcEndpoint::WindowsNamedPipe(val)
+            }
+            #[cfg(not(windows))]
+            {
+                IpcEndpoint::UnixSocket(PathBuf::from(val))
+            }
+        }
+        _ => IpcEndpoint::default(),
+    };
+
+    let control_port: u16 = std::env::var("VIRTUALFTP_FTP_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(21);
+    let control_bind_addr = SocketAddr::from(([0, 0, 0, 0], control_port));
+
+    let implicit_tls_bind_addr = std::env::var("VIRTUALFTP_IMPLICIT_FTPS_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+        .map(|p| SocketAddr::from(([0, 0, 0, 0], p)));
+
+    let pasv_port_start: u16 = std::env::var("VIRTUALFTP_PASV_START")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(50000);
+    let pasv_port_end: u16 = std::env::var("VIRTUALFTP_PASV_END")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(50100);
+
+    let allow_plaintext_ftp = std::env::var("VIRTUALFTP_ALLOW_PLAINTEXT")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let require_prot_p = std::env::var("VIRTUALFTP_REQUIRE_PROT_P")
+        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+        .unwrap_or(true);
+
+    let shared_tls_config = match (
+        std::env::var("VIRTUALFTP_TLS_CERT_DER"),
+        std::env::var("VIRTUALFTP_TLS_KEY_DER"),
+    ) {
+        (Ok(cert_path), Ok(key_path)) => {
+            let cert_bytes = tokio::fs::read(&cert_path).await?;
+            let key_bytes = tokio::fs::read(&key_path).await?;
+            let cert = CertificateDer::from(cert_bytes);
+            let key = PrivateKeyDer::Pkcs8(key_bytes.into());
+            Some(build_shared_server_config(vec![cert], key)?)
+        }
+        _ => None,
+    };
+
+    let config = EngineConfig {
+        engine_id: engine_id.clone(),
+        engine_version: String::from(env!("CARGO_PKG_VERSION")),
+        ipc_endpoint,
+        control_bind_addr,
+        implicit_tls_bind_addr,
+        pasv_port_start,
+        pasv_port_end,
+        security_policy: SessionSecurityPolicy {
+            allow_plaintext_ftp,
+            require_prot_p,
+        },
+    };
+
+    info!(
+        engine_id = %engine_id,
+        control_addr = %config.control_bind_addr,
+        "Starting virtualftp-engine"
+    );
+
+    let server = FtpServer::new(config, shared_tls_config);
+    let shutdown = server.shutdown_token();
+    tokio::spawn(async move {
+        let ctrl_c = tokio::signal::ctrl_c();
+        #[cfg(unix)]
+        {
+            if let Ok(mut sigterm) =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            {
+                tokio::select! {
+                    _ = ctrl_c => {},
+                    _ = sigterm.recv() => {},
+                }
+            } else {
+                let _ = ctrl_c.await;
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = ctrl_c.await;
+        }
+        info!("Shutdown signal received; stopping virtualftp-engine gracefully");
+        shutdown.cancel();
+    });
+
+    if let Err(e) = server.run().await {
+        error!(error = %e, "virtualftp-engine exited with error");
+        return Err(e.into());
+    }
+
+    Ok(())
+}

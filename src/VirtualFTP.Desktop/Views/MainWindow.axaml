@@ -1,0 +1,933 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VirtualFTP.Desktop.ViewModels"
+        xmlns:svc="using:VirtualFTP.Desktop.Services"
+        x:Class="VirtualFTP.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding Title}"
+        Width="1240"
+        Height="780">
+  <DockPanel>
+    <!-- Top Status Bar -->
+    <Border DockPanel.Dock="Top" Background="#1E293B" Padding="12,8" BorderBrush="#334155" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <TextBlock Text="{Binding ConnectedServerUrl}" Foreground="#38BDF8" FontWeight="SemiBold" DockPanel.Dock="Left" />
+        <StackPanel Orientation="Horizontal" Spacing="16" DockPanel.Dock="Right" HorizontalAlignment="Right">
+          <TextBlock Text="{Binding CurrentUsername}" Foreground="#F8FAFC" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding CurrentRole}" Foreground="#94A3B8" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding HostEngineStatus}" Foreground="#4ADE80" VerticalAlignment="Center" />
+          <Button Content="ログアウト" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" Padding="10,4" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Bottom Feedback Bar -->
+    <Border DockPanel.Dock="Bottom" Background="#0F172A" Padding="12,6" BorderBrush="#334155" BorderThickness="0,1,0,0">
+      <TextBlock Text="{Binding OperationFeedback}" Foreground="#38BDF8" />
+    </Border>
+
+    <!-- Left Fixed Navigation Sidebar -->
+    <Border DockPanel.Dock="Left" Width="260" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,1,0" Padding="8">
+      <ListBox ItemsSource="{Binding NavigationItems}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ScreenNavigationItem">
+            <Button Content="{Binding Title}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
+                    CommandParameter="{Binding}" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <!-- Main Content Area -->
+    <ScrollViewer Padding="20">
+      <StackPanel Spacing="12">
+        <TextBlock Text="{Binding ActiveScreenTitle}" FontSize="20" FontWeight="Bold" />
+
+        <!-- SCR-001 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr001}">
+          <TextBox Watermark="接続先 URL (https://...)" Text="{Binding NewProfileUrl}" />
+          <CheckBox Content="自己署名 TLS 証明書を許可 (開発用)" IsChecked="{Binding AllowSelfSignedSsl}" />
+          <Button Content="接続先設定" Command="{Binding ValidateProfileUrlCommand}" />
+          <TextBlock Text="{Binding ProfileValidationMessage}" />
+          <TextBox Watermark="Local Bootstrap Token" Text="{Binding LocalBootstrapTokenInput}" />
+          <Button Content="ローカルOS自動接続 (local-bootstrap)" Command="{Binding LocalBootstrapConnectCommand}" />
+        </StackPanel>
+
+        <!-- SCR-002 (6-Step Initial Setup Wizard) -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsScr002}">
+          <Border Background="#1E293B" BorderBrush="#0284C7" BorderThickness="1" CornerRadius="6" Padding="10">
+            <TextBlock Text="{Binding SetupStepIndicatorText, StringFormat='初回セットアップウィザード ({0})'}" FontWeight="Bold" Foreground="#38BDF8" />
+          </Border>
+
+          <!-- Step 1: SuperAdmin & MFA -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep1}">
+            <StackPanel Spacing="8" IsVisible="{Binding IsBootstrapStep1}">
+              <TextBlock Text="Step 1/6 (必須): Web/Desktop 管理者アカウント作成" FontWeight="SemiBold" />
+              <TextBox Watermark="bootstrap.token" Text="{Binding BootstrapTokenInput}" />
+              <TextBox Watermark="SuperAdmin ユーザー名" Text="{Binding BootstrapUsername}" />
+              <TextBox Watermark="パスワード (12文字以上・3種)" PasswordChar="*" Text="{Binding BootstrapPassword}" />
+              <Button Content="初期管理者を作成して MFA 設定へ進む" Command="{Binding BootstrapCommand}" />
+            </StackPanel>
+            <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12" IsVisible="{Binding IsBootstrapCompleted}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Step 1/6: Authenticator 登録 ＆ 6桁コード疎通確認" FontWeight="SemiBold" />
+                <TextBlock Text="認証アプリで QR コードを読み取るか、シークレットキーを手動登録してください。" />
+                <Border Background="#FFFFFF" Padding="12" HorizontalAlignment="Left" CornerRadius="6">
+                  <Image Source="{Binding BootstrapQrCodeBitmap}" Width="220" Height="220" Stretch="Uniform" />
+                </Border>
+                <TextBlock Text="TOTP シークレット (Base32):" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <SelectableTextBlock Text="{Binding BootstrapTotpSecret}" FontFamily="Consolas" VerticalAlignment="Center" />
+                  <Button Content="シークレットをコピー" Command="{Binding CopyBootstrapSecretCommand}" />
+                </StackPanel>
+                <TextBlock Text="otpauth URI:" FontWeight="SemiBold" />
+                <SelectableTextBlock Text="{Binding BootstrapOtpauthUri}" FontFamily="Consolas" TextWrapping="Wrap" />
+                <TextBlock Text="バックアップコード（リカバリーコード）:" FontWeight="SemiBold" />
+                <TextBox Text="{Binding BootstrapRecoveryCodesText}" IsReadOnly="True" AcceptsReturn="True" Height="100" FontFamily="Consolas" />
+                <Button Content="バックアップコードをすべてコピー" Command="{Binding CopyRecoveryCodesCommand}" HorizontalAlignment="Left" />
+                <Separator />
+                <TextBlock Text="認証アプリに表示された 6 桁の TOTP コードを入力して登録を確認してください:" FontWeight="SemiBold" />
+                <TextBox Watermark="6 桁の TOTP コード" Text="{Binding BootstrapVerifyTotpCode}" Width="240" HorizontalAlignment="Left" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="MFA を確認して Step 2 へ進む" Command="{Binding VerifyBootstrapMfaAndLoginCommand}" />
+                  <Button Content="Step 2 へ進む &gt;" Command="{Binding SetupGoForwardFromStep1Command}" IsVisible="{Binding IsStep1Authenticated}" />
+                  <Button Content="検証をスキップしてログイン画面（SCR-003）へ移動" Command="{Binding ProceedToLoginFromBootstrapCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- Step 2: FTP Initial Groups -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep2}">
+            <TextBlock Text="Step 2/6 (必須): FTP 初期グループ作成（管理グループ ＆ 一般グループ）" FontWeight="SemiBold" />
+            <TextBox Watermark="FTP管理グループ名" Text="{Binding SetupAdminGroupName}" />
+            <TextBox Watermark="FTP一般グループ名" Text="{Binding SetupUserGroupName}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="&lt; 戻る" Command="{Binding SetupGoBackCommand}" />
+              <Button Content="次へ &gt;" Command="{Binding SubmitSetupStep2Command}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Step 3: Initial FTP Admin User -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep3}">
+            <TextBlock Text="Step 3/6 (必須): FTP 管理ユーザー作成（FTPS 接続用）" FontWeight="SemiBold" />
+            <TextBox Watermark="FTP ユーザー名" Text="{Binding SetupFtpUsername}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBox Width="280" Watermark="パスワード (8文字以上)" Text="{Binding SetupFtpPassword}" />
+              <Button Content="自動" Command="{Binding AutoGenSetupFtpPasswordCommand}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <ComboBox Width="150" ItemsSource="{Binding UserLevelOptions}" SelectedItem="{Binding SetupFtpLevel}" />
+              <ComboBox Width="220" PlaceholderText="所属グループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding SetupFtpSelectedGroup}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="&lt; 戻る" Command="{Binding SetupGoBackCommand}" />
+              <Button Content="次へ &gt;" Command="{Binding SubmitSetupStep3Command}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Step 4: Virtual Root '/' & Physical Path -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep4}">
+            <TextBlock Text="Step 4/6 (必須): 仮想FTPルート（/）＆ 物理パス設定" FontWeight="SemiBold" />
+            <TextBox Watermark="仮想パス (/)" Text="{Binding SetupMountVirtualPath}" />
+            <TextBox Watermark="物理パス（; 区切りで複数指定可 例: D:\ftproot）" Text="{Binding SetupMountPhysicalPaths}" />
+            <CheckBox Content="物理フォルダが存在しない場合は自動作成する" IsChecked="{Binding SetupAutoCreateDir}" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <ComboBox Width="200" PlaceholderText="オーナーユーザー" ItemsSource="{Binding Users}" SelectedItem="{Binding SetupOwnerUser}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="svc:DesktopFtpUser">
+                    <TextBlock Text="{Binding Username}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox Width="200" PlaceholderText="オーナーグループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding SetupOwnerGroup}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <Grid ColumnDefinitions="160,80,80,80,80" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="区分" FontWeight="SemiBold" />
+              <TextBlock Grid.Row="0" Grid.Column="1" Text="読み取り" FontWeight="SemiBold" />
+              <TextBlock Grid.Row="0" Grid.Column="2" Text="書き込み" FontWeight="SemiBold" />
+              <TextBlock Grid.Row="0" Grid.Column="3" Text="削除" FontWeight="SemiBold" />
+              <TextBlock Grid.Row="0" Grid.Column="4" Text="リスト" FontWeight="SemiBold" />
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="オーナー" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding SetupOwnerRead}" />
+              <CheckBox Grid.Row="1" Grid.Column="2" IsChecked="{Binding SetupOwnerWrite}" />
+              <CheckBox Grid.Row="1" Grid.Column="3" IsChecked="{Binding SetupOwnerDelete}" />
+              <CheckBox Grid.Row="1" Grid.Column="4" IsChecked="{Binding SetupOwnerList}" />
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="同じグループ" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding SetupGroupRead}" />
+              <CheckBox Grid.Row="2" Grid.Column="2" IsChecked="{Binding SetupGroupWrite}" />
+              <CheckBox Grid.Row="2" Grid.Column="3" IsChecked="{Binding SetupGroupDelete}" />
+              <CheckBox Grid.Row="2" Grid.Column="4" IsChecked="{Binding SetupGroupList}" />
+              <TextBlock Grid.Row="3" Grid.Column="0" Text="他のグループ" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding SetupOtherRead}" />
+              <CheckBox Grid.Row="3" Grid.Column="2" IsChecked="{Binding SetupOtherWrite}" />
+              <CheckBox Grid.Row="3" Grid.Column="3" IsChecked="{Binding SetupOtherDelete}" />
+              <CheckBox Grid.Row="3" Grid.Column="4" IsChecked="{Binding SetupOtherList}" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="&lt; 戻る" Command="{Binding SetupGoBackCommand}" />
+              <Button Content="次へ &gt;" Command="{Binding SubmitSetupStep4Command}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Step 5: FTPS Certificate (Optional) -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep5}">
+            <TextBlock Text="Step 5/6 (任意): FTPS サーバー証明書設定" FontWeight="SemiBold" />
+            <RadioButton GroupName="SetupCert" Content="自動生成された自己署名 TLS 証明書を使用する（規定）" IsChecked="{Binding IsSetupAutoCert}" />
+            <RadioButton GroupName="SetupCert" Content="独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする" IsChecked="{Binding SetupUseCustomCert}" />
+            <StackPanel Spacing="6" IsVisible="{Binding SetupUseCustomCert}">
+              <TextBox Watermark="証明書表示名" Text="{Binding SetupCertName}" />
+              <TextBox Watermark="PFX Base64 (任意・PEMと排他)" AcceptsReturn="True" Height="60" Text="{Binding SetupCertPfxBase64}" />
+              <TextBox Watermark="PFX パスワード (任意)" PasswordChar="*" Text="{Binding SetupCertPfxPassword}" />
+              <TextBox Watermark="PEM 証明書 (-----BEGIN CERTIFICATE-----)" AcceptsReturn="True" Height="80" Text="{Binding SetupCertPem}" />
+              <TextBox Watermark="PEM 秘密鍵 (-----BEGIN PRIVATE KEY-----)" AcceptsReturn="True" Height="80" Text="{Binding SetupCertKeyPem}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="&lt; 戻る" Command="{Binding SetupGoBackCommand}" />
+              <Button Content="スキップして次へ" Command="{Binding SkipSetupStep5Command}" />
+              <Button Content="次へ &gt;" Command="{Binding SubmitSetupStep5Command}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Step 6: Network & Security Settings (Optional) -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep6}">
+            <TextBlock Text="Step 6/6 (任意): ネットワーク・セキュリティ基本設定 ＆ 完了" FontWeight="SemiBold" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="Explicit FTPS Port:" VerticalAlignment="Center" />
+              <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SetupFtpPort}" Width="120" />
+              <TextBlock Text="PASV Min:" VerticalAlignment="Center" />
+              <NumericUpDown Minimum="1024" Maximum="65535" Value="{Binding SetupPasvMin}" Width="120" />
+              <TextBlock Text="PASV Max:" VerticalAlignment="Center" />
+              <NumericUpDown Minimum="1024" Maximum="65535" Value="{Binding SetupPasvMax}" Width="120" />
+            </StackPanel>
+            <TextBox Watermark="PASV 外部公開 IP アドレス（任意・空欄時は自動判定）" Text="{Binding SetupPasvExternalIp}" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="最大同時接続数:" VerticalAlignment="Center" />
+              <NumericUpDown Minimum="1" Maximum="100000" Value="{Binding SetupMaxConnections}" Width="120" />
+              <TextBlock Text="アイドルタイムアウト (秒):" VerticalAlignment="Center" />
+              <NumericUpDown Minimum="10" Maximum="86400" Value="{Binding SetupIdleTimeoutSeconds}" Width="120" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="&lt; 戻る" Command="{Binding SetupGoBackCommand}" />
+              <Button Content="スキップしてダッシュボードへ完了" Command="{Binding SkipSetupStep6Command}" />
+              <Button Content="設定を保存してダッシュボードへ完了" Command="{Binding FinishSetupWizardCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- SCR-003 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr003}">
+          <TextBox Watermark="ユーザー名" Text="{Binding LoginUsername}" />
+          <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" />
+          <Button Content="ログイン" Command="{Binding LoginCommand}" />
+          <StackPanel Spacing="6" IsVisible="{Binding IsMfaRequired}">
+            <TextBox Watermark="6桁 TOTP / リカバリーコード" Text="{Binding LoginTotpCode}" />
+            <Button Content="MFA 検証" Command="{Binding VerifyTotpCommand}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- SCR-010 (RaidenFTPD 3-Pane Monitoring Console) -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsScr010}">
+          <Border Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding SetupSummaryBanner, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="{Binding SetupSummaryBanner}" TextWrapping="Wrap" Foreground="#38BDF8" FontWeight="SemiBold" />
+          </Border>
+
+          <!-- ヘッダー制御バー -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <CheckBox Content="リアルタイム更新" IsChecked="{Binding DashboardAutoRefresh}" Margin="0,0,10,0" />
+              <ComboBox Width="90" ItemsSource="{Binding DashboardIntervalOptions}" SelectedItem="{Binding SelectedDashboardInterval}" Margin="0,0,10,0">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardIntervalOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Content="更新" Command="{Binding RefreshDashboardCommand}" Margin="0,0,8,0" />
+              <Button Content="ログクリア" Command="{Binding ClearDashboardLogsCommand}" Margin="0,0,12,0" />
+              <CheckBox Content="自動最下部スクロール" IsChecked="{Binding DashboardAutoScroll}" Margin="0,0,12,0" />
+              <TextBlock Text="{Binding DashboardSpeedBadge}" FontFamily="Consolas" FontSize="12" Foreground="#38BDF8" VerticalAlignment="Center" />
+            </WrapPanel>
+          </Border>
+
+          <!-- 上部ペイン: SYSTEM LOG -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+            <StackPanel Spacing="4">
+              <TextBlock Text="SYSTEM LOG（直近 200 件・ライブイベント / コマンド）" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" />
+              <TextBox Text="{Binding DashboardLogsText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" Height="190" />
+            </StackPanel>
+          </Border>
+
+          <!-- 下部 2ペイン: SERVER BROWSER + 詳細インスペクター -->
+          <Grid ColumnDefinitions="340,*" ColumnSpacing="12">
+            <!-- 左下: SERVER BROWSER -->
+            <Border Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+              <StackPanel Spacing="6">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="強制切断 (Kick)" Command="{Binding KickSelectedSessionCommand}" IsVisible="{Binding HasSelectedClientNode}" IsEnabled="{Binding CanOperate}" Padding="6,2" FontSize="11" />
+                  <TextBlock Text="SERVER BROWSER" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox ItemsSource="{Binding DashboardTreeNodes}" SelectedItem="{Binding SelectedDashboardTreeNode}" Height="320">
+                  <ListBox.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="セッション強制切断（Kick）" Command="{Binding KickSelectedSessionCommand}" IsEnabled="{Binding HasSelectedClientNode}" />
+                    </ContextMenu>
+                  </ListBox.ContextMenu>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardTreeNodeItem">
+                      <TextBlock Text="{Binding DisplayText}" FontFamily="Consolas" FontSize="12" />
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </StackPanel>
+            </Border>
+
+            <!-- 右下: 詳細インスペクター -->
+            <Border Grid.Column="1" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding DashboardInspectorTitle}" FontWeight="SemiBold" Foreground="#38BDF8" />
+                <Grid ColumnDefinitions="220,*" Margin="4,0">
+                  <TextBlock Grid.Column="0" Text="設定" FontWeight="Bold" Foreground="#94A3B8" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="数（値）" FontWeight="Bold" Foreground="#94A3B8" FontSize="12" />
+                </Grid>
+                <ListBox ItemsSource="{Binding DashboardInspectorRows}" Height="300">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardPropertyRow">
+                      <Grid ColumnDefinitions="220,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding SettingKey}" FontSize="12" />
+                        <TextBlock Grid.Column="1" Text="{Binding SettingValue}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+
+        <!-- SCR-020 (RaidenFTPD-style Integrated User Management) -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr020}">
+          <!-- Sortable Column Headers -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" Padding="6,4">
+            <Grid ColumnDefinitions="130,70,120,65,100,130,90,90" ColumnSpacing="6">
+              <Button Grid.Column="0" Content="user" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="username" />
+              <Button Grid.Column="1" Content="lvl" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="userLevel" />
+              <Button Grid.Column="2" Content="group" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="group" />
+              <Button Grid.Column="3" Content="enable" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="isEnabled" />
+              <Button Grid.Column="4" Content="expiration" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="expiresAtUtc" />
+              <Button Grid.Column="5" Content="last online" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="lastOnlineAtUtc" />
+              <Button Grid.Column="6" Content="up" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="uploadedBytes" />
+              <Button Grid.Column="7" Content="down" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="downloadedBytes" />
+            </Grid>
+          </Border>
+          <ListBox x:Name="UserGridListBox" ItemsSource="{Binding UserGridRows}" SelectedItem="{Binding SelectedUserRow}" Height="240" DoubleTapped="OnUserGridDoubleTapped">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:DesktopUserGridRow">
+                <Grid ColumnDefinitions="130,70,120,65,100,130,90,90" ColumnSpacing="6">
+                  <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding UserLevel}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding GroupName}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Text="{Binding EnableText}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="4" Text="{Binding ExpirationText}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="5" Text="{Binding LastOnlineText}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="6" Text="{Binding UpText}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="7" Text="{Binding DownText}" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <!-- Bottom Action Bar -->
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="追加" Command="{Binding OpenAddWizardCommand}" IsEnabled="{Binding CanOperate}" />
+            <Button Content="削除" Command="{Binding DeleteSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
+            <Button Content="更新" Command="{Binding LoadUsersCommand}" />
+            <Button Content="詳細編集" Command="{Binding OpenDetailModalCommand}" />
+            <Button Content="許可" Command="{Binding EnableSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
+            <Button Content="禁止" Command="{Binding DisableSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
+            <Button Content="グループ変更" Command="{Binding OpenGroupModalCommand}" IsEnabled="{Binding CanOperate}" />
+          </StackPanel>
+
+          <!-- 4-Step Add User Wizard -->
+          <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsAddWizardOpen}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding WizardStep, StringFormat='新規 FTP ユーザー追加ウィザード (Step {0} / 4)'}" FontWeight="Bold" />
+              <StackPanel Spacing="6" IsVisible="{Binding IsWizardStep1}">
+                <TextBlock Text="Step 1: アカウント・パスワード・グループ" FontWeight="SemiBold" />
+                <TextBox Watermark="ユーザーアカウント" Text="{Binding WizardUsername}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBox Width="280" Watermark="パスワード (8文字以上)" Text="{Binding WizardPassword}" />
+                  <Button Content="自動" Command="{Binding WizardAutoPasswordCommand}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <ComboBox Width="220" PlaceholderText="グループを選択" ItemsSource="{Binding Groups}" SelectedItem="{Binding WizardSelectedGroup}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBox Width="220" Watermark="新規グループ名（任意）" Text="{Binding WizardNewGroupName}" />
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Spacing="4" IsVisible="{Binding IsWizardStep2}">
+                <TextBlock Text="Step 2: ユーザーレベル選択" FontWeight="SemiBold" />
+                <RadioButton GroupName="WizLvl" Content="Root - 制限無し：サーバー管理者向け" IsChecked="{Binding WizardLevelRoot}" />
+                <RadioButton GroupName="WizLvl" Content="Super - 最小制限付き：グループ管理者向け" IsChecked="{Binding WizardLevelSuper}" />
+                <RadioButton GroupName="WizLvl" Content="Normal - 中程度の制限付き：通常ユーザー向け（既定）" IsChecked="{Binding WizardLevelNormal}" />
+                <RadioButton GroupName="WizLvl" Content="Guest - 最大制限付き" IsChecked="{Binding WizardLevelGuest}" />
+              </StackPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding IsWizardStep3}">
+                <TextBlock Text="Step 3: 使用するファイルシステム" FontWeight="SemiBold" />
+                <RadioButton GroupName="WizFs" Content="サーバーVFSの設定を使用（既定：ホームパス / ）" IsChecked="{Binding IsWizardDefaultFs}" />
+                <RadioButton GroupName="WizFs" Content="ユーザー別の設定を使用" IsChecked="{Binding WizardUseCustomFs}" />
+                <TextBox Watermark="ユーザーのホームディレクトリ" Text="{Binding WizardHomePath}" IsEnabled="{Binding WizardUseCustomFs}" />
+              </StackPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding IsWizardStep4}">
+                <TextBlock Text="Step 4: その他のオプション" FontWeight="SemiBold" />
+                <CheckBox Content="IP チェックを使わない" IsChecked="{Binding WizardIgnoreIpCheck}" />
+                <CheckBox Content="最大ユーザー数制限を無視する" IsChecked="{Binding WizardIgnoreMaxUsers}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <CheckBox Content="帯域制限（KB/s）" IsChecked="{Binding WizardBandwidthLimitEnabled}" />
+                  <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding WizardBandwidthKbps}" IsEnabled="{Binding WizardBandwidthLimitEnabled}" Width="140" />
+                </StackPanel>
+                <CheckBox Content="一時的なアカウント（3日後に自動的に消去）" IsChecked="{Binding WizardTempAccount}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル" Command="{Binding CloseAddWizardCommand}" />
+                <Button Content="&lt; 戻る" Command="{Binding WizardPrevCommand}" IsEnabled="{Binding CanWizardGoBack}" />
+                <Button Content="次へ &gt;" Command="{Binding WizardNextCommand}" IsVisible="{Binding CanWizardGoNext}" />
+                <Button Content="完了" Command="{Binding WizardFinishCommand}" IsVisible="{Binding IsWizardStep4}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Group Change & Manage Panel -->
+          <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsGroupModalOpen}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="グループ変更・グループ管理" FontWeight="Bold" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox Width="240" PlaceholderText="所属グループを選択" ItemsSource="{Binding Groups}" SelectedItem="{Binding GroupModalSelectedGroup}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                      <TextBlock Text="{Binding Name}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="所属グループを保存" Command="{Binding ApplyUserGroupChangeCommand}" />
+                <Button Content="閉じる" Command="{Binding CloseGroupModalCommand}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox Width="180" Watermark="新規グループ名" Text="{Binding NewGroupName}" />
+                <TextBox Width="200" Watermark="説明" Text="{Binding NewGroupDescription}" />
+                <Button Content="グループ作成" Command="{Binding CreateGroupCommand}" />
+              </StackPanel>
+              <ListBox ItemsSource="{Binding GroupDisplays}" Height="140">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DesktopFtpGroupDisplay">
+                    <Grid ColumnDefinitions="160,260,100,80" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <SelectableTextBlock Grid.Column="1" Text="{Binding Id}" FontFamily="Consolas" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding MemberCount, StringFormat='メンバー: {0}'}" VerticalAlignment="Center" />
+                      <Button Grid.Column="3" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteGroupCommand}" CommandParameter="{Binding Id}" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+          </Border>
+
+          <!-- 2-Column User Management Detail Panel -->
+          <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsDetailModalOpen}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="ユーザーマネージメント詳細画面" FontWeight="Bold" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <!-- Left Pane -->
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox Width="180" ItemsSource="{Binding Users}" SelectedItem="{Binding DetailSelectedUser}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="svc:DesktopFtpUser">
+                          <TextBlock Text="{Binding Username}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{Binding DetailLastLogonText, StringFormat='Last logon: {0}'}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBox Watermark="パスワード（空欄なら変更なし）" PasswordChar="*" Text="{Binding DetailPassword}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <ComboBox Width="180" PlaceholderText="グループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding DetailSelectedGroup}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                          <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBox Width="140" Watermark="新規グループ名" Text="{Binding DetailInlineNewGroupName}" />
+                    <Button Content="+" Command="{Binding InlineCreateGroupInDetailCommand}" />
+                  </StackPanel>
+                  <ComboBox Width="160" ItemsSource="{Binding UserLevelOptions}" SelectedItem="{Binding DetailUserLevel}" />
+                  <TextBox Watermark="メモ" Text="{Binding DetailMemo}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox Content="アカウント有効期限" IsChecked="{Binding DetailHasExpiration}" />
+                    <TextBox Width="140" Watermark="YYYY-MM-DD" Text="{Binding DetailExpirationDateText}" IsEnabled="{Binding DetailHasExpiration}" />
+                  </StackPanel>
+                  <CheckBox Content="FTP アカウントの許可" IsChecked="{Binding DetailIsEnabled}" />
+                  <CheckBox Content="IP チェックを使わない" IsChecked="{Binding DetailIgnoreIpCheck}" />
+                  <CheckBox Content="最大ユーザー数制限を無視する" IsChecked="{Binding DetailIgnoreMaxUsers}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="DL (KB/s):" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding DetailDownloadKbps}" Width="110" />
+                    <TextBlock Text="UL (KB/s):" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding DetailUploadKbps}" Width="110" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding DetailUploadedText, StringFormat='Up: {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DetailDownloadedText, StringFormat='Down: {0}'}" VerticalAlignment="Center" />
+                    <Button Content="リセット" Command="{Binding ResetDetailTransferStatsCommand}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBox Width="220" Watermark="IP 許可/拒否 (!IP)" Text="{Binding DetailNewIpPattern}" />
+                    <Button Content="追加" Command="{Binding AddDetailIpPatternCommand}" />
+                    <Button Content="削除" Command="{Binding RemoveDetailIpPatternCommand}" />
+                  </StackPanel>
+                  <ListBox ItemsSource="{Binding DetailIpPatterns}" SelectedItem="{Binding DetailSelectedIpPattern}" Height="70" />
+                </StackPanel>
+
+                <!-- Right Pane -->
+                <StackPanel Grid.Column="1" Spacing="8">
+                  <TextBlock Text="使用するファイルシステム" FontWeight="SemiBold" />
+                  <RadioButton GroupName="DetFs" Content="サーバーVFSの設定を使用（ホームパス / ）" IsChecked="{Binding IsDetailDefaultFs}" />
+                  <RadioButton GroupName="DetFs" Content="ユーザー別の設定を使用" IsChecked="{Binding DetailUseCustomFs}" />
+                  <TextBox Watermark="ホーム仮想パス" Text="{Binding DetailHomePath}" IsEnabled="{Binding DetailUseCustomFs}" />
+                  <TextBlock Text="仮想マウント・権限概要:" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding DetailVfsSummary}" TextWrapping="Wrap" />
+                  <Button Content="ACLマトリクス（SCR-031）へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
+                </StackPanel>
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル" Command="{Binding CloseDetailModalCommand}" />
+                <Button Content="OK（保存）" Command="{Binding SaveDetailModalCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- SCR-030 (Integrated RaidenFTPD VFS Editor + ACL) -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsScr030}">
+          <Grid ColumnDefinitions="240,*" ColumnSpacing="14">
+            <!-- Left Pane: Virtual Paths -->
+            <Border Grid.Column="0" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+              <StackPanel Spacing="8">
+                <TextBlock Text="登録済み virtual path" FontWeight="SemiBold" />
+                <ListBox ItemsSource="{Binding Mounts}" SelectedItem="{Binding SelectedMount}" Height="320">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="svc:DesktopMount">
+                      <TextBlock Text="{Binding VirtualPath}" FontWeight="SemiBold" />
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="追加" Command="{Binding OpenMountWizardCommand}" IsEnabled="{Binding CanAdminister}" />
+                  <Button Content="削除" Command="{Binding DeleteSelectedMountCommand}" IsEnabled="{Binding CanAdminister}" />
+                  <Button Content="更新" Command="{Binding LoadMountsCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Right Pane: Selected Virtual Path Details -->
+            <Border Grid.Column="1" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+              <StackPanel Spacing="8">
+                <TextBlock Text="選択中の仮想パス詳細設定" FontWeight="SemiBold" />
+                <TextBlock Text="物理的なパス（; 区切りで複数指定可）:" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBox Width="420" Watermark="例: D:\document;E:\document;G:\wordfile\docs" Text="{Binding VfsPhysicalPathsText}" />
+                  <TextBox Width="160" Watermark="追加パス" Text="{Binding VfsAppendPhysicalPath}" />
+                  <Button Content="+" Command="{Binding AppendVfsPhysicalPathCommand}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBox Width="260" Watermark="仮想的なパス (/document)" Text="{Binding VfsVirtualPath}" />
+                  <CheckBox Content="読み取り専用" IsChecked="{Binding VfsIsReadOnly}" />
+                  <CheckBox Content="有効" IsChecked="{Binding VfsIsEnabled}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <ComboBox Width="220" PlaceholderText="オーナーユーザ" ItemsSource="{Binding Users}" SelectedItem="{Binding VfsOwnerUser}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="svc:DesktopFtpUser">
+                        <TextBlock Text="{Binding Username}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <ComboBox Width="220" PlaceholderText="オーナーグループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding VfsOwnerGroup}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+
+                <TextBlock Text="基本アクセス権（個別 ACL 未設定時に適用）:" FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="180,80,80,80,80" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="区分" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="読み取り" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="書き込み" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="3" Text="削除" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="4" Text="リスト" FontWeight="SemiBold" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="オーナー" VerticalAlignment="Center" />
+                  <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding PermOwnerRead}" />
+                  <CheckBox Grid.Row="1" Grid.Column="2" IsChecked="{Binding PermOwnerWrite}" />
+                  <CheckBox Grid.Row="1" Grid.Column="3" IsChecked="{Binding PermOwnerDelete}" />
+                  <CheckBox Grid.Row="1" Grid.Column="4" IsChecked="{Binding PermOwnerList}" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="同じグループからのユーザ" VerticalAlignment="Center" />
+                  <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding PermGroupRead}" />
+                  <CheckBox Grid.Row="2" Grid.Column="2" IsChecked="{Binding PermGroupWrite}" />
+                  <CheckBox Grid.Row="2" Grid.Column="3" IsChecked="{Binding PermGroupDelete}" />
+                  <CheckBox Grid.Row="2" Grid.Column="4" IsChecked="{Binding PermGroupList}" />
+
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="他のグループからのユーザ" VerticalAlignment="Center" />
+                  <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding PermOtherRead}" />
+                  <CheckBox Grid.Row="3" Grid.Column="2" IsChecked="{Binding PermOtherWrite}" />
+                  <CheckBox Grid.Row="3" Grid.Column="3" IsChecked="{Binding PermOtherDelete}" />
+                  <CheckBox Grid.Row="3" Grid.Column="4" IsChecked="{Binding PermOtherList}" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="DISK QUOTA (KB):" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="1000000000" Value="{Binding VfsQuotaKb}" Width="120" />
+                  <TextBlock Text="DL (KB/s):" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding VfsDownloadKbps}" Width="100" />
+                  <TextBlock Text="UL (KB/s):" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding VfsUploadKbps}" Width="100" />
+                </StackPanel>
+                <CheckBox Content="読み取りフラグは CWD と LIST も強制する" IsChecked="{Binding VfsEnforceReadOnCwdAndList}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="接続テスト" Command="{Binding TestVfsMountCommand}" IsEnabled="{Binding CanAdminister}" />
+                  <Button Content="保存（適用）" Command="{Binding SaveSelectedMountCommand}" IsEnabled="{Binding CanAdminister}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- 2-Step Add Mount Wizard -->
+          <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsMountWizardOpen}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding MountWizardStep, StringFormat='仮想パス追加ウィザード (Step {0} / 2)'}" FontWeight="Bold" />
+              <StackPanel Spacing="6" IsVisible="{Binding IsMountWizardStep1}">
+                <TextBlock Text="Step 1: 物理的なパスと仮想的なパスの指定" FontWeight="SemiBold" />
+                <TextBox Watermark="物理的なパス (例: D:\document;E:\document;G:\wordfile\docs)" Text="{Binding MountWizardPhysicalPaths}" />
+                <TextBox Watermark="仮想的なパス (例: /document)" Text="{Binding MountWizardVirtualPath}" />
+              </StackPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding IsMountWizardStep2}">
+                <TextBlock Text="Step 2: オーナーおよび基本アクセス権の設定" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <ComboBox Width="220" PlaceholderText="オーナーユーザー" ItemsSource="{Binding Users}" SelectedItem="{Binding MountWizardOwnerUser}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="svc:DesktopFtpUser">
+                        <TextBlock Text="{Binding Username}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <ComboBox Width="220" PlaceholderText="オーナーグループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding MountWizardOwnerGroup}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="svc:DesktopFtpGroup">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+                <Grid ColumnDefinitions="180,80,80,80,80" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="区分" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="読み取り" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="書き込み" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="3" Text="削除" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="4" Text="リスト" FontWeight="SemiBold" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="オーナー" VerticalAlignment="Center" />
+                  <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding MwizOwnerRead}" />
+                  <CheckBox Grid.Row="1" Grid.Column="2" IsChecked="{Binding MwizOwnerWrite}" />
+                  <CheckBox Grid.Row="1" Grid.Column="3" IsChecked="{Binding MwizOwnerDelete}" />
+                  <CheckBox Grid.Row="1" Grid.Column="4" IsChecked="{Binding MwizOwnerList}" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="同じグループから" VerticalAlignment="Center" />
+                  <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding MwizGroupRead}" />
+                  <CheckBox Grid.Row="2" Grid.Column="2" IsChecked="{Binding MwizGroupWrite}" />
+                  <CheckBox Grid.Row="2" Grid.Column="3" IsChecked="{Binding MwizGroupDelete}" />
+                  <CheckBox Grid.Row="2" Grid.Column="4" IsChecked="{Binding MwizGroupList}" />
+
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="他のグループから" VerticalAlignment="Center" />
+                  <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding MwizOtherRead}" />
+                  <CheckBox Grid.Row="3" Grid.Column="2" IsChecked="{Binding MwizOtherWrite}" />
+                  <CheckBox Grid.Row="3" Grid.Column="3" IsChecked="{Binding MwizOtherDelete}" />
+                  <CheckBox Grid.Row="3" Grid.Column="4" IsChecked="{Binding MwizOtherList}" />
+                </Grid>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル" Command="{Binding CloseMountWizardCommand}" />
+                <Button Content="&lt; 戻る" Command="{Binding MountWizardPrevCommand}" IsVisible="{Binding IsMountWizardStep2}" />
+                <Button Content="次へ &gt;" Command="{Binding MountWizardNextCommand}" IsVisible="{Binding IsMountWizardStep1}" />
+                <Button Content="完了" Command="{Binding MountWizardFinishCommand}" IsVisible="{Binding IsMountWizardStep2}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Collapsible / Bottom Individual Detailed ACL Section -->
+          <Expander Header="個別ユーザー・グループ詳細 ACL 設定（基本アクセス権より優先）" IsExpanded="False">
+            <StackPanel Spacing="8" Margin="0,8,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox Width="240" PlaceholderText="マウント候補を選択" ItemsSource="{Binding MountVirtualPaths}" SelectedItem="{Binding SelectedMountPath}" />
+                <TextBox Width="320" Watermark="仮想パスプレフィックス" Text="{Binding AclMatrix.SelectedVirtualPath}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox Width="380" PlaceholderText="ユーザー / グループを選択" ItemsSource="{Binding AclPrincipals}" SelectedItem="{Binding SelectedAclPrincipal}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AclPrincipalOption">
+                      <TextBlock Text="{Binding DisplayLabel}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBox Width="90" Watermark="種別" Text="{Binding AclPrincipalType}" />
+                <TextBox Width="280" Watermark="Principal GUID (手入力フォールバック)" Text="{Binding AclPrincipalIdText}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBox Width="90" Watermark="Allow / Deny" Text="{Binding AclEffect}" />
+                <CheckBox Content="Read" IsChecked="{Binding AclMatrix.AllowRead}" />
+                <CheckBox Content="List" IsChecked="{Binding AclMatrix.AllowList}" />
+                <CheckBox Content="Write" IsChecked="{Binding AclMatrix.AllowWrite}" />
+                <CheckBox Content="Delete" IsChecked="{Binding AclMatrix.AllowDelete}" />
+                <CheckBox Content="Rename" IsChecked="{Binding AclMatrix.AllowRename}" />
+                <CheckBox Content="CreateDir" IsChecked="{Binding AclMatrix.AllowCreateDir}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="ACL 保存" Command="{Binding SaveAclCommand}" IsEnabled="{Binding CanOperate}" />
+                <Button Content="ACL 一覧再読込" Command="{Binding LoadAclsCommand}" />
+              </StackPanel>
+              <ListBox ItemsSource="{Binding AclDisplayEntries}" Height="180">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AclDisplayEntry">
+                    <Grid ColumnDefinitions="180,340,80,80" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{Binding VirtualPathPrefix}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding PrincipalLabel}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Effect}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding PermissionsMask, StringFormat='Mask: {0}'}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+          </Expander>
+        </StackPanel>
+
+        <!-- SCR-032 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr032}">
+          <TextBox Watermark="Principal GUID" Text="{Binding QuotaPrincipalIdText}" />
+          <Button Content="Quota 保存 ＆ 手動GC実行" Command="{Binding SaveQuotaAndRunGcCommand}" IsEnabled="{Binding CanOperate}" />
+        </StackPanel>
+
+        <!-- SCR-040 -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsScr040}">
+          <Border BorderBrush="#EF4444" BorderThickness="2" Background="#2A1215" CornerRadius="6" Padding="12" IsVisible="{Binding AllowPlaintextFtpWarning}">
+            <TextBlock Text="セキュリティ警告: 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。" Foreground="#EF4444" FontWeight="Bold" TextWrapping="Wrap" />
+          </Border>
+
+          <!-- セクション1: 基本ネットワーク・ポート・TLS・IPチェック設定 -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="1. 基本ネットワーク・ポート・TLS・IP チェック設定" FontWeight="Bold" FontSize="15" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <TextBlock Text="サーバー待受 IP (bindAddress):" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <ComboBox Width="160" ItemsSource="{Binding BindAddressPresets}" SelectedItem="{Binding SettingBindAddress}" />
+                    <TextBox Width="160" Text="{Binding SettingBindAddress}" Watermark="0.0.0.0" />
+                  </StackPanel>
+                  <TextBlock Text="サーバー表示名 / Welcome バナー名:" />
+                  <TextBox Text="{Binding SettingServerName}" />
+                  <TextBlock Text="TLS バージョンポリシー:" />
+                  <ComboBox ItemsSource="{Binding TlsPolicyOptions}" SelectedItem="{Binding SelectedTlsPolicyOption}" Width="240">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+TlsPolicyOption">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Text="PASV 外部公開 IP (空欄時は自動判定):" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox Width="180" Text="{Binding SettingPasvExternalIp}" Watermark="203.0.113.1" />
+                    <CheckBox Content="IP オート設定" IsChecked="{Binding SettingAutoDetectExternalIp}" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox Content="Explicit FTPS 有効化" IsChecked="{Binding SettingExplicitFtpsEnabled}" Width="180" />
+                    <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingFtpPort}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox Content="Implicit FTPS 有効化" IsChecked="{Binding SettingImplicitFtpsEnabled}" Width="180" />
+                    <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingImplicitFtpsPort}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox Content="平文 FTP 許可 (非推奨)" IsChecked="{Binding AllowPlaintextFtpWarning}" Width="180" />
+                    <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingPlainFtpPort}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox Content="PROT P 必須" IsChecked="{Binding SettingRequireProtP}" Width="180" />
+                    <TextBlock Text="HTTPS:" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingHttpsPort}" Width="110" />
+                  </StackPanel>
+                  <TextBlock Text="IP チェックセキュリティ:" Margin="0,4,0,0" FontWeight="SemiBold" />
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <RadioButton GroupName="Scr040IpCheck" Content="接続中（厳格）" IsChecked="{Binding IsIpCheckStrict}" />
+                    <RadioButton GroupName="Scr040IpCheck" Content="ログイン後" IsChecked="{Binding IsIpCheckAfterLogin}" />
+                    <RadioButton GroupName="Scr040IpCheck" Content="チェックしない" IsChecked="{Binding IsIpCheckNone}" />
+                  </StackPanel>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション2: 接続制限・タイムアウト・プロトコル挙動オプション -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="2. 接続制限・タイムアウト・プロトコル挙動オプション" FontWeight="Bold" FontSize="15" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="最大通常ユーザー数:" Width="220" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="100000" Value="{Binding SettingMaxNormalUsers}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="同一 IP 最大同時接続数 (0=無制限):" Width="220" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="10000" Value="{Binding SettingMaxConnectionsPerIp}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="PASV ポート範囲:" Width="130" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1024" Maximum="65535" Value="{Binding SettingPasvMin}" Width="110" />
+                    <TextBlock Text="〜" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1024" Maximum="65535" Value="{Binding SettingPasvMax}" Width="110" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="アイドル切断時間 (秒):" Width="220" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="10" Maximum="86400" Value="{Binding SettingIdleTimeoutSeconds}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="全体 DL 速度制限 (KB/s, 0=無制限):" Width="220" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="10000000" Value="{Binding SettingGlobalDownloadSpeedLimitKbps}" Width="120" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="全体 UL 速度制限 (KB/s, 0=無制限):" Width="220" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="10000000" Value="{Binding SettingGlobalUploadSpeedLimitKbps}" Width="120" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <CheckBox Content="隠しファイル (.) 始まりを表示する" IsChecked="{Binding SettingShowHiddenFiles}" />
+                  <CheckBox Content="データ接続のクライアント IP 一致をチェックする (PASV ハイジャック防止)" IsChecked="{Binding SettingCheckDataConnectionIp}" />
+                  <CheckBox Content="ドメイン名逆引き参照を有効にする" IsChecked="{Binding SettingEnableReverseDnsLookup}" />
+                  <CheckBox Content="NOOP コマンドを無効化" IsChecked="{Binding SettingDisableNoopCommand}" />
+                  <CheckBox Content="アップロードの CRC32 / ハッシュ整合性チェック" IsChecked="{Binding SettingEnableUploadCrc32Check}" />
+                  <CheckBox Content="読み取り許可の無いファイルも一覧表示する" IsChecked="{Binding SettingShowUnauthorizedFiles}" />
+                  <TextBlock Text="※ 匿名ユーザー（Anonymous）許可はセキュリティ不変条件により無効固定です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="3. 転送量クォータ制御 ＆ マルチ IP 管理" FontWeight="Bold" FontSize="15" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="8">
+                  <CheckBox Content="受信量上限を有効化" IsChecked="{Binding SettingInputPacketQuotaEnabled}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="上限 MB:" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="10000000" Value="{Binding SettingInputPacketQuotaMb}" Width="120" />
+                    <TextBlock Text="時間窓 (分):" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="10080" Value="{Binding SettingInputPacketWindowMinutes}" Width="100" />
+                  </StackPanel>
+                  <CheckBox Content="送信量上限を有効化" IsChecked="{Binding SettingOutputPacketQuotaEnabled}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="上限 MB:" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="10000000" Value="{Binding SettingOutputPacketQuotaMb}" Width="120" />
+                    <TextBlock Text="時間窓 (分):" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="10080" Value="{Binding SettingOutputPacketWindowMinutes}" Width="100" />
+                  </StackPanel>
+                  <CheckBox Content="マルチ IP を使ってデータ接続を自動振り分けする" IsChecked="{Binding SettingAutoMultiIpDataConnection}" Margin="0,6,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="8">
+                  <TextBlock Text="追加サーバー IP リスト:" FontWeight="SemiBold" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBox Width="180" Text="{Binding NewAdditionalIpInput}" Watermark="例: 203.0.113.10" />
+                    <Button Content="追加" Command="{Binding AddAdditionalServerIpCommand}" />
+                    <Button Content="選択削除" Command="{Binding RemoveAdditionalServerIpCommand}" />
+                  </StackPanel>
+                  <ListBox ItemsSource="{Binding AdditionalServerIps}" SelectedItem="{Binding SelectedAdditionalIp}" Height="70" />
+                  <TextBlock Text="除外する IP リスト:" FontWeight="SemiBold" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBox Width="180" Text="{Binding NewExcludedIpInput}" Watermark="例: 198.51.100.5" />
+                    <Button Content="追加" Command="{Binding AddExcludedIpCommand}" />
+                    <Button Content="選択削除" Command="{Binding RemoveExcludedIpCommand}" />
+                  </StackPanel>
+                  <ListBox ItemsSource="{Binding ExcludedIps}" SelectedItem="{Binding SelectedExcludedIp}" Height="70" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- フッター -->
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
+            <Button Content="キャンセル（再読み込み）" Command="{Binding LoadSettingsCommand}" />
+            <Button Content="OK（保存して即時適用）" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding CanAdminister}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- SCR-041 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr041}">
+          <TextBox Watermark="証明書名" Text="{Binding CertName}" />
+          <TextBox Watermark="PEM 証明書" AcceptsReturn="True" Height="80" Text="{Binding CertPem}" />
+          <TextBox Watermark="PEM 秘密鍵" AcceptsReturn="True" Height="80" Text="{Binding CertPrivateKeyPem}" />
+          <Button Content="証明書インポート" Command="{Binding UploadCertificateCommand}" IsEnabled="{Binding CanAdminister}" />
+        </StackPanel>
+
+        <!-- SCR-042 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr042}">
+          <TextBox Watermark="管理者名" Text="{Binding NewAdminUsername}" />
+          <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
+          <TextBox Watermark="ロール (SuperAdmin/Operator/Auditor)" Text="{Binding NewAdminRole}" />
+          <Button Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
+        </StackPanel>
+
+        <!-- SCR-043 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsScr043}">
+          <Button Content="監査ログ取得 ＆ ハッシュチェーン検証" Command="{Binding VerifyAuditLogsCommand}" />
+          <TextBlock Text="{Binding AuditIntegritySummary}" FontWeight="SemiBold" />
+          <ListBox ItemsSource="{Binding AuditLogs}" Height="200">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="svc:DesktopAuditLog">
+                <TextBlock Text="{Binding Action}" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

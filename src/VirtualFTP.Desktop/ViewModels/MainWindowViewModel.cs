@@ -1,0 +1,2427 @@
+using System.Collections.ObjectModel;
+using System.Security.Cryptography;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using VirtualFTP.Desktop.Models;
+using VirtualFTP.Desktop.Services;
+
+namespace VirtualFTP.Desktop.ViewModels;
+
+public sealed record ScreenNavigationItem(string ScreenId, string Title);
+
+public sealed record AclPrincipalOption(string PrincipalType, Guid PrincipalId, string DisplayLabel)
+{
+    public override string ToString() => DisplayLabel;
+}
+
+public sealed record AclDisplayEntry(string VirtualPathPrefix, string PrincipalLabel, string Effect, int PermissionsMask);
+
+public sealed record DesktopFtpGroupDisplay(Guid Id, string Name, string? Description, bool IsEnabled, int MemberCount);
+
+public sealed record DesktopUserGridRow(
+    Guid Id,
+    string Username,
+    string UserLevel,
+    string GroupName,
+    string EnableText,
+    string ExpirationText,
+    string LastOnlineText,
+    string UpText,
+    string DownText,
+    DesktopFtpUser Raw);
+
+public sealed partial class MainWindowViewModel : ObservableObject
+{
+    private ManagementApiClient _apiClient;
+
+    public MainWindowViewModel()
+        : this(ManagementApiClient.Create("https://127.0.0.1:8443", allowSelfSignedCertificate: true))
+    {
+    }
+
+    public MainWindowViewModel(ManagementApiClient apiClient)
+    {
+        _apiClient = apiClient;
+        RefreshNavigationItems();
+    }
+
+    public Func<string, Task>? CopyToClipboardAsync { get; set; }
+
+    [ObservableProperty]
+    private bool _isInitialized;
+
+    [ObservableProperty]
+    private bool _isAuthenticated;
+
+    [ObservableProperty]
+    private string _title = "VirtualFTP Management Console";
+
+    [ObservableProperty]
+    private string _connectedServerUrl = "https://127.0.0.1:8443";
+
+    [ObservableProperty]
+    private bool _allowSelfSignedSsl = true;
+
+    [ObservableProperty]
+    private string _currentUsername = "未ログイン";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperate))]
+    [NotifyPropertyChangedFor(nameof(CanAdminister))]
+    private string _currentRole = "Guest";
+
+    [ObservableProperty]
+    private string _hostEngineStatus = "Host: Unknown";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsScr001))]
+    [NotifyPropertyChangedFor(nameof(IsScr002))]
+    [NotifyPropertyChangedFor(nameof(IsScr003))]
+    [NotifyPropertyChangedFor(nameof(IsScr010))]
+    [NotifyPropertyChangedFor(nameof(IsScr020))]
+    [NotifyPropertyChangedFor(nameof(IsScr021))]
+    [NotifyPropertyChangedFor(nameof(IsScr022))]
+    [NotifyPropertyChangedFor(nameof(IsScr030))]
+    [NotifyPropertyChangedFor(nameof(IsScr031))]
+    [NotifyPropertyChangedFor(nameof(IsScr032))]
+    [NotifyPropertyChangedFor(nameof(IsScr040))]
+    [NotifyPropertyChangedFor(nameof(IsScr041))]
+    [NotifyPropertyChangedFor(nameof(IsScr042))]
+    [NotifyPropertyChangedFor(nameof(IsScr043))]
+    private string _activeScreenId = "SCR-001";
+
+    [ObservableProperty]
+    private string _activeScreenTitle = "SCR-001 接続先サーバー選択";
+
+    [ObservableProperty]
+    private string _operationFeedback = string.Empty;
+
+    // SCR-001
+    [ObservableProperty]
+    private string _newProfileUrl = "https://127.0.0.1:8443";
+
+    [ObservableProperty]
+    private string _profileValidationMessage = string.Empty;
+
+    [ObservableProperty]
+    private string _localBootstrapTokenInput = string.Empty;
+
+    // SCR-002 Bootstrap
+    [ObservableProperty]
+    private string _bootstrapTokenInput = string.Empty;
+
+    [ObservableProperty]
+    private string _bootstrapUsername = "superadmin";
+
+    [ObservableProperty]
+    private string _bootstrapPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _bootstrapTotpSecret = string.Empty;
+
+    [ObservableProperty]
+    private string _bootstrapOtpauthUri = string.Empty;
+
+    [ObservableProperty]
+    private string _bootstrapRecoveryCodesText = string.Empty;
+
+    [ObservableProperty]
+    private Bitmap? _bootstrapQrCodeBitmap;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBootstrapStep1))]
+    private bool _isBootstrapCompleted;
+
+    [ObservableProperty]
+    private string _bootstrapVerifyTotpCode = string.Empty;
+
+    public bool IsBootstrapStep1 => !IsBootstrapCompleted;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSetupStep1))]
+    [NotifyPropertyChangedFor(nameof(IsSetupStep2))]
+    [NotifyPropertyChangedFor(nameof(IsSetupStep3))]
+    [NotifyPropertyChangedFor(nameof(IsSetupStep4))]
+    [NotifyPropertyChangedFor(nameof(IsSetupStep5))]
+    [NotifyPropertyChangedFor(nameof(IsSetupStep6))]
+    [NotifyPropertyChangedFor(nameof(SetupStepIndicatorText))]
+    private int _setupStep = 1;
+
+    public bool IsSetupStep1 => SetupStep == 1;
+    public bool IsSetupStep2 => SetupStep == 2;
+    public bool IsSetupStep3 => SetupStep == 3;
+    public bool IsSetupStep4 => SetupStep == 4;
+    public bool IsSetupStep5 => SetupStep == 5;
+    public bool IsSetupStep6 => SetupStep == 6;
+    public string SetupStepIndicatorText => $"Step {SetupStep}/6";
+
+    [ObservableProperty] private string _setupAdminGroupName = "ftp-admins";
+    [ObservableProperty] private string _setupUserGroupName = "ftp-users";
+
+    [ObservableProperty] private string _setupFtpUsername = "ftpadmin";
+    [ObservableProperty] private string _setupFtpPassword = string.Empty;
+    [ObservableProperty] private string _setupFtpLevel = "Root";
+    [ObservableProperty] private DesktopFtpGroup? _setupFtpSelectedGroup;
+
+    [ObservableProperty] private string _setupMountVirtualPath = "/";
+    [ObservableProperty] private string _setupMountPhysicalPaths = @"D:\ftproot";
+    [ObservableProperty] private bool _setupAutoCreateDir = true;
+    [ObservableProperty] private DesktopFtpUser? _setupOwnerUser;
+    [ObservableProperty] private DesktopFtpGroup? _setupOwnerGroup;
+    [ObservableProperty] private bool _setupOwnerRead = true;
+    [ObservableProperty] private bool _setupOwnerWrite = true;
+    [ObservableProperty] private bool _setupOwnerDelete = true;
+    [ObservableProperty] private bool _setupOwnerList = true;
+    [ObservableProperty] private bool _setupGroupRead = true;
+    [ObservableProperty] private bool _setupGroupWrite = true;
+    [ObservableProperty] private bool _setupGroupDelete;
+    [ObservableProperty] private bool _setupGroupList = true;
+    [ObservableProperty] private bool _setupOtherRead = true;
+    [ObservableProperty] private bool _setupOtherWrite;
+    [ObservableProperty] private bool _setupOtherDelete;
+    [ObservableProperty] private bool _setupOtherList = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSetupAutoCert))]
+    private bool _setupUseCustomCert;
+    public bool IsSetupAutoCert { get => !SetupUseCustomCert; set => SetupUseCustomCert = !value; }
+    [ObservableProperty] private string _setupCertName = "Custom FTPS Cert";
+    [ObservableProperty] private string _setupCertPfxBase64 = string.Empty;
+    [ObservableProperty] private string _setupCertPfxPassword = string.Empty;
+    [ObservableProperty] private string _setupCertPem = string.Empty;
+    [ObservableProperty] private string _setupCertKeyPem = string.Empty;
+
+    [ObservableProperty] private int _setupFtpPort = 21;
+    [ObservableProperty] private int _setupPasvMin = 50000;
+    [ObservableProperty] private int _setupPasvMax = 50100;
+    [ObservableProperty] private string _setupPasvExternalIp = string.Empty;
+    [ObservableProperty] private int _setupMaxConnections = 100;
+    [ObservableProperty] private int _setupIdleTimeoutSeconds = 300;
+    [ObservableProperty] private string _setupSummaryBanner = string.Empty;
+
+    private Guid _setupAdminGroupId;
+    private Guid _setupFtpUserId;
+    private Guid _setupMountId;
+    [ObservableProperty] private bool _isStep1Authenticated;
+
+    // SCR-003 Login / MFA
+    [ObservableProperty]
+    private string _loginUsername = string.Empty;
+
+    [ObservableProperty]
+    private string _loginPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _loginTotpCode = string.Empty;
+
+    [ObservableProperty]
+    private string? _pendingMfaToken;
+
+    [ObservableProperty]
+    private bool _isMfaRequired;
+
+    // SCR-010 3-Pane Dashboard
+    public sealed record DashboardIntervalOption(int Seconds, string Label);
+    public sealed record DashboardTreeNodeItem(string NodeType, string DisplayText, string? SessionToken);
+    public sealed record DashboardPropertyRow(string SettingKey, string SettingValue);
+
+    public IReadOnlyList<DashboardIntervalOption> DashboardIntervalOptions { get; } =
+    [
+        new(2, "2秒"),
+        new(5, "5秒"),
+        new(10, "10秒"),
+    ];
+    public ObservableCollection<DashboardTreeNodeItem> DashboardTreeNodes { get; } = [];
+    public ObservableCollection<DashboardPropertyRow> DashboardInspectorRows { get; } = [];
+
+    [ObservableProperty] private string _dashboardSummary = "未取得";
+    [ObservableProperty] private string _dashboardSpeedBadge = "Out: 0.00 KB/s | In: 0.00 KB/s | 総送信: 0.00 KB | 総受信: 0.00 KB";
+    [ObservableProperty] private bool _dashboardAutoRefresh = true;
+    [ObservableProperty] private DashboardIntervalOption? _selectedDashboardInterval;
+    [ObservableProperty] private bool _dashboardAutoScroll = true;
+    [ObservableProperty] private string _dashboardLogsText = string.Empty;
+    [ObservableProperty] private DashboardTreeNodeItem? _selectedDashboardTreeNode;
+    [ObservableProperty] private string _dashboardInspectorTitle = "サーバー詳細ステータス";
+    [ObservableProperty] private bool _hasSelectedClientNode;
+    [ObservableProperty] private string _disconnectSessionId = string.Empty;
+    [ObservableProperty] private string _cancelTransferId = string.Empty;
+
+    private readonly List<string> _dashboardLogLines = [];
+    private long _dashboardLastLogId;
+    private string? _selectedClientToken;
+    private DesktopDashboardSnapshot? _lastDashboardSnapshot;
+    private CancellationTokenSource? _dashboardPollingCts;
+
+    // SCR-020..022 Users / Groups
+    [ObservableProperty]
+    private string _newFtpUsername = string.Empty;
+
+    [ObservableProperty]
+    private string _newFtpPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _newFtpHomePath = "/";
+
+    [ObservableProperty]
+    private string _newGroupName = string.Empty;
+
+    [ObservableProperty]
+    private string _newGroupDescription = string.Empty;
+
+    [ObservableProperty]
+    private DesktopUserGridRow? _selectedUserRow;
+
+    [ObservableProperty]
+    private bool _isAddWizardOpen;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWizardStep1))]
+    [NotifyPropertyChangedFor(nameof(IsWizardStep2))]
+    [NotifyPropertyChangedFor(nameof(IsWizardStep3))]
+    [NotifyPropertyChangedFor(nameof(IsWizardStep4))]
+    [NotifyPropertyChangedFor(nameof(CanWizardGoBack))]
+    [NotifyPropertyChangedFor(nameof(CanWizardGoNext))]
+    private int _wizardStep = 1;
+
+    public bool IsWizardStep1 => WizardStep == 1;
+    public bool IsWizardStep2 => WizardStep == 2;
+    public bool IsWizardStep3 => WizardStep == 3;
+    public bool IsWizardStep4 => WizardStep == 4;
+    public bool CanWizardGoBack => WizardStep > 1;
+    public bool CanWizardGoNext => WizardStep < 4;
+
+    [ObservableProperty]
+    private string _wizardUsername = string.Empty;
+
+    [ObservableProperty]
+    private string _wizardPassword = string.Empty;
+
+    [ObservableProperty]
+    private DesktopFtpGroup? _wizardSelectedGroup;
+
+    [ObservableProperty]
+    private string _wizardNewGroupName = string.Empty;
+
+    [ObservableProperty]
+    private bool _wizardLevelRoot;
+
+    [ObservableProperty]
+    private bool _wizardLevelSuper;
+
+    [ObservableProperty]
+    private bool _wizardLevelNormal = true;
+
+    [ObservableProperty]
+    private bool _wizardLevelGuest;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWizardDefaultFs))]
+    private bool _wizardUseCustomFs;
+
+    public bool IsWizardDefaultFs
+    {
+        get => !WizardUseCustomFs;
+        set => WizardUseCustomFs = !value;
+    }
+
+    [ObservableProperty]
+    private string _wizardHomePath = "/";
+
+    [ObservableProperty]
+    private bool _wizardIgnoreIpCheck;
+
+    [ObservableProperty]
+    private bool _wizardIgnoreMaxUsers;
+
+    [ObservableProperty]
+    private bool _wizardBandwidthLimitEnabled;
+
+    [ObservableProperty]
+    private int _wizardBandwidthKbps;
+
+    [ObservableProperty]
+    private bool _wizardTempAccount;
+
+    [ObservableProperty]
+    private bool _isGroupModalOpen;
+
+    [ObservableProperty]
+    private DesktopFtpGroup? _groupModalSelectedGroup;
+
+    [ObservableProperty]
+    private bool _isDetailModalOpen;
+
+    [ObservableProperty]
+    private DesktopFtpUser? _detailSelectedUser;
+
+    [ObservableProperty]
+    private string _detailLastLogonText = "never";
+
+    [ObservableProperty]
+    private string _detailPassword = string.Empty;
+
+    [ObservableProperty]
+    private DesktopFtpGroup? _detailSelectedGroup;
+
+    [ObservableProperty]
+    private string _detailInlineNewGroupName = string.Empty;
+
+    [ObservableProperty]
+    private string _detailUserLevel = "Normal";
+
+    [ObservableProperty]
+    private string _detailMemo = string.Empty;
+
+    [ObservableProperty]
+    private bool _detailHasExpiration;
+
+    [ObservableProperty]
+    private string _detailExpirationDateText = string.Empty;
+
+    [ObservableProperty]
+    private bool _detailIsEnabled = true;
+
+    [ObservableProperty]
+    private bool _detailIgnoreIpCheck;
+
+    [ObservableProperty]
+    private bool _detailIgnoreMaxUsers;
+
+    [ObservableProperty]
+    private int _detailDownloadKbps;
+
+    [ObservableProperty]
+    private int _detailUploadKbps;
+
+    [ObservableProperty]
+    private string _detailUploadedText = "0.00 KB";
+
+    [ObservableProperty]
+    private string _detailDownloadedText = "0.00 KB";
+
+    [ObservableProperty]
+    private string _detailNewIpPattern = string.Empty;
+
+    [ObservableProperty]
+    private string? _detailSelectedIpPattern;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDetailDefaultFs))]
+    private bool _detailUseCustomFs;
+
+    public bool IsDetailDefaultFs
+    {
+        get => !DetailUseCustomFs;
+        set => DetailUseCustomFs = !value;
+    }
+
+    [ObservableProperty]
+    private string _detailHomePath = "/";
+
+    [ObservableProperty]
+    private string _detailVfsSummary = string.Empty;
+
+    // SCR-030..032 Mounts / ACL / Quota
+    [ObservableProperty]
+    private string _newMountVirtualPath = "/Public";
+
+    [ObservableProperty]
+    private string _newMountRootPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _newMountReadOnly;
+
+    [ObservableProperty]
+    private DesktopMount? _selectedMount;
+
+    [ObservableProperty]
+    private string _vfsPhysicalPathsText = string.Empty;
+
+    [ObservableProperty]
+    private string _vfsAppendPhysicalPath = string.Empty;
+
+    [ObservableProperty]
+    private string _vfsVirtualPath = "/";
+
+    [ObservableProperty]
+    private bool _vfsIsReadOnly;
+
+    [ObservableProperty]
+    private bool _vfsIsEnabled = true;
+
+    [ObservableProperty]
+    private DesktopFtpUser? _vfsOwnerUser;
+
+    [ObservableProperty]
+    private DesktopFtpGroup? _vfsOwnerGroup;
+
+    [ObservableProperty] private bool _permOwnerRead = true;
+    [ObservableProperty] private bool _permOwnerWrite = true;
+    [ObservableProperty] private bool _permOwnerDelete = true;
+    [ObservableProperty] private bool _permOwnerList = true;
+
+    [ObservableProperty] private bool _permGroupRead = true;
+    [ObservableProperty] private bool _permGroupWrite;
+    [ObservableProperty] private bool _permGroupDelete;
+    [ObservableProperty] private bool _permGroupList = true;
+
+    [ObservableProperty] private bool _permOtherRead;
+    [ObservableProperty] private bool _permOtherWrite;
+    [ObservableProperty] private bool _permOtherDelete;
+    [ObservableProperty] private bool _permOtherList;
+
+    [ObservableProperty] private long _vfsQuotaKb;
+    [ObservableProperty] private int _vfsDownloadKbps;
+    [ObservableProperty] private int _vfsUploadKbps;
+    [ObservableProperty] private bool _vfsEnforceReadOnCwdAndList;
+
+    [ObservableProperty]
+    private bool _isMountWizardOpen;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMountWizardStep1))]
+    [NotifyPropertyChangedFor(nameof(IsMountWizardStep2))]
+    private int _mountWizardStep = 1;
+
+    public bool IsMountWizardStep1 => MountWizardStep == 1;
+    public bool IsMountWizardStep2 => MountWizardStep == 2;
+
+    [ObservableProperty] private string _mountWizardPhysicalPaths = string.Empty;
+    [ObservableProperty] private string _mountWizardVirtualPath = "/document";
+    [ObservableProperty] private DesktopFtpUser? _mountWizardOwnerUser;
+    [ObservableProperty] private DesktopFtpGroup? _mountWizardOwnerGroup;
+
+    [ObservableProperty] private bool _mwizOwnerRead = true;
+    [ObservableProperty] private bool _mwizOwnerWrite = true;
+    [ObservableProperty] private bool _mwizOwnerDelete = true;
+    [ObservableProperty] private bool _mwizOwnerList = true;
+    [ObservableProperty] private bool _mwizGroupRead = true;
+    [ObservableProperty] private bool _mwizGroupWrite;
+    [ObservableProperty] private bool _mwizGroupDelete;
+    [ObservableProperty] private bool _mwizGroupList = true;
+    [ObservableProperty] private bool _mwizOtherRead;
+    [ObservableProperty] private bool _mwizOtherWrite;
+    [ObservableProperty] private bool _mwizOtherDelete;
+    [ObservableProperty] private bool _mwizOtherList;
+
+    [ObservableProperty]
+    private string _aclPrincipalType = "User";
+
+    [ObservableProperty]
+    private string _aclPrincipalIdText = string.Empty;
+
+    [ObservableProperty]
+    private AclPrincipalOption? _selectedAclPrincipal;
+
+    [ObservableProperty]
+    private string? _selectedMountPath;
+
+    [ObservableProperty]
+    private string _aclEffect = "Allow";
+
+    [ObservableProperty]
+    private string _quotaPrincipalIdText = string.Empty;
+
+    [ObservableProperty]
+    private long _quotaMaxBytes = 1_073_741_824;
+
+    // SCR-040..043 Settings / Certs / Admins / Audit
+    public sealed record TlsPolicyOption(string Value, string Label);
+    public IReadOnlyList<TlsPolicyOption> TlsPolicyOptions { get; } =
+    [
+        new("Tls12And13", "TLS 1.2 / 1.3 (推奨)"),
+        new("Tls13Only", "TLS 1.3 のみ"),
+    ];
+    public ObservableCollection<string> BindAddressPresets { get; } = ["0.0.0.0", "127.0.0.1", "::"];
+    public ObservableCollection<string> AdditionalServerIps { get; } = [];
+    public ObservableCollection<string> ExcludedIps { get; } = [];
+
+    [ObservableProperty] private string _settingBindAddress = "0.0.0.0";
+    [ObservableProperty] private string _settingServerName = "VirtualFTP Server";
+    [ObservableProperty] private string _settingTlsVersionPolicy = "Tls12And13";
+    [ObservableProperty] private TlsPolicyOption? _selectedTlsPolicyOption;
+
+    [ObservableProperty] private bool _settingExplicitFtpsEnabled = true;
+    [ObservableProperty] private int _settingFtpPort = 21;
+    [ObservableProperty] private bool _settingImplicitFtpsEnabled;
+    [ObservableProperty] private int _settingImplicitFtpsPort = 990;
+    [ObservableProperty] private bool _allowPlaintextFtpWarning;
+    [ObservableProperty] private int _settingPlainFtpPort = 2121;
+    [ObservableProperty] private int _settingHttpsPort = 8443;
+    [ObservableProperty] private bool _settingRequireProtP = true;
+
+    [ObservableProperty] private string _settingPasvExternalIp = string.Empty;
+    [ObservableProperty] private bool _settingAutoDetectExternalIp;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIpCheckStrict))]
+    [NotifyPropertyChangedFor(nameof(IsIpCheckAfterLogin))]
+    [NotifyPropertyChangedFor(nameof(IsIpCheckNone))]
+    private string _settingIpCheckMode = "Strict";
+    public bool IsIpCheckStrict { get => SettingIpCheckMode == "Strict"; set { if (value) SettingIpCheckMode = "Strict"; } }
+    public bool IsIpCheckAfterLogin { get => SettingIpCheckMode == "AfterLogin"; set { if (value) SettingIpCheckMode = "AfterLogin"; } }
+    public bool IsIpCheckNone { get => SettingIpCheckMode == "None"; set { if (value) SettingIpCheckMode = "None"; } }
+
+    [ObservableProperty] private int _settingMaxNormalUsers = 100;
+    [ObservableProperty] private int _settingMaxConnectionsPerIp = 10;
+    [ObservableProperty] private int _settingPasvMin = 50000;
+    [ObservableProperty] private int _settingPasvMax = 50100;
+    [ObservableProperty] private int _settingIdleTimeoutSeconds = 300;
+    [ObservableProperty] private int _settingGlobalDownloadSpeedLimitKbps;
+    [ObservableProperty] private int _settingGlobalUploadSpeedLimitKbps;
+
+    [ObservableProperty] private bool _settingShowHiddenFiles;
+    [ObservableProperty] private bool _settingCheckDataConnectionIp = true;
+    [ObservableProperty] private bool _settingEnableReverseDnsLookup;
+    [ObservableProperty] private bool _settingDisableNoopCommand;
+    [ObservableProperty] private bool _settingEnableUploadCrc32Check;
+    [ObservableProperty] private bool _settingShowUnauthorizedFiles;
+
+    [ObservableProperty] private bool _settingInputPacketQuotaEnabled;
+    [ObservableProperty] private long _settingInputPacketQuotaMb = 1024;
+    [ObservableProperty] private int _settingInputPacketWindowMinutes = 60;
+    [ObservableProperty] private bool _settingOutputPacketQuotaEnabled;
+    [ObservableProperty] private long _settingOutputPacketQuotaMb = 1024;
+    [ObservableProperty] private int _settingOutputPacketWindowMinutes = 60;
+
+    [ObservableProperty] private bool _settingAutoMultiIpDataConnection;
+    [ObservableProperty] private string _newAdditionalIpInput = string.Empty;
+    [ObservableProperty] private string? _selectedAdditionalIp;
+    [ObservableProperty] private string _newExcludedIpInput = string.Empty;
+    [ObservableProperty] private string? _selectedExcludedIp;
+    [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
+
+    [ObservableProperty]
+    private string _certName = string.Empty;
+
+    [ObservableProperty]
+    private string _certPem = string.Empty;
+
+    [ObservableProperty]
+    private string _certPrivateKeyPem = string.Empty;
+
+    [ObservableProperty]
+    private string _newAdminUsername = string.Empty;
+
+    [ObservableProperty]
+    private string _newAdminPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _newAdminRole = "Operator";
+
+    [ObservableProperty]
+    private string _auditIntegritySummary = "未検証";
+
+    public AclMatrixViewModel AclMatrix { get; } = new();
+
+    public ObservableCollection<DesktopFtpUser> Users { get; } = [];
+    public ObservableCollection<DesktopFtpGroup> Groups { get; } = [];
+    public ObservableCollection<DesktopFtpGroupDisplay> GroupDisplays { get; } = [];
+    public ObservableCollection<DesktopUserGridRow> UserGridRows { get; } = [];
+    public ObservableCollection<string> DetailIpPatterns { get; } = [];
+    public ObservableCollection<string> UserLevelOptions { get; } = ["Root", "Super", "Normal", "Guest"];
+    public ObservableCollection<DesktopMount> Mounts { get; } = [];
+    public ObservableCollection<DesktopAclEntry> Acls { get; } = [];
+    public ObservableCollection<AclDisplayEntry> AclDisplayEntries { get; } = [];
+    public ObservableCollection<AclPrincipalOption> AclPrincipals { get; } = [];
+    public ObservableCollection<string> MountVirtualPaths { get; } = ["/"];
+    public ObservableCollection<DesktopQuota> Quotas { get; } = [];
+    public ObservableCollection<DesktopCertificate> Certificates { get; } = [];
+    public ObservableCollection<DesktopAdminUser> AdminUsers { get; } = [];
+    public ObservableCollection<DesktopAuditLog> AuditLogs { get; } = [];
+
+    private static readonly ScreenNavigationItem[] AllNavigationItems =
+    [
+        new("SCR-001", "SCR-001 接続先サーバー選択"),
+        new("SCR-002", "SCR-002 初回ブートストラップ"),
+        new("SCR-003", "SCR-003 管理者ログイン/MFA"),
+        new("SCR-010", "SCR-010 ダッシュボード"),
+        new("SCR-020", "SCR-020 FTPユーザー管理"),
+        new("SCR-030", "SCR-030 VFS & マウント管理"),
+        new("SCR-032", "SCR-032 Quota & 手動GC"),
+        new("SCR-040", "SCR-040 サーバー設定"),
+        new("SCR-041", "SCR-041 TLS証明書管理"),
+        new("SCR-042", "SCR-042 管理者＆資格情報"),
+        new("SCR-043", "SCR-043 監査ログ＆検証"),
+    ];
+
+    public ObservableCollection<ScreenNavigationItem> NavigationItems { get; } = [];
+
+    public bool CanOperate => CurrentRole is "Operator" or "SuperAdmin";
+    public bool CanAdminister => CurrentRole is "SuperAdmin";
+
+    public bool IsScr001 => ActiveScreenId == "SCR-001";
+    public bool IsScr002 => ActiveScreenId == "SCR-002";
+    public bool IsScr003 => ActiveScreenId == "SCR-003";
+    public bool IsScr010 => ActiveScreenId == "SCR-010";
+    public bool IsScr020 => ActiveScreenId == "SCR-020";
+    public bool IsScr021 => ActiveScreenId == "SCR-021";
+    public bool IsScr022 => ActiveScreenId == "SCR-022";
+    public bool IsScr030 => ActiveScreenId == "SCR-030";
+    public bool IsScr031 => ActiveScreenId == "SCR-031";
+    public bool IsScr032 => ActiveScreenId == "SCR-032";
+    public bool IsScr040 => ActiveScreenId == "SCR-040";
+    public bool IsScr041 => ActiveScreenId == "SCR-041";
+    public bool IsScr042 => ActiveScreenId == "SCR-042";
+    public bool IsScr043 => ActiveScreenId == "SCR-043";
+
+    partial void OnAllowSelfSignedSslChanged(bool value)
+    {
+        if (ServerProfile.IsValidHttpsUrl(ConnectedServerUrl))
+        {
+            _apiClient = ManagementApiClient.Create(ConnectedServerUrl, value);
+        }
+    }
+
+    partial void OnSelectedAclPrincipalChanged(AclPrincipalOption? value)
+    {
+        if (value is not null)
+        {
+            AclPrincipalType = value.PrincipalType;
+            AclPrincipalIdText = value.PrincipalId.ToString("D");
+        }
+    }
+
+    partial void OnSelectedMountPathChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            AclMatrix.SelectedVirtualPath = value;
+        }
+    }
+
+    public void ApplyAuthenticatedSession(string username, string role)
+    {
+        CurrentUsername = username;
+        CurrentRole = role;
+        IsInitialized = true;
+        IsAuthenticated = true;
+        SelectedDashboardInterval ??= DashboardIntervalOptions[0];
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-010");
+        UpdateDashboardPollingLoop();
+    }
+
+    public void RefreshNavigationItems()
+    {
+        NavigationItems.Clear();
+        foreach (ScreenNavigationItem item in AllNavigationItems)
+        {
+            if (IsScreenVisibleInMenu(item.ScreenId))
+            {
+                NavigationItems.Add(item);
+            }
+        }
+    }
+
+    private bool IsScreenVisibleInMenu(string screenId)
+    {
+        if (!IsAuthenticated)
+        {
+            if (!IsInitialized)
+            {
+                return screenId is "SCR-001" or "SCR-002";
+            }
+
+            return screenId is "SCR-001" or "SCR-003";
+        }
+
+        if (screenId is "SCR-002" or "SCR-003")
+        {
+            return false;
+        }
+
+        if (screenId == "SCR-001")
+        {
+            return true;
+        }
+
+        return CurrentRole switch
+        {
+            "SuperAdmin" => true,
+            "Operator" => screenId is not ("SCR-041" or "SCR-042"),
+            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-043",
+        };
+    }
+
+    private void NavigateToScreenId(string screenId)
+    {
+        ScreenNavigationItem? target = AllNavigationItems.FirstOrDefault(n => n.ScreenId == screenId);
+        if (target is not null)
+        {
+            NavigateTo(target);
+        }
+    }
+
+    [RelayCommand]
+    public void Logout()
+    {
+        _apiClient.SetBearerToken(null);
+        CurrentUsername = "未ログイン";
+        CurrentRole = "Guest";
+        IsAuthenticated = false;
+        IsInitialized = true;
+        IsMfaRequired = false;
+        PendingMfaToken = null;
+        LoginPassword = string.Empty;
+        LoginTotpCode = string.Empty;
+        UpdateDashboardPollingLoop();
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-003");
+        OperationFeedback = "ログアウトしました。";
+    }
+
+    public async Task CheckBootstrapAndNavigateAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            bool? initialized = await _apiClient.GetBootstrapStatusAsync(ct);
+            if (initialized == false)
+            {
+                IsInitialized = false;
+                IsAuthenticated = false;
+                RefreshNavigationItems();
+                TryPresetLocalBootstrapToken();
+                NavigateToScreenId("SCR-002");
+                HostEngineStatus = "Host: Running (未初期化)";
+                OperationFeedback = "未初期化のため SCR-002 初回ブートストラップへ遷移しました。";
+            }
+            else if (initialized == true)
+            {
+                IsInitialized = true;
+                RefreshNavigationItems();
+                HostEngineStatus = "Host: Running / Engine: Connected";
+                if (!IsAuthenticated)
+                {
+                    NavigateToScreenId("SCR-003");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            HostEngineStatus = "Host: Unreachable";
+            OperationFeedback = $"サーバー接続待機中: {ex.Message}";
+        }
+    }
+
+    private void TryPresetLocalBootstrapToken()
+    {
+        if (!string.IsNullOrWhiteSpace(BootstrapTokenInput))
+        {
+            return;
+        }
+
+        string[] candidates =
+        [
+            Path.Combine(Directory.GetCurrentDirectory(), "data", "bootstrap.token"),
+            Path.Combine(AppContext.BaseDirectory, "data", "bootstrap.token"),
+        ];
+
+        foreach (string path in candidates)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    BootstrapTokenInput = File.ReadAllText(path).Trim();
+                    return;
+                }
+            }
+            catch
+            {
+                // Ignore read failure if permission restricted
+            }
+        }
+    }
+
+    [RelayCommand]
+    public void NavigateTo(ScreenNavigationItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        ActiveScreenId = item.ScreenId;
+        ActiveScreenTitle = item.Title;
+        if (item.ScreenId == "SCR-010" && IsAuthenticated)
+        {
+            _ = RefreshDashboardAsync();
+        }
+        else if (item.ScreenId == "SCR-040" && IsAuthenticated)
+        {
+            _ = LoadSettingsAsync();
+        }
+    }
+
+    [RelayCommand]
+    public async Task ValidateProfileUrlAsync(CancellationToken ct = default)
+    {
+        if (!ServerProfile.IsValidHttpsUrl(NewProfileUrl))
+        {
+            ProfileValidationMessage = "Only https:// URLs are permitted.";
+            OperationFeedback = ProfileValidationMessage;
+            return;
+        }
+
+        ConnectedServerUrl = NewProfileUrl.Trim();
+        _apiClient = ManagementApiClient.Create(ConnectedServerUrl, AllowSelfSignedSsl);
+        ProfileValidationMessage = $"Connected endpoint set to {ConnectedServerUrl}";
+        await CheckBootstrapAndNavigateAsync(ct);
+    }
+
+    [RelayCommand]
+    public Task LocalBootstrapConnectAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        AuthSessionResult res = await _apiClient.LocalBootstrapAsync(LocalBootstrapTokenInput, ct);
+        if (res.Success)
+        {
+            ApplyAuthenticatedSession(res.Username ?? "local-admin", res.Role ?? "SuperAdmin");
+            OperationFeedback = "Local bootstrap login succeeded.";
+        }
+        else
+        {
+            OperationFeedback = res.ErrorMessage ?? "Local bootstrap failed.";
+        }
+    });
+
+    [RelayCommand]
+    public Task BootstrapAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        DesktopBootstrapResult res = await _apiClient.BootstrapAsync(BootstrapTokenInput, BootstrapUsername, BootstrapPassword, ct);
+        if (res.Success)
+        {
+            BootstrapTotpSecret = res.TotpSecretBase32 ?? string.Empty;
+            BootstrapOtpauthUri = res.OtpauthUri ?? string.Empty;
+            BootstrapRecoveryCodesText = string.Join(Environment.NewLine, res.RecoveryCodes);
+            BootstrapQrCodeBitmap = DecodeQrDataUrl(res.QrCodeDataUrl);
+            IsBootstrapCompleted = true;
+            OperationFeedback = "Step 1 完了。認証アプリで QR コードを登録し、6桁コードで疎通確認してください。";
+        }
+        else
+        {
+            OperationFeedback = res.ErrorMessage ?? "Bootstrap failed.";
+        }
+    });
+
+    private static Bitmap? DecodeQrDataUrl(string? dataUrl)
+    {
+        if (string.IsNullOrWhiteSpace(dataUrl))
+        {
+            return null;
+        }
+
+        const string prefix = "data:image/png;base64,";
+        string base64 = dataUrl.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? dataUrl[prefix.Length..]
+            : dataUrl;
+
+        byte[] pngBytes = Convert.FromBase64String(base64);
+        using var ms = new MemoryStream(pngBytes);
+        return new Bitmap(ms);
+    }
+
+    [RelayCommand]
+    public Task VerifyBootstrapMfaAndLoginAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(BootstrapVerifyTotpCode))
+        {
+            OperationFeedback = "認証アプリに表示された 6 桁の TOTP コードを入力してください。";
+            return;
+        }
+
+        AuthSessionResult loginRes = await _apiClient.LoginAsync(BootstrapUsername, BootstrapPassword, ct);
+        if (!loginRes.Success)
+        {
+            OperationFeedback = loginRes.ErrorMessage ?? "ログイン検証に失敗しました。";
+            return;
+        }
+
+        if (loginRes.RequiresMfa)
+        {
+            if (string.IsNullOrEmpty(loginRes.MfaToken))
+            {
+                OperationFeedback = "MFA トークンが取得できませんでした。";
+                return;
+            }
+
+            AuthSessionResult totpRes = await _apiClient.VerifyTotpAsync(loginRes.MfaToken, BootstrapVerifyTotpCode.Trim(), ct);
+            if (!totpRes.Success)
+            {
+                OperationFeedback = totpRes.ErrorMessage ?? "6 桁 TOTP コードの検証に失敗しました。コードを確認して再試行してください。";
+                return;
+            }
+
+            CurrentUsername = totpRes.Username ?? BootstrapUsername;
+            CurrentRole = totpRes.Role ?? "SuperAdmin";
+        }
+        else
+        {
+            CurrentUsername = loginRes.Username ?? BootstrapUsername;
+            CurrentRole = loginRes.Role ?? "SuperAdmin";
+        }
+
+        BootstrapPassword = string.Empty;
+        BootstrapVerifyTotpCode = string.Empty;
+        IsStep1Authenticated = true;
+        SetupStep = 2;
+        OperationFeedback = "Step 1 完了（MFA 認証成功）。Step 2: FTP 初期グループを設定してください。";
+    });
+
+    [RelayCommand]
+    public void SetupGoBack()
+    {
+        if (SetupStep > 1)
+        {
+            SetupStep--;
+            OperationFeedback = $"Step {SetupStep}/6 に戻りました。";
+        }
+    }
+
+    [RelayCommand]
+    public void SetupGoForwardFromStep1()
+    {
+        if (IsStep1Authenticated)
+        {
+            SetupStep = 2;
+            OperationFeedback = "Step 2/6 へ進みました。";
+        }
+    }
+
+    [RelayCommand]
+    public Task SubmitSetupStep2Async(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(SetupAdminGroupName) || string.IsNullOrWhiteSpace(SetupUserGroupName))
+        {
+            OperationFeedback = "FTP管理グループ名とFTP一般グループ名を入力してください。";
+            return;
+        }
+
+        IReadOnlyList<DesktopFtpGroup> existingGroups = await _apiClient.GetGroupsAsync(ct);
+        string adminName = SetupAdminGroupName.Trim();
+        string userName = SetupUserGroupName.Trim();
+
+        DesktopFtpGroup? adminGrp = existingGroups.FirstOrDefault(g => string.Equals(g.Name, adminName, StringComparison.OrdinalIgnoreCase))
+            ?? await _apiClient.CreateGroupReturningAsync(adminName, "FTP Administrators", ct);
+        if (adminGrp is null)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "FTP管理グループの作成に失敗しました。";
+            return;
+        }
+
+        DesktopFtpGroup? userGrp = existingGroups.FirstOrDefault(g => string.Equals(g.Name, userName, StringComparison.OrdinalIgnoreCase))
+            ?? await _apiClient.CreateGroupReturningAsync(userName, "FTP Standard Users", ct);
+        if (userGrp is null)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "FTP一般グループの作成に失敗しました。";
+            return;
+        }
+
+        _setupAdminGroupId = adminGrp.Id;
+        IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
+        Groups.Clear();
+        foreach (DesktopFtpGroup g in groups) Groups.Add(g);
+        SetupFtpSelectedGroup = Groups.FirstOrDefault(g => g.Id == _setupAdminGroupId);
+        SetupStep = 3;
+        OperationFeedback = "Step 2 完了。Step 3: FTP 管理ユーザーを作成してください。";
+    });
+
+    [RelayCommand]
+    public void AutoGenSetupFtpPassword()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+        Span<char> buf = stackalloc char[14];
+        for (int i = 0; i < buf.Length; i++) buf[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
+        SetupFtpPassword = new string(buf);
+    }
+
+    [RelayCommand]
+    public Task SubmitSetupStep3Async(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(SetupFtpUsername) || SetupFtpPassword.Length < 8)
+        {
+            OperationFeedback = "FTPユーザー名と8文字以上のパスワードを入力してください。";
+            return;
+        }
+
+        Guid? gid = SetupFtpSelectedGroup?.Id ?? (_setupAdminGroupId != Guid.Empty ? _setupAdminGroupId : null);
+        DesktopFtpUserUpsert payload = new(
+            SetupFtpUsername.Trim(),
+            SetupFtpPassword,
+            true,
+            "/",
+            0,
+            gid is { } g ? [g] : null,
+            string.IsNullOrWhiteSpace(SetupFtpLevel) ? "Root" : SetupFtpLevel.Trim(),
+            null,
+            0,
+            0,
+            false,
+            false,
+            [],
+            "Initial FTP Admin");
+
+        if (_setupFtpUserId != Guid.Empty)
+        {
+            bool updated = await _apiClient.UpdateUserDetailedAsync(_setupFtpUserId, payload, ct);
+            if (!updated)
+            {
+                OperationFeedback = _apiClient.LastErrorMessage ?? "FTP 管理ユーザーの更新に失敗しました。";
+                return;
+            }
+        }
+        else
+        {
+            DesktopFtpUser? created = await _apiClient.CreateUserDetailedAsync(payload, ct);
+            if (created is null)
+            {
+                OperationFeedback = _apiClient.LastErrorMessage ?? "FTP 管理ユーザーの作成に失敗しました。";
+                return;
+            }
+            _setupFtpUserId = created.Id;
+        }
+
+        IReadOnlyList<DesktopFtpUser> users = await _apiClient.GetUsersAsync(ct);
+        Users.Clear();
+        foreach (DesktopFtpUser u in users) Users.Add(u);
+        SetupOwnerUser = Users.FirstOrDefault(u => u.Id == _setupFtpUserId);
+        SetupOwnerGroup = Groups.FirstOrDefault(g => g.Id == _setupAdminGroupId);
+        SetupStep = 4;
+        OperationFeedback = "Step 3 完了。Step 4: 仮想ルート / の物理パスを設定してください。";
+    });
+
+    [RelayCommand]
+    public Task SubmitSetupStep4Async(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(SetupMountPhysicalPaths))
+        {
+            OperationFeedback = "物理パスを入力してください。";
+            return;
+        }
+
+        string vpath = string.IsNullOrWhiteSpace(SetupMountVirtualPath) ? "/" : SetupMountVirtualPath.Trim();
+        DesktopMountUpsert mountReq = new(
+            vpath,
+            SetupMountPhysicalPaths.Trim(),
+            false,
+            true,
+            SetupOwnerUser?.Id,
+            SetupOwnerGroup?.Id,
+            BuildMask4(SetupOwnerRead, SetupOwnerWrite, SetupOwnerDelete, SetupOwnerList),
+            BuildMask4(SetupGroupRead, SetupGroupWrite, SetupGroupDelete, SetupGroupList),
+            BuildMask4(SetupOtherRead, SetupOtherWrite, SetupOtherDelete, SetupOtherList),
+            0,
+            0,
+            0,
+            false,
+            SetupAutoCreateDir);
+
+        if (_setupMountId != Guid.Empty)
+        {
+            bool updated = await _apiClient.UpdateMountDetailedAsync(_setupMountId, mountReq, ct);
+            if (!updated)
+            {
+                OperationFeedback = _apiClient.LastErrorMessage ?? "仮想ルートマウントの更新に失敗しました。";
+                return;
+            }
+        }
+        else
+        {
+            DesktopMount? created = await _apiClient.CreateMountDetailedAsync(mountReq, ct);
+            if (created is null)
+            {
+                OperationFeedback = _apiClient.LastErrorMessage ?? "仮想ルートマウントの登録に失敗しました。";
+                return;
+            }
+            _setupMountId = created.Id;
+        }
+
+        if (_setupAdminGroupId != Guid.Empty)
+        {
+            await _apiClient.UpsertAclAsync(vpath, "Group", _setupAdminGroupId, "Allow", 63, ct);
+        }
+
+        SetupStep = 5;
+        OperationFeedback = "Step 4 完了。Step 5: FTPS 証明書を設定（またはスキップ）してください。";
+    });
+
+    [RelayCommand]
+    public void SkipSetupStep5()
+    {
+        SetupStep = 6;
+        OperationFeedback = "Step 5 をスキップしました。Step 6: ネットワーク設定を確認してください。";
+    }
+
+    [RelayCommand]
+    public Task SubmitSetupStep5Async(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SetupUseCustomCert)
+        {
+            bool ok = await _apiClient.UploadCertificateAsync(
+                string.IsNullOrWhiteSpace(SetupCertName) ? "Custom FTPS Cert" : SetupCertName.Trim(),
+                "Ftps",
+                SetupCertPem,
+                SetupCertKeyPem,
+                ct,
+                string.IsNullOrWhiteSpace(SetupCertPfxBase64) ? null : SetupCertPfxBase64.Trim(),
+                string.IsNullOrWhiteSpace(SetupCertPfxPassword) ? null : SetupCertPfxPassword);
+            if (!ok)
+            {
+                OperationFeedback = _apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。";
+                return;
+            }
+        }
+
+        SetupStep = 6;
+        OperationFeedback = "Step 5 完了。Step 6: ネットワーク設定を確認してください。";
+    });
+
+    [RelayCommand]
+    public Task FinishSetupWizardAsync(CancellationToken ct = default) => CompleteSetupStep6Async(skipSettings: false, ct);
+
+    [RelayCommand]
+    public Task SkipSetupStep6Async(CancellationToken ct = default) => CompleteSetupStep6Async(skipSettings: true, ct);
+
+    private Task CompleteSetupStep6Async(bool skipSettings, CancellationToken ct) => RunSafeAsync(async () =>
+    {
+        if (!skipSettings)
+        {
+            DesktopServerSettings? cur = await _apiClient.GetSettingsAsync(ct);
+            bool ok = await _apiClient.UpdateSettingsAsync(
+                SetupFtpPort,
+                cur?.ImplicitFtpsPort ?? 990,
+                cur?.ManagementHttpsPort ?? 8443,
+                SetupPasvMin,
+                SetupPasvMax,
+                false,
+                true,
+                SetupMaxConnections,
+                cur?.MaxConnectionsPerIp ?? 50,
+                ct,
+                string.IsNullOrWhiteSpace(SetupPasvExternalIp) ? null : SetupPasvExternalIp.Trim(),
+                SetupIdleTimeoutSeconds);
+            if (!ok)
+            {
+                OperationFeedback = _apiClient.LastErrorMessage ?? "サーバー設定の保存に失敗しました。";
+                return;
+            }
+        }
+
+        SetupSummaryBanner = $"初期セットアップ完了: 接続先ポート {SetupFtpPort} / FTP管理ユーザー {SetupFtpUsername} / 仮想ルート {SetupMountVirtualPath} 物理パス {SetupMountPhysicalPaths}";
+        ApplyAuthenticatedSession(CurrentUsername, CurrentRole);
+        OperationFeedback = SetupSummaryBanner;
+        await RefreshDashboardAsync(ct);
+    });
+
+    [RelayCommand]
+    public async Task CopyBootstrapSecretAsync()
+    {
+        if (string.IsNullOrWhiteSpace(BootstrapTotpSecret) || CopyToClipboardAsync is null)
+        {
+            return;
+        }
+
+        await CopyToClipboardAsync(BootstrapTotpSecret);
+        OperationFeedback = "TOTP シークレット（Base32）をクリップボードにコピーしました。";
+    }
+
+    [RelayCommand]
+    public async Task CopyRecoveryCodesAsync()
+    {
+        if (string.IsNullOrWhiteSpace(BootstrapRecoveryCodesText) || CopyToClipboardAsync is null)
+        {
+            return;
+        }
+
+        await CopyToClipboardAsync(BootstrapRecoveryCodesText);
+        OperationFeedback = "バックアップコードをすべてクリップボードにコピーしました。";
+    }
+
+    [RelayCommand]
+    public void ProceedToLoginFromBootstrap()
+    {
+        IsInitialized = true;
+        IsAuthenticated = false;
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-003");
+        OperationFeedback = "SCR-003 管理者ログイン画面へ進みました。";
+    }
+
+    [RelayCommand]
+    public Task LoginAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        AuthSessionResult res = await _apiClient.LoginAsync(LoginUsername, LoginPassword, ct);
+        if (!res.Success)
+        {
+            OperationFeedback = res.ErrorMessage ?? "Login failed.";
+            return;
+        }
+
+        if (res.RequiresMfa)
+        {
+            IsMfaRequired = true;
+            PendingMfaToken = res.MfaToken;
+            OperationFeedback = "MFA required. Enter 6-digit TOTP or recovery code.";
+            return;
+        }
+
+        ApplyAuthenticatedSession(res.Username ?? LoginUsername, res.Role ?? "Auditor");
+        OperationFeedback = "Logged in.";
+    });
+
+    [RelayCommand]
+    public Task VerifyTotpAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrEmpty(PendingMfaToken))
+        {
+            OperationFeedback = "No pending MFA challenge.";
+            return;
+        }
+
+        AuthSessionResult res = await _apiClient.VerifyTotpAsync(PendingMfaToken, LoginTotpCode, ct);
+        if (res.Success)
+        {
+            IsMfaRequired = false;
+            ApplyAuthenticatedSession(res.Username ?? LoginUsername, res.Role ?? "Auditor");
+            OperationFeedback = "MFA verified.";
+        }
+        else
+        {
+            OperationFeedback = res.ErrorMessage ?? "MFA verification failed.";
+        }
+    });
+
+    partial void OnDashboardAutoRefreshChanged(bool value) => UpdateDashboardPollingLoop();
+
+    partial void OnSelectedDashboardIntervalChanged(DashboardIntervalOption? value) => UpdateDashboardPollingLoop();
+
+    partial void OnSelectedDashboardTreeNodeChanged(DashboardTreeNodeItem? value)
+    {
+        if (value is null) return;
+        _selectedClientToken = value.NodeType == "client" ? value.SessionToken : null;
+        HasSelectedClientNode = value.NodeType == "client" && !string.IsNullOrEmpty(_selectedClientToken);
+        RebuildDashboardInspector();
+    }
+
+    private void UpdateDashboardPollingLoop()
+    {
+        _dashboardPollingCts?.Cancel();
+        _dashboardPollingCts?.Dispose();
+        _dashboardPollingCts = null;
+
+        if (!IsAuthenticated || !DashboardAutoRefresh)
+        {
+            return;
+        }
+
+        int sec = SelectedDashboardInterval?.Seconds ?? 2;
+        var cts = new CancellationTokenSource();
+        _dashboardPollingCts = cts;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(sec));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(cts.Token))
+                {
+                    if (ActiveScreenId == "SCR-010" && IsAuthenticated)
+                    {
+                        await RefreshDashboardAsync(cts.Token);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped
+            }
+        }, cts.Token);
+    }
+
+    [RelayCommand]
+    public void ClearDashboardLogs()
+    {
+        _dashboardLogLines.Clear();
+        DashboardLogsText = string.Empty;
+    }
+
+    [RelayCommand]
+    public Task RefreshDashboardAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        DesktopDashboardSnapshot? snap = await _apiClient.GetDashboardSnapshotAsync(_dashboardLastLogId, ct);
+        if (snap is null) return;
+
+        await InvokeOnUiThreadAsync(() =>
+        {
+            _lastDashboardSnapshot = snap;
+            DesktopDashboardServerInfo srv = snap.Server;
+            HostEngineStatus = $"Host: Running / Engine: {(srv.ServerState == "running" ? "Connected" : "Stopped")}";
+            DashboardSummary = $"Conn={srv.ActiveConnections}, Transfers={srv.ActiveTransfers}, Gen={srv.ConfigGeneration}";
+            DashboardSpeedBadge = $"Out: {srv.OutSpeedKbps:F2} KB/s | In: {srv.InSpeedKbps:F2} KB/s | 総送信: {FormatBytes(srv.OutputBytesTotal)} | 総受信: {FormatBytes(srv.InputBytesTotal)}";
+
+            if (snap.Logs.Count > 0)
+            {
+                foreach (DesktopDashboardLogEntry log in snap.Logs)
+                {
+                    _dashboardLogLines.Add($"[{log.TimestampUtc.ToLocalTime():yyyy/MM/dd HH:mm:ss}] [{log.Category}] {log.Message}");
+                    if (log.Id > _dashboardLastLogId) _dashboardLastLogId = log.Id;
+                }
+                if (_dashboardLogLines.Count > 200)
+                {
+                    _dashboardLogLines.RemoveRange(0, _dashboardLogLines.Count - 200);
+                }
+                DashboardLogsText = string.Join(Environment.NewLine, _dashboardLogLines);
+            }
+
+            if (_selectedClientToken is not null && !snap.Clients.Any(c => c.SessionToken == _selectedClientToken))
+            {
+                _selectedClientToken = null;
+            }
+            HasSelectedClientNode = _selectedClientToken is not null;
+
+            DashboardTreeNodes.Clear();
+            string icon = srv.ServerState == "running" ? "●" : "■";
+            DashboardTreeNodes.Add(new DashboardTreeNodeItem("server", $"{icon} [{srv.ServerName}] FTP ({srv.ServerState})", null));
+            DashboardTreeNodes.Add(new DashboardTreeNodeItem("summary", $"  └ {snap.Clients.Count} clients", null));
+            foreach (DesktopDashboardSessionDetail c in snap.Clients)
+            {
+                DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ {c.Username} : {c.LastCommand}", c.SessionToken));
+            }
+
+            RebuildDashboardInspector();
+        });
+    });
+
+    private void RebuildDashboardInspector()
+    {
+        DashboardInspectorRows.Clear();
+        if (_lastDashboardSnapshot is null) return;
+
+        if (_selectedClientToken is not null)
+        {
+            DesktopDashboardSessionDetail? c = _lastDashboardSnapshot.Clients.FirstOrDefault(x => x.SessionToken == _selectedClientToken);
+            if (c is not null)
+            {
+                DashboardInspectorTitle = $"セッション詳細情報: {c.Username} ({c.ClientIp})";
+                DashboardInspectorRows.Add(new("接続元 IP", c.ClientIp));
+                DashboardInspectorRows.Add(new("ドメイン", string.IsNullOrWhiteSpace(c.DomainName) ? "N/A" : c.DomainName));
+                DashboardInspectorRows.Add(new("コメント", string.IsNullOrWhiteSpace(c.Memo) ? "NOT SET" : c.Memo));
+                DashboardInspectorRows.Add(new("今のバーチャルディレクトリ", c.CurrentVirtualDirectory));
+                DashboardInspectorRows.Add(new("最後のダウンロードスピード", $"{c.LastDownloadSpeedKbps:F2} KB/s"));
+                DashboardInspectorRows.Add(new("最後のアップロードスピード", $"{c.LastUploadSpeedKbps:F2} KB/s"));
+                DashboardInspectorRows.Add(new("トータルダウンロード", FormatBytes(c.SessionDownloadBytes)));
+                DashboardInspectorRows.Add(new("トータルアップロード", FormatBytes(c.SessionUploadBytes)));
+                DashboardInspectorRows.Add(new("トランスファー", c.TransferDisplay));
+                DashboardInspectorRows.Add(new("クライアントタイプ", string.IsNullOrWhiteSpace(c.ClientType) ? "Unknown" : c.ClientType));
+                DashboardInspectorRows.Add(new("リアルタイムの速度", $"{c.RealtimeSpeedKbps:F2} KB/s"));
+                DashboardInspectorRows.Add(new("転送残り時間", string.IsNullOrWhiteSpace(c.EstimatedRemainingDisplay) ? "-" : c.EstimatedRemainingDisplay));
+                DashboardInspectorRows.Add(new("接続時間", c.ConnectedDurationDisplay));
+                DashboardInspectorRows.Add(new("無活動時間", c.IdleDurationDisplay));
+                DashboardInspectorRows.Add(new("レート", c.RateLimitDisplay));
+                DashboardInspectorRows.Add(new("ダウンロードされました", FormatBytes(c.UserDownloadedBytes)));
+                DashboardInspectorRows.Add(new("アップロードされました", FormatBytes(c.UserUploadedBytes)));
+                DashboardInspectorRows.Add(new("レベル", c.UserLevel));
+                DashboardInspectorRows.Add(new("グループ", c.GroupNames));
+                return;
+            }
+        }
+
+        DesktopDashboardServerInfo s = _lastDashboardSnapshot.Server;
+        DashboardInspectorTitle = $"サーバー詳細ステータス: [{s.ServerName}] FTP";
+        DashboardInspectorRows.Add(new("アドレス", s.Address));
+        DashboardInspectorRows.Add(new("LAN IP", s.LanIps));
+        DashboardInspectorRows.Add(new("ポート", s.PortsDisplay));
+        DashboardInspectorRows.Add(new("最大ユーザー", s.MaxUsers.ToString()));
+        DashboardInspectorRows.Add(new("タイムアウト", $"{s.TimeoutSeconds} sec"));
+        DashboardInspectorRows.Add(new("スタートアップ時間", s.StartupTimeUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")));
+        DashboardInspectorRows.Add(new("サーバー状態", s.ServerState));
+        DashboardInspectorRows.Add(new("アウトプット", FormatBytes(s.OutputBytesTotal)));
+        DashboardInspectorRows.Add(new("インプット", FormatBytes(s.InputBytesTotal)));
+    }
+
+    private static Task InvokeOnUiThreadAsync(Action action)
+    {
+        if (Avalonia.Application.Current is null || Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+        return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(action).GetTask();
+    }
+
+    [RelayCommand]
+    public Task KickSelectedSessionAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrEmpty(_selectedClientToken)) return;
+        bool ok = await _apiClient.DisconnectSessionAsync(_selectedClientToken, ct);
+        if (ok)
+        {
+            _selectedClientToken = null;
+            HasSelectedClientNode = false;
+            OperationFeedback = "対象セッションを強制切断 (Kick) しました。";
+            await RefreshDashboardAsync(ct);
+        }
+        else
+        {
+            OperationFeedback = "セッション強制切断に失敗しました。";
+        }
+    });
+
+    [RelayCommand]
+    public Task DisconnectSessionAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.DisconnectSessionAsync(DisconnectSessionId, ct);
+        OperationFeedback = ok ? "Session disconnected." : "Disconnect failed.";
+    });
+
+    [RelayCommand]
+    public Task CancelTransferAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.CancelTransferAsync(CancelTransferId, ct);
+        OperationFeedback = ok ? "Transfer cancelled." : "Cancel failed.";
+    });
+
+    private string _userSortKey = "username";
+    private bool _userSortAsc = true;
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes >= 1L << 40) return $"{bytes / (double)(1L << 40):F2} TB";
+        if (bytes >= 1L << 30) return $"{bytes / (double)(1L << 30):F2} GB";
+        if (bytes >= 1L << 20) return $"{bytes / (double)(1L << 20):F2} MB";
+        return $"{bytes / 1024.0:F2} KB";
+    }
+
+    private void RebuildUserGridRows()
+    {
+        var groupMap = Groups.ToDictionary(g => g.Id, g => g.Name);
+        IEnumerable<DesktopFtpUser> ordered = _userSortKey switch
+        {
+            "userLevel" => _userSortAsc ? Users.OrderBy(u => u.UserLevel, StringComparer.OrdinalIgnoreCase) : Users.OrderByDescending(u => u.UserLevel, StringComparer.OrdinalIgnoreCase),
+            "group" => _userSortAsc ? Users.OrderBy(u => ResolveGroupName(u, groupMap), StringComparer.OrdinalIgnoreCase) : Users.OrderByDescending(u => ResolveGroupName(u, groupMap), StringComparer.OrdinalIgnoreCase),
+            "isEnabled" => _userSortAsc ? Users.OrderBy(u => u.IsEnabled) : Users.OrderByDescending(u => u.IsEnabled),
+            "expiresAtUtc" => _userSortAsc ? Users.OrderBy(u => u.ExpiresAtUtc ?? DateTimeOffset.MaxValue) : Users.OrderByDescending(u => u.ExpiresAtUtc ?? DateTimeOffset.MinValue),
+            "lastOnlineAtUtc" => _userSortAsc ? Users.OrderBy(u => u.LastOnlineAtUtc ?? DateTimeOffset.MinValue) : Users.OrderByDescending(u => u.LastOnlineAtUtc ?? DateTimeOffset.MinValue),
+            "uploadedBytes" => _userSortAsc ? Users.OrderBy(u => u.UploadedBytes) : Users.OrderByDescending(u => u.UploadedBytes),
+            "downloadedBytes" => _userSortAsc ? Users.OrderBy(u => u.DownloadedBytes) : Users.OrderByDescending(u => u.DownloadedBytes),
+            _ => _userSortAsc ? Users.OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase) : Users.OrderByDescending(u => u.Username, StringComparer.OrdinalIgnoreCase),
+        };
+
+        Guid? prevSelected = SelectedUserRow?.Id;
+        UserGridRows.Clear();
+        foreach (DesktopFtpUser u in ordered)
+        {
+            UserGridRows.Add(new DesktopUserGridRow(
+                u.Id,
+                u.Username,
+                string.IsNullOrWhiteSpace(u.UserLevel) ? "Normal" : u.UserLevel,
+                ResolveGroupName(u, groupMap),
+                u.IsEnabled ? "yes" : "no",
+                u.ExpiresAtUtc?.ToLocalTime().ToString("yyyy/MM/dd") ?? "never",
+                u.LastOnlineAtUtc?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") ?? "never",
+                FormatBytes(u.UploadedBytes),
+                FormatBytes(u.DownloadedBytes),
+                u));
+        }
+
+        if (prevSelected is not null)
+        {
+            SelectedUserRow = UserGridRows.FirstOrDefault(r => r.Id == prevSelected);
+        }
+    }
+
+    private static string ResolveGroupName(DesktopFtpUser u, Dictionary<Guid, string> groupMap)
+    {
+        if (u.GroupIds is null || u.GroupIds.Count == 0)
+        {
+            return "-";
+        }
+
+        string[] names = u.GroupIds
+            .Select(id => groupMap.TryGetValue(id, out string? name) ? name : id.ToString("D"))
+            .ToArray();
+        return names.Length > 0 ? string.Join(", ", names) : "-";
+    }
+
+    [RelayCommand]
+    public void SortUsers(string? sortKey)
+    {
+        if (string.IsNullOrWhiteSpace(sortKey)) return;
+        if (_userSortKey == sortKey) _userSortAsc = !_userSortAsc;
+        else { _userSortKey = sortKey; _userSortAsc = true; }
+        RebuildUserGridRows();
+    }
+
+    [RelayCommand]
+    public Task LoadUsersAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
+        IReadOnlyList<DesktopFtpUser> list = await _apiClient.GetUsersAsync(ct);
+
+        Groups.Clear();
+        foreach (DesktopFtpGroup g in groups) Groups.Add(g);
+
+        Users.Clear();
+        foreach (DesktopFtpUser item in list) Users.Add(item);
+
+        RebuildUserGridRows();
+        RefreshGroupDisplays();
+        OperationFeedback = $"Loaded {Users.Count} FTP user(s).";
+    });
+
+    private void RefreshGroupDisplays()
+    {
+        var memberCounts = new Dictionary<Guid, int>();
+        foreach (DesktopFtpUser u in Users)
+        {
+            if (u.GroupIds is null) continue;
+            foreach (Guid gid in u.GroupIds)
+            {
+                memberCounts[gid] = memberCounts.GetValueOrDefault(gid) + 1;
+            }
+        }
+
+        GroupDisplays.Clear();
+        foreach (DesktopFtpGroup item in Groups)
+        {
+            GroupDisplays.Add(new DesktopFtpGroupDisplay(
+                item.Id,
+                item.Name,
+                item.Description,
+                item.IsEnabled,
+                memberCounts.GetValueOrDefault(item.Id)));
+        }
+    }
+
+    [RelayCommand]
+    public Task CreateUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.CreateUserAsync(NewFtpUsername, NewFtpPassword, NewFtpHomePath, ct);
+        OperationFeedback = ok ? "FTP user created." : "Failed to create FTP user.";
+        if (ok) await LoadUsersAsync(ct);
+    });
+
+    [RelayCommand]
+    public Task DeleteSelectedUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SelectedUserRow is null)
+        {
+            OperationFeedback = "削除するユーザーを選択してください。";
+            return;
+        }
+
+        bool ok = await _apiClient.DeleteUserAsync(SelectedUserRow.Id, ct);
+        OperationFeedback = ok ? $"ユーザー {SelectedUserRow.Username} を削除しました。" : "ユーザー削除に失敗しました。";
+        if (ok)
+        {
+            SelectedUserRow = null;
+            await LoadUsersAsync(ct);
+        }
+    });
+
+    [RelayCommand]
+    public Task EnableSelectedUserAsync(CancellationToken ct = default) => SetSelectedUserStatusAsync(true, ct);
+
+    [RelayCommand]
+    public Task DisableSelectedUserAsync(CancellationToken ct = default) => SetSelectedUserStatusAsync(false, ct);
+
+    private Task SetSelectedUserStatusAsync(bool enabled, CancellationToken ct) => RunSafeAsync(async () =>
+    {
+        if (SelectedUserRow is null)
+        {
+            OperationFeedback = "ユーザーを選択してください。";
+            return;
+        }
+
+        bool ok = await _apiClient.SetUserStatusAsync(SelectedUserRow.Id, enabled, ct);
+        if (ok)
+        {
+            await LoadUsersAsync(ct);
+            OperationFeedback = enabled ? "ユーザーを許可 (yes) にしました。" : "ユーザーを禁止 (no) にしました。";
+        }
+    });
+
+    // 4-Step Add Wizard
+    [RelayCommand]
+    public void OpenAddWizard()
+    {
+        WizardStep = 1;
+        WizardUsername = string.Empty;
+        WizardPassword = string.Empty;
+        WizardSelectedGroup = null;
+        WizardNewGroupName = string.Empty;
+        WizardLevelRoot = false;
+        WizardLevelSuper = false;
+        WizardLevelNormal = true;
+        WizardLevelGuest = false;
+        WizardUseCustomFs = false;
+        WizardHomePath = "/";
+        WizardIgnoreIpCheck = false;
+        WizardIgnoreMaxUsers = false;
+        WizardBandwidthLimitEnabled = false;
+        WizardBandwidthKbps = 0;
+        WizardTempAccount = false;
+        IsAddWizardOpen = true;
+    }
+
+    [RelayCommand]
+    public void CloseAddWizard() => IsAddWizardOpen = false;
+
+    [RelayCommand]
+    public void WizardPrev()
+    {
+        if (WizardStep > 1) WizardStep--;
+    }
+
+    [RelayCommand]
+    public void WizardNext()
+    {
+        if (WizardStep == 1 && (string.IsNullOrWhiteSpace(WizardUsername) || WizardPassword.Length < 8))
+        {
+            OperationFeedback = "ユーザー名と8文字以上のパスワードを入力してください。";
+            return;
+        }
+        if (WizardStep < 4) WizardStep++;
+    }
+
+    [RelayCommand]
+    public void WizardAutoPassword()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+        Span<char> buf = stackalloc char[14];
+        for (int i = 0; i < buf.Length; i++)
+        {
+            buf[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
+        }
+        WizardPassword = new string(buf);
+    }
+
+    [RelayCommand]
+    public Task WizardFinishAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        Guid? groupId = WizardSelectedGroup?.Id;
+        if (!string.IsNullOrWhiteSpace(WizardNewGroupName))
+        {
+            DesktopFtpGroup? createdGroup = await _apiClient.CreateGroupReturningAsync(WizardNewGroupName.Trim(), string.Empty, ct);
+            if (createdGroup is null)
+            {
+                OperationFeedback = "新規グループの作成に失敗しました。";
+                return;
+            }
+            groupId = createdGroup.Id;
+        }
+
+        string level = WizardLevelRoot ? "Root" : WizardLevelSuper ? "Super" : WizardLevelGuest ? "Guest" : "Normal";
+        string home = WizardUseCustomFs && !string.IsNullOrWhiteSpace(WizardHomePath) ? WizardHomePath.Trim() : "/";
+        int kbps = WizardBandwidthLimitEnabled ? Math.Max(0, WizardBandwidthKbps) : 0;
+        DateTimeOffset? expiresAt = WizardTempAccount ? DateTimeOffset.UtcNow.AddDays(3) : null;
+
+        DesktopFtpUser? created = await _apiClient.CreateUserDetailedAsync(new DesktopFtpUserUpsert(
+            WizardUsername.Trim(),
+            WizardPassword,
+            true,
+            home,
+            kbps * 1024L,
+            groupId is { } gid ? [gid] : null,
+            level,
+            expiresAt,
+            kbps,
+            kbps,
+            WizardIgnoreIpCheck,
+            WizardIgnoreMaxUsers,
+            [],
+            string.Empty), ct);
+
+        if (created is null)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "ユーザー作成に失敗しました。入力内容を確認してください。";
+            return;
+        }
+
+        IsAddWizardOpen = false;
+        await LoadUsersAsync(ct);
+        SelectedUserRow = UserGridRows.FirstOrDefault(r => r.Id == created.Id);
+        OperationFeedback = $"ユーザー {created.Username} を作成しました。";
+    });
+
+    // Group Modal
+    [RelayCommand]
+    public void OpenGroupModal()
+    {
+        if (SelectedUserRow is null)
+        {
+            OperationFeedback = "ユーザーを選択してください。";
+            return;
+        }
+
+        Guid? gid = SelectedUserRow.Raw.GroupIds?.FirstOrDefault();
+        GroupModalSelectedGroup = gid is { } g ? Groups.FirstOrDefault(x => x.Id == g) : null;
+        IsGroupModalOpen = true;
+    }
+
+    [RelayCommand]
+    public void CloseGroupModal() => IsGroupModalOpen = false;
+
+    [RelayCommand]
+    public Task ApplyUserGroupChangeAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SelectedUserRow is null) return;
+        Guid[] gids = GroupModalSelectedGroup is { } g ? [g.Id] : [];
+        bool ok = await _apiClient.SetUserGroupsAsync(SelectedUserRow.Id, gids, ct);
+        if (ok)
+        {
+            IsGroupModalOpen = false;
+            await LoadUsersAsync(ct);
+            OperationFeedback = "所属グループを変更しました。";
+        }
+    });
+
+    [RelayCommand]
+    public Task DeleteGroupAsync(Guid groupId, CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.DeleteGroupAsync(groupId, ct);
+        if (ok)
+        {
+            await LoadUsersAsync(ct);
+            OperationFeedback = "グループを削除しました。";
+        }
+    });
+
+    // 2-Column User Management Detail Modal
+    [RelayCommand]
+    public Task OpenDetailModalAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SelectedUserRow is null)
+        {
+            OperationFeedback = "詳細編集するユーザーを選択してください。";
+            return;
+        }
+
+        await LoadDetailUserFieldsAsync(SelectedUserRow.Raw, ct);
+        IsDetailModalOpen = true;
+    });
+
+    partial void OnDetailSelectedUserChanged(DesktopFtpUser? value)
+    {
+        if (value is not null && IsDetailModalOpen)
+        {
+            _ = LoadDetailUserFieldsAsync(value, CancellationToken.None);
+        }
+    }
+
+    private async Task LoadDetailUserFieldsAsync(DesktopFtpUser u, CancellationToken ct)
+    {
+        DetailSelectedUser = u;
+        DetailLastLogonText = u.LastOnlineAtUtc?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") ?? "never";
+        DetailPassword = string.Empty;
+        Guid? gid = u.GroupIds?.FirstOrDefault();
+        DetailSelectedGroup = gid is { } g ? Groups.FirstOrDefault(x => x.Id == g) : null;
+        DetailUserLevel = string.IsNullOrWhiteSpace(u.UserLevel) ? "Normal" : u.UserLevel;
+        DetailMemo = u.Memo ?? string.Empty;
+        DetailHasExpiration = u.ExpiresAtUtc is not null;
+        DetailExpirationDateText = u.ExpiresAtUtc?.ToString("yyyy-MM-dd") ?? string.Empty;
+        DetailIsEnabled = u.IsEnabled;
+        DetailIgnoreIpCheck = u.IgnoreIpCheck;
+        DetailIgnoreMaxUsers = u.IgnoreMaxUsersLimit;
+        DetailDownloadKbps = u.DownloadSpeedLimitKbps;
+        DetailUploadKbps = u.UploadSpeedLimitKbps;
+        DetailUploadedText = FormatBytes(u.UploadedBytes);
+        DetailDownloadedText = FormatBytes(u.DownloadedBytes);
+        DetailIpPatterns.Clear();
+        if (u.AllowedIpPatterns is not null)
+        {
+            foreach (string p in u.AllowedIpPatterns) DetailIpPatterns.Add(p);
+        }
+        DetailUseCustomFs = !string.IsNullOrEmpty(u.HomeVirtualPath) && u.HomeVirtualPath != "/";
+        DetailHomePath = string.IsNullOrWhiteSpace(u.HomeVirtualPath) ? "/" : u.HomeVirtualPath;
+
+        IReadOnlyList<DesktopMount> mounts = await _apiClient.GetMountsAsync(ct);
+        DetailVfsSummary = mounts.Count == 0
+            ? "マウント未設定"
+            : string.Join(", ", mounts.Select(m => $"{m.VirtualPath}({(m.IsReadOnly ? "RO" : "RW")})"));
+    }
+
+    [RelayCommand]
+    public void CloseDetailModal() => IsDetailModalOpen = false;
+
+    [RelayCommand]
+    public void AddDetailIpPattern()
+    {
+        if (string.IsNullOrWhiteSpace(DetailNewIpPattern)) return;
+        DetailIpPatterns.Add(DetailNewIpPattern.Trim());
+        DetailNewIpPattern = string.Empty;
+    }
+
+    [RelayCommand]
+    public void RemoveDetailIpPattern()
+    {
+        if (DetailSelectedIpPattern is not null)
+        {
+            DetailIpPatterns.Remove(DetailSelectedIpPattern);
+        }
+    }
+
+    [RelayCommand]
+    public Task InlineCreateGroupInDetailAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(DetailInlineNewGroupName)) return;
+        DesktopFtpGroup? created = await _apiClient.CreateGroupReturningAsync(DetailInlineNewGroupName.Trim(), string.Empty, ct);
+        if (created is not null)
+        {
+            DetailInlineNewGroupName = string.Empty;
+            await LoadUsersAsync(ct);
+            DetailSelectedGroup = Groups.FirstOrDefault(g => g.Id == created.Id);
+            OperationFeedback = $"グループ {created.Name} を作成しました。";
+        }
+    });
+
+    [RelayCommand]
+    public Task ResetDetailTransferStatsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (DetailSelectedUser is null) return;
+        bool ok = await _apiClient.ResetUserStatsAsync(DetailSelectedUser.Id, ct);
+        if (ok)
+        {
+            DetailUploadedText = "0.00 KB";
+            DetailDownloadedText = "0.00 KB";
+            await LoadUsersAsync(ct);
+            OperationFeedback = "累計転送量をリセットしました。";
+        }
+    });
+
+    [RelayCommand]
+    public void JumpToAclFromDetail()
+    {
+        IsDetailModalOpen = false;
+        NavigateToScreenId("SCR-030");
+        _ = LoadMountsAsync();
+        _ = LoadAclsAsync();
+    }
+
+    [RelayCommand]
+    public Task SaveDetailModalAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (DetailSelectedUser is null) return;
+        DateTimeOffset? expiresAt = null;
+        if (DetailHasExpiration && DateTimeOffset.TryParse(DetailExpirationDateText, out DateTimeOffset parsed))
+        {
+            expiresAt = parsed;
+        }
+
+        string home = DetailUseCustomFs && !string.IsNullOrWhiteSpace(DetailHomePath) ? DetailHomePath.Trim() : "/";
+        Guid[] gids = DetailSelectedGroup is { } g ? [g.Id] : [];
+        long bps = Math.Max(DetailDownloadKbps, DetailUploadKbps) * 1024L;
+
+        bool ok = await _apiClient.UpdateUserDetailedAsync(DetailSelectedUser.Id, new DesktopFtpUserUpsert(
+            DetailSelectedUser.Username,
+            string.IsNullOrWhiteSpace(DetailPassword) ? null : DetailPassword,
+            DetailIsEnabled,
+            home,
+            bps,
+            gids,
+            DetailUserLevel,
+            expiresAt,
+            DetailUploadKbps,
+            DetailDownloadKbps,
+            DetailIgnoreIpCheck,
+            DetailIgnoreMaxUsers,
+            DetailIpPatterns.ToArray(),
+            DetailMemo), ct);
+
+        if (!ok)
+        {
+            OperationFeedback = "ユーザー詳細の保存に失敗しました。";
+            return;
+        }
+
+        IsDetailModalOpen = false;
+        await LoadUsersAsync(ct);
+        OperationFeedback = $"ユーザー {DetailSelectedUser.Username} を保存しました。";
+    });
+
+    [RelayCommand]
+    public Task LoadGroupsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IReadOnlyList<DesktopFtpGroup> list = await _apiClient.GetGroupsAsync(ct);
+        IReadOnlyList<DesktopFtpUser> users = await _apiClient.GetUsersAsync(ct);
+        Users.Clear();
+        foreach (DesktopFtpUser u in users) Users.Add(u);
+        Groups.Clear();
+        foreach (DesktopFtpGroup item in list) Groups.Add(item);
+        RefreshGroupDisplays();
+        OperationFeedback = $"Loaded {Groups.Count} group(s).";
+    });
+
+    [RelayCommand]
+    public Task CreateGroupAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.CreateGroupAsync(NewGroupName, NewGroupDescription, ct);
+        OperationFeedback = ok ? "Group created." : "Failed to create group.";
+        if (ok)
+        {
+            NewGroupName = string.Empty;
+            NewGroupDescription = string.Empty;
+            await LoadUsersAsync(ct);
+        }
+    });
+
+    private static int BuildMask4(bool r, bool w, bool d, bool l)
+    {
+        int m = 0;
+        if (r) m |= 1;
+        if (l) m |= 2;
+        if (w) m |= 4 | 16 | 32;
+        if (d) m |= 8;
+        return m;
+    }
+
+    partial void OnSelectedMountChanged(DesktopMount? value)
+    {
+        if (value is null) return;
+        VfsPhysicalPathsText = !string.IsNullOrEmpty(value.RootPathOrConfig)
+            ? value.RootPathOrConfig
+            : string.Join(';', value.PhysicalPaths ?? []);
+        VfsVirtualPath = value.VirtualPath;
+        VfsIsReadOnly = value.IsReadOnly;
+        VfsIsEnabled = value.IsEnabled;
+        VfsOwnerUser = value.OwnerUserId is { } uid ? Users.FirstOrDefault(u => u.Id == uid) : null;
+        VfsOwnerGroup = value.OwnerGroupId is { } gid ? Groups.FirstOrDefault(g => g.Id == gid) : null;
+        PermOwnerRead = (value.OwnerPermissionsMask & 1) != 0;
+        PermOwnerList = (value.OwnerPermissionsMask & 2) != 0;
+        PermOwnerWrite = (value.OwnerPermissionsMask & 4) != 0;
+        PermOwnerDelete = (value.OwnerPermissionsMask & 8) != 0;
+        PermGroupRead = (value.GroupPermissionsMask & 1) != 0;
+        PermGroupList = (value.GroupPermissionsMask & 2) != 0;
+        PermGroupWrite = (value.GroupPermissionsMask & 4) != 0;
+        PermGroupDelete = (value.GroupPermissionsMask & 8) != 0;
+        PermOtherRead = (value.OtherPermissionsMask & 1) != 0;
+        PermOtherList = (value.OtherPermissionsMask & 2) != 0;
+        PermOtherWrite = (value.OtherPermissionsMask & 4) != 0;
+        PermOtherDelete = (value.OtherPermissionsMask & 8) != 0;
+        VfsQuotaKb = value.DiskQuotaKb;
+        VfsDownloadKbps = value.DownloadSpeedLimitKbps;
+        VfsUploadKbps = value.UploadSpeedLimitKbps;
+        VfsEnforceReadOnCwdAndList = value.EnforceReadOnCwdAndList;
+        AclMatrix.SelectedVirtualPath = value.VirtualPath;
+    }
+
+    [RelayCommand]
+    public void AppendVfsPhysicalPath()
+    {
+        if (string.IsNullOrWhiteSpace(VfsAppendPhysicalPath)) return;
+        string trimmed = VfsAppendPhysicalPath.Trim();
+        VfsPhysicalPathsText = string.IsNullOrWhiteSpace(VfsPhysicalPathsText)
+            ? trimmed
+            : $"{VfsPhysicalPathsText.TrimEnd(';')};{trimmed}";
+        VfsAppendPhysicalPath = string.Empty;
+    }
+
+    [RelayCommand]
+    public Task LoadMountsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IReadOnlyList<DesktopFtpUser> users = await _apiClient.GetUsersAsync(ct);
+        IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
+        IReadOnlyList<DesktopMount> list = await _apiClient.GetMountsAsync(ct);
+
+        Users.Clear();
+        foreach (DesktopFtpUser u in users) Users.Add(u);
+        Groups.Clear();
+        foreach (DesktopFtpGroup g in groups) Groups.Add(g);
+
+        Guid? prevId = SelectedMount?.Id;
+        Mounts.Clear();
+        foreach (DesktopMount item in list) Mounts.Add(item);
+        SelectedMount = (prevId is not null ? Mounts.FirstOrDefault(m => m.Id == prevId) : null) ?? Mounts.FirstOrDefault();
+        await LoadAclsAsync(ct);
+        OperationFeedback = $"Loaded {Mounts.Count} mount(s).";
+    });
+
+    [RelayCommand]
+    public Task TestVfsMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.TestMountConnectionAsync(VfsPhysicalPathsText, ct);
+        OperationFeedback = ok ? "マウント先パスは有効です。" : "マウント先パスが無効です。";
+    });
+
+    [RelayCommand]
+    public Task SaveSelectedMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SelectedMount is null) return;
+        bool ok = await _apiClient.UpdateMountDetailedAsync(SelectedMount.Id, new DesktopMountUpsert(
+            VfsVirtualPath.Trim(),
+            VfsPhysicalPathsText.Trim(),
+            VfsIsReadOnly,
+            VfsIsEnabled,
+            VfsOwnerUser?.Id,
+            VfsOwnerGroup?.Id,
+            BuildMask4(PermOwnerRead, PermOwnerWrite, PermOwnerDelete, PermOwnerList),
+            BuildMask4(PermGroupRead, PermGroupWrite, PermGroupDelete, PermGroupList),
+            BuildMask4(PermOtherRead, PermOtherWrite, PermOtherDelete, PermOtherList),
+            VfsQuotaKb,
+            VfsDownloadKbps,
+            VfsUploadKbps,
+            VfsEnforceReadOnCwdAndList), ct);
+
+        OperationFeedback = ok ? "仮想パス設定を保存しました。" : "仮想パス設定の保存に失敗しました。";
+        if (ok) await LoadMountsAsync(ct);
+    });
+
+    [RelayCommand]
+    public Task DeleteSelectedMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SelectedMount is null) return;
+        bool ok = await _apiClient.DeleteMountAsync(SelectedMount.Id, ct);
+        OperationFeedback = ok ? "仮想パスを削除しました。" : "仮想パスの削除に失敗しました。";
+        if (ok)
+        {
+            SelectedMount = null;
+            await LoadMountsAsync(ct);
+        }
+    });
+
+    [RelayCommand]
+    public void OpenMountWizard()
+    {
+        MountWizardStep = 1;
+        MountWizardPhysicalPaths = string.Empty;
+        MountWizardVirtualPath = "/document";
+        MountWizardOwnerUser = null;
+        MountWizardOwnerGroup = null;
+        IsMountWizardOpen = true;
+    }
+
+    [RelayCommand]
+    public void CloseMountWizard() => IsMountWizardOpen = false;
+
+    [RelayCommand]
+    public void MountWizardPrev()
+    {
+        if (MountWizardStep > 1) MountWizardStep--;
+    }
+
+    [RelayCommand]
+    public void MountWizardNext()
+    {
+        if (string.IsNullOrWhiteSpace(MountWizardPhysicalPaths) || string.IsNullOrWhiteSpace(MountWizardVirtualPath))
+        {
+            OperationFeedback = "物理パスと仮想パスを入力してください。";
+            return;
+        }
+        MountWizardStep = 2;
+    }
+
+    [RelayCommand]
+    public Task MountWizardFinishAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        DesktopMount? created = await _apiClient.CreateMountDetailedAsync(new DesktopMountUpsert(
+            MountWizardVirtualPath.Trim(),
+            MountWizardPhysicalPaths.Trim(),
+            false,
+            true,
+            MountWizardOwnerUser?.Id,
+            MountWizardOwnerGroup?.Id,
+            BuildMask4(MwizOwnerRead, MwizOwnerWrite, MwizOwnerDelete, MwizOwnerList),
+            BuildMask4(MwizGroupRead, MwizGroupWrite, MwizGroupDelete, MwizGroupList),
+            BuildMask4(MwizOtherRead, MwizOtherWrite, MwizOtherDelete, MwizOtherList),
+            0,
+            0,
+            0,
+            false), ct);
+
+        if (created is null)
+        {
+            OperationFeedback = "仮想パスの作成に失敗しました。";
+            return;
+        }
+
+        IsMountWizardOpen = false;
+        await LoadMountsAsync(ct);
+        SelectedMount = Mounts.FirstOrDefault(m => m.Id == created.Id);
+        OperationFeedback = $"仮想パス {created.VirtualPath} を作成しました。";
+    });
+
+    [RelayCommand]
+    public Task CreateMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.CreateMountAsync(NewMountVirtualPath, NewMountRootPath, NewMountReadOnly, ct);
+        OperationFeedback = ok ? "Mount created." : "Failed to create mount.";
+        if (ok) await LoadMountsAsync(ct);
+    });
+
+    [RelayCommand]
+    public Task LoadAclsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IReadOnlyList<DesktopAclEntry> list = await _apiClient.GetAclsAsync(ct);
+        IReadOnlyList<DesktopFtpUser> users = await _apiClient.GetUsersAsync(ct);
+        IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
+        IReadOnlyList<DesktopMount> mounts = await _apiClient.GetMountsAsync(ct);
+
+        var nameMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        AclPrincipals.Clear();
+        foreach (DesktopFtpUser u in users)
+        {
+            nameMap[$"User:{u.Id:D}"] = $"[User] {u.Username}";
+            AclPrincipals.Add(new AclPrincipalOption("User", u.Id, $"[User] {u.Username} ({u.Id:D})"));
+        }
+
+        foreach (DesktopFtpGroup g in groups)
+        {
+            nameMap[$"Group:{g.Id:D}"] = $"[Group] {g.Name}";
+            AclPrincipals.Add(new AclPrincipalOption("Group", g.Id, $"[Group] {g.Name} ({g.Id:D})"));
+        }
+
+        MountVirtualPaths.Clear();
+        MountVirtualPaths.Add("/");
+        foreach (DesktopMount m in mounts)
+        {
+            if (!MountVirtualPaths.Contains(m.VirtualPath))
+            {
+                MountVirtualPaths.Add(m.VirtualPath);
+            }
+        }
+
+        Acls.Clear();
+        AclDisplayEntries.Clear();
+        foreach (DesktopAclEntry item in list)
+        {
+            Acls.Add(item);
+            string key = $"{item.PrincipalType}:{item.PrincipalId:D}";
+            string label = nameMap.TryGetValue(key, out string? resolved)
+                ? resolved
+                : $"[{item.PrincipalType}] {item.PrincipalId:D}";
+            AclDisplayEntries.Add(new AclDisplayEntry(item.VirtualPathPrefix, label, item.Effect, item.PermissionsMask));
+        }
+
+        OperationFeedback = $"Loaded {Acls.Count} ACL(s).";
+    });
+
+    [RelayCommand]
+    public Task SaveAclAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (!Guid.TryParse(AclPrincipalIdText, out Guid pid))
+        {
+            OperationFeedback = "Invalid Principal GUID.";
+            return;
+        }
+
+        bool ok = await _apiClient.UpsertAclAsync(
+            AclMatrix.SelectedVirtualPath,
+            AclPrincipalType,
+            pid,
+            AclEffect,
+            AclMatrix.BuildPermissionsMask(),
+            ct);
+        OperationFeedback = ok ? "ACL saved." : "Failed to save ACL.";
+        if (ok) await LoadAclsAsync(ct);
+    });
+
+    [RelayCommand]
+    public Task SaveQuotaAndRunGcAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (Guid.TryParse(QuotaPrincipalIdText, out Guid pid))
+        {
+            await _apiClient.UpsertQuotaAsync("User", pid, QuotaMaxBytes, ct);
+        }
+
+        bool gcOk = await _apiClient.RunTempGcAsync(ct);
+        OperationFeedback = gcOk ? "Quota / GC completed." : "GC failed.";
+    });
+
+    [RelayCommand]
+    public void AddAdditionalServerIp()
+    {
+        string ip = NewAdditionalIpInput.Trim();
+        if (!string.IsNullOrEmpty(ip) && !AdditionalServerIps.Contains(ip, StringComparer.OrdinalIgnoreCase))
+        {
+            AdditionalServerIps.Add(ip);
+            NewAdditionalIpInput = string.Empty;
+        }
+    }
+
+    [RelayCommand]
+    public void RemoveAdditionalServerIp()
+    {
+        if (!string.IsNullOrEmpty(SelectedAdditionalIp))
+        {
+            AdditionalServerIps.Remove(SelectedAdditionalIp);
+        }
+    }
+
+    [RelayCommand]
+    public void AddExcludedIp()
+    {
+        string ip = NewExcludedIpInput.Trim();
+        if (!string.IsNullOrEmpty(ip) && !ExcludedIps.Contains(ip, StringComparer.OrdinalIgnoreCase))
+        {
+            ExcludedIps.Add(ip);
+            NewExcludedIpInput = string.Empty;
+        }
+    }
+
+    [RelayCommand]
+    public void RemoveExcludedIp()
+    {
+        if (!string.IsNullOrEmpty(SelectedExcludedIp))
+        {
+            ExcludedIps.Remove(SelectedExcludedIp);
+        }
+    }
+
+    [RelayCommand]
+    public Task LoadSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        DesktopServerSettings? d = await _apiClient.GetSettingsAsync(ct);
+        if (d is null)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "サーバー設定の取得に失敗しました。";
+            return;
+        }
+
+        SettingBindAddress = string.IsNullOrWhiteSpace(d.BindAddress) ? "0.0.0.0" : d.BindAddress;
+        SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "VirtualFTP Server" : d.ServerName;
+        SettingTlsVersionPolicy = d.TlsVersionPolicy;
+        SelectedTlsPolicyOption = TlsPolicyOptions.FirstOrDefault(o => o.Value == d.TlsVersionPolicy) ?? TlsPolicyOptions[0];
+        SettingExplicitFtpsEnabled = d.ExplicitFtpsEnabled;
+        SettingFtpPort = d.ExplicitFtpsPort > 0 ? d.ExplicitFtpsPort : d.FtpPort;
+        SettingImplicitFtpsEnabled = d.ImplicitFtpsEnabled;
+        SettingImplicitFtpsPort = d.ImplicitFtpsPort;
+        AllowPlaintextFtpWarning = d.PlainFtpEnabled || d.AllowPlaintextFtp;
+        SettingPlainFtpPort = d.PlainFtpPort > 0 ? d.PlainFtpPort : 2121;
+        SettingHttpsPort = d.ManagementHttpsPort;
+        SettingRequireProtP = d.RequireProtP;
+        SettingPasvExternalIp = d.PasvExternalIp ?? string.Empty;
+        SettingAutoDetectExternalIp = d.AutoDetectExternalIp;
+        SettingIpCheckMode = string.IsNullOrWhiteSpace(d.IpCheckMode) ? "Strict" : d.IpCheckMode;
+        SettingMaxNormalUsers = d.MaxNormalUsers > 0 ? d.MaxNormalUsers : d.MaxConnections;
+        SettingMaxConnectionsPerIp = d.MaxConnectionsPerIp;
+        SettingPasvMin = d.PasvPortMin;
+        SettingPasvMax = d.PasvPortMax;
+        SettingIdleTimeoutSeconds = d.IdleTimeoutSeconds;
+        SettingGlobalDownloadSpeedLimitKbps = d.GlobalDownloadSpeedLimitKbps;
+        SettingGlobalUploadSpeedLimitKbps = d.GlobalUploadSpeedLimitKbps;
+        SettingShowHiddenFiles = d.ShowHiddenFiles;
+        SettingCheckDataConnectionIp = d.CheckDataConnectionIp;
+        SettingEnableReverseDnsLookup = d.EnableReverseDnsLookup;
+        SettingDisableNoopCommand = d.DisableNoopCommand;
+        SettingEnableUploadCrc32Check = d.EnableUploadCrc32Check;
+        SettingShowUnauthorizedFiles = d.ShowUnauthorizedFiles;
+        SettingInputPacketQuotaEnabled = d.InputPacketQuotaEnabled;
+        SettingInputPacketQuotaMb = d.InputPacketQuotaMb;
+        SettingInputPacketWindowMinutes = d.InputPacketWindowMinutes;
+        SettingOutputPacketQuotaEnabled = d.OutputPacketQuotaEnabled;
+        SettingOutputPacketQuotaMb = d.OutputPacketQuotaMb;
+        SettingOutputPacketWindowMinutes = d.OutputPacketWindowMinutes;
+        SettingAutoMultiIpDataConnection = d.AutoMultiIpDataConnection;
+
+        AdditionalServerIps.Clear();
+        if (d.AdditionalServerIps is not null)
+        {
+            foreach (string ip in d.AdditionalServerIps) AdditionalServerIps.Add(ip);
+        }
+
+        ExcludedIps.Clear();
+        if (d.ExcludedIps is not null)
+        {
+            foreach (string ip in d.ExcludedIps) ExcludedIps.Add(ip);
+        }
+
+        SettingGenerationText = $"ConfigGeneration: {d.Generation}";
+        OperationFeedback = $"サーバー設定を読み込みました (Generation={d.Generation})。";
+    });
+
+    [RelayCommand]
+    public Task SaveSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        string tlsPolicy = SelectedTlsPolicyOption?.Value ?? SettingTlsVersionPolicy;
+        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(new DesktopServerSettings(
+            FtpPort: SettingFtpPort,
+            ImplicitFtpsPort: SettingImplicitFtpsPort,
+            ManagementHttpsPort: SettingHttpsPort,
+            PasvPortMin: SettingPasvMin,
+            PasvPortMax: SettingPasvMax,
+            AllowPlaintextFtp: AllowPlaintextFtpWarning,
+            RequireProtP: SettingRequireProtP,
+            MaxConnections: SettingMaxNormalUsers,
+            MaxConnectionsPerIp: SettingMaxConnectionsPerIp,
+            Generation: 0,
+            PasvExternalIp: string.IsNullOrWhiteSpace(SettingPasvExternalIp) ? null : SettingPasvExternalIp.Trim(),
+            IdleTimeoutSeconds: SettingIdleTimeoutSeconds,
+            BindAddress: string.IsNullOrWhiteSpace(SettingBindAddress) ? "0.0.0.0" : SettingBindAddress.Trim(),
+            ServerName: string.IsNullOrWhiteSpace(SettingServerName) ? "VirtualFTP Server" : SettingServerName.Trim(),
+            TlsVersionPolicy: tlsPolicy,
+            ExplicitFtpsEnabled: SettingExplicitFtpsEnabled,
+            ExplicitFtpsPort: SettingFtpPort,
+            ImplicitFtpsEnabled: SettingImplicitFtpsEnabled,
+            PlainFtpEnabled: AllowPlaintextFtpWarning,
+            PlainFtpPort: SettingPlainFtpPort,
+            AutoDetectExternalIp: SettingAutoDetectExternalIp,
+            IpCheckMode: SettingIpCheckMode,
+            MaxNormalUsers: SettingMaxNormalUsers,
+            ShowHiddenFiles: SettingShowHiddenFiles,
+            CheckDataConnectionIp: SettingCheckDataConnectionIp,
+            EnableReverseDnsLookup: SettingEnableReverseDnsLookup,
+            DisableNoopCommand: SettingDisableNoopCommand,
+            EnableUploadCrc32Check: SettingEnableUploadCrc32Check,
+            ShowUnauthorizedFiles: SettingShowUnauthorizedFiles,
+            GlobalDownloadSpeedLimitKbps: SettingGlobalDownloadSpeedLimitKbps,
+            GlobalUploadSpeedLimitKbps: SettingGlobalUploadSpeedLimitKbps,
+            InputPacketQuotaEnabled: SettingInputPacketQuotaEnabled,
+            InputPacketQuotaMb: SettingInputPacketQuotaMb,
+            InputPacketWindowMinutes: SettingInputPacketWindowMinutes,
+            OutputPacketQuotaEnabled: SettingOutputPacketQuotaEnabled,
+            OutputPacketQuotaMb: SettingOutputPacketQuotaMb,
+            OutputPacketWindowMinutes: SettingOutputPacketWindowMinutes,
+            AutoMultiIpDataConnection: SettingAutoMultiIpDataConnection,
+            AdditionalServerIps: AdditionalServerIps.ToArray(),
+            ExcludedIps: ExcludedIps.ToArray()), ct);
+
+        if (saved is null)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "サーバー設定の保存に失敗しました。";
+            return;
+        }
+
+        SettingGenerationText = $"ConfigGeneration: {saved.Generation} (即時適用済み)";
+        OperationFeedback = $"サーバー設定を保存・適用しました (ConfigGeneration={saved.Generation})。";
+    });
+
+    [RelayCommand]
+    public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.UploadCertificateAsync(CertName, "Ftps", CertPem, CertPrivateKeyPem, ct);
+        OperationFeedback = ok ? "Certificate imported." : "Failed to import certificate.";
+    });
+
+    [RelayCommand]
+    public Task CreateAdminUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.CreateAdminUserAsync(NewAdminUsername, NewAdminPassword, NewAdminRole, ct);
+        OperationFeedback = ok ? "Admin user created." : "Failed to create admin user.";
+    });
+
+    [RelayCommand]
+    public Task VerifyAuditLogsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IReadOnlyList<DesktopAuditLog> logs = await _apiClient.GetAuditLogsAsync(ct);
+        AuditLogs.Clear();
+        foreach (DesktopAuditLog l in logs) AuditLogs.Add(l);
+
+        DesktopAuditIntegrity? res = await _apiClient.VerifyAuditIntegrityAsync(ct);
+        AuditIntegritySummary = res is null
+            ? "検証失敗"
+            : $"Valid={res.IsValid}, Checked={res.CheckedCount}";
+        OperationFeedback = $"Audit verification: {AuditIntegritySummary}";
+    });
+
+    private async Task RunSafeAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            OperationFeedback = $"通信・処理エラー: {ex.Message}";
+        }
+    }
+}

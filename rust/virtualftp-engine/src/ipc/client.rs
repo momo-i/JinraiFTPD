@@ -1,0 +1,294 @@
+use hyper_util::rt::TokioIo;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use thiserror::Error;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tokio_util::sync::CancellationToken;
+use tonic::transport::{Channel, Endpoint};
+use tower::service_fn;
+use tracing::{error, info, warn};
+
+use crate::ipc::error_mapping::error_code_from_i32;
+use crate::ipc::proto::v1::engine_control_service_client::EngineControlServiceClient;
+use crate::ipc::proto::v1::host_command_event::Command as HostCommand;
+use crate::ipc::proto::v1::{EngineEvent, ErrorCode, RegisterEngineRequest, RuntimeLimits};
+use crate::protocol::redact_sensitive;
+use crate::session::SessionRegistry;
+
+pub const PROTOCOL_MAJOR_VERSION: u32 = 1;
+
+#[derive(Debug, Clone)]
+pub enum IpcEndpoint {
+    WindowsNamedPipe(String),
+    UnixSocket(PathBuf),
+}
+
+impl Default for IpcEndpoint {
+    fn default() -> Self {
+        #[cfg(windows)]
+        {
+            Self::WindowsNamedPipe(String::from(r"\\.\pipe\VirtualFTP.Engine.default"))
+        }
+        #[cfg(not(windows))]
+        {
+            Self::UnixSocket(PathBuf::from("/run/virtualftp/ipc.sock"))
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum IpcError {
+    #[error("IPC transport connection failed: {0}")]
+    Transport(String),
+    #[error("gRPC RPC failed: {0}")]
+    Rpc(#[from] tonic::Status),
+    #[error("protocol version mismatch: expected {expected}, got {actual}")]
+    ProtocolVersionMismatch { expected: u32, actual: u32 },
+    #[error("engine registration rejected with error code {0:?}")]
+    RegistrationRejected(ErrorCode),
+}
+
+#[derive(Clone)]
+pub struct IpcClient {
+    inner: EngineControlServiceClient<Channel>,
+    healthy: Arc<AtomicBool>,
+    pub engine_id: String,
+}
+
+impl IpcClient {
+    pub async fn connect(endpoint: IpcEndpoint, engine_id: String) -> Result<Self, IpcError> {
+        let mut last_err = String::new();
+        for attempt in 0..15 {
+            let target = endpoint.clone();
+            let res = Endpoint::from_static("http://localhost")
+                .connect_timeout(Duration::from_secs(5))
+                .connect_with_connector(service_fn(move |_: tonic::transport::Uri| {
+                    let t = target.clone();
+                    async move { connect_platform_stream(t).await }
+                }))
+                .await;
+
+            match res {
+                Ok(channel) => {
+                    return Ok(Self {
+                        inner: EngineControlServiceClient::new(channel),
+                        healthy: Arc::new(AtomicBool::new(true)),
+                        engine_id,
+                    });
+                }
+                Err(e) => {
+                    last_err = e.to_string();
+                    if attempt < 14 {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                }
+            }
+        }
+
+        Err(IpcError::Transport(last_err))
+    }
+
+    pub fn client(&self) -> EngineControlServiceClient<Channel> {
+        self.inner.clone()
+    }
+
+    pub fn is_healthy(&self) -> bool {
+        self.healthy.load(Ordering::Acquire)
+    }
+
+    pub fn mark_unhealthy(&self) {
+        self.healthy.store(false, Ordering::Release);
+    }
+
+    pub async fn register_engine(&self, engine_version: &str) -> Result<RuntimeLimits, IpcError> {
+        let mut client = self.inner.clone();
+        let req = RegisterEngineRequest {
+            engine_id: self.engine_id.clone(),
+            protocol_major_version: PROTOCOL_MAJOR_VERSION,
+            engine_version: engine_version.to_string(),
+            pid: std::process::id(),
+        };
+
+        let resp = client.register_engine(req).await?.into_inner();
+        let code = resp
+            .status
+            .as_ref()
+            .map(|s| error_code_from_i32(s.code))
+            .unwrap_or(ErrorCode::InternalError);
+
+        if code == ErrorCode::EngineVersionUnsupported
+            || resp.protocol_major_version != PROTOCOL_MAJOR_VERSION
+        {
+            self.mark_unhealthy();
+            return Err(IpcError::ProtocolVersionMismatch {
+                expected: PROTOCOL_MAJOR_VERSION,
+                actual: resp.protocol_major_version,
+            });
+        }
+
+        if code != ErrorCode::Ok {
+            self.mark_unhealthy();
+            return Err(IpcError::RegistrationRejected(code));
+        }
+
+        self.healthy.store(true, Ordering::Release);
+        Ok(resp.limits.unwrap_or(RuntimeLimits {
+            chunk_size_bytes: 131_072,
+            max_connections: 100,
+            max_connections_per_ip: 10,
+            unary_rpc_timeout_ms: 5_000,
+            handle_idle_timeout_seconds: 300,
+            max_handle_lifetime_seconds: 86_400,
+            global_bandwidth_limit_bps: 0,
+            check_data_connection_ip: true,
+            ..Default::default()
+        }))
+    }
+
+    pub fn spawn_event_watcher(
+        &self,
+        rx: mpsc::Receiver<EngineEvent>,
+        registry: SessionRegistry,
+        limits_tx: Option<tokio::sync::watch::Sender<RuntimeLimits>>,
+        shutdown_token: CancellationToken,
+    ) -> tokio::task::JoinHandle<()> {
+        let ipc = self.clone();
+        tokio::spawn(async move {
+            let mut client = ipc.client();
+            let outbound = ReceiverStream::new(rx);
+            let stream_result = tokio::select! {
+                _ = shutdown_token.cancelled() => {
+                    info!("Stopping WatchEngineEvents setup on shutdown");
+                    return;
+                }
+                res = client.watch_engine_events(outbound) => res,
+            };
+
+            let mut inbound = match stream_result {
+                Ok(resp) => resp.into_inner(),
+                Err(status) => {
+                    if !shutdown_token.is_cancelled() && status.code() != tonic::Code::Cancelled {
+                        error!(code = ?status.code(), "Failed to open WatchEngineEvents stream");
+                    }
+                    ipc.mark_unhealthy();
+                    return;
+                }
+            };
+
+            loop {
+                tokio::select! {
+                    _ = shutdown_token.cancelled() => {
+                        info!("Stopping WatchEngineEvents loop on shutdown");
+                        break;
+                    }
+                    msg = inbound.message() => {
+                        match msg {
+                            Ok(Some(cmd_evt)) => {
+                                handle_host_command(
+                                    cmd_evt.command,
+                                    &registry,
+                                    limits_tx.as_ref(),
+                                    &shutdown_token,
+                                )
+                                .await;
+                            }
+                            Ok(None) => {
+                                if !shutdown_token.is_cancelled() {
+                                    warn!("WatchEngineEvents stream closed by host");
+                                }
+                                ipc.mark_unhealthy();
+                                break;
+                            }
+                            Err(status) => {
+                                if !shutdown_token.is_cancelled() && status.code() != tonic::Code::Cancelled {
+                                    error!(code = ?status.code(), "WatchEngineEvents stream error");
+                                }
+                                ipc.mark_unhealthy();
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        })
+    }
+}
+
+async fn handle_host_command(
+    command: Option<HostCommand>,
+    registry: &SessionRegistry,
+    limits_tx: Option<&tokio::sync::watch::Sender<RuntimeLimits>>,
+    shutdown_token: &CancellationToken,
+) {
+    match command {
+        Some(HostCommand::ForceDisconnect(cmd)) => {
+            info!(
+                session_token = redact_sensitive(&cmd.session_token),
+                reason = %cmd.reason,
+                "Received ForceDisconnectSessionCommand"
+            );
+            registry.revoke_session(&cmd.session_token).await;
+        }
+        Some(HostCommand::CancelTransfer(cmd)) => {
+            info!(
+                transfer_id = %cmd.transfer_id,
+                reason = %cmd.reason,
+                "Received CancelTransferCommand"
+            );
+            registry.cancel_transfer(&cmd.transfer_id).await;
+        }
+        Some(HostCommand::ConfigUpdated(cmd)) => {
+            info!(
+                new_generation = cmd.new_config_generation,
+                "Received ConfigGenerationUpdatedCommand"
+            );
+            if let (Some(tx), Some(new_limits)) = (limits_tx, cmd.limits) {
+                let _ = tx.send(new_limits);
+            }
+        }
+        Some(HostCommand::Shutdown(cmd)) => {
+            info!(
+                graceful = cmd.graceful,
+                drain_timeout_seconds = cmd.drain_timeout_seconds,
+                "Received ShutdownEngineCommand"
+            );
+            shutdown_token.cancel();
+        }
+        None => {}
+    }
+}
+
+#[cfg(windows)]
+async fn connect_platform_stream(
+    endpoint: IpcEndpoint,
+) -> Result<TokioIo<tokio::net::windows::named_pipe::NamedPipeClient>, std::io::Error> {
+    match endpoint {
+        IpcEndpoint::WindowsNamedPipe(pipe_name) => {
+            let client = tokio::net::windows::named_pipe::ClientOptions::new().open(&pipe_name)?;
+            Ok(TokioIo::new(client))
+        }
+        IpcEndpoint::UnixSocket(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Unix domain socket endpoint is not configured for Windows named pipe connector",
+        )),
+    }
+}
+
+#[cfg(not(windows))]
+async fn connect_platform_stream(
+    endpoint: IpcEndpoint,
+) -> Result<TokioIo<tokio::net::UnixStream>, std::io::Error> {
+    match endpoint {
+        IpcEndpoint::UnixSocket(path) => {
+            let stream = tokio::net::UnixStream::connect(&path).await?;
+            Ok(TokioIo::new(stream))
+        }
+        IpcEndpoint::WindowsNamedPipe(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Named pipe endpoint is only supported on Windows",
+        )),
+    }
+}

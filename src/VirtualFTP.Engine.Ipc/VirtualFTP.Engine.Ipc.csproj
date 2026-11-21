@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore.Server" Version="2.67.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualFTP.Application\VirtualFTP.Application.csproj" />
+    <ProjectReference Include="..\VirtualFTP.Contracts\VirtualFTP.Contracts.csproj" />
+    <ProjectReference Include="..\VirtualFTP.Core\VirtualFTP.Core.csproj" />
+    <ProjectReference Include="..\VirtualFTP.Storage.Abstractions\VirtualFTP.Storage.Abstractions.csproj" />
+    <ProjectReference Include="..\VirtualFTP.Vfs\VirtualFTP.Vfs.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,32 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning",
+      "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
+    }
+  },
+  "Database": {
+    "Provider": "Sqlite",
+    "ConnectionString": "Data Source=data/virtualftp.db"
+  },
+  "Database_PostgreSQL_Example": {
+    "Provider": "PostgreSQL",
+    "ConnectionString": "Host=127.0.0.1;Port=5432;Database=virtualftp;Username=virtualftp;Password=CHANGE_ME;SSL Mode=Require"
+  },
+  "Ipc": {
+    "InstanceId": "prod",
+    "UnixSocketPath": "/run/virtualftp/ipc.sock"
+  },
+  "Engine": {
+    "EngineId": "engine-01",
+    "ExecutablePath": "virtualftp-engine",
+    "ExternalManualMode": false
+  },
+  "ManagementApi": {
+    "HttpsPort": 8443,
+    "CertificatePath": "data/management-https.pfx",
+    "EnableLocalBootstrap": true
+  }
+}
+

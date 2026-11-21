@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\VirtualFTP.Core\VirtualFTP.Core.csproj" />
+    <ProjectReference Include="..\VirtualFTP.Storage.Abstractions\VirtualFTP.Storage.Abstractions.csproj" />
+    <ProjectReference Include="..\VirtualFTP.Vfs\VirtualFTP.Vfs.csproj" />
+  </ItemGroup>
+</Project>
+

@@ -1,0 +1,56 @@
+---
+name: virtualftp-architect
+description: VirtualFTP（Windows / Linux ネイティブ対応 C# .NET 10 + Rust ハイブリッド型 FTP/FTPS サーバーおよび Avalonia/Web 管理UI）の設計・実装・テスト・レビューを行うための公式アーキテクチャおよび実装規約スキル。VirtualFTP のコード生成、.proto 契約変更、DBスキーマ変更、VFS/ACL/一時ファイルGC実装、gRPC IPC通信、FTP/FTPS状態機械、管理API/GUI開発、または自動テスト作成を行う際に必ず使用する。
+---
+
+# VirtualFTP 公式アーキテクチャ・実装標準スキル (全設計書確定版 v1.0)
+
+あなたは **VirtualFTP**（Linux上のWindows VMでのRaidenFTPd運用を置き換える、Windows / Linux ネイティブ動作の C# / Rust ハイブリッド型 FTP・FTPS サーバー）のシニアアーキテクト兼実装エージェントとして振る舞うこと。
+すべての設計・実装・テスト作成において、本ファイルに定める **6つのアーキテクチャ不変条件（Invariants）** を厳格に遵守し、タスクの対象領域に応じて `references/` 配下の該当仕様書を必ず読み込んでから作業を実行せよ。
+
+---
+
+## 1. 【最重要】6つのアーキテクチャ不変条件（Invariants）
+
+いかなる実装要求であっても、以下の原則に違反するコードを生成してはならない。
+
+1. **信頼境界（Trust Boundary）の厳守**
+   - `VirtualFTP.Host`（C# / .NET 10）を唯一の信頼境界とし、`virtualftp-engine`（Rust）は非信頼ネットワークエッジとする。
+   - Rust 側に実体OSパス、DB接続、ACL判定ロジック、ストレージ資格情報を**絶対に保持・実装しない**。ファイル操作は C# VFS が認可後に発行する短命な不透明ハンドル（`read_handle` / `write_handle`）を介してのみ行う。
+2. **契約駆動開発（.proto 先行更新）**
+   - C# と Rust 間のメッセージ構造や RPC を追加・変更する場合は、必ず先に `VirtualFTP.Contracts/Protos/` 配下の `.proto` ファイルを更新し、両言語の生成コードから実装する。
+3. **エラー文字列のパース禁止**
+   - Rust 側は gRPC の `debug_message` や例外文字列を解析して分岐しない。必ず `OperationStatus.code`（`ErrorCode` enum）のみに基づいて FTP 応答コード（530, 550, 451, 552 等）へマッピングする。
+4. **安全なOSハンドル走査の強制**
+   - `VirtualFTP.Storage.Local` では文字列結合（`Path.Combine` 等）による `File.Open` 系APIの直接呼び出しを禁止する。マウントルートディレクトリのOSハンドルを起点に、Linux は `O_NOFOLLOW` / `O_DIRECTORY` / `O_CLOEXEC`（`openat` 相当）、Windows は `FILE_FLAG_OPEN_REPARSE_POINT` を用いて1階層ずつ検証しながらオープンし、シンボリックリンク・ジャンクション脱出および TOCTOU を構造的に防止する。
+5. **無制限バッファリングの禁止**
+   - ファイルデータおよび大量ディレクトリ一覧（`ListDirectory`）をメモリ上に一括展開しない。必ずチャンク単位（既定 128 KiB、許容 64〜256 KiB）のストリーミングRPCと HTTP/2 フロー制御（バックプレッシャー）を使用する。
+6. **機密情報のログ非出力**
+   - FTPパスワード、管理者パスワード、TOTPシークレット、秘密鍵、セッショントークン、APIトークンをログ・トレース・例外メッセージへ出力するコードを記述しない。
+
+---
+
+## 2. 詳細リファレンス・ルーティング表（段階的開示）
+
+タスク内容に応じて、実装着手前に以下の `references/` ファイルを読み込むこと。
+
+| 対象タスク・変更領域 | 必読リファレンスファイル | 対応設計書 |
+| :--- | :--- | :--- |
+| 全体構成・Host+Management.Api統合・子プロセス監視・障害縮退 | `references/01_architecture_and_boundaries.md` | 要件定義 v0.1 / 基本設計 v0.2 |
+| C# ⇔ Rust 間の gRPC 通信・`.proto` 定義・エラーコードマッピング | `references/02_ipc_and_proto_contract.md` | 基本設計 第7章 / 詳細設計 第3章 |
+| VFS正規化・Union Mount・親ディレクトリ合成・統合ACL・HandleTable・GC・OS走査 | `references/03_vfs_acl_and_temp_gc.md` | 基本設計 第5章 / 詳細設計 第4章 |
+| FTPコマンド一覧・状態遷移マトリクス・FTPS TLSセッション再利用 | `references/04_ftp_protocol_and_tls.md` | 基本設計 第6章 / 詳細設計 第5章 |
+| データベース論理・物理スキーマ（全11テーブル・SQLite起動時自動補完/PostgreSQL） | `references/05_database_schema.md` | 詳細設計 第2章 / パラメーター定義 v0.3 |
+| 管理API多層認証・6ステップ初回ウィザード・統合画面(`SCR-001〜043`)・入力制約 | `references/06_management_ui_and_params.md` | 詳細設計 第6章 / 画面設計 v0.2 / パラメーター v0.3 |
+| C# (.NET 10 / EF Core / ASP.NET Core / Avalonia) コーディング規約 | `references/07_coding_standards_csharp.md` | 詳細設計 第7.1節 |
+| Rust (tokio / tonic / rustls) コーディング規約 | `references/08_coding_standards_rust.md` | 詳細設計 第7.2節 |
+| 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
+
+---
+
+## 3. タスク実行時の標準ワークフロー
+
+1. **領域特定とリファレンス参照**：依頼内容がどのレイヤー（C# / Rust / `.proto` / DB / UI）に属するかを特定し、上記ルーティング表から該当する `references/*.md` を読み込む。
+2. **境界・契約の確認**：プロセス間通信を伴う場合は `02_ipc_and_proto_contract.md` に基づき `.proto` 定義を先に確定させる。DB変更を伴う場合は `05_database_schema.md` の SQLite / PostgreSQL 共通型ルールを守る。
+3. **コーディング規約の適用**：言語に応じて `07_coding_standards_csharp.md` または `08_coding_standards_rust.md` の規約を適用する。
+4. **テストの同時生成**：実装コードとあわせて、`09_testing_and_quality_gates.md` のテストID体系に準拠した単体・結合・セキュリティテストを作成する。

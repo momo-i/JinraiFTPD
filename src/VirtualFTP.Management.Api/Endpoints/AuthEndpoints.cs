@@ -1,0 +1,370 @@
+using System.Net;
+using System.Security.Cryptography;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using VirtualFTP.Application.Auditing;
+using VirtualFTP.Infrastructure.Persistence;
+using VirtualFTP.Infrastructure.Persistence.Entities;
+using VirtualFTP.Management.Api.Auth;
+using VirtualFTP.Management.Api.Models;
+using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Validation;
+
+namespace VirtualFTP.Management.Api.Endpoints;
+
+public static class AuthEndpoints
+{
+    public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder group = app.MapGroup("/api/v1");
+
+        group.MapGet("/system/bootstrap-status", async (VirtualFtpDbContext db, CancellationToken ct) =>
+        {
+            bool initialized = await db.AdminUsers.AsNoTracking().AnyAsync(ct);
+            return Results.Ok(new BootstrapStatusResponse(initialized));
+        });
+
+        group.MapPost("/auth/bootstrap", async (
+            BootstrapRequest req,
+            IValidator<BootstrapRequest> validator,
+            ManagementSessionService sessions,
+            PasswordHasher hasher,
+            TotpService totp,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (await db.AdminUsers.AsNoTracking().AnyAsync(ct))
+            {
+                return Results.Conflict(new { error = "System is already bootstrapped." });
+            }
+
+            var valResult = await validator.ValidateAsync(req, ct);
+            if (!valResult.IsValid)
+            {
+                return Results.BadRequest(new { errors = valResult.Errors.Select(e => e.ErrorMessage) });
+            }
+
+            if (!sessions.TryConsumeBootstrapToken(req.BootstrapToken))
+            {
+                return Results.Unauthorized();
+            }
+
+            string username = InputSanitizer.TrimText(req.Username);
+            string totpSecret = totp.GenerateSecretBase32();
+            var admin = new AdminUserEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Username = username,
+                PasswordHash = hasher.HashPassword(req.Password),
+                Role = ManagementRbac.RoleSuperAdmin,
+                TotpSecretEnc = totpSecret,
+                TotpEnabled = true,
+            };
+
+            db.AdminUsers.Add(admin);
+
+            var recoveryCodes = new List<string>(4);
+            for (int i = 0; i < 4; i++)
+            {
+                string code = Convert.ToHexString(RandomNumberGenerator.GetBytes(5));
+                recoveryCodes.Add(code);
+                db.AdminCredentials.Add(new AdminCredentialEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    AdminUserId = admin.Id,
+                    CredentialType = "RecoveryCode",
+                    KeyIdentifier = $"rc-{i + 1}",
+                    PublicKeyOrHash = ManagementSessionService.HashApiToken(code),
+                });
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", admin.Id.ToString("D"), GetClientIp(http),
+                "SYSTEM_BOOTSTRAP", $"admin:{admin.Username}", "Success", "{}"), ct);
+
+            (string otpauthUri, string qrCodeDataUrl) = TotpQrHelper.CreateOtpauthAndQr(admin.Username, totpSecret);
+
+            return Results.Ok(new BootstrapResponse(admin.Id, admin.Username, admin.Role, totpSecret, otpauthUri, qrCodeDataUrl, recoveryCodes));
+        });
+
+        group.MapPost("/auth/login", async (
+            LoginRequest req,
+            VirtualFtpDbContext db,
+            PasswordHasher hasher,
+            ManagementSessionService sessions,
+            IAuditLogService audit,
+            TimeProvider timeProvider,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            string username = InputSanitizer.TrimText(req.Username);
+            if (InputSanitizer.ContainsControlCharacters(username) || string.IsNullOrEmpty(username))
+            {
+                return Results.BadRequest(new { error = "Invalid username." });
+            }
+
+            AdminUserEntity? admin = await db.AdminUsers
+                .FirstOrDefaultAsync(a => a.Username == username, ct);
+
+            if (admin is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            if (admin.LockedUntil.HasValue && admin.LockedUntil.Value > now)
+            {
+                return Results.StatusCode(StatusCodes.Status423Locked);
+            }
+
+            if (string.IsNullOrEmpty(admin.PasswordHash) || !hasher.VerifyPassword(req.Password, admin.PasswordHash))
+            {
+                admin.FailedLoginCount++;
+                if (admin.FailedLoginCount >= 5)
+                {
+                    admin.LockedUntil = now.AddMinutes(15);
+                    await db.SaveChangesAsync(ct);
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin", admin.Id.ToString("D"), GetClientIp(http),
+                        "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
+                        $"{{\"failedCount\":{admin.FailedLoginCount}}}"), ct);
+                    return Results.StatusCode(StatusCodes.Status423Locked);
+                }
+
+                await db.SaveChangesAsync(ct);
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", admin.Id.ToString("D"), GetClientIp(http),
+                    "ADMIN_LOGIN_FAILED", $"admin:{admin.Username}", "Failure", "{}"), ct);
+                return Results.Unauthorized();
+            }
+
+            admin.FailedLoginCount = 0;
+            admin.LockedUntil = null;
+            await db.SaveChangesAsync(ct);
+
+            if (admin.TotpEnabled)
+            {
+                PendingMfaChallenge mfa = sessions.IssueMfaChallenge(admin.Id, admin.Username, admin.Role, admin.TotpSecretEnc);
+                return Results.Ok(new LoginResponse(true, mfa.MfaToken, null, admin.Username, admin.Role));
+            }
+
+            AdminSessionInfo session = sessions.CreateSession(admin.Id, admin.Username, admin.Role);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", admin.Id.ToString("D"), GetClientIp(http),
+                "ADMIN_LOGIN", $"admin:{admin.Username}", "Success", "{}"), ct);
+
+            return Results.Ok(new LoginResponse(false, null, session.Token, session.Username, session.Role));
+        });
+
+        group.MapPost("/auth/totp", async (
+            TotpVerifyRequest req,
+            ManagementSessionService sessions,
+            TotpService totp,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (!sessions.TryConsumeMfaChallenge(req.MfaToken, out PendingMfaChallenge? challenge) || challenge is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            bool verified = false;
+            if (!string.IsNullOrEmpty(challenge.TotpSecret))
+            {
+                verified = totp.VerifyCode(challenge.AdminUserId.ToString("D"), challenge.TotpSecret, req.Code.Trim());
+            }
+
+            if (!verified)
+            {
+                string codeHash = ManagementSessionService.HashApiToken(req.Code.Trim());
+                AdminCredentialEntity? recovery = await db.AdminCredentials
+                    .FirstOrDefaultAsync(
+                        c => c.AdminUserId == challenge.AdminUserId
+                            && c.CredentialType == "RecoveryCode"
+                            && c.PublicKeyOrHash == codeHash,
+                        ct);
+
+                if (recovery is not null)
+                {
+                    db.AdminCredentials.Remove(recovery);
+                    await db.SaveChangesAsync(ct);
+                    verified = true;
+                }
+            }
+
+            if (!verified)
+            {
+                return Results.Unauthorized();
+            }
+
+            AdminSessionInfo session = sessions.CreateSession(challenge.AdminUserId, challenge.Username, challenge.Role);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", challenge.AdminUserId.ToString("D"), GetClientIp(http),
+                "ADMIN_LOGIN_MFA", $"admin:{challenge.Username}", "Success", "{}"), ct);
+
+            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+        });
+
+        group.MapPost("/auth/passkey/options", async (
+            PasskeyOptionsRequest req,
+            VirtualFtpDbContext db,
+            ManagementSessionService sessions,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            string username = InputSanitizer.TrimText(req.Username);
+            bool exists = await db.AdminUsers.AsNoTracking().AnyAsync(a => a.Username == username, ct);
+            if (!exists)
+            {
+                return Results.Unauthorized();
+            }
+
+            string challenge = sessions.IssuePasskeyChallenge();
+            return Results.Ok(new PasskeyOptionsResponse(challenge, http.Request.Host.Host, 60_000));
+        });
+
+        group.MapPost("/auth/passkey/verify", async (
+            PasskeyVerifyRequest req,
+            VirtualFtpDbContext db,
+            ManagementSessionService sessions,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (!sessions.TryConsumePasskeyChallenge(req.Challenge))
+            {
+                return Results.Unauthorized();
+            }
+
+            string username = InputSanitizer.TrimText(req.Username);
+            AdminCredentialEntity? cred = await db.AdminCredentials
+                .AsNoTracking()
+                .Include(c => c.AdminUser)
+                .FirstOrDefaultAsync(
+                    c => c.AdminUser.Username == username
+                        && c.CredentialType == "WebAuthnPasskey"
+                        && c.KeyIdentifier == req.CredentialId,
+                    ct);
+
+            if (cred is null || string.IsNullOrWhiteSpace(req.SignatureBase64))
+            {
+                return Results.Unauthorized();
+            }
+
+            AdminSessionInfo session = sessions.CreateSession(cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", cred.AdminUser.Id.ToString("D"), GetClientIp(http),
+                "ADMIN_LOGIN_PASSKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
+
+            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+        });
+
+        group.MapPost("/auth/pubkey/challenge", async (
+            PubkeyChallengeRequest req,
+            VirtualFtpDbContext db,
+            Ed25519Service ed25519,
+            CancellationToken ct) =>
+        {
+            string username = InputSanitizer.TrimText(req.Username);
+            string keyId = InputSanitizer.TrimText(req.KeyIdentifier);
+
+            bool hasKey = await db.AdminCredentials
+                .AsNoTracking()
+                .AnyAsync(c =>
+                    c.AdminUser.Username == username
+                    && c.CredentialType == "Ed25519PublicKey"
+                    && c.KeyIdentifier == keyId, ct);
+
+            if (!hasKey)
+            {
+                return Results.Unauthorized();
+            }
+
+            PubkeyChallengeRecord challenge = ed25519.IssueChallenge(username, keyId);
+            return Results.Ok(new PubkeyChallengeResponse(
+                challenge.ChallengeId,
+                Convert.ToBase64String(challenge.NonceBytes),
+                challenge.ExpiresAtUtc));
+        });
+
+        group.MapPost("/auth/pubkey/verify", async (
+            PubkeyVerifyRequest req,
+            VirtualFtpDbContext db,
+            Ed25519Service ed25519,
+            ManagementSessionService sessions,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            // Single-use nonce consumption happens inside TryConsumeAndVerify before any DB lookup
+            if (!ed25519.TryConsumeAndVerify(
+                req.ChallengeId,
+                req.PublicKeyBase64,
+                req.SignatureBase64,
+                out PubkeyChallengeRecord? challenge) || challenge is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            AdminCredentialEntity? cred = await db.AdminCredentials
+                .AsNoTracking()
+                .Include(c => c.AdminUser)
+                .FirstOrDefaultAsync(c =>
+                    c.AdminUser.Username == challenge.Username
+                    && c.CredentialType == "Ed25519PublicKey"
+                    && c.KeyIdentifier == challenge.KeyIdentifier
+                    && c.PublicKeyOrHash == req.PublicKeyBase64, ct);
+
+            if (cred is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            AdminSessionInfo session = sessions.CreateSession(cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", cred.AdminUser.Id.ToString("D"), GetClientIp(http),
+                "ADMIN_LOGIN_PUBKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
+
+            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+        });
+
+        group.MapPost("/auth/local-bootstrap", async (
+            LocalBootstrapRequest req,
+            ManagementSessionService sessions,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            IPAddress? remoteIp = http.Connection.RemoteIpAddress;
+            if (remoteIp is not null && !IPAddress.IsLoopback(remoteIp))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!sessions.ValidateLocalBootstrapToken(req.LocalBootstrapToken))
+            {
+                return Results.Unauthorized();
+            }
+
+            AdminUserEntity? superAdmin = await db.AdminUsers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Role == ManagementRbac.RoleSuperAdmin, ct);
+
+            Guid adminId = superAdmin?.Id ?? Guid.Empty;
+            string username = superAdmin?.Username ?? "local-admin";
+            AdminSessionInfo session = sessions.CreateSession(adminId, username, ManagementRbac.RoleSuperAdmin);
+
+            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+        });
+    }
+
+    internal static string GetClientIp(HttpContext http) =>
+        http.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+}
+

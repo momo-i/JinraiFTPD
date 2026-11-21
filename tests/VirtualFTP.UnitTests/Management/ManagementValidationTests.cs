@@ -1,0 +1,211 @@
+using FluentAssertions;
+using VirtualFTP.Application.Auth;
+using VirtualFTP.Application.Settings;
+using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Contracts.Ipc.V1;
+using VirtualFTP.Core;
+using VirtualFTP.Engine.Ipc;
+using VirtualFTP.Management.Api.Models;
+using VirtualFTP.Management.Api.Validation;
+
+namespace VirtualFTP.UnitTests.Management;
+
+public sealed class ManagementValidationTests
+{
+    [Fact]
+    public void UI005_ServerSettingsValidator_RejectsInvalidPortsAndPasvRange()
+    {
+        var validator = new ServerSettingsValidator();
+
+        var invalidPort = new ServerSettingsUpdateRequest(
+            FtpPort: 65_536,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 2000,
+            MaxConnectionsPerIp: 50);
+        validator.Validate(invalidPort).IsValid.Should().BeFalse();
+
+        var invertedPasv = invalidPort with { FtpPort = 21, PasvPortMin = 50200, PasvPortMax = 50100 };
+        validator.Validate(invertedPasv).IsValid.Should().BeFalse();
+
+        var duplicatePorts = invalidPort with { FtpPort = 990, ImplicitFtpsPort = 990 };
+        validator.Validate(duplicatePorts).IsValid.Should().BeFalse();
+
+        var invalidBind = invalidPort with { FtpPort = 21, BindAddress = "not-an-ip" };
+        validator.Validate(invalidBind).IsValid.Should().BeFalse();
+
+        var valid = invalidPort with { FtpPort = 21 };
+        validator.Validate(valid).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void UI005_BootstrapValidator_RejectsElevenCharPassword()
+    {
+        var validator = new BootstrapRequestValidator();
+
+        var shortPassword = new BootstrapRequest("token-1", "admin", "Abc123!@#45"); // 11 chars
+        shortPassword.Password.Length.Should().Be(11);
+        validator.Validate(shortPassword).IsValid.Should().BeFalse();
+
+        var valid = new BootstrapRequest("token-1", "admin", "Abc123!@#456"); // 12 chars, 4 classes
+        validator.Validate(valid).IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("../a")]
+    [InlineData("relative/path")]
+    [InlineData("/bad\x01path")]
+    [InlineData("/win\\path")]
+    public void UI005_MountAndUserValidators_RejectInvalidVirtualPaths(string invalidPath)
+    {
+        var mountValidator = new MountUpsertValidator();
+        var userValidator = new FtpUserUpsertValidator();
+
+        mountValidator.Validate(new MountUpsertRequest(invalidPath, "Local", "/srv/ftp", false, true))
+            .IsValid.Should().BeFalse();
+
+        userValidator.Validate(new FtpUserUpsertRequest("alice", "StrongPass1!", true, invalidPath, 0, 0, 0, null))
+            .IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UI006_ServerSettingsValidator_ValidatesExtendedPoliciesAndIpLists()
+    {
+        var validator = new ServerSettingsValidator();
+
+        var valid = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10,
+            PasvExternalIp: "203.0.113.10",
+            IdleTimeoutSeconds: 300,
+            BindAddress: "0.0.0.0",
+            ServerName: "Corp FTPS Node",
+            TlsVersionPolicy: "Tls13Only",
+            ExplicitFtpsEnabled: true,
+            ExplicitFtpsPort: 21,
+            ImplicitFtpsEnabled: true,
+            PlainFtpEnabled: false,
+            PlainFtpPort: 2121,
+            AutoDetectExternalIp: false,
+            IpCheckMode: "Strict",
+            MaxNormalUsers: 100,
+            ShowHiddenFiles: false,
+            CheckDataConnectionIp: true,
+            EnableReverseDnsLookup: false,
+            DisableNoopCommand: true,
+            EnableUploadCrc32Check: true,
+            ShowUnauthorizedFiles: false,
+            GlobalDownloadSpeedLimitKbps: 10240,
+            GlobalUploadSpeedLimitKbps: 5120,
+            InputPacketQuotaEnabled: true,
+            InputPacketQuotaMb: 2048,
+            InputPacketWindowMinutes: 60,
+            OutputPacketQuotaEnabled: true,
+            OutputPacketQuotaMb: 4096,
+            OutputPacketWindowMinutes: 120,
+            AutoMultiIpDataConnection: true,
+            AdditionalServerIps: ["203.0.113.11"],
+            ExcludedIps: ["198.51.100.9"]);
+
+        validator.Validate(valid).IsValid.Should().BeTrue();
+
+        validator.Validate(valid with { TlsVersionPolicy = "Tls10" }).IsValid.Should().BeFalse();
+        validator.Validate(valid with { IpCheckMode = "Invalid" }).IsValid.Should().BeFalse();
+        validator.Validate(valid with { PlainFtpPort = 21 }).IsValid.Should().BeFalse();
+        validator.Validate(valid with { AdditionalServerIps = ["invalid-ip"] }).IsValid.Should().BeFalse();
+        validator.Validate(valid with { InputPacketWindowMinutes = 0 }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task IPC010_EngineRuntimeSettingsStore_PublishesConfigUpdatedWithExtendedLimits()
+    {
+        var hub = new EngineEventHub();
+        var store = new EngineRuntimeSettingsStore(hub);
+        var reader = hub.Subscribe("engine-01");
+
+        ServerSettingsRuntimeSnapshot snapshot = ServerSettingsRuntimeSnapshot.CreateDefault(generation: 7) with
+        {
+            ServerName = "Raiden-Style VirtualFTP",
+            DisableNoopCommand = true,
+            ShowHiddenFiles = true,
+            CheckDataConnectionIp = false,
+            GlobalDownloadSpeedLimitKbps = 2048,
+            AdditionalServerIps = ["203.0.113.50"],
+            ExcludedIps = ["198.51.100.77"],
+        };
+
+        await store.NotifySettingsUpdatedAsync(snapshot);
+
+        store.ActiveGeneration.Should().Be(7UL);
+        HostCommandEvent evt = await reader.ReadAsync();
+        evt.ConfigUpdated.Should().NotBeNull();
+        evt.ConfigUpdated.NewConfigGeneration.Should().Be(7UL);
+        evt.ConfigUpdated.Limits.ServerName.Should().Be("Raiden-Style VirtualFTP");
+        evt.ConfigUpdated.Limits.DisableNoopCommand.Should().BeTrue();
+        evt.ConfigUpdated.Limits.ShowHiddenFiles.Should().BeTrue();
+        evt.ConfigUpdated.Limits.CheckDataConnectionIp.Should().BeFalse();
+        evt.ConfigUpdated.Limits.GlobalDownloadSpeedLimitKbps.Should().Be(2048u);
+        evt.ConfigUpdated.Limits.AdditionalServerIps.Should().ContainSingle("203.0.113.50");
+        evt.ConfigUpdated.Limits.ExcludedIps.Should().ContainSingle("198.51.100.77");
+    }
+
+    [Fact]
+    public void MON001_DashboardTelemetryService_CapsLogsAt200AndTracksSessionState()
+    {
+        var telemetry = new DashboardTelemetryService();
+        for (int i = 1; i <= 250; i++)
+        {
+            telemetry.AppendLog("FTP", $"cmd-{i}");
+        }
+
+        IReadOnlyList<LiveLogEntry> logs = telemetry.GetLogs();
+        logs.Should().HaveCount(200);
+        logs[0].Message.Should().Be("cmd-51");
+        logs[^1].Message.Should().Be("cmd-250");
+
+        var session = new ActiveSession(
+            SessionToken: "tok-1",
+            EngineId: "engine-01",
+            UserId: Guid.NewGuid(),
+            Username: "ftpadmin",
+            HomeVirtualPath: new VirtualPath("/"),
+            BandwidthLimitBps: 0,
+            GroupIds: [],
+            ExpiresAtUtc: DateTimeOffset.UtcNow.AddHours(1),
+            ClientIp: "127.0.0.1",
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            UserLevel: "Root",
+            Memo: "Ops",
+            GroupNames: ["ftp-admins"]);
+
+        telemetry.RecordSessionAuthenticated(session);
+        telemetry.RecordSessionCommand("tok-1", "127.0.0.1", "ftpadmin", "MLSD", "", "FileZilla", "/docs");
+        telemetry.RecordTransferStarted("tok-1", isDownload: true, "/docs/report.pdf", 4096);
+        telemetry.RecordTransferProgress("tok-1", isDownload: true, 2048);
+
+        IReadOnlyList<SessionLiveTelemetrySnapshot> snaps = telemetry.GetSessionSnapshots([session]);
+        snaps.Should().ContainSingle();
+        snaps[0].ClientType.Should().Be("FileZilla");
+        snaps[0].CurrentVirtualDirectory.Should().Be("/docs");
+        snaps[0].TransferFileName.Should().Be("report.pdf");
+        snaps[0].TransferBytesDone.Should().Be(2048);
+        snaps[0].TransferBytesTotal.Should().Be(4096);
+
+        telemetry.RecordTransferCompleted("tok-1", isDownload: true, 4096);
+        snaps = telemetry.GetSessionSnapshots([session]);
+        snaps[0].SessionDownloadBytes.Should().Be(4096);
+        snaps[0].TransferFileName.Should().BeEmpty();
+    }
+}
+

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+VERSION="0.1.0"
+RUNTIME="linux-x64"
+SKIP_TESTS=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version)
+      VERSION="$2"
+      shift 2
+      ;;
+    --runtime)
+      RUNTIME="$2"
+      shift 2
+      ;;
+    --skip-tests)
+      SKIP_TESTS=1
+      shift
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ARTIFACTS_DIR="$REPO_ROOT/artifacts"
+RUST_DIR="$REPO_ROOT/rust/virtualftp-engine"
+HOST_PROJ="$REPO_ROOT/src/VirtualFTP.Host/VirtualFTP.Host.csproj"
+DESKTOP_PROJ="$REPO_ROOT/src/VirtualFTP.Desktop/VirtualFTP.Desktop.csproj"
+WWWROOT_SRC="$REPO_ROOT/src/VirtualFTP.Management.Api/wwwroot"
+PROD_SETTINGS="$REPO_ROOT/deploy/appsettings.Production.json.example"
+
+if [[ "$SKIP_TESTS" -eq 0 ]]; then
+  echo "==> Running C# Release tests"
+  dotnet test "$REPO_ROOT/VirtualFTP.slnx" -c Release
+  echo "==> Running Rust Release tests"
+  cargo test --release --manifest-path "$RUST_DIR/Cargo.toml"
+fi
+
+mkdir -p "$ARTIFACTS_DIR"
+STAGING_BASE="$ARTIFACTS_DIR/_staging"
+rm -rf "$STAGING_BASE"
+
+if [[ "$RUNTIME" == "all" ]]; then
+  TARGET_RIDS=("linux-x64" "linux-arm64")
+else
+  TARGET_RIDS=("$RUNTIME")
+fi
+
+for rid in "${TARGET_RIDS[@]}"; do
+  case "$rid" in
+    linux-x64)   RUST_TRIPLE="x86_64-unknown-linux-gnu" ;;
+    linux-arm64) RUST_TRIPLE="aarch64-unknown-linux-gnu" ;;
+    *)
+      echo "Unsupported Linux runtime: $rid" >&2
+      exit 1
+      ;;
+  esac
+
+  SERVER_STAGE="$STAGING_BASE/server-$rid"
+  DESKTOP_STAGE="$STAGING_BASE/desktop-$rid"
+  mkdir -p "$SERVER_STAGE" "$DESKTOP_STAGE"
+
+  echo "==> Building Rust engine ($RUST_TRIPLE)"
+  cargo build --release --manifest-path "$RUST_DIR/Cargo.toml" --target "$RUST_TRIPLE"
+
+  echo "==> Publishing VirtualFTP.Host ($rid)"
+  dotnet publish "$HOST_PROJ" -c Release -r "$rid" --self-contained true -p:PublishSingleFile=false -o "$SERVER_STAGE"
+
+  cp "$RUST_DIR/target/$RUST_TRIPLE/release/virtualftp-engine" "$SERVER_STAGE/virtualftp-engine"
+  chmod 0755 "$SERVER_STAGE/VirtualFTP.Host" "$SERVER_STAGE/virtualftp-engine"
+
+  if [[ -d "$WWWROOT_SRC" ]]; then
+    mkdir -p "$SERVER_STAGE/wwwroot"
+    cp -r "$WWWROOT_SRC/." "$SERVER_STAGE/wwwroot/"
+  fi
+  cp "$PROD_SETTINGS" "$SERVER_STAGE/appsettings.Production.json.example"
+
+  echo "==> Publishing VirtualFTP.Desktop ($rid)"
+  dotnet publish "$DESKTOP_PROJ" -c Release -r "$rid" --self-contained true -p:PublishSingleFile=false -o "$DESKTOP_STAGE"
+  chmod 0755 "$DESKTOP_STAGE/VirtualFTP.Desktop"
+
+  tar -czf "$ARTIFACTS_DIR/virtualftp-server-$rid-v$VERSION.tar.gz" -C "$SERVER_STAGE" .
+  tar -czf "$ARTIFACTS_DIR/virtualftp-desktop-$rid-v$VERSION.tar.gz" -C "$DESKTOP_STAGE" .
+done
+
+rm -rf "$STAGING_BASE"
+
+(
+  cd "$ARTIFACTS_DIR"
+  sha256sum *.tar.gz > SHA256SUMS.txt
+)
+
+echo "==> Packaging complete. Checksums:"
+cat "$ARTIFACTS_DIR/SHA256SUMS.txt"
+
