@@ -82,6 +82,10 @@ message RuntimeLimits {
   bool auto_multi_ip_data_connection = 38;
   repeated string additional_server_ips = 39;
   repeated string excluded_ips = 40;
+  bool enable_file_logging = 41;
+  string log_directory = 42;
+  string file_log_level = 43;
+  uint32 max_log_file_size_mb = 44;
 }
 
 message RegisterEngineRequest {
@@ -121,7 +125,14 @@ message EngineEvent {
     EngineHeartbeatEvent heartbeat = 4;
     TransferProgressEvent transfer_progress = 5;
     SessionCommandEvent session_command = 6;
+    EngineLogEvent engine_log = 7;
   }
+}
+
+message EngineLogEvent {
+  string level = 1;
+  string category = 2;
+  string message = 3;
 }
 
 message EngineHeartbeatEvent {

@@ -37,7 +37,11 @@ public sealed record ServerSettingsRuntimeSnapshot(
     int OutputPacketWindowMinutes,
     bool AutoMultiIpDataConnection,
     IReadOnlyList<string> AdditionalServerIps,
-    IReadOnlyList<string> ExcludedIps)
+    IReadOnlyList<string> ExcludedIps,
+    bool EnableFileLogging = true,
+    string LogDirectory = "logs",
+    string FileLogLevel = "INFO",
+    int MaxLogFileSizeMb = 50)
 {
     public static ServerSettingsRuntimeSnapshot CreateDefault(long generation = 1) => new(
         Generation: generation,
@@ -76,7 +80,11 @@ public sealed record ServerSettingsRuntimeSnapshot(
         OutputPacketWindowMinutes: 60,
         AutoMultiIpDataConnection: false,
         AdditionalServerIps: [],
-        ExcludedIps: []);
+        ExcludedIps: [],
+        EnableFileLogging: true,
+        LogDirectory: "logs",
+        FileLogLevel: "INFO",
+        MaxLogFileSizeMb: 50);
 }
 
 public interface IServerSettingsRuntimeNotifier

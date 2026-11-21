@@ -70,6 +70,10 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
             OutputPacketQuotaMb = (ulong)Math.Max(0, snapshot.OutputPacketQuotaMb),
             OutputPacketWindowMinutes = (uint)Math.Max(1, snapshot.OutputPacketWindowMinutes),
             AutoMultiIpDataConnection = snapshot.AutoMultiIpDataConnection,
+            EnableFileLogging = snapshot.EnableFileLogging,
+            LogDirectory = string.IsNullOrWhiteSpace(snapshot.LogDirectory) ? "logs" : snapshot.LogDirectory,
+            FileLogLevel = string.IsNullOrWhiteSpace(snapshot.FileLogLevel) ? "INFO" : snapshot.FileLogLevel,
+            MaxLogFileSizeMb = (uint)Math.Clamp(snapshot.MaxLogFileSizeMb, 1, 10_240),
         };
 
         limits.AdditionalServerIps.AddRange(snapshot.AdditionalServerIps);

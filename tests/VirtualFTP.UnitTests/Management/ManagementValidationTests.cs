@@ -163,10 +163,11 @@ public sealed class ManagementValidationTests
     [Fact]
     public void MON001_DashboardTelemetryService_CapsLogsAt200AndTracksSessionState()
     {
-        var telemetry = new DashboardTelemetryService();
+        using var telemetry = new DashboardTelemetryService();
+        telemetry.ConfigureFileLogging(false, null, "INFO", 50);
         for (int i = 1; i <= 250; i++)
         {
-            telemetry.AppendLog("FTP", $"cmd-{i}");
+            telemetry.AppendLog(VirtualFtpLogLevel.Info, "DL", $"cmd-{i}");
         }
 
         IReadOnlyList<LiveLogEntry> logs = telemetry.GetLogs();
@@ -206,6 +207,60 @@ public sealed class ManagementValidationTests
         snaps = telemetry.GetSessionSnapshots([session]);
         snaps[0].SessionDownloadBytes.Should().Be(4096);
         snaps[0].TransferFileName.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MON002_RollingLogFileSink_SeparatesNormalAndDebugLogsAndFiltersDashboard()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp_logtest_{Guid.NewGuid():N}");
+        try
+        {
+            using (var telemetry = new DashboardTelemetryService())
+            {
+                telemetry.ConfigureFileLogging(true, tempDir, "TRACE", maxLogFileSizeMb: 50);
+
+                telemetry.AppendLog(VirtualFtpLogLevel.Trace, "IPC", "trace detail");
+                telemetry.AppendLog(VirtualFtpLogLevel.Debug, "FTP", "PASV detail");
+                telemetry.AppendLog(VirtualFtpLogLevel.Info, "DL", "127.0.0.1 alice(users) \"/a.bin\" 1,024 bytes (500 KB/s)");
+                telemetry.AppendLog(VirtualFtpLogLevel.Notice, "AUTH", "127.0.0.1 alice(users) logged in.");
+                telemetry.AppendLog(VirtualFtpLogLevel.Warn, "ACL", "127.0.0.1 alice(users) \"/secret\" denied");
+                telemetry.AppendLog(VirtualFtpLogLevel.Error, "TRANSFER", "disk write failed");
+
+                // Dashboard live buffer only retains INFO+ (4 entries, never TRACE/DEBUG)
+                IReadOnlyList<LiveLogEntry> dashAll = telemetry.GetLogs(0, VirtualFtpLogLevel.Info);
+                dashAll.Should().HaveCount(4);
+                dashAll.Select(x => x.Level).Should().ContainInOrder("INFO", "NOTICE", "WARN", "ERROR");
+
+                IReadOnlyList<LiveLogEntry> dashWarn = telemetry.GetLogs(0, VirtualFtpLogLevel.Warn);
+                dashWarn.Should().HaveCount(2);
+                dashWarn.Select(x => x.Level).Should().ContainInOrder("WARN", "ERROR");
+
+                using var normalFs = new FileStream(Path.Combine(tempDir, "virtualftpd.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var normalSr = new StreamReader(normalFs);
+                string normalLog = normalSr.ReadToEnd();
+                normalLog.Should().Contain("[INFO]");
+                normalLog.Should().Contain("[DL] 127.0.0.1 alice(users)");
+                normalLog.Should().Contain("[NOTICE]");
+                normalLog.Should().Contain("[WARN]");
+                normalLog.Should().Contain("[ERROR]");
+                normalLog.Should().NotContain("[DEBUG]");
+                normalLog.Should().NotContain("[TRACE]");
+
+                using var debugFs = new FileStream(Path.Combine(tempDir, "virtualftpd-debug.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var debugSr = new StreamReader(debugFs);
+                string debugLog = debugSr.ReadToEnd();
+                debugLog.Should().Contain("[TRACE]");
+                debugLog.Should().Contain("[DEBUG]");
+                debugLog.Should().NotContain("[INFO]");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 }
 

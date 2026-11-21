@@ -21,9 +21,9 @@ use crate::connection::{
 use crate::ipc::error_mapping::{error_code_from_i32, error_code_to_ftp_reply};
 use crate::ipc::proto::v1::{
     AuthenticateRequest, AuthorizePathRequest, CancelTransferRequest, CloseSessionRequest,
-    CreateDirectoryRequest, DeleteEntryRequest, EngineEvent, EngineHeartbeatEvent, ErrorCode,
-    GetEntryRequest, ListDirectoryRequest, MoveEntryRequest, PathOperation, RuntimeLimits,
-    SessionCommandEvent, VfsEntry, WriteMode,
+    CreateDirectoryRequest, DeleteEntryRequest, EngineEvent, EngineHeartbeatEvent, EngineLogEvent,
+    ErrorCode, GetEntryRequest, ListDirectoryRequest, MoveEntryRequest, PathOperation,
+    RuntimeLimits, SessionCommandEvent, VfsEntry, WriteMode,
 };
 use crate::ipc::{IpcClient, IpcEndpoint};
 use crate::metrics::EngineMetrics;
@@ -223,6 +223,13 @@ impl FtpServer {
             }
             Err(e) => {
                 tracing::error!(addr = %self.config.control_bind_addr, error = %e, "Failed to bind FTP/FTPS control listener");
+                emit_engine_log(
+                    &event_tx,
+                    &self.config.engine_id,
+                    "FATAL",
+                    "LISTENER",
+                    format!("Failed to bind FTP/FTPS control listener on {}: {e}", self.config.control_bind_addr),
+                );
                 return Err(ServerError::Bind(e.to_string()));
             }
         };
@@ -401,10 +408,24 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
         match acceptor.accept(tcp_stream).await {
             Ok(mut tls) => {
                 let _ = tls.flush().await;
+                emit_engine_log(
+                    &ctx.event_tx,
+                    &ctx.ipc.engine_id,
+                    "DEBUG",
+                    "TLS",
+                    format!("Implicit TLS handshake succeeded for {}", ctx.peer_addr),
+                );
                 ControlStream::Tls(Box::new(tls))
             }
             Err(e) => {
                 warn!(peer = %ctx.peer_addr, error = %e, "Implicit TLS handshake failed");
+                emit_engine_log(
+                    &ctx.event_tx,
+                    &ctx.ipc.engine_id,
+                    "WARN",
+                    "TLS",
+                    format!("Implicit TLS handshake failed for {}: {e}", ctx.peer_addr),
+                );
                 ctx.metrics
                     .active_connections
                     .fetch_sub(1, Ordering::Relaxed);
@@ -524,6 +545,13 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                         match acceptor.accept(tcp).await {
                             Ok(mut tls) => {
                                 let _ = tls.flush().await;
+                                emit_engine_log(
+                                    &ctx.event_tx,
+                                    &ctx.ipc.engine_id,
+                                    "DEBUG",
+                                    "TLS",
+                                    format!("Explicit AUTH TLS handshake succeeded for {}", ctx.peer_addr),
+                                );
                                 let (r, w) = tokio::io::split(ControlStream::Tls(Box::new(tls)));
                                 reader = r;
                                 writer = w;
@@ -532,6 +560,13 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                             }
                             Err(e) => {
                                 warn!(peer = %ctx.peer_addr, error = %e, "Explicit AUTH TLS failed");
+                                emit_engine_log(
+                                    &ctx.event_tx,
+                                    &ctx.ipc.engine_id,
+                                    "WARN",
+                                    "TLS",
+                                    format!("Explicit AUTH TLS handshake failed for {}: {e}", ctx.peer_addr),
+                                );
                                 break;
                             }
                         }
@@ -1347,6 +1382,27 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
 
 fn shared_config_id_helper(id: &str) -> String {
     id.to_string()
+}
+
+fn emit_engine_log(
+    tx: &mpsc::Sender<EngineEvent>,
+    engine_id: &str,
+    level: &str,
+    category: &str,
+    message: String,
+) {
+    let _ = tx.try_send(EngineEvent {
+        engine_id: engine_id.to_string(),
+        sequence: TRANSFER_SEQ.fetch_add(1, Ordering::Relaxed),
+        occurred_at: None,
+        payload: Some(crate::ipc::proto::v1::engine_event::Payload::EngineLog(
+            EngineLogEvent {
+                level: level.to_string(),
+                category: category.to_string(),
+                message,
+            },
+        )),
+    });
 }
 
 fn check_client_ip_policy(

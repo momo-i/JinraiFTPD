@@ -288,7 +288,11 @@ public sealed record ServerSettingsDto(
     int OutputPacketWindowMinutes = 60,
     bool AutoMultiIpDataConnection = false,
     IReadOnlyList<string>? AdditionalServerIps = null,
-    IReadOnlyList<string>? ExcludedIps = null);
+    IReadOnlyList<string>? ExcludedIps = null,
+    bool EnableFileLogging = true,
+    string LogDirectory = "logs",
+    string FileLogLevel = "INFO",
+    int MaxLogFileSizeMb = 50);
 
 public sealed record ServerSettingsUpdateRequest(
     int FtpPort,
@@ -329,7 +333,11 @@ public sealed record ServerSettingsUpdateRequest(
     int OutputPacketWindowMinutes = 60,
     bool AutoMultiIpDataConnection = false,
     IReadOnlyList<string>? AdditionalServerIps = null,
-    IReadOnlyList<string>? ExcludedIps = null);
+    IReadOnlyList<string>? ExcludedIps = null,
+    bool EnableFileLogging = true,
+    string LogDirectory = "logs",
+    string FileLogLevel = "INFO",
+    int MaxLogFileSizeMb = 50);
 
 public sealed record CertificateDto(
     Guid Id,
@@ -386,7 +394,8 @@ public sealed record DashboardLogEntryDto(
     long Id,
     DateTimeOffset TimestampUtc,
     string Category,
-    string Message);
+    string Message,
+    string Level = "INFO");
 
 public sealed record DashboardServerInfoDto(
     string ServerName,

@@ -161,6 +161,18 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.ExcludedIps)
             .Must(list => list is null || list.All(ip => !string.IsNullOrWhiteSpace(ip) && !InputSanitizer.ContainsControlCharacters(ip) && ip.Trim().Length <= 64))
             .WithMessage("除外 IP リストに無効なエントリが含まれています。");
+
+        RuleFor(x => x.LogDirectory)
+            .Must(v => !string.IsNullOrWhiteSpace(v) && !InputSanitizer.ContainsControlCharacters(v) && v.Trim().Length <= 260)
+            .WithMessage("ログ出力先ディレクトリ (logDirectory) が不正です。");
+
+        RuleFor(x => x.FileLogLevel)
+            .Must(v => v?.Trim().ToUpperInvariant() is "TRACE" or "DEBUG" or "INFO" or "NOTICE" or "WARN" or "ERROR" or "FATAL")
+            .WithMessage("ファイル出力ログレベル (fileLogLevel) は TRACE / DEBUG / INFO / NOTICE / WARN / ERROR / FATAL のいずれかを指定してください。");
+
+        RuleFor(x => x.MaxLogFileSizeMb)
+            .InclusiveBetween(1, 10_240)
+            .WithMessage("ログローテーションサイズ上限 (maxLogFileSizeMb) は 1〜10240 MB で指定してください。");
     }
 }
 

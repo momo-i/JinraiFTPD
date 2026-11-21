@@ -169,6 +169,13 @@ public sealed class EngineIpcService(
                     while (await requestStream.MoveNext(ct))
                     {
                         EngineEvent evt = requestStream.Current;
+                        if (evt.PayloadCase == EngineEvent.PayloadOneofCase.EngineLog && evt.EngineLog is { } logEvt)
+                        {
+                            telemetry?.AppendLog(
+                                VirtualFtpLogLevelParser.ParseOrDefault(logEvt.Level, VirtualFtpLogLevel.Info),
+                                logEvt.Category,
+                                logEvt.Message);
+                        }
                         if (evt.PayloadCase == EngineEvent.PayloadOneofCase.SessionCommand && evt.SessionCommand is { } cmd)
                         {
                             telemetry?.RecordSessionCommand(
@@ -504,6 +511,11 @@ public sealed class EngineIpcService(
             };
         }
 
+        telemetry?.RecordVfsOperation(
+            request.SessionToken,
+            "MKDIR",
+            resolved.Value.ResolvedMount.NormalizedVirtualPath.Value);
+
         return new CreateDirectoryResponse
         {
             Status = OkStatus(),
@@ -548,6 +560,14 @@ public sealed class EngineIpcService(
                     context.CancellationToken);
                 break;
             }
+        }
+
+        if (deleted.IsSuccess)
+        {
+            telemetry?.RecordVfsOperation(
+                request.SessionToken,
+                "DEL",
+                resolved.Value.ResolvedMount.NormalizedVirtualPath.Value);
         }
 
         return new DeleteEntryResponse
@@ -620,6 +640,14 @@ public sealed class EngineIpcService(
             sourceResolved.Value.ResolvedMount.ProviderRelativePath,
             destResolved.Value.ResolvedMount.ProviderRelativePath,
             context.CancellationToken);
+
+        if (moved.IsSuccess && moved.Value is not null)
+        {
+            telemetry?.RecordVfsRename(
+                request.SessionToken,
+                sourceResolved.Value.ResolvedMount.NormalizedVirtualPath.Value,
+                destResolved.Value.ResolvedMount.NormalizedVirtualPath.Value);
+        }
 
         if (!moved.IsSuccess || moved.Value is null)
         {
@@ -1066,7 +1094,7 @@ public sealed class EngineIpcService(
         }
 
         await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: true, context.CancellationToken);
-        telemetry?.RecordTransferCompleted(request.SessionToken, isDownload: false, 0);
+        telemetry?.RecordTransferCompleted(request.SessionToken, isDownload: false, 0, succeeded: false);
         return new AbortWriteResponse
         {
             Status = OkStatus(),
@@ -1200,6 +1228,11 @@ public sealed class EngineIpcService(
 
         if (!allowed)
         {
+            telemetry?.RecordAclDenied(
+                sessionToken,
+                sessionRes.Value.Username,
+                resolveRes.Value.NormalizedVirtualPath.Value,
+                "ACL denied operation");
             return VfsResult<ResolvedAccessContext>.Failure(CoreErrorCode.AccessDenied, "ACL denied operation.");
         }
 

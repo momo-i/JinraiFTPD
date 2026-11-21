@@ -77,16 +77,37 @@ if (!Directory.Exists(dataDir))
 using (IServiceScope scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
-    await db.Database.EnsureCreatedAsync();
-    await db.EnsureSqliteWalModeAsync();
-    await db.EnsureSqliteSchemaColumnsAsync();
+    var telemetrySvc = scope.ServiceProvider.GetRequiredService<IDashboardTelemetryService>();
+    try
+    {
+        await db.Database.EnsureCreatedAsync();
+        await db.EnsureSqliteWalModeAsync();
+        await db.EnsureSqliteSchemaColumnsAsync();
+    }
+    catch (Exception ex)
+    {
+        telemetrySvc.AppendLog(VirtualFtpLogLevel.Fatal, "DB", $"Database initialization failed: {ex.Message}");
+        throw;
+    }
 
     var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");
     if (settingRow is not null)
     {
         var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
-        store.Initialize(ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation));
+        var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
+        store.Initialize(snapshot);
+        telemetrySvc.ConfigureFileLogging(
+            snapshot.EnableFileLogging,
+            snapshot.LogDirectory,
+            snapshot.FileLogLevel,
+            snapshot.MaxLogFileSizeMb);
     }
+    else
+    {
+        telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50);
+    }
+
+    telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"VirtualFTP Host started (Management HTTPS Port={mgmtOptions.HttpsPort}).");
 
     if (!await db.AdminUsers.AsNoTracking().AnyAsync())
     {

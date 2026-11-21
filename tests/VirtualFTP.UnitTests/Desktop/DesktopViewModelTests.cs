@@ -93,6 +93,69 @@ public sealed class DesktopViewModelTests
         vm.MfaToken.Should().Be("mfa-xyz");
     }
 
+    [Fact]
+    public async Task UI007_MainWindowViewModel_EnforcesFourNavigationStates()
+    {
+        // 状態1: 未接続（起動直後・接続エラー時）は SCR-001 のみ表示
+        var failHandler = new StubHttpHandler(_ => throw new HttpRequestException("Connection refused"));
+        using var failHttp = new HttpClient(failHandler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(failHttp));
+
+        vm.IsServerConnected.Should().BeFalse();
+        vm.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001");
+        vm.ActiveScreenId.Should().Be("SCR-001");
+
+        await vm.CheckBootstrapAndNavigateAsync();
+        vm.IsServerConnected.Should().BeFalse();
+        vm.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001");
+        vm.ActiveScreenId.Should().Be("SCR-001");
+
+        // 状態2: 接続完了 & 未初期化 -> SCR-001, SCR-002 表示 & SCR-002 へ自動遷移
+        bool initialized = false;
+        var okHandler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new { isInitialized = initialized }),
+        });
+        using var okHttp = new HttpClient(okHandler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm2 = new MainWindowViewModel(new ManagementApiClient(okHttp));
+
+        await vm2.CheckBootstrapAndNavigateAsync();
+        vm2.IsServerConnected.Should().BeTrue();
+        vm2.IsInitialized.Should().BeFalse();
+        vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001", "SCR-002");
+        vm2.ActiveScreenId.Should().Be("SCR-002");
+
+        // 状態3: 接続完了 & 設定済み・未ログイン -> SCR-001, SCR-003 表示 & SCR-003 へ自動遷移
+        initialized = true;
+        await vm2.CheckBootstrapAndNavigateAsync();
+        vm2.IsServerConnected.Should().BeTrue();
+        vm2.IsInitialized.Should().BeTrue();
+        vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001", "SCR-003");
+        vm2.ActiveScreenId.Should().Be("SCR-003");
+
+        // 状態4: ログイン完了 -> SCR-001/002/003 非表示 & 管理メニュー表示 & SCR-010 遷移
+        vm2.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm2.IsAuthenticated.Should().BeTrue();
+        vm2.NavigationItems.Select(n => n.ScreenId).Should().NotContain(new[] { "SCR-001", "SCR-002", "SCR-003" });
+        vm2.NavigationItems.Select(n => n.ScreenId).Should().Contain("SCR-010");
+        vm2.ActiveScreenId.Should().Be("SCR-010");
+
+        // ログアウト -> 状態3へ復帰
+        vm2.Logout();
+        vm2.IsAuthenticated.Should().BeFalse();
+        vm2.IsServerConnected.Should().BeTrue();
+        vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001", "SCR-003");
+        vm2.ActiveScreenId.Should().Be("SCR-003");
+
+        // サーバー切断 -> 状態1へ復帰
+        vm2.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm2.DisconnectServer();
+        vm2.IsServerConnected.Should().BeFalse();
+        vm2.IsAuthenticated.Should().BeFalse();
+        vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001");
+        vm2.ActiveScreenId.Should().Be("SCR-001");
+    }
+
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

@@ -14,11 +14,13 @@ publish/
 artifacts/
 
 # Rust
+target/
 /rust/**/target/
 **/*.rs.bk
 
-# Local runtime data / DB / logs / certs
+# Local runtime data / DB / logs / certs / tokens
 data/
+logs/
 *.db
 *.db-shm
 *.db-wal
@@ -26,6 +28,7 @@ data/
 *.pfx
 *.key
 *.pem
+bootstrap.token
 
 # OS / Editor
 .DS_Store

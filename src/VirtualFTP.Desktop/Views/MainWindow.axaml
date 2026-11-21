@@ -17,6 +17,7 @@
           <TextBlock Text="{Binding CurrentRole}" Foreground="#94A3B8" VerticalAlignment="Center" />
           <TextBlock Text="{Binding HostEngineStatus}" Foreground="#4ADE80" VerticalAlignment="Center" />
           <Button Content="ログアウト" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" Padding="10,4" />
+          <Button Content="サーバー切断" Command="{Binding DisconnectServerCommand}" IsVisible="{Binding IsServerConnected}" Padding="10,4" />
         </StackPanel>
       </DockPanel>
     </Border>
@@ -259,7 +260,15 @@
                 </ComboBox.ItemTemplate>
               </ComboBox>
               <Button Content="更新" Command="{Binding RefreshDashboardCommand}" Margin="0,0,8,0" />
-              <Button Content="ログクリア" Command="{Binding ClearDashboardLogsCommand}" Margin="0,0,12,0" />
+              <Button Content="ログクリア" Command="{Binding ClearDashboardLogsCommand}" Margin="0,0,10,0" />
+              <TextBlock Text="表示ログレベル:" VerticalAlignment="Center" Margin="0,0,4,0" />
+              <ComboBox Width="230" ItemsSource="{Binding DashboardLogLevelOptions}" SelectedItem="{Binding SelectedDashboardLogLevel}" Margin="0,0,10,0">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardLogLevelOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
               <CheckBox Content="自動最下部スクロール" IsChecked="{Binding DashboardAutoScroll}" Margin="0,0,12,0" />
               <TextBlock Text="{Binding DashboardSpeedBadge}" FontFamily="Consolas" FontSize="12" Foreground="#38BDF8" VerticalAlignment="Center" />
             </WrapPanel>
@@ -268,8 +277,19 @@
           <!-- 上部ペイン: SYSTEM LOG -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
             <StackPanel Spacing="4">
-              <TextBlock Text="SYSTEM LOG（直近 200 件・ライブイベント / コマンド）" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" />
-              <TextBox Text="{Binding DashboardLogsText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" Height="190" />
+              <TextBlock Text="SYSTEM LOG（直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示）" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" />
+              <ListBox ItemsSource="{Binding DashboardLogDisplayItems}" SelectedItem="{Binding SelectedDashboardLogItem}" Height="200" Background="#0B1220">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardLogDisplayItem">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="{Binding LevelText}" Foreground="{Binding LevelBrush}" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+                      <TextBlock Text="{Binding TimestampText}" Foreground="#94A3B8" FontFamily="Consolas" FontSize="12" />
+                      <TextBlock Text="{Binding CategoryText}" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" />
+                      <TextBlock Text="{Binding Message}" FontFamily="Consolas" FontSize="12" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
             </StackPanel>
           </Border>
 
@@ -886,6 +906,33 @@
                     <Button Content="選択削除" Command="{Binding RemoveExcludedIpCommand}" />
                   </StackPanel>
                   <ListBox ItemsSource="{Binding ExcludedIps}" SelectedItem="{Binding SelectedExcludedIp}" Height="70" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション4: ログファイル分離出力設定 -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="4. ログファイル分離出力設定（virtualftpd.log / virtualftpd-debug.log）" FontWeight="Bold" FontSize="15" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <CheckBox Content="ファイルログ出力を有効にする (enableFileLogging)" IsChecked="{Binding SettingEnableFileLogging}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="出力先ディレクトリ:" Width="150" VerticalAlignment="Center" />
+                    <TextBox Width="200" Text="{Binding SettingLogDirectory}" Watermark="logs" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="ファイル出力ログレベル:" Width="170" VerticalAlignment="Center" />
+                    <ComboBox Width="130" ItemsSource="{Binding FileLogLevelOptions}" SelectedItem="{Binding SettingFileLogLevel}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="ローテーション上限 (MB):" Width="170" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingMaxLogFileSizeMb}" Width="120" />
+                  </StackPanel>
+                  <TextBlock Text="※ INFO〜FATAL は logs/virtualftpd.log、DEBUG/TRACE は logs/virtualftpd-debug.log へ分離出力されます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
             </StackPanel>

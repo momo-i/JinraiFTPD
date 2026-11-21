@@ -49,6 +49,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
 
     [ObservableProperty]
+    private bool _isServerConnected;
+
+    [ObservableProperty]
     private bool _isInitialized;
 
     [ObservableProperty]
@@ -223,8 +226,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // SCR-010 3-Pane Dashboard
     public sealed record DashboardIntervalOption(int Seconds, string Label);
+    public sealed record DashboardLogLevelOption(string Level, string Label);
+    public sealed record DashboardLogDisplayItem(
+        long Id,
+        string TimestampText,
+        string LevelText,
+        Avalonia.Media.IBrush LevelBrush,
+        string CategoryText,
+        string Message);
     public sealed record DashboardTreeNodeItem(string NodeType, string DisplayText, string? SessionToken);
     public sealed record DashboardPropertyRow(string SettingKey, string SettingValue);
+
+    private static readonly Avalonia.Media.IBrush BrushInfo = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
+    private static readonly Avalonia.Media.IBrush BrushNotice = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0x22, 0xC5, 0x5E));
+    private static readonly Avalonia.Media.IBrush BrushWarn = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0xF5, 0x9E, 0x0B));
+    private static readonly Avalonia.Media.IBrush BrushError = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0xEF, 0x44, 0x44));
 
     public IReadOnlyList<DashboardIntervalOption> DashboardIntervalOptions { get; } =
     [
@@ -232,6 +248,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new(5, "5秒"),
         new(10, "10秒"),
     ];
+    public IReadOnlyList<DashboardLogLevelOption> DashboardLogLevelOptions { get; } =
+    [
+        new("INFO", "INFO (操作・ログイン・警告・エラー)"),
+        new("NOTICE", "NOTICE (ログイン・警告・エラー)"),
+        new("WARN", "WARN (異常・エラーのみ)"),
+        new("ERROR", "ERROR (エラーのみ)"),
+    ];
+    public ObservableCollection<DashboardLogDisplayItem> DashboardLogDisplayItems { get; } = [];
     public ObservableCollection<DashboardTreeNodeItem> DashboardTreeNodes { get; } = [];
     public ObservableCollection<DashboardPropertyRow> DashboardInspectorRows { get; } = [];
 
@@ -239,15 +263,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _dashboardSpeedBadge = "Out: 0.00 KB/s | In: 0.00 KB/s | 総送信: 0.00 KB | 総受信: 0.00 KB";
     [ObservableProperty] private bool _dashboardAutoRefresh = true;
     [ObservableProperty] private DashboardIntervalOption? _selectedDashboardInterval;
+    [ObservableProperty] private DashboardLogLevelOption? _selectedDashboardLogLevel;
     [ObservableProperty] private bool _dashboardAutoScroll = true;
     [ObservableProperty] private string _dashboardLogsText = string.Empty;
+    [ObservableProperty] private DashboardLogDisplayItem? _selectedDashboardLogItem;
     [ObservableProperty] private DashboardTreeNodeItem? _selectedDashboardTreeNode;
     [ObservableProperty] private string _dashboardInspectorTitle = "サーバー詳細ステータス";
     [ObservableProperty] private bool _hasSelectedClientNode;
     [ObservableProperty] private string _disconnectSessionId = string.Empty;
     [ObservableProperty] private string _cancelTransferId = string.Empty;
 
-    private readonly List<string> _dashboardLogLines = [];
+    private readonly List<DesktopDashboardLogEntry> _dashboardLogEntries = [];
     private long _dashboardLastLogId;
     private string? _selectedClientToken;
     private DesktopDashboardSnapshot? _lastDashboardSnapshot;
@@ -592,6 +618,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string? _selectedExcludedIp;
     [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
 
+    public ObservableCollection<string> FileLogLevelOptions { get; } = ["TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "ERROR", "FATAL"];
+    [ObservableProperty] private bool _settingEnableFileLogging = true;
+    [ObservableProperty] private string _settingLogDirectory = "logs";
+    [ObservableProperty] private string _settingFileLogLevel = "INFO";
+    [ObservableProperty] private int _settingMaxLogFileSizeMb = 50;
+
     [ObservableProperty]
     private string _certName = string.Empty;
 
@@ -695,6 +727,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         CurrentUsername = username;
         CurrentRole = role;
+        IsServerConnected = true;
         IsInitialized = true;
         IsAuthenticated = true;
         SelectedDashboardInterval ??= DashboardIntervalOptions[0];
@@ -717,24 +750,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private bool IsScreenVisibleInMenu(string screenId)
     {
+        if (!IsServerConnected)
+        {
+            // 状態1: 未接続（起動直後・サーバー未選択・接続エラー時）は SCR-001 のみ表示
+            return screenId == "SCR-001";
+        }
+
         if (!IsAuthenticated)
         {
+            // 状態2: 接続完了 & 未初期化 -> SCR-001 + SCR-002
             if (!IsInitialized)
             {
                 return screenId is "SCR-001" or "SCR-002";
             }
 
+            // 状態3: 接続完了 & 設定済み & 未ログイン -> SCR-001 + SCR-003
             return screenId is "SCR-001" or "SCR-003";
         }
 
-        if (screenId is "SCR-002" or "SCR-003")
+        // 状態4: ログイン完了後は SCR-001 / SCR-002 / SCR-003 を隠し、ロール別管理メニューを表示
+        if (screenId is "SCR-001" or "SCR-002" or "SCR-003")
         {
             return false;
-        }
-
-        if (screenId == "SCR-001")
-        {
-            return true;
         }
 
         return CurrentRole switch
@@ -755,12 +792,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void DisconnectServer()
+    {
+        _apiClient.SetBearerToken(null);
+        IsServerConnected = false;
+        IsInitialized = false;
+        IsAuthenticated = false;
+        IsMfaRequired = false;
+        PendingMfaToken = null;
+        CurrentUsername = "未ログイン";
+        CurrentRole = "Guest";
+        LoginPassword = string.Empty;
+        LoginTotpCode = string.Empty;
+        HostEngineStatus = "Host: Disconnected";
+        UpdateDashboardPollingLoop();
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-001");
+        OperationFeedback = "サーバーから切断しました。接続先サーバーを選択してください。";
+    }
+
+    [RelayCommand]
     public void Logout()
     {
         _apiClient.SetBearerToken(null);
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
         IsAuthenticated = false;
+        IsServerConnected = true;
         IsInitialized = true;
         IsMfaRequired = false;
         PendingMfaToken = null;
@@ -779,6 +837,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             bool? initialized = await _apiClient.GetBootstrapStatusAsync(ct);
             if (initialized == false)
             {
+                IsServerConnected = true;
                 IsInitialized = false;
                 IsAuthenticated = false;
                 RefreshNavigationItems();
@@ -789,6 +848,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
             else if (initialized == true)
             {
+                IsServerConnected = true;
                 IsInitialized = true;
                 RefreshNavigationItems();
                 HostEngineStatus = "Host: Running / Engine: Connected";
@@ -797,11 +857,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     NavigateToScreenId("SCR-003");
                 }
             }
+            else
+            {
+                IsServerConnected = false;
+                IsAuthenticated = false;
+                UpdateDashboardPollingLoop();
+                RefreshNavigationItems();
+                NavigateToScreenId("SCR-001");
+                HostEngineStatus = "Host: Unreachable";
+                OperationFeedback = "サーバー状態の取得に失敗しました。接続先を確認してください。";
+            }
         }
         catch (Exception ex)
         {
+            IsServerConnected = false;
+            IsAuthenticated = false;
+            UpdateDashboardPollingLoop();
+            RefreshNavigationItems();
+            NavigateToScreenId("SCR-001");
             HostEngineStatus = "Host: Unreachable";
-            OperationFeedback = $"サーバー接続待機中: {ex.Message}";
+            OperationFeedback = $"サーバー未接続: {ex.Message}";
         }
     }
 
@@ -1296,6 +1371,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     partial void OnSelectedDashboardIntervalChanged(DashboardIntervalOption? value) => UpdateDashboardPollingLoop();
 
+    partial void OnSelectedDashboardLogLevelChanged(DashboardLogLevelOption? value) => RebuildDashboardLogDisplayItems();
+
     partial void OnSelectedDashboardTreeNodeChanged(DashboardTreeNodeItem? value)
     {
         if (value is null) return;
@@ -1341,7 +1418,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public void ClearDashboardLogs()
     {
-        _dashboardLogLines.Clear();
+        _dashboardLogEntries.Clear();
+        DashboardLogDisplayItems.Clear();
         DashboardLogsText = string.Empty;
     }
 
@@ -1353,6 +1431,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         await InvokeOnUiThreadAsync(() =>
         {
+            SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
             _lastDashboardSnapshot = snap;
             DesktopDashboardServerInfo srv = snap.Server;
             HostEngineStatus = $"Host: Running / Engine: {(srv.ServerState == "running" ? "Connected" : "Stopped")}";
@@ -1363,14 +1442,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
             {
                 foreach (DesktopDashboardLogEntry log in snap.Logs)
                 {
-                    _dashboardLogLines.Add($"[{log.TimestampUtc.ToLocalTime():yyyy/MM/dd HH:mm:ss}] [{log.Category}] {log.Message}");
+                    _dashboardLogEntries.Add(log);
                     if (log.Id > _dashboardLastLogId) _dashboardLastLogId = log.Id;
                 }
-                if (_dashboardLogLines.Count > 200)
+                if (_dashboardLogEntries.Count > 200)
                 {
-                    _dashboardLogLines.RemoveRange(0, _dashboardLogLines.Count - 200);
+                    _dashboardLogEntries.RemoveRange(0, _dashboardLogEntries.Count - 200);
                 }
-                DashboardLogsText = string.Join(Environment.NewLine, _dashboardLogLines);
+                RebuildDashboardLogDisplayItems();
             }
 
             if (_selectedClientToken is not null && !snap.Clients.Any(c => c.SessionToken == _selectedClientToken))
@@ -1391,6 +1470,46 @@ public sealed partial class MainWindowViewModel : ObservableObject
             RebuildDashboardInspector();
         });
     });
+
+    private static int GetLogLevelRank(string? level) => (level ?? "INFO").ToUpperInvariant() switch
+    {
+        "TRACE" => 0,
+        "DEBUG" => 1,
+        "INFO" => 2,
+        "NOTICE" => 3,
+        "WARN" or "WARNING" => 4,
+        "ERROR" or "ERR" => 5,
+        "FATAL" or "CRITICAL" => 6,
+        _ => 2,
+    };
+
+    private void RebuildDashboardLogDisplayItems()
+    {
+        int minRank = GetLogLevelRank(SelectedDashboardLogLevel?.Level ?? "INFO");
+        DashboardLogDisplayItems.Clear();
+        var lines = new List<string>(_dashboardLogEntries.Count);
+        foreach (DesktopDashboardLogEntry log in _dashboardLogEntries)
+        {
+            string lvl = (log.Level ?? "INFO").ToUpperInvariant();
+            if (GetLogLevelRank(lvl) < minRank) continue;
+
+            Avalonia.Media.IBrush brush = lvl switch
+            {
+                "NOTICE" => BrushNotice,
+                "WARN" => BrushWarn,
+                "ERROR" or "FATAL" => BrushError,
+                _ => BrushInfo,
+            };
+            string ts = log.TimestampUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
+            DashboardLogDisplayItems.Add(new DashboardLogDisplayItem(log.Id, ts, $"[{lvl,-6}]", brush, $"[{log.Category}]", log.Message));
+            lines.Add($"[{lvl}] {ts} [{log.Category}] {log.Message}");
+        }
+        DashboardLogsText = string.Join(Environment.NewLine, lines);
+        if (DashboardAutoScroll && DashboardLogDisplayItems.Count > 0)
+        {
+            SelectedDashboardLogItem = DashboardLogDisplayItems[^1];
+        }
+    }
 
     private void RebuildDashboardInspector()
     {
@@ -2325,6 +2444,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             foreach (string ip in d.ExcludedIps) ExcludedIps.Add(ip);
         }
 
+        SettingEnableFileLogging = d.EnableFileLogging;
+        SettingLogDirectory = string.IsNullOrWhiteSpace(d.LogDirectory) ? "logs" : d.LogDirectory;
+        SettingFileLogLevel = string.IsNullOrWhiteSpace(d.FileLogLevel) ? "INFO" : d.FileLogLevel.ToUpperInvariant();
+        SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
+
         SettingGenerationText = $"ConfigGeneration: {d.Generation}";
         OperationFeedback = $"サーバー設定を読み込みました (Generation={d.Generation})。";
     });
@@ -2373,7 +2497,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             OutputPacketWindowMinutes: SettingOutputPacketWindowMinutes,
             AutoMultiIpDataConnection: SettingAutoMultiIpDataConnection,
             AdditionalServerIps: AdditionalServerIps.ToArray(),
-            ExcludedIps: ExcludedIps.ToArray()), ct);
+            ExcludedIps: ExcludedIps.ToArray(),
+            EnableFileLogging: SettingEnableFileLogging,
+            LogDirectory: string.IsNullOrWhiteSpace(SettingLogDirectory) ? "logs" : SettingLogDirectory.Trim(),
+            FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
+            MaxLogFileSizeMb: SettingMaxLogFileSizeMb), ct);
 
         if (saved is null)
         {

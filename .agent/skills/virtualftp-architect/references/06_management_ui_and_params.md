@@ -11,9 +11,15 @@
 Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.Desktop`）で共通の画面ID・状態遷移・RBAC制御（`SuperAdmin` / `Operator` / `Auditor`）を採用する。
 
 ### 2.1 初期化・認証状態に応じた左メニュー＆画面遷移制御
-- **状態A：システム未初期化（`isInitialized == false`）**：Web UI は `SCR-002` のみ、Desktop は `SCR-001` と `SCR-002` のみ表示し、`SCR-003` および `SCR-010`〜`SCR-043` は非表示とする。
-- **状態B：初期化済み・未ログイン（`isInitialized == true` かつ未認証）**：`SCR-002` を左メニューから完全非表示化し、自動的に `SCR-003 管理者ログイン/MFA` へ遷移する（管理メニューは非表示）。
-- **状態C：ログイン済み（認証完了後）**：`SCR-002`・`SCR-003` を左メニューから非表示化し、ロールに応じた管理メニューと上部ヘッダーの **「ログアウト」ボタン**（押下時にトークン破棄し状態Bの `SCR-003` へ復帰）を表示する。
+- **Web UI（`wwwroot/index.html`）**：
+  - 未初期化（`isInitialized == false`）：`SCR-002` のみ表示。
+  - 初期化済み・未ログイン：`SCR-002` を非表示化し `SCR-003` へ遷移。
+  - ログイン済み：`SCR-002`・`SCR-003` を非表示化し、管理メニューと上部「ログアウト」ボタンを表示。
+- **Desktop GUI（`VirtualFTP.Desktop` 4状態制御）**：
+  - **状態 1（未接続：起動直後・サーバー未選択・接続エラー時）**：左メニューは **`SCR-001 接続先サーバー選択` のみ** を表示（`SCR-002` / `SCR-003` / 管理メニューは非表示）し、メイン領域に `SCR-001` を表示。
+  - **状態 2（接続完了・未初期化 `isInitialized == false`）**：左メニューに `SCR-001` と **`SCR-002 初回ブートストラップ`** を表示し、自動的に `SCR-002` へ遷移。
+  - **状態 3（接続完了・設定済み `isInitialized == true` かつ未ログイン）**：`SCR-002` を非表示のまま維持し、左メニューに `SCR-001` と **`SCR-003 管理者ログイン/MFA`** を表示して自動的に `SCR-003` へ遷移。
+  - **状態 4（ログイン完了後・認証済み）**：`SCR-001`・`SCR-002`・`SCR-003` を左メニューから隠し、ロール別管理メニューを表示して `SCR-010` へ遷移。ヘッダーに **「ログアウト」**（状態 3 へ復帰）および **「サーバー切断」**（状態 1 へ復帰）ボタンを表示。
 
 ### 2.2 画面一覧（統合構成）
 - **認証・接続・初回セットアップ**：
@@ -29,7 +35,7 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
 - **監視・運用（旧 `SCR-011`・`SCR-012` をダッシュボードへ統合し左メニューを整理）**：
   - `SCR-010` **ダッシュボード（RaidenFTPD 3ペイン監視コンソール、`GET /api/v1/dashboard/snapshot`）**：
     - **ヘッダー制御バー**：`リアルタイム更新` ON/OFF（OFF時は自動通信・再描画を完全停止、`2秒`/`5秒`/`10秒`間隔選択）、`更新`手動取得ボタン、`ログクリア`ボタン、合計速度サマリー（`Out/In KB/s`・累計転送量）。
-    - **上部ペイン（`SYSTEM LOG`）**：直近 200 件までの起動・プロトコルコマンド（`USER`, `PASS`, `CLNT`, `MLSD`, `RETR`, `STOR` 等）・認証イベントのライブビュー（モノスペース・自動最下部スクロール ON/OFF）。履歴全文検索・ハッシュチェーン検証は `SCR-043` に保持。
+    - **上部ペイン（`SYSTEM LOG`）**：直近 200 件までの `INFO` 以上運用イベント（`[INFO]` `[DL]`/`[UL]`/`[DEL]`/`[MKDIR]`/`[REN]` 1行サマリー・`[NOTICE]` 認証/起動・`[WARN]` 異常ログイン/切断/ACL `550`・`[ERROR]`/`[FATAL]`）をレベル別カラーバッジ付きでライブ表示し、`表示ログレベル` ドロップダウン（既定 `INFO` / `NOTICE` / `WARN` / `ERROR`）および自動最下部スクロール ON/OFF を提供（`DEBUG`/`TRACE` は UI を汚さずログファイルへ分離）。履歴全文検索・ハッシュチェーン検証は `SCR-043` に保持。
     - **左下ペイン（`SERVER BROWSER` ツリー）**：`[サーバー名] FTP` ルート → `N clients` → `username : lastCommand` 子ノード。右クリックコンテキストメニューおよびボタンによるセッション強制切断（Kick：`POST /api/v1/sessions/{id}/disconnect` → `ISessionManager`＋`ForceDisconnectSessionCommand`）。
     - **右下ペイン（詳細インスペクター `設定`/`数（値）` 表）**：ルート選択時はサーバー全体ステータス9項目（`アドレス`, `LAN IP`, `ポート`, `最大ユーザー`, `タイムアウト`, `スタートアップ時間`, `サーバー状態`, `アウトプット`, `インプット`）、クライアント選択時はセッション詳細19項目（`接続元 IP`, 非同期キャッシュ `ドメイン`, `コメント`, `今のバーチャルディレクトリ`, DL/UL速度・累計, `トランスファー`, `クライアントタイプ`, `リアルタイムの速度`, `転送残り時間`, `接続時間`, `無活動時間`, `レート`, ユーザー累計転送量, `レベル`, `グループ`）を表示。
 - **ユーザー管理（旧 `SCR-020` / `SCR-021` / `SCR-022` を統合）**：
@@ -49,7 +55,8 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     - **ブロック1（ネットワーク・ポート・TLS・IPチェック）**：`bindAddress` / `serverName` / `tlsVersionPolicy` (`Tls12And13` / `Tls13Only`) / `explicitFtpsEnabled`+`explicitFtpsPort` / `implicitFtpsEnabled`+`implicitFtpsPort` / `plainFtpEnabled`+`plainFtpPort`（ON時赤枠警告バナー表示）/ `requireProtP` / `managementHttpsPort` / `pasvExternalIp` + `autoDetectExternalIp` / `ipCheckMode`（`Strict`・`AfterLogin`・`None`）。
     - **ブロック2（接続・プロトコル・速度制限 2カラムグリッド）**：`maxNormalUsers`（既定 `100`）/ `maxConnectionsPerIp`（既定 `10`, `0`=無制限）/ `pasvPortMin`〜`pasvPortMax`（`50000`〜`50100`）/ `idleTimeoutSeconds`（`300`）/ `globalDownloadSpeedLimitKbps` / `globalUploadSpeedLimitKbps` / `showHiddenFiles` / `checkDataConnectionIp`（既定 `true`）/ `enableReverseDnsLookup` / `disableNoopCommand` / `enableUploadCrc32Check` / `showUnauthorizedFiles`。
     - **ブロック3（転送量クォータ制御 ＆ マルチ IP 管理）**：`inputPacketQuotaEnabled`/`Mb`/`WindowMinutes`、`outputPacketQuotaEnabled`/`Mb`/`WindowMinutes`、`autoMultiIpDataConnection`、`additionalServerIps`（追加/削除）、`excludedIps`（追加/削除）。
-    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信） / `キャンセル（再読み込み）`。
+    - **ブロック4（7段階ログレベル ＆ ファイル分離出力設定）**：`enableFileLogging`（既定 `true`）、`logDirectory`（既定 `logs`）、`fileLogLevel`（`TRACE`/`DEBUG`/`INFO`/`NOTICE`/`WARN`/`ERROR`/`FATAL`、既定 `INFO`）、`maxLogFileSizeMb`（既定 `50` MB、日次＋サイズ上限ローテーション）。`INFO`〜`FATAL` は `logs/virtualftpd.log`、`DEBUG`/`TRACE` 指定時の詳細ログは `logs/virtualftpd-debug.log` へ分離出力。
+    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
   - `SCR-042` 管理者＆認証資格情報管理（TOTP 再発行・`QRCoder` QR 返却対応）
   - `SCR-043` ログビューア＆ハッシュチェーン整合性検証

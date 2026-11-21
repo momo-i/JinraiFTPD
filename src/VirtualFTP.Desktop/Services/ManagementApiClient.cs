@@ -152,7 +152,11 @@ public sealed record DesktopServerSettings(
     int OutputPacketWindowMinutes = 60,
     bool AutoMultiIpDataConnection = false,
     IReadOnlyList<string>? AdditionalServerIps = null,
-    IReadOnlyList<string>? ExcludedIps = null);
+    IReadOnlyList<string>? ExcludedIps = null,
+    bool EnableFileLogging = true,
+    string LogDirectory = "logs",
+    string FileLogLevel = "INFO",
+    int MaxLogFileSizeMb = 50);
 
 public sealed record DesktopCertificate(Guid Id, string Name, string Usage, DateTimeOffset NotAfterUtc, bool IsActive);
 
@@ -172,7 +176,8 @@ public sealed record DesktopDashboardLogEntry(
     long Id,
     DateTimeOffset TimestampUtc,
     string Category,
-    string Message);
+    string Message,
+    string Level = "INFO");
 
 public sealed record DesktopDashboardServerInfo(
     string ServerName,
@@ -711,6 +716,10 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             autoMultiIpDataConnection = req.AutoMultiIpDataConnection,
             additionalServerIps = req.AdditionalServerIps ?? [],
             excludedIps = req.ExcludedIps ?? [],
+            enableFileLogging = req.EnableFileLogging,
+            logDirectory = req.LogDirectory,
+            fileLogLevel = req.FileLogLevel,
+            maxLogFileSizeMb = req.MaxLogFileSizeMb,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {

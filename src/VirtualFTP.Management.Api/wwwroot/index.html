@@ -260,13 +260,21 @@
           </select>
           <button class="primary" type="button" onclick="loadDashboard()">更新</button>
           <button class="small" type="button" onclick="clearDashboardLogs()">ログクリア</button>
+          <label style="margin-left:8px;">表示ログレベル:
+            <select id="dash-log-level" onchange="renderDashboardLogs()" style="margin:0;">
+              <option value="INFO" selected>INFO (操作・ログイン・警告・エラー)</option>
+              <option value="NOTICE">NOTICE (ログイン・警告・エラー)</option>
+              <option value="WARN">WARN (異常・エラーのみ)</option>
+              <option value="ERROR">ERROR (エラーのみ)</option>
+            </select>
+          </label>
           <label style="margin-left:auto;"><input type="checkbox" id="dash-autoscroll" checked /> 自動最下部スクロール</label>
         </div>
 
         <!-- 上部ペイン: SYSTEM LOG -->
         <div style="margin-bottom:12px;">
-          <div style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">SYSTEM LOG（直近 200 件・コマンド/イベントライブ表示）</div>
-          <pre id="dash-live-log" style="height:210px; overflow-y:auto; margin:0; white-space:pre-wrap; word-break:break-all; line-height:1.45;"></pre>
+          <div style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">SYSTEM LOG（直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示）</div>
+          <div id="dash-live-log" style="height:220px; overflow-y:auto; background:#0b1220; border:1px solid var(--border); border-radius:6px; padding:8px; font-family:ui-monospace,Consolas,monospace; font-size:12px; line-height:1.5;"></div>
         </div>
 
         <!-- 下部2ペイン: 左=SERVER BROWSER / 右=詳細インスペクター -->
@@ -768,6 +776,33 @@
           </div>
         </div>
 
+        <!-- セクション4: ログファイル分離出力設定 -->
+        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">4. ログファイル分離出力設定（<code>virtualftpd.log</code> / <code>virtualftpd-debug.log</code>）</h3>
+          <div class="grid-2">
+            <div>
+              <div><label><input type="checkbox" id="s-log-enabled" checked /> ファイルログ出力を有効にする (<code>enableFileLogging</code>)</label></div>
+              <div>出力先ディレクトリ (<code>logDirectory</code>): <input id="s-log-dir" value="logs" style="width:200px;" /></div>
+            </div>
+            <div>
+              <div>
+                ファイル出力ログレベル (<code>fileLogLevel</code>):
+                <select id="s-log-level">
+                  <option value="TRACE">TRACE</option>
+                  <option value="DEBUG">DEBUG</option>
+                  <option value="INFO" selected>INFO</option>
+                  <option value="NOTICE">NOTICE</option>
+                  <option value="WARN">WARN</option>
+                  <option value="ERROR">ERROR</option>
+                  <option value="FATAL">FATAL</option>
+                </select>
+              </div>
+              <div>ローテーション上限 (MB, 既定 50): <input id="s-log-maxmb" type="number" value="50" style="width:100px;" /></div>
+              <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>virtualftpd.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>virtualftpd-debug.log</code> へ分離出力されます。</div>
+            </div>
+          </div>
+        </div>
+
         <div class="action-bar" style="justify-content:flex-end;">
           <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
           <button class="small" type="button" onclick="loadSettings()">キャンセル（再読み込み）</button>
@@ -1187,7 +1222,36 @@
     function clearDashboardLogs() {
       dashLogsBuffer = [];
       const el = document.getElementById('dash-live-log');
-      if (el) el.textContent = '';
+      if (el) el.innerHTML = '';
+    }
+
+    const LOG_LEVEL_RANK = { TRACE: 0, DEBUG: 1, INFO: 2, NOTICE: 3, WARN: 4, ERROR: 5, FATAL: 6 };
+    const LOG_LEVEL_COLOR = {
+      INFO: '#38bdf8',
+      NOTICE: '#22c55e',
+      WARN: '#f59e0b',
+      ERROR: '#ef4444',
+      FATAL: '#ef4444'
+    };
+
+    function renderDashboardLogs() {
+      const logEl = document.getElementById('dash-live-log');
+      if (!logEl) return;
+      const minLvl = (document.getElementById('dash-log-level')?.value || 'INFO').toUpperCase();
+      const minRank = LOG_LEVEL_RANK[minLvl] ?? 2;
+      const visible = dashLogsBuffer.filter(l => (LOG_LEVEL_RANK[(l.level || 'INFO').toUpperCase()] ?? 2) >= minRank);
+      logEl.innerHTML = visible.map(l => {
+        const lvl = (l.level || 'INFO').toUpperCase();
+        const col = LOG_LEVEL_COLOR[lvl] || '#38bdf8';
+        return `<div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
+          `<span style="display:inline-block; min-width:58px; font-weight:700; color:${col};">[${esc(lvl)}]</span> ` +
+          `<span style="color:var(--muted);">${esc(formatLogTimestamp(l.timestampUtc))}</span> ` +
+          `<span style="color:#cbd5e1;">[${esc(l.category)}]</span> ` +
+          `<span>${esc(l.message)}</span></div>`;
+      }).join('');
+      if (document.getElementById('dash-autoscroll')?.checked) {
+        logEl.scrollTop = logEl.scrollHeight;
+      }
     }
 
     async function loadDashboard() {
@@ -1203,17 +1267,11 @@
       }
       if (Array.isArray(r.data.logs) && r.data.logs.length > 0) {
         for (const l of r.data.logs) {
-          dashLogsBuffer.push(`[${formatLogTimestamp(l.timestampUtc)}] [${l.category}] ${l.message}`);
+          dashLogsBuffer.push(l);
           if (l.id > dashLastLogId) dashLastLogId = l.id;
         }
         if (dashLogsBuffer.length > 200) dashLogsBuffer = dashLogsBuffer.slice(-200);
-        const logEl = document.getElementById('dash-live-log');
-        if (logEl) {
-          logEl.textContent = dashLogsBuffer.join('\n');
-          if (document.getElementById('dash-autoscroll')?.checked) {
-            logEl.scrollTop = logEl.scrollHeight;
-          }
-        }
+        renderDashboardLogs();
       }
       if (dashSelectedType === 'client' && dashSelectedToken && !(r.data.clients || []).some(c => c.sessionToken === dashSelectedToken)) {
         dashSelectedType = 'server';
@@ -2020,6 +2078,10 @@
         document.getElementById('s-multi-ip').checked = d.autoMultiIpDataConnection ?? false;
         settingsAddIps = Array.isArray(d.additionalServerIps) ? [...d.additionalServerIps] : [];
         settingsExIps = Array.isArray(d.excludedIps) ? [...d.excludedIps] : [];
+        document.getElementById('s-log-enabled').checked = d.enableFileLogging ?? true;
+        document.getElementById('s-log-dir').value = d.logDirectory || 'logs';
+        document.getElementById('s-log-level').value = (d.fileLogLevel || 'INFO').toUpperCase();
+        document.getElementById('s-log-maxmb').value = d.maxLogFileSizeMb ?? 50;
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
         togglePlainWarn();
@@ -2069,7 +2131,11 @@
         outputPacketWindowMinutes: Number(v('s-outq-min') || 60),
         autoMultiIpDataConnection: document.getElementById('s-multi-ip').checked,
         additionalServerIps: settingsAddIps,
-        excludedIps: settingsExIps
+        excludedIps: settingsExIps,
+        enableFileLogging: document.getElementById('s-log-enabled').checked,
+        logDirectory: v('s-log-dir').trim() || 'logs',
+        fileLogLevel: v('s-log-level') || 'INFO',
+        maxLogFileSizeMb: Number(v('s-log-maxmb') || 50)
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {

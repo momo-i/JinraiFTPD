@@ -49,7 +49,7 @@ public static class ManagementResourceEndpoints
                 ConfigGeneration: genSetting?.Generation ?? 1));
         });
 
-        group.MapGet("/dashboard/snapshot", async (long? sinceLogId, HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        group.MapGet("/dashboard/snapshot", async (long? sinceLogId, string? minLevel, HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
@@ -152,7 +152,9 @@ public static class ManagementResourceEndpoints
             if (cfg.PlainFtpEnabled ?? cfg.AllowPlaintextFtp) portParts.Add($"{cfg.PlainFtpPort} (Plain FTP)");
 
             string address = !string.IsNullOrWhiteSpace(cfg.PasvExternalIp) ? cfg.PasvExternalIp : cfg.BindAddress;
-            IReadOnlyList<LiveLogEntry> logs = telemetry?.GetLogs(sinceLogId ?? 0) ?? [];
+            VirtualFtpLogLevel floor = VirtualFtpLogLevelParser.ParseOrDefault(minLevel, VirtualFtpLogLevel.Info);
+            if (floor < VirtualFtpLogLevel.Info) floor = VirtualFtpLogLevel.Info;
+            IReadOnlyList<LiveLogEntry> logs = telemetry?.GetLogs(sinceLogId ?? 0, floor) ?? [];
 
             var serverDto = new DashboardServerInfoDto(
                 ServerName: cfg.ServerName,
@@ -171,7 +173,7 @@ public static class ManagementResourceEndpoints
                 ActiveConnections: Math.Max(eng?.ActiveConnections ?? 0, activeSessions.Count),
                 ActiveTransfers: eng?.ActiveTransfers ?? 0);
 
-            var logDtos = logs.Select(l => new DashboardLogEntryDto(l.Id, l.TimestampUtc, l.Category, l.Message)).ToArray();
+            var logDtos = logs.Select(l => new DashboardLogEntryDto(l.Id, l.TimestampUtc, l.Category, l.Message, l.Level)).ToArray();
             return Results.Ok(new DashboardSnapshotDto(serverDto, clients, logDtos));
         });
 
@@ -778,6 +780,20 @@ public static class ManagementResourceEndpoints
 
             await db.SaveChangesAsync(ct);
 
+            var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            if (telemetry is not null)
+            {
+                telemetry.ConfigureFileLogging(
+                    normalized.EnableFileLogging,
+                    normalized.LogDirectory,
+                    normalized.FileLogLevel,
+                    normalized.MaxLogFileSizeMb);
+                telemetry.AppendLog(
+                    VirtualFtpLogLevel.Notice,
+                    "SETTINGS",
+                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}).");
+            }
+
             var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
             if (notifier is not null)
             {
@@ -1223,7 +1239,11 @@ public static class ManagementResourceEndpoints
         OutputPacketWindowMinutes: 60,
         AutoMultiIpDataConnection: false,
         AdditionalServerIps: [],
-        ExcludedIps: []);
+        ExcludedIps: [],
+        EnableFileLogging: true,
+        LogDirectory: "logs",
+        FileLogLevel: "INFO",
+        MaxLogFileSizeMb: 50);
 
     private static ServerSettingsUpdateRequest NormalizeSettingsRequest(ServerSettingsUpdateRequest req)
     {
@@ -1232,6 +1252,7 @@ public static class ManagementResourceEndpoints
         int maxNormal = req.MaxNormalUsers ?? req.MaxConnections;
         string[] addIps = (req.AdditionalServerIps ?? []).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         string[] exIps = (req.ExcludedIps ?? []).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        VirtualFtpLogLevel parsedFileLevel = VirtualFtpLogLevelParser.ParseOrDefault(req.FileLogLevel, VirtualFtpLogLevel.Info);
 
         return req with
         {
@@ -1248,6 +1269,9 @@ public static class ManagementResourceEndpoints
             PasvExternalIp = string.IsNullOrWhiteSpace(req.PasvExternalIp) ? null : req.PasvExternalIp.Trim(),
             AdditionalServerIps = addIps,
             ExcludedIps = exIps,
+            LogDirectory = string.IsNullOrWhiteSpace(req.LogDirectory) ? "logs" : req.LogDirectory.Trim(),
+            FileLogLevel = VirtualFtpLogLevelParser.ToLabel(parsedFileLevel),
+            MaxLogFileSizeMb = Math.Clamp(req.MaxLogFileSizeMb, 1, 10_240),
         };
     }
 
@@ -1297,7 +1321,11 @@ public static class ManagementResourceEndpoints
             OutputPacketWindowMinutes: req.OutputPacketWindowMinutes,
             AutoMultiIpDataConnection: req.AutoMultiIpDataConnection,
             AdditionalServerIps: req.AdditionalServerIps ?? [],
-            ExcludedIps: req.ExcludedIps ?? []);
+            ExcludedIps: req.ExcludedIps ?? [],
+            EnableFileLogging: req.EnableFileLogging,
+            LogDirectory: req.LogDirectory,
+            FileLogLevel: req.FileLogLevel,
+            MaxLogFileSizeMb: req.MaxLogFileSizeMb);
     }
 
     public static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(string settingsJson, long generation)
@@ -1358,7 +1386,11 @@ public static class ManagementResourceEndpoints
             OutputPacketWindowMinutes: req.OutputPacketWindowMinutes,
             AutoMultiIpDataConnection: req.AutoMultiIpDataConnection,
             AdditionalServerIps: req.AdditionalServerIps ?? [],
-            ExcludedIps: req.ExcludedIps ?? []);
+            ExcludedIps: req.ExcludedIps ?? [],
+            EnableFileLogging: req.EnableFileLogging,
+            LogDirectory: req.LogDirectory,
+            FileLogLevel: req.FileLogLevel,
+            MaxLogFileSizeMb: req.MaxLogFileSizeMb);
     }
 
     private static string GetLocalLanIpv4Addresses()
