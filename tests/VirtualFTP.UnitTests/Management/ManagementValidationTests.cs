@@ -6,6 +6,7 @@ using VirtualFTP.Contracts.Ipc.V1;
 using VirtualFTP.Core;
 using VirtualFTP.Engine.Ipc;
 using VirtualFTP.Management.Api.Models;
+using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.UnitTests.Management;
@@ -420,6 +421,72 @@ public sealed class ManagementValidationTests
             MaxConnections: 100,
             MaxConnectionsPerIp: 10,
             LogRetentionDays: retentionDays);
+
+        validator.Validate(req).IsValid.Should().Be(expectedValid);
+    }
+
+    [Fact]
+    public void MON006_ManagementSessionService_SlidingTimeoutAndInfiniteRetention()
+    {
+        var startUtc = new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(startUtc);
+        var svc = new ManagementSessionService(clock);
+
+        // Default timeout = 0 (infinite): valid even after 30 days until explicit logout
+        svc.SessionTimeoutSeconds.Should().Be(0);
+        AdminSessionInfo s1 = svc.CreateSession(Guid.NewGuid(), "admin1", "SuperAdmin");
+        clock.CurrentUtc = startUtc.AddDays(30);
+        svc.TryValidateSession(s1.Token, out AdminSessionInfo? valid1).Should().BeTrue();
+        valid1!.Username.Should().Be("admin1");
+
+        // Explicit revocation invalidates immediately
+        svc.RevokeSession(s1.Token).Should().BeTrue();
+        svc.TryValidateSession(s1.Token, out _).Should().BeFalse();
+
+        // Sliding timeout = 30 seconds
+        svc.ConfigureSessionTimeout(30);
+        svc.SessionTimeoutSeconds.Should().Be(30);
+        AdminSessionInfo s2 = svc.CreateSession(Guid.NewGuid(), "admin2", "Operator");
+
+        // +20s: valid and slides LastAccessedAt forward
+        clock.CurrentUtc = clock.CurrentUtc.AddSeconds(20);
+        svc.TryValidateSession(s2.Token, out _).Should().BeTrue();
+
+        // +20s more (40s total, 20s since last access): still valid
+        clock.CurrentUtc = clock.CurrentUtc.AddSeconds(20);
+        svc.TryValidateSession(s2.Token, out _).Should().BeTrue();
+
+        // +31s idle: expired and purged from memory
+        clock.CurrentUtc = clock.CurrentUtc.AddSeconds(31);
+        svc.TryValidateSession(s2.Token, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(30, true)]
+    [InlineData(60, true)]
+    [InlineData(300, true)]
+    [InlineData(600, true)]
+    [InlineData(900, true)]
+    [InlineData(1800, true)]
+    [InlineData(3600, true)]
+    [InlineData(-1, false)]
+    [InlineData(10, false)]
+    [InlineData(29, false)]
+    public void MON007_ServerSettingsValidator_ValidatesAdminSessionTimeoutSeconds(int timeoutSec, bool expectedValid)
+    {
+        var validator = new ServerSettingsValidator();
+        var req = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10,
+            AdminSessionTimeoutSeconds: timeoutSec);
 
         validator.Validate(req).IsValid.Should().Be(expectedValid);
     }

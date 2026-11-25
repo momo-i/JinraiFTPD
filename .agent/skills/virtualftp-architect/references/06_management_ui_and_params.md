@@ -12,15 +12,22 @@
   - Avalonia Desktop UI：`src/VirtualFTP.Desktop/Assets/app-icon.ico`（`MainWindow` の `Icon="avares://VirtualFTP.Desktop/Assets/app-icon.ico"`）および `src/VirtualFTP.Desktop/Assets/app-icon.png`（ヘッダー＆サイドバーのロゴ表示）。
   - Web 管理 UI：`src/VirtualFTP.Management.Api/wwwroot/favicon.ico`（`<link rel="icon" type="image/x-icon" href="/favicon.ico" />`）および `src/VirtualFTP.Management.Api/wwwroot/app-icon.png`（`<link rel="icon" type="image/png">` およびヘッダー＆サイドバーのロゴ表示）。
 
-## 1. 管理API (`VirtualFTP.Management.Api`) 多層認証仕様
+## 1. 管理API (`VirtualFTP.Management.Api`) 多層認証・セッション維持・CSRF 仕様
 1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。連続5回失敗で15分ロックアウト。
 2. **Passkey (WebAuthn / FIDO2)**：`POST /api/v1/auth/passkey/options` → `/verify`（`Fido2NetLib` 使用、Web UI向け）。
 3. **Ed25519 公開鍵チャレンジ認証**：`POST /api/v1/auth/pubkey/challenge`（32Bナンス・TTL30秒） → `/verify`（Avalonia Desktop GUI がOSキーストア秘密鍵で署名）。
 4. **スコープ付き API トークン**：Bearer トークン認証（DBにはSHA-256ハッシュのみ保存）。
 5. **ローカルOS権限自動認証**：`POST /api/v1/auth/local-bootstrap`（Loopback限定、特権ディレクトリのローカルブートストラップトークン検証）。
+6. **インメモリ・セッション維持（F5・ブラウザ再オープン対応）＆ セッションタイムアウト**：
+   - 暗号学的乱数 32 バイト（Base64Url）でセッション ID を生成し、サーバーのインメモリ（`ManagementSessionService` の `ConcurrentDictionary`）のみで保持（DB 永続化を行わないことで、サーバー再起動時に全セッションを確実失効）。
+   - Desktop 向け Bearer Token 認証を維持しつつ、ログイン・MFA 検証完了時に認証 Cookie `jinrai_session`（`HttpOnly = true`, `Secure = true`, `SameSite = Strict`, `Path = "/"`, 永続 `Expires`）を発行。
+   - **CSRF 防御**：Cookie 認証による状態変更リクエスト（`POST` / `PUT` / `DELETE` / `PATCH`）では `X-Requested-With: JinraiFTPD` ヘッダーまたは同一 `Origin` を必須検証し、未充足時は `403 Forbidden` を返却。
+   - **スライディングタイムアウト**：`adminSessionTimeoutSeconds`（既定 `0` = 無限）が `> 0` の場合、各リクエストで `LastAccessedAt` からの経過秒数を検証し、超過時はセッション破棄＋`401 Unauthorized` を返却（有効時は `LastAccessedAt` を現在時刻へ更新）。
+   - **セッション確認・明示的ログアウト**：`GET /api/v1/auth/session`（有効時はユーザー情報・ロール・タイムアウト秒数、無効・タイムアウト時は `401`＋Cookie 削除）、`POST /api/v1/auth/logout`（インメモリ即時削除＋Cookie 削除＋監査ログ記録）。
+   - **Web UI 起動時復元 ＆ 401 復帰**：`DOMContentLoaded` 時に `bootstrap-status` に続けて `GET /api/v1/auth/session` を確認し、有効セッションがあれば `SCR-003` を表示せず `SCR-010` へ直接復帰。稼働中に `401` を受信した場合は `SCR-003` へ遷移し「セッションがタイムアウトしたか、サーバーが再起動されました。」と通知表示する。
 
-## 2. 認証・初期化状態によるメニュー遷移と統合画面仕様
-Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.Desktop`）で共通の画面ID・状態遷移・RBAC制御（`SuperAdmin` / `Operator` / `Auditor`）を採用する。
+## 2. 認証・初期化状態によるメニュー遷移と統合画面仕様（Web / Desktop 完全パリティ）
+Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.Desktop`）で共通のプロダクト名（`JinraiFTPD`）・アイコン・画面ID・状態遷移・RBAC制御（`SuperAdmin` / `Operator` / `Auditor`）・全画面機能パリティ（`SCR-002` 6ステップウィザード、`SCR-010` 3ペイン監視、`SCR-020` 統合ユーザー管理、`SCR-030` 統合 VFS & ACL、`SCR-040` RaidenFTPD サーバー設定＋ログ設定＋管理画面セッションタイムアウト、`POST /api/v1/auth/logout`・`401` セッション失効復帰）を採用する。
 
 ### 2.1 初期化・認証状態に応じた左メニュー＆画面遷移制御
 - **Web UI（`wwwroot/index.html`）**：
@@ -64,7 +71,7 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
 - **システム・監査**：
   - `SCR-040` **FTP/FTPS サーバー全体設定（RaidenFTPD 高密度3ブロック統合構成）**：
     - DB一元管理方針に基づき、外部ファイルパス指定欄（VFSファイル・ユーザー/グループファイル・IP許可ファイル）および匿名（Anonymous）許可は搭載しない。
-    - **ブロック1（ネットワーク・ポート・TLS・IPチェック）**：`bindAddress` / `serverName` / `tlsVersionPolicy` (`Tls12And13` / `Tls13Only`) / `explicitFtpsEnabled`+`explicitFtpsPort` / `implicitFtpsEnabled`+`implicitFtpsPort` / `plainFtpEnabled`+`plainFtpPort`（ON時赤枠警告バナー表示）/ `requireProtP` / `managementHttpsPort` / `pasvExternalIp` + `autoDetectExternalIp` / `ipCheckMode`（`Strict`・`AfterLogin`・`None`）。
+    - **ブロック1（ネットワーク・ポート・TLS・IPチェック・管理画面セッションタイムアウト）**：`bindAddress` / `serverName` / `tlsVersionPolicy` (`Tls12And13` / `Tls13Only`) / `explicitFtpsEnabled`+`explicitFtpsPort` / `implicitFtpsEnabled`+`implicitFtpsPort` / `plainFtpEnabled`+`plainFtpPort`（ON時赤枠警告バナー表示）/ `requireProtP` / `managementHttpsPort` / `pasvExternalIp` + `autoDetectExternalIp` / `ipCheckMode`（`Strict`・`AfterLogin`・`None`）/ `adminSessionTimeoutSeconds`（ドロップダウン：`無限 (0秒 / 規定)`, `30秒`, `1分`, `5分`, `10分`, `30分`, `60分`, `任意の分数指定`［選択時のみ分入力欄を表示し秒換算保存］）。
     - **ブロック2（接続・プロトコル・速度制限 2カラムグリッド）**：`maxNormalUsers`（既定 `100`）/ `maxConnectionsPerIp`（既定 `10`, `0`=無制限）/ `pasvPortMin`〜`pasvPortMax`（`50000`〜`50100`）/ `idleTimeoutSeconds`（`300`）/ `globalDownloadSpeedLimitKbps` / `globalUploadSpeedLimitKbps` / `showHiddenFiles` / `checkDataConnectionIp`（既定 `true`）/ `enableReverseDnsLookup` / `disableNoopCommand` / `enableUploadCrc32Check` / `showUnauthorizedFiles`。
     - **ブロック3（転送量クォータ制御 ＆ マルチ IP 管理）**：`inputPacketQuotaEnabled`/`Mb`/`WindowMinutes`、`outputPacketQuotaEnabled`/`Mb`/`WindowMinutes`、`autoMultiIpDataConnection`、`additionalServerIps`（追加/削除）、`excludedIps`（追加/削除）。
     - **ブロック4（7段階ログレベル・日次ローテーション・保持期間ガベージ設定）**：`enableFileLogging`（既定 `true`）、`logDirectory`（既定 `logs`）、`fileLogLevel`（`TRACE`/`DEBUG`/`INFO`/`NOTICE`/`WARN`/`ERROR`/`FATAL`、既定 `INFO`）、`maxLogFileSizeMb`（既定 `50` MB）、`logRetentionDays`（`0`=無効既定 / `7`=1週間 / `30`=1か月 / `365`=1年）。

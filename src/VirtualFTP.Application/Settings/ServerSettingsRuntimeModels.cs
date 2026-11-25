@@ -42,7 +42,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0)
+    int LogRetentionDays = 0,
+    int AdminSessionTimeoutSeconds = 0)
 {
     public static ServerSettingsRuntimeSnapshot CreateDefault(long generation = 1) => new(
         Generation: generation,
@@ -86,7 +87,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
         LogDirectory: "logs",
         FileLogLevel: "INFO",
         MaxLogFileSizeMb: 50,
-        LogRetentionDays: 0);
+        LogRetentionDays: 0,
+        AdminSessionTimeoutSeconds: 0);
 }
 
 public interface IServerSettingsRuntimeNotifier

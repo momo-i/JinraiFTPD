@@ -88,6 +88,13 @@ public sealed record AuthTokenResponse(
     string Role,
     DateTimeOffset ExpiresAtUtc);
 
+public sealed record SessionStatusResponse(
+    bool Authenticated,
+    Guid AdminUserId,
+    string Username,
+    string Role,
+    int SessionTimeoutSeconds);
+
 public sealed record PasskeyOptionsRequest(string Username);
 
 public sealed record PasskeyOptionsResponse(string Challenge, string RpId, int TimeoutMs);
@@ -293,7 +300,8 @@ public sealed record ServerSettingsDto(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0);
+    int LogRetentionDays = 0,
+    int AdminSessionTimeoutSeconds = 0);
 
 public sealed record ServerSettingsUpdateRequest(
     int FtpPort,
@@ -339,7 +347,8 @@ public sealed record ServerSettingsUpdateRequest(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0);
+    int LogRetentionDays = 0,
+    int AdminSessionTimeoutSeconds = 0);
 
 public sealed record CertificateDto(
     Guid Id,

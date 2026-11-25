@@ -243,6 +243,7 @@
 
       <section id="SCR-003" class="card screen">
         <h2>JinraiFTPD 管理者ログイン / MFA (SCR-003)</h2>
+        <div id="login-notice" class="danger-box hidden"></div>
         <input id="login-user" placeholder="Username" />
         <input id="login-pass" type="password" placeholder="Password" />
         <button class="primary" onclick="doLogin()">ログイン</button><br />
@@ -721,6 +722,22 @@
                 <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="AfterLogin" /> ログイン後</label>
                 <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="None" /> チェックしない</label>
               </div>
+              <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+                <strong>管理画面セッションタイムアウト (<code>adminSessionTimeoutSeconds</code>):</strong><br />
+                <select id="s-session-timeout-preset" onchange="toggleCustomSessionTimeout()">
+                  <option value="0" selected>無限 (0秒 / 規定)</option>
+                  <option value="30">30秒</option>
+                  <option value="60">1分</option>
+                  <option value="300">5分</option>
+                  <option value="600">10分</option>
+                  <option value="1800">30分</option>
+                  <option value="3600">60分</option>
+                  <option value="custom">任意の分数指定</option>
+                </select>
+                <span id="s-session-timeout-custom-wrap" class="hidden" style="margin-left:6px;">
+                  <input id="s-session-timeout-custom-min" type="number" min="1" max="525600" value="15" style="width:80px;" /> 分
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -904,7 +921,40 @@
       showScreen('SCR-003');
     }
 
-    function doLogout() {
+    function showLoginNotice(msg) {
+      const el = document.getElementById('login-notice');
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      } else {
+        el.textContent = '';
+        el.classList.add('hidden');
+      }
+    }
+
+    function handleSessionExpired(reason = 'セッションがタイムアウトしたか、サーバーが再起動されました。') {
+      accessToken = '';
+      isAuthenticated = false;
+      isInitialized = true;
+      currentRole = 'Guest';
+      document.getElementById('status-user').textContent = '未ログイン';
+      document.getElementById('status-role').textContent = 'Guest';
+      document.getElementById('mfa-box').classList.add('hidden');
+      document.getElementById('login-pass').value = '';
+      document.getElementById('login-totp').value = '';
+      toggleDashboardAuto();
+      updateSidebar();
+      showScreen('SCR-003');
+      showLoginNotice(reason);
+    }
+
+    async function doLogout() {
+      try {
+        await api('/api/v1/auth/logout', 'POST');
+      } catch {
+        // Ignore network errors during explicit logout
+      }
       accessToken = '';
       isAuthenticated = false;
       isInitialized = true;
@@ -915,19 +965,32 @@
       document.getElementById('login-pass').value = '';
       document.getElementById('login-totp').value = '';
       document.getElementById('login-out').textContent = '';
+      showLoginNotice('');
       toggleDashboardAuto();
       updateSidebar();
       showScreen('SCR-003');
     }
 
     async function api(path, method = 'GET', body = null) {
-      const headers = {};
+      const headers = { 'X-Requested-With': 'JinraiFTPD' };
       if (accessToken) headers['Authorization'] = 'Bearer ' + accessToken;
       if (body !== null) headers['Content-Type'] = 'application/json';
-      const res = await fetch(path, { method, headers, body: body !== null ? JSON.stringify(body) : null });
+      const res = await fetch(path, {
+        method,
+        credentials: 'same-origin',
+        headers,
+        body: body !== null ? JSON.stringify(body) : null
+      });
       const text = await res.text();
-      try { return { ok: res.ok, status: res.status, statusText: res.statusText, data: JSON.parse(text) }; }
-      catch { return { ok: res.ok, status: res.status, statusText: res.statusText, data: text }; }
+      let parsed;
+      try { parsed = JSON.parse(text); }
+      catch { parsed = text; }
+
+      if (res.status === 401 && isAuthenticated && !path.startsWith('/api/v1/auth/')) {
+        handleSessionExpired('セッションがタイムアウトしたか、サーバーが再起動されました。');
+      }
+
+      return { ok: res.ok, status: res.status, statusText: res.statusText, data: parsed };
     }
 
     function extractApiError(r) {
@@ -1003,8 +1066,8 @@
         if (!totpRes.ok) { document.getElementById('bs-err').textContent = extractApiError(totpRes); return; }
         authData = totpRes.data;
       }
-      if (authData && authData.accessToken) {
-        accessToken = authData.accessToken;
+      if (authData && (authData.accessToken || authData.username)) {
+        accessToken = '';
         document.getElementById('bs-pass').value = '';
         document.getElementById('bs-verify-totp').value = '';
         document.getElementById('status-user').textContent = authData.username;
@@ -1189,22 +1252,27 @@
     }
 
     async function doLogin() {
+      showLoginNotice('');
       const r = await api('/api/v1/auth/login', 'POST', { username: v('login-user'), password: v('login-pass') });
       out('login-out', r.data);
       if (r.ok && r.data.requiresMfa) {
         document.getElementById('login-mfa-token').value = r.data.mfaToken;
         document.getElementById('mfa-box').classList.remove('hidden');
-      } else if (r.ok && r.data.accessToken) {
-        accessToken = r.data.accessToken;
+      } else if (r.ok && (r.data.accessToken || r.data.username)) {
+        accessToken = '';
+        document.getElementById('login-pass').value = '';
         setAuth(r.data.username, r.data.role);
       }
     }
 
     async function doTotp() {
+      showLoginNotice('');
       const r = await api('/api/v1/auth/totp', 'POST', { mfaToken: v('login-mfa-token'), code: v('login-totp') });
       out('login-out', r.data);
-      if (r.ok && r.data.accessToken) {
-        accessToken = r.data.accessToken;
+      if (r.ok && (r.data.accessToken || r.data.username)) {
+        accessToken = '';
+        document.getElementById('login-pass').value = '';
+        document.getElementById('login-totp').value = '';
         setAuth(r.data.username, r.data.role);
       }
     }
@@ -1213,6 +1281,7 @@
       isInitialized = true;
       isAuthenticated = true;
       currentRole = r || 'Auditor';
+      showLoginNotice('');
       document.getElementById('status-user').textContent = u;
       document.getElementById('status-role').textContent = currentRole;
       updateSidebar();
@@ -2058,6 +2127,33 @@
       else settingsExIps.splice(idx, 1);
       renderSettingsIpLists();
     }
+    const SESSION_TIMEOUT_PRESETS = [0, 30, 60, 300, 600, 1800, 3600];
+    function toggleCustomSessionTimeout() {
+      const preset = v('s-session-timeout-preset');
+      document.getElementById('s-session-timeout-custom-wrap').classList.toggle('hidden', preset !== 'custom');
+    }
+    function applySessionTimeoutToUi(sec) {
+      const n = Number(sec || 0);
+      if (SESSION_TIMEOUT_PRESETS.includes(n)) {
+        document.getElementById('s-session-timeout-preset').value = String(n);
+      } else if (n > 0) {
+        document.getElementById('s-session-timeout-preset').value = 'custom';
+        document.getElementById('s-session-timeout-custom-min').value = String(Math.max(1, Math.round(n / 60)));
+      } else {
+        document.getElementById('s-session-timeout-preset').value = '0';
+      }
+      toggleCustomSessionTimeout();
+    }
+    function readSessionTimeoutSecondsFromUi() {
+      const preset = v('s-session-timeout-preset');
+      if (preset === 'custom') {
+        const mins = Number(v('s-session-timeout-custom-min'));
+        if (!Number.isFinite(mins) || mins < 1) return -1;
+        return Math.round(mins) * 60;
+      }
+      return Number(preset || 0);
+    }
+
     async function loadSettings() {
       const r = await api('/api/v1/settings');
       out('settings-out', r.data);
@@ -2105,6 +2201,7 @@
         document.getElementById('s-log-level').value = (d.fileLogLevel || 'INFO').toUpperCase();
         document.getElementById('s-log-maxmb').value = d.maxLogFileSizeMb ?? 50;
         document.getElementById('s-log-retention').value = String(d.logRetentionDays ?? 0);
+        applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
         togglePlainWarn();
@@ -2115,6 +2212,11 @@
       const plainEnabled = document.getElementById('s-plain').checked;
       const maxNormal = Number(v('s-maxc'));
       const checkedIp = document.querySelector('input[name="s-ipcheck"]:checked');
+      const sessionTimeoutSec = readSessionTimeoutSecondsFromUi();
+      if (sessionTimeoutSec < 0) {
+        out('settings-out', '管理画面セッションタイムアウトの任意分数は 1 分以上の数値を指定してください。');
+        return;
+      }
       const r = await api('/api/v1/settings', 'PUT', {
         ftpPort: explicitPort,
         explicitFtpsEnabled: document.getElementById('s-exp-en').checked,
@@ -2159,7 +2261,8 @@
         logDirectory: v('s-log-dir').trim() || 'logs',
         fileLogLevel: v('s-log-level') || 'INFO',
         maxLogFileSizeMb: Number(v('s-log-maxmb') || 50),
-        logRetentionDays: Number(v('s-log-retention') || 0)
+        logRetentionDays: Number(v('s-log-retention') || 0),
+        adminSessionTimeoutSeconds: sessionTimeoutSec
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {
@@ -2194,7 +2297,18 @@
       } catch {
         // Fallback to login state
       }
+
       isInitialized = true;
+      try {
+        const sess = await api('/api/v1/auth/session');
+        if (sess.ok && sess.data && sess.data.authenticated) {
+          setAuth(sess.data.username, sess.data.role);
+          return;
+        }
+      } catch {
+        // Ignore and fall back to login
+      }
+
       isAuthenticated = false;
       updateSidebar();
       showScreen('SCR-003');

@@ -251,6 +251,9 @@
         <!-- SCR-003 -->
         <StackPanel Spacing="8" IsVisible="{Binding IsScr003}">
           <TextBlock Text="JinraiFTPD 管理者ログイン / MFA" FontSize="15" FontWeight="SemiBold" Foreground="#38BDF8" />
+          <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="10" IsVisible="{Binding LoginNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="{Binding LoginNoticeMessage}" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
+          </Border>
           <TextBox Watermark="ユーザー名" Text="{Binding LoginUsername}" />
           <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" />
           <Button Content="ログイン" Command="{Binding LoginCommand}" />
@@ -555,7 +558,7 @@
                   <TextBox Watermark="ホーム仮想パス" Text="{Binding DetailHomePath}" IsEnabled="{Binding DetailUseCustomFs}" />
                   <TextBlock Text="仮想マウント・権限概要:" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding DetailVfsSummary}" TextWrapping="Wrap" />
-                  <Button Content="ACLマトリクス（SCR-031）へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
+                  <Button Content="VFS &amp; ACL 管理（SCR-030）へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
                 </StackPanel>
               </Grid>
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
@@ -835,6 +838,18 @@
                     <RadioButton GroupName="Scr040IpCheck" Content="接続中（厳格）" IsChecked="{Binding IsIpCheckStrict}" />
                     <RadioButton GroupName="Scr040IpCheck" Content="ログイン後" IsChecked="{Binding IsIpCheckAfterLogin}" />
                     <RadioButton GroupName="Scr040IpCheck" Content="チェックしない" IsChecked="{Binding IsIpCheckNone}" />
+                  </StackPanel>
+                  <TextBlock Text="管理画面セッションタイムアウト (adminSessionTimeoutSeconds):" Margin="0,8,0,0" FontWeight="SemiBold" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox Width="200" ItemsSource="{Binding SessionTimeoutOptions}" SelectedItem="{Binding SelectedSessionTimeoutOption}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+SessionTimeoutOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <NumericUpDown Minimum="1" Maximum="525600" Value="{Binding SettingCustomSessionTimeoutMinutes}" Width="110" IsVisible="{Binding IsCustomSessionTimeoutSelected}" />
+                    <TextBlock Text="分" VerticalAlignment="Center" IsVisible="{Binding IsCustomSessionTimeoutSelected}" />
                   </StackPanel>
                 </StackPanel>
               </Grid>

@@ -194,5 +194,103 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         HttpResponseMessage replay = await _client!.PostAsJsonAsync("/api/v1/auth/pubkey/verify", verifyReq);
         replay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
+
+    [Fact]
+    public async Task ST010_CookieSession_PersistsAcrossRequestsEnforcesCsrfAndRevokesOnLogout()
+    {
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+            db.AdminUsers.Add(new AdminUserEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Username = "cookieadmin",
+                PasswordHash = hasher.HashPassword("CookiePass!123"),
+                Role = ManagementRbac.RoleSuperAdmin,
+                TotpEnabled = false,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // 1) Login issues HttpOnly + Secure + SameSite=Strict persistent cookie jinrai_session
+        HttpResponseMessage loginResp = await _client!.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("cookieadmin", "CookiePass!123"));
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        loginResp.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? setCookies).Should().BeTrue();
+        string sessionSetCookie = setCookies!.Single(c => c.StartsWith($"{ManagementSessionService.SessionCookieName}=", StringComparison.Ordinal));
+        sessionSetCookie.ToLowerInvariant().Should().Contain("httponly");
+        sessionSetCookie.ToLowerInvariant().Should().Contain("secure");
+        sessionSetCookie.ToLowerInvariant().Should().Contain("samesite=strict");
+        sessionSetCookie.ToLowerInvariant().Should().Contain("path=/");
+        sessionSetCookie.ToLowerInvariant().Should().Contain("expires=");
+
+        string cookiePair = sessionSetCookie.Split(';')[0];
+
+        // 2) GET /api/v1/auth/session succeeds with Cookie alone (F5 / browser reopen restore)
+        using (var sessReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/session"))
+        {
+            sessReq.Headers.Add("Cookie", cookiePair);
+            HttpResponseMessage sessResp = await _client!.SendAsync(sessReq);
+            sessResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            SessionStatusResponse? status = await sessResp.Content.ReadFromJsonAsync<SessionStatusResponse>();
+            status.Should().NotBeNull();
+            status!.Authenticated.Should().BeTrue();
+            status.Username.Should().Be("cookieadmin");
+            status.Role.Should().Be(ManagementRbac.RoleSuperAdmin);
+            status.SessionTimeoutSeconds.Should().Be(0);
+        }
+
+        // 3) State-changing request with Cookie but WITHOUT X-Requested-With or same Origin -> 403 CSRF rejected
+        var updatePayload = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10,
+            AdminSessionTimeoutSeconds: 300);
+
+        using (var csrfFailReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            csrfFailReq.Headers.Add("Cookie", cookiePair);
+            csrfFailReq.Content = JsonContent.Create(updatePayload);
+            HttpResponseMessage csrfFailResp = await _client.SendAsync(csrfFailReq);
+            csrfFailResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        // 4) State-changing request with Cookie + X-Requested-With: JinraiFTPD succeeds & updates timeout
+        using (var csrfOkReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            csrfOkReq.Headers.Add("Cookie", cookiePair);
+            csrfOkReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            csrfOkReq.Content = JsonContent.Create(updatePayload);
+            HttpResponseMessage csrfOkResp = await _client.SendAsync(csrfOkReq);
+            csrfOkResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            ServerSettingsDto? saved = await csrfOkResp.Content.ReadFromJsonAsync<ServerSettingsDto>();
+            saved.Should().NotBeNull();
+            saved!.AdminSessionTimeoutSeconds.Should().Be(300);
+        }
+
+        // 5) POST /api/v1/auth/logout deletes server session and clears Cookie; subsequent /auth/session -> 401
+        using (var logoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout"))
+        {
+            logoutReq.Headers.Add("Cookie", cookiePair);
+            logoutReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage logoutResp = await _client.SendAsync(logoutReq);
+            logoutResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var afterLogoutReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/session"))
+        {
+            afterLogoutReq.Headers.Add("Cookie", cookiePair);
+            HttpResponseMessage afterLogoutResp = await _client.SendAsync(afterLogoutReq);
+            afterLogoutResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+    }
 }
 

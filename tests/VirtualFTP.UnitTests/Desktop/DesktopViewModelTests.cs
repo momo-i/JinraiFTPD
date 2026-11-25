@@ -141,7 +141,7 @@ public sealed class DesktopViewModelTests
         vm2.ActiveScreenId.Should().Be("SCR-010");
 
         // ログアウト -> 状態3へ復帰
-        vm2.Logout();
+        await vm2.LogoutAsync();
         vm2.IsAuthenticated.Should().BeFalse();
         vm2.IsServerConnected.Should().BeTrue();
         vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001", "SCR-003");
@@ -149,11 +149,34 @@ public sealed class DesktopViewModelTests
 
         // サーバー切断 -> 状態1へ復帰
         vm2.ApplyAuthenticatedSession("admin", "SuperAdmin");
-        vm2.DisconnectServer();
+        await vm2.DisconnectServerAsync();
         vm2.IsServerConnected.Should().BeFalse();
         vm2.IsAuthenticated.Should().BeFalse();
         vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001");
         vm2.ActiveScreenId.Should().Be("SCR-001");
+    }
+
+    [Fact]
+    public void UI008_MainWindowViewModel_SessionTimeoutPresetsAndExpiredSessionParity()
+    {
+        var vm = new MainWindowViewModel();
+        vm.Title.Should().Be("JinraiFTPD");
+        vm.SettingServerName.Should().Be("JinraiFTPD");
+        vm.SessionTimeoutOptions.Select(o => o.Seconds).Should().Equal(0, 30, 60, 300, 600, 1800, 3600, null);
+        vm.SelectedSessionTimeoutOption!.Seconds.Should().Be(0);
+        vm.IsCustomSessionTimeoutSelected.Should().BeFalse();
+
+        vm.SelectedSessionTimeoutOption = vm.SessionTimeoutOptions[^1];
+        vm.IsCustomSessionTimeoutSelected.Should().BeTrue();
+
+        vm.LogRetentionOptions.Select(o => o.Days).Should().Equal(0, 7, 30, 365);
+
+        vm.ApplyAuthenticatedSession("superadmin", "SuperAdmin");
+        vm.IsAuthenticated.Should().BeTrue();
+        vm.HandleSessionExpired();
+        vm.IsAuthenticated.Should().BeFalse();
+        vm.ActiveScreenId.Should().Be("SCR-003");
+        vm.LoginNoticeMessage.Should().Contain("タイムアウト");
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

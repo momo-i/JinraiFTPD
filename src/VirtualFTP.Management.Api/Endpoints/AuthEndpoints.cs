@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -153,6 +154,7 @@ public static class AuthEndpoints
             }
 
             AdminSessionInfo session = sessions.CreateSession(admin.Id, admin.Username, admin.Role);
+            AppendSessionCookie(http, session.Token);
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", admin.Id.ToString("D"), GetClientIp(http),
                 "ADMIN_LOGIN", $"admin:{admin.Username}", "Success", "{}"), ct);
@@ -204,6 +206,7 @@ public static class AuthEndpoints
             }
 
             AdminSessionInfo session = sessions.CreateSession(challenge.AdminUserId, challenge.Username, challenge.Role);
+            AppendSessionCookie(http, session.Token);
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", challenge.AdminUserId.ToString("D"), GetClientIp(http),
                 "ADMIN_LOGIN_MFA", $"admin:{challenge.Username}", "Success", "{}"), ct);
@@ -258,6 +261,7 @@ public static class AuthEndpoints
             }
 
             AdminSessionInfo session = sessions.CreateSession(cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role);
+            AppendSessionCookie(http, session.Token);
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", cred.AdminUser.Id.ToString("D"), GetClientIp(http),
                 "ADMIN_LOGIN_PASSKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
@@ -327,6 +331,7 @@ public static class AuthEndpoints
             }
 
             AdminSessionInfo session = sessions.CreateSession(cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role);
+            AppendSessionCookie(http, session.Token);
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", cred.AdminUser.Id.ToString("D"), GetClientIp(http),
                 "ADMIN_LOGIN_PUBKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
@@ -359,9 +364,87 @@ public static class AuthEndpoints
             Guid adminId = superAdmin?.Id ?? Guid.Empty;
             string username = superAdmin?.Username ?? "local-admin";
             AdminSessionInfo session = sessions.CreateSession(adminId, username, ManagementRbac.RoleSuperAdmin);
+            AppendSessionCookie(http, session.Token);
 
             return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
+
+        group.MapGet("/auth/session", (ManagementSessionService sessions, HttpContext http) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true)
+            {
+                if (http.Request.Cookies.ContainsKey(ManagementSessionService.SessionCookieName))
+                {
+                    DeleteSessionCookie(http);
+                }
+
+                return Results.Json(
+                    new { error = "セッションがタイムアウトしたか、サーバーが再起動されました。" },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            string? idRaw = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            Guid adminId = Guid.TryParse(idRaw, out Guid parsed) ? parsed : Guid.Empty;
+            string username = http.User.FindFirstValue(ClaimTypes.Name) ?? "admin";
+            string role = http.User.FindFirstValue(ClaimTypes.Role) ?? ManagementRbac.RoleAuditor;
+
+            return Results.Ok(new SessionStatusResponse(true, adminId, username, role, sessions.SessionTimeoutSeconds));
+        });
+
+        group.MapPost("/auth/logout", async (
+            ManagementSessionService sessions,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            string? token = http.Items.TryGetValue(AdminAuthMiddleware.SessionTokenItemKey, out object? item) && item is string s
+                ? s
+                : AdminAuthMiddleware.ExtractBearerToken(http.Request)
+                  ?? (http.Request.Cookies.TryGetValue(ManagementSessionService.SessionCookieName, out string? cookieVal) ? cookieVal : null);
+
+            sessions.RevokeSession(token);
+            DeleteSessionCookie(http);
+
+            if (http.User.Identity?.IsAuthenticated == true)
+            {
+                string actorId = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+                string username = http.User.FindFirstValue(ClaimTypes.Name) ?? "admin";
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", actorId, GetClientIp(http),
+                    "ADMIN_LOGOUT", $"admin:{username}", "Success", "{}"), ct);
+            }
+
+            return Results.Ok(new { loggedOut = true });
+        });
+    }
+
+    internal static void AppendSessionCookie(HttpContext http, string sessionToken)
+    {
+        http.Response.Cookies.Append(
+            ManagementSessionService.SessionCookieName,
+            sessionToken,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+                IsEssential = true,
+                Expires = DateTimeOffset.UtcNow.AddDays(365),
+            });
+    }
+
+    internal static void DeleteSessionCookie(HttpContext http)
+    {
+        http.Response.Cookies.Delete(
+            ManagementSessionService.SessionCookieName,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+            });
     }
 
     internal static string GetClientIp(HttpContext http) =>

@@ -22,15 +22,46 @@ public sealed record PendingMfaChallenge(
 
 public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
 {
-    private readonly ConcurrentDictionary<string, AdminSessionInfo> _sessions = new(StringComparer.Ordinal);
+    public const string SessionCookieName = "jinrai_session";
+    public const string CsrfHeaderName = "X-Requested-With";
+    public const string CsrfHeaderExpectedValue = "JinraiFTPD";
+
+    private sealed class SessionEntry(
+        string token,
+        Guid adminUserId,
+        string username,
+        string role,
+        DateTimeOffset createdAtUtc)
+    {
+        public string Token { get; } = token;
+        public Guid AdminUserId { get; } = adminUserId;
+        public string Username { get; } = username;
+        public string Role { get; } = role;
+        public DateTimeOffset CreatedAtUtc { get; } = createdAtUtc;
+        public long LastAccessedTicks = createdAtUtc.UtcTicks;
+    }
+
+    private readonly ConcurrentDictionary<string, SessionEntry> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, PendingMfaChallenge> _mfaChallenges = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _passkeyChallenges = new(StringComparer.Ordinal);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private int _sessionTimeoutSeconds;
     private string? _bootstrapToken = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24));
     private string? _localBootstrapToken = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24));
 
     public string? CurrentBootstrapToken => _bootstrapToken;
     public string? CurrentLocalBootstrapToken => _localBootstrapToken;
+
+    /// <summary>
+    /// Sliding session idle timeout in seconds. 0 means infinite (valid until explicit logout or server restart).
+    /// </summary>
+    public int SessionTimeoutSeconds => Volatile.Read(ref _sessionTimeoutSeconds);
+
+    public void ConfigureSessionTimeout(int timeoutSeconds)
+    {
+        int normalized = timeoutSeconds <= 0 ? 0 : Math.Clamp(timeoutSeconds, 30, 31_536_000);
+        Volatile.Write(ref _sessionTimeoutSeconds, normalized);
+    }
 
     public void SetTokensForTesting(string? bootstrapToken, string? localBootstrapToken)
     {
@@ -108,32 +139,54 @@ public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
     public AdminSessionInfo CreateSession(Guid adminUserId, string username, string role)
     {
         string token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        var session = new AdminSessionInfo(
-            token,
-            adminUserId,
-            username,
-            role,
-            _timeProvider.GetUtcNow().AddHours(8));
-        _sessions[token] = session;
-        return session;
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        var entry = new SessionEntry(token, adminUserId, username, role, now);
+        _sessions[token] = entry;
+        return ToInfo(entry, now);
     }
 
     public bool TryValidateSession(string token, out AdminSessionInfo? session)
     {
-        if (string.IsNullOrWhiteSpace(token) || !_sessions.TryGetValue(token, out session))
+        if (string.IsNullOrWhiteSpace(token) || !_sessions.TryGetValue(token, out SessionEntry? entry))
         {
             session = null;
             return false;
         }
 
-        if (_timeProvider.GetUtcNow() > session.ExpiresAtUtc)
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        int timeoutSec = Volatile.Read(ref _sessionTimeoutSeconds);
+        if (timeoutSec > 0)
         {
-            _sessions.TryRemove(token, out _);
-            session = null;
-            return false;
+            var lastAccessed = new DateTimeOffset(Interlocked.Read(ref entry.LastAccessedTicks), TimeSpan.Zero);
+            if ((now - lastAccessed) > TimeSpan.FromSeconds(timeoutSec))
+            {
+                _sessions.TryRemove(token, out _);
+                session = null;
+                return false;
+            }
         }
 
+        // Sliding window: refresh last access timestamp on valid request
+        Interlocked.Exchange(ref entry.LastAccessedTicks, now.UtcTicks);
+        session = ToInfo(entry, now);
         return true;
+    }
+
+    public bool RevokeSession(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        return _sessions.TryRemove(token, out _);
+    }
+
+    private AdminSessionInfo ToInfo(SessionEntry entry, DateTimeOffset now)
+    {
+        int timeoutSec = Volatile.Read(ref _sessionTimeoutSeconds);
+        DateTimeOffset expiresAt = timeoutSec > 0 ? now.AddSeconds(timeoutSec) : now.AddYears(1);
+        return new AdminSessionInfo(entry.Token, entry.AdminUserId, entry.Username, entry.Role, expiresAt);
     }
 
     public static string HashApiToken(string rawToken)
@@ -142,4 +195,3 @@ public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
         return Convert.ToHexStringLower(hash);
     }
 }
-

@@ -91,11 +91,13 @@ using (IServiceScope scope = app.Services.CreateScope())
     }
 
     var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");
+    var sessionSvcForStartup = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
     if (settingRow is not null)
     {
         var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
         var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
         store.Initialize(snapshot);
+        sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
         telemetrySvc.ConfigureFileLogging(
             snapshot.EnableFileLogging,
             snapshot.LogDirectory,
@@ -105,6 +107,7 @@ using (IServiceScope scope = app.Services.CreateScope())
     }
     else
     {
+        sessionSvcForStartup.ConfigureSessionTimeout(0);
         telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
     }
 

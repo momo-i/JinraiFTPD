@@ -43,8 +43,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel(ManagementApiClient apiClient)
     {
         _apiClient = apiClient;
+        _apiClient.OnUnauthorized = HandleSessionExpired;
+        _selectedDashboardInterval = DashboardIntervalOptions[0];
+        _selectedDashboardLogLevel = DashboardLogLevelOptions[0];
         _selectedTlsPolicyOption = TlsPolicyOptions[0];
         _selectedLogRetentionOption = LogRetentionOptions[0];
+        _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
         RefreshNavigationItems();
     }
 
@@ -225,6 +229,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isMfaRequired;
+
+    [ObservableProperty]
+    private string _loginNoticeMessage = string.Empty;
 
     // SCR-010 3-Pane Dashboard
     public sealed record DashboardIntervalOption(int Seconds, string Label);
@@ -620,6 +627,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string? _selectedExcludedIp;
     [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
 
+    public sealed record SessionTimeoutOption(int? Seconds, string Label);
+    public IReadOnlyList<SessionTimeoutOption> SessionTimeoutOptions { get; } =
+    [
+        new(0, "無限 (0秒 / 規定)"),
+        new(30, "30秒"),
+        new(60, "1分"),
+        new(300, "5分"),
+        new(600, "10分"),
+        new(1800, "30分"),
+        new(3600, "60分"),
+        new(null, "任意の分数指定"),
+    ];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomSessionTimeoutSelected))]
+    private SessionTimeoutOption? _selectedSessionTimeoutOption;
+
+    [ObservableProperty]
+    private int _settingCustomSessionTimeoutMinutes = 15;
+
+    public bool IsCustomSessionTimeoutSelected => SelectedSessionTimeoutOption?.Seconds is null;
+
     public sealed record LogRetentionOption(int Days, string Label);
     public IReadOnlyList<LogRetentionOption> LogRetentionOptions { get; } =
     [
@@ -714,6 +743,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ServerProfile.IsValidHttpsUrl(ConnectedServerUrl))
         {
             _apiClient = ManagementApiClient.Create(ConnectedServerUrl, value);
+            _apiClient.OnUnauthorized = HandleSessionExpired;
         }
     }
 
@@ -741,7 +771,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsServerConnected = true;
         IsInitialized = true;
         IsAuthenticated = true;
+        LoginNoticeMessage = string.Empty;
         SelectedDashboardInterval ??= DashboardIntervalOptions[0];
+        SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
         RefreshNavigationItems();
         NavigateToScreenId("SCR-010");
         UpdateDashboardPollingLoop();
@@ -802,29 +834,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    public void DisconnectServer()
+    public void HandleSessionExpired()
     {
-        _apiClient.SetBearerToken(null);
-        IsServerConnected = false;
-        IsInitialized = false;
-        IsAuthenticated = false;
-        IsMfaRequired = false;
-        PendingMfaToken = null;
-        CurrentUsername = "未ログイン";
-        CurrentRole = "Guest";
-        LoginPassword = string.Empty;
-        LoginTotpCode = string.Empty;
-        HostEngineStatus = "Host: Disconnected";
-        UpdateDashboardPollingLoop();
-        RefreshNavigationItems();
-        NavigateToScreenId("SCR-001");
-        OperationFeedback = "サーバーから切断しました。接続先サーバーを選択してください。";
-    }
-
-    [RelayCommand]
-    public void Logout()
-    {
+        if (!IsAuthenticated) return;
         _apiClient.SetBearerToken(null);
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
@@ -835,6 +847,48 @@ public sealed partial class MainWindowViewModel : ObservableObject
         PendingMfaToken = null;
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
+        LoginNoticeMessage = "セッションがタイムアウトしたか、サーバーが再起動されました。";
+        UpdateDashboardPollingLoop();
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-003");
+        OperationFeedback = LoginNoticeMessage;
+    }
+
+    [RelayCommand]
+    public async Task DisconnectServerAsync()
+    {
+        await _apiClient.LogoutAsync();
+        IsServerConnected = false;
+        IsInitialized = false;
+        IsAuthenticated = false;
+        IsMfaRequired = false;
+        PendingMfaToken = null;
+        CurrentUsername = "未ログイン";
+        CurrentRole = "Guest";
+        LoginPassword = string.Empty;
+        LoginTotpCode = string.Empty;
+        LoginNoticeMessage = string.Empty;
+        HostEngineStatus = "Host: Disconnected";
+        UpdateDashboardPollingLoop();
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-001");
+        OperationFeedback = "サーバーから切断しました。接続先サーバーを選択してください。";
+    }
+
+    [RelayCommand]
+    public async Task LogoutAsync()
+    {
+        await _apiClient.LogoutAsync();
+        CurrentUsername = "未ログイン";
+        CurrentRole = "Guest";
+        IsAuthenticated = false;
+        IsServerConnected = true;
+        IsInitialized = true;
+        IsMfaRequired = false;
+        PendingMfaToken = null;
+        LoginPassword = string.Empty;
+        LoginTotpCode = string.Empty;
+        LoginNoticeMessage = string.Empty;
         UpdateDashboardPollingLoop();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
@@ -931,11 +985,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         ActiveScreenId = item.ScreenId;
         ActiveScreenTitle = item.Title;
-        if (item.ScreenId == "SCR-010" && IsAuthenticated)
+        if (!IsAuthenticated) return;
+
+        if (item.ScreenId == "SCR-010")
         {
             _ = RefreshDashboardAsync();
         }
-        else if (item.ScreenId == "SCR-040" && IsAuthenticated)
+        else if (item.ScreenId == "SCR-020")
+        {
+            _ = LoadUsersAsync();
+        }
+        else if (item.ScreenId == "SCR-030")
+        {
+            _ = LoadMountsAsync();
+            _ = LoadAclsAsync();
+        }
+        else if (item.ScreenId == "SCR-040")
         {
             _ = LoadSettingsAsync();
         }
@@ -953,6 +1018,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         ConnectedServerUrl = NewProfileUrl.Trim();
         _apiClient = ManagementApiClient.Create(ConnectedServerUrl, AllowSelfSignedSsl);
+        _apiClient.OnUnauthorized = HandleSessionExpired;
         ProfileValidationMessage = $"Connected endpoint set to {ConnectedServerUrl}";
         await CheckBootstrapAndNavigateAsync(ct);
     }
@@ -2461,6 +2527,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
         SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
 
+        SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
+        if (matchedTimeout is not null)
+        {
+            SelectedSessionTimeoutOption = matchedTimeout;
+        }
+        else if (d.AdminSessionTimeoutSeconds > 0)
+        {
+            SelectedSessionTimeoutOption = SessionTimeoutOptions[^1];
+            SettingCustomSessionTimeoutMinutes = Math.Max(1, (int)Math.Round(d.AdminSessionTimeoutSeconds / 60.0));
+        }
+        else
+        {
+            SelectedSessionTimeoutOption = SessionTimeoutOptions[0];
+        }
+
         SettingGenerationText = $"ConfigGeneration: {d.Generation}";
         OperationFeedback = $"サーバー設定を読み込みました (Generation={d.Generation})。";
     });
@@ -2469,6 +2550,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task SaveSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         string tlsPolicy = SelectedTlsPolicyOption?.Value ?? SettingTlsVersionPolicy;
+        int sessionTimeoutSec = SelectedSessionTimeoutOption?.Seconds is int presetSec
+            ? presetSec
+            : Math.Max(1, SettingCustomSessionTimeoutMinutes) * 60;
         DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(new DesktopServerSettings(
             FtpPort: SettingFtpPort,
             ImplicitFtpsPort: SettingImplicitFtpsPort,
@@ -2514,7 +2598,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             LogDirectory: string.IsNullOrWhiteSpace(SettingLogDirectory) ? "logs" : SettingLogDirectory.Trim(),
             FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
             MaxLogFileSizeMb: SettingMaxLogFileSizeMb,
-            LogRetentionDays: SelectedLogRetentionOption?.Days ?? 0), ct);
+            LogRetentionDays: SelectedLogRetentionOption?.Days ?? 0,
+            AdminSessionTimeoutSeconds: sessionTimeoutSec), ct);
 
         if (saved is null)
         {
@@ -2559,6 +2644,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         try
         {
             await action();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized && IsAuthenticated)
+        {
+            HandleSessionExpired();
         }
         catch (Exception ex)
         {

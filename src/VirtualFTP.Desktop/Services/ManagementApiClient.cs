@@ -157,7 +157,15 @@ public sealed record DesktopServerSettings(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0);
+    int LogRetentionDays = 0,
+    int AdminSessionTimeoutSeconds = 0);
+
+public sealed record DesktopSessionStatus(
+    bool Authenticated,
+    Guid AdminUserId,
+    string Username,
+    string Role,
+    int SessionTimeoutSeconds);
 
 public sealed record DesktopCertificate(Guid Id, string Name, string Usage, DateTimeOffset NotAfterUtc, bool IsActive);
 
@@ -231,6 +239,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     private string? _bearerToken;
 
     public string? LastErrorMessage { get; private set; }
+    public Action? OnUnauthorized { get; set; }
+
+    private void CheckUnauthorized(HttpResponseMessage resp)
+    {
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && !string.IsNullOrEmpty(_bearerToken))
+        {
+            OnUnauthorized?.Invoke();
+        }
+    }
 
     private async Task<string> ReadErrorMessageAsync(HttpResponseMessage resp, CancellationToken ct)
     {
@@ -285,6 +302,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         var http = new HttpClient(handler) { BaseAddress = new Uri(baseUrl.TrimEnd('/')) };
+        http.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "JinraiFTPD");
         return new ManagementApiClient(http);
     }
 
@@ -400,6 +418,32 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 
         SetBearerToken(payload.AccessToken);
         return new AuthSessionResult(true, false, null, payload.AccessToken, payload.Username, payload.Role, null);
+    }
+
+    public async Task<DesktopSessionStatus?> GetSessionStatusAsync(CancellationToken ct = default)
+    {
+        HttpResponseMessage resp = await httpClient.GetAsync("/api/v1/auth/session", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return null;
+        }
+        return await resp.Content.ReadFromJsonAsync<DesktopSessionStatus>(ct);
+    }
+
+    public async Task LogoutAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            await httpClient.PostAsync("/api/v1/auth/logout", null, ct);
+        }
+        catch
+        {
+            // Best-effort logout notification to server
+        }
+        finally
+        {
+            SetBearerToken(null);
+        }
     }
 
     public async Task<DesktopSystemStatus?> GetSystemStatusAsync(CancellationToken ct = default) =>
@@ -721,9 +765,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             logDirectory = req.LogDirectory,
             fileLogLevel = req.FileLogLevel,
             maxLogFileSizeMb = req.MaxLogFileSizeMb,
+            logRetentionDays = req.LogRetentionDays,
+            adminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
+            CheckUnauthorized(resp);
             LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
             return null;
         }

@@ -780,6 +780,9 @@ public static class ManagementResourceEndpoints
 
             await db.SaveChangesAsync(ct);
 
+            var sessionSvc = http.RequestServices.GetService<ManagementSessionService>();
+            sessionSvc?.ConfigureSessionTimeout(normalized.AdminSessionTimeoutSeconds);
+
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             if (telemetry is not null)
             {
@@ -792,7 +795,7 @@ public static class ManagementResourceEndpoints
                 telemetry.AppendLog(
                     VirtualFtpLogLevel.Notice,
                     "SETTINGS",
-                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}).");
+                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}, AdminSessionTimeoutSeconds={normalized.AdminSessionTimeoutSeconds}).");
             }
 
             var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
@@ -1245,7 +1248,8 @@ public static class ManagementResourceEndpoints
         LogDirectory: "logs",
         FileLogLevel: "INFO",
         MaxLogFileSizeMb: 50,
-        LogRetentionDays: 0);
+        LogRetentionDays: 0,
+        AdminSessionTimeoutSeconds: 0);
 
     private static ServerSettingsUpdateRequest NormalizeSettingsRequest(ServerSettingsUpdateRequest req)
     {
@@ -1275,6 +1279,7 @@ public static class ManagementResourceEndpoints
             FileLogLevel = VirtualFtpLogLevelParser.ToLabel(parsedFileLevel),
             MaxLogFileSizeMb = Math.Clamp(req.MaxLogFileSizeMb, 1, 10_240),
             LogRetentionDays = req.LogRetentionDays is 7 or 30 or 365 ? req.LogRetentionDays : 0,
+            AdminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds <= 0 ? 0 : Math.Clamp(req.AdminSessionTimeoutSeconds, 30, 31_536_000),
         };
     }
 
@@ -1329,7 +1334,8 @@ public static class ManagementResourceEndpoints
             LogDirectory: req.LogDirectory,
             FileLogLevel: req.FileLogLevel,
             MaxLogFileSizeMb: req.MaxLogFileSizeMb,
-            LogRetentionDays: req.LogRetentionDays);
+            LogRetentionDays: req.LogRetentionDays,
+            AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds);
     }
 
     public static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(string settingsJson, long generation)
@@ -1395,7 +1401,8 @@ public static class ManagementResourceEndpoints
             LogDirectory: req.LogDirectory,
             FileLogLevel: req.FileLogLevel,
             MaxLogFileSizeMb: req.MaxLogFileSizeMb,
-            LogRetentionDays: req.LogRetentionDays);
+            LogRetentionDays: req.LogRetentionDays,
+            AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds);
     }
 
     private static string GetLocalLanIpv4Addresses()
