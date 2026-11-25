@@ -126,5 +126,5 @@ app.MapGrpcService<EngineIpcService>();
 
 await app.StartAsync();
 IpcTransportConfigurator.ApplyLinuxSocketPermissions(ipcOptions);
-app.Logger.LogInformation("VirtualFTP Management Web UI & API listening on https://0.0.0.0:{Port}", mgmtOptions.HttpsPort);
+app.Logger.LogInformation("JinraiFTPD Management Web UI & API listening on https://0.0.0.0:{Port}", mgmtOptions.HttpsPort);
 await app.WaitForShutdownAsync();

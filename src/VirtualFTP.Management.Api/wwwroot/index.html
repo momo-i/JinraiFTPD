@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VirtualFTP Web Management Console</title>
+  <title>JinraiFTPD</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/app-icon.png" />
   <style>
     :root { --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; --border: #334155; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
@@ -42,7 +44,11 @@
 </head>
 <body>
   <header>
-    <div><strong>VirtualFTP Management</strong> <span id="status-screen">SCR-003</span></div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <img src="/app-icon.png" alt="JinraiFTPD" width="24" height="24" style="border-radius:4px;display:block;" />
+      <strong>JinraiFTPD</strong>
+      <span id="status-screen" class="muted">SCR-003</span>
+    </div>
     <div>
       <span id="status-user">未ログイン</span> |
       <span id="status-role">Guest</span> |
@@ -52,6 +58,13 @@
   </header>
   <div class="shell">
     <nav id="sidebar">
+      <div style="display:flex;align-items:center;gap:10px;padding:6px 8px 12px 8px;margin-bottom:10px;border-bottom:1px solid var(--border);">
+        <img src="/app-icon.png" alt="JinraiFTPD" width="28" height="28" style="border-radius:5px;display:block;" />
+        <div>
+          <div style="font-weight:700;font-size:15px;line-height:1.2;">JinraiFTPD</div>
+          <div class="muted" style="font-size:11px;">Management Console</div>
+        </div>
+      </div>
       <button data-scr="SCR-002" onclick="showScreen('SCR-002')">SCR-002 初回ブートストラップ</button>
       <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">SCR-003 管理者ログイン/MFA</button>
       <button data-scr="SCR-010" onclick="showScreen('SCR-010'); loadDashboard();">SCR-010 ダッシュボード</button>
@@ -65,7 +78,7 @@
     </nav>
     <main>
       <section id="SCR-002" class="card screen hidden">
-        <h2>SCR-002 初回セットアップウィザード</h2>
+        <h2>JinraiFTPD 初回セットアップウィザード (SCR-002)</h2>
         <div id="setup-indicator" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
           <span class="setup-pill" data-s="1" style="padding:4px 10px;border-radius:12px;background:#0284c7;font-size:12px;">Step 1/6: 管理者 &amp; MFA</span>
           <span class="setup-pill" data-s="2" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 2/6: FTPグループ</span>
@@ -229,7 +242,7 @@
       </section>
 
       <section id="SCR-003" class="card screen">
-        <h2>SCR-003 管理者ログイン / MFA</h2>
+        <h2>JinraiFTPD 管理者ログイン / MFA (SCR-003)</h2>
         <input id="login-user" placeholder="Username" />
         <input id="login-pass" type="password" placeholder="Password" />
         <button class="primary" onclick="doLogin()">ログイン</button><br />
@@ -670,7 +683,7 @@
               </div>
               <div>
                 <label>サーバー表示名 / Welcome バナー名 (<code>serverName</code>):</label><br />
-                <input id="s-name" value="VirtualFTP Server" style="width:92%;" />
+                <input id="s-name" value="JinraiFTPD" style="width:92%;" />
               </div>
               <div>
                 <label>TLS バージョンポリシー:</label><br />
@@ -2042,7 +2055,7 @@
       if (r.ok && r.data) {
         const d = r.data;
         document.getElementById('s-bind').value = d.bindAddress || '0.0.0.0';
-        document.getElementById('s-name').value = d.serverName || 'VirtualFTP Server';
+        document.getElementById('s-name').value = d.serverName || 'JinraiFTPD';
         document.getElementById('s-tls-policy').value = d.tlsVersionPolicy || 'Tls12And13';
         document.getElementById('s-exp-en').checked = d.explicitFtpsEnabled ?? true;
         document.getElementById('s-ftp').value = d.explicitFtpsPort ?? d.ftpPort ?? 21;
@@ -2104,7 +2117,7 @@
         managementHttpsPort: Number(v('s-https')),
         requireProtP: document.getElementById('s-protp').checked,
         bindAddress: v('s-bind').trim() || '0.0.0.0',
-        serverName: v('s-name').trim() || 'VirtualFTP Server',
+        serverName: v('s-name').trim() || 'JinraiFTPD',
         tlsVersionPolicy: v('s-tls-policy') || 'Tls12And13',
         pasvExternalIp: v('s-pasv-ext').trim() || null,
         autoDetectExternalIp: document.getElementById('s-auto-ext').checked,

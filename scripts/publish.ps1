@@ -89,16 +89,16 @@ foreach ($rid in $TargetRids) {
     }
 
     if ($isWin) {
-        $serverArchive = Join-Path $ArtifactsDir "virtualftp-server-$rid-v$Version.zip"
-        $desktopArchive = Join-Path $ArtifactsDir "virtualftp-desktop-$rid-v$Version.zip"
+        $serverArchive = Join-Path $ArtifactsDir "jinraiftpd-server-$rid-v$Version.zip"
+        $desktopArchive = Join-Path $ArtifactsDir "jinraiftpd-desktop-$rid-v$Version.zip"
         if (Test-Path $serverArchive) { Remove-Item -Force $serverArchive }
         if (Test-Path $desktopArchive) { Remove-Item -Force $desktopArchive }
 
         Compress-Archive -Path (Join-Path $serverStage "*") -DestinationPath $serverArchive -CompressionLevel Optimal
         Compress-Archive -Path (Join-Path $desktopStage "*") -DestinationPath $desktopArchive -CompressionLevel Optimal
     } else {
-        $serverArchive = Join-Path $ArtifactsDir "virtualftp-server-$rid-v$Version.tar.gz"
-        $desktopArchive = Join-Path $ArtifactsDir "virtualftp-desktop-$rid-v$Version.tar.gz"
+        $serverArchive = Join-Path $ArtifactsDir "jinraiftpd-server-$rid-v$Version.tar.gz"
+        $desktopArchive = Join-Path $ArtifactsDir "jinraiftpd-desktop-$rid-v$Version.tar.gz"
         if (Test-Path $serverArchive) { Remove-Item -Force $serverArchive }
         if (Test-Path $desktopArchive) { Remove-Item -Force $desktopArchive }
 

@@ -46,7 +46,7 @@ public sealed record ServerSettingsRuntimeSnapshot(
     public static ServerSettingsRuntimeSnapshot CreateDefault(long generation = 1) => new(
         Generation: generation,
         BindAddress: "0.0.0.0",
-        ServerName: "VirtualFTP Server",
+        ServerName: "JinraiFTPD",
         TlsVersionPolicy: "Tls12And13",
         ExplicitFtpsEnabled: true,
         ExplicitFtpsPort: 21,

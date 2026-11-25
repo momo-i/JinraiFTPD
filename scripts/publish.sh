@@ -85,8 +85,8 @@ for rid in "${TARGET_RIDS[@]}"; do
   dotnet publish "$DESKTOP_PROJ" -c Release -r "$rid" --self-contained true -p:PublishSingleFile=false -o "$DESKTOP_STAGE"
   chmod 0755 "$DESKTOP_STAGE/VirtualFTP.Desktop"
 
-  tar -czf "$ARTIFACTS_DIR/virtualftp-server-$rid-v$VERSION.tar.gz" -C "$SERVER_STAGE" .
-  tar -czf "$ARTIFACTS_DIR/virtualftp-desktop-$rid-v$VERSION.tar.gz" -C "$DESKTOP_STAGE" .
+  tar -czf "$ARTIFACTS_DIR/jinraiftpd-server-$rid-v$VERSION.tar.gz" -C "$SERVER_STAGE" .
+  tar -czf "$ARTIFACTS_DIR/jinraiftpd-desktop-$rid-v$VERSION.tar.gz" -C "$DESKTOP_STAGE" .
 done
 
 rm -rf "$STAGING_BASE"

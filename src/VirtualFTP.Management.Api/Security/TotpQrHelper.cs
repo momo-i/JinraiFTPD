@@ -6,7 +6,7 @@ public static class TotpQrHelper
 {
     public static (string OtpauthUri, string QrCodeDataUrl) CreateOtpauthAndQr(string username, string totpSecretBase32)
     {
-        string encodedIssuer = Uri.EscapeDataString("VirtualFTP");
+        string encodedIssuer = Uri.EscapeDataString("JinraiFTPD");
         string encodedAccount = Uri.EscapeDataString(username);
         string otpauthUri = $"otpauth://totp/{encodedIssuer}:{encodedAccount}?secret={totpSecretBase32}&issuer={encodedIssuer}&algorithm=SHA1&digits=6&period=30";
 

@@ -58,7 +58,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _isAuthenticated;
 
     [ObservableProperty]
-    private string _title = "VirtualFTP Management Console";
+    private string _title = "JinraiFTPD";
 
     [ObservableProperty]
     private string _connectedServerUrl = "https://127.0.0.1:8443";
@@ -564,7 +564,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<string> ExcludedIps { get; } = [];
 
     [ObservableProperty] private string _settingBindAddress = "0.0.0.0";
-    [ObservableProperty] private string _settingServerName = "VirtualFTP Server";
+    [ObservableProperty] private string _settingServerName = "JinraiFTPD";
     [ObservableProperty] private string _settingTlsVersionPolicy = "Tls12And13";
     [ObservableProperty] private TlsPolicyOption? _selectedTlsPolicyOption;
 
@@ -2397,7 +2397,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         SettingBindAddress = string.IsNullOrWhiteSpace(d.BindAddress) ? "0.0.0.0" : d.BindAddress;
-        SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "VirtualFTP Server" : d.ServerName;
+        SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "JinraiFTPD" : d.ServerName;
         SettingTlsVersionPolicy = d.TlsVersionPolicy;
         SelectedTlsPolicyOption = TlsPolicyOptions.FirstOrDefault(o => o.Value == d.TlsVersionPolicy) ?? TlsPolicyOptions[0];
         SettingExplicitFtpsEnabled = d.ExplicitFtpsEnabled;
@@ -2471,7 +2471,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             PasvExternalIp: string.IsNullOrWhiteSpace(SettingPasvExternalIp) ? null : SettingPasvExternalIp.Trim(),
             IdleTimeoutSeconds: SettingIdleTimeoutSeconds,
             BindAddress: string.IsNullOrWhiteSpace(SettingBindAddress) ? "0.0.0.0" : SettingBindAddress.Trim(),
-            ServerName: string.IsNullOrWhiteSpace(SettingServerName) ? "VirtualFTP Server" : SettingServerName.Trim(),
+            ServerName: string.IsNullOrWhiteSpace(SettingServerName) ? "JinraiFTPD" : SettingServerName.Trim(),
             TlsVersionPolicy: tlsPolicy,
             ExplicitFtpsEnabled: SettingExplicitFtpsEnabled,
             ExplicitFtpsPort: SettingFtpPort,

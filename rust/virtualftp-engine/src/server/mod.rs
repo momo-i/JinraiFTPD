@@ -440,7 +440,7 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
     let (mut reader, mut writer) = tokio::io::split(control_stream);
     let init_limits = ctx.limits_rx.borrow().clone();
     let banner_name = if init_limits.server_name.trim().is_empty() {
-        "VirtualFTP Server"
+        "JinraiFTPD"
     } else {
         init_limits.server_name.trim()
     };
@@ -698,10 +698,10 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                 }
             }
             "HELP" => {
-                let _ = send_reply(&mut writer, 214, "VirtualFTP commands supported.").await;
+                let _ = send_reply(&mut writer, 214, "JinraiFTPD commands supported.").await;
             }
             "STAT" => {
-                let _ = send_reply(&mut writer, 211, "VirtualFTP server status OK.").await;
+                let _ = send_reply(&mut writer, 211, "JinraiFTPD server status OK.").await;
             }
             "PWD" | "XPWD" => {
                 let msg = format!("\"{}\" is current directory.", machine.current_virtual_cwd);

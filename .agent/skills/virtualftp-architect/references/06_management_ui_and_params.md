@@ -1,4 +1,16 @@
-# 06. 管理API多層認証・画面仕様・入力制約ルール
+# 06. 管理API多層認証・画面仕様・ブランディング・入力制約ルール
+
+## 0. プロダクト表示名 (`JinraiFTPD`) ＆ アイコンアセット仕様
+- **プロダクト表示名**: **`JinraiFTPD`**（既存の C# 名前空間 `VirtualFTP.*`・プロジェクト構成・互換性は維持し、表示名・アセンブリタイトル・FTPS バナー・配布パッケージ名へ統一反映する）。
+  - Web UI（`wwwroot/index.html`）の `<title>`、ヘッダー・サイドバーブランド、`SCR-002` / `SCR-003` 画面タイトル、Desktop GUI（`VirtualFTP.Desktop`）のウィンドウタイトル・ヘッダー・サイドバーブランド・`SCR-002` / `SCR-003` 画面タイトルを `JinraiFTPD` へ統一する。
+  - TOTP（`otpauth://`）の Issuer 名は `JinraiFTPD`（`TotpQrHelper`）。既存登録済みアカウントの TOTP 検証（シークレット検証）には影響しない。
+  - `SCR-040` の既定 `serverName` および Rust Engine の FTPS Welcome バナー既定値は `JinraiFTPD`。
+  - リリースパッケージ（`scripts/publish.ps1` / `scripts/publish.sh`）の出力アーカイブ名は `artifacts/jinraiftpd-server-<rid>-v<Version>.zip`（Linux は `.tar.gz`）および `artifacts/jinraiftpd-desktop-<rid>-v<Version>.zip`（Linux は `.tar.gz`）。
+- **アイコンアセット構成（`scripts/generate-icon.ps1` により `assets/app-icon.png` から自動生成）**：
+  - マスター PNG：`assets/app-icon.png`
+  - Windows マルチサイズアイコン：`assets/app-icon.ico`（`16x16`, `32x32`, `48x48`, `64x64`, `128x128`, `256x256` の 6 サイズを内包）。`VirtualFTP.Host.csproj` および `VirtualFTP.Desktop.csproj` の `<ApplicationIcon>..\..\assets\app-icon.ico</ApplicationIcon>` に設定。
+  - Avalonia Desktop UI：`src/VirtualFTP.Desktop/Assets/app-icon.ico`（`MainWindow` の `Icon="avares://VirtualFTP.Desktop/Assets/app-icon.ico"`）および `src/VirtualFTP.Desktop/Assets/app-icon.png`（ヘッダー＆サイドバーのロゴ表示）。
+  - Web 管理 UI：`src/VirtualFTP.Management.Api/wwwroot/favicon.ico`（`<link rel="icon" type="image/x-icon" href="/favicon.ico" />`）および `src/VirtualFTP.Management.Api/wwwroot/app-icon.png`（`<link rel="icon" type="image/png">` およびヘッダー＆サイドバーのロゴ表示）。
 
 ## 1. 管理API (`VirtualFTP.Management.Api`) 多層認証仕様
 1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。連続5回失敗で15分ロックアウト。

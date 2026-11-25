@@ -243,7 +243,7 @@ public sealed class RustEngineSupervisorService(
         }
 
         using var rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=VirtualFTP Server", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var req = new CertificateRequest("CN=JinraiFTPD", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         san.AddIpAddress(IPAddress.Loopback);
         san.AddDnsName("localhost");

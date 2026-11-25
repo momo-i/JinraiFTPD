@@ -39,7 +39,7 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
             HandleIdleTimeoutSeconds = options.HandleIdleTimeoutSeconds,
             MaxHandleLifetimeSeconds = options.MaxHandleLifetimeSeconds,
             GlobalBandwidthLimitBps = globalBps,
-            ServerName = string.IsNullOrWhiteSpace(snapshot.ServerName) ? "VirtualFTP Server" : snapshot.ServerName,
+            ServerName = string.IsNullOrWhiteSpace(snapshot.ServerName) ? "JinraiFTPD" : snapshot.ServerName,
             BindAddress = string.IsNullOrWhiteSpace(snapshot.BindAddress) ? "0.0.0.0" : snapshot.BindAddress,
             TlsVersionPolicy = string.IsNullOrWhiteSpace(snapshot.TlsVersionPolicy) ? "Tls12And13" : snapshot.TlsVersionPolicy,
             ExplicitFtpsEnabled = snapshot.ExplicitFtpsEnabled,

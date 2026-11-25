@@ -5,13 +5,19 @@
         x:Class="VirtualFTP.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}"
+        Icon="avares://VirtualFTP.Desktop/Assets/app-icon.ico"
         Width="1240"
         Height="780">
   <DockPanel>
     <!-- Top Status Bar -->
     <Border DockPanel.Dock="Top" Background="#1E293B" Padding="12,8" BorderBrush="#334155" BorderThickness="0,0,0,1">
       <DockPanel>
-        <TextBlock Text="{Binding ConnectedServerUrl}" Foreground="#38BDF8" FontWeight="SemiBold" DockPanel.Dock="Left" />
+        <StackPanel Orientation="Horizontal" Spacing="8" DockPanel.Dock="Left" VerticalAlignment="Center">
+          <Image Source="avares://VirtualFTP.Desktop/Assets/app-icon.png" Width="22" Height="22" Stretch="Uniform" />
+          <TextBlock Text="JinraiFTPD" Foreground="#F8FAFC" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
+          <TextBlock Text="|" Foreground="#475569" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding ConnectedServerUrl}" Foreground="#38BDF8" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="16" DockPanel.Dock="Right" HorizontalAlignment="Right">
           <TextBlock Text="{Binding CurrentUsername}" Foreground="#F8FAFC" VerticalAlignment="Center" />
           <TextBlock Text="{Binding CurrentRole}" Foreground="#94A3B8" VerticalAlignment="Center" />
@@ -29,17 +35,28 @@
 
     <!-- Left Fixed Navigation Sidebar -->
     <Border DockPanel.Dock="Left" Width="260" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,1,0" Padding="8">
-      <ListBox ItemsSource="{Binding NavigationItems}" Background="Transparent">
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:ScreenNavigationItem">
-            <Button Content="{Binding Title}"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Left"
-                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
-                    CommandParameter="{Binding}" />
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Padding="8,6,8,10" Margin="0,0,0,8" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Image Source="avares://VirtualFTP.Desktop/Assets/app-icon.png" Width="28" Height="28" Stretch="Uniform" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="JinraiFTPD" Foreground="#F8FAFC" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="Management Console" Foreground="#94A3B8" FontSize="11" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <ListBox ItemsSource="{Binding NavigationItems}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ScreenNavigationItem">
+              <Button Content="{Binding Title}"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Left"
+                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
+                      CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
     </Border>
 
     <!-- Main Content Area -->
@@ -60,7 +77,7 @@
         <!-- SCR-002 (6-Step Initial Setup Wizard) -->
         <StackPanel Spacing="10" IsVisible="{Binding IsScr002}">
           <Border Background="#1E293B" BorderBrush="#0284C7" BorderThickness="1" CornerRadius="6" Padding="10">
-            <TextBlock Text="{Binding SetupStepIndicatorText, StringFormat='初回セットアップウィザード ({0})'}" FontWeight="Bold" Foreground="#38BDF8" />
+            <TextBlock Text="{Binding SetupStepIndicatorText, StringFormat='JinraiFTPD 初回セットアップウィザード ({0})'}" FontWeight="Bold" Foreground="#38BDF8" />
           </Border>
 
           <!-- Step 1: SuperAdmin & MFA -->
@@ -233,6 +250,7 @@
 
         <!-- SCR-003 -->
         <StackPanel Spacing="8" IsVisible="{Binding IsScr003}">
+          <TextBlock Text="JinraiFTPD 管理者ログイン / MFA" FontSize="15" FontWeight="SemiBold" Foreground="#38BDF8" />
           <TextBox Watermark="ユーザー名" Text="{Binding LoginUsername}" />
           <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" />
           <Button Content="ログイン" Command="{Binding LoginCommand}" />

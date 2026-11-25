@@ -126,7 +126,7 @@ public sealed record DesktopServerSettings(
     string? PasvExternalIp = null,
     int IdleTimeoutSeconds = 300,
     string BindAddress = "0.0.0.0",
-    string ServerName = "VirtualFTP Server",
+    string ServerName = "JinraiFTPD",
     string TlsVersionPolicy = "Tls12And13",
     bool ExplicitFtpsEnabled = true,
     int ExplicitFtpsPort = 21,

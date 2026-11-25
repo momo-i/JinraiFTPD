@@ -96,7 +96,7 @@ public static class IpcTransportConfigurator
 
         using var rsa = RSA.Create(2048);
         var req = new CertificateRequest(
-            "CN=VirtualFTP Management",
+            "CN=JinraiFTPD Management",
             rsa,
             HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);

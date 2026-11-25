@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <Product>JinraiFTPD</Product>
+    <AssemblyTitle>JinraiFTPD Server Host</AssemblyTitle>
+    <ApplicationIcon>..\..\assets\app-icon.ico</ApplicationIcon>
+  </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="VirtualFTP.IntegrationTests" />
   </ItemGroup>
