@@ -789,13 +789,22 @@
           </div>
         </div>
 
-        <!-- セクション4: ログファイル分離出力設定 -->
+        <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">4. ログファイル分離出力設定（<code>virtualftpd.log</code> / <code>virtualftpd-debug.log</code>）</h3>
+          <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定（<code>jinraiftpd-YYYYMMDD.log</code> / <code>jinraiftpd-debug-YYYYMMDD.log</code>）</h3>
           <div class="grid-2">
             <div>
               <div><label><input type="checkbox" id="s-log-enabled" checked /> ファイルログ出力を有効にする (<code>enableFileLogging</code>)</label></div>
               <div>出力先ディレクトリ (<code>logDirectory</code>): <input id="s-log-dir" value="logs" style="width:200px;" /></div>
+              <div>
+                ログ保持期間（古いログの自動削除） (<code>logRetentionDays</code>):
+                <select id="s-log-retention">
+                  <option value="0" selected>無効 (削除しない)</option>
+                  <option value="7">1週間 (7日)</option>
+                  <option value="30">1か月 (30日)</option>
+                  <option value="365">1年 (365日)</option>
+                </select>
+              </div>
             </div>
             <div>
               <div>
@@ -811,7 +820,7 @@
                 </select>
               </div>
               <div>ローテーション上限 (MB, 既定 50): <input id="s-log-maxmb" type="number" value="50" style="width:100px;" /></div>
-              <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>virtualftpd.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>virtualftpd-debug.log</code> へ分離出力されます。</div>
+              <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>jinraiftpd-YYYYMMDD.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次自動切替で分離出力されます（同日中の上限超過時は <code>.1.log</code> 連番退避）。</div>
             </div>
           </div>
         </div>
@@ -2095,6 +2104,7 @@
         document.getElementById('s-log-dir').value = d.logDirectory || 'logs';
         document.getElementById('s-log-level').value = (d.fileLogLevel || 'INFO').toUpperCase();
         document.getElementById('s-log-maxmb').value = d.maxLogFileSizeMb ?? 50;
+        document.getElementById('s-log-retention').value = String(d.logRetentionDays ?? 0);
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
         togglePlainWarn();
@@ -2148,7 +2158,8 @@
         enableFileLogging: document.getElementById('s-log-enabled').checked,
         logDirectory: v('s-log-dir').trim() || 'logs',
         fileLogLevel: v('s-log-level') || 'INFO',
-        maxLogFileSizeMb: Number(v('s-log-maxmb') || 50)
+        maxLogFileSizeMb: Number(v('s-log-maxmb') || 50),
+        logRetentionDays: Number(v('s-log-retention') || 0)
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {

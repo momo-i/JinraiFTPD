@@ -41,7 +41,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
     bool EnableFileLogging = true,
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
-    int MaxLogFileSizeMb = 50)
+    int MaxLogFileSizeMb = 50,
+    int LogRetentionDays = 0)
 {
     public static ServerSettingsRuntimeSnapshot CreateDefault(long generation = 1) => new(
         Generation: generation,
@@ -84,7 +85,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
         EnableFileLogging: true,
         LogDirectory: "logs",
         FileLogLevel: "INFO",
-        MaxLogFileSizeMb: 50);
+        MaxLogFileSizeMb: 50,
+        LogRetentionDays: 0);
 }
 
 public interface IServerSettingsRuntimeNotifier

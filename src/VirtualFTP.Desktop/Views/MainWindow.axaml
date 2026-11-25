@@ -929,16 +929,26 @@
             </StackPanel>
           </Border>
 
-          <!-- セクション4: ログファイル分離出力設定 -->
+          <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
           <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="4. ログファイル分離出力設定（virtualftpd.log / virtualftpd-debug.log）" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="4. ログファイル分離出力・ローテーション・保持設定（jinraiftpd-YYYYMMDD.log / jinraiftpd-debug-YYYYMMDD.log）" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="6">
                   <CheckBox Content="ファイルログ出力を有効にする (enableFileLogging)" IsChecked="{Binding SettingEnableFileLogging}" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="出力先ディレクトリ:" Width="150" VerticalAlignment="Center" />
                     <TextBox Width="200" Text="{Binding SettingLogDirectory}" Watermark="logs" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="ログ保持期間 (自動削除):" Width="150" VerticalAlignment="Center" />
+                    <ComboBox Width="200" ItemsSource="{Binding LogRetentionOptions}" SelectedItem="{Binding SelectedLogRetentionOption}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+LogRetentionOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
                   </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="6">
@@ -950,7 +960,7 @@
                     <TextBlock Text="ローテーション上限 (MB):" Width="170" VerticalAlignment="Center" />
                     <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingMaxLogFileSizeMb}" Width="120" />
                   </StackPanel>
-                  <TextBlock Text="※ INFO〜FATAL は logs/virtualftpd.log、DEBUG/TRACE は logs/virtualftpd-debug.log へ分離出力されます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock Text="※ INFO〜FATAL は logs/jinraiftpd-YYYYMMDD.log、DEBUG/TRACE は logs/jinraiftpd-debug-YYYYMMDD.log へ日次自動切替で分離出力されます（サイズ超過時は .1.log 連番退避）。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
             </StackPanel>

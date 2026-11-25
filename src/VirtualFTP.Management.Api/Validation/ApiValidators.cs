@@ -173,6 +173,10 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.MaxLogFileSizeMb)
             .InclusiveBetween(1, 10_240)
             .WithMessage("ログローテーションサイズ上限 (maxLogFileSizeMb) は 1〜10240 MB で指定してください。");
+
+        RuleFor(x => x.LogRetentionDays)
+            .Must(v => v is 0 or 7 or 30 or 365)
+            .WithMessage("ログ保持期間 (logRetentionDays) は 0（無効）、7（1週間）、30（1か月）、365（1年）のいずれかを指定してください。");
     }
 }
 

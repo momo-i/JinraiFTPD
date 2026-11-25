@@ -156,7 +156,8 @@ public sealed record DesktopServerSettings(
     bool EnableFileLogging = true,
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
-    int MaxLogFileSizeMb = 50);
+    int MaxLogFileSizeMb = 50,
+    int LogRetentionDays = 0);
 
 public sealed record DesktopCertificate(Guid Id, string Name, string Usage, DateTimeOffset NotAfterUtc, bool IsActive);
 

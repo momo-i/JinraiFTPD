@@ -787,11 +787,12 @@ public static class ManagementResourceEndpoints
                     normalized.EnableFileLogging,
                     normalized.LogDirectory,
                     normalized.FileLogLevel,
-                    normalized.MaxLogFileSizeMb);
+                    normalized.MaxLogFileSizeMb,
+                    normalized.LogRetentionDays);
                 telemetry.AppendLog(
                     VirtualFtpLogLevel.Notice,
                     "SETTINGS",
-                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}).");
+                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}).");
             }
 
             var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
@@ -1243,7 +1244,8 @@ public static class ManagementResourceEndpoints
         EnableFileLogging: true,
         LogDirectory: "logs",
         FileLogLevel: "INFO",
-        MaxLogFileSizeMb: 50);
+        MaxLogFileSizeMb: 50,
+        LogRetentionDays: 0);
 
     private static ServerSettingsUpdateRequest NormalizeSettingsRequest(ServerSettingsUpdateRequest req)
     {
@@ -1272,6 +1274,7 @@ public static class ManagementResourceEndpoints
             LogDirectory = string.IsNullOrWhiteSpace(req.LogDirectory) ? "logs" : req.LogDirectory.Trim(),
             FileLogLevel = VirtualFtpLogLevelParser.ToLabel(parsedFileLevel),
             MaxLogFileSizeMb = Math.Clamp(req.MaxLogFileSizeMb, 1, 10_240),
+            LogRetentionDays = req.LogRetentionDays is 7 or 30 or 365 ? req.LogRetentionDays : 0,
         };
     }
 
@@ -1325,7 +1328,8 @@ public static class ManagementResourceEndpoints
             EnableFileLogging: req.EnableFileLogging,
             LogDirectory: req.LogDirectory,
             FileLogLevel: req.FileLogLevel,
-            MaxLogFileSizeMb: req.MaxLogFileSizeMb);
+            MaxLogFileSizeMb: req.MaxLogFileSizeMb,
+            LogRetentionDays: req.LogRetentionDays);
     }
 
     public static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(string settingsJson, long generation)
@@ -1390,7 +1394,8 @@ public static class ManagementResourceEndpoints
             EnableFileLogging: req.EnableFileLogging,
             LogDirectory: req.LogDirectory,
             FileLogLevel: req.FileLogLevel,
-            MaxLogFileSizeMb: req.MaxLogFileSizeMb);
+            MaxLogFileSizeMb: req.MaxLogFileSizeMb,
+            LogRetentionDays: req.LogRetentionDays);
     }
 
     private static string GetLocalLanIpv4Addresses()

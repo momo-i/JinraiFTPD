@@ -292,7 +292,8 @@ public sealed record ServerSettingsDto(
     bool EnableFileLogging = true,
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
-    int MaxLogFileSizeMb = 50);
+    int MaxLogFileSizeMb = 50,
+    int LogRetentionDays = 0);
 
 public sealed record ServerSettingsUpdateRequest(
     int FtpPort,
@@ -337,7 +338,8 @@ public sealed record ServerSettingsUpdateRequest(
     bool EnableFileLogging = true,
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
-    int MaxLogFileSizeMb = 50);
+    int MaxLogFileSizeMb = 50,
+    int LogRetentionDays = 0);
 
 public sealed record CertificateDto(
     Guid Id,

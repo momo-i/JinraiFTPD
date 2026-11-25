@@ -43,6 +43,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel(ManagementApiClient apiClient)
     {
         _apiClient = apiClient;
+        _selectedTlsPolicyOption = TlsPolicyOptions[0];
+        _selectedLogRetentionOption = LogRetentionOptions[0];
         RefreshNavigationItems();
     }
 
@@ -618,11 +620,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string? _selectedExcludedIp;
     [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
 
+    public sealed record LogRetentionOption(int Days, string Label);
+    public IReadOnlyList<LogRetentionOption> LogRetentionOptions { get; } =
+    [
+        new(0, "無効 (削除しない)"),
+        new(7, "1週間 (7日)"),
+        new(30, "1か月 (30日)"),
+        new(365, "1年 (365日)"),
+    ];
     public ObservableCollection<string> FileLogLevelOptions { get; } = ["TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "ERROR", "FATAL"];
     [ObservableProperty] private bool _settingEnableFileLogging = true;
     [ObservableProperty] private string _settingLogDirectory = "logs";
     [ObservableProperty] private string _settingFileLogLevel = "INFO";
     [ObservableProperty] private int _settingMaxLogFileSizeMb = 50;
+    [ObservableProperty] private LogRetentionOption? _selectedLogRetentionOption;
 
     [ObservableProperty]
     private string _certName = string.Empty;
@@ -2448,6 +2459,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingLogDirectory = string.IsNullOrWhiteSpace(d.LogDirectory) ? "logs" : d.LogDirectory;
         SettingFileLogLevel = string.IsNullOrWhiteSpace(d.FileLogLevel) ? "INFO" : d.FileLogLevel.ToUpperInvariant();
         SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
+        SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
 
         SettingGenerationText = $"ConfigGeneration: {d.Generation}";
         OperationFeedback = $"サーバー設定を読み込みました (Generation={d.Generation})。";
@@ -2501,7 +2513,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             EnableFileLogging: SettingEnableFileLogging,
             LogDirectory: string.IsNullOrWhiteSpace(SettingLogDirectory) ? "logs" : SettingLogDirectory.Trim(),
             FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
-            MaxLogFileSizeMb: SettingMaxLogFileSizeMb), ct);
+            MaxLogFileSizeMb: SettingMaxLogFileSizeMb,
+            LogRetentionDays: SelectedLogRetentionOption?.Days ?? 0), ct);
 
         if (saved is null)
         {

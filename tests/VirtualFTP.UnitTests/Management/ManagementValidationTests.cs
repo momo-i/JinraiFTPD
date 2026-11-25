@@ -235,7 +235,8 @@ public sealed class ManagementValidationTests
                 dashWarn.Should().HaveCount(2);
                 dashWarn.Select(x => x.Level).Should().ContainInOrder("WARN", "ERROR");
 
-                using var normalFs = new FileStream(Path.Combine(tempDir, "virtualftpd.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                string todayStamp = DateTimeOffset.UtcNow.ToLocalTime().ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+                using var normalFs = new FileStream(Path.Combine(tempDir, $"jinraiftpd-{todayStamp}.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var normalSr = new StreamReader(normalFs);
                 string normalLog = normalSr.ReadToEnd();
                 normalLog.Should().Contain("[INFO]");
@@ -246,7 +247,7 @@ public sealed class ManagementValidationTests
                 normalLog.Should().NotContain("[DEBUG]");
                 normalLog.Should().NotContain("[TRACE]");
 
-                using var debugFs = new FileStream(Path.Combine(tempDir, "virtualftpd-debug.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var debugFs = new FileStream(Path.Combine(tempDir, $"jinraiftpd-debug-{todayStamp}.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var debugSr = new StreamReader(debugFs);
                 string debugLog = debugSr.ReadToEnd();
                 debugLog.Should().Contain("[TRACE]");
@@ -261,6 +262,166 @@ public sealed class ManagementValidationTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset initialUtc) : TimeProvider
+    {
+        public DateTimeOffset CurrentUtc { get; set; } = initialUtc;
+        public override DateTimeOffset GetUtcNow() => CurrentUtc;
+    }
+
+    [Fact]
+    public void MON003_RollingLogFileSink_RotatesAcrossMidnightAndBySizeLimit()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp_logrot_{Guid.NewGuid():N}");
+        try
+        {
+            var day1Local = new DateTimeOffset(2026, 11, 25, 23, 59, 58, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 11, 25, 23, 59, 58)));
+            var day2Local = new DateTimeOffset(2026, 11, 26, 0, 0, 2, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 11, 26, 0, 0, 2)));
+            var clock = new MutableTimeProvider(day1Local.ToUniversalTime());
+
+            using (var sink = new RollingLogFileSink(clock))
+            {
+                sink.Configure(enabled: true, logDirectory: tempDir, fileLogLevel: "TRACE", maxLogFileSizeMb: 1, logRetentionDays: 0);
+
+                // Day 1 writes
+                sink.Write(day1Local.ToUniversalTime(), VirtualFtpLogLevel.Info, "DL", "day1 normal event");
+                sink.Write(day1Local.ToUniversalTime(), VirtualFtpLogLevel.Debug, "FTP", "day1 debug event");
+
+                // Cross midnight while running
+                clock.CurrentUtc = day2Local.ToUniversalTime();
+                sink.Write(day2Local.ToUniversalTime(), VirtualFtpLogLevel.Info, "UL", "day2 normal event");
+                sink.Write(day2Local.ToUniversalTime(), VirtualFtpLogLevel.Trace, "IPC", "day2 trace event");
+
+                // Day 1 files must already be closed and readable cleanly with Day 1 content only
+                File.ReadAllText(Path.Combine(tempDir, "jinraiftpd-20261125.log")).Should().Contain("day1 normal event").And.NotContain("day2 normal event");
+                File.ReadAllText(Path.Combine(tempDir, "jinraiftpd-debug-20261125.log")).Should().Contain("day1 debug event").And.NotContain("day2 trace event");
+
+                // Trigger same-day size rollover (> 1 MB) on Day 2
+                string payload = new('A', 1024);
+                for (int i = 0; i < 1100; i++)
+                {
+                    sink.Write(day2Local.ToUniversalTime(), VirtualFtpLogLevel.Info, "DL", $"bulk-{i}-{payload}");
+                }
+            }
+
+            File.Exists(Path.Combine(tempDir, "jinraiftpd-20261126.1.log")).Should().BeTrue();
+            File.Exists(Path.Combine(tempDir, "jinraiftpd-20261126.log")).Should().BeTrue();
+            File.ReadAllText(Path.Combine(tempDir, "jinraiftpd-20261126.1.log")).Should().Contain("day2 normal event");
+            File.ReadAllText(Path.Combine(tempDir, "jinraiftpd-20261126.log")).Should().Contain("bulk-1099-");
+            File.ReadAllText(Path.Combine(tempDir, "jinraiftpd-debug-20261126.log")).Should().Contain("day2 trace event");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void MON004_RollingLogFileSink_DeletesExpiredLogsAtStartupAndDailyRolloverSafely()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp_loggc_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var todayLocal = new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 11, 25, 12, 0, 0)));
+            var nextDayLocal = todayLocal.AddDays(1);
+            var clock = new MutableTimeProvider(todayLocal.ToUniversalTime());
+
+            // Seed files: 10 days old (expired for 7d), 7 days old (boundary -> kept on day 0, expired on day +1), today, unrelated
+            string oldNormal = Path.Combine(tempDir, "jinraiftpd-20261115.log");
+            string oldRotated = Path.Combine(tempDir, "jinraiftpd-20261115.1.log");
+            string oldDebug = Path.Combine(tempDir, "jinraiftpd-debug-20261115.log");
+            string boundaryNormal = Path.Combine(tempDir, "jinraiftpd-20261118.log");
+            string todayNormal = Path.Combine(tempDir, "jinraiftpd-20261125.log");
+            string unrelatedFile = Path.Combine(tempDir, "unrelated.log");
+            string lockedExpired = Path.Combine(tempDir, "jinraiftpd-20261110.log");
+
+            File.WriteAllText(oldNormal, "old");
+            File.WriteAllText(oldRotated, "old-rot");
+            File.WriteAllText(oldDebug, "old-dbg");
+            File.WriteAllText(boundaryNormal, "boundary");
+            File.WriteAllText(todayNormal, "today");
+            File.WriteAllText(unrelatedFile, "keep-me");
+            File.WriteAllText(lockedExpired, "locked");
+
+            var warnings = new List<string>();
+            using var sink = new RollingLogFileSink(clock, warnings.Add);
+
+            // 1) Retention disabled (0): nothing deleted
+            sink.Configure(enabled: true, logDirectory: tempDir, fileLogLevel: "INFO", maxLogFileSizeMb: 50, logRetentionDays: 0);
+            File.Exists(oldNormal).Should().BeTrue();
+            File.Exists(oldRotated).Should().BeTrue();
+            File.Exists(oldDebug).Should().BeTrue();
+
+            // 2) Retention enabled (7 days) at startup, with one expired file locked
+            using (new FileStream(lockedExpired, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                sink.Configure(enabled: true, logDirectory: tempDir, fileLogLevel: "INFO", maxLogFileSizeMb: 50, logRetentionDays: 7);
+
+                File.Exists(oldNormal).Should().BeFalse();
+                File.Exists(oldRotated).Should().BeFalse();
+                File.Exists(oldDebug).Should().BeFalse();
+                File.Exists(boundaryNormal).Should().BeTrue();
+                File.Exists(todayNormal).Should().BeTrue();
+                File.Exists(unrelatedFile).Should().BeTrue();
+
+                // Locking error should not throw or halt logging; warning is emitted on Windows (Linux allows unlink of open files)
+                if (OperatingSystem.IsWindows())
+                {
+                    warnings.Should().ContainSingle(w => w.Contains("jinraiftpd-20261110.log", StringComparison.OrdinalIgnoreCase));
+                }
+
+                // Active log writing must continue cleanly
+                sink.Write(todayLocal.ToUniversalTime(), VirtualFtpLogLevel.Info, "SYSTEM", "still writing after gc");
+            }
+
+            // 3) Next day rollover triggers GC again: boundary file (now 8 days old) & unlocked old file are deleted, active day kept
+            clock.CurrentUtc = nextDayLocal.ToUniversalTime();
+            sink.Write(nextDayLocal.ToUniversalTime(), VirtualFtpLogLevel.Info, "SYSTEM", "next day event");
+
+            File.Exists(boundaryNormal).Should().BeFalse();
+            File.Exists(lockedExpired).Should().BeFalse();
+            File.Exists(todayNormal).Should().BeTrue();
+            File.Exists(Path.Combine(tempDir, "jinraiftpd-20261126.log")).Should().BeTrue();
+            File.Exists(unrelatedFile).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(7, true)]
+    [InlineData(30, true)]
+    [InlineData(365, true)]
+    [InlineData(-1, false)]
+    [InlineData(14, false)]
+    [InlineData(90, false)]
+    public void MON005_ServerSettingsValidator_ValidatesLogRetentionDays(int retentionDays, bool expectedValid)
+    {
+        var validator = new ServerSettingsValidator();
+        var req = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10,
+            LogRetentionDays: retentionDays);
+
+        validator.Validate(req).IsValid.Should().Be(expectedValid);
     }
 }
 

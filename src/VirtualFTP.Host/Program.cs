@@ -100,11 +100,12 @@ using (IServiceScope scope = app.Services.CreateScope())
             snapshot.EnableFileLogging,
             snapshot.LogDirectory,
             snapshot.FileLogLevel,
-            snapshot.MaxLogFileSizeMb);
+            snapshot.MaxLogFileSizeMb,
+            snapshot.LogRetentionDays);
     }
     else
     {
-        telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50);
+        telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
     }
 
     telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"VirtualFTP Host started (Management HTTPS Port={mgmtOptions.HttpsPort}).");

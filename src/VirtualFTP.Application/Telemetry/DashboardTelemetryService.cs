@@ -46,7 +46,7 @@ public sealed record SessionLiveTelemetrySnapshot(
 
 public interface IDashboardTelemetryService
 {
-    void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb);
+    void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0);
     void AppendLog(string category, string message);
     void AppendLog(VirtualFtpLogLevel level, string category, string message);
     IReadOnlyList<LiveLogEntry> GetLogs(long sinceId = 0, VirtualFtpLogLevel minLevel = VirtualFtpLogLevel.Info);
@@ -66,15 +66,22 @@ public interface IDashboardTelemetryService
     void RecordAclDenied(string sessionToken, string username, string virtualPath, string reason);
 }
 
-public sealed class DashboardTelemetryService(TimeProvider? timeProvider = null) : IDashboardTelemetryService, IDisposable
+public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDisposable
 {
     private const int MaxLogEntries = 200;
-    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly DateTimeOffset _startedAtUtc = (timeProvider ?? TimeProvider.System).GetUtcNow();
-    private readonly RollingLogFileSink _fileSink = new();
+    private readonly TimeProvider _time;
+    private readonly DateTimeOffset _startedAtUtc;
+    private readonly RollingLogFileSink _fileSink;
     private readonly object _logLock = new();
     private readonly Queue<LiveLogEntry> _logs = new(MaxLogEntries + 4);
     private long _nextLogId;
+
+    public DashboardTelemetryService(TimeProvider? timeProvider = null)
+    {
+        _time = timeProvider ?? TimeProvider.System;
+        _startedAtUtc = _time.GetUtcNow();
+        _fileSink = new RollingLogFileSink(_time, RecordInternalWarning);
+    }
 
     private readonly object _engineLock = new();
     private bool _engineConnected;
@@ -118,8 +125,25 @@ public sealed class DashboardTelemetryService(TimeProvider? timeProvider = null)
         public int? EstimatedRemainingSeconds;
     }
 
-    public void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb) =>
-        _fileSink.Configure(enabled, logDirectory, fileLogLevel, maxLogFileSizeMb);
+    public void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0) =>
+        _fileSink.Configure(enabled, logDirectory, fileLogLevel, maxLogFileSizeMb, logRetentionDays);
+
+    private void RecordInternalWarning(string warningMessage)
+    {
+        if (string.IsNullOrWhiteSpace(warningMessage)) return;
+        string cleanMsg = warningMessage.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (cleanMsg.Length > 500) cleanMsg = cleanMsg[..500] + "...";
+        DateTimeOffset now = _time.GetUtcNow();
+        lock (_logLock)
+        {
+            long id = ++_nextLogId;
+            _logs.Enqueue(new LiveLogEntry(id, now, "WARN", "LOGGC", cleanMsg));
+            while (_logs.Count > MaxLogEntries)
+            {
+                _logs.Dequeue();
+            }
+        }
+    }
 
     public void AppendLog(string category, string message)
     {
