@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : data_channel.rs
+//! 機能概要   : FTP/FTPS データチャネルの確立・PORT/EPRT/PASV 解析およびピア IP 検証
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use rustls::ServerConfig;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
@@ -25,6 +33,17 @@ pub enum DataStream {
 }
 
 impl AsyncRead for DataStream {
+    /// [poll_read] 非同期データストリーム（平文または TLS）からデータを読み取ります。
+    ///
+    /// # 引数
+    /// * `cx` - 非同期タスクのコンテキスト
+    /// * `buf` - 読み取ったデータを格納するバッファ
+    ///
+    /// # 戻り値
+    /// 読み取り完了状態またはペンディング状態を `Poll<std::io::Result<()>>` で返します。
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -38,6 +57,17 @@ impl AsyncRead for DataStream {
 }
 
 impl AsyncWrite for DataStream {
+    /// [poll_write] 非同期データストリーム（平文または TLS）へバイト列を書き込みます。
+    ///
+    /// # 引数
+    /// * `cx` - 非同期タスクのコンテキスト
+    /// * `buf` - 書き込むバイトスライス
+    ///
+    /// # 戻り値
+    /// 書き込んだバイト数またはペンディング状態を `Poll<std::io::Result<usize>>` で返します。
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -49,6 +79,16 @@ impl AsyncWrite for DataStream {
         }
     }
 
+    /// [poll_flush] 非同期データストリームのバッファ内容をフラッシュします。
+    ///
+    /// # 引数
+    /// * `cx` - 非同期タスクのコンテキスト
+    ///
+    /// # 戻り値
+    /// フラッシュ完了状態またはペンディング状態を `Poll<std::io::Result<()>>` で返します。
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match self.get_mut() {
             DataStream::Plain(s) => Pin::new(s).poll_flush(cx),
@@ -56,6 +96,16 @@ impl AsyncWrite for DataStream {
         }
     }
 
+    /// [poll_shutdown] 非同期データストリームの書き込み側をシャットダウンします。
+    ///
+    /// # 引数
+    /// * `cx` - 非同期タスクのコンテキスト
+    ///
+    /// # 戻り値
+    /// シャットダウン完了状態またはペンディング状態を `Poll<std::io::Result<()>>` で返します。
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match self.get_mut() {
             DataStream::Plain(s) => Pin::new(s).poll_shutdown(cx),
@@ -64,6 +114,17 @@ impl AsyncWrite for DataStream {
     }
 }
 
+/// [validate_peer_ip] FTP Bounce 攻撃防止のため、制御チャネルとデータチャネルの接続元 IP が一致するか検証します。
+///
+/// # 引数
+/// * `control_ip` - 制御チャネル接続元クライアントの IP アドレス
+/// * `candidate_ip` - データチャネル接続先または接続元の IP アドレス
+///
+/// # 戻り値
+/// 正規化後の IP が一致すれば `Ok(())`、不一致の場合は `Err((501, メッセージ))` を返します。
+///
+/// # 注意点
+/// IPv4-mapped IPv6 アドレスは IPv4 に正規化して比較します。
 pub fn validate_peer_ip(
     control_ip: IpAddr,
     candidate_ip: IpAddr,
@@ -77,6 +138,16 @@ pub fn validate_peer_ip(
     Ok(())
 }
 
+/// [parse_port_arg] `PORT h1,h2,h3,h4,p1,p2` 形式の引数を `SocketAddr` に解析します。
+///
+/// # 引数
+/// * `arg` - `PORT` コマンドの引数文字列
+///
+/// # 戻り値
+/// 解析に成功した場合は `Ok(SocketAddr)`、構文エラーやポート 0 の場合は `Err((501, メッセージ))` を返します。
+///
+/// # 注意点
+/// 特になし。
 pub fn parse_port_arg(arg: &str) -> Result<SocketAddr, (u16, &'static str)> {
     let parts: Vec<&str> = arg.trim().split(',').collect();
     if parts.len() != 6 {
@@ -98,6 +169,16 @@ pub fn parse_port_arg(arg: &str) -> Result<SocketAddr, (u16, &'static str)> {
     Ok(SocketAddr::new(ip, port))
 }
 
+/// [parse_eprt_arg] `EPRT |proto|addr|port|` 形式の拡張アドレス引数を `SocketAddr` に解析します。
+///
+/// # 引数
+/// * `arg` - `EPRT` コマンドの引数文字列
+///
+/// # 戻り値
+/// 解析に成功した場合は `Ok(SocketAddr)`、構文エラーは `Err((501, ...))`、プロトコル番号とアドレス種別不整合時は `Err((522, ...))` を返します。
+///
+/// # 注意点
+/// プロトコル番号 `"1"` は IPv4、`"2"` は IPv6 のみ許可されます。
 pub fn parse_eprt_arg(arg: &str) -> Result<SocketAddr, (u16, &'static str)> {
     let trimmed = arg.trim();
     let mut chars = trimmed.chars();
@@ -122,6 +203,17 @@ pub fn parse_eprt_arg(arg: &str) -> Result<SocketAddr, (u16, &'static str)> {
     }
 }
 
+/// [format_pasv_reply] パッシブモード応答用の `227 Entering Passive Mode (...)` 文字列を生成します。
+///
+/// # 引数
+/// * `ip` - クライアントへ通知する待機 IPv4 アドレス
+/// * `port` - 待機ポート番号
+///
+/// # 戻り値
+/// RFC 959 準拠の 227 応答文字列（末尾改行なし）を返します。
+///
+/// # 注意点
+/// 特になし。
 pub fn format_pasv_reply(ip: Ipv4Addr, port: u16) -> String {
     let [a, b, c, d] = ip.octets();
     let p1 = port >> 8;
@@ -137,6 +229,18 @@ pub struct PassiveDataListener {
 static PASV_PORT_CURSOR: AtomicUsize = AtomicUsize::new(0);
 
 impl PassiveDataListener {
+    /// [bind_in_range] 指定ポート範囲内でラウンドロビン探索によりパッシブ待受ソケットをバインドします。
+    ///
+    /// # 引数
+    /// * `bind_ip` - バインド対象のローカル IP アドレス
+    /// * `start_port` - ポート範囲の開始番号
+    /// * `end_port` - ポート範囲の終了番号
+    ///
+    /// # 戻り値
+    /// バインドできた場合は `Ok(Self)`、範囲内の全ポートが使用中の場合は `Err(AddrInUse)` を返します。
+    ///
+    /// # 注意点
+    /// `start_port > end_port` の場合は自動的に昇順へ入れ替えます。`PASV_PORT_CURSOR` を用いて同一ポートへの連続集中を回避します。
     pub async fn bind_in_range(
         bind_ip: IpAddr,
         start_port: u16,
@@ -162,6 +266,19 @@ impl PassiveDataListener {
         ))
     }
 
+    /// [accept_verified] パッシブ待受リスナーで接続を受理し、ピア IP 検証および必要に応じた TLS ハンドシェイクを行います。
+    ///
+    /// # 引数
+    /// * `expected_client_ip` - 制御チャネルから期待されるクライアント IP アドレス
+    /// * `verify_client_ip` - ピア IP 一致検証を有効にするかどうか
+    /// * `tls_config` - TLS 有効時に使用する共有サーバー設定
+    /// * `use_tls` - データチャネルで TLS を使用するか（`PROT P` 時 `true`）
+    ///
+    /// # 戻り値
+    /// 確立された `Ok(DataStream)`、または受理・TLS ハンドシェイク失敗時に `Err((425, メッセージ))` を返します。
+    ///
+    /// # 注意点
+    /// `verify_client_ip` が有効な場合、IP が一致しない接続は破棄して待機を継続します。TLS ハンドシェイク後は `flush()` でセッションチケットを送信します。
     pub async fn accept_verified(
         self,
         expected_client_ip: IpAddr,
@@ -198,6 +315,16 @@ impl PassiveDataListener {
     }
 }
 
+/// [normalize_ip] IPv4 射影 IPv6 アドレスを通常の IPv4 アドレスへ正規化します。
+///
+/// # 引数
+/// * `ip` - 正規化対象の IP アドレス
+///
+/// # 戻り値
+/// 正規化された `IpAddr` を返します。
+///
+/// # 注意点
+/// 特になし。
 fn normalize_ip(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => match v6.to_ipv4_mapped() {

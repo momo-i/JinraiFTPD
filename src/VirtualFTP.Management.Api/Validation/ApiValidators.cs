@@ -1,11 +1,28 @@
+// ============================================================================
+// ファイル名 : ApiValidators.cs
+// 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Net;
 using FluentValidation;
 using VirtualFTP.Management.Api.Models;
 
 namespace VirtualFTP.Management.Api.Validation;
 
+/// <summary>
+/// [BootstrapRequestValidator] 初期ブートストラップリクエスト（BootstrapRequest）の入力検証を行うバリデーターです。
+/// </summary>
 public sealed class BootstrapRequestValidator : AbstractValidator<BootstrapRequest>
 {
+    /// <summary>
+    /// [BootstrapRequestValidator] ブートストラップトークン、管理者ユーザー名、パスワード強度の検証ルールを構成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：パスワードは 12 文字以上かつ 3 種類以上の文字種が必須です。
+    /// </remarks>
     public BootstrapRequestValidator()
     {
         RuleFor(x => x.BootstrapToken)
@@ -26,6 +43,14 @@ public sealed class BootstrapRequestValidator : AbstractValidator<BootstrapReque
             .WithMessage("Initial admin password must be at least 12 characters with 3 character classes.");
     }
 
+    /// <summary>
+    /// [HasThreeCharacterClasses] パスワードに英大文字・英小文字・数字・記号のうち 3 種類以上が含まれているかを判定します。
+    /// </summary>
+    /// <param name="password">検証対象のパスワード文字列（null 可）。</param>
+    /// <returns>3 種類以上の文字種を含む場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：password が null または空文字列の場合は false を返します。
+    /// </remarks>
     public static bool HasThreeCharacterClasses(string? password)
     {
         if (string.IsNullOrEmpty(password))
@@ -42,8 +67,17 @@ public sealed class BootstrapRequestValidator : AbstractValidator<BootstrapReque
     }
 }
 
+/// <summary>
+/// [FtpUserUpsertValidator] FTP ユーザー作成・更新リクエスト（FtpUserUpsertRequest）の入力検証を行うバリデーターです。
+/// </summary>
 public sealed class FtpUserUpsertValidator : AbstractValidator<FtpUserUpsertRequest>
 {
+    /// <summary>
+    /// [FtpUserUpsertValidator] ユーザー名、パスワード、ホーム仮想パス、同時接続数・帯域上限・ユーザーレベルの検証ルールを構成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：パスワードは空でない場合のみ文字数チェック（8〜128 文字）を適用します。
+    /// </remarks>
     public FtpUserUpsertValidator()
     {
         RuleFor(x => x.Username)
@@ -78,8 +112,17 @@ public sealed class FtpUserUpsertValidator : AbstractValidator<FtpUserUpsertRequ
     }
 }
 
+/// <summary>
+/// [MountUpsertValidator] マウント定義作成・更新リクエスト（MountUpsertRequest）の入力検証を行うバリデーターです。
+/// </summary>
 public sealed class MountUpsertValidator : AbstractValidator<MountUpsertRequest>
 {
+    /// <summary>
+    /// [MountUpsertValidator] 仮想パス、プロバイダー種別（Local / Smb）、ルートパス設定の検証ルールを構成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public MountUpsertValidator()
     {
         RuleFor(x => x.VirtualPath)
@@ -96,8 +139,17 @@ public sealed class MountUpsertValidator : AbstractValidator<MountUpsertRequest>
     }
 }
 
+/// <summary>
+/// [ServerSettingsValidator] サーバー全体設定更新リクエスト（ServerSettingsUpdateRequest）の入力検証を行うバリデーターです。
+/// </summary>
 public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUpdateRequest>
 {
+    /// <summary>
+    /// [ServerSettingsValidator] 待受ポートの重複チェック、PASV ポート範囲、IP アドレス形式、ログ設定、セッションタイムアウト等の検証ルールを構成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：Explicit FTPS / Implicit FTPS / Plain FTP / Management HTTPS の各ポート番号は互いに重複不可として検証します。
+    /// </remarks>
     public ServerSettingsValidator()
     {
         RuleFor(x => x.FtpPort).InclusiveBetween(1, 65_535);
@@ -184,8 +236,17 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
     }
 }
 
+/// <summary>
+/// [CertificateUploadValidator] TLS 証明書アップロードリクエスト（CertificateUploadRequest）の入力検証を行うバリデーターです。
+/// </summary>
 public sealed class CertificateUploadValidator : AbstractValidator<CertificateUploadRequest>
 {
+    /// <summary>
+    /// [CertificateUploadValidator] 証明書名、用途（Ftps / ManagementHttps）、および PFX 未使用時の PEM 形式検証ルールを構成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：PfxBase64 が未指定の場合のみ CertPem と PrivateKeyPem のヘッダー文字列を検証します。
+    /// </remarks>
     public CertificateUploadValidator()
     {
         RuleFor(x => x.Name)

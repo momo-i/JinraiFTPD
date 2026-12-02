@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : EngineIpcIntegrationTests.cs
+// 機能概要   : Engine-Host 間の gRPC IPC 通信（登録・読み書き・中断・イベント監視）統合テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Security.Principal;
@@ -23,6 +31,9 @@ using ProtoWriteMode = VirtualFTP.Contracts.Ipc.V1.WriteMode;
 
 namespace VirtualFTP.IntegrationTests.Ipc;
 
+/// <summary>
+/// EngineControlService の gRPC IPC エンドポイントを実際の Named Pipe / Unix Domain Socket 経由で検証する統合テストクラスです。
+/// </summary>
 public sealed class EngineIpcIntegrationTests : IAsyncLifetime
 {
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"vftp_it_{Guid.NewGuid():N}");
@@ -35,6 +46,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
     private LocalStorageProvider? _storageProvider;
     private EngineEventHub? _eventHub;
 
+    /// <summary>
+    /// [InitializeAsync] テスト用の一時ストレージ、Kestrel gRPC ホスト、および IPC クライアントを初期化します。
+    /// </summary>
+    /// <returns>初期化完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：xUnit の IAsyncLifetime により各テスト実行前に呼び出されます。
+    /// </remarks>
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_tempRoot);
@@ -82,6 +100,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         _client = new EngineControlService.EngineControlServiceClient(_channel);
     }
 
+    /// <summary>
+    /// [DisposeAsync] gRPC チャネル、WebApplication、ストレージプロバイダーおよび一時ファイルを解放・削除します。
+    /// </summary>
+    /// <returns>解放処理の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：一時ディレクトリやソケット削除時の例外はベストエフォートとして無視します。
+    /// </remarks>
     public async Task DisposeAsync()
     {
         _channel?.Dispose();
@@ -110,6 +135,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// [IT001_RegisterEngine_ValidatesProtocolMajorVersion] RegisterEngine が対応プロトコルメジャーバージョンのみを許可することを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT001_RegisterEngine_ValidatesProtocolMajorVersion()
     {
@@ -136,6 +168,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         unsupported.Status.Code.Should().Be(ProtoErrorCode.EngineVersionUnsupported);
     }
 
+    /// <summary>
+    /// [IT002_OpenRead_ReadFile_CloseRead_StreamsExactBytes] OpenRead・ReadFile・CloseRead によるストリーミング読み取りで全バイトが一致することを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT002_OpenRead_ReadFile_CloseRead_StreamsExactBytes()
     {
@@ -192,6 +231,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         closeRes.Status.Code.Should().Be(ProtoErrorCode.Ok);
     }
 
+    /// <summary>
+    /// [IT003_IT004_OpenWrite_WriteFile_CommitWrite_IsAtomicAndIdempotent] OpenWrite・WriteFile・CommitWrite の原子的確定と冪等リトライ（同一 IdempotencyKey）を検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT003_IT004_OpenWrite_WriteFile_CommitWrite_IsAtomicAndIdempotent()
     {
@@ -256,6 +302,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         commit2.Entry.SizeBytes.Should().Be(payload.Length);
     }
 
+    /// <summary>
+    /// [IT005_AbortWrite_DeletesTemporaryFileImmediately] AbortWrite 呼び出し時に一時ファイルが即座に削除されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT005_AbortWrite_DeletesTemporaryFileImmediately()
     {
@@ -288,6 +341,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         File.Exists(expectedTempFile).Should().BeFalse();
     }
 
+    /// <summary>
+    /// [IT008_ReRegisterEngine_InvalidatesOldHandles] 同一 EngineId で再登録した際に旧ハンドルが HandleExpired として無効化されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT008_ReRegisterEngine_InvalidatesOldHandles()
     {
@@ -325,6 +385,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         oldHandleCall.Status.Code.Should().Be(ProtoErrorCode.HandleExpired);
     }
 
+    /// <summary>
+    /// [IT009_WatchEngineEvents_ReceivesRevokeSessionCommandInRealTime] 双方向ストリーム WatchEngineEvents 上でセッション強制切断コマンドをリアルタイム受信できることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：5 秒のタイムアウト付き CancellationTokenSource を使用します。
+    /// </remarks>
     [Fact]
     public async Task IT009_WatchEngineEvents_ReceivesRevokeSessionCommandInRealTime()
     {
@@ -355,6 +422,14 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         await stream.RequestStream.CompleteAsync();
     }
 
+    /// <summary>
+    /// [RegisterAndAuthenticateAsync] 指定された EngineId を登録し、テストユーザーで認証してセッショントークンを取得します。
+    /// </summary>
+    /// <param name="engineId">登録および認証に使用する Engine 識別子。</param>
+    /// <returns>発行されたセッショントークン文字列。</returns>
+    /// <remarks>
+    /// 注意点：InitializeAsync 完了後に呼び出す必要があります（_client が null の場合は NullReferenceException が発生します）。
+    /// </remarks>
     private async Task<string> RegisterAndAuthenticateAsync(string engineId)
     {
         RegisterEngineResponse reg = await _client!.RegisterEngineAsync(new RegisterEngineRequest
@@ -380,6 +455,13 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         return auth.SessionToken;
     }
 
+    /// <summary>
+    /// [CreateTransportChannel] OS に応じて Named Pipe または Unix Domain Socket を使用する gRPC チャネルを生成します。
+    /// </summary>
+    /// <returns>生成された GrpcChannel インスタンス。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し側または DisposeAsync でチャネルを破棄する必要があります。
+    /// </remarks>
     private GrpcChannel CreateTransportChannel()
     {
         var handler = new SocketsHttpHandler
@@ -407,8 +489,22 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler });
     }
 
+    /// <summary>
+    /// テスト用の固定ユーザー認証（alice / secret）を提供するインメモリ認証実装です。
+    /// </summary>
+    /// <param name="userId">認証成功時に返却する固定ユーザー ID。</param>
     private sealed class TestUserAuthenticator(Guid userId) : IUserAuthenticator
     {
+        /// <summary>
+        /// [AuthenticateAsync] 固定の資格情報（alice / secret）を検証し、認証結果を返します。
+        /// </summary>
+        /// <param name="username">認証対象のユーザー名。</param>
+        /// <param name="password">入力パスワード。</param>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>認証成功時は AuthenticatedUser を含む成功結果、失敗時は AuthInvalidCredentials。</returns>
+        /// <remarks>
+        /// 注意点：テスト用の簡易実装であり、パスワードハッシュ検証やロックアウトは行いません。
+        /// </remarks>
         public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(string username, string password, CancellationToken ct = default)
         {
             if (username == "alice" && password == "secret")
@@ -421,6 +517,12 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// 単一のローカルマウントとフル権限 ACL を提供するテスト用 VFS コンテキストプロバイダーです。
+    /// </summary>
+    /// <param name="mountId">テスト用マウントの識別子。</param>
+    /// <param name="userId">フル権限を付与する対象ユーザー ID。</param>
+    /// <param name="storageProvider">マウント先に割り当てるローカルストレージプロバイダー。</param>
     private sealed class TestVfsContextProvider(
         Guid mountId,
         Guid userId,
@@ -437,12 +539,39 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
                 VfsPermission.Read | VfsPermission.List | VfsPermission.Write | VfsPermission.Delete | VfsPermission.Rename | VfsPermission.CreateDir),
         ];
 
+        /// <summary>
+        /// [GetMountsAsync] 構成済みのマウントコンテキスト一覧を返します。
+        /// </summary>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>マウントコンテキストの読み取り専用リスト。</returns>
+        /// <remarks>
+        /// 注意点：特になし。
+        /// </remarks>
         public Task<IReadOnlyList<MountContext>> GetMountsAsync(CancellationToken ct = default) =>
             Task.FromResult(_mounts);
 
+        /// <summary>
+        /// [GetAclEntriesAsync] 構成済みの ACL エントリ一覧を返します。
+        /// </summary>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>ACL エントリルールの読み取り専用リスト。</returns>
+        /// <remarks>
+        /// 注意点：特になし。
+        /// </remarks>
         public Task<IReadOnlyList<AclEntryRule>> GetAclEntriesAsync(CancellationToken ct = default) =>
             Task.FromResult(_acls);
 
+        /// <summary>
+        /// [GetEffectiveQuotaAsync] テスト用の有効クォータ設定（常に null）を返します。
+        /// </summary>
+        /// <param name="uid">対象ユーザー ID。</param>
+        /// <param name="groupIds">ユーザーが所属するグループ ID 一覧。</param>
+        /// <param name="mid">対象マウント ID。</param>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>常に null を返すタスク。</returns>
+        /// <remarks>
+        /// 注意点：本テストプロバイダーではクォータ制限を無効化しています。
+        /// </remarks>
         public Task<QuotaDefinition?> GetEffectiveQuotaAsync(Guid uid, IReadOnlyList<Guid> groupIds, Guid mid, CancellationToken ct = default) =>
             Task.FromResult<QuotaDefinition?>(null);
     }

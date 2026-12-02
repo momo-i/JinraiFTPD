@@ -1,5 +1,20 @@
+//! ============================================================================
+//! ファイル名 : build.rs
+//! 機能概要   : gRPC IPC 契約（.proto）のコンパイルと protoc パス解決を行うビルドスクリプト
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use std::path::PathBuf;
 
+/// [main] protoc の解決および tonic-build による gRPC クライアントコード生成を実行します。
+///
+/// # 戻り値
+/// ビルド処理に成功した場合は `Ok(())`、protoc 検出やコンパイルに失敗した場合は `Err` を返します。
+///
+/// # 注意点
+/// `PROTOC` 環境変数が未設定の場合、NuGet キャッシュまたは同梱バイナリを参照します。
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("PROTOC").is_none() {
         if let Some(nuget_protoc) = find_nuget_protoc() {
@@ -26,6 +41,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// [find_nuget_protoc] ユーザーの NuGet パッケージキャッシュから `Grpc.Tools` の `protoc.exe` を検索します。
+///
+/// # 戻り値
+/// 検出できた場合はそのパスを `Some(PathBuf)`、見つからない場合は `None` を返します。
+///
+/// # 注意点
+/// Windows x64 用のツールパス（`tools/windows_x64/protoc.exe`）のみを対象とします。
 fn find_nuget_protoc() -> Option<PathBuf> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let grpc_tools_dir = PathBuf::from(home).join(".nuget/packages/grpc.tools");

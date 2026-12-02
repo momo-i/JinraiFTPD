@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : main.rs
+//! 機能概要   : virtualftp-engine バイナリのエントリーポイントと設定読み込み・起動制御
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::net::SocketAddr;
 #[cfg(not(windows))]
@@ -8,6 +16,13 @@ use virtualftp_engine::server::{EngineConfig, FtpServer};
 use virtualftp_engine::session::SessionSecurityPolicy;
 use virtualftp_engine::tls::build_shared_server_config;
 
+/// [main] 環境変数からエンジン設定を読み込み、FTP/FTPS サーバーを起動して終了シグナルを待機します。
+///
+/// # 戻り値
+/// サーバーが正常終了した場合は `Ok(())`、初期化または実行時エラーが発生した場合は `Err` を返します。
+///
+/// # 注意点
+/// Ctrl+C（Unix 環境では SIGTERM も対象）を受信するとグレースフルシャットダウンを開始します。
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()

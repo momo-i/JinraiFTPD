@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : SecurityAndCompatibilityE2ETests.cs
+// 機能概要   : セキュリティ要件および FTP/FTPS 互換性に関する E2E テスト（ST/CT/UI 系列）
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -18,8 +26,18 @@ using ProtoErrorCode = VirtualFTP.Contracts.Ipc.V1.ErrorCode;
 
 namespace VirtualFTP.IntegrationTests.E2E;
 
+/// <summary>
+/// パストラバーサル防止、TLS 制御、バウンス/ハイジャック対策、および管理変更の即時反映を検証する E2E テストクラスです。
+/// </summary>
 public sealed class SecurityAndCompatibilityE2ETests
 {
+    /// <summary>
+    /// [ST001_SymlinkAndJunctionEscape_IsBlockedInRealE2E] シンボリックリンクやジャンクション経由のマウント外アクセスが拒否されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：実行環境権限によりリンク作成に失敗した場合はテストを早期リターンします。
+    /// </remarks>
     [Fact]
     public async Task ST001_SymlinkAndJunctionEscape_IsBlockedInRealE2E()
     {
@@ -43,6 +61,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         _ = token;
     }
 
+    /// <summary>
+    /// [ST002_FtpBouncePortWithDifferentIp_IsRejected] 制御接続と異なる IP を指定した PORT/EPRT コマンド（FTP バウンス攻撃）が 501 で拒否されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task ST002_FtpBouncePortWithDifferentIp_IsRejected()
     {
@@ -60,6 +85,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         eprtReply.Should().StartWith("501");
     }
 
+    /// <summary>
+    /// [ST003_PasvHijackFromDifferentLocalIp_IsDiscardedAndLegitClientSucceeds] PASV/EPSV データ接続への別 IP からのハイジャック接続が破棄され、正当クライアントの転送が成功することを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：127.0.0.2 にバインドできない環境では攻撃者接続の試行例外を無視して正当クライアント検証を継続します。
+    /// </remarks>
     [Fact]
     public async Task ST003_PasvHijackFromDifferentLocalIp_IsDiscardedAndLegitClientSucceeds()
     {
@@ -105,6 +137,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         Encoding.UTF8.GetString(ms.ToArray()).Should().Be("LEGIT-DATA");
     }
 
+    /// <summary>
+    /// [ST004_PlaintextUserAndProtC_AreRejectedByDefault] 平文 USER（530）および PROT C（534）が既定設定で拒否されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task ST004_PlaintextUserAndProtC_AreRejectedByDefault()
     {
@@ -128,6 +167,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         protC.Should().StartWith("534");
     }
 
+    /// <summary>
+    /// [ST005_Tls10AndTls11Downgrade_AreRejectedByRustls] レガシーな TLS 1.0 および TLS 1.1 でのダウングレード接続が拒否されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：旧プロトコル検証のため意図的に SYSLIB0039 警告を抑止しています。
+    /// </remarks>
     [Fact]
     public async Task ST005_Tls10AndTls11Downgrade_AreRejectedByRustls()
     {
@@ -150,6 +196,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         await act.Should().ThrowAsync<Exception>();
     }
 
+    /// <summary>
+    /// [ST006_CrossUserHandleHijack_IsRejectedWithAccessDenied] 他ユーザーが取得した ReadHandle を別セッションから操作しようとした場合に AccessDenied となることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：gRPC IPC クライアントを直接利用してセッション間ハンドル検証を行います。
+    /// </remarks>
     [Fact]
     public async Task ST006_CrossUserHandleHijack_IsRejectedWithAccessDenied()
     {
@@ -201,6 +254,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         hijackClose.Status.Code.Should().Be(ProtoErrorCode.AccessDenied);
     }
 
+    /// <summary>
+    /// [CT001_CT002_IT006_ExplicitAndImplicitFtps_Utf8JapaneseAndRestResume] Explicit/Implicit FTPS 双方での日本語 UTF-8 ファイル名転送、MLSD 一覧、および REST レジュームを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task CT001_CT002_IT006_ExplicitAndImplicitFtps_Utf8JapaneseAndRestResume()
     {
@@ -255,6 +315,13 @@ public sealed class SecurityAndCompatibilityE2ETests
         }
     }
 
+    /// <summary>
+    /// [UI001_UI004_ManagementApiChanges_TakeEffectImmediatelyOnFtps] 管理 API による ACL 変更が既存の FTPS セッションに対して即座に反映されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task UI001_UI004_ManagementApiChanges_TakeEffectImmediatelyOnFtps()
     {
@@ -288,6 +355,17 @@ public sealed class SecurityAndCompatibilityE2ETests
         deniedReply.Should().StartWith("550");
     }
 
+    /// <summary>
+    /// [BootstrapAndProvisionAsync] 管理者ブートストラップ、ルートマウント作成、および指定権限を持つ FTP ユーザー作成を実行します。
+    /// </summary>
+    /// <param name="fx">テスト実行中の E2E フィクスチャ。</param>
+    /// <param name="ftpUser">作成する FTP ユーザー名。</param>
+    /// <param name="ftpPass">作成する FTP ユーザーのパスワード。</param>
+    /// <param name="permissions">ルートパスに付与する VFS 権限。</param>
+    /// <returns>取得した管理者アクセストークン。</returns>
+    /// <remarks>
+    /// 注意点：HTTP 要求が失敗した場合は EnsureSuccessStatusCode により例外がスローされます。
+    /// </remarks>
     private static async Task<string> BootstrapAndProvisionAsync(
         VirtualFtpE2EFixture fx,
         string ftpUser,
@@ -323,6 +401,17 @@ public sealed class SecurityAndCompatibilityE2ETests
         return authToken.AccessToken;
     }
 
+    /// <summary>
+    /// [CreateFtpUserAsync] DB 上の管理者ユーザーでセッションを発行し、FTP ユーザーと ACL を追加作成します。
+    /// </summary>
+    /// <param name="fx">テスト実行中の E2E フィクスチャ。</param>
+    /// <param name="username">作成する FTP ユーザー名。</param>
+    /// <param name="password">作成する FTP ユーザーのパスワード。</param>
+    /// <param name="permissions">付与する VFS 権限。</param>
+    /// <returns>作成完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：事前に BootstrapAndProvisionAsync 等で AdminUsers テーブルに管理者が存在している必要があります。
+    /// </remarks>
     private static async Task CreateFtpUserAsync(VirtualFtpE2EFixture fx, string username, string password, VfsPermission permissions)
     {
         var sessions = fx.HostApp.Services.GetRequiredService<ManagementSessionService>();
@@ -336,6 +425,18 @@ public sealed class SecurityAndCompatibilityE2ETests
         await CreateFtpUserWithTokenAsync(fx, token, username, password, permissions);
     }
 
+    /// <summary>
+    /// [CreateFtpUserWithTokenAsync] 指定された管理者トークンを用いて管理 API 経由で FTP ユーザーと ACL を作成します。
+    /// </summary>
+    /// <param name="fx">テスト実行中の E2E フィクスチャ。</param>
+    /// <param name="adminToken">管理 API 呼び出し用の Bearer トークン。</param>
+    /// <param name="username">作成する FTP ユーザー名。</param>
+    /// <param name="password">作成する FTP ユーザーのパスワード。</param>
+    /// <param name="permissions">ルートパスへ設定する Allow 権限マスク。</param>
+    /// <returns>作成完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：API 呼び出し失敗時は EnsureSuccessStatusCode により例外がスローされます。
+    /// </remarks>
     private static async Task CreateFtpUserWithTokenAsync(
         VirtualFtpE2EFixture fx,
         string adminToken,
@@ -356,6 +457,17 @@ public sealed class SecurityAndCompatibilityE2ETests
         (await fx.ManagementClient.SendAsync(aclReq)).EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// [ConnectAndLoginFtpsAsync] Explicit FTPS で接続・TLS 確立・PROT P 設定およびログインを実行します。
+    /// </summary>
+    /// <param name="ftp">接続に使用するテスト用 FTP クライアント。</param>
+    /// <param name="port">接続先 FTP ポート番号。</param>
+    /// <param name="user">ログインユーザー名。</param>
+    /// <param name="pass">ログインパスワード。</param>
+    /// <returns>ログイン処理の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：応答コードが期待値と一致しない場合は FluentAssertions により失敗します。
+    /// </remarks>
     private static async Task ConnectAndLoginFtpsAsync(FtpTestClient ftp, int port, string user, string pass)
     {
         (await ftp.ConnectAsync("127.0.0.1", port)).Should().StartWith("220");
@@ -366,6 +478,14 @@ public sealed class SecurityAndCompatibilityE2ETests
         (await ftp.CommandAsync($"PASS {pass}")).Should().StartWith("230");
     }
 
+    /// <summary>
+    /// [CreateIpcChannel] 指定された IPC エンドポイント（Named Pipe または Unix Domain Socket）向けの gRPC チャネルを生成します。
+    /// </summary>
+    /// <param name="endpoint">接続先の Named Pipe パスまたはソケットファイルパス。</param>
+    /// <returns>構成済みの GrpcChannel インスタンス。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し側で返却された GrpcChannel を Dispose する必要があります。
+    /// </remarks>
     private static GrpcChannel CreateIpcChannel(string endpoint)
     {
         var handler = new SocketsHttpHandler
@@ -388,6 +508,15 @@ public sealed class SecurityAndCompatibilityE2ETests
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler });
     }
 
+    /// <summary>
+    /// [TryCreateLink] OS に応じてジャンクション（Windows）またはシンボリックリンク（Unix）の作成を試行します。
+    /// </summary>
+    /// <param name="linkPath">作成するリンクのパス。</param>
+    /// <param name="targetPath">リンク先のターゲットディレクトリパス。</param>
+    /// <returns>リンク作成に成功した場合は true、失敗した場合は false。</returns>
+    /// <remarks>
+    /// 注意点：Windows では cmd.exe の mklink /J を外部プロセスとして起動します。
+    /// </remarks>
     private static bool TryCreateLink(string linkPath, string targetPath)
     {
         if (OperatingSystem.IsWindows())

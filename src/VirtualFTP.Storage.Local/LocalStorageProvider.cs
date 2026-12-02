@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : LocalStorageProvider.cs
+// 機能概要   : ローカルファイルシステム上のマウントルートに対する安全な読み書き・一覧・移動・削除を提供するストレージプロバイダ実装
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Buffers;
 using System.IO.Enumeration;
 using System.Runtime.CompilerServices;
@@ -7,10 +15,20 @@ using VirtualFTP.Storage.Abstractions;
 
 namespace VirtualFTP.Storage.Local;
 
+/// <summary>
+/// ローカルディスク上のマウントルート配下を SafeFileHandle ベースで安全に操作する <see cref="IStorageProvider"/> 実装クラスです。
+/// </summary>
 public sealed class LocalStorageProvider : IStorageProvider, IDisposable
 {
     private readonly SafeHandleNavigator _navigator;
 
+    /// <summary>
+    /// [LocalStorageProvider] 指定されたナビゲーターを使用して <see cref="LocalStorageProvider"/> の新しいインスタンスを初期化します。
+    /// </summary>
+    /// <param name="navigator">マウントルート配下の安全なハンドル解決を行うナビゲーター。</param>
+    /// <remarks>
+    /// 注意点：インスタンスの生成には <see cref="Create(string)"/> を使用してください。
+    /// </remarks>
     private LocalStorageProvider(SafeHandleNavigator navigator)
     {
         _navigator = navigator;
@@ -24,6 +42,14 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         SupportsRandomWriteResume: true,
         SupportsPosixPermissions: OperatingSystem.IsLinux());
 
+    /// <summary>
+    /// [Create] 指定されたマウントルートパスを検証・オープンし、<see cref="LocalStorageProvider"/> を生成します。
+    /// </summary>
+    /// <param name="mountRootPath">ローカルファイルシステム上のマウントルートディレクトリパス。</param>
+    /// <returns>生成に成功した場合はプロバイダを含む成功結果、失敗した場合はエラーコードを含む失敗結果。</returns>
+    /// <remarks>
+    /// 注意点：マウントルートがリパースポイントやシンボリックリンクの場合はアクセス拒否となります。
+    /// </remarks>
     public static VfsResult<LocalStorageProvider> Create(string mountRootPath)
     {
         VfsResult<SafeHandleNavigator> navResult = SafeHandleNavigator.Create(mountRootPath);
@@ -35,6 +61,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return VfsResult<LocalStorageProvider>.Success(new LocalStorageProvider(navResult.Value));
     }
 
+    /// <summary>
+    /// [GetEntryAsync] 指定された相対パスに対応するファイルまたはディレクトリのメタデータを非同期で取得します。
+    /// </summary>
+    /// <param name="relativePath">マウントルートからの相対パス。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>エントリ情報を含む <see cref="VfsResult{StorageEntryInfo}"/>。</returns>
+    /// <remarks>
+    /// 注意点：キャンセル要求時は <see cref="OperationCanceledException"/> をスローします。リパースポイントやマウント境界外へのアクセスは拒否されます。
+    /// </remarks>
     public Task<VfsResult<StorageEntryInfo>> GetEntryAsync(string relativePath, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -94,6 +129,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return Task.FromResult(VfsResult<StorageEntryInfo>.Failure(ErrorCode.PathNotFound, "Entry not found."));
     }
 
+    /// <summary>
+    /// [ListDirectoryAsync] 指定されたディレクトリ直下のエントリ一覧を非同期ストリームとして列挙します。
+    /// </summary>
+    /// <param name="relativePath">列挙対象ディレクトリのマウントルートからの相対パス。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ディレクトリ内の <see cref="StorageEntryInfo"/> を順次返す非同期ストリーム。</returns>
+    /// <remarks>
+    /// 注意点：再帰列挙は行わず、アクセス不可エントリおよびリパースポイントはスキップされます。対象ディレクトリが開けない場合は空のストリームとなります。
+    /// </remarks>
     public async IAsyncEnumerable<StorageEntryInfo> ListDirectoryAsync(
         string relativePath,
         [EnumeratorCancellation] CancellationToken ct = default)
@@ -142,6 +186,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         }
     }
 
+    /// <summary>
+    /// [CreateDirectoryAsync] 指定された相対パスにディレクトリを作成します（必要な親ディレクトリも再帰的に作成します）。
+    /// </summary>
+    /// <param name="relativePath">作成するディレクトリのマウントルートからの相対パス。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成されたディレクトリ情報、または競合・アクセス拒否などの失敗結果。</returns>
+    /// <remarks>
+    /// 注意点：既に同名のディレクトリが存在する場合は <see cref="ErrorCode.PathConflict"/> を返します。副作用としてディスク上にディレクトリを作成します。
+    /// </remarks>
     public Task<VfsResult<StorageEntryInfo>> CreateDirectoryAsync(string relativePath, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -171,6 +224,16 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
             new StorageEntryInfo(leafName, normalized, true, 0, DateTimeOffset.UtcNow)));
     }
 
+    /// <summary>
+    /// [DeleteEntryAsync] 指定された相対パスのファイルまたは空ディレクトリを削除します。
+    /// </summary>
+    /// <param name="relativePath">削除対象エントリのマウントルートからの相対パス。</param>
+    /// <param name="directoryOnly">ディレクトリのみを削除対象とする場合は true、ファイルのみの場合は false。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除結果を表す <see cref="VfsResult"/>。</returns>
+    /// <remarks>
+    /// 注意点：リパースポイントの削除は禁止されています。directoryOnly の指定と実体の種別が一致しない場合は失敗します。
+    /// </remarks>
     public Task<VfsResult> DeleteEntryAsync(string relativePath, bool directoryOnly, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -186,6 +249,16 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return Task.FromResult(result);
     }
 
+    /// <summary>
+    /// [MoveEntryAsync] ファイルまたはディレクトリを別の相対パスへ移動またはリネームします。
+    /// </summary>
+    /// <param name="sourceRelativePath">移動元エントリの相対パス。</param>
+    /// <param name="destinationRelativePath">移動先エントリの相対パス。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>移動後のエントリ情報を含む <see cref="VfsResult{StorageEntryInfo}"/>。</returns>
+    /// <remarks>
+    /// 注意点：既存エントリの上書きは行いません（replaceExisting: false）。リパースポイントの移動は禁止されています。
+    /// </remarks>
     public Task<VfsResult<StorageEntryInfo>> MoveEntryAsync(
         string sourceRelativePath,
         string destinationRelativePath,
@@ -224,6 +297,16 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return GetEntryAsync(destinationRelativePath, ct);
     }
 
+    /// <summary>
+    /// [OpenReadAsync] 指定されたファイルの読み取りハンドルを非同期でオープンします。
+    /// </summary>
+    /// <param name="relativePath">読み取り対象ファイルのマウントルートからの相対パス。</param>
+    /// <param name="offset">読み取り開始予定のオフセット（バイト）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>読み取りハンドルを含む <see cref="VfsResult{IStorageReadHandle}"/>。</returns>
+    /// <remarks>
+    /// 注意点：offset が負数またはファイルサイズを超過する場合は <see cref="ErrorCode.PathInvalid"/> を返します。呼び出し側は返却されたハンドルを破棄する責務があります。
+    /// </remarks>
     public Task<VfsResult<IStorageReadHandle>> OpenReadAsync(string relativePath, long offset, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -261,6 +344,18 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return Task.FromResult(VfsResult<IStorageReadHandle>.Success(handle));
     }
 
+    /// <summary>
+    /// [OpenWriteAsync] 一時ファイルを利用した安全な書き込みハンドルを非同期でオープンします。
+    /// </summary>
+    /// <param name="relativePath">最終コミット先ファイルのマウントルートからの相対パス。</param>
+    /// <param name="transferId">一時ファイル名生成に使用する転送識別子。</param>
+    /// <param name="mode">書き込みモード（新規作成・上書き・追記・再開）。</param>
+    /// <param name="resumeOffset">レジューム開始オフセット（バイト）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>書き込みハンドルを含む <see cref="VfsResult{IStorageWriteHandle}"/>。</returns>
+    /// <remarks>
+    /// 注意点：親ディレクトリが存在しない場合は自動作成されます。追記・レジューム時は既存ファイルから一時ファイルへプレフィックスをコピーする副作用があります。
+    /// </remarks>
     public async Task<VfsResult<IStorageWriteHandle>> OpenWriteAsync(
         string relativePath,
         string transferId,
@@ -359,6 +454,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
             new LocalStorageWriteHandle(newTempResult.Value, tempRel, normalizedTarget, mode, 0));
     }
 
+    /// <summary>
+    /// [CommitWriteAsync] 一時ファイルへの書き込みを確定し、対象パスへアトミックに置換・移動します。
+    /// </summary>
+    /// <param name="writeHandle">オープン済みの書き込みハンドル。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>確定後ファイルのエントリ情報を含む <see cref="VfsResult{StorageEntryInfo}"/>。</returns>
+    /// <remarks>
+    /// 注意点：<see cref="LocalStorageWriteHandle"/> 以外のハンドルが渡された場合は失敗します。内部ハンドルを閉じた上で移動を行います。
+    /// </remarks>
     public async Task<VfsResult<StorageEntryInfo>> CommitWriteAsync(IStorageWriteHandle writeHandle, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -404,6 +508,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return await GetEntryAsync(localHandle.TargetRelativePath, ct);
     }
 
+    /// <summary>
+    /// [AbortWriteAsync] 進行中の書き込みを中止し、一時ファイルをクローズおよび削除します。
+    /// </summary>
+    /// <param name="writeHandle">中止対象の書き込みハンドル。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>中止処理の結果を表す <see cref="VfsResult"/>。</returns>
+    /// <remarks>
+    /// 注意点：一時ファイルが既に存在しない場合でも成功として扱われます。
+    /// </remarks>
     public Task<VfsResult> AbortWriteAsync(IStorageWriteHandle writeHandle, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -429,6 +542,14 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return Task.FromResult(deleteResult.ErrorCode == ErrorCode.PathNotFound ? VfsResult.Success() : deleteResult);
     }
 
+    /// <summary>
+    /// [CalculateTempFilesSizeAsync] マウントルート配下に残存している全一時ファイルの合計サイズを算出します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>合計バイト数を含む <see cref="VfsResult{Int64}"/>。</returns>
+    /// <remarks>
+    /// 注意点：全ディレクトリを幅優先で走査するため、ファイル数が多い環境では I/O 負荷が発生します。
+    /// </remarks>
     public async Task<VfsResult<long>> CalculateTempFilesSizeAsync(CancellationToken ct = default)
     {
         long total = 0;
@@ -440,6 +561,14 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return VfsResult<long>.Success(total);
     }
 
+    /// <summary>
+    /// [EnumerateTempFilesAsync] マウントルート配下のすべての一時ファイルを非同期ストリームとして列挙します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>一時ファイルの <see cref="StorageEntryInfo"/> を順次返す非同期ストリーム。</returns>
+    /// <remarks>
+    /// 注意点：ディレクトリ構造を幅優先探索し、<see cref="TempFileNaming.IsTempFileName(string)"/> に一致するファイルのみを返します。
+    /// </remarks>
     public async IAsyncEnumerable<StorageEntryInfo> EnumerateTempFilesAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -463,6 +592,17 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         }
     }
 
+    /// <summary>
+    /// [CopyHandlePrefixAsync] コピー元ハンドルの先頭から指定バイト数をコピー先ハンドルへ非同期で複製します。
+    /// </summary>
+    /// <param name="source">コピー元ファイルの <see cref="SafeFileHandle"/>。</param>
+    /// <param name="destination">コピー先ファイルの <see cref="SafeFileHandle"/>。</param>
+    /// <param name="bytesToCopy">コピーする最大バイト数。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期コピー処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：<see cref="ArrayPool{T}.Shared"/> から 128KiB バッファを借り出して使用し、finally で必ず返却します。
+    /// </remarks>
     private static async Task CopyHandlePrefixAsync(
         SafeFileHandle source,
         SafeFileHandle destination,
@@ -492,6 +632,14 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         }
     }
 
+    /// <summary>
+    /// [ResolveEnumerationPath] OS に応じてディレクトリ列挙に利用可能なパス文字列をハンドルから解決します。
+    /// </summary>
+    /// <param name="dirHandle">列挙対象ディレクトリの <see cref="SafeFileHandle"/>。</param>
+    /// <returns>列挙用パス文字列。未対応 OS または解決失敗時は null。</returns>
+    /// <remarks>
+    /// 注意点：Windows ではファイナルパスを、Linux では /proc/self/fd パスを返します。
+    /// </remarks>
     private static string? ResolveEnumerationPath(SafeFileHandle dirHandle)
     {
         if (OperatingSystem.IsWindows())
@@ -507,6 +655,14 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return null;
     }
 
+    /// <summary>
+    /// [GetModifiedUtc] ハンドルが指すエントリの最終更新日時（UTC）を取得します。
+    /// </summary>
+    /// <param name="handle">対象の <see cref="SafeFileHandle"/>。</param>
+    /// <returns>最終更新日時（UTC）。取得できない場合は現在 UTC 時刻。</returns>
+    /// <remarks>
+    /// 注意点：現在は Windows のみハンドルから直接取得し、非 Windows 環境では <see cref="DateTimeOffset.UtcNow"/> にフォールバックします。
+    /// </remarks>
     private static DateTimeOffset GetModifiedUtc(SafeFileHandle handle)
     {
         if (SafeHandleNavigator.TryGetWindowsFileInfo(handle, out _, out DateTimeOffset modified, out _))
@@ -517,9 +673,23 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         return DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// [NormalizeRelative] 相対パスの区切り文字をスラッシュに統一し、前後のスラッシュを除去します。
+    /// </summary>
+    /// <param name="relativePath">正規化対象の相対パス文字列。</param>
+    /// <returns>正規化された相対パス文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static string NormalizeRelative(string relativePath) =>
         relativePath.Replace('\\', '/').Trim('/');
 
+    /// <summary>
+    /// [Dispose] 内部の <see cref="SafeHandleNavigator"/> とマウントルートハンドルを破棄します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：破棄後はこのプロバイダに対するすべての操作が失敗します。
+    /// </remarks>
     public void Dispose()
     {
         _navigator.Dispose();

@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : DesktopViewModelTests.cs
+// 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
@@ -8,8 +16,17 @@ using VirtualFTP.Desktop.ViewModels;
 
 namespace VirtualFTP.UnitTests.Desktop;
 
+/// <summary>
+/// デスクトップ管理アプリの各種 ViewModel の挙動を検証するテストクラスです。
+/// </summary>
 public sealed class DesktopViewModelTests
 {
+    /// <summary>
+    /// [MainWindowViewModel_EnforcesRbacButtonStates] ロール（Auditor / Operator / SuperAdmin）に応じて操作・管理権限フラグが正しく切り替わることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void MainWindowViewModel_EnforcesRbacButtonStates()
     {
@@ -30,6 +47,13 @@ public sealed class DesktopViewModelTests
         vm.CanAdminister.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [MainWindowViewModel_ValidatesHttpsProfileUrlsOnly] サーバー接続プロファイル URL 検証で HTTPS 以外が拒否され、HTTPS URL のみ許可されることを検証します。
+    /// </summary>
+    /// <returns>非同期テスト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task MainWindowViewModel_ValidatesHttpsProfileUrlsOnly()
     {
@@ -39,6 +63,12 @@ public sealed class DesktopViewModelTests
         ServerProfile.IsValidHttpsUrl("https://ftp.example.com:8443").Should().BeTrue();
     }
 
+    /// <summary>
+    /// [AclMatrixViewModel_BuildsAndLoadsSixPermissionMask] 6種類の VFS 権限フラグとビットマスク間の相互変換が正確に行われることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void AclMatrixViewModel_BuildsAndLoadsSixPermissionMask()
     {
@@ -65,6 +95,13 @@ public sealed class DesktopViewModelTests
         loaded.AllowCreateDir.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [LoginViewModel_HandlesMfaChallengeFlow] ログイン応答で MFA 要求が返却された際に MFA 状態およびトークンが適切に設定されることを検証します。
+    /// </summary>
+    /// <returns>非同期テスト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：HTTP 通信は <see cref="StubHttpHandler"/> を用いてモック応答を返却します。
+    /// </remarks>
     [Fact]
     public async Task LoginViewModel_HandlesMfaChallengeFlow()
     {
@@ -93,6 +130,13 @@ public sealed class DesktopViewModelTests
         vm.MfaToken.Should().Be("mfa-xyz");
     }
 
+    /// <summary>
+    /// [UI007_MainWindowViewModel_EnforcesFourNavigationStates] 未接続・未初期化・未ログイン・認証済みの 4 状態およびログアウト・切断時の画面遷移を検証します。
+    /// </summary>
+    /// <returns>非同期テスト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：HTTP 通信は <see cref="StubHttpHandler"/> により各状態の応答を模擬します。
+    /// </remarks>
     [Fact]
     public async Task UI007_MainWindowViewModel_EnforcesFourNavigationStates()
     {
@@ -156,6 +200,12 @@ public sealed class DesktopViewModelTests
         vm2.ActiveScreenId.Should().Be("SCR-001");
     }
 
+    /// <summary>
+    /// [UI008_MainWindowViewModel_SessionTimeoutPresetsAndExpiredSessionParity] セッションタイムアウト既定選択肢、カスタム選択状態、ログ保持選択肢、および期限切れ時の画面復帰を検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UI008_MainWindowViewModel_SessionTimeoutPresetsAndExpiredSessionParity()
     {
@@ -179,8 +229,24 @@ public sealed class DesktopViewModelTests
         vm.LoginNoticeMessage.Should().Contain("タイムアウト");
     }
 
+    /// <summary>
+    /// HTTP リクエストに対して固定の応答デリゲートを実行するテスト用ハンドラです。
+    /// </summary>
+    /// <param name="responder">リクエストからレスポンスを生成するデリゲート。</param>
+    /// <remarks>
+    /// 注意点：ネットワーク接続を行わず同期的に <see cref="HttpResponseMessage"/> を返却します。
+    /// </remarks>
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
+        /// <summary>
+        /// [SendAsync] リクエストを受け取り、登録された応答デリゲートを実行して結果を返却します。
+        /// </summary>
+        /// <param name="request">送信対象の HTTP リクエストメッセージ。</param>
+        /// <param name="cancellationToken">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>デリゲートが生成した HTTP レスポンスメッセージを含むタスク。</returns>
+        /// <remarks>
+        /// 注意点：特になし。
+        /// </remarks>
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(responder(request));
     }

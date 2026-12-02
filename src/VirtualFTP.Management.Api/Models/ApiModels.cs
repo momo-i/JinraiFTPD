@@ -1,10 +1,31 @@
+// ============================================================================
+// ファイル名 : ApiModels.cs
+// 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace VirtualFTP.Management.Api.Models;
 
+/// <summary>
+/// [EmptyStringToNullableGuidConverter] 空文字または空白文字列を null として読み取る Nullable&lt;Guid&gt; 用 JSON コンバーターです。
+/// </summary>
 public sealed class EmptyStringToNullableGuidConverter : JsonConverter<Guid?>
 {
+    /// <summary>
+    /// [Read] JSON トークンから Guid? 値を読み取ります。空文字または null の場合は null を返します。
+    /// </summary>
+    /// <param name="reader">UTF-8 JSON リーダー。</param>
+    /// <param name="typeToConvert">変換対象の型。</param>
+    /// <param name="options">シリアライザオプション。</param>
+    /// <returns>変換された Guid? 値。</returns>
+    /// <remarks>
+    /// 注意点：GUID として解釈できない文字列や非文字列トークンの場合は JsonException をスローします。
+    /// </remarks>
     public override Guid? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
@@ -20,6 +41,15 @@ public sealed class EmptyStringToNullableGuidConverter : JsonConverter<Guid?>
         throw new JsonException("Invalid GUID value.");
     }
 
+    /// <summary>
+    /// [Write] Guid? 値を JSON へ書き込みます。null の場合は JSON null を出力します。
+    /// </summary>
+    /// <param name="writer">UTF-8 JSON ライター。</param>
+    /// <param name="value">書き込む Guid? 値。</param>
+    /// <param name="options">シリアライザオプション。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public override void Write(Utf8JsonWriter writer, Guid? value, JsonSerializerOptions options)
     {
         if (value.HasValue) writer.WriteStringValue(value.Value);
@@ -27,8 +57,21 @@ public sealed class EmptyStringToNullableGuidConverter : JsonConverter<Guid?>
     }
 }
 
+/// <summary>
+/// [EmptyStringToNullableDateTimeOffsetConverter] 空文字または空白文字列を null として読み取る Nullable&lt;DateTimeOffset&gt; 用 JSON コンバーターです。
+/// </summary>
 public sealed class EmptyStringToNullableDateTimeOffsetConverter : JsonConverter<DateTimeOffset?>
 {
+    /// <summary>
+    /// [Read] JSON トークンから DateTimeOffset? 値を読み取ります。空文字または null の場合は null を返します。
+    /// </summary>
+    /// <param name="reader">UTF-8 JSON リーダー。</param>
+    /// <param name="typeToConvert">変換対象の型。</param>
+    /// <param name="options">シリアライザオプション。</param>
+    /// <returns>変換された DateTimeOffset? 値。</returns>
+    /// <remarks>
+    /// 注意点：日時として解釈できない文字列や非文字列トークンの場合は JsonException をスローします。
+    /// </remarks>
     public override DateTimeOffset? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
@@ -44,6 +87,15 @@ public sealed class EmptyStringToNullableDateTimeOffsetConverter : JsonConverter
         throw new JsonException("Invalid DateTimeOffset value.");
     }
 
+    /// <summary>
+    /// [Write] DateTimeOffset? 値を JSON へ書き込みます。null の場合は JSON null を出力します。
+    /// </summary>
+    /// <param name="writer">UTF-8 JSON ライター。</param>
+    /// <param name="value">書き込む DateTimeOffset? 値。</param>
+    /// <param name="options">シリアライザオプション。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public override void Write(Utf8JsonWriter writer, DateTimeOffset? value, JsonSerializerOptions options)
     {
         if (value.HasValue) writer.WriteStringValue(value.Value);
@@ -51,10 +103,19 @@ public sealed class EmptyStringToNullableDateTimeOffsetConverter : JsonConverter
     }
 }
 
+/// <summary>
+/// [BootstrapStatusResponse] システムの初期セットアップ済み状態を表すレスポンスレコードです。
+/// </summary>
 public sealed record BootstrapStatusResponse(bool IsInitialized);
 
+/// <summary>
+/// [BootstrapRequest] 初回管理者アカウント作成（ブートストラップ）のリクエストレコードです。
+/// </summary>
 public sealed record BootstrapRequest(string BootstrapToken, string Username, string Password);
 
+/// <summary>
+/// [BootstrapResponse] ブートストラップ完了時に TOTP 秘密鍵・QR 情報・リカバリーコードを返すレスポンスレコードです。
+/// </summary>
 public sealed record BootstrapResponse(
     Guid AdminUserId,
     string Username,
@@ -64,6 +125,9 @@ public sealed record BootstrapResponse(
     string QrCodeDataUrl,
     IReadOnlyList<string> RecoveryCodes);
 
+/// <summary>
+/// [TotpReissueResponse] 管理者向け TOTP シークレットおよび QR コード再発行レスポンスレコードです。
+/// </summary>
 public sealed record TotpReissueResponse(
     Guid AdminUserId,
     string Username,
@@ -71,8 +135,14 @@ public sealed record TotpReissueResponse(
     string OtpauthUri,
     string QrCodeDataUrl);
 
+/// <summary>
+/// [LoginRequest] 管理者のユーザー名・パスワードによるログインリクエストレコードです。
+/// </summary>
 public sealed record LoginRequest(string Username, string Password);
 
+/// <summary>
+/// [LoginResponse] ログイン結果（MFA 要否・トークン・ユーザー情報）を表すレスポンスレコードです。
+/// </summary>
 public sealed record LoginResponse(
     bool RequiresMfa,
     string? MfaToken,
@@ -80,14 +150,23 @@ public sealed record LoginResponse(
     string? Username,
     string? Role);
 
+/// <summary>
+/// [TotpVerifyRequest] TOTP またはリカバリーコードによる MFA 検証リクエストレコードです。
+/// </summary>
 public sealed record TotpVerifyRequest(string MfaToken, string Code);
 
+/// <summary>
+/// [AuthTokenResponse] 認証成功時にアクセストークンと有効期限を返すレスポンスレコードです。
+/// </summary>
 public sealed record AuthTokenResponse(
     string AccessToken,
     string Username,
     string Role,
     DateTimeOffset ExpiresAtUtc);
 
+/// <summary>
+/// [SessionStatusResponse] 現在の管理セッション認証状態およびタイムアウト設定を表すレスポンスレコードです。
+/// </summary>
 public sealed record SessionStatusResponse(
     bool Authenticated,
     Guid AdminUserId,
@@ -95,10 +174,19 @@ public sealed record SessionStatusResponse(
     string Role,
     int SessionTimeoutSeconds);
 
+/// <summary>
+/// [PasskeyOptionsRequest] Passkey 認証チャレンジ取得用のリクエストレコードです。
+/// </summary>
 public sealed record PasskeyOptionsRequest(string Username);
 
+/// <summary>
+/// [PasskeyOptionsResponse] Passkey 認証用のチャレンジおよび RP 情報を返すレスポンスレコードです。
+/// </summary>
 public sealed record PasskeyOptionsResponse(string Challenge, string RpId, int TimeoutMs);
 
+/// <summary>
+/// [PasskeyVerifyRequest] WebAuthn Passkey 署名検証リクエストレコードです。
+/// </summary>
 public sealed record PasskeyVerifyRequest(
     string Username,
     string Challenge,
@@ -106,20 +194,35 @@ public sealed record PasskeyVerifyRequest(
     string AuthenticatorDataBase64,
     string SignatureBase64);
 
+/// <summary>
+/// [PubkeyChallengeRequest] Ed25519 公開鍵認証チャレンジ発行リクエストレコードです。
+/// </summary>
 public sealed record PubkeyChallengeRequest(string Username, string KeyIdentifier);
 
+/// <summary>
+/// [PubkeyChallengeResponse] 発行された Ed25519 認証用チャレンジおよびノンスを返すレスポンスレコードです。
+/// </summary>
 public sealed record PubkeyChallengeResponse(
     string ChallengeId,
     string NonceBase64,
     DateTimeOffset ExpiresAtUtc);
 
+/// <summary>
+/// [PubkeyVerifyRequest] Ed25519 公開鍵署名検証リクエストレコードです。
+/// </summary>
 public sealed record PubkeyVerifyRequest(
     string ChallengeId,
     string PublicKeyBase64,
     string SignatureBase64);
 
+/// <summary>
+/// [LocalBootstrapRequest] ループバック接続限定のローカルブートストラップ認証リクエストレコードです。
+/// </summary>
 public sealed record LocalBootstrapRequest(string LocalBootstrapToken);
 
+/// <summary>
+/// [SystemStatusResponse] ホスト・エンジン稼働状態および接続数等のシステムステータスレスポンスレコードです。
+/// </summary>
 public sealed record SystemStatusResponse(
     string HostStatus,
     string EngineStatus,
@@ -128,6 +231,9 @@ public sealed record SystemStatusResponse(
     long MemoryBytes,
     long ConfigGeneration);
 
+/// <summary>
+/// [FtpUserDto] FTP ユーザー情報および転送統計・帯域制御設定を表す DTO レコードです。
+/// </summary>
 public sealed record FtpUserDto(
     Guid Id,
     string Username,
@@ -150,6 +256,9 @@ public sealed record FtpUserDto(
     IReadOnlyList<string>? AllowedIpPatterns = null,
     string Memo = "");
 
+/// <summary>
+/// [FtpUserUpsertRequest] FTP ユーザーの作成・更新リクエストレコードです。
+/// </summary>
 public sealed record FtpUserUpsertRequest(
     string Username,
     string? Password,
@@ -173,14 +282,29 @@ public sealed record FtpUserUpsertRequest(
     [property: JsonConverter(typeof(EmptyStringToNullableDateTimeOffsetConverter))] DateTimeOffset? ExpiresAt = null,
     bool? IgnoreMaxUsers = null);
 
+/// <summary>
+/// [FtpUserStatusUpdateRequest] FTP ユーザーの有効/無効状態更新リクエストレコードです。
+/// </summary>
 public sealed record FtpUserStatusUpdateRequest(bool IsEnabled);
 
+/// <summary>
+/// [FtpUserGroupsUpdateRequest] FTP ユーザーの所属グループ一覧更新リクエストレコードです。
+/// </summary>
 public sealed record FtpUserGroupsUpdateRequest(IReadOnlyList<Guid> GroupIds);
 
+/// <summary>
+/// [FtpGroupDto] FTP グループ情報を表す DTO レコードです。
+/// </summary>
 public sealed record FtpGroupDto(Guid Id, string Name, string? Description, bool IsEnabled);
 
+/// <summary>
+/// [FtpGroupUpsertRequest] FTP グループの作成・更新リクエストレコードです。
+/// </summary>
 public sealed record FtpGroupUpsertRequest(string Name, string? Description, bool IsEnabled);
 
+/// <summary>
+/// [MountDto] 仮想ファイルシステムマウント設定を表す DTO レコードです。
+/// </summary>
 public sealed record MountDto(
     Guid Id,
     string VirtualPath,
@@ -201,6 +325,9 @@ public sealed record MountDto(
     bool EnforceReadOnCwdAndList = false,
     bool CreateDirectoryIfNotExists = false);
 
+/// <summary>
+/// [MountUpsertRequest] マウント定義の作成・更新リクエストレコードです。
+/// </summary>
 public sealed record MountUpsertRequest(
     string VirtualPath,
     string ProviderType,
@@ -219,10 +346,19 @@ public sealed record MountUpsertRequest(
     bool EnforceReadOnCwdAndList = false,
     bool CreateDirectoryIfNotExists = false);
 
+/// <summary>
+/// [MountTestRequest] マウント先ストレージ接続テストリクエストレコードです。
+/// </summary>
 public sealed record MountTestRequest(string ProviderType, string RootPathOrConfig);
 
+/// <summary>
+/// [MountTestResponse] マウント接続テスト結果を返すレスポンスレコードです。
+/// </summary>
 public sealed record MountTestResponse(bool Success, string Message);
 
+/// <summary>
+/// [AclEntryDto] 仮想パスに対する ACL エントリを表す DTO レコードです。
+/// </summary>
 public sealed record AclEntryDto(
     Guid Id,
     string VirtualPathPrefix,
@@ -232,6 +368,9 @@ public sealed record AclEntryDto(
     int PermissionsMask,
     bool InheritToChildren);
 
+/// <summary>
+/// [AclUpsertRequest] ACL エントリの作成・更新リクエストレコードです。
+/// </summary>
 public sealed record AclUpsertRequest(
     string VirtualPathPrefix,
     string PrincipalType,
@@ -240,6 +379,9 @@ public sealed record AclUpsertRequest(
     int PermissionsMask,
     bool InheritToChildren);
 
+/// <summary>
+/// [QuotaDto] ディスククォータ設定および使用量を表す DTO レコードです。
+/// </summary>
 public sealed record QuotaDto(
     Guid Id,
     string PrincipalType,
@@ -249,12 +391,18 @@ public sealed record QuotaDto(
     long UsedBytesCached,
     long ReservedBytes);
 
+/// <summary>
+/// [QuotaUpsertRequest] ディスククォータの作成・更新リクエストレコードです。
+/// </summary>
 public sealed record QuotaUpsertRequest(
     string PrincipalType,
     Guid PrincipalId,
     Guid? MountId,
     long MaxBytes);
 
+/// <summary>
+/// [ServerSettingsDto] FTP/FTPS サーバー全体設定を表す DTO レコードです。
+/// </summary>
 public sealed record ServerSettingsDto(
     int FtpPort,
     int ImplicitFtpsPort,
@@ -303,6 +451,9 @@ public sealed record ServerSettingsDto(
     int LogRetentionDays = 0,
     int AdminSessionTimeoutSeconds = 0);
 
+/// <summary>
+/// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
+/// </summary>
 public sealed record ServerSettingsUpdateRequest(
     int FtpPort,
     int ImplicitFtpsPort,
@@ -350,6 +501,9 @@ public sealed record ServerSettingsUpdateRequest(
     int LogRetentionDays = 0,
     int AdminSessionTimeoutSeconds = 0);
 
+/// <summary>
+/// [CertificateDto] 登録済み TLS 証明書のメタデータを表す DTO レコードです。
+/// </summary>
 public sealed record CertificateDto(
     Guid Id,
     string Name,
@@ -357,6 +511,9 @@ public sealed record CertificateDto(
     DateTimeOffset NotAfterUtc,
     bool IsActive);
 
+/// <summary>
+/// [CertificateUploadRequest] PEM または PFX 形式の TLS 証明書アップロードリクエストレコードです。
+/// </summary>
 public sealed record CertificateUploadRequest(
     string Name,
     string Usage,
@@ -366,6 +523,9 @@ public sealed record CertificateUploadRequest(
     string? PfxBase64 = null,
     string? PfxPassword = null);
 
+/// <summary>
+/// [AdminUserDto] 管理者ユーザー情報を表す DTO レコードです。
+/// </summary>
 public sealed record AdminUserDto(
     Guid Id,
     string Username,
@@ -374,6 +534,9 @@ public sealed record AdminUserDto(
     int FailedLoginCount,
     DateTimeOffset? LockedUntilUtc);
 
+/// <summary>
+/// [AdminUserCreateRequest] 管理者ユーザー新規作成リクエストレコードです。
+/// </summary>
 public sealed record AdminUserCreateRequest(
     string Username,
     string? Password,
@@ -381,12 +544,18 @@ public sealed record AdminUserCreateRequest(
     string? Ed25519PublicKeyBase64,
     string? KeyIdentifier);
 
+/// <summary>
+/// [ApiTokenIssueResponse] 管理者用 API トークン発行レスポンスレコードです。
+/// </summary>
 public sealed record ApiTokenIssueResponse(
     Guid CredentialId,
     string KeyIdentifier,
     string PlaintextTokenOnce,
     DateTimeOffset? ExpiresAtUtc);
 
+/// <summary>
+/// [AuditLogDto] 監査ログエントリを表す DTO レコードです。
+/// </summary>
 public sealed record AuditLogDto(
     Guid Id,
     DateTimeOffset OccurredAtUtc,
@@ -399,8 +568,14 @@ public sealed record AuditLogDto(
     string DetailJson,
     string PrevHash);
 
+/// <summary>
+/// [AuditIntegrityResponse] 監査ログのハッシュチェーン整合性検証結果を表すレスポンスレコードです。
+/// </summary>
 public sealed record AuditIntegrityResponse(bool IsValid, int CheckedCount);
 
+/// <summary>
+/// [DashboardLogEntryDto] ダッシュボード表示用のリアルタイムログエントリ DTO レコードです。
+/// </summary>
 public sealed record DashboardLogEntryDto(
     long Id,
     DateTimeOffset TimestampUtc,
@@ -408,6 +583,9 @@ public sealed record DashboardLogEntryDto(
     string Message,
     string Level = "INFO");
 
+/// <summary>
+/// [DashboardServerInfoDto] ダッシュボード表示用のサーバー稼働サマリー情報 DTO レコードです。
+/// </summary>
 public sealed record DashboardServerInfoDto(
     string ServerName,
     string Address,
@@ -425,6 +603,9 @@ public sealed record DashboardServerInfoDto(
     int ActiveConnections,
     int ActiveTransfers);
 
+/// <summary>
+/// [DashboardSessionDetailDto] ダッシュボード表示用の接続中クライアントセッション詳細 DTO レコードです。
+/// </summary>
 public sealed record DashboardSessionDetailDto(
     string SessionToken,
     string Username,
@@ -449,6 +630,9 @@ public sealed record DashboardSessionDetailDto(
     string UserLevel,
     string GroupNames);
 
+/// <summary>
+/// [DashboardSnapshotDto] サーバー情報・接続中クライアント一覧・ログ一覧を含むダッシュボード全体スナップショット DTO レコードです。
+/// </summary>
 public sealed record DashboardSnapshotDto(
     DashboardServerInfoDto Server,
     IReadOnlyList<DashboardSessionDetailDto> Clients,

@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : Program.cs
+// 機能概要   : VirtualFTP.Host のエントリーポイント。DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;

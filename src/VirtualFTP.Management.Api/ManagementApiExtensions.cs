@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : ManagementApiExtensions.cs
+// 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VirtualFTP.Application.Auditing;
@@ -10,8 +18,19 @@ using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.Management.Api;
 
+/// <summary>
+/// [ManagementApiExtensions] VirtualFTP 管理 API のサービス登録および HTTP パイプライン構成を提供する静的拡張クラスです。
+/// </summary>
 public static class ManagementApiExtensions
 {
+    /// <summary>
+    /// [AddVirtualFtpManagementApi] 管理 API に必要な認証・セッション・監査・FluentValidation バリデーター等のサービスを DI コンテナへ登録します。
+    /// </summary>
+    /// <param name="services">サービスコレクション。</param>
+    /// <returns>サービス登録後の IServiceCollection。</returns>
+    /// <remarks>
+    /// 注意点：TimeProvider は既存登録がない場合のみ System をシングルトン登録します。
+    /// </remarks>
     public static IServiceCollection AddVirtualFtpManagementApi(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -30,6 +49,14 @@ public static class ManagementApiExtensions
         return services;
     }
 
+    /// <summary>
+    /// [UseVirtualFtpManagementApi] WebSocket・静的ファイル配信・管理者認証ミドルウェアおよび各種管理 API エンドポイントをパイプラインへ登録します。
+    /// </summary>
+    /// <param name="app">WebApplication インスタンス。</param>
+    /// <returns>構成後の WebApplication。</returns>
+    /// <remarks>
+    /// 注意点：エンドポイントマッピング前に AdminAuthMiddleware が実行される順序で登録されます。
+    /// </remarks>
     public static WebApplication UseVirtualFtpManagementApi(this WebApplication app)
     {
         app.UseWebSockets();

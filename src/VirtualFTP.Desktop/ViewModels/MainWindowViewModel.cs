@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : MainWindowViewModel.cs
+// 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using Avalonia.Media.Imaging;
@@ -8,17 +16,78 @@ using VirtualFTP.Desktop.Services;
 
 namespace VirtualFTP.Desktop.ViewModels;
 
+/// <summary>
+/// [ScreenNavigationItem] ナビゲーションメニューの画面項目を表します。
+/// </summary>
+/// <param name="ScreenId">画面識別子。</param>
+/// <param name="Title">画面表示タイトル。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record ScreenNavigationItem(string ScreenId, string Title);
 
+/// <summary>
+/// [AclPrincipalOption] ACL設定画面で選択可能なプリンシパル候補を表します。
+/// </summary>
+/// <param name="PrincipalType">プリンシパル種別（User または Group）。</param>
+/// <param name="PrincipalId">プリンシパルの一意識別子。</param>
+/// <param name="DisplayLabel">画面表示用ラベル。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record AclPrincipalOption(string PrincipalType, Guid PrincipalId, string DisplayLabel)
 {
+    /// <summary>
+    /// [ToString] プリンシパル候補の表示用文字列を返します。
+    /// </summary>
+    /// <returns>画面表示用ラベル文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public override string ToString() => DisplayLabel;
 }
 
+/// <summary>
+/// [AclDisplayEntry] ACL一覧に表示するアクセス制御エントリを表します。
+/// </summary>
+/// <param name="VirtualPathPrefix">対象の仮想パスプレフィックス。</param>
+/// <param name="PrincipalLabel">プリンシパル表示名。</param>
+/// <param name="Effect">適用効果（Allow または Deny）。</param>
+/// <param name="PermissionsMask">権限ビットマスク。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record AclDisplayEntry(string VirtualPathPrefix, string PrincipalLabel, string Effect, int PermissionsMask);
 
+/// <summary>
+/// [DesktopFtpGroupDisplay] グループ一覧表示用のFTPグループ情報を表します。
+/// </summary>
+/// <param name="Id">グループID。</param>
+/// <param name="Name">グループ名。</param>
+/// <param name="Description">グループの説明（未設定時は null）。</param>
+/// <param name="IsEnabled">グループが有効かどうか。</param>
+/// <param name="MemberCount">所属メンバー数。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record DesktopFtpGroupDisplay(Guid Id, string Name, string? Description, bool IsEnabled, int MemberCount);
 
+/// <summary>
+/// [DesktopUserGridRow] ユーザー一覧グリッドの1行分の表示データを表します。
+/// </summary>
+/// <param name="Id">ユーザーID。</param>
+/// <param name="Username">ユーザー名。</param>
+/// <param name="UserLevel">ユーザー権限レベル。</param>
+/// <param name="GroupName">所属グループ名表示。</param>
+/// <param name="EnableText">有効状態の表示文字列。</param>
+/// <param name="ExpirationText">有効期限の表示文字列。</param>
+/// <param name="LastOnlineText">最終オンライン日時の表示文字列。</param>
+/// <param name="UpText">累計アップロード量の表示文字列。</param>
+/// <param name="DownText">累計ダウンロード量の表示文字列。</param>
+/// <param name="Raw">元のFTPユーザーモデル。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record DesktopUserGridRow(
     Guid Id,
     string Username,
@@ -31,15 +100,34 @@ public sealed record DesktopUserGridRow(
     string DownText,
     DesktopFtpUser Raw);
 
+/// <summary>
+/// [MainWindowViewModel] 管理デスクトップアプリの画面状態、認証セッション、および各管理機能のコマンドを提供するViewModelです。
+/// </summary>
+/// <remarks>
+/// 注意点：UIスレッドからのバインディング更新を前提としており、非同期ポーリングからの更新はUIディスパッチャ経由で行います。
+/// </remarks>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
     private ManagementApiClient _apiClient;
 
+    /// <summary>
+    /// [MainWindowViewModel] 既定のローカル管理API接続先でインスタンスを初期化します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：自己署名証明書を許可する開発・ローカル接続向けクライアントを生成します。
+    /// </remarks>
     public MainWindowViewModel()
         : this(ManagementApiClient.Create("https://127.0.0.1:8443", allowSelfSignedCertificate: true))
     {
     }
 
+    /// <summary>
+    /// [MainWindowViewModel] 指定された管理APIクライアントを使用してインスタンスを初期化します。
+    /// </summary>
+    /// <param name="apiClient">管理APIとの通信に使用するクライアント。</param>
+    /// <remarks>
+    /// 注意点：apiClient が null でないことを前提とし、未認証コールバックおよび各選択肢の初期値を設定します。
+    /// </remarks>
     public MainWindowViewModel(ManagementApiClient apiClient)
     {
         _apiClient = apiClient;
@@ -234,8 +322,36 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private string _loginNoticeMessage = string.Empty;
 
     // SCR-010 3-Pane Dashboard
+    /// <summary>
+    /// [DashboardIntervalOption] ダッシュボード自動更新間隔の選択肢を表します。
+    /// </summary>
+    /// <param name="Seconds">更新間隔（秒）。</param>
+    /// <param name="Label">表示ラベル。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record DashboardIntervalOption(int Seconds, string Label);
+    /// <summary>
+    /// [DashboardLogLevelOption] ダッシュボードログのフィルタレベル選択肢を表します。
+    /// </summary>
+    /// <param name="Level">ログレベル文字列。</param>
+    /// <param name="Label">表示ラベル。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record DashboardLogLevelOption(string Level, string Label);
+    /// <summary>
+    /// [DashboardLogDisplayItem] ダッシュボードのログ一覧に表示する1件分の項目を表します。
+    /// </summary>
+    /// <param name="Id">ログエントリID。</param>
+    /// <param name="TimestampText">ローカル時刻文字列。</param>
+    /// <param name="LevelText">整形済みログレベル文字列。</param>
+    /// <param name="LevelBrush">レベルに応じた表示ブラシ。</param>
+    /// <param name="CategoryText">カテゴリ表示文字列。</param>
+    /// <param name="Message">ログメッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record DashboardLogDisplayItem(
         long Id,
         string TimestampText,
@@ -243,7 +359,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Avalonia.Media.IBrush LevelBrush,
         string CategoryText,
         string Message);
+    /// <summary>
+    /// [DashboardTreeNodeItem] ダッシュボードの接続ツリーノードを表します。
+    /// </summary>
+    /// <param name="NodeType">ノード種別（server、summary、client）。</param>
+    /// <param name="DisplayText">ノード表示テキスト。</param>
+    /// <param name="SessionToken">クライアントノードの場合のセッショントークン（それ以外は null）。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record DashboardTreeNodeItem(string NodeType, string DisplayText, string? SessionToken);
+    /// <summary>
+    /// [DashboardPropertyRow] ダッシュボードインスペクタに表示するプロパティ行を表します。
+    /// </summary>
+    /// <param name="SettingKey">項目名。</param>
+    /// <param name="SettingValue">項目値。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record DashboardPropertyRow(string SettingKey, string SettingValue);
 
     private static readonly Avalonia.Media.IBrush BrushInfo = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
@@ -562,6 +695,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private long _quotaMaxBytes = 1_073_741_824;
 
     // SCR-040..043 Settings / Certs / Admins / Audit
+    /// <summary>
+    /// [TlsPolicyOption] TLSバージョンポリシーの選択肢を表します。
+    /// </summary>
+    /// <param name="Value">API送信用ポリシー値。</param>
+    /// <param name="Label">表示ラベル。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record TlsPolicyOption(string Value, string Label);
     public IReadOnlyList<TlsPolicyOption> TlsPolicyOptions { get; } =
     [
@@ -627,6 +768,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string? _selectedExcludedIp;
     [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
 
+    /// <summary>
+    /// [SessionTimeoutOption] 管理セッションタイムアウトの選択肢を表します。
+    /// </summary>
+    /// <param name="Seconds">タイムアウト秒数（任意指定時は null）。</param>
+    /// <param name="Label">表示ラベル。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record SessionTimeoutOption(int? Seconds, string Label);
     public IReadOnlyList<SessionTimeoutOption> SessionTimeoutOptions { get; } =
     [
@@ -649,6 +798,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public bool IsCustomSessionTimeoutSelected => SelectedSessionTimeoutOption?.Seconds is null;
 
+    /// <summary>
+    /// [LogRetentionOption] ログ保持日数の選択肢を表します。
+    /// </summary>
+    /// <param name="Days">保持日数（0 は削除しない）。</param>
+    /// <param name="Label">表示ラベル。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public sealed record LogRetentionOption(int Days, string Label);
     public IReadOnlyList<LogRetentionOption> LogRetentionOptions { get; } =
     [
@@ -738,6 +895,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsScr042 => ActiveScreenId == "SCR-042";
     public bool IsScr043 => ActiveScreenId == "SCR-043";
 
+    /// <summary>
+    /// [OnAllowSelfSignedSslChanged] 自己署名SSL許可設定の変更時にAPIクライアントを再生成します。
+    /// </summary>
+    /// <param name="value">新しい自己署名SSL許可フラグ。</param>
+    /// <remarks>
+    /// 注意点：接続先URLが有効なHTTPS URLの場合のみクライアントを再構築します。
+    /// </remarks>
     partial void OnAllowSelfSignedSslChanged(bool value)
     {
         if (ServerProfile.IsValidHttpsUrl(ConnectedServerUrl))
@@ -747,6 +911,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [OnSelectedAclPrincipalChanged] 選択されたACLプリンシパルに応じて種別とIDテキストを更新します。
+    /// </summary>
+    /// <param name="value">選択されたプリンシパル候補（未選択時は null）。</param>
+    /// <remarks>
+    /// 注意点：value が null の場合は何もしません。
+    /// </remarks>
     partial void OnSelectedAclPrincipalChanged(AclPrincipalOption? value)
     {
         if (value is not null)
@@ -756,6 +927,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [OnSelectedMountPathChanged] 選択されたマウントパスをACLマトリクスへ反映します。
+    /// </summary>
+    /// <param name="value">選択された仮想パス文字列。</param>
+    /// <remarks>
+    /// 注意点：空白または null の場合は反映しません。
+    /// </remarks>
     partial void OnSelectedMountPathChanged(string? value)
     {
         if (!string.IsNullOrWhiteSpace(value))
@@ -764,6 +942,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [ApplyAuthenticatedSession] 認証済みセッション情報を反映し、ダッシュボード画面およびポーリングを開始します。
+    /// </summary>
+    /// <param name="username">ログインした管理者ユーザー名。</param>
+    /// <param name="role">割り当てられたロール名。</param>
+    /// <remarks>
+    /// 注意点：ナビゲーション更新・画面遷移・ダッシュボード自動更新ループ開始の副作用があります。
+    /// </remarks>
     public void ApplyAuthenticatedSession(string username, string role)
     {
         CurrentUsername = username;
@@ -779,6 +965,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         UpdateDashboardPollingLoop();
     }
 
+    /// <summary>
+    /// [RefreshNavigationItems] 接続・初期化・認証状態とロールに応じて表示可能なナビゲーション項目を再構築します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：UIバインド中の NavigationItems コレクションをクリアして再追加します。
+    /// </remarks>
     public void RefreshNavigationItems()
     {
         NavigationItems.Clear();
@@ -791,6 +983,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [IsScreenVisibleInMenu] 指定した画面IDが現在の接続・認証状態およびロールでメニューに表示可能かを判定します。
+    /// </summary>
+    /// <param name="screenId">判定対象の画面ID。</param>
+    /// <returns>表示可能な場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private bool IsScreenVisibleInMenu(string screenId)
     {
         if (!IsServerConnected)
@@ -825,6 +1025,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
     }
 
+    /// <summary>
+    /// [NavigateToScreenId] 画面IDに対応するナビゲーション項目を検索して画面遷移を実行します。
+    /// </summary>
+    /// <param name="screenId">遷移先の画面ID。</param>
+    /// <remarks>
+    /// 注意点：該当する画面IDが存在しない場合は遷移を行いません。
+    /// </remarks>
     private void NavigateToScreenId(string screenId)
     {
         ScreenNavigationItem? target = AllNavigationItems.FirstOrDefault(n => n.ScreenId == screenId);
@@ -834,6 +1041,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [HandleSessionExpired] APIから未認証応答を受けた際にセッション状態をリセットしログイン画面へ戻します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：未認証状態では重複実行せず、ポーリング停止とトークン破棄を行います。
+    /// </remarks>
     public void HandleSessionExpired()
     {
         if (!IsAuthenticated) return;
@@ -854,6 +1067,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = LoginNoticeMessage;
     }
 
+    /// <summary>
+    /// [DisconnectServerAsync] サーバーからログアウトおよび切断し、接続先選択画面へ戻します。
+    /// </summary>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：ポーリング停止および認証情報のクリアを行います。
+    /// </remarks>
     [RelayCommand]
     public async Task DisconnectServerAsync()
     {
@@ -875,6 +1095,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "サーバーから切断しました。接続先サーバーを選択してください。";
     }
 
+    /// <summary>
+    /// [LogoutAsync] 現在の管理者セッションをログアウトし、ログイン画面へ遷移します。
+    /// </summary>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：サーバー接続状態は維持したまま認証状態のみを解除します。
+    /// </remarks>
     [RelayCommand]
     public async Task LogoutAsync()
     {
@@ -895,6 +1122,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "ログアウトしました。";
     }
 
+    /// <summary>
+    /// [CheckBootstrapAndNavigateAsync] サーバーの初期化状態を確認し、状態に応じた初期画面へ遷移します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：通信失敗時は未接続状態へ遷移し、エラーメッセージをフィードバックへ設定します。
+    /// </remarks>
     public async Task CheckBootstrapAndNavigateAsync(CancellationToken ct = default)
     {
         try
@@ -945,6 +1180,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [TryPresetLocalBootstrapToken] ローカルに配置された bootstrap.token ファイルから初回トークンの自動読み込みを試みます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：既に入力がある場合は上書きせず、読み取り権限エラー等は無視します。
+    /// </remarks>
     private void TryPresetLocalBootstrapToken()
     {
         if (!string.IsNullOrWhiteSpace(BootstrapTokenInput))
@@ -975,6 +1216,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [NavigateTo] 指定された画面項目へ切り替え、認証済みの場合は画面に必要な初期データを読み込みます。
+    /// </summary>
+    /// <param name="item">遷移先のナビゲーション項目（null の場合は何もしません）。</param>
+    /// <remarks>
+    /// 注意点：画面別のデータ読込はファイア・アンド・フォーゲットで非同期起動します。
+    /// </remarks>
     [RelayCommand]
     public void NavigateTo(ScreenNavigationItem? item)
     {
@@ -1006,6 +1254,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [ValidateProfileUrlAsync] 入力された接続先URLを検証してAPIクライアントを更新し、サーバー状態を確認します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：https:// 以外のURLは拒否されます。
+    /// </remarks>
     [RelayCommand]
     public async Task ValidateProfileUrlAsync(CancellationToken ct = default)
     {
@@ -1023,6 +1279,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await CheckBootstrapAndNavigateAsync(ct);
     }
 
+    /// <summary>
+    /// [LocalBootstrapConnectAsync] ローカルブートストラップトークンを用いて管理者ログインを実行します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：例外は RunSafeAsync により捕捉され OperationFeedback に通知されます。
+    /// </remarks>
     [RelayCommand]
     public Task LocalBootstrapConnectAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1038,6 +1302,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [BootstrapAsync] 初回スーパー管理者登録とTOTP・リカバリーコード生成を実行します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：成功時は QR コードビットマップとシークレットをプロパティへ設定します。
+    /// </remarks>
     [RelayCommand]
     public Task BootstrapAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1057,6 +1329,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [DecodeQrDataUrl] PNGデータURL形式の文字列からAvalonia用Bitmapを生成します。
+    /// </summary>
+    /// <param name="dataUrl">Base64エンコードされたQRコードデータURL。</param>
+    /// <returns>デコードされた Bitmap、または入力が空の場合は null。</returns>
+    /// <remarks>
+    /// 注意点：不正なBase64文字列の場合は FormatException が発生する可能性があります。
+    /// </remarks>
     private static Bitmap? DecodeQrDataUrl(string? dataUrl)
     {
         if (string.IsNullOrWhiteSpace(dataUrl))
@@ -1074,6 +1354,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return new Bitmap(ms);
     }
 
+    /// <summary>
+    /// [VerifyBootstrapMfaAndLoginAsync] ブートストラップ後のTOTPコードを検証してログインし、セットアップStep 2へ進みます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：検証成功後にパスワードおよび一時入力コードをクリアします。
+    /// </remarks>
     [RelayCommand]
     public Task VerifyBootstrapMfaAndLoginAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1121,6 +1409,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Step 1 完了（MFA 認証成功）。Step 2: FTP 初期グループを設定してください。";
     });
 
+    /// <summary>
+    /// [SetupGoBack] 初期セットアップウィザードのステップを1つ戻します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：SetupStep が 1 以下の場合は変更しません。
+    /// </remarks>
     [RelayCommand]
     public void SetupGoBack()
     {
@@ -1131,6 +1425,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [SetupGoForwardFromStep1] Step 1 認証済みの場合に初期セットアップウィザードの Step 2 へ進みます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：IsStep1Authenticated が false の場合は遷移しません。
+    /// </remarks>
     [RelayCommand]
     public void SetupGoForwardFromStep1()
     {
@@ -1141,6 +1441,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [SubmitSetupStep2Async] 初期セットアップStep 2としてFTP管理グループ・一般グループを作成または取得し、Step 3へ進みます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：同名グループが既存の場合は再利用し、グループ一覧を更新します。
+    /// </remarks>
     [RelayCommand]
     public Task SubmitSetupStep2Async(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1179,6 +1487,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Step 2 完了。Step 3: FTP 管理ユーザーを作成してください。";
     });
 
+    /// <summary>
+    /// [AutoGenSetupFtpPassword] 初期セットアップ用の14文字ランダムFTPパスワードを生成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：暗号論的乱数生成器を使用して SetupFtpPassword を上書きします。
+    /// </remarks>
     [RelayCommand]
     public void AutoGenSetupFtpPassword()
     {
@@ -1188,6 +1502,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SetupFtpPassword = new string(buf);
     }
 
+    /// <summary>
+    /// [SubmitSetupStep3Async] 初期セットアップStep 3として初期FTP管理ユーザーを作成または更新し、Step 4へ進みます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：パスワードは8文字以上が必須です。作成済みユーザーIDがある場合は更新を行います。
+    /// </remarks>
     [RelayCommand]
     public Task SubmitSetupStep3Async(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1243,6 +1565,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Step 3 完了。Step 4: 仮想ルート / の物理パスを設定してください。";
     });
 
+    /// <summary>
+    /// [SubmitSetupStep4Async] 初期セットアップStep 4として仮想ルートマウントおよび初期ACLを登録し、Step 5へ進みます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：物理パス未入力時は処理を中断し、既存マウントIDがある場合は更新します。
+    /// </remarks>
     [RelayCommand]
     public Task SubmitSetupStep4Async(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1298,6 +1628,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Step 4 完了。Step 5: FTPS 証明書を設定（またはスキップ）してください。";
     });
 
+    /// <summary>
+    /// [SkipSetupStep5] FTPS証明書設定（Step 5）をスキップして Step 6 へ進みます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public void SkipSetupStep5()
     {
@@ -1305,6 +1641,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Step 5 をスキップしました。Step 6: ネットワーク設定を確認してください。";
     }
 
+    /// <summary>
+    /// [SubmitSetupStep5Async] 初期セットアップStep 5としてカスタムFTPS証明書をアップロードし、Step 6へ進みます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SetupUseCustomCert が true の場合のみ証明書アップロードを実行します。
+    /// </remarks>
     [RelayCommand]
     public Task SubmitSetupStep5Async(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1329,12 +1673,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Step 5 完了。Step 6: ネットワーク設定を確認してください。";
     });
 
+    /// <summary>
+    /// [FinishSetupWizardAsync] ネットワーク設定を保存して初期セットアップウィザードを完了します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：完了後は認証済みセッションを適用しダッシュボードへ遷移します。
+    /// </remarks>
     [RelayCommand]
     public Task FinishSetupWizardAsync(CancellationToken ct = default) => CompleteSetupStep6Async(skipSettings: false, ct);
 
+    /// <summary>
+    /// [SkipSetupStep6Async] ネットワーク設定の保存をスキップして初期セットアップウィザードを完了します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task SkipSetupStep6Async(CancellationToken ct = default) => CompleteSetupStep6Async(skipSettings: true, ct);
 
+    /// <summary>
+    /// [CompleteSetupStep6Async] 初期セットアップStep 6の保存またはスキップ処理を実行し、管理ダッシュボードへ移行します。
+    /// </summary>
+    /// <param name="skipSettings">サーバー設定の更新をスキップする場合は true。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：設定保存に失敗した場合は完了遷移を行わずエラーメッセージを表示します。
+    /// </remarks>
     private Task CompleteSetupStep6Async(bool skipSettings, CancellationToken ct) => RunSafeAsync(async () =>
     {
         if (!skipSettings)
@@ -1366,6 +1735,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await RefreshDashboardAsync(ct);
     });
 
+    /// <summary>
+    /// [CopyBootstrapSecretAsync] 生成されたTOTPシークレットをクリップボードへコピーします。
+    /// </summary>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：CopyToClipboardAsync デリゲートが未設定またはシークレットが空の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public async Task CopyBootstrapSecretAsync()
     {
@@ -1378,6 +1754,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "TOTP シークレット（Base32）をクリップボードにコピーしました。";
     }
 
+    /// <summary>
+    /// [CopyRecoveryCodesAsync] 生成されたリカバリーコードをクリップボードへコピーします。
+    /// </summary>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：CopyToClipboardAsync デリゲートが未設定またはコードが空の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public async Task CopyRecoveryCodesAsync()
     {
@@ -1390,6 +1773,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "バックアップコードをすべてクリップボードにコピーしました。";
     }
 
+    /// <summary>
+    /// [ProceedToLoginFromBootstrap] ブートストラップ完了後に管理者ログイン画面（SCR-003）へ遷移します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：初期化済み・未認証状態に更新してナビゲーションを再構築します。
+    /// </remarks>
     [RelayCommand]
     public void ProceedToLoginFromBootstrap()
     {
@@ -1400,6 +1789,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "SCR-003 管理者ログイン画面へ進みました。";
     }
 
+    /// <summary>
+    /// [LoginAsync] 管理者ユーザー名とパスワードでログインを実行し、必要に応じてMFA入力画面へ切り替えます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：MFAが必要な場合は PendingMfaToken と IsMfaRequired を設定します。
+    /// </remarks>
     [RelayCommand]
     public Task LoginAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1422,6 +1819,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = "Logged in.";
     });
 
+    /// <summary>
+    /// [VerifyTotpAsync] 保留中のMFAトークンとTOTPコードを使用して二要素認証を完了します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：PendingMfaToken が空の場合は検証を行いません。
+    /// </remarks>
     [RelayCommand]
     public Task VerifyTotpAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1444,12 +1849,40 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [OnDashboardAutoRefreshChanged] ダッシュボード自動更新の有効・無効変更時にポーリングループを再構成します。
+    /// </summary>
+    /// <param name="value">新しい自動更新フラグ。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     partial void OnDashboardAutoRefreshChanged(bool value) => UpdateDashboardPollingLoop();
 
+    /// <summary>
+    /// [OnSelectedDashboardIntervalChanged] 更新間隔の選択変更時にダッシュボードポーリングループを再起動します。
+    /// </summary>
+    /// <param name="value">選択された更新間隔オプション。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     partial void OnSelectedDashboardIntervalChanged(DashboardIntervalOption? value) => UpdateDashboardPollingLoop();
 
+    /// <summary>
+    /// [OnSelectedDashboardLogLevelChanged] ログフィルタレベル変更時に表示用ログ一覧を再構築します。
+    /// </summary>
+    /// <param name="value">選択されたログレベルオプション。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     partial void OnSelectedDashboardLogLevelChanged(DashboardLogLevelOption? value) => RebuildDashboardLogDisplayItems();
 
+    /// <summary>
+    /// [OnSelectedDashboardTreeNodeChanged] 接続ツリーの選択ノード変更時にインスペクタ表示を切り替えます。
+    /// </summary>
+    /// <param name="value">選択されたツリーノード項目。</param>
+    /// <remarks>
+    /// 注意点：value が null の場合は何もしません。
+    /// </remarks>
     partial void OnSelectedDashboardTreeNodeChanged(DashboardTreeNodeItem? value)
     {
         if (value is null) return;
@@ -1458,6 +1891,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RebuildDashboardInspector();
     }
 
+    /// <summary>
+    /// [UpdateDashboardPollingLoop] 認証状態と自動更新設定に応じてバックグラウンドのダッシュボード更新ループを開始または停止します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：既存の CancellationTokenSource をキャンセル・破棄してから新規ループを起動します。
+    /// </remarks>
     private void UpdateDashboardPollingLoop()
     {
         _dashboardPollingCts?.Cancel();
@@ -1492,6 +1931,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }, cts.Token);
     }
 
+    /// <summary>
+    /// [ClearDashboardLogs] 保持しているダッシュボードログおよび画面表示をすべてクリアします。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：サーバー側のログ自体は削除されません。
+    /// </remarks>
     [RelayCommand]
     public void ClearDashboardLogs()
     {
@@ -1500,6 +1945,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DashboardLogsText = string.Empty;
     }
 
+    /// <summary>
+    /// [RefreshDashboardAsync] 管理APIから最新のダッシュボードスナップショットを取得し、UI状態を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：UIコレクションおよびプロパティの更新は UI スレッドへマーシャリングして実行します。
+    /// </remarks>
     [RelayCommand]
     public Task RefreshDashboardAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1548,6 +2001,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         });
     });
 
+    /// <summary>
+    /// [GetLogLevelRank] ログレベル文字列を比較用の数値ランクへ変換します。
+    /// </summary>
+    /// <param name="level">ログレベル文字列（null の場合は INFO 扱い）。</param>
+    /// <returns>TRACE=0 から FATAL=6 までの優先度ランク（不明時は 2）。</returns>
+    /// <remarks>
+    /// 注意点：大文字・小文字を区別せず判定します。
+    /// </remarks>
     private static int GetLogLevelRank(string? level) => (level ?? "INFO").ToUpperInvariant() switch
     {
         "TRACE" => 0,
@@ -1560,6 +2021,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _ => 2,
     };
 
+    /// <summary>
+    /// [RebuildDashboardLogDisplayItems] 選択中のログレベルフィルタに従ってダッシュボードのログ表示項目とテキストを再構築します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：自動スクロール有効時は末尾項目を選択状態にします。
+    /// </remarks>
     private void RebuildDashboardLogDisplayItems()
     {
         int minRank = GetLogLevelRank(SelectedDashboardLogLevel?.Level ?? "INFO");
@@ -1588,6 +2055,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [RebuildDashboardInspector] 選択中のツリーノード（クライアントまたはサーバー）に応じてインスペクタ表示行を再構築します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：スナップショット未取得時は何もしません。
+    /// </remarks>
     private void RebuildDashboardInspector()
     {
         DashboardInspectorRows.Clear();
@@ -1635,6 +2108,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DashboardInspectorRows.Add(new("インプット", FormatBytes(s.InputBytesTotal)));
     }
 
+    /// <summary>
+    /// [InvokeOnUiThreadAsync] 指定されたアクションをUIスレッド上で実行します。
+    /// </summary>
+    /// <param name="action">実行する処理。</param>
+    /// <returns>処理完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：既にUIスレッド上またはアプリケーション未初期化時は即座に同期実行します。
+    /// </remarks>
     private static Task InvokeOnUiThreadAsync(Action action)
     {
         if (Avalonia.Application.Current is null || Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
@@ -1645,6 +2126,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(action).GetTask();
     }
 
+    /// <summary>
+    /// [KickSelectedSessionAsync] ダッシュボードで選択中のFTPクライアントセッションを強制切断します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：切断成功時は選択状態を解除してダッシュボードを再取得します。
+    /// </remarks>
     [RelayCommand]
     public Task KickSelectedSessionAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1663,6 +2152,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [DisconnectSessionAsync] 指定されたセッションIDのFTPセッションを切断します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：対象IDは DisconnectSessionId プロパティを参照します。
+    /// </remarks>
     [RelayCommand]
     public Task DisconnectSessionAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1670,6 +2167,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = ok ? "Session disconnected." : "Disconnect failed.";
     });
 
+    /// <summary>
+    /// [CancelTransferAsync] 指定された転送IDのファイル転送をキャンセルします。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：対象IDは CancelTransferId プロパティを参照します。
+    /// </remarks>
     [RelayCommand]
     public Task CancelTransferAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1680,6 +2185,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private string _userSortKey = "username";
     private bool _userSortAsc = true;
 
+    /// <summary>
+    /// [FormatBytes] バイト数を KB / MB / GB / TB 単位の可読文字列へ整形します。
+    /// </summary>
+    /// <param name="bytes">フォーマット対象のバイト数。</param>
+    /// <returns>単位付きの整形済みサイズ文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static string FormatBytes(long bytes)
     {
         if (bytes >= 1L << 40) return $"{bytes / (double)(1L << 40):F2} TB";
@@ -1688,6 +2201,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return $"{bytes / 1024.0:F2} KB";
     }
 
+    /// <summary>
+    /// [RebuildUserGridRows] 現在のソート条件に従ってFTPユーザー一覧グリッドの行データを再構築します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：再構築前の選択ユーザーIDを可能な限り復元します。
+    /// </remarks>
     private void RebuildUserGridRows()
     {
         var groupMap = Groups.ToDictionary(g => g.Id, g => g.Name);
@@ -1726,6 +2245,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [ResolveGroupName] FTPユーザーが所属するグループID群から表示用のグループ名文字列を解決します。
+    /// </summary>
+    /// <param name="u">対象のFTPユーザー。</param>
+    /// <param name="groupMap">グループIDとグループ名の対応辞書。</param>
+    /// <returns>カンマ区切りのグループ名文字列（未所属時は "-"）。</returns>
+    /// <remarks>
+    /// 注意点：辞書に存在しないグループIDはGUID文字列表記にフォールバックします。
+    /// </remarks>
     private static string ResolveGroupName(DesktopFtpUser u, Dictionary<Guid, string> groupMap)
     {
         if (u.GroupIds is null || u.GroupIds.Count == 0)
@@ -1739,6 +2267,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return names.Length > 0 ? string.Join(", ", names) : "-";
     }
 
+    /// <summary>
+    /// [SortUsers] 指定されたソートキーでFTPユーザー一覧の並び替え順序を切り替え、グリッドを更新します。
+    /// </summary>
+    /// <param name="sortKey">並び替え対象の列キー（空白または null の場合は何もしません）。</param>
+    /// <remarks>
+    /// 注意点：同一キーが連続して指定された場合は昇順・降順を反転します。
+    /// </remarks>
     [RelayCommand]
     public void SortUsers(string? sortKey)
     {
@@ -1748,6 +2283,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RebuildUserGridRows();
     }
 
+    /// <summary>
+    /// [LoadUsersAsync] 管理APIからFTPユーザーおよびグループ一覧を読み込み、各種表示コレクションを更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：読み込み完了後にグリッド行およびグループ表示一覧を再構築します。
+    /// </remarks>
     [RelayCommand]
     public Task LoadUsersAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1765,6 +2308,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"Loaded {Users.Count} FTP user(s).";
     });
 
+    /// <summary>
+    /// [RefreshGroupDisplays] 現在のユーザー一覧から各グループの所属人数を集計し、GroupDisplays を更新します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private void RefreshGroupDisplays()
     {
         var memberCounts = new Dictionary<Guid, int>();
@@ -1789,6 +2338,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [CreateUserAsync] 簡易入力フォームの内容でFTPユーザーを新規作成し、一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task CreateUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1797,6 +2354,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ok) await LoadUsersAsync(ct);
     });
 
+    /// <summary>
+    /// [DeleteSelectedUserAsync] 一覧で選択中のFTPユーザーを削除し、一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SelectedUserRow が未選択の場合は案内メッセージを表示して中断します。
+    /// </remarks>
     [RelayCommand]
     public Task DeleteSelectedUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1815,12 +2380,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [EnableSelectedUserAsync] 一覧で選択中のFTPユーザーを有効化します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task EnableSelectedUserAsync(CancellationToken ct = default) => SetSelectedUserStatusAsync(true, ct);
 
+    /// <summary>
+    /// [DisableSelectedUserAsync] 一覧で選択中のFTPユーザーを無効化します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task DisableSelectedUserAsync(CancellationToken ct = default) => SetSelectedUserStatusAsync(false, ct);
 
+    /// <summary>
+    /// [SetSelectedUserStatusAsync] 選択中のFTPユーザーの有効・無効状態を更新します。
+    /// </summary>
+    /// <param name="enabled">有効にする場合は true、無効にする場合は false。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SelectedUserRow が null の場合は処理を行いません。
+    /// </remarks>
     private Task SetSelectedUserStatusAsync(bool enabled, CancellationToken ct) => RunSafeAsync(async () =>
     {
         if (SelectedUserRow is null)
@@ -1838,6 +2428,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     // 4-Step Add Wizard
+    /// <summary>
+    /// [OpenAddWizard] ユーザー追加ウィザードの入力状態を初期化してモーダルを開きます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public void OpenAddWizard()
     {
@@ -1860,15 +2456,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsAddWizardOpen = true;
     }
 
+    /// <summary>
+    /// [CloseAddWizard] ユーザー追加ウィザードモーダルを閉じます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public void CloseAddWizard() => IsAddWizardOpen = false;
 
+    /// <summary>
+    /// [WizardPrev] ユーザー追加ウィザードのステップを1つ戻します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：WizardStep が 1 以下の場合は変更しません。
+    /// </remarks>
     [RelayCommand]
     public void WizardPrev()
     {
         if (WizardStep > 1) WizardStep--;
     }
 
+    /// <summary>
+    /// [WizardNext] 現在のステップ入力を検証した上でユーザー追加ウィザードの次ステップへ進みます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：Step 1 ではユーザー名と8文字以上のパスワード入力が必須です。
+    /// </remarks>
     [RelayCommand]
     public void WizardNext()
     {
@@ -1880,6 +2494,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (WizardStep < 4) WizardStep++;
     }
 
+    /// <summary>
+    /// [WizardAutoPassword] ユーザー追加ウィザード用の14文字ランダムパスワードを生成します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：暗号論的乱数生成器を使用して WizardPassword を更新します。
+    /// </remarks>
     [RelayCommand]
     public void WizardAutoPassword()
     {
@@ -1892,6 +2512,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         WizardPassword = new string(buf);
     }
 
+    /// <summary>
+    /// [WizardFinishAsync] ユーザー追加ウィザードの入力内容で新規グループ（任意）およびFTPユーザーを作成します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：一時アカウント設定時は有効期限が現在UTC時刻から3日後に設定されます。
+    /// </remarks>
     [RelayCommand]
     public Task WizardFinishAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1941,6 +2569,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     // Group Modal
+    /// <summary>
+    /// [OpenGroupModal] 選択中ユーザーの所属グループ変更モーダルを開きます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：SelectedUserRow が未選択の場合はモーダルを開かず案内メッセージを設定します。
+    /// </remarks>
     [RelayCommand]
     public void OpenGroupModal()
     {
@@ -1955,9 +2589,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsGroupModalOpen = true;
     }
 
+    /// <summary>
+    /// [CloseGroupModal] 所属グループ変更モーダルを閉じます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public void CloseGroupModal() => IsGroupModalOpen = false;
 
+    /// <summary>
+    /// [ApplyUserGroupChangeAsync] 選択中ユーザーの所属グループ変更をAPIへ送信して一覧を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SelectedUserRow が null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public Task ApplyUserGroupChangeAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1972,6 +2620,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [DeleteGroupAsync] 指定されたIDのFTPグループを削除し、ユーザーおよびグループ一覧を更新します。
+    /// </summary>
+    /// <param name="groupId">削除対象のグループID。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task DeleteGroupAsync(Guid groupId, CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1984,6 +2641,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     // 2-Column User Management Detail Modal
+    /// <summary>
+    /// [OpenDetailModalAsync] 選択中ユーザーの詳細情報を読み込み、詳細編集モーダルを開きます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SelectedUserRow が未選択の場合はモーダルを開きません。
+    /// </remarks>
     [RelayCommand]
     public Task OpenDetailModalAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -1997,6 +2662,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsDetailModalOpen = true;
     });
 
+    /// <summary>
+    /// [OnDetailSelectedUserChanged] 詳細モーダル内で編集対象ユーザーが切り替えられた際に各入力フィールドを再読込します。
+    /// </summary>
+    /// <param name="value">新しく選択されたFTPユーザー。</param>
+    /// <remarks>
+    /// 注意点：モーダルが開いている場合のみ非同期読込を起動します。
+    /// </remarks>
     partial void OnDetailSelectedUserChanged(DesktopFtpUser? value)
     {
         if (value is not null && IsDetailModalOpen)
@@ -2005,6 +2677,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [LoadDetailUserFieldsAsync] 指定されたFTPユーザーの属性値およびVFSマウントサマリを詳細編集フィールドへ展開します。
+    /// </summary>
+    /// <param name="u">読み込み対象のFTPユーザー。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：パスワード欄は空に初期化され、変更しない場合は維持されます。
+    /// </remarks>
     private async Task LoadDetailUserFieldsAsync(DesktopFtpUser u, CancellationToken ct)
     {
         DetailSelectedUser = u;
@@ -2037,9 +2718,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
             : string.Join(", ", mounts.Select(m => $"{m.VirtualPath}({(m.IsReadOnly ? "RO" : "RW")})"));
     }
 
+    /// <summary>
+    /// [CloseDetailModal] ユーザー詳細編集モーダルを閉じます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：未保存の入力内容は確定されません。
+    /// </remarks>
     [RelayCommand]
     public void CloseDetailModal() => IsDetailModalOpen = false;
 
+    /// <summary>
+    /// [AddDetailIpPattern] 詳細モーダルの許可IPパターンリストに入力パターンを追加します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：空白のみの場合は追加しません。
+    /// </remarks>
     [RelayCommand]
     public void AddDetailIpPattern()
     {
@@ -2048,6 +2741,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DetailNewIpPattern = string.Empty;
     }
 
+    /// <summary>
+    /// [RemoveDetailIpPattern] 詳細モーダルの許可IPパターンリストから選択中のパターンを削除します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：DetailSelectedIpPattern が null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public void RemoveDetailIpPattern()
     {
@@ -2057,6 +2756,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [InlineCreateGroupInDetailAsync] ユーザー詳細モーダル内から新規FTPグループを即時作成して選択状態にします。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：グループ名が空白のみの場合は処理を行いません。
+    /// </remarks>
     [RelayCommand]
     public Task InlineCreateGroupInDetailAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2071,6 +2778,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [ResetDetailTransferStatsAsync] 詳細モーダルで編集中のユーザーの累計転送量統計をリセットします。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：DetailSelectedUser が null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public Task ResetDetailTransferStatsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2085,6 +2800,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [JumpToAclFromDetail] ユーザー詳細モーダルを閉じ、VFS・マウント・ACL管理画面（SCR-030）へ遷移します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：マウント一覧およびACL一覧の読込を非同期で開始します。
+    /// </remarks>
     [RelayCommand]
     public void JumpToAclFromDetail()
     {
@@ -2094,6 +2815,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _ = LoadAclsAsync();
     }
 
+    /// <summary>
+    /// [SaveDetailModalAsync] ユーザー詳細モーダルの編集内容を管理APIへ保存し、ユーザー一覧を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：DetailSelectedUser が null の場合は何もしません。有効期限文字列が不正な場合は null として扱います。
+    /// </remarks>
     [RelayCommand]
     public Task SaveDetailModalAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2135,6 +2864,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"ユーザー {DetailSelectedUser.Username} を保存しました。";
     });
 
+    /// <summary>
+    /// [LoadGroupsAsync] 管理APIからグループおよびユーザー一覧を読み込み、グループ表示コレクションを更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task LoadGroupsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2148,6 +2885,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"Loaded {Groups.Count} group(s).";
     });
 
+    /// <summary>
+    /// [CreateGroupAsync] 新規FTPグループを作成し、成功時は入力欄を初期化して一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task CreateGroupAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2161,6 +2906,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [BuildMask4] 読み取り・書き込み・削除・一覧の各フラグから権限ビットマスクを組み立てます。
+    /// </summary>
+    /// <param name="r">読み取り権限フラグ（bit 0）。</param>
+    /// <param name="w">書き込み・変更・作成系権限フラグ（bit 2, 4, 5）。</param>
+    /// <param name="d">削除権限フラグ（bit 3）。</param>
+    /// <param name="l">一覧表示権限フラグ（bit 1）。</param>
+    /// <returns>合成された整数ビットマスク。</returns>
+    /// <remarks>
+    /// 注意点：w が true の場合はビット 4・16・32 を同時に設定します。
+    /// </remarks>
     private static int BuildMask4(bool r, bool w, bool d, bool l)
     {
         int m = 0;
@@ -2171,6 +2927,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return m;
     }
 
+    /// <summary>
+    /// [OnSelectedMountChanged] マウント選択変更時に詳細エディタおよび権限チェックボックスへ値を反映します。
+    /// </summary>
+    /// <param name="value">選択されたマウントエントリ（未選択時は null）。</param>
+    /// <remarks>
+    /// 注意点：value が null の場合は何もしません。ACLマトリクスの選択パスも同時に更新します。
+    /// </remarks>
     partial void OnSelectedMountChanged(DesktopMount? value)
     {
         if (value is null) return;
@@ -2201,6 +2964,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AclMatrix.SelectedVirtualPath = value.VirtualPath;
     }
 
+    /// <summary>
+    /// [AppendVfsPhysicalPath] 追加入力された物理パスをセミコロン区切りで VfsPhysicalPathsText へ連結します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：VfsAppendPhysicalPath が空白のみの場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public void AppendVfsPhysicalPath()
     {
@@ -2212,6 +2981,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         VfsAppendPhysicalPath = string.Empty;
     }
 
+    /// <summary>
+    /// [LoadMountsAsync] ユーザー・グループ・VFSマウント一覧を読み込み、選択マウントとACL一覧を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：前回の選択マウントIDを可能な限り復元し、未該当時は先頭項目を選択します。
+    /// </remarks>
     [RelayCommand]
     public Task LoadMountsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2232,6 +3009,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"Loaded {Mounts.Count} mount(s).";
     });
 
+    /// <summary>
+    /// [TestVfsMountAsync] 入力された物理パス文字列の接続・存在検証を管理APIへ問い合わせます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：結果は OperationFeedback へ通知されます。
+    /// </remarks>
     [RelayCommand]
     public Task TestVfsMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2239,6 +3024,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = ok ? "マウント先パスは有効です。" : "マウント先パスが無効です。";
     });
 
+    /// <summary>
+    /// [SaveSelectedMountAsync] 編集中のVFSマウント設定と権限マスクを管理APIへ保存し、一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SelectedMount が null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public Task SaveSelectedMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2262,6 +3055,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ok) await LoadMountsAsync(ct);
     });
 
+    /// <summary>
+    /// [DeleteSelectedMountAsync] 選択中のVFSマウント設定を削除し、成功時はマウント一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SelectedMount が null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public Task DeleteSelectedMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2275,6 +3076,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     });
 
+    /// <summary>
+    /// [OpenMountWizard] 新規マウント作成ウィザードの入力値を初期化してモーダルを開きます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public void OpenMountWizard()
     {
@@ -2286,15 +3093,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsMountWizardOpen = true;
     }
 
+    /// <summary>
+    /// [CloseMountWizard] 新規マウント作成ウィザードモーダルを閉じます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public void CloseMountWizard() => IsMountWizardOpen = false;
 
+    /// <summary>
+    /// [MountWizardPrev] マウント作成ウィザードのステップを1つ戻します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：MountWizardStep が 1 以下の場合は変更しません。
+    /// </remarks>
     [RelayCommand]
     public void MountWizardPrev()
     {
         if (MountWizardStep > 1) MountWizardStep--;
     }
 
+    /// <summary>
+    /// [MountWizardNext] 物理パス・仮想パスの入力を検証し、マウント作成ウィザードの Step 2 へ進みます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：物理パスまたは仮想パスが未入力の場合は遷移しません。
+    /// </remarks>
     [RelayCommand]
     public void MountWizardNext()
     {
@@ -2306,6 +3131,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         MountWizardStep = 2;
     }
 
+    /// <summary>
+    /// [MountWizardFinishAsync] マウント作成ウィザードの入力内容で新規VFSマウントを登録し、一覧を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：作成成功時はモーダルを閉じて作成したマウントを選択状態にします。
+    /// </remarks>
     [RelayCommand]
     public Task MountWizardFinishAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2336,6 +3169,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"仮想パス {created.VirtualPath} を作成しました。";
     });
 
+    /// <summary>
+    /// [CreateMountAsync] 簡易フォームの入力値を使用してVFSマウントを作成し、一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task CreateMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2344,6 +3185,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ok) await LoadMountsAsync(ct);
     });
 
+    /// <summary>
+    /// [LoadAclsAsync] ACL一覧と関連するユーザー・グループ・マウント情報を読み込み、表示用コレクションを構築します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：プリンシパル名解決できないエントリはGUID表記で表示されます。
+    /// </remarks>
     [RelayCommand]
     public Task LoadAclsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2391,6 +3240,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"Loaded {Acls.Count} ACL(s).";
     });
 
+    /// <summary>
+    /// [SaveAclAsync] 指定されたプリンシパルとACLマトリクスの権限設定を管理APIへ登録・更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：AclPrincipalIdText が有効なGUIDでない場合は保存を実行しません。
+    /// </remarks>
     [RelayCommand]
     public Task SaveAclAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2411,6 +3268,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ok) await LoadAclsAsync(ct);
     });
 
+    /// <summary>
+    /// [SaveQuotaAndRunGcAsync] ユーザークォータの更新（GUID有効時）および一時ファイルGCを実行します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：QuotaPrincipalIdText がGUIDとして解釈できない場合はクォータ更新をスキップしてGCのみ実行します。
+    /// </remarks>
     [RelayCommand]
     public Task SaveQuotaAndRunGcAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2423,6 +3288,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = gcOk ? "Quota / GC completed." : "GC failed.";
     });
 
+    /// <summary>
+    /// [AddAdditionalServerIp] 追加入力されたサーバーIPアドレスを重複チェックの上で AdditionalServerIps へ追加します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：大文字・小文字を区別せず重複判定を行います。
+    /// </remarks>
     [RelayCommand]
     public void AddAdditionalServerIp()
     {
@@ -2434,6 +3305,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [RemoveAdditionalServerIp] 選択中の追加サーバーIPアドレスを AdditionalServerIps から削除します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：SelectedAdditionalIp が空または null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public void RemoveAdditionalServerIp()
     {
@@ -2443,6 +3320,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [AddExcludedIp] 追加入力された除外IPアドレスを重複チェックの上で ExcludedIps へ追加します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：大文字・小文字を区別せず重複判定を行います。
+    /// </remarks>
     [RelayCommand]
     public void AddExcludedIp()
     {
@@ -2454,6 +3337,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [RemoveExcludedIp] 選択中の除外IPアドレスを ExcludedIps から削除します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：SelectedExcludedIp が空または null の場合は何もしません。
+    /// </remarks>
     [RelayCommand]
     public void RemoveExcludedIp()
     {
@@ -2463,6 +3352,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// [LoadSettingsAsync] 管理APIからサーバー設定全体を取得し、各設定プロパティへ反映します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：取得失敗時は既存の画面入力値を保持し OperationFeedback にエラーメッセージを表示します。
+    /// </remarks>
     [RelayCommand]
     public Task LoadSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2546,6 +3443,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"サーバー設定を読み込みました (Generation={d.Generation})。";
     });
 
+    /// <summary>
+    /// [SaveSettingsAsync] 画面で編集されたサーバー設定を管理APIへ送信し、即時適用後の設定世代を表示します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：セッションタイムアウト任意指定時は最低1分（60秒）以上として送信します。
+    /// </remarks>
     [RelayCommand]
     public Task SaveSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2611,6 +3516,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"サーバー設定を保存・適用しました (ConfigGeneration={saved.Generation})。";
     });
 
+    /// <summary>
+    /// [UploadCertificateAsync] PEM形式のFTPSサーバー証明書および秘密鍵を管理APIへアップロードします。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [RelayCommand]
     public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2618,6 +3531,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = ok ? "Certificate imported." : "Failed to import certificate.";
     });
 
+    /// <summary>
+    /// [CreateAdminUserAsync] 指定されたユーザー名・パスワード・ロールで新規管理者ユーザーを作成します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：SuperAdmin 権限での実行を前提とします。
+    /// </remarks>
     [RelayCommand]
     public Task CreateAdminUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2625,6 +3546,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = ok ? "Admin user created." : "Failed to create admin user.";
     });
 
+    /// <summary>
+    /// [VerifyAuditLogsAsync] 監査ログ一覧を取得し、ハッシュチェーンの改ざん検知検証を実行します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：検証結果は AuditIntegritySummary および OperationFeedback へ反映されます。
+    /// </remarks>
     [RelayCommand]
     public Task VerifyAuditLogsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
@@ -2639,6 +3568,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = $"Audit verification: {AuditIntegritySummary}";
     });
 
+    /// <summary>
+    /// [RunSafeAsync] 非同期コマンド処理を安全に実行し、未認証エラーや例外を共通ハンドリングします。
+    /// </summary>
+    /// <param name="action">実行する非同期処理デリゲート。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：認証中の HttpStatusCode.Unauthorized 発生時は HandleSessionExpired を呼び出し、その他の例外は OperationFeedback に記録します。
+    /// </remarks>
     private async Task RunSafeAsync(Func<Task> action)
     {
         try

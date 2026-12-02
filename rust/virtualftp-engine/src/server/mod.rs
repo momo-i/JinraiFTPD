@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : mod.rs
+//! 機能概要   : FTP/FTPSサーバーの制御接続受付・コマンド処理・データチャネル制御を担うコアサーバーモジュール
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-25
+//! ============================================================================
+
 use rustls::ServerConfig;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -34,6 +42,7 @@ use crate::session::{
 use crate::tls::{create_tls_acceptor, ensure_data_protection, validate_prot_command};
 use crate::transfer::{execute_download, execute_upload, TransferError, TransferRequestContext};
 
+/// FTPサーバー起動および実行時に発生するエラー種別を表します。
 #[derive(Debug, Error)]
 pub enum ServerError {
     #[error("engine shutdown requested")]
@@ -44,6 +53,7 @@ pub enum ServerError {
     Bind(String),
 }
 
+/// FTPエンジンサーバーの起動設定を保持する構造体です。
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
     pub engine_id: String,
@@ -57,6 +67,13 @@ pub struct EngineConfig {
 }
 
 impl Default for EngineConfig {
+    /// [default] 既定値で初期化された EngineConfig を生成します。
+    ///
+    /// # 戻り値
+    /// 既定のバインドアドレス・PASVポート範囲・セキュリティポリシーを持つ `EngineConfig`
+    ///
+    /// # 注意点
+    /// 特になし。
     fn default() -> Self {
         Self {
             engine_id: String::from("engine-01"),
@@ -71,34 +88,69 @@ impl Default for EngineConfig {
     }
 }
 
+/// サーバー全体のグレースフルシャットダウン状態を管理するライフサイクル管理構造体です。
 pub struct ServerLifecycle {
     shutdown_token: CancellationToken,
 }
 
 impl ServerLifecycle {
+    /// [new] 新しい ServerLifecycle インスタンスを生成します。
+    ///
+    /// # 戻り値
+    /// 新規の `CancellationToken` を備えた `ServerLifecycle`
+    ///
+    /// # 注意点
+    /// 特になし。
     pub fn new() -> Self {
         Self {
             shutdown_token: CancellationToken::new(),
         }
     }
 
+    /// [shutdown_token] シャットダウン通知用のキャンセルトークンの複製を返します。
+    ///
+    /// # 戻り値
+    /// 複製された `CancellationToken`
+    ///
+    /// # 注意点
+    /// 特になし。
     pub fn shutdown_token(&self) -> CancellationToken {
         self.shutdown_token.clone()
     }
 }
 
 impl Default for ServerLifecycle {
+    /// [default] 既定の ServerLifecycle インスタンスを生成します。
+    ///
+    /// # 戻り値
+    /// `ServerLifecycle::new()` で初期化されたインスタンス
+    ///
+    /// # 注意点
+    /// 特になし。
     fn default() -> Self {
         Self::new()
     }
 }
 
+/// 平文 TCP または TLS で暗号化された FTP 制御ストリームを抽象化する列挙型です。
 enum ControlStream {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
 }
 
 impl AsyncRead for ControlStream {
+    /// [poll_read] 内包する平文または TLS ストリームから非同期読み込みを行います。
+    ///
+    /// # 引数
+    /// * `self` - ピン留めされた制御ストリームへの可変参照
+    /// * `cx` - 非同期タスクのコンテキスト
+    /// * `buf` - 読み込んだデータを格納するバッファ
+    ///
+    /// # 戻り値
+    /// 読み込み完了または待機状態を示す `Poll<std::io::Result<()>>`
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -112,6 +164,18 @@ impl AsyncRead for ControlStream {
 }
 
 impl AsyncWrite for ControlStream {
+    /// [poll_write] 内包する平文または TLS ストリームへ非同期書き込みを行います。
+    ///
+    /// # 引数
+    /// * `self` - ピン留めされた制御ストリームへの可変参照
+    /// * `cx` - 非同期タスクのコンテキスト
+    /// * `buf` - 書き込むバイト列スライス
+    ///
+    /// # 戻り値
+    /// 書き込んだバイト数または待機状態を示す `Poll<std::io::Result<usize>>`
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -123,6 +187,17 @@ impl AsyncWrite for ControlStream {
         }
     }
 
+    /// [poll_flush] 内包する制御ストリームの送信バッファをフラッシュします。
+    ///
+    /// # 引数
+    /// * `self` - ピン留めされた制御ストリームへの可変参照
+    /// * `cx` - 非同期タスクのコンテキスト
+    ///
+    /// # 戻り値
+    /// フラッシュ結果を示す `Poll<std::io::Result<()>>`
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match self.get_mut() {
             ControlStream::Plain(s) => Pin::new(s).poll_flush(cx),
@@ -130,6 +205,17 @@ impl AsyncWrite for ControlStream {
         }
     }
 
+    /// [poll_shutdown] 内包する制御ストリームの書き込み側をシャットダウンします。
+    ///
+    /// # 引数
+    /// * `self` - ピン留めされた制御ストリームへの可変参照
+    /// * `cx` - 非同期タスクのコンテキスト
+    ///
+    /// # 戻り値
+    /// シャットダウン結果を示す `Poll<std::io::Result<()>>`
+    ///
+    /// # 注意点
+    /// 特になし。
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match self.get_mut() {
             ControlStream::Plain(s) => Pin::new(s).poll_shutdown(cx),
@@ -138,12 +224,14 @@ impl AsyncWrite for ControlStream {
     }
 }
 
+/// 次の転送コマンドで使用される待機中データチャネルの状態を表します。
 enum PendingDataChannel {
     None,
     Passive(PassiveDataListener),
     Active(SocketAddr),
 }
 
+/// FTP/FTPS 制御接続の受付とセッション・メトリクス・IPC連携を統括するサーバー本体です。
 pub struct FtpServer {
     config: EngineConfig,
     shared_tls_config: Option<Arc<ServerConfig>>,
@@ -153,6 +241,17 @@ pub struct FtpServer {
 }
 
 impl FtpServer {
+    /// [new] 指定された設定と TLS 構成で新しい FtpServer インスタンスを生成します。
+    ///
+    /// # 引数
+    /// * `config` - エンジン設定（バインドアドレス、IPC接続先、セキュリティポリシー等）
+    /// * `shared_tls_config` - FTPS 用に共有する `rustls::ServerConfig`（無効時は `None`）
+    ///
+    /// # 戻り値
+    /// 初期化された `FtpServer` インスタンス
+    ///
+    /// # 注意点
+    /// 特になし。
     pub fn new(config: EngineConfig, shared_tls_config: Option<Arc<ServerConfig>>) -> Self {
         Self {
             config,
@@ -163,10 +262,26 @@ impl FtpServer {
         }
     }
 
+    /// [shutdown_token] サーバー停止を指示するためのキャンセルトークンを返します。
+    ///
+    /// # 戻り値
+    /// 複製された `CancellationToken`
+    ///
+    /// # 注意点
+    /// 特になし。
     pub fn shutdown_token(&self) -> CancellationToken {
         self.lifecycle.shutdown_token()
     }
 
+    /// [run] IPC登録・監視タスク起動・FTP/FTPSリスナー待受を実行し、停止要求まで制御接続を処理します。
+    ///
+    /// # 戻り値
+    /// * `Ok(())` - シャットダウントークンにより正常終了した場合
+    /// * `Err(ServerError::IpcInit)` - C# Host への IPC 接続または `register_engine` に失敗した場合
+    /// * `Err(ServerError::Bind)` - 制御リスナーまたは暗黙的 TLS リスナーのバインドに失敗した場合
+    ///
+    /// # 注意点
+    /// 外部ポートのバインドは `register_engine` による起動同期完了後に行います。シャットダウン通知を受信すると新規接続受付を終了し、各セッションへキャンセルを伝播します。
     pub async fn run(self) -> Result<(), ServerError> {
         let ipc = IpcClient::connect(
             self.config.ipc_endpoint.clone(),
@@ -228,7 +343,10 @@ impl FtpServer {
                     &self.config.engine_id,
                     "FATAL",
                     "LISTENER",
-                    format!("Failed to bind FTP/FTPS control listener on {}: {e}", self.config.control_bind_addr),
+                    format!(
+                        "Failed to bind FTP/FTPS control listener on {}: {e}",
+                        self.config.control_bind_addr
+                    ),
                 );
                 return Err(ServerError::Bind(e.to_string()));
             }
@@ -365,6 +483,7 @@ impl FtpServer {
     }
 }
 
+/// 1クライアント制御接続の処理に必要な共有コンテキストを保持する構造体です。
 struct ConnectionContext {
     ipc: IpcClient,
     config: Arc<EngineConfig>,
@@ -381,11 +500,26 @@ struct ConnectionContext {
 
 static TRANSFER_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// [next_transfer_id] アトミックカウンタを用いて一意な転送ID文字列を生成します。
+///
+/// # 戻り値
+/// `tx-<連番>` 形式の転送ID文字列
+///
+/// # 注意点
+/// 特になし。
 fn next_transfer_id() -> String {
     let seq = TRANSFER_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("tx-{seq}")
 }
 
+/// [handle_control_connection] 単一の FTP/FTPS 制御接続を受け持ち、コマンドループと後処理を実行します。
+///
+/// # 引数
+/// * `tcp_stream` - 受け付けたクライアントとの TCP ストリーム
+/// * `ctx` - IPCクライアント・実行時制限・レジストリ・メトリクス等をまとめた接続コンテキスト
+///
+/// # 注意点
+/// `is_implicit_tls` が有効な場合は先頭で TLS ハンドシェイクを行います。終了時（切断・タイムアウト・`QUIT`・キャンセル時）には必ず登録済みセッションのクローズ通知、`active_connections` の減算、および `ip_tracker` からの IP 解放を行います。`PASS` コマンドの引数はログおよびイベント送信時にマスクされます。
 async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext) {
     ctx.metrics
         .active_connections
@@ -550,7 +684,10 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                                     &ctx.ipc.engine_id,
                                     "DEBUG",
                                     "TLS",
-                                    format!("Explicit AUTH TLS handshake succeeded for {}", ctx.peer_addr),
+                                    format!(
+                                        "Explicit AUTH TLS handshake succeeded for {}",
+                                        ctx.peer_addr
+                                    ),
                                 );
                                 let (r, w) = tokio::io::split(ControlStream::Tls(Box::new(tls)));
                                 reader = r;
@@ -565,7 +702,10 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                                     &ctx.ipc.engine_id,
                                     "WARN",
                                     "TLS",
-                                    format!("Explicit AUTH TLS handshake failed for {}: {e}", ctx.peer_addr),
+                                    format!(
+                                        "Explicit AUTH TLS handshake failed for {}: {e}",
+                                        ctx.peer_addr
+                                    ),
                                 );
                                 break;
                             }
@@ -1045,7 +1185,9 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                 match parsed {
                     Ok(addr) => {
                         if check_data_ip {
-                            if let Err((code, msg)) = validate_peer_ip(ctx.peer_addr.ip(), addr.ip()) {
+                            if let Err((code, msg)) =
+                                validate_peer_ip(ctx.peer_addr.ip(), addr.ip())
+                            {
                                 let _ = send_reply(&mut writer, code, msg).await;
                                 continue;
                             }
@@ -1119,7 +1261,9 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                                         break;
                                     }
                                     for entry in batch.entries {
-                                        if !cur_limits.show_hidden_files && entry.name.starts_with('.') {
+                                        if !cur_limits.show_hidden_files
+                                            && entry.name.starts_with('.')
+                                        {
                                             continue;
                                         }
                                         let line = match cmd_opt.verb.as_str() {
@@ -1380,10 +1524,31 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
     release_client_ip(&ctx.ip_tracker, ctx.peer_addr.ip());
 }
 
+/// [shared_config_id_helper] エンジンID文字列スライスから所有権付きの String を生成します。
+///
+/// # 引数
+/// * `id` - エンジン識別子の文字列スライス
+///
+/// # 戻り値
+/// 複製されたエンジンIDの `String`
+///
+/// # 注意点
+/// 特になし。
 fn shared_config_id_helper(id: &str) -> String {
     id.to_string()
 }
 
+/// [emit_engine_log] エンジンログイベントを生成し、非同期イベントチャネルへ非ブロッキング送信します。
+///
+/// # 引数
+/// * `tx` - `EngineEvent` 送信用チャネルの送信端
+/// * `engine_id` - 送信元エンジンID
+/// * `level` - ログレベル文字列（`"DEBUG"`, `"WARN"`, `"FATAL"` 等）
+/// * `category` - ログカテゴリ文字列（`"TLS"`, `"LISTENER"` 等）
+/// * `message` - ログメッセージ本文
+///
+/// # 注意点
+/// `try_send` を使用するため、チャネルが満杯の場合はイベントを破棄します。
 fn emit_engine_log(
     tx: &mpsc::Sender<EngineEvent>,
     engine_id: &str,
@@ -1405,6 +1570,18 @@ fn emit_engine_log(
     });
 }
 
+/// [check_client_ip_policy] クライアントIPの除外リストおよびIP単位の同時接続上限を検査し、許可時に接続数を加算します。
+///
+/// # 引数
+/// * `tracker` - IPアドレスごとの現在接続数を保持する共有マップ
+/// * `ip` - 接続元クライアントのIPアドレス
+/// * `limits` - 最新の実行時制限設定（除外IPリスト・IP毎の最大接続数）
+///
+/// # 戻り値
+/// 接続を許可しカウントを加算した場合は `true`、ポリシー違反で拒否する場合は `false`
+///
+/// # 注意点
+/// `tracker` の `Mutex` がポイズン状態の場合はフェイルオープンとして `true` を返します。
 fn check_client_ip_policy(
     tracker: &Mutex<HashMap<IpAddr, usize>>,
     ip: IpAddr,
@@ -1426,6 +1603,14 @@ fn check_client_ip_policy(
     true
 }
 
+/// [release_client_ip] クライアント切断時に IP 接続数トラッカーから該当 IP のカウントを減算・削除します。
+///
+/// # 引数
+/// * `tracker` - IPアドレスごとの現在接続数を保持する共有マップ
+/// * `ip` - 解放するクライアントのIPアドレス
+///
+/// # 注意点
+/// カウントが 1 以下の場合はマップからエントリを削除します。`Mutex` がポイズン状態の場合は何もせず終了します。
 fn release_client_ip(tracker: &Mutex<HashMap<IpAddr, usize>>, ip: IpAddr) {
     if let Ok(mut map) = tracker.lock() {
         if let Some(cnt) = map.get_mut(&ip) {
@@ -1438,6 +1623,17 @@ fn release_client_ip(tracker: &Mutex<HashMap<IpAddr, usize>>, ip: IpAddr) {
     }
 }
 
+/// [effective_bandwidth_bps] ユーザー別帯域制限とグローバル帯域制限から実効帯域上限（bytes/sec）を算出します。
+///
+/// # 引数
+/// * `user_bps` - ユーザー個別の帯域制限（bytes/sec、0 は無制限）
+/// * `global_kbps` - サーバー全体の帯域制限（KiB/sec、0 は無制限）
+///
+/// # 戻り値
+/// 適用すべき実効帯域上限（bytes/sec）。双方が 0 の場合は無制限を表す `0`
+///
+/// # 注意点
+/// 特になし。
 fn effective_bandwidth_bps(user_bps: u64, global_kbps: u32) -> u64 {
     let global_bps = u64::from(global_kbps).saturating_mul(1024);
     match (user_bps, global_bps) {
@@ -1448,6 +1644,17 @@ fn effective_bandwidth_bps(user_bps: u64, global_kbps: u32) -> u64 {
     }
 }
 
+/// [resolve_pasv_advertised_ipv4] PASV 応答でクライアントへ通知する IPv4 アドレスを決定します。
+///
+/// # 引数
+/// * `local_ip` - 制御接続を受信したローカルソケットのIPアドレス
+/// * `limits` - 外部通知IPおよびマルチIPデータ接続設定を含む実行時制限
+///
+/// # 戻り値
+/// PASV 応答に埋め込む IPv4 アドレス
+///
+/// # 注意点
+/// `pasv_external_ip`、`auto_multi_ip_data_connection` による `additional_server_ips` ローテーション、制御接続の `local_ip` の優先順で解決し、IPv6 の場合は IPv4射影アドレスまたは `127.0.0.1` にフォールバックします。
 fn resolve_pasv_advertised_ipv4(local_ip: IpAddr, limits: &RuntimeLimits) -> Ipv4Addr {
     if let Ok(ext_ip) = limits.pasv_external_ip.trim().parse::<Ipv4Addr>() {
         return ext_ip;
@@ -1467,6 +1674,16 @@ fn resolve_pasv_advertised_ipv4(local_ip: IpAddr, limits: &RuntimeLimits) -> Ipv
     }
 }
 
+/// [handle_cwd] CWD/CDUP 系コマンドを IPC 経由で認可検証し、カレント仮想ディレクトリを更新して応答を返します。
+///
+/// # 引数
+/// * `ipc` - VFS認可問い合わせに使用する IPC クライアント
+/// * `machine` - カレントディレクトリを更新するセッション状態機械
+/// * `writer` - FTP応答を書き込む制御ストリームの書き込み側
+/// * `target` - 移動先の仮想パス文字列
+///
+/// # 注意点
+/// 特になし。
 async fn handle_cwd(
     ipc: &IpcClient,
     machine: &mut SessionMachine,
@@ -1506,6 +1723,21 @@ async fn handle_cwd(
     }
 }
 
+/// [open_data_stream] 準備済みのデータチャネル情報から実際の平文または TLS データストリームを確立します。
+///
+/// # 引数
+/// * `channel` - PASV待機リスナーまたは PORT/EPRT 接続先を示す待機チャネル
+/// * `expected_client_ip` - IP検証時に照合する制御接続元のクライアントIPアドレス
+/// * `verify_client_ip` - データ接続元/先IPが制御接続元と一致するか検証するかどうか
+/// * `tls_config` - PROT P 有効時に使用するサーバーTLS設定
+/// * `use_tls` - データチャネルに TLS 暗号化を適用するかどうか
+///
+/// # 戻り値
+/// * `Ok(DataStream)` - 確立されたデータ転送用ストリーム
+/// * `Err((u16, &'static str))` - チャネル未準備、IP検証失敗、TCP接続失敗、またはTLSハンドシェイク失敗時のFTP応答コードとメッセージ
+///
+/// # 注意点
+/// 特になし。
 async fn open_data_stream(
     channel: PendingDataChannel,
     expected_client_ip: IpAddr,
@@ -1543,6 +1775,19 @@ async fn open_data_stream(
     }
 }
 
+/// [send_reply] FTP 制御応答行（`<code> <message>\r\n`）を組み立てて送信・フラッシュします。
+///
+/// # 引数
+/// * `writer` - 制御ストリームの書き込み側
+/// * `code` - 3桁の FTP 応答コード
+/// * `message` - 応答テキストメッセージ
+///
+/// # 戻り値
+/// * `Ok(())` - 書き込みおよびフラッシュが正常完了した場合
+/// * `Err(std::io::Error)` - ソケットへの書き込みまたはフラッシュで I/O エラーが発生した場合
+///
+/// # 注意点
+/// 特になし。
 async fn send_reply(
     writer: &mut WriteHalf<ControlStream>,
     code: u16,
@@ -1553,6 +1798,16 @@ async fn send_reply(
     writer.flush().await
 }
 
+/// [format_unix_list_entry] VfsEntry を LIST コマンド向けの UNIX `ls -l` 形式1行文字列に整形します。
+///
+/// # 引数
+/// * `entry` - 整形対象の仮想ファイルシステムエントリ情報
+///
+/// # 戻り値
+/// UNIX 形式のファイル一覧行文字列（末尾改行なし）
+///
+/// # 注意点
+/// 特になし。
 fn format_unix_list_entry(entry: &VfsEntry) -> String {
     let kind = if entry.is_directory { 'd' } else { '-' };
     let size = entry.size_bytes;
@@ -1572,6 +1827,16 @@ fn format_unix_list_entry(entry: &VfsEntry) -> String {
     )
 }
 
+/// [format_mlsx_entry] VfsEntry を MLST/MLSD コマンド向けの RFC 3659 ファクト形式文字列に整形します。
+///
+/// # 引数
+/// * `entry` - 整形対象の仮想ファイルシステムエントリ情報
+///
+/// # 戻り値
+/// `type=...;size=...; <名前>` 形式のエントリ文字列（末尾改行なし）
+///
+/// # 注意点
+/// 特になし。
 fn format_mlsx_entry(entry: &VfsEntry) -> String {
     let kind = if entry.is_directory { "dir" } else { "file" };
     format!("type={kind};size={}; {}", entry.size_bytes, entry.name)

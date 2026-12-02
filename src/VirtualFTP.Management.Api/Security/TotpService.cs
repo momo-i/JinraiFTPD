@@ -1,20 +1,52 @@
+// ============================================================================
+// ファイル名 : TotpService.cs
+// 機能概要   : RFC 6238 準拠の TOTP シークレット生成・コード算出・リプレイ防止付き検証サービス
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 
 namespace VirtualFTP.Management.Api.Security;
 
+/// <summary>
+/// [TotpService] TOTP（Time-based One-Time Password）の秘密鍵生成、ワンタイムコード算出および検証を行うサービスです。
+/// </summary>
+/// <param name="timeProvider">現在時刻の取得に使用する TimeProvider。null の場合はシステム時刻を使用します。</param>
+/// <remarks>
+/// 注意点：ユーザーキーごとの最終使用タイムステップを ConcurrentDictionary に記録し、同一ステップ以前のコード再利用を拒否します。
+/// </remarks>
 public sealed class TotpService(TimeProvider? timeProvider = null)
 {
     private const string Base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, long> _lastUsedStepByUser = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// [GenerateSecretBase32] 指定バイト長の暗号論的乱数を生成し、Base32 文字列として返します。
+    /// </summary>
+    /// <param name="byteLength">生成する乱数のバイト長（既定値 20 バイト）。</param>
+    /// <returns>Base32 エンコードされた TOTP シークレット文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public string GenerateSecretBase32(int byteLength = 20)
     {
         byte[] bytes = RandomNumberGenerator.GetBytes(byteLength);
         return EncodeBase32(bytes);
     }
 
+    /// <summary>
+    /// [ComputeCode] 指定された Base32 シークレットとタイムステップから 6 桁の TOTP コードを算出します。
+    /// </summary>
+    /// <param name="secretBase32">Base32 エンコードされた TOTP シークレット。</param>
+    /// <param name="timeStep">30 秒単位の Unix タイムステップ値。</param>
+    /// <returns>ゼロ埋めされた 6 桁の数字文字列。</returns>
+    /// <remarks>
+    /// 注意点：不正な Base32 文字が含まれる場合は DecodeBase32 から FormatException がスローされます。
+    /// </remarks>
     public string ComputeCode(string secretBase32, long timeStep)
     {
         byte[] key = DecodeBase32(secretBase32);
@@ -35,6 +67,16 @@ public sealed class TotpService(TimeProvider? timeProvider = null)
         return otp.ToString("D6");
     }
 
+    /// <summary>
+    /// [VerifyCode] 入力された 6 桁の TOTP コードを前後 1 ステップ（±30 秒）の許容範囲で検証し、リプレイ攻撃を防止します。
+    /// </summary>
+    /// <param name="userKey">リプレイ防止記録に用いるユーザー識別キー。</param>
+    /// <param name="secretBase32">Base32 エンコードされた TOTP シークレット。</param>
+    /// <param name="code">検証対象の 6 桁コード文字列。</param>
+    /// <returns>コードが一致し、かつ未消費の新しいタイムステップであれば true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：検証成功時は _lastUsedStepByUser を更新するため、同じコードの再利用は拒否されます。比較には FixedTimeEquals を使用します。
+    /// </remarks>
     public bool VerifyCode(string userKey, string secretBase32, string code)
     {
         if (string.IsNullOrWhiteSpace(code) || code.Length != 6 || !code.All(char.IsDigit))
@@ -65,6 +107,14 @@ public sealed class TotpService(TimeProvider? timeProvider = null)
         return false;
     }
 
+    /// <summary>
+    /// [EncodeBase32] バイト配列を RFC 4648 準拠の Base32 文字列（パディングなし）へエンコードします。
+    /// </summary>
+    /// <param name="data">エンコード対象のバイト配列。</param>
+    /// <returns>Base32 文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static string EncodeBase32(byte[] data)
     {
         var result = new System.Text.StringBuilder((data.Length * 8 + 4) / 5);
@@ -90,6 +140,14 @@ public sealed class TotpService(TimeProvider? timeProvider = null)
         return result.ToString();
     }
 
+    /// <summary>
+    /// [DecodeBase32] Base32 文字列をバイト配列へデコードします。
+    /// </summary>
+    /// <param name="base32">デコード対象の Base32 文字列（前後の空白・末尾 '=' は無視、大文字小文字不問）。</param>
+    /// <returns>デコードされたバイト配列。</returns>
+    /// <remarks>
+    /// 注意点：Base32 アルファベット以外の文字が含まれる場合は FormatException をスローします。
+    /// </remarks>
     private static byte[] DecodeBase32(string base32)
     {
         string clean = base32.Trim().TrimEnd('=').ToUpperInvariant();

@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : DashboardTelemetryService.cs
+// 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-25
+// ============================================================================
+
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -5,6 +13,9 @@ using VirtualFTP.Application.Auth;
 
 namespace VirtualFTP.Application.Telemetry;
 
+/// <summary>
+/// ダッシュボードに表示するライブログの 1 エントリを表すレコード。
+/// </summary>
 public sealed record LiveLogEntry(
     long Id,
     DateTimeOffset TimestampUtc,
@@ -12,6 +23,9 @@ public sealed record LiveLogEntry(
     string Category,
     string Message);
 
+/// <summary>
+/// FTP/FTPS エンジンの接続状態および累計トラフィック統計を表すスナップショットレコード。
+/// </summary>
 public sealed record EngineTelemetrySnapshot(
     bool IsEngineConnected,
     string EngineStatus,
@@ -24,6 +38,9 @@ public sealed record EngineTelemetrySnapshot(
     double InSpeedKbps,
     long MemoryRssBytes);
 
+/// <summary>
+/// アクティブセッションごとの接続情報・転送速度・進捗を表すスナップショットレコード。
+/// </summary>
 public sealed record SessionLiveTelemetrySnapshot(
     string SessionToken,
     string ClientIp,
@@ -44,28 +61,213 @@ public sealed record SessionLiveTelemetrySnapshot(
     double RealtimeSpeedKbps,
     int? EstimatedRemainingSeconds);
 
+/// <summary>
+/// 管理画面および CLI 向けにエンジン状態・セッション状態・ログストリームを提供するテレメトリサービスインターフェース。
+/// </summary>
 public interface IDashboardTelemetryService
 {
+    /// <summary>
+    /// [ConfigureFileLogging] ファイルログ出力の有効化・出力先・ログレベル・ローテーション設定を構成します。
+    /// </summary>
+    /// <param name="enabled">ファイルログ出力を有効にする場合は true。</param>
+    /// <param name="logDirectory">ログファイルの出力先ディレクトリパス（null 可）。</param>
+    /// <param name="fileLogLevel">記録対象とする最小ログレベル文字列（null 可）。</param>
+    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ（MB）。</param>
+    /// <param name="logRetentionDays">ログファイルの保持日数（0 の場合は自動削除なし）。</param>
+    /// <remarks>
+    /// 注意点：<paramref name="logDirectory"/> および <paramref name="fileLogLevel"/> は null を許容します。
+    /// </remarks>
     void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0);
+
+    /// <summary>
+    /// [AppendLog] カテゴリからログレベルを推定してログエントリを追加します。
+    /// </summary>
+    /// <param name="category">ログカテゴリ名。</param>
+    /// <param name="message">ログメッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void AppendLog(string category, string message);
+
+    /// <summary>
+    /// [AppendLog] 指定されたログレベルとカテゴリでログエントリを追加します。
+    /// </summary>
+    /// <param name="level">ログレベル。</param>
+    /// <param name="category">ログカテゴリ名。</param>
+    /// <param name="message">ログメッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void AppendLog(VirtualFtpLogLevel level, string category, string message);
+
+    /// <summary>
+    /// [GetLogs] 指定された ID より新しく、かつ最小ログレベル以上のライブログ一覧を取得します。
+    /// </summary>
+    /// <param name="sinceId">取得開始基準となる直前のログ ID（既定値は 0）。</param>
+    /// <param name="minLevel">取得対象とする最小ログレベル（既定値は <see cref="VirtualFtpLogLevel.Info"/>）。</param>
+    /// <returns>条件に一致するライブログエントリの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     IReadOnlyList<LiveLogEntry> GetLogs(long sinceId = 0, VirtualFtpLogLevel minLevel = VirtualFtpLogLevel.Info);
+
+    /// <summary>
+    /// [GetEngineSnapshot] 現在の FTP/FTPS エンジン統計スナップショットを取得します。
+    /// </summary>
+    /// <returns>最新の <see cref="EngineTelemetrySnapshot"/>。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     EngineTelemetrySnapshot GetEngineSnapshot();
+
+    /// <summary>
+    /// [GetSessionSnapshots] アクティブセッション一覧に対応するライブテレメトリスナップショットを生成して取得します。
+    /// </summary>
+    /// <param name="activeSessions">現在アクティブなセッションの一覧。</param>
+    /// <returns>各セッションの <see cref="SessionLiveTelemetrySnapshot"/> リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     IReadOnlyList<SessionLiveTelemetrySnapshot> GetSessionSnapshots(IReadOnlyList<ActiveSession> activeSessions);
+
+    /// <summary>
+    /// [RecordEngineConnected] FTP/FTPS エンジンが接続されたことを記録します。
+    /// </summary>
+    /// <param name="engineId">接続されたエンジンの識別子。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordEngineConnected(string engineId);
+
+    /// <summary>
+    /// [RecordEngineDisconnected] FTP/FTPS エンジンが切断されたことを記録します。
+    /// </summary>
+    /// <param name="engineId">切断されたエンジンの識別子。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordEngineDisconnected(string engineId);
+
+    /// <summary>
+    /// [RecordEngineStatus] エンジンから報告された接続数・転送数・累計通信量・メモリ使用量を記録します。
+    /// </summary>
+    /// <param name="activeConnections">現在のアクティブ接続数。</param>
+    /// <param name="activeTransfers">現在のアクティブ転送数。</param>
+    /// <param name="bytesSentTotal">エンジン起動からの累計送信バイト数。</param>
+    /// <param name="bytesReceivedTotal">エンジン起動からの累計受信バイト数。</param>
+    /// <param name="memoryRssBytes">エンジンの現在の常駐セットメモリサイズ（バイト）。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordEngineStatus(int activeConnections, int activeTransfers, long bytesSentTotal, long bytesReceivedTotal, long memoryRssBytes);
+
+    /// <summary>
+    /// [RecordSessionAuthenticated] セッションの認証成功イベントを記録し、セッション追跡を開始します。
+    /// </summary>
+    /// <param name="session">認証に成功したセッション情報。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordSessionAuthenticated(ActiveSession session);
+
+    /// <summary>
+    /// [RecordSessionClosed] セッションの終了イベントと終了理由を記録します。
+    /// </summary>
+    /// <param name="sessionToken">終了したセッショントークン。</param>
+    /// <param name="reason">終了理由文字列。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordSessionClosed(string sessionToken, string reason);
+
+    /// <summary>
+    /// [RecordSessionCommand] セッション上で実行された FTP コマンドを記録します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="clientIp">クライアント IP アドレス。</param>
+    /// <param name="username">ユーザー名。</param>
+    /// <param name="verb">FTP コマンド動詞。</param>
+    /// <param name="argRedacted">機密情報をマスク済みのコマンド引数。</param>
+    /// <param name="clientType">クライアントソフトウェア種別（null 可）。</param>
+    /// <param name="cwd">現在の仮想作業ディレクトリ（null 可）。</param>
+    /// <remarks>
+    /// 注意点：<paramref name="clientType"/> および <paramref name="cwd"/> は null を許容します。
+    /// </remarks>
     void RecordSessionCommand(string sessionToken, string clientIp, string username, string verb, string argRedacted, string? clientType, string? cwd);
+
+    /// <summary>
+    /// [RecordTransferStarted] ファイル転送の開始を記録します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="isDownload">ダウンロード転送の場合は true、アップロードの場合は false。</param>
+    /// <param name="virtualPath">転送対象の仮想パス。</param>
+    /// <param name="totalBytes">転送予定の合計バイト数。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordTransferStarted(string sessionToken, bool isDownload, string virtualPath, long totalBytes);
+
+    /// <summary>
+    /// [RecordTransferProgress] 実行中のファイル転送における進捗バイト数を更新します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="isDownload">ダウンロード転送の場合は true、アップロードの場合は false。</param>
+    /// <param name="bytesDone">現在までに転送完了したバイト数。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordTransferProgress(string sessionToken, bool isDownload, long bytesDone);
+
+    /// <summary>
+    /// [RecordTransferCompleted] ファイル転送の完了または中断を記録します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="isDownload">ダウンロード転送の場合は true、アップロードの場合は false。</param>
+    /// <param name="totalBytes">実際に転送された合計バイト数。</param>
+    /// <param name="succeeded">転送が正常完了した場合は true、中断・失敗した場合は false。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordTransferCompleted(string sessionToken, bool isDownload, long totalBytes, bool succeeded = true);
+
+    /// <summary>
+    /// [RecordVfsOperation] ディレクトリ作成や削除などの VFS 操作イベントを記録します。
+    /// </summary>
+    /// <param name="sessionToken">操作を行ったセッショントークン。</param>
+    /// <param name="category">操作カテゴリ名（MKD / RMD / DELE など）。</param>
+    /// <param name="virtualPath">操作対象の仮想パス。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordVfsOperation(string sessionToken, string category, string virtualPath);
+
+    /// <summary>
+    /// [RecordVfsRename] VFS 上のリネーム／移動操作イベントを記録します。
+    /// </summary>
+    /// <param name="sessionToken">操作を行ったセッショントークン。</param>
+    /// <param name="sourcePath">移動元の仮想パス。</param>
+    /// <param name="destinationPath">移動先の仮想パス。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordVfsRename(string sessionToken, string sourcePath, string destinationPath);
+
+    /// <summary>
+    /// [RecordAclDenied] ACL によるアクセス拒否イベントを警告ログとして記録します。
+    /// </summary>
+    /// <param name="sessionToken">操作を行ったセッショントークン。</param>
+    /// <param name="username">ユーザー名。</param>
+    /// <param name="virtualPath">アクセスが拒否された仮想パス。</param>
+    /// <param name="reason">拒否理由の説明。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     void RecordAclDenied(string sessionToken, string username, string virtualPath, string reason);
 }
 
+/// <summary>
+/// インメモリリングバッファとローリングファイルシンクを用いてテレメトリを集計・配信する <see cref="IDashboardTelemetryService"/> 実装クラス。
+/// </summary>
 public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDisposable
 {
     private const int MaxLogEntries = 200;
@@ -76,6 +278,13 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     private readonly Queue<LiveLogEntry> _logs = new(MaxLogEntries + 4);
     private long _nextLogId;
 
+    /// <summary>
+    /// [DashboardTelemetryService] <see cref="DashboardTelemetryService"/> の新しいインスタンスを初期化します。
+    /// </summary>
+    /// <param name="timeProvider">現在時刻の取得に使用するタイムプロバイダー（省略時はシステム時刻）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。内部で <see cref="RollingLogFileSink"/> を生成し、ファイルログの初期化を行います。
+    /// </remarks>
     public DashboardTelemetryService(TimeProvider? timeProvider = null)
     {
         _time = timeProvider ?? TimeProvider.System;
@@ -125,9 +334,27 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         public int? EstimatedRemainingSeconds;
     }
 
+    /// <summary>
+    /// [ConfigureFileLogging] ファイルログ出力の設定を内部の <see cref="RollingLogFileSink"/> へ反映します。
+    /// </summary>
+    /// <param name="enabled">ファイルログ出力を有効にする場合は true。</param>
+    /// <param name="logDirectory">ログファイルの出力先ディレクトリパス（null 可）。</param>
+    /// <param name="fileLogLevel">記録対象とする最小ログレベル文字列（null 可）。</param>
+    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ（MB）。</param>
+    /// <param name="logRetentionDays">ログファイルの保持日数（0 の場合は自動削除なし）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。保持期間を超過した過去ログの削除が即座に実行される場合があります。
+    /// </remarks>
     public void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0) =>
         _fileSink.Configure(enabled, logDirectory, fileLogLevel, maxLogFileSizeMb, logRetentionDays);
 
+    /// <summary>
+    /// [RecordInternalWarning] ログシンク内部で発生した警告メッセージをインメモリログキューへ記録します。
+    /// </summary>
+    /// <param name="warningMessage">警告メッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。ファイルシンクへの再帰書き込みを防ぐためメモリキューのみに追記し、500 文字を超える場合は切り詰めます。
+    /// </remarks>
     private void RecordInternalWarning(string warningMessage)
     {
         if (string.IsNullOrWhiteSpace(warningMessage)) return;
@@ -145,6 +372,14 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [AppendLog] カテゴリ名からログレベルを推定してログを記録します。
+    /// </summary>
+    /// <param name="category">ログカテゴリ名。</param>
+    /// <param name="message">ログメッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。改行文字は空白に置換され、500 文字を超えるメッセージは省略記号付きで切り詰められます。
+    /// </remarks>
     public void AppendLog(string category, string message)
     {
         VirtualFtpLogLevel inferred = category.Trim().ToUpperInvariant() switch
@@ -160,6 +395,15 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         AppendLog(inferred, category, message);
     }
 
+    /// <summary>
+    /// [AppendLog] 指定されたログレベルでファイルシンクおよびインメモリログキューへログを記録します。
+    /// </summary>
+    /// <param name="level">ログレベル。</param>
+    /// <param name="category">ログカテゴリ名。</param>
+    /// <param name="message">ログメッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。UI フラッディング防止のため、インメモリログキューには <see cref="VirtualFtpLogLevel.Info"/> 以上のみを格納します。
+    /// </remarks>
     public void AppendLog(VirtualFtpLogLevel level, string category, string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -188,6 +432,15 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [GetLogs] 指定されたログ ID より大きく、かつ最小ログレベル条件を満たすログエントリ一覧を取得します。
+    /// </summary>
+    /// <param name="sinceId">取得対象から除外する上限ログ ID（既定値は 0）。</param>
+    /// <param name="minLevel">フィルタリングの最小ログレベル（既定値は <see cref="VirtualFtpLogLevel.Info"/>）。</param>
+    /// <returns>条件に一致する <see cref="LiveLogEntry"/> の配列。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。ロック下で配列へスナップショットコピーして返却します。
+    /// </remarks>
     public IReadOnlyList<LiveLogEntry> GetLogs(long sinceId = 0, VirtualFtpLogLevel minLevel = VirtualFtpLogLevel.Info)
     {
         lock (_logLock)
@@ -198,6 +451,13 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [RecordEngineConnected] FTP/FTPS エンジンの接続状態を接続済みに更新し、システムログへ記録します。
+    /// </summary>
+    /// <param name="engineId">接続されたエンジンの識別子。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void RecordEngineConnected(string engineId)
     {
         lock (_engineLock)
@@ -208,6 +468,13 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"FTP/FTPS Engine '{engineId}' connected and ready.");
     }
 
+    /// <summary>
+    /// [RecordEngineDisconnected] FTP/FTPS エンジンの接続状態を切断済みに更新し、送受信速度をリセットします。
+    /// </summary>
+    /// <param name="engineId">切断されたエンジンの識別子。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void RecordEngineDisconnected(string engineId)
     {
         lock (_engineLock)
@@ -219,6 +486,17 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         AppendLog(VirtualFtpLogLevel.Warn, "SYSTEM", $"FTP/FTPS Engine '{engineId}' disconnected.");
     }
 
+    /// <summary>
+    /// [RecordEngineStatus] エンジンステータスを更新し、前回計測との差分から送受信スループット（KB/s）を算出します。
+    /// </summary>
+    /// <param name="activeConnections">アクティブ接続数。</param>
+    /// <param name="activeTransfers">アクティブ転送数。</param>
+    /// <param name="bytesSentTotal">累計送信バイト数。</param>
+    /// <param name="bytesReceivedTotal">累計受信バイト数。</param>
+    /// <param name="memoryRssBytes">メモリ RSS 使用量（バイト）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。経過時間が 0.1 秒以下の場合は速度の再計算をスキップします。
+    /// </remarks>
     public void RecordEngineStatus(int activeConnections, int activeTransfers, long bytesSentTotal, long bytesReceivedTotal, long memoryRssBytes)
     {
         DateTimeOffset now = _time.GetUtcNow();
@@ -247,6 +525,13 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [GetEngineSnapshot] 現在のエンジン状態およびスループット指標のスナップショットを取得します。
+    /// </summary>
+    /// <returns>現在の <see cref="EngineTelemetrySnapshot"/>。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public EngineTelemetrySnapshot GetEngineSnapshot()
     {
         lock (_engineLock)
@@ -265,6 +550,13 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [RecordSessionAuthenticated] 認証済みセッションのテレメトリエントリを登録または更新し、非同期逆引き DNS 解決を開始します。
+    /// </summary>
+    /// <param name="session">認証に成功したアクティブセッション情報。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。逆引き DNS 解決はバックグラウンドタスクでベストエフォート実行されます。
+    /// </remarks>
     public void RecordSessionAuthenticated(ActiveSession session)
     {
         DateTimeOffset now = session.CreatedAtUtc ?? _time.GetUtcNow();
@@ -285,6 +577,14 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         AppendLog(VirtualFtpLogLevel.Notice, "AUTH", $"{st.ClientIp} {session.Username}({groupsLabel}) logged in.");
     }
 
+    /// <summary>
+    /// [RecordSessionClosed] 追跡中のセッションを削除し、終了理由に応じたレベルで認証ログを記録します。
+    /// </summary>
+    /// <param name="sessionToken">終了したセッショントークン。</param>
+    /// <param name="reason">終了理由文字列。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。TIMEOUT / ABORT / ERROR / KICK を含む場合は警告レベルで記録します。
+    /// </remarks>
     public void RecordSessionClosed(string sessionToken, string reason)
     {
         if (_sessions.TryRemove(sessionToken, out MutableSessionTelemetry? st))
@@ -298,6 +598,19 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [RecordSessionCommand] セッションで受信した FTP コマンドの履歴と作業ディレクトリを更新し、デバッグログへ記録します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="clientIp">クライアント IP アドレス。</param>
+    /// <param name="username">ユーザー名。</param>
+    /// <param name="verb">FTP コマンド動詞。</param>
+    /// <param name="argRedacted">機密情報をマスク済みの引数。</param>
+    /// <param name="clientType">クライアント種別名（null 可）。</param>
+    /// <param name="cwd">現在の仮想作業ディレクトリ（null 可）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。<paramref name="clientType"/> および <paramref name="cwd"/> は null を許容します。
+    /// </remarks>
     public void RecordSessionCommand(string sessionToken, string clientIp, string username, string verb, string argRedacted, string? clientType, string? cwd)
     {
         DateTimeOffset now = _time.GetUtcNow();
@@ -318,6 +631,16 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         AppendLog(VirtualFtpLogLevel.Debug, "FTP", $"[{actor}] {cmdText}");
     }
 
+    /// <summary>
+    /// [RecordTransferStarted] セッション上のファイル転送開始状態を記録し、進捗カウンタを初期化します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="isDownload">ダウンロードの場合は true、アップロードの場合は false。</param>
+    /// <param name="virtualPath">転送対象の仮想パス。</param>
+    /// <param name="totalBytes">転送対象ファイルの合計サイズ（バイト）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void RecordTransferStarted(string sessionToken, bool isDownload, string virtualPath, long totalBytes)
     {
         DateTimeOffset now = _time.GetUtcNow();
@@ -343,6 +666,15 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [RecordTransferProgress] 進行中転送の完了バイト数・リアルタイム速度（KB/s）・推定残り時間を更新します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="isDownload">ダウンロードの場合は true、アップロードの場合は false。</param>
+    /// <param name="bytesDone">転送済みバイト数。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。対象セッションが未登録の場合は何もしません。
+    /// </remarks>
     public void RecordTransferProgress(string sessionToken, bool isDownload, long bytesDone)
     {
         DateTimeOffset now = _time.GetUtcNow();
@@ -369,6 +701,16 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [RecordTransferCompleted] 転送の完了または中断を確定し、セッション累計転送量および転送ログを記録します。
+    /// </summary>
+    /// <param name="sessionToken">対象セッショントークン。</param>
+    /// <param name="isDownload">ダウンロードの場合は true、アップロードの場合は false。</param>
+    /// <param name="totalBytes">最終的な転送バイト数。</param>
+    /// <param name="succeeded">正常完了した場合は true、中断・失敗時は false。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。完了後はセッションの転送中フラグと一時進捗状態をリセットします。
+    /// </remarks>
     public void RecordTransferCompleted(string sessionToken, bool isDownload, long totalBytes, bool succeeded = true)
     {
         DateTimeOffset now = _time.GetUtcNow();
@@ -424,18 +766,46 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         }
     }
 
+    /// <summary>
+    /// [RecordVfsOperation] セッションに紐づく VFS 操作ログを記録します。
+    /// </summary>
+    /// <param name="sessionToken">操作を行ったセッショントークン。</param>
+    /// <param name="category">操作カテゴリ文字列。</param>
+    /// <param name="virtualPath">操作対象の仮想パス。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void RecordVfsOperation(string sessionToken, string category, string virtualPath)
     {
         (string ip, string user, string grp) = ResolveSessionIdentity(sessionToken);
         AppendLog(VirtualFtpLogLevel.Info, category, $"{ip} {user}({grp}) \"{virtualPath}\"");
     }
 
+    /// <summary>
+    /// [RecordVfsRename] セッションに紐づく VFS リネーム操作ログを記録します。
+    /// </summary>
+    /// <param name="sessionToken">操作を行ったセッショントークン。</param>
+    /// <param name="sourcePath">変更元の仮想パス。</param>
+    /// <param name="destinationPath">変更先の仮想パス。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void RecordVfsRename(string sessionToken, string sourcePath, string destinationPath)
     {
         (string ip, string user, string grp) = ResolveSessionIdentity(sessionToken);
         AppendLog(VirtualFtpLogLevel.Info, "REN", $"{ip} {user}({grp}) \"{sourcePath}\" -> \"{destinationPath}\"");
     }
 
+    /// <summary>
+    /// [RecordAclDenied] ACL 評価によるアクセス拒否を警告ログとして記録します。
+    /// </summary>
+    /// <param name="sessionToken">操作を行ったセッショントークン。</param>
+    /// <param name="username">ユーザー名（空の場合はセッション情報から補完）。</param>
+    /// <param name="virtualPath">拒否された仮想パス。</param>
+    /// <param name="reason">拒否理由の説明。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void RecordAclDenied(string sessionToken, string username, string virtualPath, string reason)
     {
         (string ip, string user, string grp) = ResolveSessionIdentity(sessionToken);
@@ -443,6 +813,14 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         AppendLog(VirtualFtpLogLevel.Warn, "ACL", $"{ip} {actor}({grp}) \"{virtualPath}\" denied ({reason})");
     }
 
+    /// <summary>
+    /// [ResolveSessionIdentity] セッショントークンからクライアント IP・ユーザー名・グループ表記を解決します。
+    /// </summary>
+    /// <param name="sessionToken">照会対象のセッショントークン。</param>
+    /// <returns>IP アドレス・ユーザー名・グループ表記のタプル。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。セッションが見つからない場合は各要素に "-" を返します。
+    /// </remarks>
     private (string Ip, string User, string Group) ResolveSessionIdentity(string sessionToken)
     {
         if (!string.IsNullOrEmpty(sessionToken) && _sessions.TryGetValue(sessionToken, out MutableSessionTelemetry? st))
@@ -458,8 +836,22 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         return ("-", "-", "-");
     }
 
+    /// <summary>
+    /// [Dispose] 内部で保持するログファイルシンクを破棄し、ファイルハンドルを解放します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public void Dispose() => _fileSink.Dispose();
 
+    /// <summary>
+    /// [GetSessionSnapshots] 指定されたアクティブセッション一覧に対応する現在のテレメトリスナップショットを構築します。
+    /// </summary>
+    /// <param name="activeSessions">現在アクティブなセッションの一覧。</param>
+    /// <returns>セッションごとの <see cref="SessionLiveTelemetrySnapshot"/> リスト。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。キャッシュ未登録の IP に対してはバックグラウンドで逆引き DNS 解決をトリガーします。
+    /// </remarks>
     public IReadOnlyList<SessionLiveTelemetrySnapshot> GetSessionSnapshots(IReadOnlyList<ActiveSession> activeSessions)
     {
         var result = new List<SessionLiveTelemetrySnapshot>(activeSessions.Count);
@@ -520,12 +912,27 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         return result;
     }
 
+    /// <summary>
+    /// [ResolveCachedDomain] キャッシュ済みの逆引きドメイン名を取得します。
+    /// </summary>
+    /// <param name="ip">検索対象の IP アドレス文字列。</param>
+    /// <returns>解決済みホスト名。未解決の場合は元の IP アドレス、<paramref name="ip"/> が空白の場合は "N/A"。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     private string ResolveCachedDomain(string ip)
     {
         if (string.IsNullOrWhiteSpace(ip)) return "N/A";
         return _rdnsCache.TryGetValue(ip, out string? cached) ? cached : ip;
     }
 
+    /// <summary>
+    /// [TriggerReverseDnsIfNeeded] キャッシュに存在しないクライアント IP に対して非同期の逆引き DNS 解決を開始します。
+    /// </summary>
+    /// <param name="ip">解決対象の IP アドレス文字列。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。ループバックアドレスは DNS 問い合わせを行わず即座にキャッシュへ登録し、外部問い合わせは 1500ms でタイムアウトします。
+    /// </remarks>
     private void TriggerReverseDnsIfNeeded(string ip)
     {
         if (string.IsNullOrWhiteSpace(ip) || _rdnsCache.ContainsKey(ip)) return;

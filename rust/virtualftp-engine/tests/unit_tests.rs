@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : unit_tests.rs
+//! 機能概要   : パーサー・セッション状態機械・エラー変換・マスキング・TLS ポリシーの単体テスト
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use std::net::{IpAddr, Ipv4Addr};
 use virtualftp_engine::connection::{parse_port_arg, validate_peer_ip};
 use virtualftp_engine::ipc::error_mapping::error_code_to_ftp_reply;
@@ -8,6 +16,10 @@ use virtualftp_engine::protocol::{
 use virtualftp_engine::session::{SessionMachine, SessionSecurityPolicy, SessionState};
 use virtualftp_engine::tls::{ensure_data_protection, validate_prot_command};
 
+/// [ut_101_parser_rejects_command_line_exceeding_max_len] コマンドライン長が `MAX_COMMAND_LINE_LEN` を超える場合に `LineTooLong` で拒否されることを検証します。
+///
+/// # 注意点
+/// 境界値（ちょうど `MAX_COMMAND_LINE_LEN` バイト）が受理されることも併せて確認します。
 #[test]
 fn ut_101_parser_rejects_command_line_exceeding_max_len() {
     let valid_len_arg = "A".repeat(MAX_COMMAND_LINE_LEN - 5);
@@ -23,6 +35,10 @@ fn ut_101_parser_rejects_command_line_exceeding_max_len() {
     );
 }
 
+/// [ut_102_parser_rejects_control_character_injection] NUL・制御文字・DEL を含むコマンドラインが `ControlCharacterInjection` で拒否されることを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn ut_102_parser_rejects_control_character_injection() {
     assert_eq!(
@@ -39,6 +55,10 @@ fn ut_102_parser_rejects_control_character_injection() {
     );
 }
 
+/// [ut_103_session_rejects_operations_when_unauthenticated] 未認証状態のセッションがファイル操作系コマンドを 530 エラーで拒否することを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn ut_103_session_rejects_operations_when_unauthenticated() {
     let machine = SessionMachine::new(SessionSecurityPolicy::default(), true);
@@ -50,6 +70,10 @@ fn ut_103_session_rejects_operations_when_unauthenticated() {
     }
 }
 
+/// [ut_104_session_rejects_out_of_order_rnto_and_clears_after_other_command] `RNFR` 直後以外の `RNTO` が 503 で拒否され、他コマンド実行後に `pending_rnfr_path` がクリアされることを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn ut_104_session_rejects_out_of_order_rnto_and_clears_after_other_command() {
     let mut machine = SessionMachine::new(SessionSecurityPolicy::default(), true);
@@ -80,6 +104,10 @@ fn ut_104_session_rejects_out_of_order_rnto_and_clears_after_other_command() {
     );
 }
 
+/// [ut_105_session_rejects_transfer_without_data_channel] データチャネル未準備のまま転送コマンドを実行すると 425 エラーで拒否されることを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn ut_105_session_rejects_transfer_without_data_channel() {
     let mut machine = SessionMachine::new(SessionSecurityPolicy::default(), true);
@@ -97,6 +125,10 @@ fn ut_105_session_rejects_transfer_without_data_channel() {
     }
 }
 
+/// [ut_106_error_mapping_covers_all_error_codes] すべての `ErrorCode` バリアントが期待される FTP 応答コードへ変換されることを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn ut_106_error_mapping_covers_all_error_codes() {
     let cases = [
@@ -124,6 +156,10 @@ fn ut_106_error_mapping_covers_all_error_codes() {
     }
 }
 
+/// [ut_107_log_masking_redacts_pass_argument] `PASS` コマンドの引数がログ整形時にマスクされ、平文パスワードが含まれないことを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn ut_107_log_masking_redacts_pass_argument() {
     let masked = format_command_for_log("pass", Some("SuperSecretPassword!123"));
@@ -134,6 +170,10 @@ fn ut_107_log_masking_redacts_pass_argument() {
     assert_eq!(normal, "USER alice");
 }
 
+/// [st_002_port_command_rejects_mismatched_client_ip_bounce] `PORT` コマンドの指定 IP が制御チャネルの接続元 IP と異なる場合に 501 エラーで拒否されることを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn st_002_port_command_rejects_mismatched_client_ip_bounce() {
     let control_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10));
@@ -151,6 +191,10 @@ fn st_002_port_command_rejects_mismatched_client_ip_bounce() {
     assert!(validate_peer_ip(control_ip, same_ip_addr.ip()).is_ok());
 }
 
+/// [tls_prot_policy_enforces_534_and_522] `PROT P` 必須ポリシーにおいて `PROT C` が 534、非 `PROT P` でのデータ保護確認が 522 で拒否されることを検証します。
+///
+/// # 注意点
+/// 特になし。
 #[test]
 fn tls_prot_policy_enforces_534_and_522() {
     assert_eq!(

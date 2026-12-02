@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : ManagementApiSecurityTests.cs
+// 機能概要   : 管理 API の認証ロックアウト・RBAC・Ed25519 リプレイ防止・Cookie/CSRF 検証テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -21,12 +29,22 @@ using VirtualFTP.Management.Api.Security;
 
 namespace VirtualFTP.IntegrationTests.Management;
 
+/// <summary>
+/// 管理 API のセキュリティ制御（ロックアウト、RBAC、公開鍵チャレンジ応答、Cookie セッションと CSRF 保護）を検証する統合テストクラスです。
+/// </summary>
 public sealed class ManagementApiSecurityTests : IAsyncLifetime
 {
     private SqliteConnection? _sqliteConn;
     private WebApplication? _app;
     private HttpClient? _client;
 
+    /// <summary>
+    /// [InitializeAsync] インメモリ SQLite DB を使用した管理 API ホストおよび HttpClient を初期化します。
+    /// </summary>
+    /// <returns>初期化完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：インメモリ SQLite 接続をフィールドに保持し、テスト終了までスキーマを維持します。
+    /// </remarks>
     public async Task InitializeAsync()
     {
         _sqliteConn = new SqliteConnection("Data Source=:memory:");
@@ -49,6 +67,13 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         _client = new HttpClient { BaseAddress = new Uri(_app.Urls.First()) };
     }
 
+    /// <summary>
+    /// [DisposeAsync] HttpClient、WebApplication およびインメモリ SQLite 接続を破棄します。
+    /// </summary>
+    /// <returns>解放処理の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task DisposeAsync()
     {
         _client?.Dispose();
@@ -64,6 +89,13 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// [ST007_FiveConsecutiveFailedLogins_LockOutAdminAndRecordAuditLog] 5 回連続のログイン失敗で管理者アカウントがロックアウト（423 Locked）され監査ログが記録されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：ロックアウト中は正しいパスワードでも 423 Locked が返されます。
+    /// </remarks>
     [Fact]
     public async Task ST007_FiveConsecutiveFailedLogins_LockOutAdminAndRecordAuditLog()
     {
@@ -109,6 +141,13 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// [ST008_AuditorRole_Receives403OnMutatingEndpoints] Auditor ロールが変更系エンドポイントで 403 Forbidden、参照系エンドポイントで 200 OK となることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task ST008_AuditorRole_Receives403OnMutatingEndpoints()
     {
@@ -141,6 +180,13 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         readResp.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>
+    /// [ST009_Ed25519NonceReplay_IsRejectedWith401] Ed25519 チャレンジ署名の初回検証が成功し、同一署名の再送（リプレイ）が 401 Unauthorized で拒否されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：BouncyCastle によりテスト用の Ed25519 鍵ペアと署名を動的に生成します。
+    /// </remarks>
     [Fact]
     public async Task ST009_Ed25519NonceReplay_IsRejectedWith401()
     {
@@ -195,6 +241,13 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         replay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>
+    /// [ST010_CookieSession_PersistsAcrossRequestsEnforcesCsrfAndRevokesOnLogout] Cookie セッションの属性、状態復元、CSRF ヘッダー検証（403/200）、およびログアウト後の失効（401）を検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：Set-Cookie 属性（HttpOnly / Secure / SameSite=Strict / Path=/ / Expires）をすべて検証します。
+    /// </remarks>
     [Fact]
     public async Task ST010_CookieSession_PersistsAcrossRequestsEnforcesCsrfAndRevokesOnLogout()
     {

@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : AuditHashChainTests.cs
+// 機能概要   : AuditLogService のハッシュチェーン整合性検証と改ざん検知を検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using VirtualFTP.Application.Auditing;
@@ -8,8 +16,18 @@ using VirtualFTP.Infrastructure.Persistence.Entities;
 
 namespace VirtualFTP.UnitTests.Infrastructure;
 
+/// <summary>
+/// <see cref="AuditLogService"/> の監査ログハッシュチェーン検証機能をテストするクラスです。
+/// </summary>
 public sealed class AuditHashChainTests
 {
+    /// <summary>
+    /// [UT010_AuditLogService_DetectsTamperingInHashChain] 正常な監査ログ連鎖が整合性検証を通過し、レコード改ざん後に整合性エラーとして検知されることを検証します。
+    /// </summary>
+    /// <returns>非同期テスト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：インメモリ SQLite データベースを使用して検証を行います。
+    /// </remarks>
     [Fact]
     public async Task UT010_AuditLogService_DetectsTamperingInHashChain()
     {

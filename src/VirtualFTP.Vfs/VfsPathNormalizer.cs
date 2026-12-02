@@ -1,7 +1,18 @@
+// ============================================================================
+// ファイル名 : VfsPathNormalizer.cs
+// 機能概要   : 仮想パスのサニタイズ・正規化・トラバーサル検証およびマウント解決を提供します。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using VirtualFTP.Core;
 
 namespace VirtualFTP.Vfs;
 
+/// <summary>
+/// パストラバーサル・制御文字・一時ファイル直接アクセス・Windows 予約語を検査しつつ仮想パスを正規化するクラス。
+/// </summary>
 public sealed class VfsPathNormalizer
 {
     private static readonly HashSet<string> ReservedWindowsDeviceNames = new(StringComparer.OrdinalIgnoreCase)
@@ -11,6 +22,15 @@ public sealed class VfsPathNormalizer
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
+    /// <summary>
+    /// [Normalize] 入力パスを現在の仮想作業ディレクトリ基準で検証・正規化します。
+    /// </summary>
+    /// <param name="rawPath">クライアント等から渡された生のパス文字列（null 可）。</param>
+    /// <param name="currentVirtualCwd">相対パス解決の基準となる現在の仮想作業ディレクトリ。</param>
+    /// <returns>検証と正規化に成功した場合は <see cref="VirtualPath"/>、不正な場合は <see cref="ErrorCode.PathInvalid"/> を含む結果。</returns>
+    /// <remarks>
+    /// 注意点：制御文字、不審なパーセントエンコーディング、ルート超えの ".."、一時ファイル名、OS 危険ファイル名を拒否します。
+    /// </remarks>
     public VfsResult<VirtualPath> Normalize(string? rawPath, VirtualPath currentVirtualCwd)
     {
         if (string.IsNullOrWhiteSpace(rawPath))
@@ -69,6 +89,16 @@ public sealed class VfsPathNormalizer
         return VfsResult<VirtualPath>.Success(new VirtualPath(normalized));
     }
 
+    /// <summary>
+    /// [NormalizeAndResolveMount] パスを正規化した上で、有効なマウント定義一覧から最長一致するマウントと相対パスを解決します。
+    /// </summary>
+    /// <param name="rawPath">解決対象の生パス文字列（null 可）。</param>
+    /// <param name="currentVirtualCwd">相対パス解決の基準となる現在の仮想作業ディレクトリ。</param>
+    /// <param name="mounts">検索対象のマウント定義一覧。</param>
+    /// <returns>解決済みの <see cref="ResolvedMountPath"/> を含む結果。該当マウントがない場合は <see cref="ErrorCode.PathNotFound"/>。</returns>
+    /// <remarks>
+    /// 注意点：無効（<c>IsEnabled == false</c>）なマウントは解決対象から除外されます。
+    /// </remarks>
     public VfsResult<ResolvedMountPath> NormalizeAndResolveMount(
         string? rawPath,
         VirtualPath currentVirtualCwd,
@@ -128,6 +158,14 @@ public sealed class VfsPathNormalizer
             new ResolvedMountPath(normalized, bestMatch.MountId, relativePath, bestMatch.IsReadOnly));
     }
 
+    /// <summary>
+    /// [ContainsControlChars] 文字列内に NUL 文字や ASCII 制御文字（0x01〜0x1F、0x7F）が含まれるかを検査します。
+    /// </summary>
+    /// <param name="value">検査対象の文字列。</param>
+    /// <returns>制御文字が含まれる場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static bool ContainsControlChars(string value)
     {
         foreach (char c in value)
@@ -141,6 +179,14 @@ public sealed class VfsPathNormalizer
         return false;
     }
 
+    /// <summary>
+    /// [ContainsSuspiciousPercentEncoding] 単一または多重のパーセントエンコーディングによるトラバーサルや制御文字混入を検出します。
+    /// </summary>
+    /// <param name="value">検査対象の文字列。</param>
+    /// <returns>不正なエンコードパターンを検出した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：最大 3 回までデコードを繰り返して二重エンコード等の迂回を検査します。
+    /// </remarks>
     private static bool ContainsSuspiciousPercentEncoding(string value)
     {
         if (!value.Contains('%', StringComparison.Ordinal))
@@ -172,6 +218,14 @@ public sealed class VfsPathNormalizer
         return false;
     }
 
+    /// <summary>
+    /// [IsDangerousSegment] パスセグメントが末尾ドット・末尾空白・コロン・Windows 予約デバイス名などの危険な形式かを判定します。
+    /// </summary>
+    /// <param name="segment">検査対象の単一パスセグメント。</param>
+    /// <returns>禁止対象セグメントである場合は true、安全な場合は false。</returns>
+    /// <remarks>
+    /// 注意点：クロスプラットフォームでの安全性確保のため、Linux 環境上でも Windows 予約デバイス名を拒否します。
+    /// </remarks>
     private static bool IsDangerousSegment(string segment)
     {
         if (segment.EndsWith('.') || segment.EndsWith(' '))

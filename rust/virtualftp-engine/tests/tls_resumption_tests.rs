@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : tls_resumption_tests.rs
+//! 機能概要   : TLS 1.2 / 1.3 における制御・データチャネル間の TLS セッション再開結合テスト
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use rustls::client::Resumption;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, HandshakeKind, RootCertStore};
@@ -109,6 +117,17 @@ const TEST_KEY_DER: &[u8] = &[
     251, 123, 51, 173, 152, 83, 151, 221, 231, 141, 63, 3, 22, 233,
 ];
 
+/// [build_test_client_config] テスト用の自己署名ルート証明書とセッション再開キャッシュを備えた `ClientConfig` を構築します。
+///
+/// # 引数
+/// * `cert_der` - 信頼するテスト用サーバー証明書（DER 形式）
+/// * `versions` - 有効化する TLS プロトコルバージョンのスライス
+///
+/// # 戻り値
+/// 構築された `Ok(Arc<ClientConfig>)`、または設定エラー時は `Err` を返します。
+///
+/// # 注意点
+/// セッション再開検証のため `Resumption::in_memory_sessions(4096)` を設定します。
 fn build_test_client_config(
     cert_der: CertificateDer<'static>,
     versions: &[&'static rustls::SupportedProtocolVersion],
@@ -124,6 +143,18 @@ fn build_test_client_config(
     Ok(Arc::new(cfg))
 }
 
+/// [verify_resumption_cycle] 制御チャネルで確立した TLS セッションが 10 連続のデータチャネル接続で再開されることを検証します。
+///
+/// # 引数
+/// * `versions` - テスト対象の TLS プロトコルバージョン
+/// * `pasv_start` - PASV 待機ポート範囲の開始番号
+/// * `pasv_end` - PASV 待機ポート範囲の終了番号
+///
+/// # 戻り値
+/// 全 10 回の接続でセッション再開およびデータ転送・ポート分散が確認できた場合は `Ok(())`、失敗時は `Err` を返します。
+///
+/// # 注意点
+/// ループバックアドレス上で制御接続と 10 回の PASV データ接続（MLSD/STOR 相当）を実行します。
 async fn verify_resumption_cycle(
     versions: &[&'static rustls::SupportedProtocolVersion],
     pasv_start: u16,
@@ -252,12 +283,26 @@ async fn verify_resumption_cycle(
     Ok(())
 }
 
+/// [tls13_resumes_session_across_ten_consecutive_data_connections] TLS 1.3 で 10 回連続のデータ接続がすべてセッション再開されることをテストします。
+///
+/// # 戻り値
+/// テスト成功時は `Ok(())`、失敗時は `Err` を返します。
+///
+/// # 注意点
+/// ポート範囲 `51000..=51050` を使用します。
 #[tokio::test]
 async fn tls13_resumes_session_across_ten_consecutive_data_connections(
 ) -> Result<(), Box<dyn std::error::Error>> {
     verify_resumption_cycle(&[&rustls::version::TLS13], 51000, 51050).await
 }
 
+/// [tls12_resumes_session_across_ten_consecutive_data_connections] TLS 1.2 で 10 回連続のデータ接続がすべてセッション再開されることをテストします。
+///
+/// # 戻り値
+/// テスト成功時は `Ok(())`、失敗時は `Err` を返します。
+///
+/// # 注意点
+/// ポート範囲 `51100..=51150` を使用します。
 #[tokio::test]
 async fn tls12_resumes_session_across_ten_consecutive_data_connections(
 ) -> Result<(), Box<dyn std::error::Error>> {

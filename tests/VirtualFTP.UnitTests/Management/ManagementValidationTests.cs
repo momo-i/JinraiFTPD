@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : ManagementValidationTests.cs
+// 機能概要   : 管理 API バリデータ・設定ストア・テレメトリ・ログローテーション・管理セッションを検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using FluentAssertions;
 using VirtualFTP.Application.Auth;
 using VirtualFTP.Application.Settings;
@@ -11,8 +19,17 @@ using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.UnitTests.Management;
 
+/// <summary>
+/// 管理 API の入力検証、ランタイム設定配信、ログ出力および管理セッション管理を検証するテストクラスです。
+/// </summary>
 public sealed class ManagementValidationTests
 {
+    /// <summary>
+    /// [UI005_ServerSettingsValidator_RejectsInvalidPortsAndPasvRange] 範囲外ポート、逆転 PASV 範囲、重複ポート、不正バインドアドレスが拒否されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UI005_ServerSettingsValidator_RejectsInvalidPortsAndPasvRange()
     {
@@ -43,6 +60,12 @@ public sealed class ManagementValidationTests
         validator.Validate(valid).IsValid.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [UI005_BootstrapValidator_RejectsElevenCharPassword] 11 文字のパスワードが拒否され、12 文字かつ 4 文字種を満たすパスワードが許可されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UI005_BootstrapValidator_RejectsElevenCharPassword()
     {
@@ -56,6 +79,13 @@ public sealed class ManagementValidationTests
         validator.Validate(valid).IsValid.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [UI005_MountAndUserValidators_RejectInvalidVirtualPaths] 不正な形式の仮想パスがマウントおよび FTP ユーザー登録バリデータで拒否されることを検証します。
+    /// </summary>
+    /// <param name="invalidPath">検証対象の不正な仮想パス文字列。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData("../a")]
     [InlineData("relative/path")]
@@ -73,6 +103,12 @@ public sealed class ManagementValidationTests
             .IsValid.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UI006_ServerSettingsValidator_ValidatesExtendedPoliciesAndIpLists] 拡張サーバーポリシーおよび追加・除外 IP リストのバリデーション境界を検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UI006_ServerSettingsValidator_ValidatesExtendedPoliciesAndIpLists()
     {
@@ -128,6 +164,13 @@ public sealed class ManagementValidationTests
         validator.Validate(valid with { InputPacketWindowMinutes = 0 }).IsValid.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [IPC010_EngineRuntimeSettingsStore_PublishesConfigUpdatedWithExtendedLimits] 設定更新通知時に拡張制限項目を含む ConfigUpdated イベントが購読エンジンへ配信されることを検証します。
+    /// </summary>
+    /// <returns>非同期テスト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IPC010_EngineRuntimeSettingsStore_PublishesConfigUpdatedWithExtendedLimits()
     {
@@ -161,6 +204,12 @@ public sealed class ManagementValidationTests
         evt.ConfigUpdated.Limits.ExcludedIps.Should().ContainSingle("198.51.100.77");
     }
 
+    /// <summary>
+    /// [MON001_DashboardTelemetryService_CapsLogsAt200AndTracksSessionState] ダッシュボード用ライブログが 200 件に制限され、セッション・転送状態が追跡されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void MON001_DashboardTelemetryService_CapsLogsAt200AndTracksSessionState()
     {
@@ -210,6 +259,12 @@ public sealed class ManagementValidationTests
         snaps[0].TransferFileName.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// [MON002_RollingLogFileSink_SeparatesNormalAndDebugLogsAndFiltersDashboard] 通常ログとデバッグログが別ファイルへ分離出力され、ダッシュボードが INFO 以上のみ保持することを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：一時ディレクトリへ実ファイルを書き出し、finally 句で削除します。
+    /// </remarks>
     [Fact]
     public void MON002_RollingLogFileSink_SeparatesNormalAndDebugLogsAndFiltersDashboard()
     {
@@ -265,12 +320,33 @@ public sealed class ManagementValidationTests
         }
     }
 
+    /// <summary>
+    /// テスト用に現在 UTC 時刻を任意に設定・変更できる <see cref="TimeProvider"/> 実装です。
+    /// </summary>
+    /// <param name="initialUtc">初期 UTC 時刻。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフではありません。単一スレッドのテスト内でのみ使用してください。
+    /// </remarks>
     private sealed class MutableTimeProvider(DateTimeOffset initialUtc) : TimeProvider
     {
         public DateTimeOffset CurrentUtc { get; set; } = initialUtc;
+
+        /// <summary>
+        /// [GetUtcNow] 設定されている仮想 UTC 時刻を返却します。
+        /// </summary>
+        /// <returns>現在の仮想 UTC 日時オフセット。</returns>
+        /// <remarks>
+        /// 注意点：特になし。
+        /// </remarks>
         public override DateTimeOffset GetUtcNow() => CurrentUtc;
     }
 
+    /// <summary>
+    /// [MON003_RollingLogFileSink_RotatesAcrossMidnightAndBySizeLimit] 日付跨ぎおよび 1 MB 超過サイズ上限によるログファイルのローテーションを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：一時ディレクトリへ 1 MB 超のログを書き出し、finally 句で削除します。
+    /// </remarks>
     [Fact]
     public void MON003_RollingLogFileSink_RotatesAcrossMidnightAndBySizeLimit()
     {
@@ -321,6 +397,12 @@ public sealed class ManagementValidationTests
         }
     }
 
+    /// <summary>
+    /// [MON004_RollingLogFileSink_DeletesExpiredLogsAtStartupAndDailyRolloverSafely] 起動時および日次ロールオーバー時の期限切れログ自動削除とロック中ファイルへの安全性を検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：Windows 環境ではファイルロック時の警告出力を確認し、finally 句で一時ディレクトリを削除します。
+    /// </remarks>
     [Fact]
     public void MON004_RollingLogFileSink_DeletesExpiredLogsAtStartupAndDailyRolloverSafely()
     {
@@ -399,6 +481,14 @@ public sealed class ManagementValidationTests
         }
     }
 
+    /// <summary>
+    /// [MON005_ServerSettingsValidator_ValidatesLogRetentionDays] ログ保持日数（0, 7, 30, 365 日および不正値）のバリデーション結果を検証します。
+    /// </summary>
+    /// <param name="retentionDays">検証対象のログ保持日数。</param>
+    /// <param name="expectedValid">期待されるバリデーション成否。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData(0, true)]
     [InlineData(7, true)]
@@ -425,6 +515,12 @@ public sealed class ManagementValidationTests
         validator.Validate(req).IsValid.Should().Be(expectedValid);
     }
 
+    /// <summary>
+    /// [MON006_ManagementSessionService_SlidingTimeoutAndInfiniteRetention] 管理セッションの無期限保持、明示的失効、およびスライディングタイムアウト延長を検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：<see cref="MutableTimeProvider"/> を用いて時間経過を模擬します。
+    /// </remarks>
     [Fact]
     public void MON006_ManagementSessionService_SlidingTimeoutAndInfiniteRetention()
     {
@@ -461,6 +557,14 @@ public sealed class ManagementValidationTests
         svc.TryValidateSession(s2.Token, out _).Should().BeFalse();
     }
 
+    /// <summary>
+    /// [MON007_ServerSettingsValidator_ValidatesAdminSessionTimeoutSeconds] 管理セッションタイムアウト秒数（プリセット値および不正値）のバリデーション結果を検証します。
+    /// </summary>
+    /// <param name="timeoutSec">検証対象のタイムアウト秒数。</param>
+    /// <param name="expectedValid">期待されるバリデーション成否。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData(0, true)]
     [InlineData(30, true)]

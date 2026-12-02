@@ -1,5 +1,16 @@
+// ============================================================================
+// ファイル名 : FtpGroupEntity.cs
+// 機能概要   : FTP ユーザーを束ねるグループ情報を永続化するエンティティクラス
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 namespace VirtualFTP.Infrastructure.Persistence.Entities;
 
+/// <summary>
+/// FTP ユーザーの所属グループおよび有効状態を管理するデータベースエンティティです。
+/// </summary>
 public sealed class FtpGroupEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();

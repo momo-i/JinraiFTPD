@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : AuthEndpoints.cs
+// 機能概要   : 管理 API の初期ブートストラップ、パスワード/TOTP/Passkey/公開鍵認証およびセッション管理エンドポイント定義
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -13,8 +21,18 @@ using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.Management.Api.Endpoints;
 
+/// <summary>
+/// [AuthEndpoints] 管理 API の認証および初期セットアップ関連エンドポイントを登録する静的拡張クラスです。
+/// </summary>
 public static class AuthEndpoints
 {
+    /// <summary>
+    /// [MapAuthEndpoints] /api/v1 配下にブートストラップ、ログイン、MFA、Passkey、Ed25519 公開鍵認証、セッション状態確認、ログアウトの各エンドポイントをマッピングします。
+    /// </summary>
+    /// <param name="app">エンドポイントルートビルダー。</param>
+    /// <remarks>
+    /// 注意点：各エンドポイントは DB 更新・監査ログ記録・HttpOnly Cookie 操作などの副作用を持ちます。
+    /// </remarks>
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder group = app.MapGroup("/api/v1");
@@ -418,6 +436,14 @@ public static class AuthEndpoints
         });
     }
 
+    /// <summary>
+    /// [AppendSessionCookie] HTTP レスポンスに管理セッション用の HttpOnly / Secure / SameSite=Strict Cookie を付与します。
+    /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <param name="sessionToken">発行された管理セッショントークン。</param>
+    /// <remarks>
+    /// 注意点：ブラウザ側の永続 Cookie 有効期限は 365 日に設定されます（実際のセッションタイムアウトはサーバー側で管理）。
+    /// </remarks>
     internal static void AppendSessionCookie(HttpContext http, string sessionToken)
     {
         http.Response.Cookies.Append(
@@ -434,6 +460,13 @@ public static class AuthEndpoints
             });
     }
 
+    /// <summary>
+    /// [DeleteSessionCookie] HTTP レスポンスから管理セッション用 Cookie を削除します。
+    /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <remarks>
+    /// 注意点：付与時と同一の Cookie 属性（HttpOnly / Secure / SameSite / Path）を指定して削除します。
+    /// </remarks>
     internal static void DeleteSessionCookie(HttpContext http)
     {
         http.Response.Cookies.Delete(
@@ -447,6 +480,14 @@ public static class AuthEndpoints
             });
     }
 
+    /// <summary>
+    /// [GetClientIp] HTTP コンテキストからクライアントの接続元 IP アドレス文字列を取得します。
+    /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <returns>クライアント IP アドレス文字列。取得できない場合は "127.0.0.1"。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     internal static string GetClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 }

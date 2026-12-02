@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : ManagementApiClient.cs
+// 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
@@ -5,6 +13,9 @@ using System.Text;
 
 namespace VirtualFTP.Desktop.Services;
 
+/// <summary>
+/// ログインおよび MFA 検証後の認証セッション結果を表すレコードです。
+/// </summary>
 public sealed record AuthSessionResult(
     bool Success,
     bool RequiresMfa,
@@ -14,6 +25,9 @@ public sealed record AuthSessionResult(
     string? Role,
     string? ErrorMessage);
 
+/// <summary>
+/// 初期管理者ブートストラップ API の実行結果および TOTP 登録情報を表すレコードです。
+/// </summary>
 public sealed record DesktopBootstrapResult(
     bool Success,
     string? TotpSecretBase32,
@@ -22,6 +36,9 @@ public sealed record DesktopBootstrapResult(
     IReadOnlyList<string> RecoveryCodes,
     string? ErrorMessage);
 
+/// <summary>
+/// サーバーホストおよびエンジンの稼働状態サマリを表すレコードです。
+/// </summary>
 public sealed record DesktopSystemStatus(
     string HostStatus,
     string EngineStatus,
@@ -30,6 +47,9 @@ public sealed record DesktopSystemStatus(
     long MemoryBytes,
     long ConfigGeneration);
 
+/// <summary>
+/// 管理コンソールで扱う FTP ユーザー情報を表すレコードです。
+/// </summary>
 public sealed record DesktopFtpUser(
     Guid Id,
     string Username,
@@ -49,6 +69,9 @@ public sealed record DesktopFtpUser(
     IReadOnlyList<string>? AllowedIpPatterns = null,
     string Memo = "");
 
+/// <summary>
+/// FTP ユーザーの作成・更新リクエスト用ペイロードを表すレコードです。
+/// </summary>
 public sealed record DesktopFtpUserUpsert(
     string Username,
     string? Password,
@@ -66,8 +89,14 @@ public sealed record DesktopFtpUserUpsert(
     string? Memo = null,
     bool ResetTransferStats = false);
 
+/// <summary>
+/// FTP グループ情報を表すレコードです。
+/// </summary>
 public sealed record DesktopFtpGroup(Guid Id, string Name, string? Description, bool IsEnabled);
 
+/// <summary>
+/// 仮想ファイルシステムのマウントポイント設定を表すレコードです。
+/// </summary>
 public sealed record DesktopMount(
     Guid Id,
     string VirtualPath,
@@ -86,6 +115,9 @@ public sealed record DesktopMount(
     int UploadSpeedLimitKbps = 0,
     bool EnforceReadOnCwdAndList = false);
 
+/// <summary>
+/// マウントポイントの作成・更新リクエスト用ペイロードを表すレコードです。
+/// </summary>
 public sealed record DesktopMountUpsert(
     string VirtualPath,
     string RootPathOrConfig,
@@ -102,6 +134,9 @@ public sealed record DesktopMountUpsert(
     bool EnforceReadOnCwdAndList,
     bool CreateDirectoryIfNotExists = false);
 
+/// <summary>
+/// 仮想パスに対する ACL エントリ情報を表すレコードです。
+/// </summary>
 public sealed record DesktopAclEntry(
     Guid Id,
     string VirtualPathPrefix,
@@ -110,8 +145,14 @@ public sealed record DesktopAclEntry(
     string Effect,
     int PermissionsMask);
 
+/// <summary>
+/// ユーザーまたはグループのディスククォータ情報を表すレコードです。
+/// </summary>
 public sealed record DesktopQuota(Guid Id, string PrincipalType, Guid PrincipalId, long MaxBytes, long UsedBytesCached);
 
+/// <summary>
+/// FTP/FTPS サーバーおよび管理 API の動作設定全体を表すレコードです。
+/// </summary>
 public sealed record DesktopServerSettings(
     int FtpPort,
     int ImplicitFtpsPort,
@@ -160,6 +201,9 @@ public sealed record DesktopServerSettings(
     int LogRetentionDays = 0,
     int AdminSessionTimeoutSeconds = 0);
 
+/// <summary>
+/// 現在の管理コンソールセッションの認証状態を表すレコードです。
+/// </summary>
 public sealed record DesktopSessionStatus(
     bool Authenticated,
     Guid AdminUserId,
@@ -167,10 +211,19 @@ public sealed record DesktopSessionStatus(
     string Role,
     int SessionTimeoutSeconds);
 
+/// <summary>
+/// サーバーに登録されている TLS 証明書のメタデータを表すレコードです。
+/// </summary>
 public sealed record DesktopCertificate(Guid Id, string Name, string Usage, DateTimeOffset NotAfterUtc, bool IsActive);
 
+/// <summary>
+/// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
+/// </summary>
 public sealed record DesktopAdminUser(Guid Id, string Username, string Role, bool TotpEnabled);
 
+/// <summary>
+/// 監査ログの 1 エントリを表すレコードです。
+/// </summary>
 public sealed record DesktopAuditLog(
     Guid Id,
     DateTimeOffset OccurredAtUtc,
@@ -179,8 +232,14 @@ public sealed record DesktopAuditLog(
     string TargetResource,
     string Result);
 
+/// <summary>
+/// 監査ログチェーン整合性検証の結果を表すレコードです。
+/// </summary>
 public sealed record DesktopAuditIntegrity(bool IsValid, int CheckedCount);
 
+/// <summary>
+/// ダッシュボードに表示するリアルタイムログエントリを表すレコードです。
+/// </summary>
 public sealed record DesktopDashboardLogEntry(
     long Id,
     DateTimeOffset TimestampUtc,
@@ -188,6 +247,9 @@ public sealed record DesktopDashboardLogEntry(
     string Message,
     string Level = "INFO");
 
+/// <summary>
+/// ダッシュボードのサーバー稼働統計サマリを表すレコードです。
+/// </summary>
 public sealed record DesktopDashboardServerInfo(
     string ServerName,
     string Address,
@@ -205,6 +267,9 @@ public sealed record DesktopDashboardServerInfo(
     int ActiveConnections,
     int ActiveTransfers);
 
+/// <summary>
+/// ダッシュボードに表示する接続中クライアントセッションの詳細情報を表すレコードです。
+/// </summary>
 public sealed record DesktopDashboardSessionDetail(
     string SessionToken,
     string Username,
@@ -229,18 +294,34 @@ public sealed record DesktopDashboardSessionDetail(
     string UserLevel,
     string GroupNames);
 
+/// <summary>
+/// ダッシュボード画面の一括更新用スナップショットを表すレコードです。
+/// </summary>
 public sealed record DesktopDashboardSnapshot(
     DesktopDashboardServerInfo Server,
     IReadOnlyList<DesktopDashboardSessionDetail> Clients,
     IReadOnlyList<DesktopDashboardLogEntry> Logs);
 
+/// <summary>
+/// VirtualFTP 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
+/// </summary>
+/// <param name="httpClient">API リクエスト送信に使用する HttpClient インスタンス。</param>
 public sealed class ManagementApiClient(HttpClient httpClient)
 {
     private string? _bearerToken;
 
+    /// <summary>直近の API 呼び出しで発生したエラーメッセージを取得します。</summary>
     public string? LastErrorMessage { get; private set; }
+    /// <summary>認証済み状態で 401 Unauthorized 応答を受信した際に呼び出されるコールバックを取得または設定します。</summary>
     public Action? OnUnauthorized { get; set; }
 
+    /// <summary>
+    /// [CheckUnauthorized] HTTP 応答が 401 Unauthorized かつ Bearer トークン設定済みの場合に未認証コールバックを起動します。
+    /// </summary>
+    /// <param name="resp">検査対象の HTTP レスポンス。</param>
+    /// <remarks>
+    /// 注意点：トークン未設定時の 401 応答では OnUnauthorized は呼び出されません。
+    /// </remarks>
     private void CheckUnauthorized(HttpResponseMessage resp)
     {
         if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && !string.IsNullOrEmpty(_bearerToken))
@@ -249,6 +330,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
     }
 
+    /// <summary>
+    /// [ReadErrorMessageAsync] HTTP エラー応答ボディから JSON またはプレーンテキストのエラーメッセージを抽出します。
+    /// </summary>
+    /// <param name="resp">エラー応答を含む HttpResponseMessage。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>抽出されたエラーメッセージ文字列。解析できない場合は HTTP ステータス情報を返します。</returns>
+    /// <remarks>
+    /// 注意点：JSON パースに失敗した場合はレスポンステキストのトリム結果を返します。
+    /// </remarks>
     private async Task<string> ReadErrorMessageAsync(HttpResponseMessage resp, CancellationToken ct)
     {
         string body = await resp.Content.ReadAsStringAsync(ct);
@@ -292,6 +382,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim();
     }
 
+    /// <summary>
+    /// [Create] 指定されたベース URL と証明書検証設定で新しい ManagementApiClient インスタンスを生成します。
+    /// </summary>
+    /// <param name="baseUrl">管理 API サーバーのベース URL。</param>
+    /// <param name="allowSelfSignedCertificate">自己署名証明書を許可する場合は true、厳格検証する場合は false。</param>
+    /// <returns>初期化済みの ManagementApiClient インスタンス。</returns>
+    /// <remarks>
+    /// 注意点：allowSelfSignedCertificate に true を指定するとすべてのサーバー証明書エラーが無視されます。
+    /// </remarks>
     public static ManagementApiClient Create(string baseUrl, bool allowSelfSignedCertificate)
     {
         var handler = new HttpClientHandler();
@@ -306,6 +405,13 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return new ManagementApiClient(http);
     }
 
+    /// <summary>
+    /// [UpdateBaseUrl] 内部の HttpClient が使用するベースアドレスを新しい URL へ更新します。
+    /// </summary>
+    /// <param name="baseUrl">新しい絶対 URI 文字列。</param>
+    /// <remarks>
+    /// 注意点：絶対 URI として解析できない文字列が渡された場合は変更を行いません。
+    /// </remarks>
     public void UpdateBaseUrl(string baseUrl)
     {
         if (Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri? uri))
@@ -314,6 +420,13 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
     }
 
+    /// <summary>
+    /// [SetBearerToken] 以降の API リクエストで使用する Bearer 認証トークンを設定または解除します。
+    /// </summary>
+    /// <param name="token">設定する JWT アクセストークン。null または空白の場合は Authorization ヘッダを解除します。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフではないため、単一クライアントの認証状態変更は直列化して呼び出してください。
+    /// </remarks>
     public void SetBearerToken(string? token)
     {
         _bearerToken = token;
@@ -322,12 +435,31 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             : new AuthenticationHeaderValue("Bearer", token);
     }
 
+    /// <summary>
+    /// [GetBootstrapStatusAsync] サーバーの初期セットアップ（ブートストラップ）完了状態を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>初期化済みの場合は true、未初期化の場合は false、取得失敗時は null。</returns>
+    /// <remarks>
+    /// 注意点：HTTP エラー時は HttpRequestException が発生する可能性があります。
+    /// </remarks>
     public async Task<bool?> GetBootstrapStatusAsync(CancellationToken ct = default)
     {
         BootstrapStatusPayload? payload = await httpClient.GetFromJsonAsync<BootstrapStatusPayload>("/api/v1/system/bootstrap-status", ct);
         return payload?.IsInitialized;
     }
 
+    /// <summary>
+    /// [BootstrapAsync] ブートストラップトークンを使用して最初の管理者アカウントを作成し、TOTP 初期情報を取得します。
+    /// </summary>
+    /// <param name="bootstrapToken">サーバーが発行した初期ブートストラップトークン。</param>
+    /// <param name="username">作成する初期管理者のユーザー名。</param>
+    /// <param name="password">作成する初期管理者のパスワード。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>TOTP シークレットおよびリカバリコードを含むブートストラップ結果。</returns>
+    /// <remarks>
+    /// 注意点：HTTP ステータスが失敗の場合は例外を投げず Success=false の結果を返します。
+    /// </remarks>
     public async Task<DesktopBootstrapResult> BootstrapAsync(
         string bootstrapToken,
         string username,
@@ -350,6 +482,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             : new DesktopBootstrapResult(true, data.TotpSecretBase32, data.OtpauthUri, data.QrCodeDataUrl, data.RecoveryCodes, null);
     }
 
+    /// <summary>
+    /// [LoginAsync] ユーザー名とパスワードでログイン認証を実行し、成功かつ MFA 不要時は Bearer トークンを設定します。
+    /// </summary>
+    /// <param name="username">管理者ユーザー名。</param>
+    /// <param name="password">管理者パスワード。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>認証状態または MFA 要求情報を含む AuthSessionResult。</returns>
+    /// <remarks>
+    /// 注意点：MFA 不要で成功した場合、内部の Bearer トークンが自動的に更新されます。
+    /// </remarks>
     public async Task<AuthSessionResult> LoginAsync(string username, string password, CancellationToken ct = default)
     {
         HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
@@ -376,6 +518,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return new AuthSessionResult(true, payload.RequiresMfa, payload.MfaToken, payload.AccessToken, payload.Username, payload.Role, null);
     }
 
+    /// <summary>
+    /// [VerifyTotpAsync] TOTP ワンタイムコードを検証し、認証完了後に Bearer トークンを設定します。
+    /// </summary>
+    /// <param name="mfaToken">ログイン時に受け取った一時 MFA トークン。</param>
+    /// <param name="code">認証アプリ等で生成された TOTP コード。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>アクセストークンとユーザー情報を含む AuthSessionResult。</returns>
+    /// <remarks>
+    /// 注意点：検証成功時に内部の Bearer トークンが自動的に設定されます。
+    /// </remarks>
     public async Task<AuthSessionResult> VerifyTotpAsync(string mfaToken, string code, CancellationToken ct = default)
     {
         HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
@@ -398,6 +550,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return new AuthSessionResult(true, false, null, payload.AccessToken, payload.Username, payload.Role, null);
     }
 
+    /// <summary>
+    /// [LocalBootstrapAsync] ローカルループバック専用ブートストラップトークンを用いて自動ログイン認証を行います。
+    /// </summary>
+    /// <param name="localBootstrapToken">ローカル認証トークン。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>アクセストークンとユーザー情報を含む AuthSessionResult。</returns>
+    /// <remarks>
+    /// 注意点：検証成功時に内部の Bearer トークンが自動的に設定されます。
+    /// </remarks>
     public async Task<AuthSessionResult> LocalBootstrapAsync(string localBootstrapToken, CancellationToken ct = default)
     {
         HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
@@ -420,6 +581,14 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return new AuthSessionResult(true, false, null, payload.AccessToken, payload.Username, payload.Role, null);
     }
 
+    /// <summary>
+    /// [GetSessionStatusAsync] 現在の認証トークンに対応するセッション状態を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>有効なセッション情報。未認証またはエラー応答時は null。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<DesktopSessionStatus?> GetSessionStatusAsync(CancellationToken ct = default)
     {
         HttpResponseMessage resp = await httpClient.GetAsync("/api/v1/auth/session", ct);
@@ -430,6 +599,14 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return await resp.Content.ReadFromJsonAsync<DesktopSessionStatus>(ct);
     }
 
+    /// <summary>
+    /// [LogoutAsync] サーバーへログアウトを通知し、ローカル保持の Bearer トークンをクリアします。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期ログアウト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：サーバー通知に失敗しても例外を送出せず、finally ブロックで確実にローカルのトークンを破棄します。
+    /// </remarks>
     public async Task LogoutAsync(CancellationToken ct = default)
     {
         try
@@ -446,18 +623,63 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
     }
 
+    /// <summary>
+    /// [GetSystemStatusAsync] サーバーおよびエンジンの現在の稼働ステータスを取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>システムステータス情報。取得できない場合は null。</returns>
+    /// <remarks>
+    /// 注意点：HTTP エラー時は HttpRequestException が発生する可能性があります。
+    /// </remarks>
     public async Task<DesktopSystemStatus?> GetSystemStatusAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<DesktopSystemStatus>("/api/v1/system/status", ct);
 
+    /// <summary>
+    /// [DisconnectSessionAsync] 指定された FTP クライアントセッションを強制切断します。
+    /// </summary>
+    /// <param name="sessionId">切断対象のセッション ID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>切断リクエストが成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> DisconnectSessionAsync(string sessionId, CancellationToken ct = default) =>
         (await httpClient.PostAsync($"/api/v1/sessions/{Uri.EscapeDataString(sessionId)}/disconnect", null, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [CancelTransferAsync] 指定された進行中のファイル転送をキャンセルします。
+    /// </summary>
+    /// <param name="transferId">キャンセル対象の転送 ID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>キャンセルリクエストが成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> CancelTransferAsync(string transferId, CancellationToken ct = default) =>
         (await httpClient.PostAsync($"/api/v1/transfers/{Uri.EscapeDataString(transferId)}/cancel", null, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetUsersAsync] 登録されている FTP ユーザーの一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>FTP ユーザーの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopFtpUser>> GetUsersAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopFtpUser>>("/api/v1/users", ct) ?? [];
 
+    /// <summary>
+    /// [CreateUserAsync] 最小限のパラメータで新しい FTP ユーザーを作成します。
+    /// </summary>
+    /// <param name="username">作成するユーザー名。</param>
+    /// <param name="password">ユーザーのパスワード。</param>
+    /// <param name="homeVirtualPath">ホームディレクトリとなる仮想パス。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成に成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：詳細オプションを指定する場合は CreateUserDetailedAsync を使用してください。
+    /// </remarks>
     public async Task<bool> CreateUserAsync(string username, string password, string homeVirtualPath, CancellationToken ct = default)
     {
         HttpResponseMessage resp = await httpClient.PostAsJsonAsync("/api/v1/users", new
@@ -474,6 +696,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>
+    /// [CreateUserDetailedAsync] 詳細設定を含む FTP ユーザーを作成し、作成後のユーザー情報を返します。
+    /// </summary>
+    /// <param name="req">ユーザー作成リクエスト情報。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成されたユーザー情報。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し時に LastErrorMessage がリセットされます。
+    /// </remarks>
     public async Task<DesktopFtpUser?> CreateUserDetailedAsync(DesktopFtpUserUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
@@ -505,6 +736,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return await resp.Content.ReadFromJsonAsync<DesktopFtpUser>(ct);
     }
 
+    /// <summary>
+    /// [UpdateUserDetailedAsync] 指定された FTP ユーザーの詳細設定を更新します。
+    /// </summary>
+    /// <param name="userId">更新対象ユーザーの識別子。</param>
+    /// <param name="req">更新内容を含むリクエスト情報。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新に成功した場合は true、失敗した場合は false。</returns>
+    /// <remarks>
+    /// 注意点：失敗時は LastErrorMessage にサーバーからのエラー内容が設定されます。
+    /// </remarks>
     public async Task<bool> UpdateUserDetailedAsync(Guid userId, DesktopFtpUserUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
@@ -536,24 +777,90 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return true;
     }
 
+    /// <summary>
+    /// [SetUserStatusAsync] 指定された FTP ユーザーの有効・無効状態を切り替えます。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="isEnabled">有効化する場合は true、無効化する場合は false。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>状態更新が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> SetUserStatusAsync(Guid userId, bool isEnabled, CancellationToken ct = default) =>
         (await httpClient.PatchAsJsonAsync($"/api/v1/users/{userId}/status", new { isEnabled }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [SetUserGroupsAsync] 指定された FTP ユーザーの所属グループ一覧を更新します。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="groupIds">割り当てるグループ ID の一覧。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：既存の所属グループは指定リストで置き換えられます。
+    /// </remarks>
     public async Task<bool> SetUserGroupsAsync(Guid userId, IReadOnlyList<Guid> groupIds, CancellationToken ct = default) =>
         (await httpClient.PutAsJsonAsync($"/api/v1/users/{userId}/groups", new { groupIds }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [ResetUserStatsAsync] 指定された FTP ユーザーの累計転送統計（アップロード／ダウンロードバイト数）をリセットします。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>リセットが成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> ResetUserStatsAsync(Guid userId, CancellationToken ct = default) =>
         (await httpClient.PostAsync($"/api/v1/users/{userId}/reset-stats", null, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [DeleteUserAsync] 指定された FTP ユーザーを削除します。
+    /// </summary>
+    /// <param name="userId">削除対象ユーザーの識別子。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> DeleteUserAsync(Guid userId, CancellationToken ct = default) =>
         (await httpClient.DeleteAsync($"/api/v1/users/{userId}", ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetGroupsAsync] 登録されている FTP グループの一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>FTP グループの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopFtpGroup>> GetGroupsAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopFtpGroup>>("/api/v1/groups", ct) ?? [];
 
+    /// <summary>
+    /// [CreateGroupAsync] 新しい FTP グループを作成します。
+    /// </summary>
+    /// <param name="name">グループ名。</param>
+    /// <param name="description">グループの説明（省略可）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> CreateGroupAsync(string name, string? description, CancellationToken ct = default) =>
         (await httpClient.PostAsJsonAsync("/api/v1/groups", new { name, description, isEnabled = true }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [CreateGroupReturningAsync] 新しい FTP グループを作成し、作成されたグループ情報を返します。
+    /// </summary>
+    /// <param name="name">グループ名。</param>
+    /// <param name="description">グループの説明（省略可）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成されたグループ情報。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し時に LastErrorMessage がリセットされます。
+    /// </remarks>
     public async Task<DesktopFtpGroup?> CreateGroupReturningAsync(string name, string? description, CancellationToken ct = default)
     {
         LastErrorMessage = null;
@@ -566,12 +873,40 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return await resp.Content.ReadFromJsonAsync<DesktopFtpGroup>(ct);
     }
 
+    /// <summary>
+    /// [DeleteGroupAsync] 指定された FTP グループを削除します。
+    /// </summary>
+    /// <param name="groupId">削除対象グループの識別子。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> DeleteGroupAsync(Guid groupId, CancellationToken ct = default) =>
         (await httpClient.DeleteAsync($"/api/v1/groups/{groupId}", ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetMountsAsync] 登録されている仮想マウントポイントの一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>マウント設定の読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopMount>> GetMountsAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopMount>>("/api/v1/mounts", ct) ?? [];
 
+    /// <summary>
+    /// [CreateMountAsync] 基本パラメータを指定してローカルプロバイダのマウントポイントを作成します。
+    /// </summary>
+    /// <param name="virtualPath">仮想パス。</param>
+    /// <param name="rootPath">対応する物理ルートパス。</param>
+    /// <param name="isReadOnly">読み取り専用にする場合は true。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> CreateMountAsync(string virtualPath, string rootPath, bool isReadOnly, CancellationToken ct = default) =>
         (await httpClient.PostAsJsonAsync("/api/v1/mounts", new
         {
@@ -582,6 +917,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             isEnabled = true,
         }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [CreateMountDetailedAsync] 権限マスクやクォータ等の詳細設定を含むマウントポイントを作成します。
+    /// </summary>
+    /// <param name="req">マウント作成リクエスト情報。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成されたマウント情報。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
+    /// <remarks>
+    /// 注意点：RootPathOrConfig はセミコロン区切りで複数物理パスに分割して送信されます。
+    /// </remarks>
     public async Task<DesktopMount?> CreateMountDetailedAsync(DesktopMountUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
@@ -613,6 +957,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return await resp.Content.ReadFromJsonAsync<DesktopMount>(ct);
     }
 
+    /// <summary>
+    /// [UpdateMountDetailedAsync] 指定されたマウントポイントの詳細設定を更新します。
+    /// </summary>
+    /// <param name="mountId">更新対象マウントの識別子。</param>
+    /// <param name="req">更新内容を含むリクエスト情報。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新が成功した場合は true、失敗した場合は false。</returns>
+    /// <remarks>
+    /// 注意点：失敗時は LastErrorMessage にエラー内容が設定されます。
+    /// </remarks>
     public async Task<bool> UpdateMountDetailedAsync(Guid mountId, DesktopMountUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
@@ -644,15 +998,54 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return true;
     }
 
+    /// <summary>
+    /// [TestMountConnectionAsync] 指定された物理パスのアクセス・接続テストを実行します。
+    /// </summary>
+    /// <param name="rootPathOrConfig">検証対象の物理パスまたは接続設定文字列。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>接続テストが成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> TestMountConnectionAsync(string rootPathOrConfig, CancellationToken ct = default) =>
         (await httpClient.PostAsJsonAsync("/api/v1/mounts/test-connection", new { providerType = "Local", rootPathOrConfig }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [DeleteMountAsync] 指定されたマウントポイントを削除します。
+    /// </summary>
+    /// <param name="mountId">削除対象マウントの識別子。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> DeleteMountAsync(Guid mountId, CancellationToken ct = default) =>
         (await httpClient.DeleteAsync($"/api/v1/mounts/{mountId}", ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetAclsAsync] 登録されている ACL ルールの一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ACL エントリの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopAclEntry>> GetAclsAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopAclEntry>>("/api/v1/acls", ct) ?? [];
 
+    /// <summary>
+    /// [UpsertAclAsync] 仮想パスとプリンシパルに対する ACL ルールを作成または更新します。
+    /// </summary>
+    /// <param name="virtualPathPrefix">対象となる仮想パスプレフィックス。</param>
+    /// <param name="principalType">プリンシパル種別（User または Group）。</param>
+    /// <param name="principalId">ユーザーまたはグループの識別子。</param>
+    /// <param name="effect">ルール効果（Allow または Deny）。</param>
+    /// <param name="permissionsMask">VfsPermission ビットマスク値。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>登録・更新が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：inheritToChildren は常に true として送信されます。
+    /// </remarks>
     public async Task<bool> UpsertAclAsync(
         string virtualPathPrefix,
         string principalType,
@@ -670,18 +1063,72 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             inheritToChildren = true,
         }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetQuotasAsync] 設定されているクォータの一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>クォータ情報の読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopQuota>> GetQuotasAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopQuota>>("/api/v1/quotas", ct) ?? [];
 
+    /// <summary>
+    /// [UpsertQuotaAsync] 指定されたプリンシパルに対するディスククォータ上限を作成または更新します。
+    /// </summary>
+    /// <param name="principalType">プリンシパル種別。</param>
+    /// <param name="principalId">ユーザーまたはグループの識別子。</param>
+    /// <param name="maxBytes">上限バイト数。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>登録・更新が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：mountId は null（グローバルクォータ）として送信されます。
+    /// </remarks>
     public async Task<bool> UpsertQuotaAsync(string principalType, Guid principalId, long maxBytes, CancellationToken ct = default) =>
         (await httpClient.PutAsJsonAsync("/api/v1/quotas", new { principalType, principalId, mountId = (Guid?)null, maxBytes }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [RunTempGcAsync] サーバーの一時アップロードファイルガベージコレクションを即時実行します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>実行リクエストが成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<bool> RunTempGcAsync(CancellationToken ct = default) =>
         (await httpClient.PostAsync("/api/v1/maintenance/gc-temp", null, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetSettingsAsync] サーバーの現在の全体設定を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>サーバー設定情報。取得できない場合は null。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<DesktopServerSettings?> GetSettingsAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<DesktopServerSettings>("/api/v1/settings", ct);
 
+    /// <summary>
+    /// [UpdateSettingsAsync] 現在の設定を取得したうえで主要ポート・接続制限設定を上書き更新します。
+    /// </summary>
+    /// <param name="ftpPort">FTP/Explicit FTPS ポート番号。</param>
+    /// <param name="implicitFtpsPort">Implicit FTPS ポート番号。</param>
+    /// <param name="managementHttpsPort">管理 API HTTPS ポート番号。</param>
+    /// <param name="pasvPortMin">パッシブモードポート範囲の最小値。</param>
+    /// <param name="pasvPortMax">パッシブモードポート範囲の最大値。</param>
+    /// <param name="allowPlaintextFtp">平文 FTP を許可する場合は true。</param>
+    /// <param name="requireProtP">データチャネル暗号化 (PROT P) を必須とする場合は true。</param>
+    /// <param name="maxConnections">最大同時接続数。</param>
+    /// <param name="maxConnectionsPerIp">同一 IP あたりの最大同時接続数。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="pasvExternalIp">PASV 応答で通知する外部 IP アドレス（省略可）。</param>
+    /// <param name="idleTimeoutSeconds">アイドルタイムアウト秒数。</param>
+    /// <returns>更新に成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：内部で GetSettingsAsync および UpdateSettingsFullAsync を順に呼び出します。
+    /// </remarks>
     public async Task<bool> UpdateSettingsAsync(
         int ftpPort,
         int implicitFtpsPort,
@@ -717,6 +1164,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return await UpdateSettingsFullAsync(payload, ct) is not null;
     }
 
+    /// <summary>
+    /// [UpdateSettingsFullAsync] サーバー設定オブジェクト全体を送信して設定を更新します。
+    /// </summary>
+    /// <param name="req">更新する完全なサーバー設定レコード。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新後のサーバー設定レコード。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
+    /// <remarks>
+    /// 注意点：401 応答を受信した場合は CheckUnauthorized を呼び出し、OnUnauthorized コールバックを発火させます。
+    /// </remarks>
     public async Task<DesktopServerSettings?> UpdateSettingsFullAsync(DesktopServerSettings req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
@@ -777,12 +1233,43 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return await resp.Content.ReadFromJsonAsync<DesktopServerSettings>(ct);
     }
 
+    /// <summary>
+    /// [GetDashboardSnapshotAsync] ダッシュボード表示用のサーバー統計・接続中セッション・差分ログを取得します。
+    /// </summary>
+    /// <param name="sinceLogId">差分取得を開始するログ ID の基準値（0 の場合は最新一式）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ダッシュボードスナップショット。取得できない場合は null。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<DesktopDashboardSnapshot?> GetDashboardSnapshotAsync(long sinceLogId = 0, CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<DesktopDashboardSnapshot>($"/api/v1/dashboard/snapshot?sinceLogId={sinceLogId}", ct);
 
+    /// <summary>
+    /// [GetCertificatesAsync] サーバーに登録されている TLS 証明書の一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>証明書情報の読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopCertificate>> GetCertificatesAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopCertificate>>("/api/v1/certificates", ct) ?? [];
 
+    /// <summary>
+    /// [UploadCertificateAsync] PEM または PFX 形式の TLS 証明書をアップロードして有効化します。
+    /// </summary>
+    /// <param name="name">証明書の識別名。</param>
+    /// <param name="usage">証明書用途（Management または Ftp）。</param>
+    /// <param name="certPem">PEM 形式の証明書本文。</param>
+    /// <param name="privateKeyPem">PEM 形式の秘密鍵本文。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="pfxBase64">Base64 エンコードされた PFX データ（省略可）。</param>
+    /// <param name="pfxPassword">PFX の復号パスワード（省略可）。</param>
+    /// <returns>アップロードに成功した場合は true、失敗した場合は false。</returns>
+    /// <remarks>
+    /// 注意点：失敗時は LastErrorMessage にエラー詳細が設定されます。
+    /// </remarks>
     public async Task<bool> UploadCertificateAsync(
         string name,
         string usage,
@@ -811,9 +1298,28 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return true;
     }
 
+    /// <summary>
+    /// [GetAdminUsersAsync] 管理コンソールの管理者ユーザー一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>管理者ユーザー情報の読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopAdminUser>> GetAdminUsersAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopAdminUser>>("/api/v1/admin-users", ct) ?? [];
 
+    /// <summary>
+    /// [CreateAdminUserAsync] 新しい管理コンソール用管理者アカウントを作成します。
+    /// </summary>
+    /// <param name="username">作成する管理者ユーザー名。</param>
+    /// <param name="password">管理者パスワード。</param>
+    /// <param name="role">付与するロール名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成が成功した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：Ed25519 公開鍵および鍵識別子は null として作成されます。
+    /// </remarks>
     public async Task<bool> CreateAdminUserAsync(string username, string password, string role, CancellationToken ct = default) =>
         (await httpClient.PostAsJsonAsync("/api/v1/admin-users", new
         {
@@ -824,15 +1330,41 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             keyIdentifier = (string?)null,
         }, ct)).IsSuccessStatusCode;
 
+    /// <summary>
+    /// [GetAuditLogsAsync] サーバーの監査ログ一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>監査ログの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<List<DesktopAuditLog>>("/api/v1/audit-logs", ct) ?? [];
 
+    /// <summary>
+    /// [VerifyAuditIntegrityAsync] 監査ログのハッシュチェーン整合性検証をサーバーへ要求します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>整合性検証結果。失敗応答時は null。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<DesktopAuditIntegrity?> VerifyAuditIntegrityAsync(CancellationToken ct = default)
     {
         HttpResponseMessage resp = await httpClient.PostAsync("/api/v1/audit-logs/verify-integrity", null, ct);
         return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<DesktopAuditIntegrity>(ct) : null;
     }
 
+    /// <summary>
+    /// [FetchTelemetrySnapshotAsync] WebSocket テレメトリエンドポイントへ接続し、初回のスナップショット JSON 文字列を受信します。
+    /// </summary>
+    /// <param name="wsUri">接続先の WebSocket URI。</param>
+    /// <param name="allowSelfSignedCertificate">自己署名証明書を許可する場合は true。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>受信した UTF-8 文字列。切断された場合は null または空文字列。</returns>
+    /// <remarks>
+    /// 注意点：受信バッファサイズは 4096 バイト固定で、単一フレームの受信を前提としています。
+    /// </remarks>
     public async Task<string?> FetchTelemetrySnapshotAsync(Uri wsUri, bool allowSelfSignedCertificate = false, CancellationToken ct = default)
     {
         using var ws = new ClientWebSocket();
@@ -852,11 +1384,15 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return Encoding.UTF8.GetString(buffer, 0, result.Count);
     }
 
+    /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>
     private sealed record BootstrapStatusPayload(bool IsInitialized);
 
+    /// <summary>ブートストラップ実行 API のレスポンスデシリアライズ用内部レコードです。</summary>
     private sealed record BootstrapApiPayload(string TotpSecretBase32, string? OtpauthUri, string? QrCodeDataUrl, IReadOnlyList<string> RecoveryCodes);
 
+    /// <summary>ログイン API のレスポンスデシリアライズ用内部レコードです。</summary>
     private sealed record LoginApiPayload(bool RequiresMfa, string? MfaToken, string? AccessToken, string? Username, string? Role);
 
+    /// <summary>トークン発行 API のレスポンスデシリアライズ用内部レコードです。</summary>
     private sealed record TokenApiPayload(string AccessToken, string Username, string Role);
 }

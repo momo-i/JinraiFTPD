@@ -880,16 +880,56 @@
     </main>
   </div>
   <script>
+    /**
+     * @file index.html (Management UI Script)
+     * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
+     * @author momo-i
+     * @created 2026-11-21
+     * @updated 2026-11-26
+     */
     let accessToken = '';
     let isInitialized = false;
     let isAuthenticated = false;
     let currentRole = 'Guest';
     let principalNameMap = {};
+    /**
+     * [v] 指定した ID の DOM 入力要素から value プロパティを取得します。
+     * @param {string} id - 対象の要素 ID
+     * @returns {string} 要素の入力値
+     * @note 指定 ID の要素が DOM 上に存在することを前提とします
+     */
     const v = id => document.getElementById(id).value;
+    /**
+     * [out] 指定した ID の DOM 要素へ文字列または整形済み JSON テキストを出力します。
+     * @param {string} id - 出力先要素の ID
+     * @param {unknown} data - 出力する文字列またはオブジェクト
+     * @returns {void} なし
+     * @note 指定 ID の要素が DOM 上に存在することを前提とします
+     */
     const out = (id, data) => { document.getElementById(id).textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2); };
+    /**
+     * [esc] HTML 特殊文字をエスケープして XSS を防止します。
+     * @param {unknown} s - エスケープ対象の値
+     * @returns {string} HTML エスケープ済みの文字列
+     * @note 特になし
+     */
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    /**
+     * [copyGuid] 指定した GUID 文字列をクリップボードへコピーします。
+     * @param {string} id - コピー対象の GUID 文字列
+     * @returns {void} なし
+     * @note navigator.clipboard が利用可能な環境でのみ動作します
+     */
     const copyGuid = id => { navigator.clipboard?.writeText(id); };
 
+    /**
+     * [copyValue] 指定した要素のテキストまたは入力値をクリップボードへコピーし通知メッセージを表示します。
+     * @param {string} elId - コピー元要素の ID
+     * @param {boolean} isTextarea - 対象要素が textarea など value を持つ要素かどうか
+     * @param {string} msg - コピー完了後に表示するメッセージ
+     * @returns {void} なし
+     * @note elId および bs-copy-msg 要素が DOM 上に存在することを前提とします
+     */
     function copyValue(elId, isTextarea, msg) {
       const el = document.getElementById(elId);
       const text = isTextarea ? el.value : el.textContent;
@@ -897,6 +937,12 @@
       document.getElementById('bs-copy-msg').textContent = msg;
     }
 
+    /**
+     * [isMenuButtonVisible] 認証状態・初期化状態・ロールに応じて指定画面のメニュー表示可否を判定します。
+     * @param {string} scr - 画面識別子（例: 'SCR-010'）
+     * @returns {boolean} メニューボタンを表示する場合は true
+     * @note isAuthenticated・isInitialized・currentRole のグローバル状態を参照します
+     */
     function isMenuButtonVisible(scr) {
       if (!isAuthenticated) {
         return isInitialized ? scr === 'SCR-003' : scr === 'SCR-002';
@@ -907,6 +953,11 @@
       return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-043'].includes(scr);
     }
 
+    /**
+     * [updateSidebar] 現在の認証状態と権限ロールに合わせてサイドバーのメニュー項目とログアウトボタンの表示を更新します。
+     * @returns {void} なし
+     * @note #sidebar button[data-scr] および btn-logout 要素の存在を前提とします
+     */
     function updateSidebar() {
       document.querySelectorAll('#sidebar button[data-scr]').forEach(b => {
         b.classList.toggle('hidden', !isMenuButtonVisible(b.dataset.scr));
@@ -914,6 +965,11 @@
       document.getElementById('btn-logout').classList.toggle('hidden', !isAuthenticated);
     }
 
+    /**
+     * [proceedToLogin] 初期セットアップ完了扱いとして未認証状態でログイン画面へ遷移します。
+     * @returns {void} なし
+     * @note SCR-003 画面要素が存在することを前提とします
+     */
     function proceedToLogin() {
       isInitialized = true;
       isAuthenticated = false;
@@ -921,6 +977,12 @@
       showScreen('SCR-003');
     }
 
+    /**
+     * [showLoginNotice] ログイン画面の通知バナーにメッセージを表示または非表示にします。
+     * @param {string} msg - 表示する通知文言（空文字の場合は非表示）
+     * @returns {void} なし
+     * @note login-notice 要素が存在しない場合は何もしません
+     */
     function showLoginNotice(msg) {
       const el = document.getElementById('login-notice');
       if (!el) return;
@@ -933,6 +995,12 @@
       }
     }
 
+    /**
+     * [handleSessionExpired] セッション失効時に認証状態をリセットしログイン画面へ誘導します。
+     * @param {string} [reason='セッションがタイムアウトしたか、サーバーが再起動されました。'] - ログイン画面に表示する失効理由
+     * @returns {void} なし
+     * @note 自動更新タイマーを停止し、パスワードと TOTP 入力欄をクリアします
+     */
     function handleSessionExpired(reason = 'セッションがタイムアウトしたか、サーバーが再起動されました。') {
       accessToken = '';
       isAuthenticated = false;
@@ -949,6 +1017,11 @@
       showLoginNotice(reason);
     }
 
+    /**
+     * [doLogout] サーバーへログアウト要求を送信し、クライアント側の認証状態と UI を初期化します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ログアウト API 呼び出し時のネットワークエラーは無視してログイン画面へ戻します
+     */
     async function doLogout() {
       try {
         await api('/api/v1/auth/logout', 'POST');
@@ -971,6 +1044,14 @@
       showScreen('SCR-003');
     }
 
+    /**
+     * [api] 管理 API へ CSRF 対策ヘッダー付きで HTTP リクエストを送信し、JSON またはテキスト応答を返します。
+     * @param {string} path - リクエスト先 API パス
+     * @param {string} [method='GET'] - HTTP メソッド
+     * @param {unknown} [body=null] - JSON シリアライズして送信するリクエストボディ
+     * @returns {Promise<{ok: boolean, status: number, statusText: string, data: unknown}>} レスポンス結果オブジェクト
+     * @note 認証済み状態で 401 を受信した場合（/api/v1/auth/ 系を除く）は handleSessionExpired を呼び出します
+     */
     async function api(path, method = 'GET', body = null) {
       const headers = { 'X-Requested-With': 'JinraiFTPD' };
       if (accessToken) headers['Authorization'] = 'Bearer ' + accessToken;
@@ -993,6 +1074,12 @@
       return { ok: res.ok, status: res.status, statusText: res.statusText, data: parsed };
     }
 
+    /**
+     * [extractApiError] API レスポンスからユーザー表示用のエラーメッセージを抽出します。
+     * @param {{status?: number, statusText?: string, data?: unknown}} r - api() が返したレスポンスオブジェクト
+     * @returns {string} 抽出されたエラーメッセージ
+     * @note ProblemDetails 形式（detail/errors/title）および文字列レスポンスに対応します
+     */
     function extractApiError(r) {
       const d = r?.data;
       if (d && typeof d === 'object') {
@@ -1009,6 +1096,12 @@
       return `HTTP ${r?.status || 0} ${r?.statusText || 'Error'}`.trim();
     }
 
+    /**
+     * [showScreen] 指定した ID の画面セクションを表示し、サイドバーとステータスバーの表示を切り替えます。
+     * @param {string} id - 表示する画面要素の ID（例: 'SCR-010'）
+     * @returns {void} なし
+     * @note 指定 ID の .screen 要素と status-screen 要素の存在を前提とします
+     */
     function showScreen(id) {
       document.querySelectorAll('.screen').forEach(el => el.classList.add('hidden'));
       document.getElementById(id).classList.remove('hidden');
@@ -1024,6 +1117,12 @@
     let setupFtpUsername = 'ftpadmin';
     let setupRootPhysPath = 'D:\\ftproot';
 
+    /**
+     * [goSetupStep] 初回セットアップウィザードの表示ステップを切り替え、ステップピルの配色を更新します。
+     * @param {number} step - 表示するステップ番号（1〜6）
+     * @returns {void} なし
+     * @note setup-step-1〜6 および .setup-pill、bs-err 要素の存在を前提とします
+     */
     function goSetupStep(step) {
       setupStep = step;
       document.getElementById('bs-err').textContent = '';
@@ -1036,6 +1135,11 @@
       });
     }
 
+    /**
+     * [doBootstrap] 初回ブートストラップ API を実行し、TOTP シークレット・QR コード・リカバリコードを表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note bs-token・bs-user・bs-pass 等の入力要素および bs-step1/2 要素の存在を前提とします
+     */
     async function doBootstrap() {
       document.getElementById('bs-err').textContent = '';
       const r = await api('/api/v1/auth/bootstrap', 'POST', { bootstrapToken: v('bs-token'), username: v('bs-user'), password: v('bs-pass') });
@@ -1054,6 +1158,11 @@
       }
     }
 
+    /**
+     * [verifyBootstrapMfa] 初期管理者のログインと TOTP 検証を行い、成功時にセットアップ Step 2 へ進みます。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 検証後は入力欄のパスワードと TOTP コードをクリアします
+     */
     async function verifyBootstrapMfa() {
       document.getElementById('bs-err').textContent = '';
       const code = (v('bs-verify-totp') || '').trim();
@@ -1078,6 +1187,11 @@
       }
     }
 
+    /**
+     * [submitSetupStep2] 初回セットアップ Step 2 として FTP 管理グループと一般ユーザーグループを作成します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 作成後にグループ一覧を再取得し Step 3 の選択肢を更新します
+     */
     async function submitSetupStep2() {
       document.getElementById('bs-err').textContent = '';
       const adminGrp = v('s2-admin-grp').trim();
@@ -1099,6 +1213,11 @@
       goSetupStep(3);
     }
 
+    /**
+     * [autoGenStep3Pass] セットアップ Step 3 の FTP 管理者用パスワードを暗号学的乱数で自動生成します。
+     * @returns {void} なし
+     * @note crypto.getRandomValues と s3-ftp-pass 要素の存在を前提とします
+     */
     function autoGenStep3Pass() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
       const buf = new Uint32Array(14);
@@ -1108,6 +1227,11 @@
       document.getElementById('s3-ftp-pass').value = pwd;
     }
 
+    /**
+     * [submitSetupStep3] 初回セットアップ Step 3 として初期 FTP 管理者ユーザーを作成または更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 新規作成時は 8 文字以上のパスワードを必須とし、完了後に Step 4 の所有者選択肢を更新します
+     */
     async function submitSetupStep3() {
       document.getElementById('bs-err').textContent = '';
       const uname = v('s3-ftp-user').trim();
@@ -1149,6 +1273,11 @@
       goSetupStep(4);
     }
 
+    /**
+     * [submitSetupStep4] 初回セットアップ Step 4 としてルート仮想パスマウントと管理グループ向け ACL を登録します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note setupAdminGroupId が設定されている場合はフル権限（mask: 63）の ACL を自動設定します
+     */
     async function submitSetupStep4() {
       document.getElementById('bs-err').textContent = '';
       const vpath = v('s4-vpath').trim() || '/';
@@ -1197,11 +1326,21 @@
       goSetupStep(5);
     }
 
+    /**
+     * [toggleStep5CertMode] セットアップ Step 5 の証明書モード選択に応じてカスタム証明書入力欄の表示を切り替えます。
+     * @returns {void} なし
+     * @note name="s5-cert-mode" のラジオボタンと s5-custom-box 要素の存在を前提とします
+     */
     function toggleStep5CertMode() {
       const custom = document.querySelector('input[name="s5-cert-mode"]:checked').value === 'custom';
       document.getElementById('s5-custom-box').classList.toggle('hidden', !custom);
     }
 
+    /**
+     * [submitSetupStep5] セットアップ Step 5 でカスタム証明書選択時に証明書を登録し Step 6 へ進みます。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 自動生成モード選択時は API 呼び出しを行わず Step 6 へ遷移します
+     */
     async function submitSetupStep5() {
       document.getElementById('bs-err').textContent = '';
       const custom = document.querySelector('input[name="s5-cert-mode"]:checked').value === 'custom';
@@ -1220,6 +1359,12 @@
       goSetupStep(6);
     }
 
+    /**
+     * [finishSetupWizard] セットアップ Step 6 のサーバー設定を保存（またはスキップ）し、初期セットアップを完了します。
+     * @param {boolean} skipSettings - 設定更新をスキップして完了する場合は true
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 完了サマリーバナーを表示し、setAuth() でダッシュボード画面へ遷移します
+     */
     async function finishSetupWizard(skipSettings) {
       document.getElementById('bs-err').textContent = '';
       const ftpPort = Number(v('s6-ftp-port') || 21);
@@ -1251,6 +1396,11 @@
       setAuth(document.getElementById('status-user').textContent || 'superadmin', currentRole || 'SuperAdmin');
     }
 
+    /**
+     * [doLogin] 管理者アカウントのユーザー名とパスワードでログインし、MFA 要否に応じて画面を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note MFA 必須時は mfa-box を表示し、不要時は即座に認証済み状態へ遷移します
+     */
     async function doLogin() {
       showLoginNotice('');
       const r = await api('/api/v1/auth/login', 'POST', { username: v('login-user'), password: v('login-pass') });
@@ -1265,6 +1415,11 @@
       }
     }
 
+    /**
+     * [doTotp] MFA トークンと 6 桁の TOTP コードを送信してログイン認証を完了します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 成功時は入力欄のパスワードと TOTP コードをクリアし setAuth() を呼び出します
+     */
     async function doTotp() {
       showLoginNotice('');
       const r = await api('/api/v1/auth/totp', 'POST', { mfaToken: v('login-mfa-token'), code: v('login-totp') });
@@ -1277,6 +1432,13 @@
       }
     }
 
+    /**
+     * [setAuth] 認証済み状態とロールを反映し、ダッシュボード画面へ遷移して監視を開始します。
+     * @param {string} u - ログイン中のユーザー名
+     * @param {string} [r] - ユーザーの権限ロール（未指定時は 'Auditor'）
+     * @returns {void} なし
+     * @note 画面遷移後に loadDashboard() と toggleDashboardAuto() を実行します
+     */
     function setAuth(u, r) {
       isInitialized = true;
       isAuthenticated = true;
@@ -1298,6 +1460,11 @@
     let dashSelectedToken = null;
     let dashContextToken = null;
 
+    /**
+     * [toggleDashboardAuto] ダッシュボード自動更新のチェック状態と間隔に応じて定期ポーリングタイマーを制御します。
+     * @returns {void} なし
+     * @note 未認証時または SCR-010 が非表示の間はポーリングを実行しません
+     */
     function toggleDashboardAuto() {
       if (dashTimer) { clearInterval(dashTimer); dashTimer = null; }
       const autoEl = document.getElementById('dash-auto');
@@ -1310,6 +1477,11 @@
       }, ms);
     }
 
+    /**
+     * [clearDashboardLogs] ダッシュボード上のライブログバッファと表示領域をクリアします。
+     * @returns {void} なし
+     * @note dash-live-log 要素が存在する場合のみ表示を消去します
+     */
     function clearDashboardLogs() {
       dashLogsBuffer = [];
       const el = document.getElementById('dash-live-log');
@@ -1325,6 +1497,11 @@
       FATAL: '#ef4444'
     };
 
+    /**
+     * [renderDashboardLogs] 選択された最小ログレベルでバッファを絞り込み、ダッシュボードのライブログ欄を描画します。
+     * @returns {void} なし
+     * @note dash-autoscroll が有効な場合は描画後に最下部へ自動スクロールします
+     */
     function renderDashboardLogs() {
       const logEl = document.getElementById('dash-live-log');
       if (!logEl) return;
@@ -1345,6 +1522,11 @@
       }
     }
 
+    /**
+     * [loadDashboard] ダッシュボードスナップショット API を取得し、ヘルス状態・転送速度・ログ・ツリー・詳細表示を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note dashLastLogId 以降の差分ログを取得し、バッファ上限 200 件で古いログを切り捨てます
+     */
     async function loadDashboard() {
       const r = await api(`/api/v1/dashboard/snapshot?sinceLogId=${dashLastLogId}`);
       if (!r.ok || !r.data) return;
@@ -1372,6 +1554,12 @@
       renderDashboardInspector();
     }
 
+    /**
+     * [formatLogTimestamp] ISO 8601 形式の日時文字列を YYYY/MM/DD HH:MM:SS 形式へ整形します。
+     * @param {string} iso - ISO 8601 形式のタイムスタンプ文字列
+     * @returns {string} 整形されたローカル日時文字列（不正値の場合は '--/--/-- --:--:--'）
+     * @note 特になし
+     */
     function formatLogTimestamp(iso) {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return '--/--/-- --:--:--';
@@ -1379,6 +1567,13 @@
       return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     }
 
+    /**
+     * [selectDashboardNode] ダッシュボードのサーバーまたはクライアントセッションノードを選択し、表示を更新します。
+     * @param {string} type - ノード種別（'server' または 'client'）
+     * @param {string|null} token - クライアント選択時のセッショントークン
+     * @returns {void} なし
+     * @note コンテキストメニューを閉じた上でツリーとインスペクターを再描画します
+     */
     function selectDashboardNode(type, token) {
       dashSelectedType = type;
       dashSelectedToken = token || null;
@@ -1387,6 +1582,13 @@
       renderDashboardInspector();
     }
 
+    /**
+     * [showDashContextMenu] クライアントノードの右クリック時にセッション操作用コンテキストメニューを表示します。
+     * @param {MouseEvent} ev - 右クリック時のマウスイベント
+     * @param {string} token - 対象クライアントのセッショントークン
+     * @returns {void} なし
+     * @note dash-context-menu 要素の存在を前提とし、対象ノードも同時に選択状態へ変更します
+     */
     function showDashContextMenu(ev, token) {
       ev.preventDefault();
       dashSelectedType = 'client';
@@ -1400,6 +1602,11 @@
       menu.classList.remove('hidden');
     }
 
+    /**
+     * [hideDashContextMenu] ダッシュボードのセッション操作用コンテキストメニューを非表示にします。
+     * @returns {void} なし
+     * @note dash-context-menu 要素が存在する場合のみクラスを切り替えます
+     */
     function hideDashContextMenu() {
       const menu = document.getElementById('dash-context-menu');
       if (menu) menu.classList.add('hidden');
@@ -1407,6 +1614,11 @@
 
     document.addEventListener('click', () => hideDashContextMenu());
 
+    /**
+     * [renderDashboardTree] スナップショット情報からサーバーおよび接続中クライアントのツリーを描画します。
+     * @returns {void} なし
+     * @note SuperAdmin または Operator 権限かつクライアント選択時のみ強制切断ボタンを表示します
+     */
     function renderDashboardTree() {
       const tree = document.getElementById('dash-tree');
       const kickBtn = document.getElementById('btn-dash-kick');
@@ -1433,6 +1645,11 @@
       tree.innerHTML = html;
     }
 
+    /**
+     * [renderDashboardInspector] 選択中のサーバーまたはクライアントセッションの詳細情報テーブルを描画します。
+     * @returns {void} なし
+     * @note クライアント未選択時または該当セッションが見つからない場合はサーバー詳細ステータスを表示します
+     */
     function renderDashboardInspector() {
       const tbody = document.getElementById('dash-inspector-body');
       const title = document.getElementById('dash-inspector-title');
@@ -1483,6 +1700,11 @@
       tbody.innerHTML = rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><code>${esc(v)}</code></td></tr>`).join('');
     }
 
+    /**
+     * [kickSelectedSession] ダッシュボード上で現在選択されているクライアントセッションを強制切断します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 成功時は選択状態をサーバーへ戻し、loadDashboard() で一覧を再取得します
+     */
     async function kickSelectedSession() {
       if (!dashSelectedToken) return;
       const r = await api(`/api/v1/sessions/${encodeURIComponent(dashSelectedToken)}/disconnect`, 'POST');
@@ -1493,6 +1715,11 @@
       }
     }
 
+    /**
+     * [kickContextSession] コンテキストメニューから指定されたクライアントセッションを強制切断します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note dashContextToken を優先し、未設定時は dashSelectedToken を対象とします
+     */
     async function kickContextSession() {
       hideDashContextMenu();
       const tok = dashContextToken || dashSelectedToken;
@@ -1511,6 +1738,12 @@
     let wizStep = 1;
     let detailIpPatterns = [];
 
+    /**
+     * [formatBytes] バイト数を KB / MB / GB / TB の単位付き文字列へ変換します。
+     * @param {number|string} bytes - 変換対象のバイト数
+     * @returns {string} 小数点以下 2 桁で整形されたサイズ表記
+     * @note 特になし
+     */
     function formatBytes(bytes) {
       const b = Number(bytes || 0);
       if (b >= 1024 ** 4) return (b / (1024 ** 4)).toFixed(2) + ' TB';
@@ -1519,6 +1752,12 @@
       return (b / 1024).toFixed(2) + ' KB';
     }
 
+    /**
+     * [formatDateYmd] ISO 8601 形式の日時文字列を YYYY/MM/DD 形式へ整形します。
+     * @param {string|null|undefined} iso - ISO 8601 形式の日時文字列
+     * @returns {string} 整形された日付文字列（未設定または不正値の場合は 'never'）
+     * @note 特になし
+     */
     function formatDateYmd(iso) {
       if (!iso) return 'never';
       const d = new Date(iso);
@@ -1527,6 +1766,12 @@
       return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
     }
 
+    /**
+     * [formatDateTimeYmdHm] ISO 8601 形式の日時文字列を YYYY/MM/DD HH:MM 形式へ整形します。
+     * @param {string|null|undefined} iso - ISO 8601 形式の日時文字列
+     * @returns {string} 整形された日時文字列（未設定または不正値の場合は 'never'）
+     * @note 特になし
+     */
     function formatDateTimeYmdHm(iso) {
       if (!iso) return 'never';
       const d = new Date(iso);
@@ -1535,6 +1780,12 @@
       return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
     }
 
+    /**
+     * [resolveUserGroupLabel] ユーザーが所属するグループ ID 配列から表示用のグループ名一覧文字列を生成します。
+     * @param {{groupIds?: string[]}} u - FTP ユーザーオブジェクト
+     * @returns {string} カンマ区切りのグループ名文字列（所属なしの場合は '-'）
+     * @note cachedGroups からグループ名を解決し、未一致時は ID をフォールバック表示します
+     */
     function resolveUserGroupLabel(u) {
       const gids = u.groupIds || [];
       if (gids.length === 0) return '-';
@@ -1543,12 +1794,23 @@
       return names.length > 0 ? names.join(', ') : '-';
     }
 
+    /**
+     * [sortUsers] ユーザー一覧テーブルのソートキーと昇順・降順を切り替えて再描画します。
+     * @param {string} key - ソート対象のフィールド名
+     * @returns {void} なし
+     * @note 同一キーが指定された場合は昇順と降順を反転します
+     */
     function sortUsers(key) {
       if (userSortKey === key) userSortAsc = !userSortAsc;
       else { userSortKey = key; userSortAsc = true; }
       renderUsersTable();
     }
 
+    /**
+     * [renderUsersTable] cachedUsers を現在のソート条件で並び替え、ユーザー一覧テーブルを描画します。
+     * @returns {void} なし
+     * @note users-tbody 要素の存在を前提とし、選択中行には selected クラスを付与します
+     */
     function renderUsersTable() {
       const tbody = document.getElementById('users-tbody');
       const sorted = [...cachedUsers].sort((a, b) => {
@@ -1580,6 +1842,12 @@
       }).join('');
     }
 
+    /**
+     * [selectUserRow] 指定した ID のユーザー行を選択状態にし、操作メッセージ欄へ選択中ユーザー名を表示します。
+     * @param {string} id - 選択するユーザーの ID
+     * @returns {void} なし
+     * @note user-op-msg 要素の存在を前提とします
+     */
     function selectUserRow(id) {
       selectedUserId = id;
       renderUsersTable();
@@ -1587,6 +1855,11 @@
       document.getElementById('user-op-msg').textContent = u ? `選択中: ${u.username}` : '';
     }
 
+    /**
+     * [loadUsers] ユーザー一覧とグループ一覧を並列取得し、キャッシュとユーザー一覧テーブルを更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 選択中ユーザーが一覧から消えた場合は selectedUserId をリセットします
+     */
     async function loadUsers() {
       const [uRes, gRes] = await Promise.all([api('/api/v1/users'), api('/api/v1/groups')]);
       if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
@@ -1599,6 +1872,11 @@
       renderUsersTable();
     }
 
+    /**
+     * [deleteSelectedUser] 選択中の FTP ユーザーを確認ダイアログ後に削除し、一覧を再読み込みします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ユーザー未選択時は操作メッセージ欄に選択を促す文言を表示します
+     */
     async function deleteSelectedUser() {
       if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
       const u = cachedUsers.find(x => x.id === selectedUserId);
@@ -1609,6 +1887,12 @@
       document.getElementById('user-op-msg').textContent = 'ユーザーを削除しました。';
     }
 
+    /**
+     * [setSelectedUserEnabled] 選択中 FTP ユーザーの有効・無効状態（許可/禁止）を更新します。
+     * @param {boolean} enabled - 有効化する場合は true、無効化する場合は false
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ユーザー未選択時は操作メッセージ欄に選択を促す文言を表示します
+     */
     async function setSelectedUserEnabled(enabled) {
       if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
       const r = await api(`/api/v1/users/${selectedUserId}/status`, 'PATCH', { isEnabled: enabled });
@@ -1618,6 +1902,13 @@
       }
     }
 
+    /**
+     * [populateGroupSelect] 指定した select 要素へグループ選択肢を描画します。
+     * @param {string} selectId - 対象の select 要素 ID
+     * @param {string} selectedGid - 初期選択するグループ ID
+     * @returns {void} なし
+     * @note cachedGroups の内容を基に選択肢を生成します
+     */
     function populateGroupSelect(selectId, selectedGid) {
       const sel = document.getElementById(selectId);
       const opts = ['<option value="">- (グループなし) -</option>'];
@@ -1629,6 +1920,11 @@
     }
 
     // 4-Step Add Wizard
+    /**
+     * [openAddWizard] 新規 FTP ユーザー作成用の 4 ステップウィザードモーダルを初期化して開きます。
+     * @returns {void} なし
+     * @note add-wizard-modal および各入力要素の存在を前提とします
+     */
     function openAddWizard() {
       wizStep = 1;
       document.getElementById('wiz-user').value = '';
@@ -1649,12 +1945,27 @@
       updateWizStepUi();
       document.getElementById('add-wizard-modal').classList.remove('hidden');
     }
+    /**
+     * [closeAddWizard] 新規 FTP ユーザー作成ウィザードモーダルを閉じます。
+     * @returns {void} なし
+     * @note add-wizard-modal 要素の存在を前提とします
+     */
     function closeAddWizard() { document.getElementById('add-wizard-modal').classList.add('hidden'); }
+    /**
+     * [toggleWizFs] ユーザー追加ウィザードのホームディレクトリ設定方式に応じてパス入力欄の有効状態を切り替えます。
+     * @returns {void} なし
+     * @note default 選択時はホームパスを '/' にリセットして入力不可にします
+     */
     function toggleWizFs() {
       const custom = document.querySelector('input[name="wiz-fs"]:checked').value === 'custom';
       document.getElementById('wiz-home').disabled = !custom;
       if (!custom) document.getElementById('wiz-home').value = '/';
     }
+    /**
+     * [autoGenerateWizardPassword] ユーザー追加ウィザード用のランダムパスワードを暗号学的乱数で生成し入力欄へ設定します。
+     * @returns {void} なし
+     * @note crypto.getRandomValues と wiz-pass 要素の存在を前提とします
+     */
     function autoGenerateWizardPassword() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
       const buf = new Uint32Array(14);
@@ -1663,6 +1974,11 @@
       for (let i = 0; i < buf.length; i++) pwd += chars[buf[i] % chars.length];
       document.getElementById('wiz-pass').value = pwd;
     }
+    /**
+     * [updateWizStepUi] ユーザー追加ウィザードの現在のステップ番号に応じて各ステップ領域とナビゲーションボタンを更新します。
+     * @returns {void} なし
+     * @note wiz-step-1〜4 および関連ボタン要素の存在を前提とします
+     */
     function updateWizStepUi() {
       for (let i = 1; i <= 4; i++) document.getElementById(`wiz-step-${i}`).classList.toggle('hidden', i !== wizStep);
       document.getElementById('wiz-step-label').textContent = `Step ${wizStep} / 4`;
@@ -1670,7 +1986,17 @@
       document.getElementById('wiz-btn-next').classList.toggle('hidden', wizStep === 4);
       document.getElementById('wiz-btn-finish').classList.toggle('hidden', wizStep !== 4);
     }
+    /**
+     * [wizPrev] ユーザー追加ウィザードのステップを 1 つ前へ戻します。
+     * @returns {void} なし
+     * @note ステップ 1 の場合は何もしません
+     */
     function wizPrev() { if (wizStep > 1) { wizStep--; updateWizStepUi(); } }
+    /**
+     * [wizNext] ユーザー追加ウィザードの現在ステップを検証し、問題なければ次のステップへ進みます。
+     * @returns {void} なし
+     * @note ステップ 1 ではユーザー名と 8 文字以上のパスワード入力を必須とします
+     */
     function wizNext() {
       document.getElementById('wiz-err').textContent = '';
       if (wizStep === 1 && (!v('wiz-user').trim() || v('wiz-pass').length < 8)) {
@@ -1679,6 +2005,11 @@
       }
       if (wizStep < 4) { wizStep++; updateWizStepUi(); }
     }
+    /**
+     * [finishAddWizard] ウィザードの入力内容で必要に応じた新規グループ作成と FTP ユーザー作成を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 完了後はモーダルを閉じ、ユーザー一覧を再取得して作成ユーザーを選択状態にします
+     */
     async function finishAddWizard() {
       document.getElementById('wiz-err').textContent = '';
       let gid = v('wiz-group-select');
@@ -1721,6 +2052,11 @@
     }
 
     // Group Modal
+    /**
+     * [openGroupModal] 選択中ユーザーの所属グループ編集・グループ管理モーダルを開きます。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ユーザー未選択時は user-op-msg に警告を表示してモーダルを開きません
+     */
     async function openGroupModal() {
       if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
       const u = cachedUsers.find(x => x.id === selectedUserId);
@@ -1728,7 +2064,18 @@
       await renderGroupModalTable(u ? (u.groupIds || [])[0] || '' : '');
       document.getElementById('group-modal').classList.remove('hidden');
     }
+    /**
+     * [closeGroupModal] グループ管理モーダルを閉じます。
+     * @returns {void} なし
+     * @note group-modal 要素の存在を前提とします
+     */
     function closeGroupModal() { document.getElementById('group-modal').classList.add('hidden'); }
+    /**
+     * [renderGroupModalTable] 最新のグループ一覧を取得し、グループ管理モーダル内のセレクトボックスと一覧テーブルを描画します。
+     * @param {string} selectedGid - セレクトボックスで初期選択するグループ ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note cachedUsers から各グループのメンバー数を集計して表示します
+     */
     async function renderGroupModalTable(selectedGid) {
       const gRes = await api('/api/v1/groups');
       if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
@@ -1742,12 +2089,22 @@
         <td><button class="danger" onclick="deleteGroupFromModal('${esc(g.id)}')">削除</button></td>
       </tr>`).join('');
     }
+    /**
+     * [applyUserGroupChange] 選択中ユーザーの所属グループ変更を API へ保存し、モーダルを閉じて一覧を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note selectedUserId が未設定の場合は何もしません
+     */
     async function applyUserGroupChange() {
       if (!selectedUserId) return;
       const gid = v('grp-user-select');
       const r = await api(`/api/v1/users/${selectedUserId}/groups`, 'PUT', { groupIds: gid ? [gid] : [] });
       if (r.ok) { closeGroupModal(); await loadUsers(); document.getElementById('user-op-msg').textContent = '所属グループを変更しました。'; }
     }
+    /**
+     * [createGroupFromModal] グループ管理モーダルの入力欄から新規グループを作成し、一覧テーブルを更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note グループ名が空の場合はリクエストを送信しません
+     */
     async function createGroupFromModal() {
       const name = v('g-name').trim();
       if (!name) return;
@@ -1756,6 +2113,12 @@
       document.getElementById('g-desc').value = '';
       await renderGroupModalTable(v('grp-user-select'));
     }
+    /**
+     * [deleteGroupFromModal] 指定した ID のグループを削除し、ユーザー一覧とグループモーダルを再描画します。
+     * @param {string} gid - 削除対象のグループ ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 特になし
+     */
     async function deleteGroupFromModal(gid) {
       await api(`/api/v1/groups/${gid}`, 'DELETE');
       await loadUsers();
@@ -1763,6 +2126,11 @@
     }
 
     // 2-Column User Management Detail Modal
+    /**
+     * [openDetailModal] 選択中ユーザーの詳細設定モーダルを開き、ユーザー切替選択肢と詳細フィールドを読み込みます。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ユーザー未選択時は user-op-msg に警告を表示してモーダルを開きません
+     */
     async function openDetailModal() {
       if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
       const sw = document.getElementById('det-user-switch');
@@ -1770,12 +2138,29 @@
       await loadDetailFields(selectedUserId);
       document.getElementById('detail-modal').classList.remove('hidden');
     }
+    /**
+     * [closeDetailModal] ユーザー詳細設定モーダルを閉じます。
+     * @returns {void} なし
+     * @note detail-modal 要素の存在を前提とします
+     */
     function closeDetailModal() { document.getElementById('detail-modal').classList.add('hidden'); }
+    /**
+     * [switchDetailUser] 詳細モーダル内で表示対象ユーザーを切り替え、一覧選択状態と詳細フィールドを更新します。
+     * @param {string} uid - 切り替え先のユーザー ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 特になし
+     */
     async function switchDetailUser(uid) {
       selectedUserId = uid;
       renderUsersTable();
       await loadDetailFields(uid);
     }
+    /**
+     * [loadDetailFields] 指定ユーザーの詳細情報・IP パターン・関連マウント/ACL サマリーを取得してモーダルへ反映します。
+     * @param {string} uid - 対象ユーザーの ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note cachedUsers に該当ユーザーが存在しない場合は何もしません
+     */
     async function loadDetailFields(uid) {
       const u = cachedUsers.find(x => x.id === uid);
       if (!u) return;
@@ -1807,16 +2192,31 @@
       const mounts = (mRes.ok && Array.isArray(mRes.data)) ? mRes.data.map(m => `${m.virtualPath} (${m.isReadOnly ? 'RO' : 'RW'})`) : [];
       document.getElementById('det-vfs-summary').textContent = `Mounts: ${mounts.join(', ') || 'None'}\nACL Rules: ${userAcls.length}`;
     }
+    /**
+     * [toggleDetFs] ユーザー詳細モーダルのホームパス設定方式に応じて入力欄の有効状態を切り替え、既定時は '/' へ戻します。
+     * @returns {void} なし
+     * @note name="det-fs" のラジオボタンと det-home 要素の存在を前提とします
+     */
     function toggleDetFs() {
       const custom = document.querySelector('input[name="det-fs"]:checked').value === 'custom';
       document.getElementById('det-home').disabled = !custom;
       if (!custom) document.getElementById('det-home').value = '/';
     }
+    /**
+     * [renderDetailIpList] detailIpPatterns 配列を基に許可 IP パターン一覧をモーダル内リストへ描画します。
+     * @returns {void} なし
+     * @note det-ip-list 要素の存在を前提とします
+     */
     function renderDetailIpList() {
       document.getElementById('det-ip-list').innerHTML = detailIpPatterns.map((p, idx) =>
         `<li><code>${esc(p)}</code> <button class="small" onclick="removeDetailIpPattern(${idx})">削除</button></li>`
       ).join('');
     }
+    /**
+     * [addDetailIpPattern] 入力欄の IP パターンを detailIpPatterns へ追加し、リスト表示を更新します。
+     * @returns {void} なし
+     * @note 空文字の場合は追加しません
+     */
     function addDetailIpPattern() {
       const val = v('det-ip-input').trim();
       if (!val) return;
@@ -1824,7 +2224,18 @@
       document.getElementById('det-ip-input').value = '';
       renderDetailIpList();
     }
+    /**
+     * [removeDetailIpPattern] 指定インデックスの IP パターンを detailIpPatterns から削除し、リストを再描画します。
+     * @param {number} idx - 削除する要素の配列インデックス
+     * @returns {void} なし
+     * @note 特になし
+     */
     function removeDetailIpPattern(idx) { detailIpPatterns.splice(idx, 1); renderDetailIpList(); }
+    /**
+     * [inlineCreateGroupInDetail] ユーザー詳細モーダル上からプロンプト入力で新規グループを作成し、選択肢へ即座に反映します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note キャンセルまたは空文字入力時は API を呼び出しません
+     */
     async function inlineCreateGroupInDetail() {
       const name = prompt('新規グループ名を入力してください:');
       if (!name || !name.trim()) return;
@@ -1835,6 +2246,11 @@
         populateGroupSelect('det-group-select', gr.data.id);
       }
     }
+    /**
+     * [resetDetailTransferStats] 選択中ユーザーの累計転送量統計をリセットし、画面表示とユーザー一覧を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note selectedUserId が未設定の場合は何もしません
+     */
     async function resetDetailTransferStats() {
       if (!selectedUserId) return;
       const r = await api(`/api/v1/users/${selectedUserId}/reset-stats`, 'POST');
@@ -1844,6 +2260,11 @@
         await loadUsers();
       }
     }
+    /**
+     * [jumpToAclFromDetail] ユーザー詳細モーダルを閉じて VFS・ACL 管理画面（SCR-030）へ遷移し ACL 詳細を開きます。
+     * @returns {void} なし
+     * @note 遷移と同時に loadMounts() と loadAcls() を非同期で開始します
+     */
     function jumpToAclFromDetail() {
       closeDetailModal();
       showScreen('SCR-030');
@@ -1851,6 +2272,11 @@
       loadAcls();
       document.getElementById('vfs-acl-details').open = true;
     }
+    /**
+     * [saveDetailModal] ユーザー詳細モーダルの編集内容を API へ保存し、一覧を再読み込みします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 有効期限日は UTC の 23:59:59 として ISO 文字列に変換して送信します
+     */
     async function saveDetailModal() {
       const u = cachedUsers.find(x => x.id === selectedUserId);
       if (!u) return;
@@ -1890,6 +2316,15 @@
     let selectedMountId = null;
     let mwizStep = 1;
 
+    /**
+     * [readMask4] 4 つの権限チェックボックス（Read/Write/Delete/List）から VFS 権限ビットマスク値を算出します。
+     * @param {string} rId - Read チェックボックスの要素 ID
+     * @param {string} wId - Write チェックボックスの要素 ID
+     * @param {string} dId - Delete チェックボックスの要素 ID
+     * @param {string} lId - List チェックボックスの要素 ID
+     * @returns {number} 合成された権限ビットマスク値
+     * @note Write（bit 4）が有効な場合は Rename（16）と CreateDir（32）のビットも自動的に付与します
+     */
     function readMask4(rId, wId, dId, lId) {
       let m = 0;
       if (document.getElementById(rId).checked) m |= 1;
@@ -1899,16 +2334,40 @@
       if ((m & 4) !== 0) m |= 16 | 32; // Write implies Rename/CreateDir in basic mode
       return m;
     }
+    /**
+     * [writeMask4] VFS 権限ビットマスク値を 4 つの権限チェックボックス（Read/Write/Delete/List）へ反映します。
+     * @param {number} mask - 権限ビットマスク値
+     * @param {string} rId - Read チェックボックスの要素 ID
+     * @param {string} wId - Write チェックボックスの要素 ID
+     * @param {string} dId - Delete チェックボックスの要素 ID
+     * @param {string} lId - List チェックボックスの要素 ID
+     * @returns {void} なし
+     * @note 指定 ID の全チェックボックス要素が存在することを前提とします
+     */
     function writeMask4(mask, rId, wId, dId, lId) {
       document.getElementById(rId).checked = (mask & 1) !== 0;
       document.getElementById(lId).checked = (mask & 2) !== 0;
       document.getElementById(wId).checked = (mask & 4) !== 0;
       document.getElementById(dId).checked = (mask & 8) !== 0;
     }
+    /**
+     * [populateOwnerSelects] 所有ユーザーおよび所有グループの select 要素へ選択肢を設定します。
+     * @param {string} uId - 所有ユーザー用 select 要素の ID
+     * @param {string} gId - 所有グループ用 select 要素の ID
+     * @param {string} selectedU - 初期選択するユーザー ID
+     * @param {string} selectedG - 初期選択するグループ ID
+     * @returns {void} なし
+     * @note cachedUsers と cachedGroups の内容を基に選択肢を構築します
+     */
     function populateOwnerSelects(uId, gId, selectedU, selectedG) {
       document.getElementById(uId).innerHTML = ['<option value="">- (未指定) -</option>', ...cachedUsers.map(u => `<option value="${esc(u.id)}" ${u.id === selectedU ? 'selected' : ''}>${esc(u.username)}</option>`)].join('');
       document.getElementById(gId).innerHTML = ['<option value="">- (未指定) -</option>', ...cachedGroups.map(g => `<option value="${esc(g.id)}" ${g.id === selectedG ? 'selected' : ''}>${esc(g.name)}</option>`)].join('');
     }
+    /**
+     * [loadMounts] マウント・ユーザー・グループ一覧を並列取得し、仮想パス一覧と詳細フォームを更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note マウントが存在する場合は先頭または選択中マウントを自動的に選択状態にします
+     */
     async function loadMounts() {
       const [mRes, uRes, gRes] = await Promise.all([api('/api/v1/mounts'), api('/api/v1/users'), api('/api/v1/groups')]);
       if (uRes.ok && Array.isArray(uRes.data)) cachedUsers = uRes.data;
@@ -1920,12 +2379,23 @@
       if (selectedMountId) selectMountRow(selectedMountId);
       else populateOwnerSelects('vfs-owner-user', 'vfs-owner-group', '', '');
     }
+    /**
+     * [renderMountList] cachedMounts を基に VFS 画面左側の仮想パス一覧を描画します。
+     * @returns {void} なし
+     * @note vfs-mount-list 要素の存在を前提とし、選択中マウントを強調表示します
+     */
     function renderMountList() {
       document.getElementById('vfs-mount-list').innerHTML = cachedMounts.map(m => {
         const bg = m.id === selectedMountId ? 'background:rgba(56,189,248,0.25);' : '';
         return `<div onclick="selectMountRow('${esc(m.id)}')" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);${bg}"><strong>${esc(m.virtualPath)}</strong></div>`;
       }).join('');
     }
+    /**
+     * [selectMountRow] 指定した ID の仮想パスマウントを選択し、右側の設定フォームへ各プロパティを反映します。
+     * @param {string} id - 選択するマウントの ID
+     * @returns {void} なし
+     * @note 選択した仮想パスを ACL 設定欄（acl-path）にも同期します
+     */
     function selectMountRow(id) {
       selectedMountId = id;
       renderMountList();
@@ -1945,6 +2415,11 @@
       document.getElementById('vfs-enforce-read').checked = !!m.enforceReadOnCwdAndList;
       document.getElementById('acl-path').value = m.virtualPath || '/';
     }
+    /**
+     * [appendVfsPhysicalPath] 追加用物理パス入力欄の値をセミコロン区切りで vfs-phys-paths へ追記します。
+     * @returns {void} なし
+     * @note 空文字の場合は追記せず、追記後は追加用入力欄をクリアします
+     */
     function appendVfsPhysicalPath() {
       const add = v('vfs-phys-add').trim();
       if (!add) return;
@@ -1952,10 +2427,20 @@
       document.getElementById('vfs-phys-paths').value = cur ? `${cur};${add}` : add;
       document.getElementById('vfs-phys-add').value = '';
     }
+    /**
+     * [testVfsMount] 入力中の物理パスに対するローカルマウント接続テスト API を実行し結果メッセージを表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note vfs-phys-paths と vfs-op-msg 要素の存在を前提とします
+     */
     async function testVfsMount() {
       const r = await api('/api/v1/mounts/test-connection', 'POST', { providerType: 'Local', rootPathOrConfig: v('vfs-phys-paths') });
       document.getElementById('vfs-op-msg').textContent = r.data?.message || JSON.stringify(r.data);
     }
+    /**
+     * [saveSelectedMount] 選択中仮想パスマウントの編集内容を API へ保存し、マウントと ACL 一覧を再読み込みします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note selectedMountId が未設定の場合は何もしません
+     */
     async function saveSelectedMount() {
       if (!selectedMountId) return;
       const phys = v('vfs-phys-paths').split(';').map(s => s.trim()).filter(Boolean);
@@ -1979,12 +2464,22 @@
       document.getElementById('vfs-op-msg').textContent = r.ok ? '仮想パス設定を保存しました。' : extractApiError(r);
       if (r.ok) { await loadMounts(); await loadAcls(); }
     }
+    /**
+     * [deleteSelectedMount] 選択中の仮想パスマウントを削除し、マウント一覧を再読み込みします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note selectedMountId が未設定の場合は何もしません
+     */
     async function deleteSelectedMount() {
       if (!selectedMountId) return;
       await api(`/api/v1/mounts/${selectedMountId}`, 'DELETE');
       selectedMountId = null;
       await loadMounts();
     }
+    /**
+     * [openMountWizard] 新規仮想パスマウント追加用の 2 ステップウィザードモーダルを初期化して開きます。
+     * @returns {void} なし
+     * @note mount-wizard-modal およびウィザード内入力要素の存在を前提とします
+     */
     function openMountWizard() {
       mwizStep = 1;
       document.getElementById('mwiz-phys').value = '';
@@ -1994,7 +2489,17 @@
       updateMountWizUi();
       document.getElementById('mount-wizard-modal').classList.remove('hidden');
     }
+    /**
+     * [closeMountWizard] 新規仮想パスマウント追加ウィザードモーダルを閉じます。
+     * @returns {void} なし
+     * @note mount-wizard-modal 要素の存在を前提とします
+     */
     function closeMountWizard() { document.getElementById('mount-wizard-modal').classList.add('hidden'); }
+    /**
+     * [updateMountWizUi] マウント追加ウィザードの現在ステップに応じて表示領域とボタン状態を更新します。
+     * @returns {void} なし
+     * @note mwiz-step-1/2 およびナビゲーションボタン要素の存在を前提とします
+     */
     function updateMountWizUi() {
       document.getElementById('mwiz-step-1').classList.toggle('hidden', mwizStep !== 1);
       document.getElementById('mwiz-step-2').classList.toggle('hidden', mwizStep !== 2);
@@ -2003,7 +2508,17 @@
       document.getElementById('mwiz-btn-next').classList.toggle('hidden', mwizStep === 2);
       document.getElementById('mwiz-btn-finish').classList.toggle('hidden', mwizStep !== 2);
     }
+    /**
+     * [mwizPrev] マウント追加ウィザードのステップを 1 つ前へ戻します。
+     * @returns {void} なし
+     * @note ステップ 1 の場合は何もしません
+     */
     function mwizPrev() { if (mwizStep > 1) { mwizStep--; updateMountWizUi(); } }
+    /**
+     * [mwizNext] マウント追加ウィザードの Step 1 入力を検証し、問題なければ Step 2 へ進みます。
+     * @returns {void} なし
+     * @note 物理パスと仮想パスの両方が入力されていることを必須とします
+     */
     function mwizNext() {
       document.getElementById('mwiz-err').textContent = '';
       if (!v('mwiz-phys').trim() || !v('mwiz-vpath').trim()) {
@@ -2012,6 +2527,11 @@
       }
       mwizStep = 2; updateMountWizUi();
     }
+    /**
+     * [finishMountWizard] マウント追加ウィザードの入力内容で新規マウントを作成し、モーダルを閉じて一覧を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 作成成功時は新規マウントを選択状態にして loadMounts() と loadAcls() を実行します
+     */
     async function finishMountWizard() {
       const phys = v('mwiz-phys').split(';').map(s => s.trim()).filter(Boolean);
       const r = await api('/api/v1/mounts', 'POST', {
@@ -2038,6 +2558,11 @@
       await loadAcls();
     }
 
+    /**
+     * [onSelectAclPrincipal] ACL 対象の選択プルダウン変更時にプリンシパル種別と ID を入力欄へ反映します。
+     * @returns {void} なし
+     * @note acl-principal-select の値が 'Type|Id' 形式であることを前提とします
+     */
     function onSelectAclPrincipal() {
       const val = v('acl-principal-select');
       if (!val) return;
@@ -2046,6 +2571,11 @@
       document.getElementById('acl-pid').value = pid;
     }
 
+    /**
+     * [loadAcls] ACL ルール・ユーザー・グループ・マウント一覧を並列取得し、選択肢と ACL テーブルを描画します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note principalNameMap を更新し、一覧表示でユーザー名・グループ名を解決します
+     */
     async function loadAcls() {
       const [aRes, uRes, gRes, mRes] = await Promise.all([
         api('/api/v1/acls'), api('/api/v1/users'), api('/api/v1/groups'), api('/api/v1/mounts')
@@ -2080,6 +2610,11 @@
       }).join('');
     }
 
+    /**
+     * [saveAcl] 権限チェックボックスから 6 ビットのマスク値を算出し、ACL ルールを保存して一覧を再読み込みします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note p-read/p-list/p-write/p-del/p-ren/p-mkdir の各チェックボックス状態を使用します
+     */
     async function saveAcl() {
       let mask = 0;
       if (document.getElementById('p-read').checked) mask |= 1;
@@ -2096,16 +2631,41 @@
       await loadAcls();
     }
 
+    /**
+     * [loadQuotas] クォータ設定一覧 API を呼び出し、結果を quotas-out 要素へ出力します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note quotas-out 要素の存在を前提とします
+     */
     async function loadQuotas() { out('quotas-out', (await api('/api/v1/quotas')).data); }
+    /**
+     * [saveQuota] 入力されたプリンシパル種別・ID・上限バイト数でクォータ設定を保存します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note q-ptype・q-pid・q-max・quotas-out 要素の存在を前提とします
+     */
     async function saveQuota() {
       out('quotas-out', (await api('/api/v1/quotas', 'PUT', {
         principalType: v('q-ptype'), principalId: v('q-pid'), mountId: null, maxBytes: Number(v('q-max'))
       })).data);
     }
+    /**
+     * [runTempGc] 一時ファイルガベージコレクション API を実行し、結果を quotas-out 要素へ出力します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note quotas-out 要素の存在を前提とします
+     */
     async function runTempGc() { out('quotas-out', (await api('/api/v1/maintenance/gc-temp', 'POST')).data); }
     let settingsAddIps = [];
     let settingsExIps = [];
+    /**
+     * [togglePlainWarn] 平文 FTP 有効化チェックボックスの状態に応じてセキュリティ警告バナーの表示を切り替えます。
+     * @returns {void} なし
+     * @note plaintext-warn および s-plain 要素の存在を前提とします
+     */
     function togglePlainWarn() { document.getElementById('plaintext-warn').classList.toggle('hidden', !document.getElementById('s-plain').checked); }
+    /**
+     * [renderSettingsIpLists] 設定画面の追加サーバー IP 一覧および除外 IP 一覧のバッジリストを描画します。
+     * @returns {void} なし
+     * @note s-add-ip-list および s-ex-ip-list 要素の存在を前提とします
+     */
     function renderSettingsIpLists() {
       const render = (arr, kind) => arr.length === 0
         ? '<span class="muted">なし</span>'
@@ -2113,6 +2673,12 @@
       document.getElementById('s-add-ip-list').innerHTML = render(settingsAddIps, 'add');
       document.getElementById('s-ex-ip-list').innerHTML = render(settingsExIps, 'ex');
     }
+    /**
+     * [addSettingsIp] 設定画面の追加サーバー IP または除外 IP リストへ入力値を追加します。
+     * @param {string} kind - 対象リスト種別（'add' または 'ex'）
+     * @returns {void} なし
+     * @note 空文字や重複 IP は追加せず、追加後に入力欄をクリアします
+     */
     function addSettingsIp(kind) {
       const inp = document.getElementById(kind === 'add' ? 's-add-ip-in' : 's-ex-ip-in');
       const val = (inp.value || '').trim();
@@ -2122,16 +2688,34 @@
       inp.value = '';
       renderSettingsIpLists();
     }
+    /**
+     * [removeSettingsIp] 設定画面の追加サーバー IP または除外 IP リストから指定要素を削除します。
+     * @param {string} kind - 対象リスト種別（'add' または 'ex'）
+     * @param {number} idx - 削除する配列インデックス
+     * @returns {void} なし
+     * @note 削除後に renderSettingsIpLists() で表示を更新します
+     */
     function removeSettingsIp(kind, idx) {
       if (kind === 'add') settingsAddIps.splice(idx, 1);
       else settingsExIps.splice(idx, 1);
       renderSettingsIpLists();
     }
     const SESSION_TIMEOUT_PRESETS = [0, 30, 60, 300, 600, 1800, 3600];
+    /**
+     * [toggleCustomSessionTimeout] 管理画面セッションタイムアウトのプリセット選択に応じて任意分数入力欄の表示を切り替えます。
+     * @returns {void} なし
+     * @note s-session-timeout-preset が 'custom' の場合のみ入力欄を表示します
+     */
     function toggleCustomSessionTimeout() {
       const preset = v('s-session-timeout-preset');
       document.getElementById('s-session-timeout-custom-wrap').classList.toggle('hidden', preset !== 'custom');
     }
+    /**
+     * [applySessionTimeoutToUi] サーバーから取得したセッションタイムアウト秒数をプリセットまたは任意分数 UI へ反映します。
+     * @param {number} sec - タイムアウト秒数（0 は無期限）
+     * @returns {void} なし
+     * @note プリセットに一致しない正の秒数は分単位に丸めて 'custom' として表示します
+     */
     function applySessionTimeoutToUi(sec) {
       const n = Number(sec || 0);
       if (SESSION_TIMEOUT_PRESETS.includes(n)) {
@@ -2144,6 +2728,11 @@
       }
       toggleCustomSessionTimeout();
     }
+    /**
+     * [readSessionTimeoutSecondsFromUi] UI のセッションタイムアウト設定から送信用の秒数を読み取ります。
+     * @returns {number} タイムアウト秒数（任意分数が不正値の場合は -1）
+     * @note 'custom' 選択時は 1 分以上の数値であることを検証します
+     */
     function readSessionTimeoutSecondsFromUi() {
       const preset = v('s-session-timeout-preset');
       if (preset === 'custom') {
@@ -2154,6 +2743,11 @@
       return Number(preset || 0);
     }
 
+    /**
+     * [loadSettings] サーバー設定 API を取得し、システム設定画面の各フォーム項目と世代バッジを更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト UI の同期を行います
+     */
     async function loadSettings() {
       const r = await api('/api/v1/settings');
       out('settings-out', r.data);
@@ -2207,6 +2801,11 @@
         togglePlainWarn();
       }
     }
+    /**
+     * [saveSettings] システム設定画面の全フォーム値を収集・検証し、サーバー設定 API へ保存します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note セッションタイムアウト検証エラー時はリクエストを送信せずエラーメッセージを表示します
+     */
     async function saveSettings() {
       const explicitPort = Number(v('s-ftp'));
       const plainEnabled = document.getElementById('s-plain').checked;
@@ -2269,19 +2868,49 @@
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${r.data.generation} (適用済み)`;
       }
     }
+    /**
+     * [loadCerts] 登録済み TLS 証明書一覧 API を呼び出し、結果を certs-out 要素へ出力します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note certs-out 要素の存在を前提とします
+     */
     async function loadCerts() { out('certs-out', (await api('/api/v1/certificates')).data); }
+    /**
+     * [uploadCert] PEM 形式の証明書と秘密鍵をアップロードしてアクティブ証明書として登録します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note c-name・c-usage・c-cert・c-key・certs-out 要素の存在を前提とします
+     */
     async function uploadCert() {
       out('certs-out', (await api('/api/v1/certificates', 'POST', {
         name: v('c-name'), usage: v('c-usage'), certPem: v('c-cert'), privateKeyPem: v('c-key'), isActive: true
       })).data);
     }
+    /**
+     * [loadAdmins] 管理ユーザー一覧 API を呼び出し、結果を admins-out 要素へ出力します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note admins-out 要素の存在を前提とします
+     */
     async function loadAdmins() { out('admins-out', (await api('/api/v1/admin-users')).data); }
+    /**
+     * [createAdmin] 指定されたユーザー名・パスワード・ロールで新規管理ユーザーを作成します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note a-user・a-pass・a-role・admins-out 要素の存在を前提とします
+     */
     async function createAdmin() {
       out('admins-out', (await api('/api/v1/admin-users', 'POST', {
         username: v('a-user'), password: v('a-pass'), role: v('a-role'), ed25519PublicKeyBase64: null, keyIdentifier: null
       })).data);
     }
+    /**
+     * [loadAudits] 監査ログ一覧 API を呼び出し、結果を audit-out 要素へ出力します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note audit-out 要素の存在を前提とします
+     */
     async function loadAudits() { out('audit-out', (await api('/api/v1/audit-logs')).data); }
+    /**
+     * [verifyAudit] 監査ログのハッシュチェーン整合性検証 API を実行し、結果を audit-out 要素へ出力します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note audit-out 要素の存在を前提とします
+     */
     async function verifyAudit() { out('audit-out', (await api('/api/v1/audit-logs/verify-integrity', 'POST')).data); }
 
     window.addEventListener('DOMContentLoaded', async () => {

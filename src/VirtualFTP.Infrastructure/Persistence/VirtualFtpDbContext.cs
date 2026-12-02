@@ -1,9 +1,24 @@
+// ============================================================================
+// ファイル名 : VirtualFtpDbContext.cs
+// 機能概要   : VirtualFTP の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using VirtualFTP.Infrastructure.Persistence.Entities;
 
 namespace VirtualFTP.Infrastructure.Persistence;
 
+/// <summary>
+/// [VirtualFtpDbContext] VirtualFTP の永続化データモデルとテーブルマッピングを管理する Entity Framework Core コンテキストです。
+/// </summary>
+/// <param name="options">DbContext の構成オプション。</param>
+/// <remarks>
+/// 注意点：スレッドセーフではないため、1 スコープ・1 論理操作ごとにインスタンスを分離して使用してください。
+/// </remarks>
 public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> options) : DbContext(options)
 {
     public DbSet<FtpUserEntity> FtpUsers => Set<FtpUserEntity>();
@@ -18,6 +33,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
 
+    /// <summary>
+    /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：SQLite プロバイダ使用時は <see cref="DateTimeOffset"/> の ISO-8601 文字列変換コンバータを自動適用します。
+    /// </remarks>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureFtpUsers(modelBuilder);
@@ -38,6 +60,14 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         }
     }
 
+    /// <summary>
+    /// [EnsureSqliteWalModeAsync] SQLite 使用時に WAL（Write-Ahead Logging）ジャーナルモードを有効化します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期実行を表す <see cref="Task"/>。</returns>
+    /// <remarks>
+    /// 注意点：SQLite 以外のプロバイダでは何も行いません。データベース設定を変更する副作用があります。
+    /// </remarks>
     public async Task EnsureSqliteWalModeAsync(CancellationToken ct = default)
     {
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
@@ -46,6 +76,14 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         }
     }
 
+    /// <summary>
+    /// [EnsureSqliteSchemaColumnsAsync] 既存の SQLite テーブルに対し、後から追加された必須カラムが欠落している場合に補完します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期実行を表す <see cref="Task"/>。</returns>
+    /// <remarks>
+    /// 注意点：SQLite 以外のプロバイダでは何も行いません。テーブルへ ALTER TABLE ADD COLUMN を実行する副作用があります。
+    /// </remarks>
     public async Task EnsureSqliteSchemaColumnsAsync(CancellationToken ct = default)
     {
         if (Database.ProviderName != "Microsoft.EntityFrameworkCore.Sqlite")
@@ -86,6 +124,16 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             ct);
     }
 
+    /// <summary>
+    /// [EnsureTableColumnsAsync] 指定された SQLite テーブルの既存カラムを確認し、不足しているカラムを追加します。
+    /// </summary>
+    /// <param name="tableName">検査および変更対象のテーブル名。</param>
+    /// <param name="requiredColumns">必須カラム名と SQL カラム定義のタプル一覧。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期実行を表す <see cref="Task"/>。</returns>
+    /// <remarks>
+    /// 注意点：このメソッド内で接続を開いた場合は処理終了時に必ずクローズします。<paramref name="tableName"/> およびカラム定義は信頼済み定数のみを渡してください。
+    /// </remarks>
     private async Task EnsureTableColumnsAsync(
         string tableName,
         IReadOnlyList<(string ColumnName, string ColumnDefinition)> requiredColumns,
@@ -133,6 +181,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         }
     }
 
+    /// <summary>
+    /// [ConfigureFtpUsers] <see cref="FtpUserEntity"/> のテーブルおよび制約・インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureFtpUsers(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<FtpUserEntity>(b =>
@@ -164,6 +219,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureFtpGroups] <see cref="FtpGroupEntity"/> のテーブルおよび一意制約を構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureFtpGroups(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<FtpGroupEntity>(b =>
@@ -178,6 +240,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureFtpUserGroups] <see cref="FtpUserGroupEntity"/> の複合主キーおよび外部キー関連を構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：ユーザーまたはグループ削除時はカスケード削除されます。
+    /// </remarks>
     private static void ConfigureFtpUserGroups(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<FtpUserGroupEntity>(b =>
@@ -192,6 +261,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureMounts] <see cref="MountEntity"/> のテーブルおよび一意制約を構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureMounts(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<MountEntity>(b =>
@@ -218,6 +294,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureAclEntries] <see cref="AclEntryEntity"/> のテーブルおよび検索用インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureAclEntries(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AclEntryEntity>(b =>
@@ -236,6 +319,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureQuotas] <see cref="QuotaEntity"/> のテーブル、複合一意制約およびマウント外部キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：マウント削除時は対応するクォータもカスケード削除されます。
+    /// </remarks>
     private static void ConfigureQuotas(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<QuotaEntity>(b =>
@@ -255,6 +345,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureAdminUsers] <see cref="AdminUserEntity"/> のテーブルおよびユーザー名の一意制約を構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureAdminUsers(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AdminUserEntity>(b =>
@@ -273,6 +370,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureAdminCredentials] <see cref="AdminCredentialEntity"/> のテーブル、キー識別子インデックスおよび管理者ユーザー関連を構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：管理者ユーザー削除時は資格情報もカスケード削除されます。
+    /// </remarks>
     private static void ConfigureAdminCredentials(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AdminCredentialEntity>(b =>
@@ -291,6 +395,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureCertificates] <see cref="CertificateEntity"/> のテーブルマッピングを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureCertificates(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<CertificateEntity>(b =>
@@ -307,6 +418,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureSettings] <see cref="SettingEntity"/> のテーブルおよび主キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureSettings(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SettingEntity>(b =>
@@ -320,6 +438,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ConfigureAuditLogs] <see cref="AuditLogEntity"/> のテーブルおよび発生日時インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static void ConfigureAuditLogs(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AuditLogEntity>(b =>
@@ -340,6 +465,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         });
     }
 
+    /// <summary>
+    /// [ApplySqliteDateTimeOffsetConverters] 全エンティティの <see cref="DateTimeOffset"/> および null 許容型プロパティに UTC ISO-8601 文字列変換コンバータを適用します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：SQLite での日時ソートおよび比較精度を確保するための構成です。
+    /// </remarks>
     private static void ApplySqliteDateTimeOffsetConverters(ModelBuilder modelBuilder)
     {
         var dtoConverter = new ValueConverter<DateTimeOffset, string>(

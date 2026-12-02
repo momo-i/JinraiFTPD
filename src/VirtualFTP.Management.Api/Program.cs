@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : Program.cs
+// 機能概要   : VirtualFTP 管理 API スタンドアロンホストの起動エントリポイントおよび DB・ミドルウェア初期化処理
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using Microsoft.EntityFrameworkCore;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Management.Api;
@@ -31,4 +39,7 @@ app.UseVirtualFtpManagementApi();
 
 await app.RunAsync();
 
+/// <summary>
+/// [Program] WebApplicationFactory 等の統合テストから参照されるエントリポイント部分クラスです。
+/// </summary>
 public sealed partial class Program;

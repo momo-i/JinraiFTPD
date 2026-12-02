@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : UnionMountIpcTests.cs
+// 機能概要   : Union マウントおよび未マウントルートの合成挙動に関する IPC 統合テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Security.Principal;
@@ -22,6 +30,9 @@ using ProtoErrorCode = VirtualFTP.Contracts.Ipc.V1.ErrorCode;
 
 namespace VirtualFTP.IntegrationTests.Ipc;
 
+/// <summary>
+/// 複数ストレージプロバイダーを統合する Union マウントと仮想ルート合成を IPC 経由で検証する統合テストクラスです。
+/// </summary>
 public sealed class UnionMountIpcTests : IAsyncLifetime
 {
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"vftp_union_it_{Guid.NewGuid():N}");
@@ -32,6 +43,13 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
     private GrpcChannel? _channel;
     private EngineControlService.EngineControlServiceClient? _client;
 
+    /// <summary>
+    /// [InitializeAsync] 2 つのローカルディレクトリ、Kestrel gRPC ホスト、およびテスト用エンジン登録を初期化します。
+    /// </summary>
+    /// <returns>初期化完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：doc1 と doc2 に重複ファイル alpha.txt および片側のみの beta.txt を生成します。
+    /// </remarks>
     public async Task InitializeAsync()
     {
         string dir1 = Path.Combine(_tempRoot, "doc1");
@@ -88,6 +106,13 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
         });
     }
 
+    /// <summary>
+    /// [DisposeAsync] gRPC チャネル、WebApplication および一時テストディレクトリを破棄・削除します。
+    /// </summary>
+    /// <returns>解放処理の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task DisposeAsync()
     {
         _channel?.Dispose();
@@ -99,6 +124,13 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
         if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true);
     }
 
+    /// <summary>
+    /// [IT_UnionMount_SynthesizesUnmountedRootAndMergesDirectories] 未マウントの "/" 合成、"/document" 内の重複排除マージ、および後続プロバイダーからの読み取りを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT_UnionMount_SynthesizesUnmountedRootAndMergesDirectories()
     {
@@ -170,6 +202,13 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
         });
     }
 
+    /// <summary>
+    /// [CreateIpcChannel] Named Pipe または Unix Domain Socket 経由でホストに接続する gRPC チャネルを生成します。
+    /// </summary>
+    /// <returns>構成済みの GrpcChannel インスタンス。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し側または DisposeAsync で破棄する必要があります。
+    /// </remarks>
     private GrpcChannel CreateIpcChannel()
     {
         var handler = new SocketsHttpHandler
@@ -190,19 +229,48 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler });
     }
 
+    /// <summary>
+    /// 任意のユーザー名・パスワードで認証成功を返す Union マウントテスト用認証クラスです。
+    /// </summary>
+    /// <param name="userId">認証結果に設定するユーザー ID。</param>
     private sealed class UnionTestAuthenticator(Guid userId) : IUserAuthenticator
     {
+        /// <summary>
+        /// [AuthenticateAsync] 指定されたユーザー名と固定ルートホームを持つ認証成功結果を返します。
+        /// </summary>
+        /// <param name="username">ユーザー名。</param>
+        /// <param name="password">パスワード（検証せず受け入れます）。</param>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>常に成功となる AuthenticatedUser 結果。</returns>
+        /// <remarks>
+        /// 注意点：テスト用モックのため資格情報チェックを行いません。
+        /// </remarks>
         public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(string username, string password, CancellationToken ct = default) =>
             Task.FromResult(VfsResult<AuthenticatedUser>.Success(
                 new AuthenticatedUser(userId, username, new VirtualPath("/"), 0, [])));
     }
 
+    /// <summary>
+    /// "/document" パスに p1 と p2 の 2 つのプロバイダーを割り当てた Union マウント用コンテキストプロバイダーです。
+    /// </summary>
+    /// <param name="mountId">マウント ID。</param>
+    /// <param name="ownerUserId">所有者ユーザー ID。</param>
+    /// <param name="p1">優先順位 1 のローカルストレージプロバイダー。</param>
+    /// <param name="p2">追加のローカルストレージプロバイダー。</param>
     private sealed class UnionTestVfsContextProvider(
         Guid mountId,
         Guid ownerUserId,
         LocalStorageProvider p1,
         LocalStorageProvider p2) : IVfsContextProvider
     {
+        /// <summary>
+        /// [GetMountsAsync] "/document" 向けの Union マウント定義一覧を返します。
+        /// </summary>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>MountContext の読み取り専用リスト。</returns>
+        /// <remarks>
+        /// 注意点：特になし。
+        /// </remarks>
         public Task<IReadOnlyList<MountContext>> GetMountsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<MountContext>>(
             [
@@ -217,9 +285,28 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
                     OwnerPermissionsMask: 63),
             ]);
 
+        /// <summary>
+        /// [GetAclEntriesAsync] 空の ACL エントリ一覧を返します。
+        /// </summary>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>空の ACL エントリリスト。</returns>
+        /// <remarks>
+        /// 注意点：所有者権限マスクのみで認可を検証するため、ACL リストは空です。
+        /// </remarks>
         public Task<IReadOnlyList<AclEntryRule>> GetAclEntriesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AclEntryRule>>([]);
 
+        /// <summary>
+        /// [GetEffectiveQuotaAsync] テスト用の有効クォータ設定（常に null）を返します。
+        /// </summary>
+        /// <param name="userId">対象ユーザー ID。</param>
+        /// <param name="groupIds">所属グループ ID 一覧。</param>
+        /// <param name="mId">対象マウント ID。</param>
+        /// <param name="ct">非同期操作をキャンセルするためのトークン。</param>
+        /// <returns>常に null を返すタスク。</returns>
+        /// <remarks>
+        /// 注意点：特になし。
+        /// </remarks>
         public Task<QuotaDefinition?> GetEffectiveQuotaAsync(Guid userId, IReadOnlyList<Guid> groupIds, Guid mId, CancellationToken ct = default) =>
             Task.FromResult<QuotaDefinition?>(null);
     }

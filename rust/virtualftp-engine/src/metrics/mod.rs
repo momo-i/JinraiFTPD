@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : mod.rs
+//! 機能概要   : エンジンの接続数・転送量メトリクス集計およびホストへの定期報告機能
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,10 +23,29 @@ pub struct EngineMetrics {
 }
 
 impl EngineMetrics {
+    /// [snapshot_active_connections] 現在のアクティブ接続数のスナップショットを取得します。
+    ///
+    /// # 戻り値
+    /// 現在のアクティブ接続数（`u64`）を返します。
+    ///
+    /// # 注意点
+    /// `Ordering::Relaxed` によるアトミック読み込みを行います。
     pub fn snapshot_active_connections(&self) -> u64 {
         self.active_connections.load(Ordering::Relaxed)
     }
 
+    /// [spawn_reporter] 2 秒間隔でホストへエンジンステータス（メトリクス）を報告するバックグラウンドタスクを起動します。
+    ///
+    /// # 引数
+    /// * `ipc` - 報告送信に使用する IPC クライアント
+    /// * `active_config_generation` - 現在適用中の設定世代番号
+    /// * `shutdown` - 報告ループを停止するためのキャンセルトークン
+    ///
+    /// # 戻り値
+    /// 起動された Tokio タスクの `JoinHandle<()>` を返します。
+    ///
+    /// # 注意点
+    /// `shutdown` がキャンセルされると即座にループを終了します。RPC 送信エラーは無視して次回周期まで継続します。
     pub fn spawn_reporter(
         self: Arc<Self>,
         ipc: IpcClient,

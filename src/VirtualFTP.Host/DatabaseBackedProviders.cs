@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : DatabaseBackedProviders.cs
+// 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,16 +23,45 @@ using VirtualFTP.Vfs;
 
 namespace VirtualFTP.Host;
 
+/// <summary>
+/// データベース上の FTP ユーザー情報およびパスワードハッシュを用いてユーザー認証を行うプロバイダーです。
+/// </summary>
+/// <param name="scopeFactory">リクエストごとに DbContext を解決するためのサービススコープファクトリー。</param>
+/// <param name="passwordHasher">Argon2id パスワードハッシュの検証を行うハッシャー。</param>
+/// <remarks>
+/// 注意点：スコープ単位で DbContext を生成するため、シングルトンサービスとして安全に利用できます。
+/// </remarks>
 internal sealed class DbUserAuthenticator(
     IServiceScopeFactory scopeFactory,
     PasswordHasher passwordHasher) : IUserAuthenticator
 {
+    /// <summary>
+    /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="password">入力された平文パスワード。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>認証結果および成功時の AuthenticatedUser を含む VfsResult。</returns>
+    /// <remarks>
+    /// 注意点：内部的に clientIp を null としてオーバーロードへ委譲します。
+    /// </remarks>
     public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
         string username,
         string password,
         CancellationToken ct = default) =>
         AuthenticateAsync(username, password, null, ct);
 
+    /// <summary>
+    /// [AuthenticateAsync] ユーザー名、パスワード、および接続元 IP アドレスを検証してユーザー認証を行います。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="password">入力された平文パスワード。</param>
+    /// <param name="clientIp">接続元クライアントの IP アドレス。未指定時は null。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>認証結果および成功時の AuthenticatedUser を含む VfsResult。</returns>
+    /// <remarks>
+    /// 注意点：有効期限切れおよび IP アクセス制限を検証し、認証成功時は LastOnlineAt をデータベースへ保存します。
+    /// </remarks>
     public async Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
         string username,
         string password,
@@ -97,6 +134,15 @@ internal sealed class DbUserAuthenticator(
             user.DownloadSpeedLimitKbps));
     }
 
+    /// <summary>
+    /// [IsIpAllowed] 許可・拒否ルール文字列に基づき、クライアント IP の接続可否を判定します。
+    /// </summary>
+    /// <param name="allowedPatterns">改行・カンマ・セミコロン区切りの IP パターン群（先頭 ! は拒否ルール）。</param>
+    /// <param name="clientIp">判定対象のクライアント IP アドレス。</param>
+    /// <returns>接続を許可する場合は true、拒否する場合は false。</returns>
+    /// <remarks>
+    /// 注意点：拒否ルール（! プレフィックス）が優先して評価され、パターン未指定時は true を返します。
+    /// </remarks>
     private static bool IsIpAllowed(string allowedPatterns, string? clientIp)
     {
         if (string.IsNullOrWhiteSpace(allowedPatterns) || string.IsNullOrWhiteSpace(clientIp))
@@ -130,6 +176,15 @@ internal sealed class DbUserAuthenticator(
         return allowRules.Count == 0 || allowRules.Any(p => MatchIpPattern(p, ip));
     }
 
+    /// <summary>
+    /// [MatchIpPattern] 単一の IP パターン（完全一致または末尾ワイルドカード *）が対象 IP に一致するか判定します。
+    /// </summary>
+    /// <param name="pattern">評価する IP パターン文字列。</param>
+    /// <param name="ip">比較対象の IP アドレス文字列。</param>
+    /// <returns>パターンに一致する場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：大文字・小文字を区別せず比較します。
+    /// </remarks>
     private static bool MatchIpPattern(string pattern, string ip)
     {
         if (string.IsNullOrEmpty(pattern))
@@ -151,8 +206,25 @@ internal sealed class DbUserAuthenticator(
     }
 }
 
+/// <summary>
+/// ユーザーごとのアップロードおよびダウンロード累計バイト数をデータベースへアトミックに加算記録するレコーダーです。
+/// </summary>
+/// <param name="scopeFactory">DbContext を解決するためのサービススコープファクトリー。</param>
+/// <remarks>
+/// 注意点：ExecuteUpdateAsync を用いてデータベース側で加算更新を行います。
+/// </remarks>
 internal sealed class DbUserTransferStatsRecorder(IServiceScopeFactory scopeFactory) : IUserTransferStatsRecorder
 {
+    /// <summary>
+    /// [RecordUploadAsync] 指定したユーザーのアップロード累計バイト数をデータベースへ加算記録します。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="bytes">加算するアップロードバイト数。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>更新処理の完了を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：bytes が 0 以下の場合はデータベース更新を行いません。
+    /// </remarks>
     public async Task RecordUploadAsync(Guid userId, long bytes, CancellationToken ct = default)
     {
         if (bytes <= 0)
@@ -167,6 +239,16 @@ internal sealed class DbUserTransferStatsRecorder(IServiceScopeFactory scopeFact
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.UploadedBytes, u => u.UploadedBytes + bytes), ct);
     }
 
+    /// <summary>
+    /// [RecordDownloadAsync] 指定したユーザーのダウンロード累計バイト数をデータベースへ加算記録します。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="bytes">加算するダウンロードバイト数。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>更新処理の完了を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：bytes が 0 以下の場合はデータベース更新を行いません。
+    /// </remarks>
     public async Task RecordDownloadAsync(Guid userId, long bytes, CancellationToken ct = default)
     {
         if (bytes <= 0)
@@ -182,10 +264,25 @@ internal sealed class DbUserTransferStatsRecorder(IServiceScopeFactory scopeFact
     }
 }
 
+/// <summary>
+/// データベースから有効なマウント定義、ACL ルール、およびクォータ定義を取得する VFS コンテキストプロバイダーです。
+/// </summary>
+/// <param name="scopeFactory">DbContext を解決するためのサービススコープファクトリー。</param>
+/// <remarks>
+/// 注意点：ローカルストレージプロバイダーは物理パス単位で ConcurrentDictionary にキャッシュされます。
+/// </remarks>
 internal sealed class DbVfsContextProvider(IServiceScopeFactory scopeFactory) : IVfsContextProvider
 {
     private readonly ConcurrentDictionary<string, LocalStorageProvider> _providerCache = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// [GetMountsAsync] 有効なローカルマウント一覧をデータベースから取得し、ストレージプロバイダーを紐付けた MountContext 一覧を返します。
+    /// </summary>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>有効なマウントコンテキストの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：セミコロン区切りで複数パスが設定されている場合はユニオン構成として追加プロバイダーを設定します。
+    /// </remarks>
     public async Task<IReadOnlyList<MountContext>> GetMountsAsync(CancellationToken ct = default)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -244,6 +341,14 @@ internal sealed class DbVfsContextProvider(IServiceScopeFactory scopeFactory) : 
         return result;
     }
 
+    /// <summary>
+    /// [GetAclEntriesAsync] データベースに登録されているすべての ACL エントリを取得し、ドメインモデルへ変換します。
+    /// </summary>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>ACL ルールの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：PrincipalType または Effect のパースに失敗した場合はそれぞれ User / Deny にフォールバックします。
+    /// </remarks>
     public async Task<IReadOnlyList<AclEntryRule>> GetAclEntriesAsync(CancellationToken ct = default)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -263,6 +368,17 @@ internal sealed class DbVfsContextProvider(IServiceScopeFactory scopeFactory) : 
             e.InheritToChildren)).ToList();
     }
 
+    /// <summary>
+    /// [GetEffectiveQuotaAsync] 指定したユーザーおよびマウントに適用される有効なクォータ定義をデータベースから取得します。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="groupIds">ユーザーが所属するグループ識別子の一覧。</param>
+    /// <param name="mountId">対象マウントの識別子。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>該当する QuotaDefinition。設定が存在しない場合は null。</returns>
+    /// <remarks>
+    /// 注意点：ユーザー単位かつ指定マウントまたは全マウント共通（MountId が null）のクォータを検索します。
+    /// </remarks>
     public async Task<QuotaDefinition?> GetEffectiveQuotaAsync(
         Guid userId,
         IReadOnlyList<Guid> groupIds,
@@ -289,8 +405,23 @@ internal sealed class DbVfsContextProvider(IServiceScopeFactory scopeFactory) : 
     }
 }
 
+/// <summary>
+/// 一時ファイルガベージコレクタ向けに、現在有効なマウントおよび関連ストレージプロバイダーの一覧を提供するアクセサーです。
+/// </summary>
+/// <param name="vfsContextProvider">マウント情報を取得する VFS コンテキストプロバイダー。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 internal sealed class DbMountStorageAccessor(IVfsContextProvider vfsContextProvider) : IMountStorageAccessor
 {
+    /// <summary>
+    /// [GetEnabledMountsAsync] 有効なすべてのマウントとその全ストレージプロバイダーを GC 対象ターゲット一覧として取得します。
+    /// </summary>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>TempFileGcMountTarget の読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public async Task<IReadOnlyList<TempFileGcMountTarget>> GetEnabledMountsAsync(CancellationToken ct = default)
     {
         IReadOnlyList<MountContext> mounts = await vfsContextProvider.GetMountsAsync(ct);

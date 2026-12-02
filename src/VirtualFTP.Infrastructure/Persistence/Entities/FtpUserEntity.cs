@@ -1,5 +1,16 @@
+// ============================================================================
+// ファイル名 : FtpUserEntity.cs
+// 機能概要   : FTP/FTPS 接続ユーザーアカウント・帯域制限・統計情報を永続化するエンティティクラス
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 namespace VirtualFTP.Infrastructure.Persistence.Entities;
 
+/// <summary>
+/// FTP ユーザーの認証情報、ホームパス、同時接続数・帯域制限および通信量統計を保持するデータベースエンティティです。
+/// </summary>
 public sealed class FtpUserEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();

@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : LoadAndRecoveryE2ETests.cs
+// 機能概要   : 負荷・バックプレッシャー・障害復旧に関する E2E テスト（PT-001〜PT-005）
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -10,8 +18,18 @@ using VirtualFTP.Management.Api.Security;
 
 namespace VirtualFTP.IntegrationTests.E2E;
 
+/// <summary>
+/// 負荷耐性、バックプレッシャー制御、およびプロセス障害復旧を検証する E2E テストクラスです。
+/// </summary>
 public sealed class LoadAndRecoveryE2ETests
 {
+    /// <summary>
+    /// [PT001_PT002_ConcurrentFtpsUploadsAndDownloads_ZeroDataCorruption] 複数クライアントによる FTPS 並列アップロードとダウンロードでデータ破損が発生しないことを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：実プロセス（Engine）および一時ディレクトリを起動するため、実行環境で Rust エンジンバイナリがビルド済みである必要があります。
+    /// </remarks>
     [Fact]
     public async Task PT001_PT002_ConcurrentFtpsUploadsAndDownloads_ZeroDataCorruption()
     {
@@ -40,6 +58,13 @@ public sealed class LoadAndRecoveryE2ETests
         await Task.WhenAll(tasks);
     }
 
+    /// <summary>
+    /// [PT003_SlowClientDownload_BackpressureBoundsHostMemory] 低速クライアントへの大容量ファイル配信時にバックプレッシャーにより Host ヒープ増加が抑制されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：100 MiB の一時ファイルを生成し、GC.GetTotalMemory によりメモリ増加量を計測します。
+    /// </remarks>
     [Fact]
     public async Task PT003_SlowClientDownload_BackpressureBoundsHostMemory()
     {
@@ -69,6 +94,13 @@ public sealed class LoadAndRecoveryE2ETests
         (memoryAfter - memoryBefore).Should().BeLessThan(64L * 1024 * 1024);
     }
 
+    /// <summary>
+    /// [PT004_KilledEngineProcess_IsRestartedAndAcceptsNewConnections] Engine プロセス強制終了後に再起動することで新規接続を正常に受け付けることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：副作用としてテストフィクスチャ内の Engine プロセスを強制終了および再起動します。
+    /// </remarks>
     [Fact]
     public async Task PT004_KilledEngineProcess_IsRestartedAndAcceptsNewConnections()
     {
@@ -93,6 +125,13 @@ public sealed class LoadAndRecoveryE2ETests
         await ConnectAndLoginAsync(ftp2, fx.FtpPort, "alice", "AlicePass!123");
     }
 
+    /// <summary>
+    /// [PT005_HostStopped_EngineDegradesSafelyWith421] Host 停止時に Engine が IPC 依存コマンドに対して 421 応答で安全に縮退することを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：Host 停止後に短時間の待機を行い、即時 421 またはコマンド実行時 421 のいずれかを許容します。
+    /// </remarks>
     [Fact]
     public async Task PT005_HostStopped_EngineDegradesSafelyWith421()
     {
@@ -129,6 +168,16 @@ public sealed class LoadAndRecoveryE2ETests
         }
     }
 
+    /// <summary>
+    /// [ProvisionBasicAsync] 管理 API を通じて管理者ブートストラップ、マウント作成、FTP ユーザーおよびフル権限 ACL の初期設定を行います。
+    /// </summary>
+    /// <param name="fx">テスト実行中の E2E フィクスチャ。</param>
+    /// <param name="user">作成する FTP ユーザー名。</param>
+    /// <param name="pass">作成する FTP ユーザーのパスワード。</param>
+    /// <returns>プロビジョニング処理の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：HTTP 応答が失敗ステータスコードの場合は EnsureSuccessStatusCode により例外がスローされます。
+    /// </remarks>
     private static async Task ProvisionBasicAsync(VirtualFtpE2EFixture fx, string user, string pass)
     {
         var sessions = fx.HostApp.Services.GetRequiredService<ManagementSessionService>();
@@ -169,6 +218,17 @@ public sealed class LoadAndRecoveryE2ETests
         (await fx.ManagementClient.SendAsync(aclReq)).EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// [ConnectAndLoginAsync] 指定した FTP ポートへ接続し、Explicit FTPS（AUTH TLS / PBSZ 0 / PROT P）でログインします。
+    /// </summary>
+    /// <param name="ftp">接続に使用するテスト用 FTP クライアント。</param>
+    /// <param name="port">接続先 FTP ポート番号。</param>
+    /// <param name="user">ログインユーザー名。</param>
+    /// <param name="pass">ログインパスワード。</param>
+    /// <returns>ログイン完了までの非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：各コマンドの応答コードが期待値と一致しない場合はテストアサーションにより失敗します。
+    /// </remarks>
     private static async Task ConnectAndLoginAsync(FtpTestClient ftp, int port, string user, string pass)
     {
         (await ftp.ConnectAsync("127.0.0.1", port)).Should().StartWith("220");
@@ -179,6 +239,16 @@ public sealed class LoadAndRecoveryE2ETests
         (await ftp.CommandAsync($"PASS {pass}")).Should().StartWith("230");
     }
 
+    /// <summary>
+    /// [WaitForPortAsync] 指定されたホストおよびポートが TCP 接続を受け付ける状態になるまで待機します。
+    /// </summary>
+    /// <param name="host">接続先ホスト名または IP アドレス。</param>
+    /// <param name="port">待機対象の TCP ポート番号。</param>
+    /// <param name="timeout">待機タイムアウト時間。</param>
+    /// <returns>接続可能になった時点で完了するタスク。</returns>
+    /// <remarks>
+    /// 注意点：タイムアウト時間内に接続できない場合は TimeoutException をスローします。
+    /// </remarks>
     private static async Task WaitForPortAsync(string host, int port, TimeSpan timeout)
     {
         DateTime deadline = DateTime.UtcNow + timeout;

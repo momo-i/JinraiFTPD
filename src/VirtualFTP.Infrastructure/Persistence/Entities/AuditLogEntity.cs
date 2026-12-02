@@ -1,5 +1,16 @@
+// ============================================================================
+// ファイル名 : AuditLogEntity.cs
+// 機能概要   : ハッシュチェーン連結情報を含む監査ログエントリを永続化するエンティティクラス
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 namespace VirtualFTP.Infrastructure.Persistence.Entities;
 
+/// <summary>
+/// 操作主体・アクション・結果および改ざん検知用ハッシュチェーンを保持する監査ログエンティティです。
+/// </summary>
 public sealed class AuditLogEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();

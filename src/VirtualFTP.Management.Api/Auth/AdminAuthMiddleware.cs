@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : AdminAuthMiddleware.cs
+// 機能概要   : 管理 API 向けの RBAC 定数定義および Bearer / API トークン / Cookie 認証・CSRF 検証ミドルウェア
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using VirtualFTP.Infrastructure.Persistence;
@@ -6,6 +14,9 @@ using VirtualFTP.Management.Api.Security;
 
 namespace VirtualFTP.Management.Api.Auth;
 
+/// <summary>
+/// [ManagementRbac] 管理 API で使用するロール名および認可ポリシー名の定数を定義します。
+/// </summary>
 public static class ManagementRbac
 {
     public const string RoleSuperAdmin = "SuperAdmin";
@@ -17,10 +28,27 @@ public static class ManagementRbac
     public const string PolicySuperAdminOnly = "SuperAdminOnly";
 }
 
+/// <summary>
+/// [AdminAuthMiddleware] HTTP リクエストの Bearer トークン、API トークン、またはセッション Cookie を検証し、認証済みプリンシパルを設定するミドルウェアです。
+/// </summary>
+/// <param name="next">次のミドルウェアデリゲート。</param>
+/// <remarks>
+/// 注意点：Cookie 認証かつ状態変更メソッドの場合は CSRF ヘッダーまたは同一 Origin の検証を行い、失敗時は 403 Forbidden を返却します。
+/// </remarks>
 public sealed class AdminAuthMiddleware(RequestDelegate next)
 {
     public const string SessionTokenItemKey = "JinraiSessionToken";
 
+    /// <summary>
+    /// [InvokeAsync] リクエストごとの認証・CSRF 検証を実行し、次のミドルウェアへ処理を引き継ぎます。
+    /// </summary>
+    /// <param name="context">現在の HTTP コンテキスト。</param>
+    /// <param name="sessionService">管理セッション検証サービス。</param>
+    /// <param name="dbContext">API トークン照合に使用するデータベースコンテキスト。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：認証成功時は context.User および必要に応じ context.Items[SessionTokenItemKey] を設定します。Cookie 認証で状態変更リクエストかつ CSRF 検証に失敗した場合は後続処理を実行せず 403 応答を返します。
+    /// </remarks>
     public async Task InvokeAsync(
         HttpContext context,
         ManagementSessionService sessionService,
@@ -72,6 +100,14 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
         await next(context);
     }
 
+    /// <summary>
+    /// [ExtractBearerToken] Authorization ヘッダーまたはクエリパラメータ access_token から Bearer トークンを抽出します。
+    /// </summary>
+    /// <param name="request">HTTP リクエスト。</param>
+    /// <returns>抽出されたトークン文字列。存在しない場合は null。</returns>
+    /// <remarks>
+    /// 注意点：WebSocket 接続時のフォールバックとしてクエリ文字列の access_token も参照します。
+    /// </remarks>
     internal static string? ExtractBearerToken(HttpRequest request)
     {
         string auth = request.Headers.Authorization.ToString();
@@ -89,12 +125,28 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
         return null;
     }
 
+    /// <summary>
+    /// [IsStateChangingMethod] HTTP メソッドが状態変更を伴うメソッド（POST / PUT / DELETE / PATCH）かを判定します。
+    /// </summary>
+    /// <param name="method">HTTP メソッド名。</param>
+    /// <returns>状態変更を伴うメソッドの場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static bool IsStateChangingMethod(string method) =>
         HttpMethods.IsPost(method)
         || HttpMethods.IsPut(method)
         || HttpMethods.IsDelete(method)
         || HttpMethods.IsPatch(method);
 
+    /// <summary>
+    /// [HasValidCsrfHeaderOrSameOrigin] 期待される CSRF 防止ヘッダーまたはリクエストと同一の Origin ヘッダーが含まれているかを検証します。
+    /// </summary>
+    /// <param name="request">検証対象の HTTP リクエスト。</param>
+    /// <returns>有効な CSRF ヘッダーまたは同一 Origin の場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：Origin ヘッダー比較時はスキーム・ホスト・ポート（デフォルトポート補完含む）の一致を厳密に確認します。
+    /// </remarks>
     private static bool HasValidCsrfHeaderOrSameOrigin(HttpRequest request)
     {
         if (request.Headers.TryGetValue(ManagementSessionService.CsrfHeaderName, out var xrw))
@@ -127,6 +179,17 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
         return false;
     }
 
+    /// <summary>
+    /// [BuildPrincipal] 管理者 ID・ユーザー名・ロール・認証種別から ClaimsPrincipal を構築します。
+    /// </summary>
+    /// <param name="adminId">管理者ユーザー ID。</param>
+    /// <param name="username">管理者ユーザー名。</param>
+    /// <param name="role">割り当てられたロール名。</param>
+    /// <param name="authType">認証方式を表す識別文字列。</param>
+    /// <returns>構築された ClaimsPrincipal インスタンス。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static ClaimsPrincipal BuildPrincipal(Guid adminId, string username, string role, string authType)
     {
         var claims = new[]

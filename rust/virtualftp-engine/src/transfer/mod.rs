@@ -1,3 +1,11 @@
+//! ============================================================================
+//! ファイル名 : mod.rs
+//! 機能概要   : ストリーミング形式のダウンロード・アップロード転送処理および帯域幅制限（TokenBucket）
+//! 作成者     : momo-i
+//! 作成日     : 2026-11-21
+//! 更新日     : 2026-11-21
+//! ============================================================================
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -35,6 +43,16 @@ pub struct TokenBucket {
 }
 
 impl TokenBucket {
+    /// [new] 指定された帯域幅上限（bps）でトークンバケットを初期化します。
+    ///
+    /// # 引数
+    /// * `rate_bps` - 1 秒あたりの許容バイト数（`0` の場合は無制限）
+    ///
+    /// # 戻り値
+    /// 初期化された `TokenBucket` を返します。
+    ///
+    /// # 注意点
+    /// 特になし。
     pub fn new(rate_bps: u64) -> Self {
         Self {
             rate_bps,
@@ -43,6 +61,17 @@ impl TokenBucket {
         }
     }
 
+    /// [consume] 指定バイト数分の送信・受信トークンを消費し、不足時は補充まで非同期待機します。
+    ///
+    /// # 引数
+    /// * `bytes` - 消費するバイト数
+    /// * `cancel` - 待機中に転送を中断するためのキャンセルトークン
+    ///
+    /// # 戻り値
+    /// トークンを確保できた場合は `Ok(())`、キャンセルされた場合は `Err(TransferError::Cancelled)` を返します。
+    ///
+    /// # 注意点
+    /// `rate_bps == 0` または `bytes == 0` の場合は待機せず即座に `Ok(())` を返します。
     pub async fn consume(
         &mut self,
         bytes: usize,
@@ -90,6 +119,20 @@ pub struct TransferRequestContext {
     pub bandwidth_limit_bps: u64,
 }
 
+/// [execute_download] ホスト IPC からファイルを読み取り、帯域制限を適用しつつデータチャネルへダウンロード転送を実行します。
+///
+/// # 引数
+/// * `ipc` - ホスト通信用 IPC クライアント
+/// * `ctx` - 転送コンテキスト情報（トークン・パス・チャンクサイズ・帯域制限）
+/// * `offset` - 読み取り開始オフセット（`REST` 指定時）
+/// * `data_stream` - クライアントとのデータチャネルストリーム
+/// * `cancel` - 転送中断用のキャンセルトークン
+///
+/// # 戻り値
+/// 転送完了時は送信総バイト数 `Ok(u64)`、エラーまたはキャンセル時は `Err(TransferError)` を返します。
+///
+/// # 注意点
+/// 成功・失敗・キャンセルの別を問わず、終了時に必ず `close_read` RPC を呼び出してリードハンドルを解放します。
 pub async fn execute_download(
     ipc: &IpcClient,
     ctx: TransferRequestContext,
@@ -193,6 +236,21 @@ pub async fn execute_download(
     transfer_result.map(|()| bytes_sent)
 }
 
+/// [execute_upload] データチャネルからデータを受信し、ホスト IPC へストリーミング書き込み・コミットを実行します。
+///
+/// # 引数
+/// * `ipc` - ホスト通信用 IPC クライアント
+/// * `ctx` - 転送コンテキスト情報（トークン・パス・チャンクサイズ・帯域制限）
+/// * `mode` - 書き込みモード（新規作成・上書き・追記等）
+/// * `resume_offset` - 再開オフセット（`REST` 指定時）
+/// * `data_stream` - クライアントとのデータチャネルストリーム
+/// * `cancel` - 転送中断用のキャンセルトークン
+///
+/// # 戻り値
+/// コミット成功時は作成・更新された `Ok(VfsEntry)`、エラーまたはキャンセル時は `Err(TransferError)` を返します。
+///
+/// # 注意点
+/// チャンクサイズは 64KiB〜256KiB にクランプされます。受信または書き込み失敗時は必ず `abort_write` RPC で一時データを破棄します。
 pub async fn execute_upload(
     ipc: &IpcClient,
     ctx: TransferRequestContext,
@@ -323,6 +381,16 @@ pub async fn execute_upload(
 
 static IDEMPOTENCY_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// [next_idempotency_key] 転送 ID と単調増加シーケンス番号から一意な冪等性キーを生成します。
+///
+/// # 引数
+/// * `transfer_id` - 対象の転送識別子
+///
+/// # 戻り値
+/// `<transfer_id>-<seq>` 形式の冪等性キー文字列を返します。
+///
+/// # 注意点
+/// プロセス内で原子的に採番されます。
 fn next_idempotency_key(transfer_id: &str) -> String {
     let seq = IDEMPOTENCY_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{transfer_id}-{seq}")

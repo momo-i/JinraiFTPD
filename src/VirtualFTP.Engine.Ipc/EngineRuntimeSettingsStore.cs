@@ -1,23 +1,72 @@
+// ============================================================================
+// ファイル名 : EngineRuntimeSettingsStore.cs
+// 機能概要   : エンジンのランタイム設定スナップショット保持および更新通知を行うストア。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-25
+// ============================================================================
+
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Contracts.Ipc.V1;
 
 namespace VirtualFTP.Engine.Ipc;
 
+/// <summary>
+/// ホスト内の最新ランタイム設定を保持し、変更時に接続中エンジンへ設定更新を通知するストアです。
+/// </summary>
+/// <param name="eventHub">設定変更通知の配信先となるイベントハブ。</param>
+/// <remarks>
+/// 注意点：スナップショットの読み書きは Volatile 操作によりスレッドセーフに行われます。
+/// </remarks>
 public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServerSettingsRuntimeNotifier
 {
     private ServerSettingsRuntimeSnapshot _current = ServerSettingsRuntimeSnapshot.CreateDefault();
 
+    /// <summary>
+    /// [Initialize] 初期設定スナップショットを設定ストアへ登録します。
+    /// </summary>
+    /// <param name="snapshot">初期化するサーバー設定ランタイムスナップショット。</param>
+    /// <remarks>
+    /// 注意点：イベントハブへの通知は行わず、ローカルの現在値のみを更新します。
+    /// </remarks>
     public void Initialize(ServerSettingsRuntimeSnapshot snapshot) =>
         Volatile.Write(ref _current, snapshot);
 
+    /// <summary>
+    /// [GetCurrentSnapshot] 現在保持しているランタイム設定スナップショットを取得します。
+    /// </summary>
+    /// <returns>現在の ServerSettingsRuntimeSnapshot。未設定の場合は null。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public ServerSettingsRuntimeSnapshot? GetCurrentSnapshot() =>
         Volatile.Read(ref _current);
 
+    /// <summary>
+    /// 現在の設定世代番号を取得します（最小値 1）。
+    /// </summary>
     public ulong ActiveGeneration => (ulong)Math.Max(1, Volatile.Read(ref _current).Generation);
 
+    /// <summary>
+    /// [BuildRuntimeLimits] 現在の設定スナップショットと IPC オプションから RuntimeLimits を構築します。
+    /// </summary>
+    /// <param name="options">デフォルトの IPC オプション値。</param>
+    /// <returns>gRPC 契約用の RuntimeLimits メッセージ。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public RuntimeLimits BuildRuntimeLimits(EngineIpcOptions options) =>
         ToRuntimeLimits(Volatile.Read(ref _current), options);
 
+    /// <summary>
+    /// [NotifySettingsUpdatedAsync] 設定スナップショットを更新し、接続中のすべてのエンジンへ設定更新イベントを配信します。
+    /// </summary>
+    /// <param name="snapshot">更新後のサーバー設定ランタイムスナップショット。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>通知送信の完了を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：現在値を即時上書きした上で非同期配信を行います。
+    /// </remarks>
     public async Task NotifySettingsUpdatedAsync(ServerSettingsRuntimeSnapshot snapshot, CancellationToken ct = default)
     {
         Volatile.Write(ref _current, snapshot);
@@ -25,6 +74,15 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
         await eventHub.PublishConfigUpdatedAsync((ulong)Math.Max(1, snapshot.Generation), limits, ct);
     }
 
+    /// <summary>
+    /// [ToRuntimeLimits] 指定されたスナップショットと IPC オプションを gRPC 用の RuntimeLimits へ変換します。
+    /// </summary>
+    /// <param name="snapshot">変換元のサーバー設定ランタイムスナップショット。</param>
+    /// <param name="options">チャンクサイズやタイムアウト等の基準 IPC オプション。</param>
+    /// <returns>境界値クランプおよびデフォルト補完済みの RuntimeLimits。</returns>
+    /// <remarks>
+    /// 注意点：ポート番号やタイムアウト値など範囲制限のある項目は自動的にクランプされます。
+    /// </remarks>
     public static RuntimeLimits ToRuntimeLimits(ServerSettingsRuntimeSnapshot snapshot, EngineIpcOptions options)
     {
         int maxBwKbps = Math.Max(snapshot.GlobalDownloadSpeedLimitKbps, snapshot.GlobalUploadSpeedLimitKbps);

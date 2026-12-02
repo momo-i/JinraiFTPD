@@ -1,19 +1,36 @@
+// ============================================================================
+// ファイル名 : AclEvaluator.cs
+// 機能概要   : 仮想パス階層に対する ACL 評価および所有者フォールバック判定ロジックを提供します。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using VirtualFTP.Core;
 
 namespace VirtualFTP.Vfs;
 
+/// <summary>
+/// ACL ルールの適用対象プリンシパル種別を表す列挙型。
+/// </summary>
 public enum AclPrincipalType
 {
     User = 1,
     Group = 2,
 }
 
+/// <summary>
+/// ACL ルールの許可または拒否効果を表す列挙型。
+/// </summary>
 public enum AclEffect
 {
     Allow = 1,
     Deny = 2,
 }
 
+/// <summary>
+/// 特定の仮想パスプレフィックスおよびプリンシパルに対するアクセス制御ルールを表すレコード。
+/// </summary>
 public sealed record AclEntryRule(
     string VirtualPathPrefix,
     AclPrincipalType PrincipalType,
@@ -22,8 +39,23 @@ public sealed record AclEntryRule(
     VfsPermission Permissions,
     bool InheritToChildren = true);
 
+/// <summary>
+/// 継承・明示的拒否優先・所有者フォールバックを考慮して VFS アクセス権限を評価するクラス。
+/// </summary>
 public sealed class AclEvaluator
 {
+    /// <summary>
+    /// [EvaluatePermission] 指定されたユーザー・グループに対して、仮想パス上の要求権限が許可されるかを評価します。
+    /// </summary>
+    /// <param name="userId">評価対象ユーザーの識別子。</param>
+    /// <param name="groupIds">ユーザーが所属するグループ識別子の一覧。</param>
+    /// <param name="normalizedVirtualPath">正規化済みの対象仮想パス。</param>
+    /// <param name="required">要求される操作権限フラグ。</param>
+    /// <param name="entries">評価対象の ACL エントリルール一覧。</param>
+    /// <returns>すべての要求権限が許可され、明示的拒否が存在しない場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：祖先パスを含め明示的な Deny が 1 つでも一致した場合は即座に false を返します。
+    /// </remarks>
     public bool EvaluatePermission(
         Guid userId,
         IReadOnlyList<Guid> groupIds,
@@ -85,6 +117,17 @@ public sealed class AclEvaluator
         return (allowedPermissions & required) == required;
     }
 
+    /// <summary>
+    /// [HasApplicableRule] 指定されたユーザー・グループおよび仮想パスに該当する ACL ルールが 1 件以上存在するかを判定します。
+    /// </summary>
+    /// <param name="userId">評価対象ユーザーの識別子。</param>
+    /// <param name="groupIds">ユーザーが所属するグループ識別子の一覧。</param>
+    /// <param name="normalizedVirtualPath">正規化済みの対象仮想パス。</param>
+    /// <param name="entries">検索対象の ACL エントリルール一覧。</param>
+    /// <returns>適用可能なルールが存在する場合は true、存在しない場合は false。</returns>
+    /// <remarks>
+    /// 注意点：継承対象となる祖先パスのルールも検査対象に含まれます。
+    /// </remarks>
     public bool HasApplicableRule(
         Guid userId,
         IReadOnlyList<Guid> groupIds,
@@ -126,6 +169,23 @@ public sealed class AclEvaluator
         return false;
     }
 
+    /// <summary>
+    /// [EvaluateWithOwnerFallback] ACL ルールを優先評価し、該当ルールが存在しない場合にマウントの所有者／グループ／その他権限マスクへフォールバックして判定します。
+    /// </summary>
+    /// <param name="userId">評価対象ユーザーの識別子。</param>
+    /// <param name="groupIds">ユーザーが所属するグループ識別子の一覧。</param>
+    /// <param name="normalizedVirtualPath">正規化済みの対象仮想パス。</param>
+    /// <param name="required">要求される操作権限フラグ。</param>
+    /// <param name="entries">評価対象の ACL エントリルール一覧。</param>
+    /// <param name="ownerUserId">リソース所有者のユーザー識別子（null 可）。</param>
+    /// <param name="ownerGroupId">リソース所有グループ識別子（null 可）。</param>
+    /// <param name="ownerPermissionsMask">所有者用権限ビットマスク。</param>
+    /// <param name="groupPermissionsMask">所有グループ用権限ビットマスク。</param>
+    /// <param name="otherPermissionsMask">その他ユーザー用権限ビットマスク。</param>
+    /// <returns>要求権限が許可される場合は true、拒否される場合は false。</returns>
+    /// <remarks>
+    /// 注意点：<paramref name="ownerUserId"/> および <paramref name="ownerGroupId"/> は null を許容します。適用可能な ACL ルールがある場合はフォールバックマスクを参照しません。
+    /// </remarks>
     public bool EvaluateWithOwnerFallback(
         Guid userId,
         IReadOnlyList<Guid> groupIds,

@@ -1,9 +1,20 @@
+// ============================================================================
+// ファイル名 : AclEvaluatorTests.cs
+// 機能概要   : AclEvaluator の明示的拒否優先・継承および既定拒否の権限評価を検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using FluentAssertions;
 using VirtualFTP.Core;
 using VirtualFTP.Vfs;
 
 namespace VirtualFTP.UnitTests.Vfs;
 
+/// <summary>
+/// <see cref="AclEvaluator"/> による VFS アクセス制御評価ルールを検証するテストクラスです。
+/// </summary>
 public sealed class AclEvaluatorTests
 {
     private readonly AclEvaluator _sut = new();
@@ -11,6 +22,12 @@ public sealed class AclEvaluatorTests
     private readonly Guid _groupA = Guid.NewGuid();
     private readonly Guid _groupB = Guid.NewGuid();
 
+    /// <summary>
+    /// [UT005_EvaluatePermission_ExplicitDenyOverridesAllow] 同一権限に対する明示的な Deny エントリが Allow エントリより優先されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UT005_EvaluatePermission_ExplicitDenyOverridesAllow()
     {
@@ -38,6 +55,12 @@ public sealed class AclEvaluatorTests
         canRead.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [UT006_EvaluatePermission_InheritsAndUnionsGroupPermissions] 祖先パスのユーザー・複数グループに対する許可権限が継承・合成されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UT006_EvaluatePermission_InheritsAndUnionsGroupPermissions()
     {
@@ -58,6 +81,12 @@ public sealed class AclEvaluatorTests
         allowed.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [UT007_EvaluatePermission_DefaultDenyWhenNoMatchingAllow] 該当する Allow エントリが存在しない場合に既定でアクセス拒否となることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UT007_EvaluatePermission_DefaultDenyWhenNoMatchingAllow()
     {

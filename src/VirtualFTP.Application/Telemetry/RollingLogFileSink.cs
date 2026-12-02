@@ -1,9 +1,20 @@
+// ============================================================================
+// ファイル名 : RollingLogFileSink.cs
+// 機能概要   : 日次・サイズ上限によるローテーションと保持期間 GC を備えたファイルログシンクを実装します。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-25
+// ============================================================================
+
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace VirtualFTP.Application.Telemetry;
 
+/// <summary>
+/// VirtualFTP 全体で使用するログレベル列挙型。
+/// </summary>
 public enum VirtualFtpLogLevel
 {
     Trace = 0,
@@ -15,8 +26,20 @@ public enum VirtualFtpLogLevel
     Fatal = 6,
 }
 
+/// <summary>
+/// ログレベル文字列と <see cref="VirtualFtpLogLevel"/> 値の相互変換を行う静的パーサークラス。
+/// </summary>
 public static class VirtualFtpLogLevelParser
 {
+    /// <summary>
+    /// [ParseOrDefault] ログレベル文字列を <see cref="VirtualFtpLogLevel"/> に変換します。
+    /// </summary>
+    /// <param name="raw">変換元のログレベル文字列（null 可）。</param>
+    /// <param name="fallback">解釈できない場合や空白時に返す既定ログレベル。</param>
+    /// <returns>変換された <see cref="VirtualFtpLogLevel"/> 値。</returns>
+    /// <remarks>
+    /// 注意点：大文字・小文字を区別せずに判定します。<paramref name="raw"/> は null を許容します。
+    /// </remarks>
     public static VirtualFtpLogLevel ParseOrDefault(string? raw, VirtualFtpLogLevel fallback = VirtualFtpLogLevel.Info)
     {
         if (string.IsNullOrWhiteSpace(raw)) return fallback;
@@ -33,6 +56,14 @@ public static class VirtualFtpLogLevelParser
         };
     }
 
+    /// <summary>
+    /// [ToLabel] 指定された <see cref="VirtualFtpLogLevel"/> に対応する大文字ラベル文字列を取得します。
+    /// </summary>
+    /// <param name="level">変換対象のログレベル。</param>
+    /// <returns>ログレベルを表す大文字ラベル文字列。</returns>
+    /// <remarks>
+    /// 注意点：未定義の列挙値が渡された場合は "INFO" を返却します。
+    /// </remarks>
     public static string ToLabel(VirtualFtpLogLevel level) => level switch
     {
         VirtualFtpLogLevel.Trace => "TRACE",
@@ -46,6 +77,9 @@ public static class VirtualFtpLogLevelParser
     };
 }
 
+/// <summary>
+/// 通常ログおよびデバッグログを日次・サイズ単位でローテーション出力するスレッドセーフなファイルシンク。
+/// </summary>
 public sealed partial class RollingLogFileSink : IDisposable
 {
     private const string NormalFilePrefix = "jinraiftpd";
@@ -72,12 +106,27 @@ public sealed partial class RollingLogFileSink : IDisposable
     private StreamWriter? _debugWriter;
     private long _debugBytes;
 
+    /// <summary>
+    /// [RollingLogFileSink] <see cref="RollingLogFileSink"/> の新しいインスタンスを初期化します。
+    /// </summary>
+    /// <param name="timeProvider">現在時刻の取得に使用するタイムプロバイダー（省略時はシステム時刻）。</param>
+    /// <param name="onWarning">ログ書き込みや GC 失敗時の警告通知コールバック（省略可）。</param>
+    /// <remarks>
+    /// 注意点：<paramref name="timeProvider"/> および <paramref name="onWarning"/> は null を許容します。
+    /// </remarks>
     public RollingLogFileSink(TimeProvider? timeProvider = null, Action<string>? onWarning = null)
     {
         _time = timeProvider ?? TimeProvider.System;
         _onWarning = onWarning;
     }
 
+    /// <summary>
+    /// [LogFileDateRegex] ローテーション済みおよび現行ログファイル名から日付部分を抽出する正規表現を返します。
+    /// </summary>
+    /// <returns>ログファイル名判定用のコンパイル済み <see cref="Regex"/>。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [GeneratedRegex(@"^jinraiftpd(?:-debug)?-(\d{8})(?:\.\d+)?\.log$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LogFileDateRegex();
 
@@ -91,6 +140,17 @@ public sealed partial class RollingLogFileSink : IDisposable
         get { lock (_sync) return _retentionDays; }
     }
 
+    /// <summary>
+    /// [Configure] ファイルログの有効状態・出力ディレクトリ・レベル・最大サイズ・保持日数を動的に更新します。
+    /// </summary>
+    /// <param name="enabled">ファイル出力を有効にする場合は true。</param>
+    /// <param name="logDirectory">出力先ディレクトリパス（null または空白時は "logs"）。</param>
+    /// <param name="fileLogLevel">出力対象とする最小ログレベル文字列（null 可）。</param>
+    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ（MB、1〜10240 にクランプ）。</param>
+    /// <param name="logRetentionDays">ログ保持日数（0 以下の場合は自動削除無効）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。出力無効化またはディレクトリ変更時は既存ライターを閉じ、保持日数が正の場合は期限切れログの削除を実行します。
+    /// </remarks>
     public void Configure(
         bool enabled,
         string? logDirectory,
@@ -135,6 +195,16 @@ public sealed partial class RollingLogFileSink : IDisposable
         EmitWarnings(warnings);
     }
 
+    /// <summary>
+    /// [Write] 指定されたタイムスタンプ・レベル・カテゴリ・本文を該当ログファイルへ書き込みます。
+    /// </summary>
+    /// <param name="timestampUtc">ログ発生時刻（UTC）。</param>
+    /// <param name="level">ログレベル。</param>
+    /// <param name="category">ログカテゴリ名。</param>
+    /// <param name="formattedMessage">整形済みログメッセージ本文。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。ベストエフォート方式であり、I/O 例外が発生しても例外を外へ送出せず警告コールバック経由で通知します。
+    /// </remarks>
     public void Write(DateTimeOffset timestampUtc, VirtualFtpLogLevel level, string category, string formattedMessage)
     {
         List<string>? warnings = null;
@@ -204,6 +274,22 @@ public sealed partial class RollingLogFileSink : IDisposable
         EmitWarnings(warnings);
     }
 
+    /// <summary>
+    /// [WriteToTargetUnsafe] 日次およびサイズローテーションを処理した上で対象ストリームへ 1 行書き込みます。
+    /// </summary>
+    /// <param name="fullDir">出力先ディレクトリの絶対パス。</param>
+    /// <param name="filePrefix">ファイル名接頭辞。</param>
+    /// <param name="dateStamp">ローカル日付スタンプ（yyyyMMdd）。</param>
+    /// <param name="line">書き込む 1 行のログ文字列。</param>
+    /// <param name="lineBytes">改行を含む UTF-8 バイト長。</param>
+    /// <param name="currentDateStamp">現在開いているファイルの日付スタンプ参照。</param>
+    /// <param name="currentActivePath">現在開いているファイルの絶対パス参照。</param>
+    /// <param name="writer">使用する <see cref="StreamWriter"/> 参照。</param>
+    /// <param name="currentBytes">現在のファイルサイズ累計バイト数参照。</param>
+    /// <returns>日付跨ぎによる日次ローテーションが発生した場合は true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し元で <c>_sync</c> ロックを保持している前提の非スレッドセーフ内部メソッドです。
+    /// </remarks>
     private bool WriteToTargetUnsafe(
         string fullDir,
         string filePrefix,
@@ -263,6 +349,15 @@ public sealed partial class RollingLogFileSink : IDisposable
         return dateRolledOver;
     }
 
+    /// <summary>
+    /// [CleanupExpiredLogsUnsafe] 保持日数を経過した古いログファイルを安全に削除します。
+    /// </summary>
+    /// <param name="fullDir">ログディレクトリの絶対パス。</param>
+    /// <param name="todayDate">基準となるローカル日付。</param>
+    /// <returns>削除処理中に発生した警告メッセージのリスト。警告がない場合は null。</returns>
+    /// <remarks>
+    /// 注意点：呼び出し元で <c>_sync</c> ロックを保持している前提です。当日分および現在オープン中のファイルは絶対に削除しません。
+    /// </remarks>
     private List<string>? CleanupExpiredLogsUnsafe(string fullDir, DateOnly todayDate)
     {
         if (_retentionDays <= 0 || !Directory.Exists(fullDir))
@@ -356,6 +451,13 @@ public sealed partial class RollingLogFileSink : IDisposable
         return warnings;
     }
 
+    /// <summary>
+    /// [EmitWarnings] ロック外で標準エラー出力および警告コールバックへ警告メッセージを送出します。
+    /// </summary>
+    /// <param name="warnings">送出する警告メッセージのリスト（null 可）。</param>
+    /// <remarks>
+    /// 注意点：<paramref name="warnings"/> が null または空の場合は何もしません。コールバック内の例外は握りつぶされます。
+    /// </remarks>
     private void EmitWarnings(List<string>? warnings)
     {
         if (warnings is null || warnings.Count == 0)
@@ -385,6 +487,16 @@ public sealed partial class RollingLogFileSink : IDisposable
         }
     }
 
+    /// <summary>
+    /// [FindNextSizeArchivePath] サイズ上限到達時の退避先アーカイブファイルパス（連番付き）を決定します。
+    /// </summary>
+    /// <param name="dir">ログディレクトリのパス。</param>
+    /// <param name="filePrefix">ファイル名接頭辞。</param>
+    /// <param name="dateStamp">対象日付スタンプ（yyyyMMdd）。</param>
+    /// <returns>重複しない退避先ファイルパス。</returns>
+    /// <remarks>
+    /// 注意点：1〜9999 の連番がすべて存在する場合は Unix ミリ秒をサフィックスに使用します。
+    /// </remarks>
     private static string FindNextSizeArchivePath(string dir, string filePrefix, string dateStamp)
     {
         for (int i = 1; i < 10_000; i++)
@@ -396,6 +508,12 @@ public sealed partial class RollingLogFileSink : IDisposable
         return Path.Combine(dir, $"{filePrefix}-{dateStamp}.{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.log");
     }
 
+    /// <summary>
+    /// [CloseWritersUnsafe] 通常ログおよびデバッグログ用のファイルライターをすべて閉じ、内部状態をリセットします。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：呼び出し元で <c>_sync</c> ロックを保持している前提です。
+    /// </remarks>
     private void CloseWritersUnsafe()
     {
         _normalWriter?.Dispose();
@@ -411,6 +529,12 @@ public sealed partial class RollingLogFileSink : IDisposable
         _debugBytes = 0;
     }
 
+    /// <summary>
+    /// [Dispose] 排他ロックを取得した上で、開いているすべてのログファイルライターを破棄します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
     public void Dispose()
     {
         lock (_sync)

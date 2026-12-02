@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : PasswordHasher.cs
+// 機能概要   : Argon2id アルゴリズムを用いた管理者パスワードのハッシュ化および定数時間検証サービス
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Security.Cryptography;
 using System.Text;
 using Org.BouncyCastle.Crypto.Generators;
@@ -5,6 +13,9 @@ using Org.BouncyCastle.Crypto.Parameters;
 
 namespace VirtualFTP.Management.Api.Security;
 
+/// <summary>
+/// [PasswordHasher] Argon2id を用いてパスワードのハッシュ生成および検証を行うクラスです。
+/// </summary>
 public sealed class PasswordHasher
 {
     private const int SaltSize = 16;
@@ -13,6 +24,14 @@ public sealed class PasswordHasher
     private const int MemoryKb = 65536;
     private const int Parallelism = 1;
 
+    /// <summary>
+    /// [HashPassword] 平文パスワードからランダムソルト付きの Argon2id エンコードハッシュ文字列を生成します。
+    /// </summary>
+    /// <param name="password">ハッシュ化対象の平文パスワード。</param>
+    /// <returns>PHC 形式（$argon2id$...）のエンコード済みハッシュ文字列。</returns>
+    /// <remarks>
+    /// 注意点：password が null または空文字列の場合は ArgumentException（または ArgumentNullException）がスローされます。
+    /// </remarks>
     public string HashPassword(string password)
     {
         ArgumentException.ThrowIfNullOrEmpty(password);
@@ -21,6 +40,15 @@ public sealed class PasswordHasher
         return $"$argon2id$v=19$m={MemoryKb},t={Iterations},p={Parallelism}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
     }
 
+    /// <summary>
+    /// [VerifyPassword] 平文パスワードがエンコード済み Argon2id ハッシュ文字列と一致するかを定数時間比較で検証します。
+    /// </summary>
+    /// <param name="password">検証対象の平文パスワード。</param>
+    /// <param name="encodedHash">保存されている Argon2id ハッシュ文字列。</param>
+    /// <returns>一致する場合は true、形式不正・不一致・例外発生時は false。</returns>
+    /// <remarks>
+    /// 注意点：タイミング攻撃対策として CryptographicOperations.FixedTimeEquals を使用します。
+    /// </remarks>
     public bool VerifyPassword(string password, string encodedHash)
     {
         if (string.IsNullOrEmpty(password) || string.IsNullOrWhiteSpace(encodedHash))
@@ -66,6 +94,19 @@ public sealed class PasswordHasher
         }
     }
 
+    /// <summary>
+    /// [DeriveKey] 指定された Argon2id パラメーターでパスワードとソルトから鍵バイト列を導出します。
+    /// </summary>
+    /// <param name="password">平文パスワード。</param>
+    /// <param name="salt">ソルトバイト配列。</param>
+    /// <param name="iterations">反復回数。</param>
+    /// <param name="memoryKb">使用メモリ量（KB）。</param>
+    /// <param name="parallelism">並列度。</param>
+    /// <param name="length">出力ハッシュのバイト長。</param>
+    /// <returns>導出されたハッシュバイト配列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static byte[] DeriveKey(string password, byte[] salt, int iterations, int memoryKb, int parallelism, int length)
     {
         var parameters = new Argon2Parameters.Builder(Argon2Parameters.Argon2id)

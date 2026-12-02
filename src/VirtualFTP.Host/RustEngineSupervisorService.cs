@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : RustEngineSupervisorService.cs
+// 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-25
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
@@ -10,6 +18,19 @@ using VirtualFTP.Engine.Ipc;
 
 namespace VirtualFTP.Host;
 
+/// <summary>
+/// Rust エンジンスーパーバイザーサービスの動作設定を保持するオプションレコードです。
+/// </summary>
+/// <param name="EngineId">エンジンへ割り当てる識別子。</param>
+/// <param name="ExecutablePath">起動する Rust エンジン実行ファイルのパスまたはファイル名。</param>
+/// <param name="ExternalManualMode">外部で手動起動したエンジンへ接続する場合は true（プロセス自動起動を抑止）。</param>
+/// <param name="FtpPort">エンジンが待受する標準 FTP ポート番号。</param>
+/// <param name="ImplicitFtpsPort">Implicit FTPS 待受ポート番号。未使用時は null。</param>
+/// <param name="InitialBackoff">プロセス終了後の初期再起動待機時間。</param>
+/// <param name="MaxBackoff">指数バックオフによる再起動待機時間の上限。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record EngineSupervisorOptions(
     string EngineId = "engine-01",
     string ExecutablePath = "virtualftp-engine",
@@ -19,6 +40,19 @@ public sealed record EngineSupervisorOptions(
     TimeSpan? InitialBackoff = null,
     TimeSpan? MaxBackoff = null);
 
+/// <summary>
+/// Rust 製 FTP/FTPS エンジン子プロセスのライフサイクルを管理し、異常終了時のクリーンアップと指数バックオフ再起動を行うバックグラウンドサービスです。
+/// </summary>
+/// <param name="handleTable">エンジン終了時に未解放ハンドルを無効化するためのテーブル。</param>
+/// <param name="sessionManager">エンジン終了時に既存セッションを失効させるためのセッションマネージャー。</param>
+/// <param name="ipcOptions">エンジンへ渡す IPC エンドポイント構成オプション。</param>
+/// <param name="logger">スーパーバイザーおよびエンジン標準出力のログ記録用ロガー。</param>
+/// <param name="options">スーパーバイザー動作オプション。null の場合は既定値を使用します。</param>
+/// <param name="eventHub">シャットダウン要求をエンジンへ通知するためのイベントハブ。null の場合は事前通知を省略します。</param>
+/// <param name="telemetry">エンジンの起動・切断・ログを記録するテレメトリーサービス。null の場合は記録を省略します。</param>
+/// <remarks>
+/// 注意点：停止時にはグレースフルシャットダウン通知を送信した後、猶予時間経過後にプロセスツリーを強制終了します。
+/// </remarks>
 public sealed class RustEngineSupervisorService(
     HandleTable handleTable,
     ISessionManager sessionManager,
@@ -32,6 +66,14 @@ public sealed class RustEngineSupervisorService(
     private volatile bool _isShuttingDown;
     private Process? _currentProcess;
 
+    /// <summary>
+    /// [StopAsync] ホスト停止時にエンジンへシャットダウンを通知し、必要に応じて子プロセスツリーを終了させた上でサービスを停止します。
+    /// </summary>
+    /// <param name="cancellationToken">停止処理のキャンセルトークン。</param>
+    /// <returns>停止処理の完了を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：最大 500 ミリ秒の終了待機後にプロセスが残存している場合はプロセスツリー全体を強制終了します。
+    /// </remarks>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _isShuttingDown = true;
@@ -74,6 +116,14 @@ public sealed class RustEngineSupervisorService(
         await base.StopAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// [ExecuteAsync] Rust エンジンプロセスの起動と監視ループを実行し、予期しない終了時には指数バックオフで再起動を行います。
+    /// </summary>
+    /// <param name="stoppingToken">ホスト終了時にキャンセルされるトークン。</param>
+    /// <returns>バックグラウンド監視ループの完了を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：ExternalManualMode が有効な場合はプロセスを起動せず停止要求まで待機します。プロセス終了時はハンドルとセッションを失効させます。
+    /// </remarks>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (_options.ExternalManualMode)
@@ -130,6 +180,14 @@ public sealed class RustEngineSupervisorService(
         }
     }
 
+    /// <summary>
+    /// [RunSingleEngineProcessAsync] 環境変数と証明書を準備して Rust エンジンを 1 回起動し、終了まで待機します。
+    /// </summary>
+    /// <param name="stoppingToken">ホスト停止時にプロセス終了をトリガーするキャンセルトークン。</param>
+    /// <returns>終了コード 0 またはキャンセルにより正常終了した場合は true、起動失敗または異常終了時は false。</returns>
+    /// <remarks>
+    /// 注意点：標準出力と標準エラー出力を非同期リダイレクトしてロガーへ転送します。
+    /// </remarks>
     private async Task<bool> RunSingleEngineProcessAsync(CancellationToken stoppingToken)
     {
         string exePath = ResolveExecutablePath(_options.ExecutablePath);
@@ -227,6 +285,13 @@ public sealed class RustEngineSupervisorService(
         }
     }
 
+    /// <summary>
+    /// [EnsureFtpsDerCertificates] FTPS 用の DER 形式証明書と PKCS#8 秘密鍵ファイルの存在を確認し、未作成であれば自己署名証明書を生成します。
+    /// </summary>
+    /// <returns>証明書ファイルパスと秘密鍵ファイルパスのタプル。</returns>
+    /// <remarks>
+    /// 注意点：data ディレクトリ配下に ftps-cert.der および ftps-key.der を配置します。
+    /// </remarks>
     private static (string CertPath, string KeyPath) EnsureFtpsDerCertificates()
     {
         string dataDir = Path.GetFullPath("data");
@@ -255,6 +320,14 @@ public sealed class RustEngineSupervisorService(
         return (certPath, keyPath);
     }
 
+    /// <summary>
+    /// [ResolveExecutablePath] 設定されたエンジン実行ファイルパスを解決し、存在すればアプリケーション基底ディレクトリの同階層パスを優先して返します。
+    /// </summary>
+    /// <param name="configuredPath">設定ファイルで指定された実行ファイルパスまたは名前。</param>
+    /// <returns>解決された実行ファイルパス。</returns>
+    /// <remarks>
+    /// 注意点：Windows 環境で相対パスかつ .exe 拡張子がない場合は自動的に .exe を補完して同階層を検索します。
+    /// </remarks>
     private static string ResolveExecutablePath(string configuredPath)
     {
         if (Path.IsPathRooted(configuredPath))

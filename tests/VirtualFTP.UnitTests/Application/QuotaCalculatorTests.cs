@@ -1,13 +1,30 @@
+// ============================================================================
+// ファイル名 : QuotaCalculatorTests.cs
+// 機能概要   : QuotaCalculator のクォータ容量評価ロジックを検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using FluentAssertions;
 using VirtualFTP.Application.Quota;
 using VirtualFTP.Core;
 
 namespace VirtualFTP.UnitTests.Application;
 
+/// <summary>
+/// <see cref="QuotaCalculator"/> のクォータ計算および上限判定を検証するテストクラスです。
+/// </summary>
 public sealed class QuotaCalculatorTests
 {
     private readonly QuotaCalculator _sut = new();
 
+    /// <summary>
+    /// [UT008_Evaluate_IncludesTempFilesAndRejectsWhenExceeded] 一時ファイル容量を含めた使用量がクォータ上限を超過する場合に拒否され、上限以内であれば許可されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UT008_Evaluate_IncludesTempFilesAndRejectsWhenExceeded()
     {

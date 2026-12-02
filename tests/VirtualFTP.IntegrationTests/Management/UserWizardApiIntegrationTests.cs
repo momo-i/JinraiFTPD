@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : UserWizardApiIntegrationTests.cs
+// 機能概要   : レガシー SQLite DB 修復およびユーザーウィザード向け管理 API 統合テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -18,6 +26,9 @@ using VirtualFTP.Management.Api.Security;
 
 namespace VirtualFTP.IntegrationTests.Management;
 
+/// <summary>
+/// レガシー SQLite スキーマからの自動修復と、ユーザーウィザード／グループ／マウント作成 API の連携を検証する統合テストクラスです。
+/// </summary>
 public sealed class UserWizardApiIntegrationTests : IAsyncLifetime
 {
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), $"vftp_wiz_it_{Guid.NewGuid():N}");
@@ -27,6 +38,13 @@ public sealed class UserWizardApiIntegrationTests : IAsyncLifetime
     private HttpClient _client = null!;
     private string _bearerToken = string.Empty;
 
+    /// <summary>
+    /// [InitializeAsync] 旧スキーマの SQLite DB を事前構築した上で管理 API ホストを起動し、ローカルブートストラップ認証を完了します。
+    /// </summary>
+    /// <returns>初期化完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：EnsureSqliteSchemaColumnsAsync によるカラム追加修復が起動時に実行されます。
+    /// </remarks>
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_tempDir);
@@ -103,6 +121,13 @@ public sealed class UserWizardApiIntegrationTests : IAsyncLifetime
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _bearerToken);
     }
 
+    /// <summary>
+    /// [DisposeAsync] HttpClient と WebApplication を破棄し、SQLite 接続プールをクリアした上で一時ディレクトリを削除します。
+    /// </summary>
+    /// <returns>解放処理の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：Windows 環境でのファイルロック回避のため SqliteConnection.ClearAllPools を呼び出します。
+    /// </remarks>
     public async Task DisposeAsync()
     {
         _client?.Dispose();
@@ -125,6 +150,13 @@ public sealed class UserWizardApiIntegrationTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// [IT_UserWizard_PostAndGetUsers_WorksWithLegacyDbRepairAndEmptyStrings] 空文字フィールドやエイリアスを含むウィザード形式のユーザー作成・取得、バリデーションエラー、グループ冪等作成、およびマウント作成を検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public async Task IT_UserWizard_PostAndGetUsers_WorksWithLegacyDbRepairAndEmptyStrings()
     {
@@ -243,6 +275,13 @@ public sealed class UserWizardApiIntegrationTests : IAsyncLifetime
         mBadResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// [ReserveFreeTcpPort] ループバックアドレス上で空き TCP ポートを一時確保してポート番号を返します。
+    /// </summary>
+    /// <returns>取得された空き TCP ポート番号。</returns>
+    /// <remarks>
+    /// 注意点：ソケット解放後から Kestrel バインドまでの間に稀に他プロセスと競合する可能性があります。
+    /// </remarks>
     private static int ReserveFreeTcpPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);

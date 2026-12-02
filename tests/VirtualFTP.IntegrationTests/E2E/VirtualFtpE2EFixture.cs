@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : VirtualFtpE2EFixture.cs
+// 機能概要   : C# Host と Rust Engine 実プロセスを起動・管理する E2E テスト用フィクスチャ
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -23,6 +31,9 @@ using VirtualFTP.Vfs;
 
 namespace VirtualFTP.IntegrationTests.E2E;
 
+/// <summary>
+/// C# Host（管理 API / gRPC IPC）および Rust virtualftp-engine プロセスのライフサイクルを管理する E2E テストフィクスチャです。
+/// </summary>
 public sealed class VirtualFtpE2EFixture : IAsyncDisposable
 {
     private static int _pasvBaseSeed = 51_000;
@@ -50,6 +61,12 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
     public WebApplication HostApp { get; private set; } = null!;
     public Process? EngineProcess { get; private set; }
 
+    /// <summary>
+    /// [VirtualFtpE2EFixture] 一意の一時ディレクトリパスと空き TCP ポート群を割り当ててフィクスチャを初期化します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：PASV ポート範囲は静的シード _pasvBaseSeed を Interlocked.Add で加算して割り当てます。
+    /// </remarks>
     public VirtualFtpE2EFixture()
     {
         MountRoot = Path.Combine(TestRoot, "mount");
@@ -65,6 +82,15 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         PasvEnd = PasvStart + 25;
     }
 
+    /// <summary>
+    /// [StartAsync] 一時ディレクトリ・証明書・SQLite DB・Host アプリおよび Engine プロセスを順次起動します。
+    /// </summary>
+    /// <param name="allowPlaintextFtp">平文 FTP ログインを許可する場合は true。</param>
+    /// <param name="requireProtP">データチャネルでの PROT P を必須とする場合は true。</param>
+    /// <returns>起動および FTP ポート待受確認の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：Engine バイナリが見つからない場合やポート待受が 15 秒以内に完了しない場合は例外をスローします。
+    /// </remarks>
     public async Task StartAsync(bool allowPlaintextFtp = false, bool requireProtP = true)
     {
         Directory.CreateDirectory(MountRoot);
@@ -129,6 +155,14 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         await WaitForTcpPortAsync("127.0.0.1", FtpPort, TimeSpan.FromSeconds(15));
     }
 
+    /// <summary>
+    /// [StartEngineProcess] 環境変数を設定して Rust の virtualftp-engine 子プロセスを起動します。
+    /// </summary>
+    /// <param name="allowPlaintextFtp">平文 FTP ログインを許可する場合は true。</param>
+    /// <param name="requireProtP">データチャネルでの PROT P を必須とする場合は true。</param>
+    /// <remarks>
+    /// 注意点：プロセス起動に失敗した場合は InvalidOperationException をスローします。標準出力および標準エラーを非同期購読します。
+    /// </remarks>
     public void StartEngineProcess(bool allowPlaintextFtp = false, bool requireProtP = true)
     {
         string exePath = ResolveEngineBinaryPath();
@@ -159,12 +193,26 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         EngineProcess.BeginErrorReadLine();
     }
 
+    /// <summary>
+    /// [StopHostAsync] C# Host の WebApplication のみを停止および破棄します。
+    /// </summary>
+    /// <returns>停止および破棄の完了を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：Engine プロセスは稼働したまま残るため、Host 停止時の縮退動作テストに使用します。
+    /// </remarks>
     public async Task StopHostAsync()
     {
         await HostApp.StopAsync();
         await HostApp.DisposeAsync();
     }
 
+    /// <summary>
+    /// [DisposeAsync] Engine プロセスの終了、HttpClient と Host の破棄、および一時ディレクトリの削除を行います。
+    /// </summary>
+    /// <returns>リソース解放処理の完了を表す ValueTask。</returns>
+    /// <remarks>
+    /// 注意点：プロセス終了や一時ファイル削除時の例外はテスト後処理として握りつぶされます。
+    /// </remarks>
     public async ValueTask DisposeAsync()
     {
         try
@@ -206,6 +254,13 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// [ResolveEngineBinaryPath] 実行ディレクトリから上位階層を探索してビルド済みの virtualftp-engine バイナリパスを解決します。
+    /// </summary>
+    /// <returns>検出された Engine 実行ファイルの絶対パス。</returns>
+    /// <remarks>
+    /// 注意点：release を優先し、存在しない場合は debug を探索します。8 階層探索しても見つからない場合は FileNotFoundException をスローします。
+    /// </remarks>
     public static string ResolveEngineBinaryPath()
     {
         string dir = AppContext.BaseDirectory;
@@ -229,6 +284,13 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         throw new FileNotFoundException("Could not locate compiled virtualftp-engine binary.");
     }
 
+    /// <summary>
+    /// [AllocateFreeTcpPort] ループバックアドレス上で一時的にリッスンすることで未使用の TCP ポート番号を取得します。
+    /// </summary>
+    /// <returns>割り当てられた空き TCP ポート番号。</returns>
+    /// <remarks>
+    /// 注意点：取得直後にリスナーを閉じるため、ごく稀に他プロセスとポート競合する可能性があります。
+    /// </remarks>
     private static int AllocateFreeTcpPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -236,6 +298,16 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
+    /// <summary>
+    /// [WaitForTcpPortAsync] 指定されたホストと TCP ポートが接続可能になるまでポーリング待機します。
+    /// </summary>
+    /// <param name="host">接続先のホスト名または IP アドレス。</param>
+    /// <param name="port">確認対象の TCP ポート番号。</param>
+    /// <param name="timeout">待機タイムアウト時間。</param>
+    /// <returns>接続成功時に完了するタスク。</returns>
+    /// <remarks>
+    /// 注意点：タイムアウト経過後も接続できない場合は TimeoutException をスローします。
+    /// </remarks>
     private static async Task WaitForTcpPortAsync(string host, int port, TimeSpan timeout)
     {
         DateTime deadline = DateTime.UtcNow + timeout;
@@ -256,6 +328,14 @@ public sealed class VirtualFtpE2EFixture : IAsyncDisposable
         throw new TimeoutException($"Timed out waiting for {host}:{port}");
     }
 
+    /// <summary>
+    /// [GenerateSelfSignedCertDer] localhost 向けの自己署名 X.509 証明書と PKCS#8 秘密鍵を DER 形式で出力します。
+    /// </summary>
+    /// <param name="certPath">証明書ファイル（.cer）の出力先パス。</param>
+    /// <param name="keyPath">秘密鍵ファイル（.der）の出力先パス。</param>
+    /// <remarks>
+    /// 注意点：RSA 2048 bit 鍵ペアを生成し、SAN に 127.0.0.1 と localhost を含めます。ファイルが既に存在する場合は上書きされます。
+    /// </remarks>
     private static void GenerateSelfSignedCertDer(string certPath, string keyPath)
     {
         using var rsa = RSA.Create(2048);

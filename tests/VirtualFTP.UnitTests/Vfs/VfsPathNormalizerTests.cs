@@ -1,13 +1,33 @@
+// ============================================================================
+// ファイル名 : VfsPathNormalizerTests.cs
+// 機能概要   : VfsPathNormalizer のパス正規化・トラバーサル防御・最長一致マウント解決を検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using FluentAssertions;
 using VirtualFTP.Core;
 using VirtualFTP.Vfs;
 
 namespace VirtualFTP.UnitTests.Vfs;
 
+/// <summary>
+/// <see cref="VfsPathNormalizer"/> によるパス正規化およびセキュリティ検証をテストするクラスです。
+/// </summary>
 public sealed class VfsPathNormalizerTests
 {
     private readonly VfsPathNormalizer _sut = new();
 
+    /// <summary>
+    /// [UT001_Normalize_ResolvesRelativeAndSeparators] 相対パスやバックスラッシュ区切りが期待どおりの仮想パスに正規化されることを検証します。
+    /// </summary>
+    /// <param name="rawPath">入力される生の仮想パス文字列。</param>
+    /// <param name="cwd">カレント作業ディレクトリの仮想パス文字列。</param>
+    /// <param name="expected">期待される正規化後の仮想パス文字列。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData("docs\\report.txt", "/pub", "/pub/docs/report.txt")]
     [InlineData("./sub/./file.bin", "/pub", "/pub/sub/file.bin")]
@@ -22,6 +42,14 @@ public sealed class VfsPathNormalizerTests
         result.Value.Value.Should().Be(expected);
     }
 
+    /// <summary>
+    /// [UT002_Normalize_RejectsRootTraversalDoubleEncodingAndControlChars] ルート越境トラバーサル、パーセント二重エンコード、制御文字を含むパスが PathInvalid で拒否されることを検証します。
+    /// </summary>
+    /// <param name="rawPath">入力される不正な仮想パス文字列。</param>
+    /// <param name="cwd">カレント作業ディレクトリの仮想パス文字列。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData("/../etc/passwd", "/")]
     [InlineData("../../secret.txt", "/pub")]
@@ -39,6 +67,14 @@ public sealed class VfsPathNormalizerTests
         result.ErrorCode.Should().Be(ErrorCode.PathInvalid);
     }
 
+    /// <summary>
+    /// [UT003_Normalize_RejectsReservedDeviceNamesAndAds] Windows 予約デバイス名、NTFS 代替データストリーム（ADS）、および末尾ドット・空白を含むパスが拒否されることを検証します。
+    /// </summary>
+    /// <param name="rawPath">入力される不正な仮想パス文字列。</param>
+    /// <param name="cwd">カレント作業ディレクトリの仮想パス文字列。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData("/pub/CON", "/")]
     [InlineData("/pub/prn.txt", "/")]
@@ -56,6 +92,14 @@ public sealed class VfsPathNormalizerTests
         result.ErrorCode.Should().Be(ErrorCode.PathInvalid);
     }
 
+    /// <summary>
+    /// [UT004_Normalize_RejectsDirectTemporaryFileAccess] 一時転送ファイル名パターンへの直接アクセスが PathInvalid で拒否されることを検証します。
+    /// </summary>
+    /// <param name="rawPath">入力される一時ファイルパス文字列。</param>
+    /// <param name="cwd">カレント作業ディレクトリの仮想パス文字列。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Theory]
     [InlineData("/pub/.vftp.part.12345.tmp", "/")]
     [InlineData(".vftp.part.abc-def.tmp", "/upload")]
@@ -68,6 +112,12 @@ public sealed class VfsPathNormalizerTests
         result.ErrorCode.Should().Be(ErrorCode.PathInvalid);
     }
 
+    /// <summary>
+    /// [NormalizeAndResolveMount_UsesLongestPrefixMatch] 複数マウント定義から最長プレフィックス一致でターゲットマウントと相対パスが解決されることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void NormalizeAndResolveMount_UsesLongestPrefixMatch()
     {

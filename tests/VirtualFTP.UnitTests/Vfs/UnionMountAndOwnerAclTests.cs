@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : UnionMountAndOwnerAclTests.cs
+// 機能概要   : Union マウントのディレクトリ統合列挙および Owner/Group/Other フォールバック ACL 評価を検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using FluentAssertions;
 using VirtualFTP.Core;
 using VirtualFTP.Storage.Abstractions;
@@ -6,15 +14,30 @@ using VirtualFTP.Vfs;
 
 namespace VirtualFTP.UnitTests.Vfs;
 
+/// <summary>
+/// Union マウント列挙および所有者フォールバック付き ACL 評価を検証するテストクラスです。
+/// </summary>
 public sealed class UnionMountAndOwnerAclTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"vftp_union_ut_{Guid.NewGuid():N}");
 
+    /// <summary>
+    /// [UnionMountAndOwnerAclTests] テスト用の一時ルートディレクトリを作成してテスト環境を初期化します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：テスト終了時に <see cref="Dispose"/> で一時ディレクトリを削除します。
+    /// </remarks>
     public UnionMountAndOwnerAclTests()
     {
         Directory.CreateDirectory(_root);
     }
 
+    /// <summary>
+    /// [Dispose] テスト用一時ルートディレクトリを再帰的に削除します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public void Dispose()
     {
         if (Directory.Exists(_root))
@@ -23,6 +46,13 @@ public sealed class UnionMountAndOwnerAclTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// [UT011_ListDirectoryUnion_MergesAndPrefersFirstProvider] 複数ストレージプロバイダのディレクトリ列挙で同名エントリが先頭優先となり、一時ファイルが除外されることを検証します。
+    /// </summary>
+    /// <returns>非同期テスト処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：一時ディレクトリ配下にテストファイルを作成して検証します。
+    /// </remarks>
     [Fact]
     public async Task UT011_ListDirectoryUnion_MergesAndPrefersFirstProvider()
     {
@@ -51,6 +81,12 @@ public sealed class UnionMountAndOwnerAclTests : IDisposable
         items.Single(x => x.Name == "shared.txt").SizeBytes.Should().Be("from-p1".Length);
     }
 
+    /// <summary>
+    /// [UT012_EvaluateWithOwnerFallback_UsesMatrixWhenNoAclAndPrefersExplicitAcl] 明示的 ACL が無い場合は Owner/Group/Other マスクを使用し、明示的 ACL がある場合はそちらを優先することを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void UT012_EvaluateWithOwnerFallback_UsesMatrixWhenNoAclAndPrefersExplicitAcl()
     {

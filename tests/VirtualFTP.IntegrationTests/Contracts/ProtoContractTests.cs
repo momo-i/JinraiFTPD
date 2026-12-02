@@ -1,11 +1,28 @@
+// ============================================================================
+// ファイル名 : ProtoContractTests.cs
+// 機能概要   : Protobuf IPC 契約（ErrorCode マッピングおよびメッセージ定義）の統合テスト
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using VirtualFTP.Contracts.Ipc.V1;
 using CoreErrorCode = VirtualFTP.Core.ErrorCode;
 using ProtoErrorCode = VirtualFTP.Contracts.Ipc.V1.ErrorCode;
 
 namespace VirtualFTP.IntegrationTests.Contracts;
 
+/// <summary>
+/// Protobuf 契約型および列挙値の整合性を検証する統合テストクラスです。
+/// </summary>
 public sealed class ProtoContractTests
 {
+    /// <summary>
+    /// [ProtoErrorCode_ValuesMatchCoreErrorCode] Core の ErrorCode 値がすべて Protobuf の ErrorCode に定義されていることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void ProtoErrorCode_ValuesMatchCoreErrorCode()
     {
@@ -16,6 +33,12 @@ public sealed class ProtoContractTests
         }
     }
 
+    /// <summary>
+    /// [RegisterEngineRequest_ContainsEngineIdField] RegisterEngineRequest の EngineId および ProtocolMajorVersion フィールド設定を検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     [Fact]
     public void RegisterEngineRequest_ContainsEngineIdField()
     {

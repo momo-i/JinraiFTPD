@@ -1,3 +1,10 @@
+// ============================================================================
+// ファイル名 : ManagementResourceEndpoints.cs
+// 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -22,8 +29,18 @@ using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.Management.Api.Endpoints;
 
+/// <summary>
+/// VirtualFTP 管理 API の各種リソース操作エンドポイントを定義およびマッピングする静的クラスです。
+/// </summary>
 public static class ManagementResourceEndpoints
 {
+    /// <summary>
+    /// [MapManagementResourceEndpoints] システム状態・ユーザー・グループ・マウント・ACL・クォータ・設定・証明書・監査ログ等の管理 API エンドポイントを登録します。
+    /// </summary>
+    /// <param name="app">エンドポイントをマッピングする <see cref="IEndpointRouteBuilder"/> インスタンス。</param>
+    /// <remarks>
+    /// 注意点：各エンドポイント内で RBAC ロール検証および入力バリデーションを実施し、DB 更新や監査ログ記録などの副作用を伴います。
+    /// </remarks>
     public static void MapManagementResourceEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder group = app.MapGroup("/api/v1");
@@ -1064,6 +1081,15 @@ public static class ManagementResourceEndpoints
         });
     }
 
+    /// <summary>
+    /// [CheckRbac] HTTP コンテキストの認証状態とロールクレームを検証し、許可されていない場合はエラー応答を返します。
+    /// </summary>
+    /// <param name="http">検証対象の <see cref="HttpContext"/>。</param>
+    /// <param name="allowedRoles">アクセスを許可するロール名の配列。</param>
+    /// <returns>認証または権限が不足している場合は 401 または 403 の <see cref="IResult"/>、許可される場合は <see langword="null"/>。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。ロールの比較は大文字・小文字を区別する <see cref="StringComparer.Ordinal"/> で行われます。
+    /// </remarks>
     private static IResult? CheckRbac(HttpContext http, params string[] allowedRoles)
     {
         if (http.User.Identity?.IsAuthenticated != true)
@@ -1080,9 +1106,26 @@ public static class ManagementResourceEndpoints
         return null;
     }
 
+    /// <summary>
+    /// [GetActorId] 現在のリクエストを実行している管理ユーザーの識別子を取得します。
+    /// </summary>
+    /// <param name="http">クレームを参照する <see cref="HttpContext"/>。</param>
+    /// <returns><see cref="ClaimTypes.NameIdentifier"/> クレームの値。存在しない場合は "unknown"。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。未認証または識別子クレーム欠落時はフォールバック文字列を返します。
+    /// </remarks>
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
 
+    /// <summary>
+    /// [TryEnsurePhysicalDirectories] セミコロン区切りの物理パス設定を検証し、存在しないディレクトリを作成します。
+    /// </summary>
+    /// <param name="config">セミコロン区切りの物理パス設定文字列。</param>
+    /// <param name="error">検証または作成に失敗した場合のエラーメッセージ。成功時は <see langword="null"/>。</param>
+    /// <returns>すべてのパスが妥当かつ存在（または作成成功）する場合は <see langword="true"/>、それ以外は <see langword="false"/>。</returns>
+    /// <remarks>
+    /// 注意点：ディレクトリが存在しない場合にファイルシステム上へフォルダを作成する副作用があります。パストラバーサル（..）、制御文字、相対パス、存在しないルートドライブは拒否され、I/O 例外は捕捉してエラーメッセージとして返します。
+    /// </remarks>
     private static bool TryEnsurePhysicalDirectories(string config, out string? error)
     {
         string[] paths = config.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -1139,6 +1182,14 @@ public static class ManagementResourceEndpoints
         return true;
     }
 
+    /// <summary>
+    /// [ResolveMountPhysicalConfig] マウント登録・更新リクエストから物理パス構成文字列を解決します。
+    /// </summary>
+    /// <param name="req">マウント登録・更新リクエスト。</param>
+    /// <returns>セミコロン区切りに正規化された物理パス構成文字列。</returns>
+    /// <remarks>
+    /// 注意点：<c>PhysicalPaths</c> が指定されている場合はそれを優先して結合し、未指定時は <c>RootPathOrConfig</c> をトリムして返します。
+    /// </remarks>
     private static string ResolveMountPhysicalConfig(MountUpsertRequest req)
     {
         if (req.PhysicalPaths is { Count: > 0 })
@@ -1149,6 +1200,14 @@ public static class ManagementResourceEndpoints
         return InputSanitizer.TrimText(req.RootPathOrConfig);
     }
 
+    /// <summary>
+    /// [ToMountDto] マウントエンティティを API レスポンス用の DTO に変換します。
+    /// </summary>
+    /// <param name="m">変換元の <see cref="MountEntity"/>。</param>
+    /// <returns>変換された <see cref="MountDto"/>。</returns>
+    /// <remarks>
+    /// 注意点：<c>ProviderConfigEnc</c> はセミコロン区切りで分割され、空白要素を除外して <see cref="MountDto"/> に格納されます。
+    /// </remarks>
     private static MountDto ToMountDto(MountEntity m)
     {
         string[] paths = m.ProviderConfigEnc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -1172,16 +1231,40 @@ public static class ManagementResourceEndpoints
             m.EnforceReadOnCwdAndList);
     }
 
+    /// <summary>
+    /// [JoinIpPatterns] 許可 IP パターン配列を永続化用の改行区切り文字列へ結合します。
+    /// </summary>
+    /// <param name="patterns">IP パターン文字列の読み取り専用リスト（<see langword="null"/> 許容）。</param>
+    /// <returns>改行（\n）区切りで結合された IP パターン文字列。入力が <see langword="null"/> または空の場合は空文字列。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。各要素は前後空白が除去され、空文字列は除外されます。
+    /// </remarks>
     private static string JoinIpPatterns(IReadOnlyList<string>? patterns) =>
         patterns is null || patterns.Count == 0
             ? string.Empty
             : string.Join('\n', patterns.Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)));
 
+    /// <summary>
+    /// [SplitIpPatterns] 永続化された IP パターン文字列を配列へ分割します。
+    /// </summary>
+    /// <param name="raw">改行・カンマ・セミコロン等で区切られた IP パターン文字列。</param>
+    /// <returns>トリム済み・空要素除外済みの IP パターン文字列配列。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。入力が <see langword="null"/> または空白のみの場合は空配列を返します。
+    /// </remarks>
     private static string[] SplitIpPatterns(string raw) =>
         string.IsNullOrWhiteSpace(raw)
             ? []
             : raw.Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    /// <summary>
+    /// [ToUserDto] FTP ユーザーエンティティを API レスポンス用の DTO に変換します。
+    /// </summary>
+    /// <param name="u">変換元の <see cref="FtpUserEntity"/>。</param>
+    /// <returns>変換された <see cref="FtpUserDto"/>。</returns>
+    /// <remarks>
+    /// 注意点：<c>u.UserGroups</c> があらかじめ読み込まれていることを前提とします。パスワードハッシュは DTO に含めません。
+    /// </remarks>
     private static FtpUserDto ToUserDto(FtpUserEntity u) => new(
         u.Id,
         u.Username,
@@ -1204,6 +1287,13 @@ public static class ManagementResourceEndpoints
         SplitIpPatterns(u.AllowedIpPatterns),
         u.Memo);
 
+    /// <summary>
+    /// [CreateDefaultSettingsRequest] サーバー設定の既定値を保持するリクエストモデルを生成します。
+    /// </summary>
+    /// <returns>既定値が設定された <see cref="ServerSettingsUpdateRequest"/>。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。DB に設定レコードが存在しない場合やデシリアライズ失敗時のフォールバックに使用されます。
+    /// </remarks>
     private static ServerSettingsUpdateRequest CreateDefaultSettingsRequest() => new(
         FtpPort: 21,
         ImplicitFtpsPort: 990,
@@ -1251,6 +1341,14 @@ public static class ManagementResourceEndpoints
         LogRetentionDays: 0,
         AdminSessionTimeoutSeconds: 0);
 
+    /// <summary>
+    /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
+    /// </summary>
+    /// <param name="req">正規化対象の <see cref="ServerSettingsUpdateRequest"/>。</param>
+    /// <returns>正規化済みの <see cref="ServerSettingsUpdateRequest"/>。</returns>
+    /// <remarks>
+    /// 注意点：ポートやフラグの互換プロパティを同期し、文字列のトリム、IP リストの重複除去、数値範囲（<c>MaxLogFileSizeMb</c> や <c>AdminSessionTimeoutSeconds</c> 等）のクランプを行います。
+    /// </remarks>
     private static ServerSettingsUpdateRequest NormalizeSettingsRequest(ServerSettingsUpdateRequest req)
     {
         int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
@@ -1283,6 +1381,15 @@ public static class ManagementResourceEndpoints
         };
     }
 
+    /// <summary>
+    /// [ToServerSettingsDto] サーバー設定リクエストと設定世代番号から API レスポンス用の DTO を構築します。
+    /// </summary>
+    /// <param name="req">変換元の <see cref="ServerSettingsUpdateRequest"/>。</param>
+    /// <param name="generation">現在の設定世代番号。</param>
+    /// <returns>構築された <see cref="ServerSettingsDto"/>。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static ServerSettingsDto ToServerSettingsDto(ServerSettingsUpdateRequest req, long generation)
     {
         int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
@@ -1338,6 +1445,15 @@ public static class ManagementResourceEndpoints
             AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds);
     }
 
+    /// <summary>
+    /// [BuildRuntimeSnapshot] 設定 JSON 文字列と世代番号からランタイム通知用の設定スナップショットを構築します。
+    /// </summary>
+    /// <param name="settingsJson">シリアライズされたサーバー設定 JSON 文字列。</param>
+    /// <param name="generation">設定世代番号。</param>
+    /// <returns>構築された <see cref="ServerSettingsRuntimeSnapshot"/>。</returns>
+    /// <remarks>
+    /// 注意点：JSON のデシリアライズ結果が <see langword="null"/> または例外が発生した場合は例外を送出せず、既定値のスナップショットを返します。
+    /// </remarks>
     public static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(string settingsJson, long generation)
     {
         try
@@ -1353,6 +1469,15 @@ public static class ManagementResourceEndpoints
         }
     }
 
+    /// <summary>
+    /// [BuildRuntimeSnapshot] 正規化済みサーバー設定リクエストと世代番号からランタイム通知用の設定スナップショットを構築します。
+    /// </summary>
+    /// <param name="req">設定元となる <see cref="ServerSettingsUpdateRequest"/>。</param>
+    /// <param name="generation">設定世代番号。</param>
+    /// <returns>構築された <see cref="ServerSettingsRuntimeSnapshot"/>。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static ServerSettingsRuntimeSnapshot BuildRuntimeSnapshot(ServerSettingsUpdateRequest req, long generation)
     {
         int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
@@ -1405,6 +1530,13 @@ public static class ManagementResourceEndpoints
             AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds);
     }
 
+    /// <summary>
+    /// [GetLocalLanIpv4Addresses] 稼働中の非ループバックネットワークインターフェースからローカル LAN の IPv4 アドレス一覧を取得します。
+    /// </summary>
+    /// <returns>カンマ区切りの IPv4 アドレス文字列。取得できない場合や例外発生時は "127.0.0.1"。</returns>
+    /// <remarks>
+    /// 注意点：ネットワーク情報の取得で例外が発生した場合は捕捉し、ループバックアドレスをフォールバックとして返します。
+    /// </remarks>
     private static string GetLocalLanIpv4Addresses()
     {
         try
@@ -1424,6 +1556,14 @@ public static class ManagementResourceEndpoints
         }
     }
 
+    /// <summary>
+    /// [FormatDurationReadable] 経過時間を人間が読みやすい形式（例: 1hr 2min 3sec）にフォーマットします。
+    /// </summary>
+    /// <param name="ts">フォーマット対象の時間間隔。</param>
+    /// <returns>読みやすい形式の経過時間文字列。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。負の <see cref="TimeSpan"/> が渡された場合は 0 秒として扱います。
+    /// </remarks>
     private static string FormatDurationReadable(TimeSpan ts)
     {
         if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;
@@ -1434,6 +1574,14 @@ public static class ManagementResourceEndpoints
         return $"{ts.Seconds}sec";
     }
 
+    /// <summary>
+    /// [FormatDurationCompact] 残り時間等をコロン区切りのコンパクト形式（HH:mm:ss または mm:ss）にフォーマットします。
+    /// </summary>
+    /// <param name="ts">フォーマット対象の時間間隔。</param>
+    /// <returns>コンパクト形式の時間文字列。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフです。負の <see cref="TimeSpan"/> が渡された場合は 0 秒として扱います。
+    /// </remarks>
     private static string FormatDurationCompact(TimeSpan ts)
     {
         if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;

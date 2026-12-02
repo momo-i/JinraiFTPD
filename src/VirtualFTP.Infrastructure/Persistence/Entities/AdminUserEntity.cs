@@ -1,5 +1,16 @@
+// ============================================================================
+// ファイル名 : AdminUserEntity.cs
+// 機能概要   : 管理UIおよび管理APIの管理者アカウント情報を永続化するエンティティクラス
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 namespace VirtualFTP.Infrastructure.Persistence.Entities;
 
+/// <summary>
+/// 管理者ユーザーアカウントおよび TOTP・ロックアウト状態を保持するデータベースエンティティです。
+/// </summary>
 public sealed class AdminUserEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();

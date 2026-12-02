@@ -1,5 +1,16 @@
+// ============================================================================
+// ファイル名 : ServerSettingsRuntimeModels.cs
+// 機能概要   : サーバー設定のランタイムスナップショットおよび更新通知インターフェースを定義します。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-26
+// ============================================================================
+
 namespace VirtualFTP.Application.Settings;
 
+/// <summary>
+/// FTP/FTPS エンジンおよび管理サーバーへ適用されるランタイム設定スナップショットを表すレコード。
+/// </summary>
 public sealed record ServerSettingsRuntimeSnapshot(
     long Generation,
     string BindAddress,
@@ -45,6 +56,14 @@ public sealed record ServerSettingsRuntimeSnapshot(
     int LogRetentionDays = 0,
     int AdminSessionTimeoutSeconds = 0)
 {
+    /// <summary>
+    /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
+    /// </summary>
+    /// <param name="generation">設定世代番号（既定値は 1）。</param>
+    /// <returns>既定値が設定されたスナップショット。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public static ServerSettingsRuntimeSnapshot CreateDefault(long generation = 1) => new(
         Generation: generation,
         BindAddress: "0.0.0.0",
@@ -91,9 +110,29 @@ public sealed record ServerSettingsRuntimeSnapshot(
         AdminSessionTimeoutSeconds: 0);
 }
 
+/// <summary>
+/// サーバー設定の変更を購読・取得および配信するための通知インターフェース。
+/// </summary>
 public interface IServerSettingsRuntimeNotifier
 {
+    /// <summary>
+    /// [GetCurrentSnapshot] 現在の最新ランタイム設定スナップショットを取得します。
+    /// </summary>
+    /// <returns>現在のスナップショット。未設定の場合は null。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     ServerSettingsRuntimeSnapshot? GetCurrentSnapshot();
+
+    /// <summary>
+    /// [NotifySettingsUpdatedAsync] 更新された設定スナップショットをエンジン等へ非同期通知します。
+    /// </summary>
+    /// <param name="snapshot">通知する新しい設定スナップショット。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>非同期通知処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     Task NotifySettingsUpdatedAsync(ServerSettingsRuntimeSnapshot snapshot, CancellationToken ct = default);
 }
 

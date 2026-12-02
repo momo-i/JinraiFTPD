@@ -1,3 +1,11 @@
+// ============================================================================
+// ファイル名 : EngineIpcService.cs
+// 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-11-21
+// ============================================================================
+
 using System.Buffers;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
@@ -22,6 +30,20 @@ using ProtoWriteMode = VirtualFTP.Contracts.Ipc.V1.WriteMode;
 
 namespace VirtualFTP.Engine.Ipc;
 
+/// <summary>
+/// EngineIpcService の動作制限およびプロトコル設定を定義するオプションレコードです。
+/// </summary>
+/// <param name="SupportedProtocolMajorVersion">サポートする IPC プロトコルのメジャーバージョン。</param>
+/// <param name="DefaultChunkSizeBytes">ファイル転送時のデフォルトチャンクサイズ（バイト単位）。</param>
+/// <param name="MaxConnections">許可される最大同時接続数。</param>
+/// <param name="MaxConnectionsPerIp">同一 IP アドレスあたりの最大同時接続数。</param>
+/// <param name="UnaryRpcTimeoutMs">単項 RPC のタイムアウト時間（ミリ秒）。</param>
+/// <param name="HandleIdleTimeoutSeconds">ファイルハンドルのアイドルタイムアウト時間（秒）。</param>
+/// <param name="MaxHandleLifetimeSeconds">ファイルハンドルの最大生存期間（秒）。</param>
+/// <param name="GlobalBandwidthLimitBps">グローバル帯域幅上限（bps）。0 の場合は無制限です。</param>
+/// <remarks>
+/// 注意点：特になし。
+/// </remarks>
 public sealed record EngineIpcOptions(
     uint SupportedProtocolMajorVersion = 1,
     uint DefaultChunkSizeBytes = 131_072,
@@ -32,6 +54,26 @@ public sealed record EngineIpcOptions(
     ulong MaxHandleLifetimeSeconds = 86_400,
     ulong GlobalBandwidthLimitBps = 0);
 
+/// <summary>
+/// Rust FTP/FTPS エンジンとの双方向 gRPC 制御・認証・仮想ファイルシステム操作およびファイル転送を提供する IPC サービスです。
+/// </summary>
+/// <param name="sessionManager">クライアントセッションの認証・検証・クローズを管理するマネージャー。</param>
+/// <param name="vfsContextProvider">マウント構成・ACL ルール・クォータ定義を取得するプロバイダー。</param>
+/// <param name="pathNormalizer">仮想パスの正規化およびマウント解決を行うノーマライザー。</param>
+/// <param name="aclEvaluator">ACL および所有者フォールバックに基づくアクセス権限評価器。</param>
+/// <param name="vfsService">統合ストレージプロバイダーに対する VFS 操作サービス。</param>
+/// <param name="quotaCalculator">ユーザーおよびマウントのクォータ評価を行う計算機。</param>
+/// <param name="handleTable">アクティブな読み書きハンドルの管理テーブル。</param>
+/// <param name="eventHub">ホストからエンジンへのコマンドイベント配信ハブ。</param>
+/// <param name="logger">診断ログ出力用のロガー。</param>
+/// <param name="options">IPC 動作オプション。null の場合はデフォルト値を使用します。</param>
+/// <param name="statsRecorder">ユーザー別転送統計の記録サービス。null の場合は統計記録を省略します。</param>
+/// <param name="appLifetime">ホストアプリケーションのライフサイクル通知。null の場合は要求キャンセルのみに連動します。</param>
+/// <param name="settingsStore">ランタイム設定スナップショットを保持するストア。null の場合は固定の初期制限値を使用します。</param>
+/// <param name="telemetry">ダッシュボード向けテレメトリーおよびログ記録サービス。null の場合は記録を省略します。</param>
+/// <remarks>
+/// 注意点：gRPC サーバーによってリクエストごとにスレッドセーフに呼び出されます。
+/// </remarks>
 public sealed class EngineIpcService(
     ISessionManager sessionManager,
     IVfsContextProvider vfsContextProvider,
@@ -51,6 +93,15 @@ public sealed class EngineIpcService(
     private readonly EngineIpcOptions _options = options ?? new EngineIpcOptions();
     private ulong _activeConfigGeneration = 1;
 
+    /// <summary>
+    /// [RegisterEngine] Rust エンジンの登録を行い、プロトコル互換性確認と既存ハンドル・セッションのクリーンアップを実施します。
+    /// </summary>
+    /// <param name="request">エンジン ID、PID、バージョン情報を含む登録リクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>登録結果、設定世代、およびランタイム制限値を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：再接続時の整合性確保のため、同一エンジン ID の既存ハンドルとセッションをすべて失効させます。
+    /// </remarks>
     public override async Task<RegisterEngineResponse> RegisterEngine(
         RegisterEngineRequest request,
         ServerCallContext context)
@@ -103,6 +154,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [ReportEngineStatus] エンジンから定期的に送信される接続数・転送数・メモリ使用量などの稼働状況をテレメトリーへ記録します。
+    /// </summary>
+    /// <param name="request">エンジンの稼働統計情報リクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>処理結果ステータスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public override Task<ReportEngineStatusResponse> ReportEngineStatus(
         ReportEngineStatusRequest request,
         ServerCallContext context)
@@ -120,6 +180,16 @@ public sealed class EngineIpcService(
         });
     }
 
+    /// <summary>
+    /// [WatchEngineEvents] エンジンとの双方向ストリームを確立し、エンジンイベントの受信とホストコマンドの配信を行います。
+    /// </summary>
+    /// <param name="requestStream">エンジンから送信されるログやセッションコマンドを受信するストリーム。</param>
+    /// <param name="responseStream">エンジンへホスト制御コマンドを送信するストリーム。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>ストリーム終了までの非同期処理を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：ヘッダ x-engine-id または最初のメッセージからエンジン ID を特定し、終了時に必ずイベント購読を解除します。
+    /// </remarks>
     public override async Task WatchEngineEvents(
         IAsyncStreamReader<EngineEvent> requestStream,
         IServerStreamWriter<HostCommandEvent> responseStream,
@@ -212,6 +282,15 @@ public sealed class EngineIpcService(
         }
     }
 
+    /// <summary>
+    /// [Authenticate] クライアントの認証情報・接続元 IP・TLS 使用有無を検証し、新規セッションを発行します。
+    /// </summary>
+    /// <param name="request">認証対象ユーザー名、パスワード、接続メタデータを含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>認証成否および成功時のセッショントークン・ホームディレクトリ情報を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：認証失敗時は警告ログをテレメトリーへ記録し、エラーコードを返却します。
+    /// </remarks>
     public override async Task<AuthenticateResponse> Authenticate(
         AuthenticateRequest request,
         ServerCallContext context)
@@ -248,6 +327,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [ValidateSession] 指定されたエンジン ID とセッショントークンが現在有効であるかを検証します。
+    /// </summary>
+    /// <param name="request">検証対象のエンジン ID およびセッショントークンを含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>セッションの有効性および有効期限を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public override Task<ValidateSessionResponse> ValidateSession(
         ValidateSessionRequest request,
         ServerCallContext context)
@@ -270,6 +358,15 @@ public sealed class EngineIpcService(
         });
     }
 
+    /// <summary>
+    /// [CloseSession] 指定されたセッションに関連するアクティブハンドルを破棄し、セッションを終了します。
+    /// </summary>
+    /// <param name="request">クローズ対象のエンジン ID、セッショントークン、および終了理由を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>処理結果ステータスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：理由が空白の場合はテレメトリー上 "QUIT" として記録されます。
+    /// </remarks>
     public override async Task<CloseSessionResponse> CloseSession(
         CloseSessionRequest request,
         ServerCallContext context)
@@ -284,6 +381,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [AuthorizePath] 指定された仮想パスに対する操作権限を検証し、正規化済み仮想パスを返します。
+    /// </summary>
+    /// <param name="request">対象パス、現在の作業ディレクトリ、および要求操作種別を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>認可可否および正規化済みパスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：書き込み系操作の場合はマウントが読み取り専用でないことも併せて検証します。
+    /// </remarks>
     public override async Task<AuthorizePathResponse> AuthorizePath(
         AuthorizePathRequest request,
         ServerCallContext context)
@@ -314,6 +420,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [GetEntry] 指定された仮想パスのファイルまたはディレクトリメタデータを取得します。
+    /// </summary>
+    /// <param name="request">取得対象の仮想パス情報を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>取得したエントリ情報またはエラーを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：合成された仮想親ディレクトリの場合は仮想的なディレクトリエントリを生成して返却します。
+    /// </remarks>
     public override async Task<GetEntryResponse> GetEntry(
         GetEntryRequest request,
         ServerCallContext context)
@@ -374,6 +489,16 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [ListDirectory] 指定された仮想ディレクトリ内のエントリおよび配下の合成マウントポイントをバッチ単位でストリーミング返却します。
+    /// </summary>
+    /// <param name="request">対象ディレクトリパスおよびバッチサイズ指定を含むリクエスト。</param>
+    /// <param name="responseStream">ディレクトリエントリを順次書き込むレスポンスストリーム。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>全バッチ送信完了を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：バッチサイズは最大 1000 件、指定がない場合は 128 件に制限され、同名エントリの重複は除外されます。
+    /// </remarks>
     public override async Task ListDirectory(
         ListDirectoryRequest request,
         IServerStreamWriter<ListDirectoryResponse> responseStream,
@@ -478,6 +603,15 @@ public sealed class EngineIpcService(
         await responseStream.WriteAsync(finalChunk, context.CancellationToken);
     }
 
+    /// <summary>
+    /// [CreateDirectory] 指定された仮想パスに新しいディレクトリを作成します。
+    /// </summary>
+    /// <param name="request">作成対象の仮想パスを含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>作成されたディレクトリのエントリ情報を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：書き込み可能なマウントおよび CreateDir 権限が必要です。
+    /// </remarks>
     public override async Task<CreateDirectoryResponse> CreateDirectory(
         CreateDirectoryRequest request,
         ServerCallContext context)
@@ -523,6 +657,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [DeleteEntry] 指定された仮想パスのファイルまたはディレクトリを削除します。
+    /// </summary>
+    /// <param name="request">削除対象パスおよびディレクトリ限定フラグを含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>削除結果ステータスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：ユニオンマウント時は最初にエントリが見つかったストレージプロバイダー上で削除を実行します。
+    /// </remarks>
     public override async Task<DeleteEntryResponse> DeleteEntry(
         DeleteEntryRequest request,
         ServerCallContext context)
@@ -576,6 +719,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [MoveEntry] 同一マウント内でファイルまたはディレクトリを移動・リネームします。
+    /// </summary>
+    /// <param name="request">移動元パスおよび移動先パスを含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>移動後のエントリ情報を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：異なるマウント間をまたぐ移動は AccessDenied として拒否されます。
+    /// </remarks>
     public override async Task<MoveEntryResponse> MoveEntry(
         MoveEntryRequest request,
         ServerCallContext context)
@@ -664,6 +816,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [OpenRead] ダウンロード用にファイルを読み取りモードで開き、読み取りハンドル ID を発行します。
+    /// </summary>
+    /// <param name="request">対象ファイルパス、開始オフセット、および転送 ID を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>発行された読み取りハンドル ID および総バイトサイズを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：ユニオンマウント時は最初に読み取りオープンに成功したストレージプロバイダーを選択します。
+    /// </remarks>
     public override async Task<OpenReadResponse> OpenRead(
         OpenReadRequest request,
         ServerCallContext context)
@@ -737,6 +898,16 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [ReadFile] 発行済みの読み取りハンドルからファイルデータをチャンク単位で読み取り、ストリームで返却します。
+    /// </summary>
+    /// <param name="request">読み取りハンドル ID および希望チャンクサイズを含むリクエスト。</param>
+    /// <param name="responseStream">読み取ったバイトチャンクを送信するストリーム。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>EOF 到達または中断までの読み取り処理を表す Task。</returns>
+    /// <remarks>
+    /// 注意点：ArrayPool からバッファを借用し、finally ブロックで必ず返却します。ハンドルキャンセル時は即座に中断します。
+    /// </remarks>
     public override async Task ReadFile(
         ReadFileRequest request,
         IServerStreamWriter<ReadFileResponse> responseStream,
@@ -835,6 +1006,15 @@ public sealed class EngineIpcService(
         }
     }
 
+    /// <summary>
+    /// [CloseRead] 読み取りハンドルを検証して解放し、転送完了時にはテレメトリーとダウンロード統計を記録します。
+    /// </summary>
+    /// <param name="request">読み取りハンドル ID、完了フラグ、および送信バイト数を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>処理結果ステータスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：Completed が true かつ送信バイト数が正の場合にユーザー別ダウンロード統計を更新します。
+    /// </remarks>
     public override async Task<CloseReadResponse> CloseRead(
         CloseReadRequest request,
         ServerCallContext context)
@@ -869,6 +1049,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [OpenWrite] アップロード用にファイルを書き込みモードで開き、クォータ検証後に書き込みハンドル ID を発行します。
+    /// </summary>
+    /// <param name="request">対象パス、書き込みモード、レジュームオフセット、および転送 ID を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>発行された書き込みハンドル ID および初期書き込みオフセットを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：クォータが設定されている場合はオープン前に空き容量の検証を行います。
+    /// </remarks>
     public override async Task<OpenWriteResponse> OpenWrite(
         OpenWriteRequest request,
         ServerCallContext context)
@@ -955,6 +1144,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [WriteFile] クライアントストリームから受信したファイルチャンクを順次検証・書き込みし、累計書き込みバイト数を返します。
+    /// </summary>
+    /// <param name="requestStream">書き込みチャンクを受信するリクエストストリーム。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>書き込み結果および累計書き込みバイト数を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：チャンクごとにハンドルの有効性を検証し、エラー発生時はその時点までの書き込みバイト数を返します。
+    /// </remarks>
     public override async Task<WriteFileResponse> WriteFile(
         IAsyncStreamReader<WriteFileRequest> requestStream,
         ServerCallContext context)
@@ -1005,6 +1203,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [CommitWrite] 一時ファイルへの書き込みを確定して本ファイルへ反映し、ハンドルを解放します。
+    /// </summary>
+    /// <param name="request">書き込みハンドル ID および冪等性キーを含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>確定されたファイルのエントリ情報を含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：冪等性キーが一致する過去のコミット記録がある場合は二重実行せずキャッシュ済みエントリを返却します。
+    /// </remarks>
     public override async Task<CommitWriteResponse> CommitWrite(
         CommitWriteRequest request,
         ServerCallContext context)
@@ -1074,6 +1281,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [AbortWrite] 進行中の書き込みを中断して一時ファイルを破棄し、ハンドルを解放します。
+    /// </summary>
+    /// <param name="request">中断対象の書き込みハンドル ID を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>処理結果ステータスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：テレメトリーには失敗終了の転送完了イベントとして記録されます。
+    /// </remarks>
     public override async Task<AbortWriteResponse> AbortWrite(
         AbortWriteRequest request,
         ServerCallContext context)
@@ -1101,6 +1317,15 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [CancelTransfer] 指定された転送 ID に紐づくアクティブなファイル転送ハンドルをキャンセルして破棄します。
+    /// </summary>
+    /// <param name="request">キャンセル対象のエンジン ID、セッショントークン、および転送 ID を含むリクエスト。</param>
+    /// <param name="context">gRPC サーバー呼び出しコンテキスト。</param>
+    /// <returns>処理結果ステータスを含むレスポンス。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     public override async Task<CancelTransferResponse> CancelTransfer(
         CancelTransferRequest request,
         ServerCallContext context)
@@ -1117,6 +1342,20 @@ public sealed class EngineIpcService(
         };
     }
 
+    /// <summary>
+    /// [ResolveAndAuthorizeAsync] セッション検証、パス正規化、マウント解決、および ACL・所有者フォールバックによる権限評価を一括実行します。
+    /// </summary>
+    /// <param name="engineId">要求元のエンジン識別子。</param>
+    /// <param name="sessionToken">検証対象のセッショントークン。</param>
+    /// <param name="currentVirtualCwd">セッションの現在の仮想カレントディレクトリ。</param>
+    /// <param name="targetPath">解決・認可対象の仮想パス。</param>
+    /// <param name="requiredPermission">操作に必要な VFS 権限。</param>
+    /// <param name="requireWritableMount">書き込み可能なマウントを必須とする場合は true。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>認可成功時の解決済みアクセスコンテキスト、または失敗理由を含む VfsResult。</returns>
+    /// <remarks>
+    /// 注意点：実マウントに直接一致しない場合でも配下に有効なマウントが存在する場合は読み取り専用の合成仮想ディレクトリとして解決を試みます。
+    /// </remarks>
     private async Task<VfsResult<ResolvedAccessContext>> ResolveAndAuthorizeAsync(
         string engineId,
         string sessionToken,
@@ -1240,6 +1479,14 @@ public sealed class EngineIpcService(
             new ResolvedAccessContext(sessionRes.Value, targetMount, resolveRes.Value, false, mounts));
     }
 
+    /// <summary>
+    /// [ClampChunkSize] 要求されたチャンクサイズを許容範囲内（64 KiB から 256 KiB）にクランプします。
+    /// </summary>
+    /// <param name="requested">クライアントから要求されたチャンクサイズ（バイト単位）。</param>
+    /// <returns>実際に使用するチャンクサイズ（バイト単位）。0 指定時はデフォルト値を返します。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private int ClampChunkSize(uint requested)
     {
         if (requested == 0)
@@ -1250,6 +1497,13 @@ public sealed class EngineIpcService(
         return (int)Math.Clamp(requested, 65_536u, 262_144u);
     }
 
+    /// <summary>
+    /// [BuildRuntimeLimits] EngineIpcOptions の既定値から RuntimeLimits メッセージを構築します。
+    /// </summary>
+    /// <returns>初期化された RuntimeLimits インスタンス。</returns>
+    /// <remarks>
+    /// 注意点：settingsStore が未指定の場合のフォールバックとして使用されます。
+    /// </remarks>
     private RuntimeLimits BuildRuntimeLimits() => new()
     {
         ChunkSizeBytes = _options.DefaultChunkSizeBytes,
@@ -1261,18 +1515,43 @@ public sealed class EngineIpcService(
         GlobalBandwidthLimitBps = _options.GlobalBandwidthLimitBps,
     };
 
+    /// <summary>
+    /// [OkStatus] 成功を表す Protobuf の OperationStatus を生成します。
+    /// </summary>
+    /// <returns>Code が Ok に設定された OperationStatus。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static ProtoOperationStatus OkStatus() => new()
     {
         Code = ProtoErrorCode.Ok,
         DebugMessage = string.Empty,
     };
 
+    /// <summary>
+    /// [FailureStatus] 指定したエラーコードとデバッグメッセージから失敗を表す OperationStatus を生成します。
+    /// </summary>
+    /// <param name="code">コア層のエラーコード。</param>
+    /// <param name="debugMessage">デバッグ用エラーメッセージ。null の場合は空文字列に置換されます。</param>
+    /// <returns>変換されたエラーコードを設定した OperationStatus。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static ProtoOperationStatus FailureStatus(CoreErrorCode code, string? debugMessage) => new()
     {
         Code = (ProtoErrorCode)(int)code,
         DebugMessage = debugMessage ?? string.Empty,
     };
 
+    /// <summary>
+    /// [ToProtoEntry] ストレージエントリ情報と仮想パスを gRPC 契約用の VfsEntry メッセージへ変換します。
+    /// </summary>
+    /// <param name="entry">変換元のストレージエントリ情報。</param>
+    /// <param name="virtualPath">エントリの正規化済み仮想パス。</param>
+    /// <returns>変換後の VfsEntry メッセージ。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static VfsEntry ToProtoEntry(StorageEntryInfo entry, string virtualPath) => new()
     {
         Name = entry.Name,
@@ -1285,6 +1564,14 @@ public sealed class EngineIpcService(
         GroupName = entry.GroupName,
     };
 
+    /// <summary>
+    /// [FromProto] gRPC 契約の WriteMode 列挙値をコア層の WriteMode 列挙値へ変換します。
+    /// </summary>
+    /// <param name="mode">変換元の Protobuf WriteMode。</param>
+    /// <returns>対応するコア層の WriteMode。未知の値は Overwrite にフォールバックします。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static CoreWriteMode FromProto(ProtoWriteMode mode) => mode switch
     {
         ProtoWriteMode.CreateNew => CoreWriteMode.CreateNew,
@@ -1294,6 +1581,14 @@ public sealed class EngineIpcService(
         _ => CoreWriteMode.Overwrite,
     };
 
+    /// <summary>
+    /// [MapPermission] gRPC 契約の PathOperation を対応する VfsPermission フラグへマッピングします。
+    /// </summary>
+    /// <param name="op">パス認可要求の操作種別。</param>
+    /// <returns>対応する VfsPermission。該当しない場合は VfsPermission.None。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static VfsPermission MapPermission(PathOperation op) => op switch
     {
         PathOperation.List => VfsPermission.List,
@@ -1307,6 +1602,14 @@ public sealed class EngineIpcService(
         _ => VfsPermission.None,
     };
 
+    /// <summary>
+    /// [RequiresWrite] 指定された PathOperation が書き込み可能なマウントを必要とする操作かどうかを判定します。
+    /// </summary>
+    /// <param name="op">判定対象のパス操作種別。</param>
+    /// <returns>書き込み系操作であれば true、読み取り・一覧系操作であれば false。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private static bool RequiresWrite(PathOperation op) => op is
         PathOperation.Write or
         PathOperation.Delete or
@@ -1314,6 +1617,17 @@ public sealed class EngineIpcService(
         PathOperation.Rmdir or
         PathOperation.Rename;
 
+    /// <summary>
+    /// 認可・解決処理の結果として得られるセッション、対象マウント、解決済みパス、および全マウント一覧を保持する内部レコードです。
+    /// </summary>
+    /// <param name="Session">検証済みのアクティブセッション。</param>
+    /// <param name="Mount">解決された対象マウントコンテキスト。</param>
+    /// <param name="ResolvedMount">正規化済みパスおよびプロバイダー相対パスを含む解決結果。</param>
+    /// <param name="IsSynthesizedVirtualDirectory">合成された仮想親ディレクトリである場合は true。</param>
+    /// <param name="AllMounts">システムに登録されているすべてのマウントコンテキスト一覧。</param>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
     private sealed record ResolvedAccessContext(
         ActiveSession Session,
         MountContext Mount,
