@@ -42,6 +42,7 @@ description: VirtualFTP（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | FTPコマンド一覧・状態遷移マトリクス・FTPS TLSセッション再利用 | `references/04_ftp_protocol_and_tls.md` | 基本設計 第6章 / 詳細設計 第5章 |
 | データベース論理・物理スキーマ（全11テーブル・SQLite起動時自動補完/PostgreSQL） | `references/05_database_schema.md` | 詳細設計 第2章 / パラメーター定義 v0.3 |
 | 管理API多層認証・6ステップ初回ウィザード・統合画面(`SCR-001〜043`)・入力制約 | `references/06_management_ui_and_params.md` | 詳細設計 第6章 / 画面設計 v0.2 / パラメーター v0.3 |
+| 共通ドキュメントコメント規約（ファイルヘッダ・関数/メソッドヘッダ：C#/Rust/JS） | [`references/07_coding_standards.md`](references/07_coding_standards.md) | コーディング標準 v1.0 |
 | C# (.NET 10 / EF Core / ASP.NET Core / Avalonia) コーディング規約 | `references/07_coding_standards_csharp.md` | 詳細設計 第7.1節 |
 | Rust (tokio / tonic / rustls) コーディング規約 | `references/08_coding_standards_rust.md` | 詳細設計 第7.2節 |
 | 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
@@ -52,5 +53,16 @@ description: VirtualFTP（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 
 1. **領域特定とリファレンス参照**：依頼内容がどのレイヤー（C# / Rust / `.proto` / DB / UI）に属するかを特定し、上記ルーティング表から該当する `references/*.md` を読み込む。
 2. **境界・契約の確認**：プロセス間通信を伴う場合は `02_ipc_and_proto_contract.md` に基づき `.proto` 定義を先に確定させる。DB変更を伴う場合は `05_database_schema.md` の SQLite / PostgreSQL 共通型ルールを守る。
-3. **コーディング規約の適用**：言語に応じて `07_coding_standards_csharp.md` または `08_coding_standards_rust.md` の規約を適用する。
+3. **コーディング規約の適用**：共通ドキュメントコメント規約（[`references/07_coding_standards.md`](references/07_coding_standards.md)）および言語別規約（`07_coding_standards_csharp.md` / `08_coding_standards_rust.md`）を適用する。
 4. **テストの同時生成**：実装コードとあわせて、`09_testing_and_quality_gates.md` のテストID体系に準拠した単体・結合・セキュリティテストを作成する。
+
+---
+
+## 4. 実装ルール・チェックリスト（必読・常時適用）
+
+コードの作成・変更を伴うすべてのタスクでは、実装完了前およびコミット前に以下チェックリストを必ず適用すること（書式詳細は [`references/07_coding_standards.md`](references/07_coding_standards.md) を参照）：
+
+- [ ] **新規ソースファイル作成時のヘッダ記載**：C#（`.cs`）、Rust（`.rs`）、JavaScript（`.js` / `wwwroot/index.html` 内スクリプト）を新規作成する場合は、必ず所定の「ファイルヘッダ（ファイル名・機能概要・作成者・作成日・更新日）」を先頭へ記載する。
+- [ ] **新規関数・メソッド追加時のヘッダ記載**：新規に関数・メソッド（コンストラクタ含む）を追加する場合は、`public` / `internal` / `private` を問わず、必ず所定の「関数・メソッドヘッダ（関数名、概要、引数、戻り値、注意点）」を直前へ記載する。
+- [ ] **既存ソースファイル修正時の更新日＆ドキュメント同期**：既存のソースファイルを修正した場合は、ファイルヘッダの「更新日」を**当日の日付（`YYYY-MM-DD`）**へ更新し、変更・追加した関数のヘッダ内容（引数・戻り値・注意点）も最新実装と完全に一致させる。
+- [ ] **除外対象の確認**：自動生成ファイル（`obj/`、`bin/`、`target/`、`*.g.cs`、`*.Designer.cs`）およびサードパーティライブラリは本規約の付与・更新対象外とする。
