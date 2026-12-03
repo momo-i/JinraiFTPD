@@ -5,6 +5,7 @@
 // 作成日     : 2026-11-21
 // 更新日     : 2026-12-03
 // ============================================================================
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -26,6 +27,7 @@ using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Auth;
 using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Services;
 using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.Management.Api.Endpoints;
@@ -1183,26 +1185,82 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            int limit = 200;
-            if (http.Request.Query.TryGetValue("limit", out Microsoft.Extensions.Primitives.StringValues rawLimit)
-                && int.TryParse(rawLimit.ToString(), out int parsedLimit))
+            DateTimeOffset? fromUtc = null;
+            if (http.Request.Query.TryGetValue("fromUtc", out Microsoft.Extensions.Primitives.StringValues rawFrom)
+                && !string.IsNullOrWhiteSpace(rawFrom.ToString()))
             {
-                limit = Math.Clamp(parsedLimit, 1, 1000);
+                if (!DateTimeOffset.TryParse(rawFrom.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsedFrom))
+                {
+                    return Results.BadRequest(new { error = "開始日時 (fromUtc) は有効な UTC ISO 8601 形式で指定してください。" });
+                }
+                fromUtc = parsedFrom.ToUniversalTime();
             }
 
-            List<AuditLogEntity> logs = await db.AuditLogs.AsNoTracking().OrderByDescending(x => x.Id).Take(limit).ToListAsync(ct);
-            return Results.Ok(logs.Select(l => new AuditLogDto(
-                l.Id,
-                l.OccurredAt,
-                l.ActorType,
-                l.ActorId,
-                l.SourceIp,
-                l.Action,
-                l.TargetResource,
-                l.Result,
-                l.DetailJson,
-                l.PrevHash,
-                AuditLogService.ComputeEntryHash(l))));
+            DateTimeOffset? toUtc = null;
+            if (http.Request.Query.TryGetValue("toUtc", out Microsoft.Extensions.Primitives.StringValues rawTo)
+                && !string.IsNullOrWhiteSpace(rawTo.ToString()))
+            {
+                if (!DateTimeOffset.TryParse(rawTo.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsedTo))
+                {
+                    return Results.BadRequest(new { error = "終了日時 (toUtc) は有効な UTC ISO 8601 形式で指定してください。" });
+                }
+                toUtc = parsedTo.ToUniversalTime();
+            }
+
+            if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value > toUtc.Value)
+            {
+                return Results.BadRequest(new { error = "開始日時 (fromUtc) は終了日時 (toUtc) 以前を指定してください。" });
+            }
+
+            int page = 1;
+            if (http.Request.Query.TryGetValue("page", out Microsoft.Extensions.Primitives.StringValues rawPage)
+                && !string.IsNullOrWhiteSpace(rawPage.ToString()))
+            {
+                if (!int.TryParse(rawPage.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPage) || parsedPage < 1)
+                {
+                    return Results.BadRequest(new { error = "ページ番号 (page) は 1 以上の整数で指定してください。" });
+                }
+                page = parsedPage;
+            }
+
+            int pageSize = AuditLogQueryService.DefaultPageSize;
+            if (http.Request.Query.TryGetValue("pageSize", out Microsoft.Extensions.Primitives.StringValues rawPageSize)
+                && !string.IsNullOrWhiteSpace(rawPageSize.ToString()))
+            {
+                if (!int.TryParse(rawPageSize.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSize))
+                {
+                    return Results.BadRequest(new { error = "表示件数 (pageSize) は 10〜500 の整数で指定してください。" });
+                }
+                pageSize = Math.Clamp(parsedSize, AuditLogQueryService.MinPageSize, AuditLogQueryService.MaxPageSize);
+            }
+            else if (http.Request.Query.TryGetValue("limit", out Microsoft.Extensions.Primitives.StringValues rawLimit)
+                && int.TryParse(rawLimit.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedLimit))
+            {
+                pageSize = Math.Clamp(parsedLimit, AuditLogQueryService.MinPageSize, AuditLogQueryService.MaxPageSize);
+            }
+
+            string? category = http.Request.Query.TryGetValue("category", out Microsoft.Extensions.Primitives.StringValues rawCategory)
+                ? rawCategory.ToString()
+                : null;
+            string? result = http.Request.Query.TryGetValue("result", out Microsoft.Extensions.Primitives.StringValues rawResult)
+                ? rawResult.ToString()
+                : null;
+            string? keyword = http.Request.Query.TryGetValue("keyword", out Microsoft.Extensions.Primitives.StringValues rawKeyword)
+                ? rawKeyword.ToString()
+                : (http.Request.Query.TryGetValue("q", out Microsoft.Extensions.Primitives.StringValues rawQ) ? rawQ.ToString() : null);
+
+            AuditLogPageResponse response = await AuditLogQueryService.QueryAsync(
+                db,
+                new AuditLogQueryParameters(
+                    FromUtc: fromUtc,
+                    ToUtc: toUtc,
+                    Page: page,
+                    PageSize: pageSize,
+                    Category: category,
+                    Result: result,
+                    Keyword: keyword),
+                ct);
+            return Results.Ok(response);
         });
 
         group.MapPost("/audit-logs/verify-integrity", async (HttpContext http, IAuditLogService audit, VirtualFtpDbContext db, CancellationToken ct) =>

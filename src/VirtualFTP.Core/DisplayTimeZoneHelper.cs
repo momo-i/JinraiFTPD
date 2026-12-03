@@ -150,5 +150,82 @@ public static class DisplayTimeZoneHelper
             : Normalize(timeZoneId);
         return $"{converted.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture)} (UTC{formattedOffset} / {zoneName})";
     }
+
+    /// <summary>
+    /// [GetTodayDate] 指定された UTC 時刻を表示タイムゾーンへ変換した上でのローカル日付を取得します。
+    /// </summary>
+    /// <param name="nowUtc">基準となる現在時刻（UTC）</param>
+    /// <param name="timeZoneId">表示タイムゾーン識別子</param>
+    /// <returns>表示タイムゾーンにおける当日日付</returns>
+    public static DateOnly GetTodayDate(DateTimeOffset nowUtc, string? timeZoneId)
+    {
+        TimeZoneInfo tz = ResolveTimeZone(timeZoneId);
+        DateTimeOffset converted = TimeZoneInfo.ConvertTime(nowUtc, tz);
+        return DateOnly.FromDateTime(converted.DateTime);
+    }
+
+    /// <summary>
+    /// [TryGetDateRangeUtc] 開始日・終了日を表示タイムゾーンの 00:00:00.000 〜 23:59:59.999 として UTC 範囲へ変換します。
+    /// </summary>
+    /// <param name="startDate">開始日（未指定時は null）</param>
+    /// <param name="endDate">終了日（未指定時は null）</param>
+    /// <param name="timeZoneId">表示タイムゾーン識別子</param>
+    /// <param name="fromUtc">変換後の開始 UTC 日時（未指定時は null）</param>
+    /// <param name="toUtc">変換後の終了 UTC 日時（未指定時は null）</param>
+    /// <param name="errorMessage">開始日が終了日より未来の場合の日本語エラーメッセージ</param>
+    /// <returns>範囲が妥当な場合は true、開始日 &gt; 終了日の場合は false</returns>
+    public static bool TryGetDateRangeUtc(
+        DateOnly? startDate,
+        DateOnly? endDate,
+        string? timeZoneId,
+        out DateTimeOffset? fromUtc,
+        out DateTimeOffset? toUtc,
+        out string? errorMessage)
+    {
+        fromUtc = null;
+        toUtc = null;
+        errorMessage = null;
+
+        if (startDate.HasValue && endDate.HasValue && startDate.Value > endDate.Value)
+        {
+            errorMessage = "開始日は終了日以前の日付を指定してください。";
+            return false;
+        }
+
+        TimeZoneInfo tz = ResolveTimeZone(timeZoneId);
+        if (startDate.HasValue)
+        {
+            fromUtc = ConvertWallClockToUtc(startDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), tz);
+        }
+
+        if (endDate.HasValue)
+        {
+            var endWallClock = startDateTimeEndOfDay(endDate.Value);
+            toUtc = ConvertWallClockToUtc(endWallClock, tz);
+        }
+
+        return true;
+
+        static DateTime startDateTimeEndOfDay(DateOnly d) =>
+            new(d.Year, d.Month, d.Day, 23, 59, 59, 999, DateTimeKind.Unspecified);
+    }
+
+    /// <summary>
+    /// [ConvertWallClockToUtc] DST 遷移時刻を考慮してローカル壁時計時刻を UTC <see cref="DateTimeOffset"/> へ変換します。
+    /// </summary>
+    /// <param name="wallClock">未指定種別のローカル壁時計時刻</param>
+    /// <param name="tz">対象タイムゾーン情報</param>
+    /// <returns>UTC へ変換された日時</returns>
+    private static DateTimeOffset ConvertWallClockToUtc(DateTime wallClock, TimeZoneInfo tz)
+    {
+        DateTime adjusted = wallClock;
+        while (tz.IsInvalidTime(adjusted))
+        {
+            adjusted = adjusted.AddMinutes(1);
+        }
+
+        TimeSpan offset = tz.GetUtcOffset(adjusted);
+        return new DateTimeOffset(adjusted, offset).ToUniversalTime();
+    }
 }
 

@@ -1099,37 +1099,53 @@
           <div id="audit-verify-detail" class="muted" style="margin-top:6px;font-size:12px;word-break:break-all;"></div>
         </div>
 
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.35);">
-          <label style="font-size:12px;">カテゴリ:
-            <select id="audit-filter-category" onchange="renderAuditsView()">
-              <option value="ALL">すべて</option>
-              <option value="AUTH">AUTH（認証・MFA・セッション）</option>
-              <option value="SETTINGS">SETTINGS（サーバー設定・TLS・ACL）</option>
-              <option value="USER">USER（ユーザー・グループ）</option>
-              <option value="VFS">VFS（マウント・権限・クォータ・GC）</option>
-              <option value="OTHER">OTHER（その他）</option>
-            </select>
-          </label>
-          <label style="font-size:12px;">結果:
-            <select id="audit-filter-result" onchange="renderAuditsView()">
-              <option value="ALL">すべて</option>
-              <option value="SUCCESS">成功 (Success)</option>
-              <option value="FAILURE">失敗 / 拒否 (Failure / Denied)</option>
-            </select>
-          </label>
-          <label style="font-size:12px;">キーワード:
-            <input id="audit-filter-query" placeholder="操作者・IP・アクション・リソース検索..." oninput="renderAuditsView()" style="min-width:220px;" />
-          </label>
-          <label style="font-size:12px;">取得件数:
-            <select id="audit-limit" onchange="loadAudits()">
-              <option value="50">50 件</option>
-              <option value="100">100 件</option>
-              <option value="200" selected>200 件</option>
-              <option value="500">500 件</option>
-              <option value="1000">1000 件</option>
-            </select>
-          </label>
-          <span id="audit-count-label" class="muted" style="margin-left:auto;font-size:12px;">0 件</span>
+        <div id="audit-filter-error" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);color:#fecaca;font-size:12px;"></div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.35);">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <label style="font-size:12px;">開始日:
+              <input type="date" id="audit-from-date" onchange="onAuditFilterChanged()" />
+            </label>
+            <span class="muted">〜</span>
+            <label style="font-size:12px;">終了日:
+              <input type="date" id="audit-to-date" onchange="onAuditFilterChanged()" />
+            </label>
+            <button type="button" class="small" onclick="setAuditQuickRange('today')">当日</button>
+            <button type="button" class="small" onclick="setAuditQuickRange('7d')">直近7日間</button>
+            <button type="button" class="small" onclick="setAuditQuickRange('all')">全期間（クリア）</button>
+            <span id="audit-count-label" class="muted" style="margin-left:auto;font-size:12px;">0 件</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <label style="font-size:12px;">カテゴリ:
+              <select id="audit-filter-category" onchange="onAuditFilterChanged()">
+                <option value="ALL">すべて</option>
+                <option value="AUTH">AUTH（認証・MFA・セッション）</option>
+                <option value="SETTINGS">SETTINGS（サーバー設定・TLS・ACL）</option>
+                <option value="USER">USER（ユーザー・グループ）</option>
+                <option value="VFS">VFS（マウント・権限・クォータ・GC）</option>
+                <option value="OTHER">OTHER（その他）</option>
+              </select>
+            </label>
+            <label style="font-size:12px;">結果:
+              <select id="audit-filter-result" onchange="onAuditFilterChanged()">
+                <option value="ALL">すべて</option>
+                <option value="SUCCESS">成功 (Success)</option>
+                <option value="FAILURE">失敗 / 拒否 (Failure / Denied)</option>
+              </select>
+            </label>
+            <label style="font-size:12px;">キーワード:
+              <input id="audit-filter-query" placeholder="操作者・IP・アクション・リソース検索..." oninput="onAuditKeywordInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();clearTimeout(auditKeywordTimer);onAuditFilterChanged();}" style="min-width:220px;" />
+            </label>
+            <label style="font-size:12px;">表示件数:
+              <select id="audit-page-size" onchange="onAuditFilterChanged()">
+                <option value="20">20 件</option>
+                <option value="50" selected>50 件</option>
+                <option value="100">100 件</option>
+                <option value="200">200 件</option>
+              </select>
+            </label>
+            <button type="button" class="primary" onclick="onAuditFilterChanged()">検索</button>
+          </div>
         </div>
 
         <div style="overflow-x:auto;max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;">
@@ -1150,6 +1166,12 @@
               <tr><td colspan="8" class="muted">監査ログを読み込んでください。</td></tr>
             </tbody>
           </table>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;">
+          <button id="btn-audit-prev" type="button" class="small" onclick="changeAuditPage(-1)" disabled>◀ 前へ</button>
+          <span id="audit-pagination-info" class="muted" style="font-size:12px;">全 0 件（ページ 0 / 0）</span>
+          <button id="btn-audit-next" type="button" class="small" onclick="changeAuditPage(1)" disabled>次へ ▶</button>
         </div>
 
         <div id="audit-detail-panel" class="hidden" style="margin-top:12px;border:1px solid var(--border);border-radius:8px;padding:12px;background:rgba(15,23,42,0.55);">
@@ -2486,6 +2508,10 @@
       }
       if (Array.isArray(cachedAudits) && cachedAudits.length > 0) {
         renderAuditsView();
+      }
+      const scr043 = document.getElementById('SCR-043');
+      if (isAuthenticated && scr043 && !scr043.classList.contains('hidden')) {
+        loadAudits(auditCurrentPage);
       }
     }
 
@@ -4389,38 +4415,216 @@
       });
     }
 
+    let auditCurrentPage = 1;
+    let auditTotalPages = 0;
+    let auditTotalCount = 0;
+    let auditPageSize = 50;
+    let auditHasPreviousPage = false;
+    let auditHasNextPage = false;
+    let auditDateRangeInitialized = false;
+    let auditKeywordTimer = null;
+
     /**
-     * [renderAuditsView] キャッシュ済み監査ログ一覧を現在のフィルタ条件で絞り込み、テーブルを再描画します。
+     * [getDateStringInTimeZone] 指定 Date を現在設定の表示タイムゾーンの YYYY-MM-DD 文字列へ変換します。
+     * @param {Date} dateObj - 変換対象の日時オブジェクト
+     * @param {string} [overrideTz] - 任意の一時指定タイムゾーン
+     * @returns {string} YYYY-MM-DD 形式の日付文字列
+     */
+    function getDateStringInTimeZone(dateObj, overrideTz) {
+      const tz = resolveEffectiveTimeZone(overrideTz);
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(dateObj);
+        const get = t => (parts.find(p => p.type === t) || {}).value || '01';
+        return `${get('year')}-${get('month')}-${get('day')}`;
+      } catch {
+        const p = n => String(n).padStart(2, '0');
+        return `${dateObj.getFullYear()}-${p(dateObj.getMonth() + 1)}-${p(dateObj.getDate())}`;
+      }
+    }
+
+    /**
+     * [shiftYmdDays] YYYY-MM-DD 文字列に指定日数を加減算した YYYY-MM-DD 文字列を返します。
+     * @param {string} ymd - YYYY-MM-DD 形式の基準日
+     * @param {number} deltaDays - 加減算する日数
+     * @returns {string} 加減算後の YYYY-MM-DD 文字列
+     */
+    function shiftYmdDays(ymd, deltaDays) {
+      const [y, m, d] = ymd.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+      const p = n => String(n).padStart(2, '0');
+      return `${dt.getUTCFullYear()}-${p(dt.getUTCMonth() + 1)}-${p(dt.getUTCDate())}`;
+    }
+
+    /**
+     * [getTimeZoneOffsetMs] 指定 UTC ミリ秒時刻における対象タイムゾーンの UTC からのオフセット（ミリ秒）を算出します。
+     * @param {number} utcMs - UTC エポックミリ秒
+     * @param {string} tz - IANA タイムゾーン識別子
+     * @returns {number} UTC オフセットミリ秒
+     */
+    function getTimeZoneOffsetMs(utcMs, tz) {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+        hourCycle: 'h23'
+      }).formatToParts(new Date(utcMs));
+      const get = t => Number((parts.find(p => p.type === t) || {}).value || 0);
+      const hour = get('hour') === 24 ? 0 : get('hour');
+      const wallAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), hour, get('minute'), get('second'), ((utcMs % 1000) + 1000) % 1000);
+      return wallAsUtc - utcMs;
+    }
+
+    /**
+     * [zonedWallClockToUtcIso] 表示タイムゾーンにおける日付境界（00:00:00.000 または 23:59:59.999）を UTC ISO 8601 文字列へ変換します。
+     * @param {string} ymd - YYYY-MM-DD 形式の日付文字列
+     * @param {boolean} isEndOfDay - 終了境界（23:59:59.999）の場合は true、開始境界（00:00:00.000）の場合は false
+     * @param {string} [overrideTz] - 任意の一時指定タイムゾーン
+     * @returns {string|null} UTC ISO 8601 文字列（未指定や不正値時は null）
+     */
+    function zonedWallClockToUtcIso(ymd, isEndOfDay, overrideTz) {
+      if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+      const [y, m, d] = ymd.split('-').map(Number);
+      const targetMs = Date.UTC(
+        y,
+        m - 1,
+        d,
+        isEndOfDay ? 23 : 0,
+        isEndOfDay ? 59 : 0,
+        isEndOfDay ? 59 : 0,
+        isEndOfDay ? 999 : 0
+      );
+      const tz = resolveEffectiveTimeZone(overrideTz);
+      try {
+        const guess = targetMs - getTimeZoneOffsetMs(targetMs, tz);
+        const utcMs = targetMs - getTimeZoneOffsetMs(guess, tz);
+        return new Date(utcMs).toISOString();
+      } catch {
+        return new Date(targetMs).toISOString();
+      }
+    }
+
+    /**
+     * [ensureAuditDefaultDateRange] SCR-043 初回表示時に適用中表示タイムゾーンの当日（開始日＝本日・終了日＝本日）を設定します。
+     * @returns {void} なし
+     */
+    function ensureAuditDefaultDateRange() {
+      if (auditDateRangeInitialized) return;
+      const fromEl = document.getElementById('audit-from-date');
+      const toEl = document.getElementById('audit-to-date');
+      if (!fromEl || !toEl) return;
+      const todayYmd = getDateStringInTimeZone(new Date());
+      fromEl.value = todayYmd;
+      toEl.value = todayYmd;
+      auditDateRangeInitialized = true;
+    }
+
+    /**
+     * [setAuditQuickRange] クイック期間ボタン（当日 / 直近7日間 / 全期間）に応じて日付入力欄を更新し、1ページ目を再取得します。
+     * @param {'today'|'7d'|'all'} mode - クイック切替モード
+     * @returns {void} なし
+     */
+    function setAuditQuickRange(mode) {
+      const fromEl = document.getElementById('audit-from-date');
+      const toEl = document.getElementById('audit-to-date');
+      if (!fromEl || !toEl) return;
+      auditDateRangeInitialized = true;
+      const todayYmd = getDateStringInTimeZone(new Date());
+      if (mode === 'today') {
+        fromEl.value = todayYmd;
+        toEl.value = todayYmd;
+      } else if (mode === '7d') {
+        fromEl.value = shiftYmdDays(todayYmd, -6);
+        toEl.value = todayYmd;
+      } else {
+        fromEl.value = '';
+        toEl.value = '';
+      }
+      onAuditFilterChanged();
+    }
+
+    /**
+     * [onAuditFilterChanged] 期間・フィルタ・表示件数変更時にページ番号を 1 へリセットしてサーバー再検索を実行します。
+     * @returns {void} なし
+     */
+    function onAuditFilterChanged() {
+      auditDateRangeInitialized = true;
+      auditCurrentPage = 1;
+      loadAudits(1);
+    }
+
+    /**
+     * [onAuditKeywordInput] キーワード入力時にデバウンスを掛けて 1 ページ目からサーバー再検索を実行します。
+     * @returns {void} なし
+     */
+    function onAuditKeywordInput() {
+      if (auditKeywordTimer) clearTimeout(auditKeywordTimer);
+      auditKeywordTimer = setTimeout(() => {
+        auditCurrentPage = 1;
+        loadAudits(1);
+      }, 300);
+    }
+
+    /**
+     * [changeAuditPage] ページネーションの前後ボタンから指定ページへ移動します。
+     * @param {number} delta - ページ増減値（-1 または +1）
+     * @returns {void} なし
+     */
+    function changeAuditPage(delta) {
+      const next = auditCurrentPage + delta;
+      if (next < 1 || (auditTotalPages > 0 && next > auditTotalPages)) return;
+      loadAudits(next);
+    }
+
+    /**
+     * [updateAuditPaginationUi] ページネーションメタデータに基づきサマリ文言と前後ボタンの有効状態を更新します。
+     * @returns {void} なし
+     */
+    function updateAuditPaginationUi() {
+      const infoEl = document.getElementById('audit-pagination-info');
+      const countEl = document.getElementById('audit-count-label');
+      const prevBtn = document.getElementById('btn-audit-prev');
+      const nextBtn = document.getElementById('btn-audit-next');
+
+      if (auditTotalCount === 0 || cachedAudits.length === 0) {
+        if (infoEl) infoEl.textContent = '全 0 件（ページ 0 / 0）';
+        if (countEl) countEl.textContent = '0 件';
+      } else {
+        const start = (auditCurrentPage - 1) * auditPageSize + 1;
+        const end = start + cachedAudits.length - 1;
+        const summary = `全 ${auditTotalCount} 件中 ${start}〜${end} 件を表示（ページ ${auditCurrentPage} / ${auditTotalPages}）`;
+        if (infoEl) infoEl.textContent = summary;
+        if (countEl) countEl.textContent = summary;
+      }
+
+      if (prevBtn) prevBtn.disabled = !auditHasPreviousPage;
+      if (nextBtn) nextBtn.disabled = !auditHasNextPage;
+    }
+
+    /**
+     * [renderAuditsView] サーバーから取得した現在ページの監査ログ配列を指定タイムゾーンでテーブルへ描画します。
      * @returns {void} なし
      */
     function renderAuditsView() {
       const tbody = document.getElementById('audit-tbody');
-      const countEl = document.getElementById('audit-count-label');
       if (!tbody) return;
-      const catFilter = v('audit-filter-category') || 'ALL';
-      const resFilter = v('audit-filter-result') || 'ALL';
-      const q = (v('audit-filter-query') || '').trim().toLowerCase();
+      updateAuditPaginationUi();
 
-      const filtered = cachedAudits.filter(item => {
-        const cat = classifyAuditCategory(item.action);
-        if (catFilter !== 'ALL' && cat !== catFilter) return false;
-        const fail = isAuditFailureResult(item.result);
-        if (resFilter === 'SUCCESS' && fail) return false;
-        if (resFilter === 'FAILURE' && !fail) return false;
-        if (q) {
-          const hay = `${item.action || ''} ${item.actorType || ''} ${item.actorId || ''} ${item.sourceIp || ''} ${item.targetResource || ''} ${item.result || ''} ${item.detailJson || ''}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
-
-      if (countEl) countEl.textContent = `表示中: ${filtered.length} / 取得: ${cachedAudits.length} 件`;
-      if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="muted">条件に一致する監査ログはありません。</td></tr>';
+      if (cachedAudits.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="muted">指定された期間・条件に一致する監査ログはありません</td></tr>';
         return;
       }
 
-      tbody.innerHTML = filtered.map(item => {
+      tbody.innerHTML = cachedAudits.map(item => {
         const cat = classifyAuditCategory(item.action);
         const shortHash = item.entryHash ? String(item.entryHash).slice(0, 12) + '…' : '-';
         const selClass = selectedAuditId && String(selectedAuditId) === String(item.id) ? 'selected' : '';
@@ -4438,20 +4642,81 @@
     }
 
     /**
-     * [loadAudits] 監査ログ一覧 API を呼び出し、一覧テーブルと Raw JSON を更新します。
+     * [loadAudits] 期間・フィルタ・ページング条件を検証して監査ログ一覧 API を呼び出し、一覧テーブルと Raw JSON を更新します。
+     * @param {number} [targetPage] - 取得対象ページ番号（省略時は auditCurrentPage）
      * @returns {Promise<void>} 完了時に解決する Promise
      * @note audit-tbody および audit-out 要素の存在を前提とします
      */
-    async function loadAudits() {
-      const limit = Number(v('audit-limit') || 200);
-      const r = await api('/api/v1/audit-logs?limit=' + encodeURIComponent(limit));
+    async function loadAudits(targetPage) {
+      ensureAuditDefaultDateRange();
+      const errEl = document.getElementById('audit-filter-error');
+      const fromYmd = (v('audit-from-date') || '').trim();
+      const toYmd = (v('audit-to-date') || '').trim();
+
+      if (fromYmd && toYmd && fromYmd > toYmd) {
+        if (errEl) {
+          errEl.textContent = '開始日は終了日以前の日付を指定してください。';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+
+      const pageToLoad = Math.max(1, Number(targetPage || auditCurrentPage || 1));
+      const pageSize = Number(v('audit-page-size') || 50);
+      const category = v('audit-filter-category') || 'ALL';
+      const result = v('audit-filter-result') || 'ALL';
+      const keyword = (v('audit-filter-query') || '').trim();
+
+      const params = new URLSearchParams();
+      params.set('page', String(pageToLoad));
+      params.set('pageSize', String(pageSize));
+      const fromUtc = zonedWallClockToUtcIso(fromYmd, false);
+      const toUtc = zonedWallClockToUtcIso(toYmd, true);
+      if (fromUtc) params.set('fromUtc', fromUtc);
+      if (toUtc) params.set('toUtc', toUtc);
+      if (category && category !== 'ALL') params.set('category', category);
+      if (result && result !== 'ALL') params.set('result', result);
+      if (keyword) params.set('keyword', keyword);
+
+      const r = await api('/api/v1/audit-logs?' + params.toString());
       out('audit-out', r.data);
-      if (!r.ok) {
+      if (!r.ok || !r.data) {
         cachedAudits = [];
+        auditTotalCount = 0;
+        auditTotalPages = 0;
+        auditHasPreviousPage = false;
+        auditHasNextPage = false;
+        if (errEl && r.data && r.data.error) {
+          errEl.textContent = r.data.error;
+          errEl.classList.remove('hidden');
+        }
         renderAuditsView();
         return;
       }
-      cachedAudits = Array.isArray(r.data) ? r.data : [];
+
+      const payload = r.data;
+      if (Array.isArray(payload)) {
+        cachedAudits = payload;
+        auditTotalCount = payload.length;
+        auditCurrentPage = 1;
+        auditPageSize = pageSize;
+        auditTotalPages = payload.length > 0 ? 1 : 0;
+        auditHasPreviousPage = false;
+        auditHasNextPage = false;
+      } else {
+        cachedAudits = Array.isArray(payload.items) ? payload.items : [];
+        auditTotalCount = Number(payload.totalCount ?? cachedAudits.length);
+        auditCurrentPage = Number(payload.page ?? pageToLoad);
+        auditPageSize = Number(payload.pageSize ?? pageSize);
+        auditTotalPages = Number(payload.totalPages ?? 0);
+        auditHasPreviousPage = !!payload.hasPreviousPage;
+        auditHasNextPage = !!payload.hasNextPage;
+      }
+
       if (selectedAuditId && !cachedAudits.some(x => String(x.id) === String(selectedAuditId))) {
         selectedAuditId = null;
         const panel = document.getElementById('audit-detail-panel');

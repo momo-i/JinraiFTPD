@@ -172,8 +172,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _selectedLogRetentionOption = LogRetentionOptions[0];
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
         _selectedConcurrentPolicyOption = ConcurrentPolicyOptions[0];
+        InitializeDefaultAuditDateRange();
         RefreshNavigationItems();
     }
+
+    internal Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
 
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
 
@@ -1114,7 +1117,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public IReadOnlyList<string> AuditCategoryFilterOptions { get; } = ["ALL", "AUTH", "SETTINGS", "USER", "VFS", "OTHER"];
     public IReadOnlyList<string> AuditResultFilterOptions { get; } = ["ALL", "SUCCESS", "FAILURE"];
-    public IReadOnlyList<int> AuditLimitOptions { get; } = [50, 100, 200, 500, 1000];
+    public IReadOnlyList<int> AuditPageSizeOptions { get; } = [20, 50, 100, 200];
+
+    [ObservableProperty]
+    private DateTime? _auditStartDate;
+
+    [ObservableProperty]
+    private DateTime? _auditEndDate;
+
+    [ObservableProperty]
+    private string _auditDateValidationError = string.Empty;
 
     [ObservableProperty]
     private string _selectedAuditCategoryFilter = "ALL";
@@ -1126,10 +1138,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private string _auditSearchQuery = string.Empty;
 
     [ObservableProperty]
-    private int _selectedAuditLimit = 200;
+    private int _selectedAuditPageSize = 50;
 
     [ObservableProperty]
-    private string _auditLogCountText = "表示中: 0 / 取得: 0 件";
+    private int _auditCurrentPage = 1;
+
+    [ObservableProperty]
+    private int _auditTotalPages;
+
+    [ObservableProperty]
+    private int _auditTotalCount;
+
+    [ObservableProperty]
+    private bool _auditHasPreviousPage;
+
+    [ObservableProperty]
+    private bool _auditHasNextPage;
+
+    [ObservableProperty]
+    private bool _isAuditLogEmpty = true;
+
+    [ObservableProperty]
+    private string _auditPaginationSummaryText = "全 0 件（ページ 0 / 0）";
+
+    [ObservableProperty]
+    private string _auditLogCountText = "0 件";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedAuditLog))]
@@ -1146,18 +1179,48 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private IReadOnlyList<DesktopActiveAdminSession> _cachedActiveSessions = [];
     private DesktopAuditIntegrity? _lastAuditIntegrity;
+    private bool _suppressAuditAutoReload;
+    private bool _auditDateUserModified;
+    private CancellationTokenSource? _auditSearchDebounceCts;
     private static readonly JsonSerializerOptions PrettyJsonOptions = new() { WriteIndented = true };
 
-    partial void OnSelectedAuditCategoryFilterChanged(string value) => RebuildAuditLogRows();
-    partial void OnSelectedAuditResultFilterChanged(string value) => RebuildAuditLogRows();
-    partial void OnAuditSearchQueryChanged(string value) => RebuildAuditLogRows();
+    partial void OnAuditStartDateChanged(DateTime? value) => HandleAuditDateFilterChanged();
+    partial void OnAuditEndDateChanged(DateTime? value) => HandleAuditDateFilterChanged();
+
+    partial void OnSelectedAuditCategoryFilterChanged(string value)
+    {
+        if (_suppressAuditAutoReload) return;
+        AuditCurrentPage = 1;
+        if (IsAuthenticated && IsScr043) _ = LoadAuditLogsAsync();
+    }
+
+    partial void OnSelectedAuditResultFilterChanged(string value)
+    {
+        if (_suppressAuditAutoReload) return;
+        AuditCurrentPage = 1;
+        if (IsAuthenticated && IsScr043) _ = LoadAuditLogsAsync();
+    }
+
+    partial void OnAuditSearchQueryChanged(string value)
+    {
+        if (_suppressAuditAutoReload) return;
+        AuditCurrentPage = 1;
+        if (!IsAuthenticated || !IsScr043) return;
+        _auditSearchDebounceCts?.Cancel();
+        _auditSearchDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _auditSearchDebounceCts = cts;
+        _ = DebounceAuditSearchReloadAsync(cts.Token);
+    }
 
     /// <summary>
-    /// [OnSelectedAuditLimitChanged] 取得上限コンボボックス変更時に認証済みかつ SCR-043 表示中ならログを再読込します。
+    /// [OnSelectedAuditPageSizeChanged] 表示件数変更時にページ番号を 1 へリセットし、SCR-043 表示中なら再取得します。
     /// </summary>
-    /// <param name="value">変更後の取得上限件数。</param>
-    partial void OnSelectedAuditLimitChanged(int value)
+    /// <param name="value">変更後の表示件数。</param>
+    partial void OnSelectedAuditPageSizeChanged(int value)
     {
+        if (_suppressAuditAutoReload) return;
+        AuditCurrentPage = 1;
         if (IsAuthenticated && IsScr043)
         {
             _ = LoadAuditLogsAsync();
@@ -1298,6 +1361,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
         SelectedDisplayTimeZoneOption ??= DisplayTimeZoneOptions[0];
         UpdateDisplayTimeZonePreview();
+        _auditDateUserModified = false;
+        InitializeDefaultAuditDateRange();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-010");
         _ = LoadDisplayTimeZonePreferenceAsync();
@@ -4886,23 +4951,167 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [LoadAuditLogsAsync] 監査ログ一覧を取得し、フィルタ表示と Raw JSON テキストを更新します。
+    /// [InitializeDefaultAuditDateRange] 適用中表示タイムゾーンにおける当日日付を開始日・終了日へ設定します。
+    /// </summary>
+    /// <param name="overrideNowUtc">テスト等で使用する任意基準 UTC 時刻（省略時は UtcNowProvider）。</param>
+    internal void InitializeDefaultAuditDateRange(DateTimeOffset? overrideNowUtc = null)
+    {
+        DateOnly today = DisplayTimeZoneHelper.GetTodayDate(overrideNowUtc ?? UtcNowProvider(), ActiveDisplayTimeZone);
+        DateTime dt = today.ToDateTime(TimeOnly.MinValue);
+        _suppressAuditAutoReload = true;
+        try
+        {
+            AuditStartDate = dt;
+            AuditEndDate = dt;
+            AuditCurrentPage = 1;
+            AuditDateValidationError = string.Empty;
+        }
+        finally
+        {
+            _suppressAuditAutoReload = false;
+        }
+    }
+
+    /// <summary>
+    /// [SetAuditRangeToday] 監査ログの期間フィルタを適用中タイムゾーンの当日に設定して 1 ページ目から検索します。
+    /// </summary>
+    [RelayCommand]
+    public Task SetAuditRangeTodayAsync(CancellationToken ct = default)
+    {
+        _auditDateUserModified = true;
+        InitializeDefaultAuditDateRange();
+        return IsAuthenticated ? LoadAuditLogsAsync(ct) : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// [SetAuditRangeLast7DaysAsync] 監査ログの期間フィルタを直近 7 日間へ設定して 1 ページ目から検索します。
+    /// </summary>
+    [RelayCommand]
+    public Task SetAuditRangeLast7DaysAsync(CancellationToken ct = default)
+    {
+        _auditDateUserModified = true;
+        DateOnly today = DisplayTimeZoneHelper.GetTodayDate(UtcNowProvider(), ActiveDisplayTimeZone);
+        DateOnly start = today.AddDays(-6);
+        _suppressAuditAutoReload = true;
+        try
+        {
+            AuditStartDate = start.ToDateTime(TimeOnly.MinValue);
+            AuditEndDate = today.ToDateTime(TimeOnly.MinValue);
+            AuditCurrentPage = 1;
+            AuditDateValidationError = string.Empty;
+        }
+        finally
+        {
+            _suppressAuditAutoReload = false;
+        }
+
+        return IsAuthenticated ? LoadAuditLogsAsync(ct) : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// [ClearAuditDateRangeAsync] 監査ログの期間フィルタをクリアして全期間から 1 ページ目を取得します。
+    /// </summary>
+    [RelayCommand]
+    public Task ClearAuditDateRangeAsync(CancellationToken ct = default)
+    {
+        _auditDateUserModified = true;
+        _suppressAuditAutoReload = true;
+        try
+        {
+            AuditStartDate = null;
+            AuditEndDate = null;
+            AuditCurrentPage = 1;
+            AuditDateValidationError = string.Empty;
+        }
+        finally
+        {
+            _suppressAuditAutoReload = false;
+        }
+
+        return IsAuthenticated ? LoadAuditLogsAsync(ct) : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// [SearchAuditLogsAsync] ページ番号を 1 へリセットし、現在の条件で監査ログを検索します。
+    /// </summary>
+    [RelayCommand]
+    public Task SearchAuditLogsAsync(CancellationToken ct = default)
+    {
+        AuditCurrentPage = 1;
+        return LoadAuditLogsAsync(ct);
+    }
+
+    /// <summary>
+    /// [AuditPreviousPageAsync] 監査ログの前のページを取得します。
+    /// </summary>
+    [RelayCommand]
+    public Task AuditPreviousPageAsync(CancellationToken ct = default)
+    {
+        if (!AuditHasPreviousPage || AuditCurrentPage <= 1)
+        {
+            return Task.CompletedTask;
+        }
+
+        AuditCurrentPage--;
+        return LoadAuditLogsAsync(ct);
+    }
+
+    /// <summary>
+    /// [AuditNextPageAsync] 監査ログの次のページを取得します。
+    /// </summary>
+    [RelayCommand]
+    public Task AuditNextPageAsync(CancellationToken ct = default)
+    {
+        if (!AuditHasNextPage)
+        {
+            return Task.CompletedTask;
+        }
+
+        AuditCurrentPage++;
+        return LoadAuditLogsAsync(ct);
+    }
+
+    /// <summary>
+    /// [LoadAuditLogsAsync] 期間・フィルタ・ページング条件を検証して監査ログ一覧を取得し、表示を更新します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     [RelayCommand]
     public Task LoadAuditLogsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        IReadOnlyList<DesktopAuditLog> logs = await _apiClient.GetAuditLogsAsync(SelectedAuditLimit, ct);
-        AuditLogs.Clear();
-        foreach (DesktopAuditLog l in logs) AuditLogs.Add(l);
-        RebuildAuditLogRows();
-        AuditRawJsonText = JsonSerializer.Serialize(logs, PrettyJsonOptions);
-        OperationFeedback = $"監査ログを読み込みました ({AuditLogs.Count} 件)。";
+        if (!TryBuildAuditDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc))
+        {
+            return;
+        }
+
+        DesktopAuditLogPage? result = await _apiClient.GetAuditLogsPagedAsync(
+            fromUtc: fromUtc,
+            toUtc: toUtc,
+            page: AuditCurrentPage,
+            pageSize: SelectedAuditPageSize,
+            category: SelectedAuditCategoryFilter,
+            result: SelectedAuditResultFilter,
+            keyword: AuditSearchQuery,
+            ct: ct);
+
+        if (result is null)
+        {
+            AuditLogs.Clear();
+            ApplyPagedAuditMetadata(0, 1, SelectedAuditPageSize, 0, false, false);
+            RebuildAuditLogRows();
+            OperationFeedback = _apiClient.LastErrorMessage ?? "監査ログの取得に失敗しました。";
+            return;
+        }
+
+        ApplyPagedAuditResponse(result);
+        AuditRawJsonText = JsonSerializer.Serialize(result, PrettyJsonOptions);
+        OperationFeedback = AuditTotalCount == 0
+            ? "指定された期間・条件に一致する監査ログはありません"
+            : $"監査ログを読み込みました ({AuditPaginationSummaryText})。";
     });
 
     /// <summary>
-    /// [VerifyAuditLogsAsync] 監査ログ一覧を取得し、ハッシュチェーンの改ざん検知検証を実行します。
+    /// [VerifyAuditLogsAsync] 監査ログの現在ページを取得し、ハッシュチェーン全体の改ざん検知検証を実行します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
@@ -4912,17 +5121,148 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task VerifyAuditLogsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        IReadOnlyList<DesktopAuditLog> logs = await _apiClient.GetAuditLogsAsync(SelectedAuditLimit, ct);
-        AuditLogs.Clear();
-        foreach (DesktopAuditLog l in logs) AuditLogs.Add(l);
-        RebuildAuditLogRows();
+        DesktopAuditLogPage? pageRes = null;
+        if (TryBuildAuditDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc))
+        {
+            pageRes = await _apiClient.GetAuditLogsPagedAsync(
+                fromUtc: fromUtc,
+                toUtc: toUtc,
+                page: AuditCurrentPage,
+                pageSize: SelectedAuditPageSize,
+                category: SelectedAuditCategoryFilter,
+                result: SelectedAuditResultFilter,
+                keyword: AuditSearchQuery,
+                ct: ct);
+            if (pageRes is not null)
+            {
+                ApplyPagedAuditResponse(pageRes);
+            }
+        }
 
         DesktopAuditIntegrity? res = await _apiClient.VerifyAuditIntegrityAsync(ct);
         _lastAuditIntegrity = res;
         ApplyAuditIntegrityDisplay(res);
-        AuditRawJsonText = JsonSerializer.Serialize(new { integrity = res, logs }, PrettyJsonOptions);
+        AuditRawJsonText = JsonSerializer.Serialize(new { integrity = res, logs = pageRes }, PrettyJsonOptions);
         OperationFeedback = $"Audit verification: {AuditIntegritySummary}";
     });
+
+    /// <summary>
+    /// [HandleAuditDateFilterChanged] 開始日・終了日の変更時に整合性チェックを行い、妥当であれば 1 ページ目から再検索します。
+    /// </summary>
+    private void HandleAuditDateFilterChanged()
+    {
+        if (_suppressAuditAutoReload) return;
+        _auditDateUserModified = true;
+        AuditCurrentPage = 1;
+        if (!TryBuildAuditDateRange(out _, out _))
+        {
+            return;
+        }
+
+        if (IsAuthenticated && IsScr043)
+        {
+            _ = LoadAuditLogsAsync();
+        }
+    }
+
+    /// <summary>
+    /// [DebounceAuditSearchReloadAsync] キーワード連続入力時の過剰な API 呼び出しを抑制するため 300ms 待機後に再読込を実行します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    private async Task DebounceAuditSearchReloadAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(300, ct);
+            await InvokeOnUiThreadAsync(() =>
+            {
+                if (IsAuthenticated && IsScr043)
+                {
+                    _ = LoadAuditLogsAsync();
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer input
+        }
+    }
+
+    /// <summary>
+    /// [TryBuildAuditDateRange] 入力された開始日・終了日を表示タイムゾーンの UTC 範囲へ変換・検証します。
+    /// </summary>
+    /// <param name="fromUtc">変換後の開始 UTC 日時。</param>
+    /// <param name="toUtc">変換後の終了 UTC 日時。</param>
+    /// <returns>範囲が有効な場合は true、逆転エラー時は false。</returns>
+    private bool TryBuildAuditDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
+    {
+        DateOnly? start = AuditStartDate.HasValue ? DateOnly.FromDateTime(AuditStartDate.Value) : null;
+        DateOnly? end = AuditEndDate.HasValue ? DateOnly.FromDateTime(AuditEndDate.Value) : null;
+        bool valid = DisplayTimeZoneHelper.TryGetDateRangeUtc(start, end, ActiveDisplayTimeZone, out fromUtc, out toUtc, out string? error);
+        if (!valid)
+        {
+            AuditDateValidationError = error ?? "開始日は終了日以前の日付を指定してください。";
+            OperationFeedback = AuditDateValidationError;
+            return false;
+        }
+
+        AuditDateValidationError = string.Empty;
+        return true;
+    }
+
+    /// <summary>
+    /// [ApplyPagedAuditResponse] API から取得したページング済み監査ログレスポンスをコレクションと状態プロパティへ反映します。
+    /// </summary>
+    /// <param name="result">取得したページレスポンス。</param>
+    private void ApplyPagedAuditResponse(DesktopAuditLogPage result)
+    {
+        AuditLogs.Clear();
+        foreach (DesktopAuditLog l in result.Items)
+        {
+            AuditLogs.Add(l);
+        }
+
+        ApplyPagedAuditMetadata(
+            result.TotalCount,
+            result.Page,
+            result.PageSize,
+            result.TotalPages,
+            result.HasPreviousPage,
+            result.HasNextPage);
+        RebuildAuditLogRows();
+    }
+
+    /// <summary>
+    /// [ApplyPagedAuditMetadata] ページネーション状態の各種表示プロパティを更新します。
+    /// </summary>
+    private void ApplyPagedAuditMetadata(
+        int totalCount,
+        int page,
+        int pageSize,
+        int totalPages,
+        bool hasPreviousPage,
+        bool hasNextPage)
+    {
+        AuditTotalCount = totalCount;
+        AuditCurrentPage = Math.Max(1, page);
+        AuditTotalPages = Math.Max(0, totalPages);
+        AuditHasPreviousPage = hasPreviousPage;
+        AuditHasNextPage = hasNextPage;
+        IsAuditLogEmpty = totalCount == 0 || AuditLogs.Count == 0;
+
+        if (IsAuditLogEmpty)
+        {
+            AuditPaginationSummaryText = "全 0 件（ページ 0 / 0）";
+            AuditLogCountText = "0 件";
+        }
+        else
+        {
+            int start = (AuditCurrentPage - 1) * pageSize + 1;
+            int end = start + AuditLogs.Count - 1;
+            AuditPaginationSummaryText = $"全 {totalCount} 件中 {start}〜{end} 件を表示（ページ {AuditCurrentPage} / {AuditTotalPages}）";
+            AuditLogCountText = AuditPaginationSummaryText;
+        }
+    }
 
     /// <summary>
     /// [DeletePasskeyRowAsync] 表示行レコードから対応するパスキー資格情報を削除します。
@@ -4986,6 +5326,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 await InvokeOnUiThreadAsync(() =>
                 {
                     ApplyDisplayTimeZoneToUi(settings.DisplayTimeZone);
+                    if (!_auditDateUserModified)
+                    {
+                        InitializeDefaultAuditDateRange();
+                    }
                     RefreshAllTimestampDisplays();
                 });
             }
@@ -5039,41 +5383,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [RebuildAuditLogRows] AuditLogs をフィルタ条件と表示タイムゾーンで絞り込み・整形し AuditLogRows を再構築します。
+    /// [RebuildAuditLogRows] サーバーから取得済みの現在ページ AuditLogs を表示タイムゾーンで整形し AuditLogRows を再構築します。
     /// </summary>
     private void RebuildAuditLogRows()
     {
         Guid? prevSelectedId = SelectedAuditLogRow?.Id;
         AuditLogRows.Clear();
 
-        string catFilter = SelectedAuditCategoryFilter;
-        string resFilter = SelectedAuditResultFilter;
-        string query = AuditSearchQuery?.Trim() ?? string.Empty;
-
         foreach (DesktopAuditLog item in AuditLogs)
         {
             string cat = ClassifyAuditCategory(item.Action);
-            if (!string.Equals(catFilter, "ALL", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(cat, catFilter, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             bool isFail = IsAuditFailureResult(item.Result);
-            if (string.Equals(resFilter, "SUCCESS", StringComparison.OrdinalIgnoreCase) && isFail) continue;
-            if (string.Equals(resFilter, "FAILURE", StringComparison.OrdinalIgnoreCase) && !isFail) continue;
-
-            if (!string.IsNullOrEmpty(query))
-            {
-                bool matched = item.Action.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || item.ActorType.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || item.ActorId.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || item.SourceIp.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || item.TargetResource.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || item.Result.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || item.DetailJson.Contains(query, StringComparison.OrdinalIgnoreCase);
-                if (!matched) continue;
-            }
 
             (string catBg, string catFg) = cat switch
             {
@@ -5114,7 +5434,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 item));
         }
 
-        AuditLogCountText = $"表示中: {AuditLogRows.Count} / 取得: {AuditLogs.Count} 件";
+        IsAuditLogEmpty = AuditLogs.Count == 0;
         if (prevSelectedId is { } selId)
         {
             SelectedAuditLogRow = AuditLogRows.FirstOrDefault(r => r.Id == selId);

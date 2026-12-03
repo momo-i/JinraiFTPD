@@ -679,6 +679,18 @@ public sealed record AuditLogDto(
     string EntryHash = "");
 
 /// <summary>
+/// [AuditLogPageResponse] 監査ログ一覧の期間フィルタ・ページネーション付きレスポンスレコードです。
+/// </summary>
+public sealed record AuditLogPageResponse(
+    IReadOnlyList<AuditLogDto> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage);
+
+/// <summary>
 /// [AuditIntegrityResponse] 監査ログのハッシュチェーン整合性検証結果を表すレスポンスレコードです。
 /// </summary>
 public sealed record AuditIntegrityResponse(

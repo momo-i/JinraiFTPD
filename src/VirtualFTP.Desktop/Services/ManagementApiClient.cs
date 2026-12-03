@@ -310,6 +310,18 @@ public sealed record DesktopAuditLog(
     string EntryHash = "");
 
 /// <summary>
+/// 監査ログ一覧の期間フィルタ・ページネーション付きレスポンスを表すレコードです。
+/// </summary>
+public sealed record DesktopAuditLogPage(
+    IReadOnlyList<DesktopAuditLog> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage);
+
+/// <summary>
 /// 監査ログチェーン整合性検証の結果を表すレコードです。
 /// </summary>
 public sealed record DesktopAuditIntegrity(
@@ -1836,7 +1848,86 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// [GetAuditLogsAsync] サーバーの監査ログ一覧（既定 200 件）を取得します。
+    /// [GetAuditLogsPagedAsync] 期間・カテゴリ・結果・キーワードおよびページング条件を指定して監査ログ一覧を取得します。
+    /// </summary>
+    /// <param name="fromUtc">開始日時（UTC、任意）。</param>
+    /// <param name="toUtc">終了日時（UTC、任意）。</param>
+    /// <param name="page">1 始まりのページ番号（既定: 1）。</param>
+    /// <param name="pageSize">1 ページあたりの表示件数（既定: 50、10〜500）。</param>
+    /// <param name="category">イベントカテゴリ（ALL / AUTH / SETTINGS / USER / VFS / OTHER）。</param>
+    /// <param name="result">結果フィルタ（ALL / SUCCESS / FAILURE）。</param>
+    /// <param name="keyword">検索キーワード（任意）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ページネーション結果。エラー時は null。</returns>
+    public async Task<DesktopAuditLogPage?> GetAuditLogsPagedAsync(
+        DateTimeOffset? fromUtc = null,
+        DateTimeOffset? toUtc = null,
+        int page = 1,
+        int pageSize = 50,
+        string? category = null,
+        string? result = null,
+        string? keyword = null,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        int normalizedPage = Math.Max(1, page);
+        int normalizedSize = Math.Clamp(pageSize, 10, 500);
+
+        var queryParts = new List<string>(7)
+        {
+            $"page={normalizedPage}",
+            $"pageSize={normalizedSize}",
+        };
+
+        if (fromUtc.HasValue)
+        {
+            queryParts.Add($"fromUtc={Uri.EscapeDataString(fromUtc.Value.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture))}");
+        }
+
+        if (toUtc.HasValue)
+        {
+            queryParts.Add($"toUtc={Uri.EscapeDataString(toUtc.Value.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture))}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(category) && !string.Equals(category, "ALL", StringComparison.OrdinalIgnoreCase))
+        {
+            queryParts.Add($"category={Uri.EscapeDataString(category.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(result) && !string.Equals(result, "ALL", StringComparison.OrdinalIgnoreCase))
+        {
+            queryParts.Add($"result={Uri.EscapeDataString(result.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            queryParts.Add($"keyword={Uri.EscapeDataString(keyword.Trim())}");
+        }
+
+        string url = "/api/v1/audit-logs?" + string.Join("&", queryParts);
+        HttpResponseMessage resp = await httpClient.GetAsync(url, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        await using Stream stream = await resp.Content.ReadAsStreamAsync(ct);
+        using JsonDocument doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+        {
+            List<DesktopAuditLog> items = doc.RootElement.Deserialize<List<DesktopAuditLog>>(
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+            return new DesktopAuditLogPage(items, items.Count, 1, normalizedSize, items.Count > 0 ? 1 : 0, false, false);
+        }
+
+        return doc.RootElement.Deserialize<DesktopAuditLogPage>(
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+    }
+
+    /// <summary>
+    /// [GetAuditLogsAsync] サーバーの監査ログ一覧（既定 50 件）を取得します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>監査ログの読み取り専用リスト。</returns>
@@ -1844,19 +1935,25 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// 注意点：特になし。
     /// </remarks>
     public Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(CancellationToken ct = default) =>
-        GetAuditLogsAsync(200, ct);
+        GetAuditLogsAsync(50, ct);
 
     /// <summary>
     /// [GetAuditLogsAsync] 指定した上限件数でサーバーの監査ログ一覧を取得します。
     /// </summary>
-    /// <param name="limit">最大取得件数（1〜1000）。</param>
+    /// <param name="limit">最大取得件数（10〜500）。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>監査ログの読み取り専用リスト。</returns>
     /// <remarks>
-    /// 注意点：指定件数は 1〜1000 の範囲へ丸められます。
+    /// 注意点：ページネーション API（1 ページ目）を通じて取得します。
     /// </remarks>
-    public async Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(int limit, CancellationToken ct = default) =>
-        await httpClient.GetFromJsonAsync<List<DesktopAuditLog>>($"/api/v1/audit-logs?limit={Math.Clamp(limit, 1, 1000)}", ct) ?? [];
+    public async Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(int limit, CancellationToken ct = default)
+    {
+        DesktopAuditLogPage? page = await GetAuditLogsPagedAsync(
+            page: 1,
+            pageSize: Math.Clamp(limit, 10, 500),
+            ct: ct);
+        return page?.Items ?? [];
+    }
 
     /// <summary>
     /// [VerifyAuditIntegrityAsync] 監査ログのハッシュチェーン整合性検証をサーバーへ要求します。

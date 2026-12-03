@@ -120,9 +120,10 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     - **現在のアクティブセッション一覧**：「更新」・「自分以外のセッションをすべてログアウト」（確認ダイアログ付き）、表示列（管理者 ID / ロール / クライアント種別［`Web UI`・`Desktop`］ / 接続元 IP / ログイン日時 / 最終アクセス日時 / 操作［「現在のセッション」バッジまたは「強制ログアウト」ボタン］）。
     - TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）。
   - `SCR-043` **監査ログビューア＆ハッシュチェーン整合性検証**（Web UI / Desktop 両対応）：
+    - **監査ログ一覧 API（`GET /api/v1/audit-logs`）**：`fromUtc`（開始日時 UTC ISO 8601、任意）・`toUtc`（終了日時 UTC ISO 8601、任意）・`page`（1始まり、既定 `1`）・`pageSize`（10〜500、既定 `50`）・`category`（`ALL`/`AUTH`/`SETTINGS`/`USER`/`VFS`/`OTHER`）・`result`（`ALL`/`SUCCESS`/`FAILURE`）・`keyword`（操作者/IP/アクション/対象リソース/詳細JSON 部分一致）をすべて AND 条件で組み合わせて SQLite `WHERE` / `COUNT(*)` / `ORDER BY occurred_at DESC, id DESC LIMIT/OFFSET` で効率検索し、`AuditLogPageResponse`（`items`, `totalCount`, `page`, `pageSize`, `totalPages`, `hasPreviousPage`, `hasNextPage`）を返却する（不正な日時・逆転 `fromUtc > toUtc`・不正ページ番号等は `400 Bad Request`）。
     - **整合性検証ステータスカード**：`POST /api/v1/audit-logs/verify-integrity` の詳細結果（`isValid`, `checkedCount`, `verifiedAtUtc`, `firstEntryHash`, `lastEntryHash`, 改ざん検出時の `mismatchRecordId` / `expectedPrevHash` / `actualPrevHash`）を緑/赤ステータスカードで視覚表示。
-    - **絞り込みフィルタバー**：カテゴリ（`ALL`/`AUTH`/`SETTINGS`/`USER`/`VFS`/`OTHER`）・結果（`ALL`/`SUCCESS`/`FAILURE`）・キーワード（操作者/IP/アクション/対象リソース/詳細）・取得件数（`50`/`100`/`200`/`500`/`1000`、`GET /api/v1/audit-logs?limit=...`）に対応。
-    - **構造化テーブル ＆ 詳細パネル**：日時（`displayTimeZone` 変換）・カテゴリ色バッジ・アクション・結果色バッジ・操作者・接続元 IP・対象リソース・`entryHash` 先頭プレビューの 8 列テーブルと、行選択時にレコード詳細・`prevHash`/`entryHash`・整形済み `detailJson` を表示し、生 JSON は折りたたみ要素（Web `<details>` / Desktop `Expander`）で参照可能。
+    - **カレンダー期間フィルタ（既定：当日のみ）＆ 絞り込みフィルタバー**：初期表示時に適用中 `displayTimeZone` における「当日（開始日＝本日・終了日＝本日）」を自動セットし、期間境界（開始日 `00:00:00.000` 〜 終了日 `23:59:59.999`）を UTC ISO 8601 へ変換して `fromUtc` / `toUtc` 送信。クイック切替（`当日` / `直近7日間` / `全期間（クリア）`）、開始日＞終了日のバリデーションブロック（API 送信防止）、カテゴリ・結果・キーワード検索・表示件数（`20` / `50`［既定］ / `100` / `200`）に対応し、期間や条件の変更時は自動的に 1 ページ目へリセットして再取得する。
+    - **構造化テーブル・ページネーションバー・詳細パネル**：8 列構成テーブル（日時・カテゴリ色バッジ・アクション・結果色バッジ・操作者・接続元 IP・対象リソース・`entryHash` 先頭プレビュー）、0 件時の案内表示（「指定された期間・条件に一致する監査ログはありません」）、テーブル下部のページネーションバー（`◀ 前へ` / `次へ ▶` 先頭末尾無効化＋`全 ○○ 件中 ○○〜○○ 件を表示（ページ ○ / ○）`）、行選択時の詳細メタデータ＋整形済み `detailJson` 表示、および折りたたみ Raw JSON（Web `<details>` / Desktop `Expander`）を提供する。
 
 ## 3. 横断入力バリデーション・API 互換規則
 - パスワード以外の全テキストは前後空白（Trim）を除去し、ASCII制御文字（`0x00..0x1F, 0x7F`）を拒否する。
