@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="FluentAssertions" Version="7.2.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -23,6 +24,7 @@
     <ProjectReference Include="..\..\src\VirtualFTP.Core\VirtualFTP.Core.csproj" />
     <ProjectReference Include="..\..\src\VirtualFTP.Desktop\VirtualFTP.Desktop.csproj" />
     <ProjectReference Include="..\..\src\VirtualFTP.Engine.Ipc\VirtualFTP.Engine.Ipc.csproj" />
+    <ProjectReference Include="..\..\src\VirtualFTP.Host\VirtualFTP.Host.csproj" />
     <ProjectReference Include="..\..\src\VirtualFTP.Infrastructure\VirtualFTP.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\VirtualFTP.Management.Api\VirtualFTP.Management.Api.csproj" />
     <ProjectReference Include="..\..\src\VirtualFTP.Storage.Abstractions\VirtualFTP.Storage.Abstractions.csproj" />

@@ -1,6 +1,6 @@
 // ============================================================================
 // ファイル名 : Program.cs
-// 機能概要   : VirtualFTP.Host のエントリーポイント。DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
+// 機能概要   : VirtualFTP.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
 // 更新日     : 2026-12-03
@@ -31,35 +31,37 @@ using VirtualFTP.Management.Api.Endpoints;
 using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Vfs;
 
-bool isRecoveryCli = AdminRecoveryCli.IsAdminRecoveryCommand(args);
-var bootstrapConfigBuilder = new ConfigurationBuilder()
+HostCliParseResult cli = HostCli.Parse(args);
+var bootstrapConfig = new ConfigurationBuilder()
     .SetBasePath(Directory.GetCurrentDirectory())
     .AddJsonFile("appsettings.json", optional: true)
-    .AddEnvironmentVariables();
-if (!isRecoveryCli)
-{
-    bootstrapConfigBuilder.AddCommandLine(args);
-}
-var bootstrapConfig = bootstrapConfigBuilder.Build();
+    .AddEnvironmentVariables()
+    .Build();
 
 var rawIpcOptions = bootstrapConfig.GetSection("Ipc").Get<IpcTransportOptions>() ?? new IpcTransportOptions();
 string resolvedInstanceId = string.IsNullOrWhiteSpace(rawIpcOptions.InstanceId) || rawIpcOptions.InstanceId == "default"
     ? $"inst-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}"
     : rawIpcOptions.InstanceId;
 var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
-var engineOptions = bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions();
-var baseMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
+string effectiveDataDir = HostCli.ResolveEffectiveDataDirectory(cli.DataDir);
+var engineOptions = (bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions())
+    with { DataDirectory = effectiveDataDir };
+var rawMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
+var baseMgmtOptions = !string.IsNullOrWhiteSpace(cli.DataDir)
+    ? rawMgmtOptions with { CertificatePath = Path.Combine(effectiveDataDir, "management-https.pfx") }
+    : rawMgmtOptions;
 var dbProvider = Enum.TryParse<DatabaseProvider>(
     bootstrapConfig["Database:Provider"],
     ignoreCase: true,
     out DatabaseProvider parsedProvider)
     ? parsedProvider
     : DatabaseProvider.Sqlite;
-string connectionString = bootstrapConfig["Database:ConnectionString"] ?? "Data Source=data/virtualftp.db";
+string rawConnectionString = bootstrapConfig["Database:ConnectionString"] ?? "Data Source=data/virtualftp.db";
+string connectionString = HostCli.ApplyDataDirToSqliteConnectionString(dbProvider, rawConnectionString, cli.DataDir);
 
-if (AdminRecoveryCli.IsAdminRecoveryCommand(args))
+if (cli.Mode != HostCliMode.RunServer)
 {
-    int exitCode = await AdminRecoveryCli.ExecuteAsync(args, dbProvider, connectionString);
+    int exitCode = await HostCli.ExecuteAsync(cli, dbProvider, connectionString, engineOptions.ExecutablePath);
     Environment.ExitCode = exitCode;
     return;
 }
@@ -72,12 +74,12 @@ ManagementBindResolution bindResolution = IpcTransportConfigurator.ResolveManage
     configuredMgmtPort);
 
 WebApplication app = await BuildAndInitializeHostAsync(
-    args,
     ipcOptions,
     engineOptions,
     baseMgmtOptions,
     dbProvider,
     connectionString,
+    effectiveDataDir,
     bindResolution);
 
 try
@@ -92,12 +94,12 @@ catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureExceptio
         true,
         ex.Message);
     app = await BuildAndInitializeHostAsync(
-        args,
         ipcOptions,
         engineOptions,
         baseMgmtOptions,
         dbProvider,
         connectionString,
+        effectiveDataDir,
         bindResolution);
     await app.StartAsync();
 }
@@ -157,18 +159,23 @@ static async Task<(IReadOnlyList<string> BindAddresses, int Port)> ReadStartupMa
 }
 
 /// <summary>
-/// [BuildAndInitializeHostAsync] 指定された管理待受エンドポイント一覧を用いて WebApplication ホストを構築・初期化します。
+/// [BuildAndInitializeHostAsync] 指定された管理待受エンドポイント一覧およびデータディレクトリを用いて WebApplication ホストを構築・初期化します。
 /// </summary>
 static async Task<WebApplication> BuildAndInitializeHostAsync(
-    string[] args,
     IpcTransportOptions ipcOptions,
     EngineSupervisorOptions engineOptions,
     ManagementHttpsOptions baseMgmtOptions,
     DatabaseProvider dbProvider,
     string connectionString,
+    string dataDir,
     ManagementBindResolution bindResolution)
 {
-    var builder = WebApplication.CreateBuilder(args);
+    if (!Directory.Exists(dataDir))
+    {
+        Directory.CreateDirectory(dataDir);
+    }
+
+    var builder = WebApplication.CreateBuilder(Array.Empty<string>());
     IpcTransportConfigurator.ConfigureIpcKestrel(
         builder,
         ipcOptions,
@@ -203,12 +210,6 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddHostedService<RustEngineSupervisorService>();
 
     WebApplication app = builder.Build();
-
-    string dataDir = Path.GetFullPath("data");
-    if (!Directory.Exists(dataDir))
-    {
-        Directory.CreateDirectory(dataDir);
-    }
 
     using (IServiceScope scope = app.Services.CreateScope())
     {

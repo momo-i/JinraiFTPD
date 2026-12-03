@@ -3,7 +3,7 @@
 //! 機能概要   : virtualftp-engine バイナリのエントリーポイントと設定読み込み・起動制御
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-11-21
+//! 更新日     : 2026-12-03
 //! ============================================================================
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -25,6 +25,11 @@ use virtualftp_engine::tls::build_shared_server_config;
 /// Ctrl+C（Unix 環境では SIGTERM も対象）を受信するとグレースフルシャットダウンを開始します。
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().skip(1).any(|a| a == "--version" || a == "-V") {
+        println!("virtualftp-engine {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();

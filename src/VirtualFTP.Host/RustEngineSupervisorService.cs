@@ -3,7 +3,7 @@
 // 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-25
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Diagnostics;
@@ -28,6 +28,7 @@ namespace VirtualFTP.Host;
 /// <param name="ImplicitFtpsPort">Implicit FTPS 待受ポート番号。未使用時は null。</param>
 /// <param name="InitialBackoff">プロセス終了後の初期再起動待機時間。</param>
 /// <param name="MaxBackoff">指数バックオフによる再起動待機時間の上限。</param>
+/// <param name="DataDirectory">FTPS 証明書等を格納するデータディレクトリパス。null の場合はカレントディレクトリ配下の data を使用します。</param>
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
@@ -38,7 +39,8 @@ public sealed record EngineSupervisorOptions(
     int FtpPort = 21,
     int? ImplicitFtpsPort = null,
     TimeSpan? InitialBackoff = null,
-    TimeSpan? MaxBackoff = null);
+    TimeSpan? MaxBackoff = null,
+    string? DataDirectory = null);
 
 /// <summary>
 /// Rust 製 FTP/FTPS エンジン子プロセスのライフサイクルを管理し、異常終了時のクリーンアップと指数バックオフ再起動を行うバックグラウンドサービスです。
@@ -290,11 +292,13 @@ public sealed class RustEngineSupervisorService(
     /// </summary>
     /// <returns>証明書ファイルパスと秘密鍵ファイルパスのタプル。</returns>
     /// <remarks>
-    /// 注意点：data ディレクトリ配下に ftps-cert.der および ftps-key.der を配置します。
+    /// 注意点：設定されたデータディレクトリ配下に ftps-cert.der および ftps-key.der を配置します。
     /// </remarks>
-    private static (string CertPath, string KeyPath) EnsureFtpsDerCertificates()
+    private (string CertPath, string KeyPath) EnsureFtpsDerCertificates()
     {
-        string dataDir = Path.GetFullPath("data");
+        string dataDir = !string.IsNullOrWhiteSpace(_options.DataDirectory)
+            ? Path.GetFullPath(_options.DataDirectory)
+            : Path.GetFullPath("data");
         if (!Directory.Exists(dataDir))
         {
             Directory.CreateDirectory(dataDir);
@@ -328,7 +332,7 @@ public sealed class RustEngineSupervisorService(
     /// <remarks>
     /// 注意点：Windows 環境で相対パスかつ .exe 拡張子がない場合は自動的に .exe を補完して同階層を検索します。
     /// </remarks>
-    private static string ResolveExecutablePath(string configuredPath)
+    internal static string ResolveExecutablePath(string configuredPath)
     {
         if (Path.IsPathRooted(configuredPath))
         {

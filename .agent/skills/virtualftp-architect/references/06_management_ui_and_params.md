@@ -17,7 +17,14 @@
    - **アカウントロックアウト ＆ ユーザー列挙防止**：`adminLockoutEnabled`（既定 `true`）有効時、パスワード認証または MFA 検証を合算して連続 `adminMaxFailedAttempts` 回（既定 `5`）失敗するとアカウントをロックする（`adminLockoutDurationHours` が `0` の場合は無期限、`> 0` の場合は現在時刻 + 時間後に自動解除、成功時は `failed_login_count` リセット）。ロック中も攻撃者へロック有無を推測させないため HTTP 応答は通常の認証失敗と同じ `401 Unauthorized`（「ユーザー名またはパスワードが正しくありません。」／「認証コードが正しくありません。」）とし、WARN テレメトリおよび監査ログ（`ADMIN_LOCKOUT` / `ADMIN_LOGIN_LOCKED` / `ADMIN_LOGIN_MFA_FAILED`）を記録する。
    - **FTPS 認証ロックアウト**：`DbUserAuthenticator`（`VirtualFTP.Host`）も同様に `ftpLockoutEnabled`（既定 `true`）・`ftpMaxFailedAttempts`（既定 `5`）・`ftpLockoutDurationHours`（既定 `0`=無期限）を適用し、ロック中または試行上限到達時は `ErrorCode.AuthInvalidCredentials`（Rust Engine 側で `530 Login incorrect.` へマップ）を返却、WARN テレメトリおよび監査ログ（`FTP_USER_LOCKOUT` / `FTP_LOGIN_LOCKED` / `FTP_LOGIN_FAILED`）を記録する。
    - **ロック解除 API**：`POST /api/v1/admin/users/{id}/unlock`（`SuperAdmin` 限定、`ADMIN_USER_UNLOCK` 監査ログ）および `POST /api/v1/ftp/users/{id}/unlock`（`Operator`/`SuperAdmin` 可、`FTP_USER_UNLOCK` 監査ログ。サーバー再起動不要で即時ログイン可能）。
-   - **CLI リカバリー（全最高権限ロック時救済）**：`VirtualFTP.Host.exe admin unlock --user <IDまたはユーザー名>` および `VirtualFTP.Host.exe admin reset-password --user <IDまたはユーザー名>`（Kestrel/エンジンを起動せず対話マスク入力2回＋複雑性チェックで解除/再設定、平文引数 `--password`/`-p`/`--pass` は明示拒否、監査ログ `CLI_RECOVERY` 記録）。
+   - **CLI リカバリー ＆ 保守コマンド一覧（`VirtualFTP.Host.exe`）**：
+     - 引数なし、または `--data-dir <パス>` のみ指定時は Kestrel / Rust エンジンを起動するサーバーモードで動作する。それ以外のサブコマンド／オプション指定時はサーバーを起動せず CLI モードで即時終了する（引数不足・未知のコマンド／オプション指定時は `stderr` へエラーと該当 Usage を出力し終了コード `1`）。
+     - **グローバルオプション**：`--data-dir <パス>`（相対パスはカレントディレクトリ基準で絶対パスへ正規化。SQLite DB `virtualftp.db`・管理 HTTPS PFX・FTPS DER 証明書・`bootstrap.token` の格納先を実行時に上書き可能で、サーバー起動および全サブコマンドと併用可）。
+     - `help` / `-h` / `--help`：全サブコマンドおよびグローバルオプションの一覧を表示して終了コード `0`（各サブコマンド後ろに `-h` / `--help` 指定時はそのコマンド専用の Usage を表示）。
+     - `version` / `-v` / `--version`：JinraiFTPD Host バージョン、.NET ランタイム、同梱 Rust エンジンバージョン（`virtualftp-engine --version`）を表示して終了コード `0`。
+     - `admin unlock --user <管理者IDまたはユーザー名> [--data-dir <パス>]`：ロック状態・失敗回数を解除し、`CLI_RECOVERY` 監査ログを記録。
+     - `admin reset-password --user <管理者IDまたはユーザー名> [--data-dir <パス>]`：対話マスク入力2回＋複雑性チェックでパスワードを再設定しロック解除（平文引数 `--password`/`-p`/`--pass` は明示拒否）、`CLI_RECOVERY` 監査ログを記録。
+     - `admin reset-mfa --user <管理者IDまたはユーザー名> [--yes | -y] [--data-dir <パス>]`：TOTP・パスキー双方紛失時の緊急復旧用。確認プロンプト（`--yes` でスキップ可）後に `admin_webauthn_credentials` を全削除、TOTP シークレットを再生成して新しい Base32 キーと `otpauth://` URI を標準出力へ表示するとともにロックを解除し、`CLI_RECOVERY` 監査ログ（シークレットは含めない）を記録。
 2. **Passkey (WebAuthn / FIDO2：Windows Hello / セキュリティキー)**：`Fido2` 4.3.3 を用いて `WebAuthnPasskeyService` で実装（チャレンジ TTL 5分インメモリ保持・単回消費・RP ID はリクエスト `Host` から動的解決し、`Origin` ヘッダ一致かつ HTTPS または `localhost` を厳格検証、IP アドレス直接アクセス時は `400 BadRequest` 案内返却）。
    - 登録（認証済み管理者）：`POST /api/v1/auth/passkeys/register/options` → `/verify`（`admin_webauthn_credentials` へ保存＋監査ログ `PASSKEY_REGISTER`）。
    - 管理（認証済み管理者）：`GET /api/v1/auth/passkeys`・`DELETE /api/v1/auth/passkeys/{id}`（自アカウント所有資格情報のみ削除可＋監査ログ `PASSKEY_DELETE`）。
