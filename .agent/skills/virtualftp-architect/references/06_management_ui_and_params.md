@@ -48,7 +48,7 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
 - **認証・接続・初回セットアップ**：
   - `SCR-001` 接続先サーバー選択（Desktop固有）
   - `SCR-002` **初回セットアップウィザード（全6ステップ・ステップインジケーター・Step 2〜6 `< 戻る` ボタン・冪等再実行対応）**：
-    1. **Step 1（必須）**：Web/Desktop SuperAdmin 作成 → `QRCoder`（`PngByteQRCode`）による正規 PNG QR コード（`qrCodeDataUrl`）、Base32 シークレットコピー、読み取り専用バックアップコード一括コピー → 6桁 TOTP コード疎通検証（またはログイン画面へスキップ）。
+    1. **Step 1（必須＋任意パスキー追加）**：Web/Desktop SuperAdmin 作成 → `QRCoder`（`PngByteQRCode`）による正規 PNG QR コード（`qrCodeDataUrl`）、Base32 シークレットコピー、読み取り専用バックアップコード一括コピー → 6桁 TOTP コード疎通検証。TOTP 検証成功時は自動遷移せず Step 1 内に **「✓ TOTP 認証の設定が完了しました」バッジ** と **「パスキーを今すぐ登録する（任意：Windows Hello / セキュリティキー）」パネル** を展開し、デバイス名入力・登録（Web `navigator.credentials.create()` / Desktop `WindowsWebAuthnService`、複数予備キーの連続登録対応、IP 接続や非対応環境での案内表示）・**「スキップして次へ / 次へ（Step 2: FTP 初期グループ作成）」** ボタンで Step 2 へ遷移（Step 2 から `< 戻る` で戻った場合も検証済み状態と登録済みパスキー表示を冪等に保持。またはログイン画面へスキップ）。
     2. **Step 2（必須）**：FTP 管理グループ（既定 `ftp-admins`）＆ 一般グループ（既定 `ftp-users`）作成（`POST /api/v1/groups`、既存同名グループ時は既存 ID を冪等に引き継ぎ）。
     3. **Step 3（必須）**：FTP 管理ユーザー作成（既定 `ftpadmin`、ランダム「自動」パスワード生成、レベル既定 `Root`、`ftp-admins` 自動選択。戻る→再実行時は `PUT /api/v1/users/{id}` で冪等更新）。
     4. **Step 4（必須）**：仮想ルート `/` ＆ `;` 区切り複数物理パス設定（「物理フォルダが存在しない場合は自動作成する」`createDirectoryIfNotExists: true` 対応、Step 2/3 のオーナー・グループ自動選択、3区分基本アクセス権初期値・`/` 初期 `Allow` ACL 登録。戻る→再実行時は冪等更新）。

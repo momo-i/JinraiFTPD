@@ -119,12 +119,32 @@
               <span id="bs-copy-msg" style="color:var(--accent);margin-left:8px;"></span>
             </div>
             <hr style="border-color:var(--border);margin:14px 0;" />
-            <div>
+            <div id="bs-totp-verify-box">
               <strong>認証アプリに表示された 6 桁の TOTP コード:</strong><br />
               <input id="bs-verify-totp" placeholder="6 桁の TOTP コード" size="22" />
-              <button class="primary" onclick="verifyBootstrapMfa()">MFA を確認して Step 2 へ進む</button>
-              <button id="btn-s1-next" class="primary hidden" onclick="goSetupStep(2)">Step 2 へ進む &gt;</button>
+              <button class="primary" onclick="verifyBootstrapMfa()">MFA を確認</button>
               <a href="#" onclick="proceedToLogin(); return false;" style="color:var(--accent);margin-left:10px;font-size:13px;">検証をスキップしてログイン画面（SCR-003）へ移動</a>
+            </div>
+            <div id="bs-step1-post-mfa" class="hidden" style="margin-top:12px;">
+              <div style="padding:10px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(34,197,94,0.12);color:#86efac;font-weight:600;margin-bottom:12px;">
+                ✓ TOTP 認証の設定が完了しました
+              </div>
+              <div style="padding:12px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.08);margin-bottom:12px;">
+                <div style="font-weight:600;margin-bottom:8px;">パスキーを今すぐ登録する（任意：Windows Hello / セキュリティキー）</div>
+                <p style="margin:0 0 8px 0;color:var(--muted);font-size:13px;">
+                  Windows Hello や物理セキュリティキー（YubiKey 等）を登録すると、次回からワンクリックで MFA 認証できます（複数キーの追加登録も可能です）。
+                </p>
+                <div id="bs-passkey-ip-notice" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;"></div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                  <input id="bs-passkey-device-name" placeholder="例: 管理者PC (Windows Hello) / YubiKey 5C" style="min-width:280px;" />
+                  <button id="btn-bs-register-passkey" class="primary" onclick="registerBootstrapPasskey()">パスキーを登録</button>
+                </div>
+                <div id="bs-passkey-msg" style="margin-top:8px;font-size:13px;"></div>
+                <ul id="bs-passkey-list" style="margin:8px 0 0 18px;padding:0;font-size:13px;"></ul>
+              </div>
+              <div>
+                <button id="btn-s1-next" class="primary" onclick="goSetupStep(2)">スキップして次へ（Step 2: FTP 初期グループ作成） &gt;</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1148,9 +1168,11 @@
     let setupMountId = '';
     let setupFtpUsername = 'ftpadmin';
     let setupRootPhysPath = 'D:\\ftproot';
+    let setupStep1Authenticated = false;
+    let setupRegisteredPasskeys = [];
 
     /**
-     * [goSetupStep] 初回セットアップウィザードの表示ステップを切り替え、ステップピルの配色を更新します。
+     * [goSetupStep] 初回セットアップウィザードの表示ステップを切り替え、ステップピルの配色と Step 1 パスキー状態表示を更新します。
      * @param {number} step - 表示するステップ番号（1〜6）
      * @returns {void} なし
      * @note setup-step-1〜6 および .setup-pill、bs-err 要素の存在を前提とします
@@ -1165,6 +1187,14 @@
         const s = Number(p.dataset.s);
         p.style.background = s === step ? '#0284c7' : (s < step ? '#0f766e' : '#334155');
       });
+      if (step === 1 && setupStep1Authenticated) {
+        document.getElementById('bs-step1').classList.add('hidden');
+        document.getElementById('bs-step2').classList.remove('hidden');
+        document.getElementById('bs-totp-verify-box').classList.add('hidden');
+        document.getElementById('bs-step1-post-mfa').classList.remove('hidden');
+        updateBootstrapPasskeyUi();
+        loadBootstrapPasskeys();
+      }
     }
 
     /**
@@ -1174,6 +1204,8 @@
      */
     async function doBootstrap() {
       document.getElementById('bs-err').textContent = '';
+      setupStep1Authenticated = false;
+      setupRegisteredPasskeys = [];
       const r = await api('/api/v1/auth/bootstrap', 'POST', { bootstrapToken: v('bs-token'), username: v('bs-user'), password: v('bs-pass') });
       out('bs-out', r.data);
       if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
@@ -1185,18 +1217,150 @@
         if (r.data.qrCodeDataUrl) {
           document.getElementById('bs-qr-img').src = r.data.qrCodeDataUrl;
         }
+        document.getElementById('bs-totp-verify-box').classList.remove('hidden');
+        document.getElementById('bs-step1-post-mfa').classList.add('hidden');
         document.getElementById('bs-step1').classList.add('hidden');
         document.getElementById('bs-step2').classList.remove('hidden');
       }
     }
 
     /**
-     * [verifyBootstrapMfa] 初期管理者のログインと TOTP 検証を行い、成功時にセットアップ Step 2 へ進みます。
+     * [updateBootstrapPasskeyUi] SCR-002 Step 1 内のパスキー登録可否案内および「次へ」ボタン表示テキストを更新します。
+     * @returns {boolean} 現在のブラウザコンテキストで WebAuthn パスキー登録が可能な場合は true
+     */
+    function updateBootstrapPasskeyUi() {
+      const notice = document.getElementById('bs-passkey-ip-notice');
+      const regBtn = document.getElementById('btn-bs-register-passkey');
+      const nextBtn = document.getElementById('btn-s1-next');
+      if (nextBtn) {
+        nextBtn.textContent = setupRegisteredPasskeys.length > 0
+          ? '次へ（Step 2: FTP 初期グループ作成） >'
+          : 'スキップして次へ（Step 2: FTP 初期グループ作成） >';
+      }
+      if (!notice || !regBtn) return false;
+      if (isIpAccessHost()) {
+        notice.textContent = 'パスキー登録は https://localhost:8443/ またはドメイン名でアクセスしている場合のみ利用可能です。スキップして次へ進むことができます。';
+        notice.classList.remove('hidden');
+        regBtn.disabled = true;
+        return false;
+      }
+      if (!window.PublicKeyCredential) {
+        notice.textContent = '現在の環境ではブラウザ WebAuthn API を利用できません。HTTPS（localhost またはドメイン名）でアクセスするか、スキップして次へ進んでください。';
+        notice.classList.remove('hidden');
+        regBtn.disabled = true;
+        return false;
+      }
+      notice.classList.add('hidden');
+      regBtn.disabled = false;
+      return true;
+    }
+
+    /**
+     * [loadBootstrapPasskeys] Step 1 認証済みセッションに紐づく登録済みパスキー一覧を取得し、ウィザード内のリストへ表示します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note 検証後は入力欄のパスワードと TOTP コードをクリアします
+     */
+    async function loadBootstrapPasskeys() {
+      if (!setupStep1Authenticated) return;
+      const listEl = document.getElementById('bs-passkey-list');
+      const r = await api('/api/v1/auth/passkeys');
+      if (!r.ok) {
+        updateBootstrapPasskeyUi();
+        return;
+      }
+      setupRegisteredPasskeys = Array.isArray(r.data) ? r.data : [];
+      if (listEl) {
+        listEl.innerHTML = setupRegisteredPasskeys
+          .map(p => `<li>✓ <strong>${esc(p.deviceName || '')}</strong> <span style="color:var(--muted);">(${esc(p.transports || 'passkey')})</span></li>`)
+          .join('');
+      }
+      updateBootstrapPasskeyUi();
+    }
+
+    /**
+     * [registerBootstrapPasskey] 初回セットアップ Step 1（TOTP 検証完了直後）に新しいパスキーを登録します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 登録成功後はデバイス名欄をクリアし、予備キーの連続追加登録および Step 2 遷移を行える状態を維持します
+     */
+    async function registerBootstrapPasskey() {
+      const msgEl = document.getElementById('bs-passkey-msg');
+      if (!setupStep1Authenticated) {
+        if (msgEl) msgEl.textContent = '先に 6 桁の TOTP コードで MFA 検証を完了してください。';
+        return;
+      }
+      if (!updateBootstrapPasskeyUi()) return;
+      const deviceName = v('bs-passkey-device-name').trim() || '管理者PC (Windows Hello)';
+      if (msgEl) msgEl.textContent = 'パスキー登録オプションを取得しています...';
+      try {
+        const optRes = await api('/api/v1/auth/passkeys/register/options', 'POST', { deviceName });
+        if (!optRes.ok || !optRes.data || !optRes.data.options) {
+          if (msgEl) msgEl.textContent = (optRes.data && optRes.data.error) || extractApiError(optRes);
+          return;
+        }
+        const challengeId = optRes.data.challengeId;
+        const publicKey = { ...optRes.data.options };
+        publicKey.challenge = base64UrlToBuffer(publicKey.challenge);
+        if (publicKey.user && publicKey.user.id) {
+          publicKey.user = { ...publicKey.user, id: base64UrlToBuffer(publicKey.user.id) };
+        }
+        if (Array.isArray(publicKey.excludeCredentials)) {
+          publicKey.excludeCredentials = publicKey.excludeCredentials.map(c => ({
+            ...c,
+            id: base64UrlToBuffer(c.id)
+          }));
+        }
+
+        if (msgEl) msgEl.textContent = '認証器（Windows Hello / セキュリティキー）での承認をお待ちしています...';
+        const credential = await navigator.credentials.create({ publicKey });
+        if (!credential) {
+          if (msgEl) msgEl.textContent = 'パスキー登録がキャンセルされました。';
+          return;
+        }
+
+        const transports = credential.response && typeof credential.response.getTransports === 'function'
+          ? credential.response.getTransports()
+          : undefined;
+        const attestationResponse = {
+          id: credential.id,
+          rawId: bufferToBase64Url(credential.rawId),
+          type: credential.type,
+          response: {
+            attestationObject: bufferToBase64Url(credential.response.attestationObject),
+            clientDataJSON: bufferToBase64Url(credential.response.clientDataJSON),
+            ...(transports ? { transports } : {})
+          }
+        };
+
+        const verifyRes = await api('/api/v1/auth/passkeys/register/verify', 'POST', {
+          challengeId,
+          deviceName,
+          attestationResponse
+        });
+        if (!verifyRes.ok) {
+          if (msgEl) msgEl.textContent = (verifyRes.data && verifyRes.data.error) || extractApiError(verifyRes);
+          return;
+        }
+        document.getElementById('bs-passkey-device-name').value = '';
+        await loadBootstrapPasskeys();
+        if (msgEl) msgEl.textContent = `✓ パスキー「${deviceName}」を登録しました（続けて予備キーを追加するか Step 2 へ進めます）。`;
+      } catch (err) {
+        if (msgEl) msgEl.textContent = 'パスキー登録がキャンセルされたか失敗しました: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    /**
+     * [verifyBootstrapMfa] 初期管理者のログインと TOTP 検証を行い、Step 1 内に TOTP 完了バッジと任意パスキー登録パネルを表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 検証後は入力欄のパスワードと TOTP コードをクリアし、セッションを確立した状態で Step 1 に留まります
      */
     async function verifyBootstrapMfa() {
       document.getElementById('bs-err').textContent = '';
+      if (setupStep1Authenticated) {
+        document.getElementById('bs-totp-verify-box').classList.add('hidden');
+        document.getElementById('bs-step1-post-mfa').classList.remove('hidden');
+        updateBootstrapPasskeyUi();
+        await loadBootstrapPasskeys();
+        return;
+      }
       const code = (v('bs-verify-totp') || '').trim();
       if (!code) { document.getElementById('bs-err').textContent = '6 桁の TOTP コードを入力してください。'; return; }
       const loginRes = await api('/api/v1/auth/login', 'POST', { username: v('bs-user'), password: v('bs-pass') });
@@ -1209,13 +1373,16 @@
       }
       if (authData && (authData.accessToken || authData.username)) {
         accessToken = '';
+        setupStep1Authenticated = true;
         document.getElementById('bs-pass').value = '';
         document.getElementById('bs-verify-totp').value = '';
         document.getElementById('status-user').textContent = authData.username;
         document.getElementById('status-role').textContent = authData.role || 'SuperAdmin';
         currentRole = authData.role || 'SuperAdmin';
-        document.getElementById('btn-s1-next').classList.remove('hidden');
-        goSetupStep(2);
+        document.getElementById('bs-totp-verify-box').classList.add('hidden');
+        document.getElementById('bs-step1-post-mfa').classList.remove('hidden');
+        updateBootstrapPasskeyUi();
+        await loadBootstrapPasskeys();
       }
     }
 

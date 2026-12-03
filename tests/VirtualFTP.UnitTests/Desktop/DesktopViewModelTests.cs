@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Net;
@@ -228,6 +228,113 @@ public sealed class DesktopViewModelTests
         vm.ActiveScreenId.Should().Be("SCR-003");
         vm.LoginNoticeMessage.Should().Contain("タイムアウト");
     }
+
+    /// <summary>
+    /// [UI009_Scr002Step1_PostTotpShowsPasskeyPanelAndPreservesBackNavigationIdempotency] SCR-002 Step 1 において TOTP 検証完了直後に Step 2 へ自動遷移せず任意パスキー登録パネルが展開され、Step 2 との往復でも検証済み状態が維持されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI009_Scr002Step1_PostTotpShowsPasskeyPanelAndPreservesBackNavigationIdempotency()
+    {
+        int loginCalls = 0;
+        var returnedPasskeys = new List<DesktopPasskeyCredential>();
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/auth/bootstrap")
+            {
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    totpSecretBase32 = "JBSWY3DPEHPK3PXP",
+                    otpauthUri = "otpauth://totp/JinraiFTPD:superadmin?secret=JBSWY3DPEHPK3PXP",
+                    qrCodeDataUrl = (string?)null,
+                    recoveryCodes = new[] { "CODE-1111" },
+                });
+            }
+
+            if (path == "/api/v1/auth/login")
+            {
+                loginCalls++;
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    requiresMfa = true,
+                    mfaToken = "mfa-step1",
+                    accessToken = (string?)null,
+                    username = (string?)null,
+                    role = (string?)null,
+                    hasPasskeys = false,
+                });
+            }
+
+            if (path == "/api/v1/auth/totp")
+            {
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    accessToken = "bearer-step1",
+                    username = "superadmin",
+                    role = "SuperAdmin",
+                });
+            }
+
+            if (path == "/api/v1/auth/passkeys")
+            {
+                return JsonResponse(HttpStatusCode.OK, returnedPasskeys);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(client);
+
+        vm.BootstrapTokenInput = "boot-token";
+        vm.BootstrapUsername = "superadmin";
+        vm.BootstrapPassword = "StrongPassword!123";
+        await vm.BootstrapCommand.ExecuteAsync(null);
+
+        vm.IsBootstrapCompleted.Should().BeTrue();
+        vm.IsStep1TotpPending.Should().BeTrue();
+        vm.IsStep1Authenticated.Should().BeFalse();
+
+        vm.BootstrapVerifyTotpCode = "123456";
+        await vm.VerifyBootstrapMfaAndLoginCommand.ExecuteAsync(null);
+
+        // Stays on Step 1 after TOTP verification to show optional passkey registration
+        vm.SetupStep.Should().Be(1);
+        vm.IsStep1Authenticated.Should().BeTrue();
+        vm.IsStep1TotpPending.Should().BeFalse();
+        vm.SetupStep1NextButtonText.Should().Contain("スキップして次へ");
+        vm.CanRegisterBootstrapPasskey.Should().BeFalse();
+        vm.BootstrapPasskeyNotice.Should().Contain("https://localhost:8443/");
+        loginCalls.Should().Be(1);
+
+        // Calling VerifyBootstrapMfaAndLogin again is idempotent (no duplicate /auth/login)
+        await vm.VerifyBootstrapMfaAndLoginCommand.ExecuteAsync(null);
+        loginCalls.Should().Be(1);
+
+        // Simulate passkey registered before proceeding to Step 2 and back
+        returnedPasskeys.Add(new DesktopPasskeyCredential(
+            Guid.NewGuid(),
+            "管理者PC (Windows Hello)",
+            Guid.Empty.ToString("D"),
+            "internal",
+            1,
+            DateTimeOffset.UtcNow,
+            null));
+
+        vm.SetupGoForwardFromStep1();
+        vm.SetupStep.Should().Be(2);
+
+        vm.SetupGoBack();
+        await Task.Delay(30);
+        vm.SetupStep.Should().Be(1);
+        vm.IsStep1Authenticated.Should().BeTrue();
+        vm.BootstrapRegisteredPasskeys.Should().ContainSingle(p => p.DeviceName == "管理者PC (Windows Hello)");
+        vm.SetupStep1NextButtonText.Should().Be("次へ（Step 2: FTP 初期グループ作成） >");
+    }
+
+    private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
+        new(code) { Content = JsonContent.Create(payload) };
 
     /// <summary>
     /// HTTP リクエストに対して固定の応答デリゲートを実行するテスト用ハンドラです。

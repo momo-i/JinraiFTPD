@@ -233,6 +233,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBootstrapStep1))]
+    [NotifyPropertyChangedFor(nameof(IsStep1TotpPending))]
     private bool _isBootstrapCompleted;
 
     [ObservableProperty]
@@ -305,7 +306,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private Guid _setupAdminGroupId;
     private Guid _setupFtpUserId;
     private Guid _setupMountId;
-    [ObservableProperty] private bool _isStep1Authenticated;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStep1TotpPending))]
+    private bool _isStep1Authenticated;
+
+    [ObservableProperty]
+    private string _bootstrapPasskeyDeviceName = string.Empty;
+
+    [ObservableProperty]
+    private string _bootstrapPasskeyStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _bootstrapPasskeyNotice = string.Empty;
+
+    [ObservableProperty]
+    private bool _canRegisterBootstrapPasskey;
+
+    /// <summary>Step 1 において TOTP 検証が未完了であるかどうかを返します。</summary>
+    public bool IsStep1TotpPending => IsBootstrapCompleted && !IsStep1Authenticated;
+
+    /// <summary>Step 1 完了後に Step 2 へ進むボタンの表示ラベルを返します。</summary>
+    public string SetupStep1NextButtonText => BootstrapRegisteredPasskeys.Count > 0
+        ? "次へ（Step 2: FTP 初期グループ作成） >"
+        : "スキップして次へ（Step 2: FTP 初期グループ作成） >";
 
     // SCR-003 Login / MFA
     [ObservableProperty]
@@ -883,6 +906,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<DesktopCertificate> Certificates { get; } = [];
     public ObservableCollection<DesktopAdminUser> AdminUsers { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> Passkeys { get; } = [];
+    public ObservableCollection<DesktopPasskeyCredential> BootstrapRegisteredPasskeys { get; } = [];
     public ObservableCollection<DesktopAuditLog> AuditLogs { get; } = [];
 
     private static readonly ScreenNavigationItem[] AllNavigationItems =
@@ -1109,6 +1133,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsServerConnected = false;
         IsInitialized = false;
         IsAuthenticated = false;
+        IsStep1Authenticated = false;
+        BootstrapRegisteredPasskeys.Clear();
+        BootstrapPasskeyStatus = string.Empty;
+        BootstrapPasskeyNotice = string.Empty;
+        BootstrapPasskeyDeviceName = string.Empty;
+        CanRegisterBootstrapPasskey = false;
+        OnPropertyChanged(nameof(SetupStep1NextButtonText));
         IsMfaRequired = false;
         HasPasskeys = false;
         CanUseDesktopPasskey = false;
@@ -1359,6 +1390,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             BootstrapOtpauthUri = res.OtpauthUri ?? string.Empty;
             BootstrapRecoveryCodesText = string.Join(Environment.NewLine, res.RecoveryCodes);
             BootstrapQrCodeBitmap = DecodeQrDataUrl(res.QrCodeDataUrl);
+            IsStep1Authenticated = false;
+            BootstrapRegisteredPasskeys.Clear();
+            BootstrapPasskeyStatus = string.Empty;
+            BootstrapPasskeyNotice = string.Empty;
+            OnPropertyChanged(nameof(SetupStep1NextButtonText));
             IsBootstrapCompleted = true;
             OperationFeedback = "Step 1 完了。認証アプリで QR コードを登録し、6桁コードで疎通確認してください。";
         }
@@ -1394,16 +1430,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [VerifyBootstrapMfaAndLoginAsync] ブートストラップ後のTOTPコードを検証してログインし、セットアップStep 2へ進みます。
+    /// [VerifyBootstrapMfaAndLoginAsync] ブートストラップ後のTOTPコードを検証して認証セッションを確立し、Step 1 内の任意パスキー登録パネルを表示します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：検証成功後にパスワードおよび一時入力コードをクリアします。
+    /// 注意点：検証成功後は Step 2 へ自動遷移せず Step 1 に留まり、パスワードおよび一時入力コードをクリアします。すでに検証済みの場合は冪等に状態を再表示します。
     /// </remarks>
     [RelayCommand]
     public Task VerifyBootstrapMfaAndLoginAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        if (IsStep1Authenticated)
+        {
+            UpdateBootstrapPasskeyAvailability();
+            await LoadBootstrapPasskeysInternalAsync(ct);
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(BootstrapVerifyTotpCode))
         {
             OperationFeedback = "認証アプリに表示された 6 桁の TOTP コードを入力してください。";
@@ -1444,12 +1487,130 @@ public sealed partial class MainWindowViewModel : ObservableObject
         BootstrapPassword = string.Empty;
         BootstrapVerifyTotpCode = string.Empty;
         IsStep1Authenticated = true;
-        SetupStep = 2;
-        OperationFeedback = "Step 1 完了（MFA 認証成功）。Step 2: FTP 初期グループを設定してください。";
+        UpdateBootstrapPasskeyAvailability();
+        await LoadBootstrapPasskeysInternalAsync(ct);
+        OperationFeedback = "TOTP 認証の設定が完了しました。必要に応じてパスキーを登録するか、次へ進んでください。";
     });
 
     /// <summary>
-    /// [SetupGoBack] 初期セットアップウィザードのステップを1つ戻します。
+    /// [RegisterBootstrapPasskeyAsync] SCR-002 Step 1 内で認証済みセッションを使用して Windows Hello / セキュリティキーのパスキーを登録します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task RegisterBootstrapPasskeyAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (!IsStep1Authenticated)
+        {
+            BootstrapPasskeyStatus = "先に 6 桁の TOTP コードで MFA 検証を完了してください。";
+            OperationFeedback = BootstrapPasskeyStatus;
+            return;
+        }
+
+        UpdateBootstrapPasskeyAvailability();
+        if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || string.IsNullOrEmpty(origin) || isIpHost)
+        {
+            BootstrapPasskeyStatus = "パスキー登録は https://localhost:8443/ またはドメイン名で接続している場合のみ利用可能です。";
+            OperationFeedback = BootstrapPasskeyStatus;
+            return;
+        }
+
+        if (!WindowsWebAuthnService.IsSupported)
+        {
+            BootstrapPasskeyStatus = "パスキーはセットアップ完了後、Web 管理 UI（https://localhost:8443/）から登録できます。";
+            OperationFeedback = BootstrapPasskeyStatus;
+            return;
+        }
+
+        string deviceName = string.IsNullOrWhiteSpace(BootstrapPasskeyDeviceName)
+            ? "管理者PC (Windows Hello)"
+            : BootstrapPasskeyDeviceName.Trim();
+
+        BootstrapPasskeyStatus = "パスキー登録オプションを取得しています...";
+        DesktopPasskeyOptionsResult optRes = await _apiClient.BeginPasskeyRegistrationAsync(deviceName, ct);
+        if (!optRes.Success || optRes.ChallengeId is null || !optRes.Options.HasValue)
+        {
+            BootstrapPasskeyStatus = optRes.ErrorMessage ?? "パスキー登録オプションの取得に失敗しました。";
+            OperationFeedback = BootstrapPasskeyStatus;
+            return;
+        }
+
+        BootstrapPasskeyStatus = "Windows Hello / セキュリティキーでの承認をお待ちしています...";
+        IntPtr hwnd = GetWindowHandle?.Invoke() ?? IntPtr.Zero;
+        WindowsWebAuthnResult attRes = await WindowsWebAuthnService.MakeCredentialAsync(hwnd, optRes.Options.Value, origin, ct);
+        if (!attRes.Success || !attRes.Payload.HasValue)
+        {
+            BootstrapPasskeyStatus = attRes.ErrorMessage ?? "パスキー登録に失敗しました。";
+            OperationFeedback = BootstrapPasskeyStatus;
+            return;
+        }
+
+        DesktopPasskeyCredential? saved = await _apiClient.CompletePasskeyRegistrationAsync(
+            optRes.ChallengeId,
+            deviceName,
+            attRes.Payload.Value,
+            ct);
+
+        if (saved is null)
+        {
+            BootstrapPasskeyStatus = _apiClient.LastErrorMessage ?? "パスキーのサーバー保存に失敗しました。";
+            OperationFeedback = BootstrapPasskeyStatus;
+            return;
+        }
+
+        BootstrapPasskeyDeviceName = string.Empty;
+        await LoadBootstrapPasskeysInternalAsync(ct);
+        BootstrapPasskeyStatus = $"✓ パスキー「{saved.DeviceName}」を登録しました（予備キーの追加登録も可能です）。";
+        OperationFeedback = BootstrapPasskeyStatus;
+    });
+
+    /// <summary>
+    /// [UpdateBootstrapPasskeyAvailability] 初回セットアップ Step 1 における Desktop ネイティブパスキー登録可否と案内メッセージを更新します。
+    /// </summary>
+    private void UpdateBootstrapPasskeyAvailability()
+    {
+        if (!WindowsWebAuthnService.IsSupported)
+        {
+            CanRegisterBootstrapPasskey = false;
+            BootstrapPasskeyNotice = "パスキーはセットアップ完了後、Web 管理 UI（https://localhost:8443/）から登録できます。";
+            return;
+        }
+
+        if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || string.IsNullOrEmpty(origin) || isIpHost)
+        {
+            CanRegisterBootstrapPasskey = false;
+            BootstrapPasskeyNotice = "パスキー登録は https://localhost:8443/ またはドメイン名で接続している場合のみ利用可能です。スキップして次へ進むか、セットアップ完了後に Web 管理 UI（https://localhost:8443/）から登録できます。";
+            return;
+        }
+
+        CanRegisterBootstrapPasskey = true;
+        BootstrapPasskeyNotice = string.Empty;
+    }
+
+    /// <summary>
+    /// [LoadBootstrapPasskeysInternalAsync] Step 1 認証済みセッションに登録されているパスキー一覧を再読込します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    private async Task LoadBootstrapPasskeysInternalAsync(CancellationToken ct)
+    {
+        if (!IsStep1Authenticated)
+        {
+            return;
+        }
+
+        IReadOnlyList<DesktopPasskeyCredential> items = await _apiClient.GetPasskeysAsync(ct);
+        BootstrapRegisteredPasskeys.Clear();
+        foreach (DesktopPasskeyCredential item in items)
+        {
+            BootstrapRegisteredPasskeys.Add(item);
+        }
+
+        OnPropertyChanged(nameof(SetupStep1NextButtonText));
+    }
+
+    /// <summary>
+    /// [SetupGoBack] 初期セットアップウィザードのステップを1つ戻します。Step 1 へ戻る場合は検証済み状態と登録済みパスキー表示を維持します。
     /// </summary>
     /// <remarks>
     /// 注意点：SetupStep が 1 以下の場合は変更しません。
@@ -1460,6 +1621,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (SetupStep > 1)
         {
             SetupStep--;
+            if (SetupStep == 1 && IsStep1Authenticated)
+            {
+                UpdateBootstrapPasskeyAvailability();
+                _ = LoadBootstrapPasskeysInternalAsync(CancellationToken.None);
+            }
+
             OperationFeedback = $"Step {SetupStep}/6 に戻りました。";
         }
     }
