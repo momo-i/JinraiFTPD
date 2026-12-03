@@ -237,6 +237,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
             store.Initialize(snapshot);
             sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
+            sessionSvcForStartup.ConfigureConcurrentSessionPolicy(snapshot.AdminConcurrentSessionPolicy);
             (IReadOnlyList<string> allowedClients, bool alwaysLocal) =
                 ManagementResourceEndpoints.ExtractManagementAccessControlSettings(settingRow.Value);
             accessControlForStartup.UpdatePolicy(allowedClients, alwaysLocal);
@@ -258,6 +259,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         else
         {
             sessionSvcForStartup.ConfigureSessionTimeout(0);
+            sessionSvcForStartup.ConfigureConcurrentSessionPolicy(AdminConcurrentSessionPolicies.Allow);
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
             telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);

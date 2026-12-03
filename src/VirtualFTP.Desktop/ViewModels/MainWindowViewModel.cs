@@ -116,6 +116,22 @@ public sealed record DesktopAdminUserRow(
     bool CanUnlock);
 
 /// <summary>
+/// [DesktopActiveSessionRow] SCR-042 アクティブセッション一覧の1行分の表示項目を表します。
+/// </summary>
+public sealed record DesktopActiveSessionRow(
+    string SessionId,
+    Guid AdminUserId,
+    string Username,
+    string Role,
+    string ClientType,
+    string ClientTypeDisplay,
+    string RemoteIpAddress,
+    string CreatedAtDisplay,
+    string LastAccessedAtDisplay,
+    bool IsCurrentSession,
+    bool CanForceLogout);
+
+/// <summary>
 /// [MainWindowViewModel] 管理デスクトップアプリの画面状態、認証セッション、および各管理機能のコマンドを提供するViewModelです。
 /// </summary>
 /// <remarks>
@@ -152,6 +168,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _selectedTlsPolicyOption = TlsPolicyOptions[0];
         _selectedLogRetentionOption = LogRetentionOptions[0];
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
+        _selectedConcurrentPolicyOption = ConcurrentPolicyOptions[0];
         RefreshNavigationItems();
     }
 
@@ -899,12 +916,49 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCustomSessionTimeoutSelected))]
+    [NotifyPropertyChangedFor(nameof(ShowSingleFirstWinsInfiniteWarning))]
     private SessionTimeoutOption? _selectedSessionTimeoutOption;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSingleFirstWinsInfiniteWarning))]
     private int _settingCustomSessionTimeoutMinutes = 15;
 
     public bool IsCustomSessionTimeoutSelected => SelectedSessionTimeoutOption?.Seconds is null;
+
+    /// <summary>
+    /// [ConcurrentPolicyOption] 管理画面の多重ログイン制御モード選択肢を表します。
+    /// </summary>
+    /// <param name="Value">API 送信値（Allow / SingleLatestWins / SingleFirstWins）。</param>
+    /// <param name="Label">UI 表示ラベル。</param>
+    public sealed record ConcurrentPolicyOption(string Value, string Label);
+
+    public IReadOnlyList<ConcurrentPolicyOption> ConcurrentPolicyOptions { get; } =
+    [
+        new("Allow", "許可（複数端末・Web/Desktop 同時ログイン可）【既定】"),
+        new("SingleLatestWins", "単一セッション（後勝ち：新しいログイン時に古いセッションを自動切断）"),
+        new("SingleFirstWins", "単一セッション（先勝ち：ログイン中は他端末からの新規ログインを拒否）"),
+    ];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSingleFirstWinsInfiniteWarning))]
+    private ConcurrentPolicyOption? _selectedConcurrentPolicyOption;
+
+    /// <summary>先勝ちポリシー選択中かつセッションタイムアウトが無期限（0秒）のとき注意メッセージを表示します。</summary>
+    public bool ShowSingleFirstWinsInfiniteWarning
+    {
+        get
+        {
+            if (SelectedConcurrentPolicyOption?.Value != "SingleFirstWins")
+            {
+                return false;
+            }
+
+            int sec = SelectedSessionTimeoutOption?.Seconds is int preset
+                ? preset
+                : Math.Max(1, SettingCustomSessionTimeoutMinutes) * 60;
+            return sec == 0;
+        }
+    }
 
     /// <summary>
     /// [LogRetentionOption] ログ保持日数の選択肢を表します。
@@ -965,8 +1019,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<string> MountVirtualPaths { get; } = ["/"];
     public ObservableCollection<DesktopQuota> Quotas { get; } = [];
     public ObservableCollection<DesktopCertificate> Certificates { get; } = [];
+    [ObservableProperty]
+    private bool _isRevokeOthersConfirmVisible;
+
+    [ObservableProperty]
+    private string _activeSessionsStatusMessage = string.Empty;
+
     public ObservableCollection<DesktopAdminUser> AdminUsers { get; } = [];
     public ObservableCollection<DesktopAdminUserRow> AdminUserRows { get; } = [];
+    public ObservableCollection<DesktopActiveSessionRow> ActiveSessionRows { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> Passkeys { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> BootstrapRegisteredPasskeys { get; } = [];
     public ObservableCollection<DesktopAuditLog> AuditLogs { get; } = [];
@@ -1131,8 +1192,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return CurrentRole switch
         {
             "SuperAdmin" => true,
-            "Operator" => screenId is not ("SCR-041" or "SCR-042"),
-            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-043",
+            "Operator" => screenId is not "SCR-041",
+            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043",
         };
     }
 
@@ -1174,7 +1235,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         PendingMfaToken = null;
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
-        LoginNoticeMessage = "セッションがタイムアウトしたか、サーバーが再起動されました。";
+        LoginNoticeMessage = "セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。";
         UpdateDashboardPollingLoop();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
@@ -1382,8 +1443,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-042")
         {
             UpdatePasskeyAvailability();
-            _ = LoadAdminUsersAsync();
+            if (CanAdminister)
+            {
+                _ = LoadAdminUsersAsync();
+            }
+            else
+            {
+                AdminUserRows.Clear();
+            }
+
             _ = LoadPasskeysAsync();
+            _ = LoadActiveSessionsAsync();
         }
     }
 
@@ -3846,6 +3916,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingFileLogLevel = string.IsNullOrWhiteSpace(d.FileLogLevel) ? "INFO" : d.FileLogLevel.ToUpperInvariant();
         SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
         SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
+        SelectedConcurrentPolicyOption = ConcurrentPolicyOptions.FirstOrDefault(o => o.Value == d.AdminConcurrentSessionPolicy)
+            ?? ConcurrentPolicyOptions[0];
 
         SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
         if (matchedTimeout is not null)
@@ -3944,7 +4016,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             AdminLockoutDurationHours: SettingAdminLockoutDurationHours,
             FtpLockoutEnabled: SettingFtpLockoutEnabled,
             FtpMaxFailedAttempts: SettingFtpMaxFailedAttempts,
-            FtpLockoutDurationHours: SettingFtpLockoutDurationHours), ct);
+            FtpLockoutDurationHours: SettingFtpLockoutDurationHours,
+            AdminConcurrentSessionPolicy: SelectedConcurrentPolicyOption?.Value ?? "Allow"), ct);
 
         if (saved is null)
         {
@@ -4101,6 +4174,118 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await LoadAdminUsersInternalAsync(ct);
         OperationFeedback = $"管理者 '{row.Username}' のロックを解除しました。";
     });
+
+    /// <summary>
+    /// [LoadActiveSessionsAsync] サーバーから現在アクティブな管理セッション一覧を取得し ActiveSessionRows へ反映します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task LoadActiveSessionsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        await LoadActiveSessionsInternalAsync(ct);
+        OperationFeedback = $"アクティブセッションを更新しました ({ActiveSessionRows.Count} 件)。";
+    });
+
+    /// <summary>
+    /// [RevokeActiveSessionAsync] 指定されたアクティブセッションを強制ログアウトし、一覧を再読み込みします。
+    /// </summary>
+    /// <param name="row">対象のセッション行データ。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task RevokeActiveSessionAsync(DesktopActiveSessionRow? row, CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (row is null || row.IsCurrentSession)
+        {
+            return;
+        }
+
+        bool ok = await _apiClient.RevokeSessionAsync(row.SessionId, ct);
+        if (!ok)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "セッションの強制ログアウトに失敗しました。";
+            ActiveSessionsStatusMessage = OperationFeedback;
+            return;
+        }
+
+        await LoadActiveSessionsInternalAsync(ct);
+        OperationFeedback = $"管理者 '{row.Username}' のセッション ({row.SessionId}) を強制ログアウトしました。";
+        ActiveSessionsStatusMessage = OperationFeedback;
+    });
+
+    /// <summary>
+    /// [RequestRevokeOtherSessions] 自分以外の全セッション一括ログアウトの確認パネルを表示します。
+    /// </summary>
+    [RelayCommand]
+    public void RequestRevokeOtherSessions()
+    {
+        IsRevokeOthersConfirmVisible = true;
+    }
+
+    /// <summary>
+    /// [CancelRevokeOtherSessions] 自分以外の全セッション一括ログアウトの確認をキャンセルします。
+    /// </summary>
+    [RelayCommand]
+    public void CancelRevokeOtherSessions()
+    {
+        IsRevokeOthersConfirmVisible = false;
+    }
+
+    /// <summary>
+    /// [ConfirmRevokeOtherSessionsAsync] 確認後に自分以外の対象セッションを一括強制ログアウトします。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task ConfirmRevokeOtherSessionsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IsRevokeOthersConfirmVisible = false;
+        int revoked = await _apiClient.RevokeOtherSessionsAsync(ct);
+        if (revoked < 0)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "他セッションの一括ログアウトに失敗しました。";
+            ActiveSessionsStatusMessage = OperationFeedback;
+            return;
+        }
+
+        await LoadActiveSessionsInternalAsync(ct);
+        OperationFeedback = $"{revoked} 件の他セッションを強制ログアウトしました。";
+        ActiveSessionsStatusMessage = OperationFeedback;
+    });
+
+    /// <summary>
+    /// [LoadActiveSessionsInternalAsync] アクティブセッション一覧を取得して ActiveSessionRows へ整形反映します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    private async Task LoadActiveSessionsInternalAsync(CancellationToken ct)
+    {
+        IReadOnlyList<DesktopActiveAdminSession> list = await _apiClient.GetActiveSessionsAsync(ct);
+        ActiveSessionRows.Clear();
+        foreach (DesktopActiveAdminSession s in list)
+        {
+            string clientDisplay = string.Equals(s.ClientType, "Desktop", StringComparison.OrdinalIgnoreCase)
+                ? "Desktop"
+                : "Web UI";
+            ActiveSessionRows.Add(new DesktopActiveSessionRow(
+                s.SessionId,
+                s.AdminUserId,
+                s.Username,
+                s.Role,
+                s.ClientType,
+                clientDisplay,
+                s.RemoteIpAddress,
+                s.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss"),
+                s.LastAccessedAtUtc.ToString("yyyy-MM-dd HH:mm:ss"),
+                s.IsCurrentSession,
+                !s.IsCurrentSession));
+        }
+
+        ActiveSessionsStatusMessage = _apiClient.LastErrorMessage is { Length: > 0 } err
+            ? err
+            : $"アクティブセッション: {ActiveSessionRows.Count} 件";
+    }
 
     private async Task LoadAdminUsersInternalAsync(CancellationToken ct)
     {

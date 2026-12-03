@@ -1194,5 +1194,179 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
             new LoginRequest("super_lock", "RecoveredPass!2026"));
         recoveredLogin.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    /// <summary>
+    /// [ST015_ConcurrentSessionPolicies_ActiveSessionListAndForceLogout] 多重ログイン制御（Allow / SingleLatestWins / SingleFirstWins）、クライアント種別判定、権限制御付きセッション一覧取得・強制ログアウト・一括切断を検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    [Fact]
+    public async Task ST015_ConcurrentSessionPolicies_ActiveSessionListAndForceLogout()
+    {
+        Guid superId = Guid.CreateVersion7();
+        Guid opId = Guid.CreateVersion7();
+
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+
+            db.AdminUsers.AddRange(
+                new AdminUserEntity
+                {
+                    Id = superId,
+                    Username = "conc_super",
+                    PasswordHash = hasher.HashPassword("ConcSuper!123"),
+                    Role = ManagementRbac.RoleSuperAdmin,
+                    TotpEnabled = false,
+                },
+                new AdminUserEntity
+                {
+                    Id = opId,
+                    Username = "conc_op",
+                    PasswordHash = hasher.HashPassword("ConcOp!123456"),
+                    Role = ManagementRbac.RoleOperator,
+                    TotpEnabled = false,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        // 1) Allow (default): same operator logs in from WebUI and Desktop concurrently
+        LoginResponse opWeb = (await (await _client!.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("conc_op", "ConcOp!123456"))).Content.ReadFromJsonAsync<LoginResponse>())!;
+
+        string opDesktopToken;
+        using (var desktopLoginReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login"))
+        {
+            desktopLoginReq.Headers.Add(ManagementSessionService.ClientTypeHeaderName, "Desktop");
+            desktopLoginReq.Content = JsonContent.Create(new LoginRequest("conc_op", "ConcOp!123456"));
+            HttpResponseMessage desktopResp = await _client!.SendAsync(desktopLoginReq);
+            desktopResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            opDesktopToken = (await desktopResp.Content.ReadFromJsonAsync<LoginResponse>())!.AccessToken!;
+        }
+
+        LoginResponse superLogin = (await (await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("conc_super", "ConcSuper!123"))).Content.ReadFromJsonAsync<LoginResponse>())!;
+
+        // 2) Active sessions listing: Operator sees own 2 only; SuperAdmin sees all 3; raw tokens are never leaked
+        List<ActiveAdminSessionDto>? opSessions;
+        using (var opListReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/sessions"))
+        {
+            opListReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opWeb.AccessToken);
+            HttpResponseMessage opListResp = await _client.SendAsync(opListReq);
+            opListResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            opSessions = await opListResp.Content.ReadFromJsonAsync<List<ActiveAdminSessionDto>>();
+        }
+        opSessions!.Should().HaveCount(2);
+        opSessions.All(s => s.Username == "conc_op").Should().BeTrue();
+        opSessions.Should().ContainSingle(s => s.IsCurrentSession && s.ClientType == "WebUI");
+        opSessions.Should().ContainSingle(s => !s.IsCurrentSession && s.ClientType == "Desktop");
+        opSessions.Select(s => s.SessionId).Should().NotContain([opWeb.AccessToken!, opDesktopToken]);
+
+        List<ActiveAdminSessionDto>? superSessions;
+        using (var superListReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/sessions"))
+        {
+            superListReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superLogin.AccessToken);
+            HttpResponseMessage superListResp = await _client.SendAsync(superListReq);
+            superListResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            superSessions = await superListResp.Content.ReadFromJsonAsync<List<ActiveAdminSessionDto>>();
+        }
+        superSessions!.Should().HaveCountGreaterThanOrEqualTo(3);
+
+        // 3) Operator cannot revoke SuperAdmin's session (403), but CAN revoke own other session -> 401 on revoked token
+        ActiveAdminSessionDto superSelfSession = superSessions.Single(s => s.IsCurrentSession);
+        using (var opRevokeSuperReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/auth/sessions/{superSelfSession.SessionId}"))
+        {
+            opRevokeSuperReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opWeb.AccessToken);
+            opRevokeSuperReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage forbiddenResp = await _client.SendAsync(opRevokeSuperReq);
+            forbiddenResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        ActiveAdminSessionDto opDesktopSession = opSessions.Single(s => !s.IsCurrentSession);
+        using (var opRevokeOwnReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/auth/sessions/{opDesktopSession.SessionId}"))
+        {
+            opRevokeOwnReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opWeb.AccessToken);
+            opRevokeOwnReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage revokeOk = await _client.SendAsync(opRevokeOwnReq);
+            revokeOk.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Revoked Desktop token receives 401 Unauthorized on next call
+        using (var kickedCheck = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/session"))
+        {
+            kickedCheck.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opDesktopToken);
+            HttpResponseMessage kickedResp = await _client.SendAsync(kickedCheck);
+            kickedResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        // 4) Switch policy to SingleLatestWins via PUT /api/v1/settings -> new conc_op login kicks opWeb automatically
+        var baseSettings = new ServerSettingsUpdateRequest(21, 990, 8443, 50000, 50100, false, true, 100, 10);
+        using (var putLatest = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            putLatest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superLogin.AccessToken);
+            putLatest.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            putLatest.Content = JsonContent.Create(baseSettings with { AdminConcurrentSessionPolicy = AdminConcurrentSessionPolicies.SingleLatestWins });
+            (await _client.SendAsync(putLatest)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        LoginResponse opLatest = (await (await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("conc_op", "ConcOp!123456"))).Content.ReadFromJsonAsync<LoginResponse>())!;
+
+        using (var oldWebCheck = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/session"))
+        {
+            oldWebCheck.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opWeb.AccessToken);
+            (await _client.SendAsync(oldWebCheck)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        // 5) Switch policy to SingleFirstWins -> second login receives 409 Conflict with message
+        using (var putFirst = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            putFirst.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superLogin.AccessToken);
+            putFirst.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            putFirst.Content = JsonContent.Create(baseSettings with { AdminConcurrentSessionPolicy = AdminConcurrentSessionPolicies.SingleFirstWins });
+            (await _client.SendAsync(putFirst)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        HttpResponseMessage conflictResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("conc_op", "ConcOp!123456"));
+        conflictResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await conflictResp.Content.ReadAsStringAsync()).Should().Contain("すでに別の端末でログイン中です");
+
+        // 6) SuperAdmin revoke-others disconnects conc_op, allowing conc_op to login again even under SingleFirstWins
+        using (var revokeOthersReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/sessions/revoke-others"))
+        {
+            revokeOthersReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superLogin.AccessToken);
+            revokeOthersReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage roResp = await _client.SendAsync(revokeOthersReq);
+            roResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            RevokeOtherSessionsResponse? roDto = await roResp.Content.ReadFromJsonAsync<RevokeOtherSessionsResponse>();
+            roDto!.RevokedCount.Should().BeGreaterThanOrEqualTo(1);
+        }
+
+        using (var latestAfterRevokeCheck = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/session"))
+        {
+            latestAfterRevokeCheck.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opLatest.AccessToken);
+            (await _client.SendAsync(latestAfterRevokeCheck)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        HttpResponseMessage reloginOk = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("conc_op", "ConcOp!123456"));
+        reloginOk.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            List<AuditLogEntity> audits = await db.AuditLogs.ToListAsync();
+            audits.Should().Contain(a => a.Action == "ADMIN_SESSION_REVOKE");
+            audits.Should().Contain(a => a.Action == "ADMIN_SESSION_REPLACED");
+            audits.Should().Contain(a => a.Action == "ADMIN_LOGIN_CONFLICT");
+            audits.Should().Contain(a => a.Action == "ADMIN_SESSION_REVOKE_OTHERS");
+        }
+    }
 }
 

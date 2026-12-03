@@ -844,7 +844,11 @@ public static class ManagementResourceEndpoints
                 normalized.FtpLockoutDurationHours ?? 0);
 
             var sessionSvc = http.RequestServices.GetService<ManagementSessionService>();
-            sessionSvc?.ConfigureSessionTimeout(normalized.AdminSessionTimeoutSeconds);
+            if (sessionSvc is not null)
+            {
+                sessionSvc.ConfigureSessionTimeout(normalized.AdminSessionTimeoutSeconds);
+                sessionSvc.ConfigureConcurrentSessionPolicy(normalized.AdminConcurrentSessionPolicy);
+            }
 
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             if (telemetry is not null)
@@ -1589,7 +1593,8 @@ public static class ManagementResourceEndpoints
         AdminLockoutDurationHours: 0,
         FtpLockoutEnabled: true,
         FtpMaxFailedAttempts: 5,
-        FtpLockoutDurationHours: 0);
+        FtpLockoutDurationHours: 0,
+        AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Allow);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -1662,6 +1667,7 @@ public static class ManagementResourceEndpoints
             FtpLockoutEnabled = req.FtpLockoutEnabled ?? true,
             FtpMaxFailedAttempts = Math.Clamp(req.FtpMaxFailedAttempts ?? 5, 1, 1000),
             FtpLockoutDurationHours = Math.Clamp(req.FtpLockoutDurationHours ?? 0, 0, 87_600),
+            AdminConcurrentSessionPolicy = AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
         };
     }
 
@@ -1745,7 +1751,8 @@ public static class ManagementResourceEndpoints
             AdminLockoutDurationHours: req.AdminLockoutDurationHours ?? 0,
             FtpLockoutEnabled: req.FtpLockoutEnabled ?? true,
             FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
-            FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0);
+            FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0,
+            AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy));
     }
 
     /// <summary>
@@ -1836,7 +1843,8 @@ public static class ManagementResourceEndpoints
             AdminLockoutDurationHours: req.AdminLockoutDurationHours ?? 0,
             FtpLockoutEnabled: req.FtpLockoutEnabled ?? true,
             FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
-            FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0);
+            FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0,
+            AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy));
     }
 
     /// <summary>

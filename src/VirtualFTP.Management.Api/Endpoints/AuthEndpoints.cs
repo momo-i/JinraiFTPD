@@ -9,6 +9,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -198,17 +199,32 @@ public static class AuthEndpoints
 
             if (admin.TotpEnabled || hasPasskeys)
             {
+                if (sessions.ConcurrentSessionPolicy == AdminConcurrentSessionPolicies.SingleFirstWins
+                    && sessions.HasActiveSessionForAdmin(admin.Id))
+                {
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin", admin.Id.ToString("D"), clientIp,
+                        "ADMIN_LOGIN_CONFLICT", $"admin:{admin.Username}", "Denied",
+                        JsonSerializer.Serialize(new { policy = sessions.ConcurrentSessionPolicy, clientType = ResolveClientType(http) })), ct);
+                    return Results.Conflict(new { error = "このアカウントはすでに別の端末でログイン中です。" });
+                }
+
                 PendingMfaChallenge mfa = sessions.IssueMfaChallenge(admin.Id, admin.Username, admin.Role, admin.TotpSecretEnc);
                 return Results.Ok(new LoginResponse(true, mfa.MfaToken, null, admin.Username, admin.Role, hasPasskeys));
             }
 
-            AdminSessionInfo session = sessions.CreateSession(admin.Id, admin.Username, admin.Role);
-            AppendSessionCookie(http, session.Token);
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, admin.Id, admin.Username, admin.Role, clientIp, ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
+
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", admin.Id.ToString("D"), clientIp,
                 "ADMIN_LOGIN", $"admin:{admin.Username}", "Success", "{}"), ct);
 
-            return Results.Ok(new LoginResponse(false, null, session.Token, session.Username, session.Role, false));
+            return Results.Ok(new LoginResponse(false, null, session!.Token, session.Username, session.Role, false));
         });
 
         group.MapPost("/auth/totp", async (
@@ -316,13 +332,18 @@ public static class AuthEndpoints
                 await db.SaveChangesAsync(ct);
             }
 
-            AdminSessionInfo session = sessions.CreateSession(consumed.AdminUserId, consumed.Username, consumed.Role);
-            AppendSessionCookie(http, session.Token);
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, consumed.AdminUserId, consumed.Username, consumed.Role, clientIp, ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
+
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", consumed.AdminUserId.ToString("D"), clientIp,
                 "ADMIN_LOGIN_MFA", $"admin:{consumed.Username}", "Success", "{}"), ct);
 
-            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
 
         group.MapPost("/auth/passkey/options", async (
@@ -371,13 +392,19 @@ public static class AuthEndpoints
                 return Results.Unauthorized();
             }
 
-            AdminSessionInfo session = sessions.CreateSession(cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role);
-            AppendSessionCookie(http, session.Token);
+            string clientIp = GetClientIp(http);
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role, clientIp, ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
+
             await audit.RecordAsync(new AuditLogEntryInput(
-                "Admin", cred.AdminUser.Id.ToString("D"), GetClientIp(http),
+                "Admin", cred.AdminUser.Id.ToString("D"), clientIp,
                 "ADMIN_LOGIN_PASSKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
 
-            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
 
         group.MapPost("/auth/pubkey/challenge", async (
@@ -441,19 +468,26 @@ public static class AuthEndpoints
                 return Results.Unauthorized();
             }
 
-            AdminSessionInfo session = sessions.CreateSession(cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role);
-            AppendSessionCookie(http, session.Token);
+            string clientIp = GetClientIp(http);
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role, clientIp, ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
+
             await audit.RecordAsync(new AuditLogEntryInput(
-                "Admin", cred.AdminUser.Id.ToString("D"), GetClientIp(http),
+                "Admin", cred.AdminUser.Id.ToString("D"), clientIp,
                 "ADMIN_LOGIN_PUBKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
 
-            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
 
         group.MapPost("/auth/local-bootstrap", async (
             LocalBootstrapRequest req,
             ManagementSessionService sessions,
             VirtualFtpDbContext db,
+            IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -474,10 +508,14 @@ public static class AuthEndpoints
 
             Guid adminId = superAdmin?.Id ?? Guid.Empty;
             string username = superAdmin?.Username ?? "local-admin";
-            AdminSessionInfo session = sessions.CreateSession(adminId, username, ManagementRbac.RoleSuperAdmin);
-            AppendSessionCookie(http, session.Token);
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, adminId, username, ManagementRbac.RoleSuperAdmin, GetClientIp(http), ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
 
-            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
 
         group.MapGet("/auth/session", (ManagementSessionService sessions, HttpContext http) =>
@@ -490,7 +528,7 @@ public static class AuthEndpoints
                 }
 
                 return Results.Json(
-                    new { error = "セッションがタイムアウトしたか、サーバーが再起動されました。" },
+                    new { error = "セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。" },
                     statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -500,6 +538,146 @@ public static class AuthEndpoints
             string role = http.User.FindFirstValue(ClaimTypes.Role) ?? ManagementRbac.RoleAuditor;
 
             return Results.Ok(new SessionStatusResponse(true, adminId, username, role, sessions.SessionTimeoutSeconds));
+        });
+
+        group.MapGet("/auth/sessions", (ManagementSessionService sessions, HttpContext http) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid requesterId))
+            {
+                return Results.Unauthorized();
+            }
+
+            bool isSuperAdmin = string.Equals(
+                http.User.FindFirstValue(ClaimTypes.Role),
+                ManagementRbac.RoleSuperAdmin,
+                StringComparison.Ordinal);
+            string? currentToken = ExtractCurrentRequestSessionToken(http);
+
+            IReadOnlyList<ActiveAdminSessionSummary> list = sessions.GetActiveSessions(requesterId, isSuperAdmin, currentToken);
+            ActiveAdminSessionDto[] dtos = list.Select(s => new ActiveAdminSessionDto(
+                s.SessionId,
+                s.AdminUserId,
+                s.Username,
+                s.Role,
+                s.ClientType,
+                s.RemoteIpAddress,
+                s.CreatedAtUtc,
+                s.LastAccessedAtUtc,
+                s.IsCurrentSession)).ToArray();
+
+            return Results.Ok(dtos);
+        });
+
+        group.MapDelete("/auth/sessions/{sessionId}", async (
+            string sessionId,
+            ManagementSessionService sessions,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid requesterId))
+            {
+                return Results.Unauthorized();
+            }
+
+            string requesterName = http.User.FindFirstValue(ClaimTypes.Name) ?? "admin";
+            bool isSuperAdmin = string.Equals(
+                http.User.FindFirstValue(ClaimTypes.Role),
+                ManagementRbac.RoleSuperAdmin,
+                StringComparison.Ordinal);
+            string? currentToken = ExtractCurrentRequestSessionToken(http);
+            string? currentSessionId = string.IsNullOrWhiteSpace(currentToken)
+                ? null
+                : ManagementSessionService.ComputeDisplaySessionId(currentToken);
+
+            bool removed = sessions.RevokeSessionById(
+                sessionId,
+                requesterId,
+                isSuperAdmin,
+                out ActiveAdminSessionSummary? revoked,
+                out bool forbidden);
+
+            if (forbidden)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!removed || revoked is null)
+            {
+                return Results.NotFound(new { error = "指定されたセッションが見つかりません。" });
+            }
+
+            if (!string.IsNullOrEmpty(currentSessionId)
+                && string.Equals(revoked.SessionId, currentSessionId, StringComparison.Ordinal))
+            {
+                DeleteSessionCookie(http);
+            }
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                requesterId.ToString("D"),
+                GetClientIp(http),
+                "ADMIN_SESSION_REVOKE",
+                $"admin:{revoked.Username}",
+                "Success",
+                JsonSerializer.Serialize(new
+                {
+                    actor = requesterName,
+                    targetUsername = revoked.Username,
+                    targetIp = revoked.RemoteIpAddress,
+                    clientType = revoked.ClientType,
+                    sessionId = revoked.SessionId,
+                })), ct);
+
+            return Results.Ok(new RevokeSessionResponse(true, revoked.SessionId));
+        });
+
+        group.MapPost("/auth/sessions/revoke-others", async (
+            ManagementSessionService sessions,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid requesterId))
+            {
+                return Results.Unauthorized();
+            }
+
+            string requesterName = http.User.FindFirstValue(ClaimTypes.Name) ?? "admin";
+            bool isSuperAdmin = string.Equals(
+                http.User.FindFirstValue(ClaimTypes.Role),
+                ManagementRbac.RoleSuperAdmin,
+                StringComparison.Ordinal);
+            string? currentToken = ExtractCurrentRequestSessionToken(http);
+
+            IReadOnlyList<ActiveAdminSessionSummary> revokedList =
+                sessions.RevokeOtherSessions(requesterId, isSuperAdmin, currentToken);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                requesterId.ToString("D"),
+                GetClientIp(http),
+                "ADMIN_SESSION_REVOKE_OTHERS",
+                isSuperAdmin ? "all-other-sessions" : $"admin:{requesterName}",
+                "Success",
+                JsonSerializer.Serialize(new
+                {
+                    actor = requesterName,
+                    scope = isSuperAdmin ? "AllAdmins" : "SelfOtherClients",
+                    revokedCount = revokedList.Count,
+                    targets = revokedList.Select(r => new
+                    {
+                        r.Username,
+                        r.RemoteIpAddress,
+                        r.ClientType,
+                        r.SessionId,
+                    }),
+                })), ct);
+
+            return Results.Ok(new RevokeOtherSessionsResponse(revokedList.Count));
         });
 
         group.MapPost("/auth/logout", async (
@@ -812,14 +990,20 @@ public static class AuthEndpoints
             }
             await db.SaveChangesAsync(ct);
 
-            AdminSessionInfo session = sessions.CreateSession(consumed.AdminUserId, consumed.Username, consumed.Role);
-            AppendSessionCookie(http, session.Token);
-            await audit.RecordAsync(new AuditLogEntryInput(
-                "Admin", consumed.AdminUserId.ToString("D"), GetClientIp(http),
-                "ADMIN_LOGIN_PASSKEY", $"admin:{consumed.Username}", "Success",
-                $"{{\"deviceName\":{System.Text.Json.JsonSerializer.Serialize(matchedEntity.DeviceName)}}}"), ct);
+            string clientIp = GetClientIp(http);
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, consumed.AdminUserId, consumed.Username, consumed.Role, clientIp, ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
 
-            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", consumed.AdminUserId.ToString("D"), clientIp,
+                "ADMIN_LOGIN_PASSKEY", $"admin:{consumed.Username}", "Success",
+                $"{{\"deviceName\":{JsonSerializer.Serialize(matchedEntity.DeviceName)}}}"), ct);
+
+            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
     }
 
@@ -868,16 +1052,127 @@ public static class AuthEndpoints
     }
 
     /// <summary>
-    /// [GetClientIp] HTTP コンテキストからクライアントの接続元 IP アドレス文字列を取得します。
+    /// [ResolveClientType] リクエストヘッダー（X-Jinrai-Client / User-Agent）からクライアント種別（Desktop / WebUI）を判定します。
     /// </summary>
     /// <param name="http">現在の HTTP コンテキスト。</param>
-    /// <returns>クライアント IP アドレス文字列。取得できない場合は "127.0.0.1"。</returns>
-    /// <remarks>
-    /// 注意点：特になし。
-    /// </remarks>
+    /// <returns>判定されたクライアント種別（Desktop または WebUI）。</returns>
+    internal static string ResolveClientType(HttpContext http)
+    {
+        if (http.Request.Headers.TryGetValue(ManagementSessionService.ClientTypeHeaderName, out var clientHeader))
+        {
+            string val = clientHeader.ToString().Trim();
+            if (string.Equals(val, "Desktop", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Desktop";
+            }
+
+            if (string.Equals(val, "WebUI", StringComparison.OrdinalIgnoreCase))
+            {
+                return "WebUI";
+            }
+        }
+
+        string userAgent = http.Request.Headers.UserAgent.ToString();
+        if (userAgent.Contains("JinraiFTPD-Desktop", StringComparison.OrdinalIgnoreCase)
+            || userAgent.Contains("VirtualFTP.Desktop", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Desktop";
+        }
+
+        return "WebUI";
+    }
+
+    /// <summary>
+    /// [ExtractCurrentRequestSessionToken] 認証済みリクエストから現在の生セッショントークンを抽出します。
+    /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <returns>生セッショントークン。API トークン認証等で存在しない場合は null。</returns>
+    private static string? ExtractCurrentRequestSessionToken(HttpContext http)
+    {
+        if (http.Items.TryGetValue(AdminAuthMiddleware.SessionTokenItemKey, out object? item) && item is string token && !string.IsNullOrWhiteSpace(token))
+        {
+            return token;
+        }
+
+        return AdminAuthMiddleware.ExtractBearerToken(http.Request)
+            ?? (http.Request.Cookies.TryGetValue(ManagementSessionService.SessionCookieName, out string? cookieVal) ? cookieVal : null);
+    }
+
+    /// <summary>
+    /// [IssueSessionWithPolicyAsync] 多重ログイン制御ポリシーに従ってセッションを発行し、競合拒否（409）や後勝ち自動切断の監査ログ・Cookie 付与を統一処理します。
+    /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <param name="sessions">管理セッションストアサービス。</param>
+    /// <param name="audit">監査ログサービス。</param>
+    /// <param name="adminUserId">対象管理者 ID。</param>
+    /// <param name="username">対象管理者名。</param>
+    /// <param name="role">対象ロール。</param>
+    /// <param name="clientIp">接続元 IP。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>発行されたセッションと、競合時の HTTP 409 エラー応答。</returns>
+    private static async Task<(AdminSessionInfo? Session, IResult? ConflictResult)> IssueSessionWithPolicyAsync(
+        HttpContext http,
+        ManagementSessionService sessions,
+        IAuditLogService audit,
+        Guid adminUserId,
+        string username,
+        string role,
+        string clientIp,
+        CancellationToken ct)
+    {
+        string clientType = ResolveClientType(http);
+        SessionCreationResult creation = sessions.TryCreateSession(adminUserId, username, role, clientType, clientIp);
+        if (!creation.Succeeded || creation.Session is null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                adminUserId.ToString("D"),
+                clientIp,
+                "ADMIN_LOGIN_CONFLICT",
+                $"admin:{username}",
+                "Denied",
+                JsonSerializer.Serialize(new
+                {
+                    policy = sessions.ConcurrentSessionPolicy,
+                    clientType,
+                })), ct);
+
+            return (null, Results.Conflict(new { error = creation.ConflictMessage ?? "このアカウントはすでに別の端末でログイン中です。" }));
+        }
+
+        AppendSessionCookie(http, creation.Session.Token);
+
+        if (creation.RevokedSessions.Count > 0)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                adminUserId.ToString("D"),
+                clientIp,
+                "ADMIN_SESSION_REPLACED",
+                $"admin:{username}",
+                "Success",
+                JsonSerializer.Serialize(new
+                {
+                    policy = sessions.ConcurrentSessionPolicy,
+                    newClientType = clientType,
+                    revokedCount = creation.RevokedSessions.Count,
+                    revokedSessions = creation.RevokedSessions.Select(r => new
+                    {
+                        r.SessionId,
+                        r.ClientType,
+                        r.RemoteIpAddress,
+                    }),
+                })), ct);
+        }
+
+        return (creation.Session, null);
+    }
+
     /// <summary>
     /// [RecordAdminLockWarnAndTelemetry] 管理者アカウントロックおよびロック拒否イベントをサーバーロガーとテレメトリへ WARN レベルで記録します。
     /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <param name="message">記録する警告メッセージ。</param>
     private static void RecordAdminLockWarnAndTelemetry(HttpContext http, string message)
     {
         var logger = http.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("VirtualFTP.Management.Api.AuthEndpoints");
@@ -887,7 +1182,12 @@ public static class AuthEndpoints
         telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "SECURITY", message);
     }
 
+    /// <summary>
+    /// [GetClientIp] HTTP コンテキストからクライアントの接続元 IP アドレス文字列（IPv4-mapped IPv6 正規化済み）を取得します。
+    /// </summary>
+    /// <param name="http">現在の HTTP コンテキスト。</param>
+    /// <returns>クライアント IP アドレス文字列。取得できない場合は "127.0.0.1"。</returns>
     internal static string GetClientIp(HttpContext http) =>
-        http.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+        ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress) ?? "127.0.0.1";
 }
 

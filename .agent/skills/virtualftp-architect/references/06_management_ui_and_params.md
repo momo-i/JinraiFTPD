@@ -38,8 +38,11 @@
    - Desktop 向け Bearer Token 認証を維持しつつ、ログイン・MFA 検証完了時に認証 Cookie `jinrai_session`（`HttpOnly = true`, `Secure = true`, `SameSite = Strict`, `Path = "/"`, 永続 `Expires`）を発行。
    - **CSRF 防御**：Cookie 認証による状態変更リクエスト（`POST` / `PUT` / `DELETE` / `PATCH`）では `X-Requested-With: JinraiFTPD` ヘッダーまたは同一 `Origin` を必須検証し、未充足時は `403 Forbidden` を返却。
    - **スライディングタイムアウト**：`adminSessionTimeoutSeconds`（既定 `0` = 無限）が `> 0` の場合、各リクエストで `LastAccessedAt` からの経過秒数を検証し、超過時はセッション破棄＋`401 Unauthorized` を返却（有効時は `LastAccessedAt` を現在時刻へ更新）。
-   - **セッション確認・明示的ログアウト**：`GET /api/v1/auth/session`（有効時はユーザー情報・ロール・タイムアウト秒数、無効・タイムアウト時は `401`＋Cookie 削除）、`POST /api/v1/auth/logout`（インメモリ即時削除＋Cookie 削除＋監査ログ記録）。
-   - **Web UI 起動時復元 ＆ 401 復帰**：`DOMContentLoaded` 時に `bootstrap-status` に続けて `GET /api/v1/auth/session` を確認し、有効セッションがあれば `SCR-003` を表示せず `SCR-010` へ直接復帰。稼働中に `401` を受信した場合は `SCR-003` へ遷移し「セッションがタイムアウトしたか、サーバーが再起動されました。」と通知表示する。
+   - **セッション確認・多重ログイン制御・アクティブセッション強制ログアウト**：
+     - **多重ログイン制御 (`adminConcurrentSessionPolicy`)**：`Allow`（既定・複数端末併用可）、`SingleLatestWins`（後勝ち・新規ログイン時に同一管理者の他セッションを強制切断＋`ADMIN_SESSION_REPLACED` 監査ログ）、`SingleFirstWins`（先勝ち・有効な既存セッション存在時は `409 Conflict`「このアカウントはすでに別の端末でログイン中です。」で拒否＋`ADMIN_LOGIN_CONFLICT` 監査ログ）をサポート。タイムアウト超過済みセッションは一覧取得・先勝ち判定時に自動掃除する。
+     - **保持メタデータ ＆ 生トークン非公開**：各セッションにはハッシュ短縮 `sessionId`（`sess_...`）・`clientType`（`WebUI` / `Desktop`：`X-Jinrai-Client` / `User-Agent` 判定）・`remoteIpAddress`・`createdAtUtc`・`lastAccessedAtUtc` を保持し、一覧 API へ生のセッショントークンは一切露出しない。
+     - **アクティブセッション管理 API**：`GET /api/v1/auth/session`（有効時はユーザー情報・ロール・タイムアウト秒数、無効・タイムアウト・強制ログアウト時は `401`＋Cookie 削除）、`POST /api/v1/auth/logout`（インメモリ即時削除＋Cookie 削除＋監査ログ）、`GET /api/v1/auth/sessions`（`SuperAdmin` は全管理者・一般管理者は自分自身のみ＋`isCurrentSession` フラグ）、`DELETE /api/v1/auth/sessions/{sessionId}`（`SuperAdmin` は任意セッション・一般管理者は自セッションのみ可、他者指定は `403`＋`ADMIN_SESSION_REVOKE` 監査ログ）、`POST /api/v1/auth/sessions/revoke-others`（`SuperAdmin` は全他管理者含む全他セッション・一般管理者は自分の他端末セッション一括削除＋`ADMIN_SESSION_REVOKE_OTHERS` 監査ログ）。
+   - **Web UI 起動時復元 ＆ 401 復帰**：`DOMContentLoaded` 時に `bootstrap-status` に続けて `GET /api/v1/auth/session` を確認し、有効セッションがあれば `SCR-003` を表示せず `SCR-010` へ直接復帰。稼働中に `401` を受信した場合は `SCR-003` へ遷移し「セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。」と通知表示する。
 7. **管理用 Web UI / API アクセス元制御（ACL：単一 IP / CIDR / ホスト名）**：
    - `ManagementAccessControlMiddleware` を Kestrel パイプライン最前段（静的ファイル配信・`AdminAuthMiddleware`・エンドポイントより前、Named Pipe/Unix Socket 内部 gRPC IPC のみ除外）に配置し、IPv4-mapped IPv6（`::ffff:127.0.0.1` 等）を正規化して評価する。
    - **設定項目**：`managementAllowedClients`（単一 IPv4/IPv6、CIDR［`192.168.1.0/24` / `fe80::/10` / `0.0.0.0/0` / `::/0`］、ホスト名/FQDN 配列、既定 `["127.0.0.1", "::1"]`）および `managementAlwaysAllowLocalhost`（既定 `true`）。ホスト名は `Dns.GetHostAddressesAsync` 結果を 60 秒キャッシュし、DNS 解決失敗時は安全側（不一致）として継続する。
@@ -103,10 +106,13 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
       - プリセット：`ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】` / `すべてのアドレス（0.0.0.0）` / `カスタム指定（カンマ・改行区切り複数 IP）` ＋ポート入力欄。変更保存時は `requiresRestart: true` とし「管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます」と通知。
       - `VirtualFTP.Host` 起動時に DB `ftp.settings` から待受アドレス・ポートを読み込んで Kestrel を動的構成し、存在しない IP やポート競合でバインドに失敗した場合はロックアウト防止のため自動的に `127.0.0.1:8443` へフォールバックし、WARN ログ（「指定された管理待受アドレスのバインドに失敗したため 127.0.0.1:8443 へフォールバックしました」）を記録する。
     - **ブロック5直下（管理画面アクセス許可リスト IP / CIDR / ホスト名 UI）**：現在の接続元 IP（`currentClientIp`）参考表示、`ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）` チェックボックス、1行1エントリの複数行編集欄（`0.0.0.0/0` または `::/0` を含む場合は全ネットワーク許可警告を表示）。
-    - **ブロック6（アカウントロック設定：管理画面 ＆ FTPS）**：管理画面アカウント（`adminLockoutEnabled` 既定 `true`, `adminMaxFailedAttempts` 既定 `5`［1..1000］, `adminLockoutDurationHours` 既定 `0`=無期限［0..87600］）および FTPS アカウント（`ftpLockoutEnabled` 既定 `true`, `ftpMaxFailedAttempts` 既定 `5`［1..1000］, `ftpLockoutDurationHours` 既定 `0`=無期限［0..87600］）。変更時は `AccountLockoutPolicyService` へ即時反映。
-    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成＋`ManagementAccessControlService` 即時更新＋`AccountLockoutPolicyService` 即時更新） / `キャンセル（再読み込み）`。
+    - **ブロック6（アカウントロック設定 ＆ 管理画面多重ログイン制御）**：管理画面アカウント（`adminLockoutEnabled` 既定 `true`, `adminMaxFailedAttempts` 既定 `5`［1..1000］, `adminLockoutDurationHours` 既定 `0`=無期限［0..87600］）、FTPS アカウント（`ftpLockoutEnabled` 既定 `true`, `ftpMaxFailedAttempts` 既定 `5`［1..1000］, `ftpLockoutDurationHours` 既定 `0`=無期限［0..87600］）、および「管理画面の多重ログイン制御」（`adminConcurrentSessionPolicy`: `Allow` / `SingleLatestWins` / `SingleFirstWins`、先勝ち選択時かつタイムアウト=`0`秒時は注意警告バナー表示）。変更時は `AccountLockoutPolicyService` および `ManagementSessionService` へ即時反映。
+    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成＋`ManagementAccessControlService` 即時更新＋`AccountLockoutPolicyService` 即時更新＋`ManagementSessionService` 多重ログインポリシー即時更新） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
-  - `SCR-042` **管理者＆認証資格情報管理**：管理者アカウント作成・一覧（ロール、`SuperAdmin`/`Operator`/`Auditor`、TOTP状態、失敗回数、赤ロックバッジ、`SuperAdmin` 限定の「ロック解除」ボタン）、TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）
+  - `SCR-042` **管理者＆認証資格情報＆アクティブセッション管理**（全認証ロール表示可、管理者作成・アカウント一覧は `SuperAdmin` 専用パネル）：
+    - 管理者アカウント作成・一覧（`SuperAdmin` のみ：ロール、`SuperAdmin`/`Operator`/`Auditor`、TOTP状態、失敗回数、赤ロックバッジ、「ロック解除」ボタン）。
+    - **現在のアクティブセッション一覧**：「更新」・「自分以外のセッションをすべてログアウト」（確認ダイアログ付き）、表示列（管理者 ID / ロール / クライアント種別［`Web UI`・`Desktop`］ / 接続元 IP / ログイン日時 / 最終アクセス日時 / 操作［「現在のセッション」バッジまたは「強制ログアウト」ボタン］）。
+    - TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）。
   - `SCR-043` ログビューア＆ハッシュチェーン整合性検証
 
 ## 3. 横断入力バリデーション・API 互換規則

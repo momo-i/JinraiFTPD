@@ -268,6 +268,10 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.FtpLockoutDurationHours)
             .Must(v => !v.HasValue || v.Value is >= 0 and <= 87_600)
             .WithMessage("FTPS アカウントロック時間 (ftpLockoutDurationHours) は 0（無期限）〜87600 時間で指定してください。");
+
+        RuleFor(x => x.AdminConcurrentSessionPolicy)
+            .Must(v => string.IsNullOrWhiteSpace(v) || AdminConcurrentSessionPolicies.IsValid(v))
+            .WithMessage("管理画面の多重ログイン制御 (adminConcurrentSessionPolicy) は Allow / SingleLatestWins / SingleFirstWins のいずれかを指定してください。");
     }
 }
 

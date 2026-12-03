@@ -518,7 +518,8 @@ public sealed record ServerSettingsDto(
     int AdminLockoutDurationHours = 0,
     bool FtpLockoutEnabled = true,
     int FtpMaxFailedAttempts = 5,
-    int FtpLockoutDurationHours = 0);
+    int FtpLockoutDurationHours = 0,
+    string AdminConcurrentSessionPolicy = "Allow");
 
 /// <summary>
 /// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
@@ -578,7 +579,32 @@ public sealed record ServerSettingsUpdateRequest(
     int? AdminLockoutDurationHours = null,
     bool? FtpLockoutEnabled = null,
     int? FtpMaxFailedAttempts = null,
-    int? FtpLockoutDurationHours = null);
+    int? FtpLockoutDurationHours = null,
+    string? AdminConcurrentSessionPolicy = null);
+
+/// <summary>
+/// [ActiveAdminSessionDto] アクティブ管理セッション一覧 API で返却するマスク済みセッション情報 DTO です。
+/// </summary>
+public sealed record ActiveAdminSessionDto(
+    string SessionId,
+    Guid AdminUserId,
+    string Username,
+    string Role,
+    string ClientType,
+    string RemoteIpAddress,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset LastAccessedAtUtc,
+    bool IsCurrentSession);
+
+/// <summary>
+/// [RevokeSessionResponse] 個別セッション強制ログアウト API の結果レスポンスです。
+/// </summary>
+public sealed record RevokeSessionResponse(bool Revoked, string SessionId);
+
+/// <summary>
+/// [RevokeOtherSessionsResponse] 他セッション一括強制ログアウト API の結果レスポンスです。
+/// </summary>
+public sealed record RevokeOtherSessionsResponse(int RevokedCount);
 
 /// <summary>
 /// [CertificateDto] 登録済み TLS 証明書のメタデータを表す DTO レコードです。

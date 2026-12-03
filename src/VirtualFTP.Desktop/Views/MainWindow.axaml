@@ -1059,10 +1059,10 @@
             </StackPanel>
           </Border>
 
-          <!-- セクション6: アカウントロック設定（管理画面 / FTPS） -->
+          <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
           <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="6. アカウントロック設定（管理画面 / FTPS）" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="6. アカウントロック ＆ 管理画面多重ログイン設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="6">
                   <TextBlock Text="管理画面アカウントロック設定" FontWeight="SemiBold" Foreground="#38BDF8" />
@@ -1091,6 +1091,18 @@
                   </StackPanel>
                 </StackPanel>
               </Grid>
+              <Separator Margin="0,4" />
+              <TextBlock Text="管理画面の多重ログイン制御 (adminConcurrentSessionPolicy):" FontWeight="SemiBold" />
+              <ComboBox Width="520" ItemsSource="{Binding ConcurrentPolicyOptions}" SelectedItem="{Binding SelectedConcurrentPolicyOption}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+ConcurrentPolicyOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Border BorderBrush="#EF4444" BorderThickness="1" Background="#450A0A" CornerRadius="6" Padding="8" IsVisible="{Binding ShowSingleFirstWinsInfiniteWarning}">
+                <TextBlock Text="注意: タイムアウトが無限の場合、ブラウザを閉じると再ログインできなくなる可能性があります。" Foreground="#FECACA" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -1112,27 +1124,70 @@
 
         <!-- SCR-042 -->
         <StackPanel Spacing="10" IsVisible="{Binding IsScr042}">
-          <TextBox Watermark="管理者名" Text="{Binding NewAdminUsername}" />
-          <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
-          <TextBox Watermark="ロール (SuperAdmin/Operator/Auditor)" Text="{Binding NewAdminRole}" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
-            <Button Content="管理者一覧更新" Command="{Binding LoadAdminUsersCommand}" />
+          <StackPanel Spacing="8" IsVisible="{Binding CanAdminister}">
+            <TextBlock Text="管理者アカウント管理 (SuperAdmin)" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+            <TextBox Watermark="管理者名" Text="{Binding NewAdminUsername}" />
+            <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
+            <TextBox Watermark="ロール (SuperAdmin/Operator/Auditor)" Text="{Binding NewAdminRole}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
+              <Button Content="管理者一覧更新" Command="{Binding LoadAdminUsersCommand}" />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding AdminUserRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DesktopAdminUserRow">
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="1.5*,1*,80,80,1.5*,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Role}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding FailedLoginCount, StringFormat='失敗:{0}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding TotpEnabled, StringFormat='TOTP:{0}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                      <Border Grid.Column="4" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsLocked}" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LockStatusText}" Foreground="#FECACA" FontSize="11" FontWeight="SemiBold" />
+                      </Border>
+                      <TextBlock Grid.Column="4" Text="{Binding LockStatusText}" Foreground="#94A3B8" IsVisible="{Binding !IsLocked}" VerticalAlignment="Center" />
+                      <Button Grid.Column="5" Content="ロック解除" IsEnabled="{Binding CanUnlock}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UnlockAdminUserCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Separator Margin="0,8" />
           </StackPanel>
-          <ItemsControl ItemsSource="{Binding AdminUserRows}">
+
+          <TextBlock Text="現在のアクティブセッション一覧" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="更新" Command="{Binding LoadActiveSessionsCommand}" />
+            <Button Content="自分以外のセッションをすべてログアウト" Command="{Binding RequestRevokeOtherSessionsCommand}" Background="#991B1B" />
+          </StackPanel>
+          <Border BorderBrush="#F59E0B" BorderThickness="1" Background="#292010" CornerRadius="6" Padding="10" IsVisible="{Binding IsRevokeOthersConfirmVisible}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="現在以外の対象セッションをすべて強制ログアウトしますか？" Foreground="#FDE68A" VerticalAlignment="Center" />
+              <Button Content="はい、すべてログアウト" Command="{Binding ConfirmRevokeOtherSessionsCommand}" Background="#B91C1C" />
+              <Button Content="キャンセル" Command="{Binding CancelRevokeOtherSessionsCommand}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Text="{Binding ActiveSessionsStatusMessage}" Foreground="#94A3B8" IsVisible="{Binding ActiveSessionsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ItemsControl ItemsSource="{Binding ActiveSessionRows}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DesktopAdminUserRow">
+              <DataTemplate x:DataType="vm:DesktopActiveSessionRow">
                 <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
-                  <Grid ColumnDefinitions="1.5*,1*,80,80,1.5*,Auto" ColumnSpacing="8">
-                    <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <Grid ColumnDefinitions="1.3*,0.9*,0.8*,1*,1.2*,1.2*,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Username}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding SessionId}" FontSize="10" Foreground="#64748B" />
+                    </StackPanel>
                     <TextBlock Grid.Column="1" Text="{Binding Role}" Foreground="#94A3B8" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{Binding FailedLoginCount, StringFormat='失敗:{0}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="{Binding TotpEnabled, StringFormat='TOTP:{0}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
-                    <Border Grid.Column="4" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsLocked}" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding LockStatusText}" Foreground="#FECACA" FontSize="11" FontWeight="SemiBold" />
-                    </Border>
-                    <TextBlock Grid.Column="4" Text="{Binding LockStatusText}" Foreground="#94A3B8" IsVisible="{Binding !IsLocked}" VerticalAlignment="Center" />
-                    <Button Grid.Column="5" Content="ロック解除" IsEnabled="{Binding CanUnlock}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UnlockAdminUserCommand}" CommandParameter="{Binding}" />
+                    <TextBlock Grid.Column="2" Text="{Binding ClientTypeDisplay}" Foreground="#38BDF8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding RemoteIpAddress}" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding CreatedAtDisplay}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="5" Text="{Binding LastAccessedAtDisplay}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Border Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsCurrentSession}">
+                        <TextBlock Text="現在のセッション" Foreground="#7DD3FC" FontSize="11" FontWeight="SemiBold" />
+                      </Border>
+                      <Button Content="強制ログアウト" Background="#991B1B" IsVisible="{Binding CanForceLogout}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RevokeActiveSessionCommand}" CommandParameter="{Binding}" />
+                    </StackPanel>
                   </Grid>
                 </Border>
               </DataTemplate>

@@ -73,7 +73,7 @@
       <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 Quota &amp; 手動GC</button>
       <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
-      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys();">SCR-042 管理者＆資格情報</button>
+      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者＆資格情報</button>
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ＆検証</button>
     </nav>
     <main>
@@ -918,9 +918,9 @@
           </div>
         </div>
 
-        <!-- セクション6: アカウントロック設定（管理画面 / FTPS） -->
+        <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">6. アカウントロック設定（管理画面 / FTPS）</h3>
+          <h3 style="margin-top:0;">6. アカウントロック ＆ 管理画面多重ログイン設定</h3>
           <div class="grid-2">
             <div>
               <div style="font-weight:600;margin-bottom:6px;">管理画面アカウントロック設定</div>
@@ -933,6 +933,18 @@
               <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-ftp-lock-en" checked /> 連続失敗による FTPS アカウントロックを有効にする (<code>ftpLockoutEnabled</code>)</label>
               <div style="margin-bottom:6px;">最大連続失敗回数 (<code>ftpMaxFailedAttempts</code>): <input id="s-ftp-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
               <div>ロック期間 (<code>ftpLockoutDurationHours</code>): <input id="s-ftp-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
+            </div>
+          </div>
+          <hr style="border-color:var(--border);margin:14px 0;" />
+          <div>
+            <div style="font-weight:600;margin-bottom:6px;">管理画面の多重ログイン制御 (<code>adminConcurrentSessionPolicy</code>)</div>
+            <select id="s-admin-concurrent-policy" onchange="updateConcurrentPolicyWarning()" style="min-width:340px;">
+              <option value="Allow">許可（複数端末・Web/Desktop 同時ログイン可）【既定】</option>
+              <option value="SingleLatestWins">単一セッション（後勝ち：新しいログイン時に古いセッションを自動切断）</option>
+              <option value="SingleFirstWins">単一セッション（先勝ち：ログイン中は他端末からの新規ログインを拒否）</option>
+            </select>
+            <div id="s-concurrent-timeout-warn" class="danger-box hidden" style="margin-top:8px;">
+              注意: タイムアウトが無限の場合、ブラウザを閉じると再ログインできなくなる可能性があります。
             </div>
           </div>
         </div>
@@ -957,28 +969,54 @@
       </section>
 
       <section id="SCR-042" class="card screen hidden">
-        <h2>SCR-042 管理者＆認証資格情報管理 (SuperAdmin)</h2>
-        <input id="a-user" placeholder="Admin Username" />
-        <input id="a-pass" type="password" placeholder="Password" />
-        <select id="a-role"><option value="Operator">Operator</option><option value="Auditor">Auditor</option><option value="SuperAdmin">SuperAdmin</option></select>
-        <button class="primary" onclick="createAdmin()">管理者作成</button>
-        <button class="primary" onclick="loadAdmins()">再読込</button>
-        <div style="overflow-x:auto;margin-top:8px;">
+        <h2>SCR-042 管理者・認証資格情報・アクティブセッション管理</h2>
+        <div id="scr042-admin-users-panel">
+          <h3>管理者アカウント管理 (SuperAdmin)</h3>
+          <input id="a-user" placeholder="Admin Username" />
+          <input id="a-pass" type="password" placeholder="Password" />
+          <select id="a-role"><option value="Operator">Operator</option><option value="Auditor">Auditor</option><option value="SuperAdmin">SuperAdmin</option></select>
+          <button class="primary" onclick="createAdmin()">管理者作成</button>
+          <button class="primary" onclick="loadAdmins()">再読込</button>
+          <div style="overflow-x:auto;margin-top:8px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>ユーザー名</th>
+                  <th>ロール</th>
+                  <th>TOTP</th>
+                  <th>失敗回数</th>
+                  <th>ロック状態</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="admins-tbody"></tbody>
+            </table>
+          </div>
+          <pre id="admins-out"></pre>
+          <hr style="border-color:var(--border);margin:16px 0;" />
+        </div>
+        <h3>現在のアクティブセッション一覧</h3>
+        <div class="action-bar" style="margin-bottom:8px;">
+          <button class="primary" onclick="loadActiveSessions()">更新</button>
+          <button class="danger" onclick="revokeOtherSessions()">自分以外のセッションをすべてログアウト</button>
+        </div>
+        <div id="sessions-msg" style="margin-bottom:6px;font-size:13px;"></div>
+        <div style="overflow-x:auto;">
           <table>
             <thead>
               <tr>
-                <th>ユーザー名</th>
+                <th>管理者 ID</th>
                 <th>ロール</th>
-                <th>TOTP</th>
-                <th>失敗回数</th>
-                <th>ロック状態</th>
+                <th>クライアント種別</th>
+                <th>接続元 IP</th>
+                <th>ログイン日時 (UTC)</th>
+                <th>最終アクセス日時 (UTC)</th>
                 <th>操作</th>
               </tr>
             </thead>
-            <tbody id="admins-tbody"></tbody>
+            <tbody id="active-sessions-tbody"></tbody>
           </table>
         </div>
-        <pre id="admins-out"></pre>
         <hr style="border-color:var(--border);margin:16px 0;" />
         <h3>パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）</h3>
         <div id="passkeys-ip-notice" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
@@ -1084,8 +1122,8 @@
       }
       if (scr === 'SCR-002' || scr === 'SCR-003') return false;
       if (currentRole === 'SuperAdmin') return true;
-      if (currentRole === 'Operator') return scr !== 'SCR-041' && scr !== 'SCR-042';
-      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-043'].includes(scr);
+      if (currentRole === 'Operator') return scr !== 'SCR-041';
+      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043'].includes(scr);
     }
 
     /**
@@ -1132,11 +1170,11 @@
 
     /**
      * [handleSessionExpired] セッション失効時に認証状態をリセットしログイン画面へ誘導します。
-     * @param {string} [reason='セッションがタイムアウトしたか、サーバーが再起動されました。'] - ログイン画面に表示する失効理由
+     * @param {string} [reason='セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。'] - ログイン画面に表示する失効理由
      * @returns {void} なし
      * @note 自動更新タイマーを停止し、パスワードと TOTP 入力欄をクリアします
      */
-    function handleSessionExpired(reason = 'セッションがタイムアウトしたか、サーバーが再起動されました。') {
+    function handleSessionExpired(reason = 'セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。') {
       accessToken = '';
       isAuthenticated = false;
       isInitialized = true;
@@ -1200,8 +1238,16 @@
       try { parsed = JSON.parse(text); }
       catch { parsed = text; }
 
-      if (res.status === 401 && isAuthenticated && !path.startsWith('/api/v1/auth/')) {
-        handleSessionExpired('セッションがタイムアウトしたか、サーバーが再起動されました。');
+      const isPublicAuthPath = path === '/api/v1/auth/login'
+        || path === '/api/v1/auth/totp'
+        || path === '/api/v1/auth/bootstrap'
+        || path === '/api/v1/auth/logout'
+        || path === '/api/v1/auth/session'
+        || path.startsWith('/api/v1/auth/passkeys/login/')
+        || path.startsWith('/api/v1/auth/passkey/')
+        || path.startsWith('/api/v1/auth/pubkey/');
+      if (res.status === 401 && isAuthenticated && !isPublicAuthPath) {
+        handleSessionExpired('セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。');
       }
 
       return { ok: res.ok, status: res.status, statusText: res.statusText, data: parsed };
@@ -3189,6 +3235,19 @@
     function toggleCustomSessionTimeout() {
       const preset = v('s-session-timeout-preset');
       document.getElementById('s-session-timeout-custom-wrap').classList.toggle('hidden', preset !== 'custom');
+      updateConcurrentPolicyWarning();
+    }
+    /**
+     * [updateConcurrentPolicyWarning] 多重ログイン制御で「先勝ち」選択中かつタイムアウトが無限(0秒)の場合に警告メッセージを表示します。
+     * @returns {void} なし
+     */
+    function updateConcurrentPolicyWarning() {
+      const policyEl = document.getElementById('s-admin-concurrent-policy');
+      const warnEl = document.getElementById('s-concurrent-timeout-warn');
+      if (!policyEl || !warnEl) return;
+      const isFirstWins = policyEl.value === 'SingleFirstWins';
+      const timeoutSec = readSessionTimeoutSecondsFromUi();
+      warnEl.classList.toggle('hidden', !(isFirstWins && timeoutSec === 0));
     }
     /**
      * [applySessionTimeoutToUi] サーバーから取得したセッションタイムアウト秒数をプリセットまたは任意分数 UI へ反映します。
@@ -3363,7 +3422,9 @@
         document.getElementById('s-ftp-lock-en').checked = d.ftpLockoutEnabled ?? true;
         document.getElementById('s-ftp-lock-max').value = d.ftpMaxFailedAttempts ?? 5;
         document.getElementById('s-ftp-lock-hours').value = d.ftpLockoutDurationHours ?? 0;
+        document.getElementById('s-admin-concurrent-policy').value = d.adminConcurrentSessionPolicy || 'Allow';
         applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
+        updateConcurrentPolicyWarning();
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
         togglePlainWarn();
@@ -3447,7 +3508,8 @@
         adminLockoutDurationHours: Number(v('s-admin-lock-hours') || 0),
         ftpLockoutEnabled: document.getElementById('s-ftp-lock-en').checked,
         ftpMaxFailedAttempts: Number(v('s-ftp-lock-max') || 5),
-        ftpLockoutDurationHours: Number(v('s-ftp-lock-hours') || 0)
+        ftpLockoutDurationHours: Number(v('s-ftp-lock-hours') || 0),
+        adminConcurrentSessionPolicy: v('s-admin-concurrent-policy') || 'Allow'
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {
@@ -3501,13 +3563,17 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function loadAdmins() {
+      const panel = document.getElementById('scr042-admin-users-panel');
+      const isSuperAdmin = currentRole === 'SuperAdmin';
+      if (panel) panel.classList.toggle('hidden', !isSuperAdmin);
+      if (!isSuperAdmin) return;
       const r = await api('/api/v1/admin-users');
       out('admins-out', r.data);
       const tbody = document.getElementById('admins-tbody');
       if (!tbody) return;
       const list = Array.isArray(r.data) ? r.data : [];
       tbody.innerHTML = list.map(a => {
-        const canUnlock = currentRole === 'SuperAdmin' && !!a.isLocked;
+        const canUnlock = isSuperAdmin && !!a.isLocked;
         const btnAttr = canUnlock ? '' : 'disabled';
         return `<tr>
           <td>${esc(a.username || '')}</td>
@@ -3518,6 +3584,93 @@
           <td><button class="small" ${btnAttr} onclick="unlockAdminUser('${esc(a.id)}', '${esc(a.username)}')">ロック解除</button></td>
         </tr>`;
       }).join('');
+    }
+
+    /**
+     * [formatSessionClientBadgeHtml] クライアント種別（WebUI / Desktop）を人間可読なバッジ HTML に整形します。
+     * @param {string} clientType - クライアント種別文字列
+     * @returns {string} HTML 文字列
+     */
+    function formatSessionClientBadgeHtml(clientType) {
+      if (String(clientType).toLowerCase() === 'desktop') {
+        return '<span style="display:inline-block;padding:2px 6px;border-radius:4px;background:#1e3a8a;border:1px solid #3b82f6;color:#bfdbfe;font-size:12px;">Desktop</span>';
+      }
+      return '<span style="display:inline-block;padding:2px 6px;border-radius:4px;background:#064e3b;border:1px solid #10b981;color:#a7f3d0;font-size:12px;">Web UI</span>';
+    }
+
+    /**
+     * [loadActiveSessions] 現在アクティブな管理セッション一覧を取得しテーブルを描画します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadActiveSessions() {
+      const tbody = document.getElementById('active-sessions-tbody');
+      const msgEl = document.getElementById('sessions-msg');
+      if (!tbody) return;
+      const r = await api('/api/v1/auth/sessions');
+      if (!r.ok) {
+        if (msgEl) msgEl.textContent = extractApiError(r);
+        tbody.innerHTML = '';
+        return;
+      }
+      const list = Array.isArray(r.data) ? r.data : [];
+      if (msgEl) msgEl.textContent = `アクティブセッション: ${list.length} 件`;
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="muted">アクティブなセッションはありません。</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(s => {
+        const created = s.createdAtUtc ? new Date(s.createdAtUtc).toISOString().replace('T', ' ').slice(0, 19) : '-';
+        const lastAccess = s.lastAccessedAtUtc ? new Date(s.lastAccessedAtUtc).toISOString().replace('T', ' ').slice(0, 19) : '-';
+        const actionHtml = s.isCurrentSession
+          ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;font-size:12px;font-weight:600;">現在のセッション</span>'
+          : `<button class="small danger" onclick="revokeSessionById('${esc(s.sessionId)}', '${esc(s.username)}')">強制ログアウト</button>`;
+        return `<tr>
+          <td>${esc(s.username || '')}<br /><span class="muted" style="font-size:11px;">${esc(s.sessionId || '')}</span></td>
+          <td>${esc(s.role || '')}</td>
+          <td>${formatSessionClientBadgeHtml(s.clientType || 'WebUI')}</td>
+          <td><code>${esc(s.remoteIpAddress || '-')}</code></td>
+          <td>${esc(created)}</td>
+          <td>${esc(lastAccess)}</td>
+          <td>${actionHtml}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    /**
+     * [revokeSessionById] 指定されたセッション ID を強制ログアウトし、アクティブセッション一覧を再読み込みします。
+     * @param {string} sessionId - マスク済みセッション ID
+     * @param {string} targetUsername - 対象管理者ユーザー名
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function revokeSessionById(sessionId, targetUsername) {
+      const r = await api('/api/v1/auth/sessions/' + encodeURIComponent(sessionId), 'DELETE');
+      const msgEl = document.getElementById('sessions-msg');
+      if (!r.ok) {
+        if (msgEl) msgEl.textContent = extractApiError(r);
+        return;
+      }
+      if (msgEl) msgEl.textContent = `ユーザー '${targetUsername}' のセッション (${sessionId}) を強制ログアウトしました。`;
+      await loadActiveSessions();
+    }
+
+    /**
+     * [revokeOtherSessions] 現在のセッション以外のすべての対象セッションを確認ダイアログ付きで一括ログアウトします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function revokeOtherSessions() {
+      const promptText = currentRole === 'SuperAdmin'
+        ? '現在のセッション以外の全管理者セッションを強制ログアウトしますか？'
+        : '現在の端末以外の自分自身の他セッションをすべてログアウトしますか？';
+      if (!window.confirm(promptText)) return;
+      const r = await api('/api/v1/auth/sessions/revoke-others', 'POST');
+      const msgEl = document.getElementById('sessions-msg');
+      if (!r.ok) {
+        if (msgEl) msgEl.textContent = extractApiError(r);
+        return;
+      }
+      const count = r.data && typeof r.data.revokedCount === 'number' ? r.data.revokedCount : 0;
+      if (msgEl) msgEl.textContent = `${count} 件の他セッションを強制ログアウトしました。`;
+      await loadActiveSessions();
     }
 
     /**

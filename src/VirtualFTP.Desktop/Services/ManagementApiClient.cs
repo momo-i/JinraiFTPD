@@ -238,7 +238,22 @@ public sealed record DesktopServerSettings(
     int AdminLockoutDurationHours = 0,
     bool FtpLockoutEnabled = true,
     int FtpMaxFailedAttempts = 5,
-    int FtpLockoutDurationHours = 0);
+    int FtpLockoutDurationHours = 0,
+    string AdminConcurrentSessionPolicy = "Allow");
+
+/// <summary>
+/// アクティブな管理セッション一覧に表示するマスク済みセッション情報レコードです。
+/// </summary>
+public sealed record DesktopActiveAdminSession(
+    string SessionId,
+    Guid AdminUserId,
+    string Username,
+    string Role,
+    string ClientType,
+    string RemoteIpAddress,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset LastAccessedAtUtc,
+    bool IsCurrentSession);
 
 /// <summary>
 /// 現在の管理コンソールセッションの認証状態を表すレコードです。
@@ -449,6 +464,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 
         var http = new HttpClient(handler) { BaseAddress = new Uri(baseUrl.TrimEnd('/')) };
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "JinraiFTPD");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("X-Jinrai-Client", "Desktop");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.1.0");
         return new ManagementApiClient(http);
     }
 
@@ -1437,6 +1454,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             ftpLockoutEnabled = req.FtpLockoutEnabled,
             ftpMaxFailedAttempts = req.FtpMaxFailedAttempts,
             ftpLockoutDurationHours = req.FtpLockoutDurationHours,
+            adminConcurrentSessionPolicy = string.IsNullOrWhiteSpace(req.AdminConcurrentSessionPolicy) ? "Allow" : req.AdminConcurrentSessionPolicy,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -1582,6 +1600,70 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// [GetActiveSessionsAsync] アクティブな管理セッション一覧を取得します（SuperAdmin は全管理者、それ以外は自分自身のみ）。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>マスク済みアクティブセッション一覧。</returns>
+    public async Task<IReadOnlyList<DesktopActiveAdminSession>> GetActiveSessionsAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.GetAsync("/api/v1/auth/sessions", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return [];
+        }
+
+        return await resp.Content.ReadFromJsonAsync<List<DesktopActiveAdminSession>>(ct) ?? [];
+    }
+
+    /// <summary>
+    /// [RevokeSessionAsync] 指定されたセッション ID を強制ログアウトします。
+    /// </summary>
+    /// <param name="sessionId">対象セッションのマスク済み ID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>強制ログアウトが成功した場合は true。</returns>
+    public async Task<bool> RevokeSessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.DeleteAsync($"/api/v1/auth/sessions/{Uri.EscapeDataString(sessionId)}", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [RevokeOtherSessionsAsync] 現在のセッション以外の対象セッションを一括強制ログアウトし、削除件数を返します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功時は削除されたセッション件数、失敗時は -1。</returns>
+    public async Task<int> RevokeOtherSessionsAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsync("/api/v1/auth/sessions/revoke-others", null, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return -1;
+        }
+
+        using JsonDocument doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        if (doc.RootElement.TryGetProperty("revokedCount", out JsonElement countEl) && countEl.TryGetInt32(out int count))
+        {
+            return count;
+        }
+
+        return 0;
     }
 
     /// <summary>
