@@ -25,6 +25,13 @@
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
     th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
     th { background: #0f172a; color: var(--muted); }
+    .sticky-table-wrap { max-height: 58vh; overflow-y: auto; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); margin-top: 10px; }
+    .sticky-table-wrap.compact { max-height: 40vh; }
+    .sticky-table-wrap table { margin-top: 0; border-collapse: separate; border-spacing: 0; }
+    .sticky-table-wrap th, .sticky-table-wrap td { border: none; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .sticky-table-wrap th:last-child, .sticky-table-wrap td:last-child { border-right: none; }
+    .sticky-table-wrap tbody tr:last-child td { border-bottom: none; }
+    .sticky-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: #0f172a; color: var(--muted); box-shadow: inset 0 -1px 0 var(--border); }
     code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
     pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
     .hidden { display: none; }
@@ -369,7 +376,7 @@
 
       <section id="SCR-020" class="card screen hidden">
         <h2>SCR-020 FTPユーザー管理（全ユーザー簡易リスト）</h2>
-        <div style="overflow-x:auto;">
+        <div class="sticky-table-wrap">
           <table>
             <thead>
               <tr>
@@ -638,10 +645,12 @@
             </div>
             <div class="card">
               <strong>登録済み ACL 一覧</strong> <button class="primary" onclick="loadAcls()">再読込</button>
-              <table>
-                <thead><tr><th>仮想パス</th><th>対象プリンシパル</th><th>効果</th><th>権限マスク</th></tr></thead>
-                <tbody id="acls-tbody"></tbody>
-              </table>
+              <div class="sticky-table-wrap compact" style="margin-top:8px;">
+                <table>
+                  <thead><tr><th>仮想パス</th><th>対象プリンシパル</th><th>効果</th><th>権限マスク</th></tr></thead>
+                  <tbody id="acls-tbody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </details>
@@ -1016,7 +1025,7 @@
           <select id="a-role"><option value="Operator">Operator</option><option value="Auditor">Auditor</option><option value="SuperAdmin">SuperAdmin</option></select>
           <button class="primary" onclick="createAdmin()">管理者作成</button>
           <button class="primary" onclick="loadAdmins()">再読込</button>
-          <div style="overflow-x:auto;margin-top:8px;">
+          <div class="sticky-table-wrap compact" style="margin-top:8px;">
             <table>
               <thead>
                 <tr>
@@ -1040,7 +1049,7 @@
           <button class="danger" onclick="revokeOtherSessions()">自分以外のセッションをすべてログアウト</button>
         </div>
         <div id="sessions-msg" style="margin-bottom:6px;font-size:13px;"></div>
-        <div style="overflow-x:auto;">
+        <div class="sticky-table-wrap compact">
           <table>
             <thead>
               <tr>
@@ -1067,19 +1076,21 @@
           <button class="primary" onclick="loadPasskeys()">パスキー一覧更新</button>
         </div>
         <div id="passkeys-msg" style="margin-top:8px;font-size:13px;"></div>
-        <table>
-          <thead>
-            <tr>
-              <th>デバイス名</th>
-              <th>トランスポート</th>
-              <th>署名回数</th>
-              <th>登録日時 (UTC)</th>
-              <th>最終使用日時 (UTC)</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="passkeys-body"></tbody>
-        </table>
+        <div class="sticky-table-wrap compact" style="margin-top:8px;">
+          <table>
+            <thead>
+              <tr>
+                <th>デバイス名</th>
+                <th>トランスポート</th>
+                <th>署名回数</th>
+                <th>登録日時 (UTC)</th>
+                <th>最終使用日時 (UTC)</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="passkeys-body"></tbody>
+          </table>
+        </div>
       </section>
 
       <section id="SCR-043" class="card screen hidden">
@@ -1148,7 +1159,7 @@
           </div>
         </div>
 
-        <div style="overflow-x:auto;max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;">
+        <div class="sticky-table-wrap">
           <table>
             <thead>
               <tr>

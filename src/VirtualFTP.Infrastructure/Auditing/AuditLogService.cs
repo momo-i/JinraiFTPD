@@ -47,11 +47,12 @@ public sealed class AuditLogService(VirtualFtpDbContext dbContext, TimeProvider?
             .FirstOrDefaultAsync(ct);
 
         string prevHash = previous is null ? GenesisHash : ComputeEntryHash(previous);
+        DateTimeOffset occurredAt = _timeProvider.GetUtcNow();
 
         var entity = new AuditLogEntity
         {
-            Id = Guid.CreateVersion7(),
-            OccurredAt = _timeProvider.GetUtcNow(),
+            Id = CreateMonotonicUuidV7(occurredAt, previous?.Id),
+            OccurredAt = occurredAt,
             ActorType = entry.ActorType,
             ActorId = entry.ActorId,
             SourceIp = entry.SourceIp,
@@ -64,6 +65,43 @@ public sealed class AuditLogService(VirtualFtpDbContext dbContext, TimeProvider?
 
         dbContext.AuditLogs.Add(entity);
         await dbContext.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// [CreateMonotonicUuidV7] 同一ミリ秒内の連続記録でも直前レコードの ID より辞書順・UUIDv7順で必ず後になる識別子を生成します。
+    /// </summary>
+    /// <param name="timestamp">記録対象の作成時刻。</param>
+    /// <param name="previousId">直前レコードの識別子（初回時は null）。</param>
+    /// <returns>直前レコードより単調増加した UUIDv7。</returns>
+    private static Guid CreateMonotonicUuidV7(DateTimeOffset timestamp, Guid? previousId)
+    {
+        Guid candidate = Guid.CreateVersion7(timestamp);
+        if (previousId is not { } prev)
+        {
+            return candidate;
+        }
+
+        string prevStr = prev.ToString("D");
+        if (string.CompareOrdinal(candidate.ToString("D"), prevStr) > 0)
+        {
+            return candidate;
+        }
+
+        byte[] bytes = prev.ToByteArray(bigEndian: true);
+        long prevMs = ((long)bytes[0] << 40)
+            | ((long)bytes[1] << 32)
+            | ((long)bytes[2] << 24)
+            | ((long)bytes[3] << 16)
+            | ((long)bytes[4] << 8)
+            | bytes[5];
+        long nextMs = Math.Max(timestamp.ToUnixTimeMilliseconds(), prevMs) + 1;
+
+        while (string.CompareOrdinal(candidate.ToString("D"), prevStr) <= 0)
+        {
+            candidate = Guid.CreateVersion7(DateTimeOffset.FromUnixTimeMilliseconds(nextMs++));
+        }
+
+        return candidate;
     }
 
     /// <summary>
