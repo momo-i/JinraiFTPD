@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -141,6 +141,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
+
+    /// <summary>
+    /// Windows Hello ネイティブダイアログのオーナーウィンドウハンドル取得デリゲートです。
+    /// </summary>
+    public Func<IntPtr>? GetWindowHandle { get; set; }
 
     [ObservableProperty]
     private bool _isServerConnected;
@@ -319,7 +324,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _isMfaRequired;
 
     [ObservableProperty]
+    private bool _hasPasskeys;
+
+    [ObservableProperty]
+    private bool _canUseDesktopPasskey;
+
+    [ObservableProperty]
+    private string _passkeyNoticeMessage = string.Empty;
+
+    [ObservableProperty]
     private string _loginNoticeMessage = string.Empty;
+
+    // SCR-042 Passkeys
+    [ObservableProperty]
+    private string _newPasskeyDeviceName = string.Empty;
+
+    [ObservableProperty]
+    private string _passkeyManagementStatus = string.Empty;
+
+    [ObservableProperty]
+    private bool _canManageDesktopPasskey;
 
     // SCR-010 3-Pane Dashboard
     /// <summary>
@@ -858,6 +882,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<DesktopQuota> Quotas { get; } = [];
     public ObservableCollection<DesktopCertificate> Certificates { get; } = [];
     public ObservableCollection<DesktopAdminUser> AdminUsers { get; } = [];
+    public ObservableCollection<DesktopPasskeyCredential> Passkeys { get; } = [];
     public ObservableCollection<DesktopAuditLog> AuditLogs { get; } = [];
 
     private static readonly ScreenNavigationItem[] AllNavigationItems =
@@ -1057,6 +1082,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsServerConnected = true;
         IsInitialized = true;
         IsMfaRequired = false;
+        HasPasskeys = false;
+        CanUseDesktopPasskey = false;
+        PasskeyNoticeMessage = string.Empty;
         PendingMfaToken = null;
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
@@ -1082,6 +1110,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsInitialized = false;
         IsAuthenticated = false;
         IsMfaRequired = false;
+        HasPasskeys = false;
+        CanUseDesktopPasskey = false;
+        PasskeyNoticeMessage = string.Empty;
         PendingMfaToken = null;
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
@@ -1112,6 +1143,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsServerConnected = true;
         IsInitialized = true;
         IsMfaRequired = false;
+        HasPasskeys = false;
+        CanUseDesktopPasskey = false;
+        PasskeyNoticeMessage = string.Empty;
         PendingMfaToken = null;
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
@@ -1251,6 +1285,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-040")
         {
             _ = LoadSettingsAsync();
+        }
+        else if (item.ScreenId == "SCR-042")
+        {
+            UpdatePasskeyAvailability();
+            _ = LoadPasskeysAsync();
         }
     }
 
@@ -1810,13 +1849,84 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (res.RequiresMfa)
         {
             IsMfaRequired = true;
+            HasPasskeys = res.HasPasskeys;
             PendingMfaToken = res.MfaToken;
-            OperationFeedback = "MFA required. Enter 6-digit TOTP or recovery code.";
+            UpdatePasskeyAvailability();
+            OperationFeedback = CanUseDesktopPasskey
+                ? "MFA required. Authenticate with Passkey (Windows Hello) or enter TOTP code."
+                : "MFA required. Enter 6-digit TOTP or recovery code.";
             return;
         }
 
+        HasPasskeys = false;
+        CanUseDesktopPasskey = false;
+        PasskeyNoticeMessage = string.Empty;
         ApplyAuthenticatedSession(res.Username ?? LoginUsername, res.Role ?? "Auditor");
         OperationFeedback = "Logged in.";
+    });
+
+    /// <summary>
+    /// [VerifyPasskeyMfaAsync] Windows Hello / セキュリティキーを用いたネイティブ WebAuthn Assertion 検証でログインを完了します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task VerifyPasskeyMfaAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrEmpty(PendingMfaToken))
+        {
+            OperationFeedback = "保留中の MFA チャレンジがありません。";
+            return;
+        }
+
+        if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || isIpHost)
+        {
+            UpdatePasskeyAvailability();
+            OperationFeedback = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます。";
+            return;
+        }
+
+        if (!WindowsWebAuthnService.IsSupported)
+        {
+            UpdatePasskeyAvailability();
+            OperationFeedback = "現在の環境では Windows ネイティブ パスキー API を利用できません。";
+            return;
+        }
+
+        DesktopPasskeyOptionsResult optRes = await _apiClient.BeginPasskeyLoginAsync(PendingMfaToken, ct);
+        if (!optRes.Success || optRes.ChallengeId is null || !optRes.Options.HasValue)
+        {
+            OperationFeedback = optRes.ErrorMessage ?? "パスキー認証オプションの取得に失敗しました。";
+            return;
+        }
+
+        IntPtr hwnd = GetWindowHandle?.Invoke() ?? IntPtr.Zero;
+        WindowsWebAuthnResult authRes = await WindowsWebAuthnService.GetAssertionAsync(hwnd, optRes.Options.Value, origin, ct);
+        if (!authRes.Success || !authRes.Payload.HasValue)
+        {
+            OperationFeedback = authRes.ErrorMessage ?? "パスキー認証に失敗しました。";
+            return;
+        }
+
+        AuthSessionResult verifyRes = await _apiClient.CompletePasskeyLoginAsync(
+            optRes.ChallengeId,
+            PendingMfaToken,
+            authRes.Payload.Value,
+            ct);
+
+        if (verifyRes.Success)
+        {
+            IsMfaRequired = false;
+            HasPasskeys = false;
+            CanUseDesktopPasskey = false;
+            PasskeyNoticeMessage = string.Empty;
+            ApplyAuthenticatedSession(verifyRes.Username ?? LoginUsername, verifyRes.Role ?? "Auditor");
+            OperationFeedback = "パスキー MFA 認証が完了しました。";
+        }
+        else
+        {
+            OperationFeedback = verifyRes.ErrorMessage ?? "パスキー認証のサーバー検証に失敗しました。";
+        }
     });
 
     /// <summary>
@@ -1840,6 +1950,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (res.Success)
         {
             IsMfaRequired = false;
+            HasPasskeys = false;
+            CanUseDesktopPasskey = false;
+            PasskeyNoticeMessage = string.Empty;
             ApplyAuthenticatedSession(res.Username ?? LoginUsername, res.Role ?? "Auditor");
             OperationFeedback = "MFA verified.";
         }
@@ -3545,6 +3658,157 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool ok = await _apiClient.CreateAdminUserAsync(NewAdminUsername, NewAdminPassword, NewAdminRole, ct);
         OperationFeedback = ok ? "Admin user created." : "Failed to create admin user.";
     });
+
+    /// <summary>
+    /// [LoadPasskeysAsync] ログイン中の管理者アカウントに登録されているパスキー一覧を読み込みます。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task LoadPasskeysAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        UpdatePasskeyAvailability();
+        IReadOnlyList<DesktopPasskeyCredential> items = await _apiClient.GetPasskeysAsync(ct);
+        Passkeys.Clear();
+        foreach (DesktopPasskeyCredential item in items)
+        {
+            Passkeys.Add(item);
+        }
+
+        if (_apiClient.LastErrorMessage is { Length: > 0 } err)
+        {
+            PasskeyManagementStatus = err;
+        }
+        else
+        {
+            PasskeyManagementStatus = items.Count == 0
+                ? "登録済みのパスキーはありません。"
+                : $"登録済みパスキー: {items.Count} 件";
+        }
+    });
+
+    /// <summary>
+    /// [RegisterPasskeyAsync] Windows Hello / セキュリティキーを呼び出し、新しいパスキーを登録します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task RegisterPasskeyAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        UpdatePasskeyAvailability();
+        if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || isIpHost)
+        {
+            PasskeyManagementStatus = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます。";
+            OperationFeedback = PasskeyManagementStatus;
+            return;
+        }
+
+        if (!WindowsWebAuthnService.IsSupported)
+        {
+            PasskeyManagementStatus = "現在の環境では Windows ネイティブ パスキー API を利用できません。";
+            OperationFeedback = PasskeyManagementStatus;
+            return;
+        }
+
+        string deviceName = string.IsNullOrWhiteSpace(NewPasskeyDeviceName)
+            ? "Windows Hello / セキュリティキー"
+            : NewPasskeyDeviceName.Trim();
+
+        PasskeyManagementStatus = "パスキー登録オプションを取得しています...";
+        DesktopPasskeyOptionsResult optRes = await _apiClient.BeginPasskeyRegistrationAsync(deviceName, ct);
+        if (!optRes.Success || optRes.ChallengeId is null || !optRes.Options.HasValue)
+        {
+            PasskeyManagementStatus = optRes.ErrorMessage ?? "パスキー登録オプションの取得に失敗しました。";
+            OperationFeedback = PasskeyManagementStatus;
+            return;
+        }
+
+        PasskeyManagementStatus = "Windows Hello / セキュリティキーの承認をお待ちしています...";
+        IntPtr hwnd = GetWindowHandle?.Invoke() ?? IntPtr.Zero;
+        WindowsWebAuthnResult attRes = await WindowsWebAuthnService.MakeCredentialAsync(hwnd, optRes.Options.Value, origin, ct);
+        if (!attRes.Success || !attRes.Payload.HasValue)
+        {
+            PasskeyManagementStatus = attRes.ErrorMessage ?? "パスキー登録に失敗しました。";
+            OperationFeedback = PasskeyManagementStatus;
+            return;
+        }
+
+        DesktopPasskeyCredential? saved = await _apiClient.CompletePasskeyRegistrationAsync(
+            optRes.ChallengeId,
+            deviceName,
+            attRes.Payload.Value,
+            ct);
+
+        if (saved is null)
+        {
+            PasskeyManagementStatus = _apiClient.LastErrorMessage ?? "パスキーのサーバー保存に失敗しました。";
+            OperationFeedback = PasskeyManagementStatus;
+            return;
+        }
+
+        NewPasskeyDeviceName = string.Empty;
+        IReadOnlyList<DesktopPasskeyCredential> refreshed = await _apiClient.GetPasskeysAsync(ct);
+        Passkeys.Clear();
+        foreach (DesktopPasskeyCredential p in refreshed)
+        {
+            Passkeys.Add(p);
+        }
+
+        PasskeyManagementStatus = $"パスキー「{saved.DeviceName}」を登録しました。";
+        OperationFeedback = PasskeyManagementStatus;
+    });
+
+    /// <summary>
+    /// [DeletePasskeyAsync] 指定された登録済みパスキーを削除し、一覧を再読み込みします。
+    /// </summary>
+    /// <param name="item">削除対象のパスキー項目。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task DeletePasskeyAsync(DesktopPasskeyCredential? item) => RunSafeAsync(async () =>
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        bool ok = await _apiClient.DeletePasskeyAsync(item.Id);
+        if (!ok)
+        {
+            PasskeyManagementStatus = _apiClient.LastErrorMessage ?? "パスキーの削除に失敗しました。";
+            OperationFeedback = PasskeyManagementStatus;
+            return;
+        }
+
+        Passkeys.Remove(item);
+        PasskeyManagementStatus = $"パスキー「{item.DeviceName}」を削除しました。";
+        OperationFeedback = PasskeyManagementStatus;
+    });
+
+    /// <summary>
+    /// [UpdatePasskeyAvailability] 接続先 URL と OS 環境に基づいて Desktop パスキー利用可否・案内メッセージを更新します。
+    /// </summary>
+    private void UpdatePasskeyAvailability()
+    {
+        if (!WindowsWebAuthnService.IsSupported)
+        {
+            CanManageDesktopPasskey = false;
+            CanUseDesktopPasskey = false;
+            PasskeyNoticeMessage = "Windows 10/11 以外の環境ではネイティブパスキーを利用できません。TOTP または Web 管理 UI をご利用ください。";
+            return;
+        }
+
+        if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || string.IsNullOrEmpty(origin) || isIpHost)
+        {
+            CanManageDesktopPasskey = false;
+            CanUseDesktopPasskey = false;
+            PasskeyNoticeMessage = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます（IP アドレス直接接続では利用不可）。";
+            return;
+        }
+
+        CanManageDesktopPasskey = true;
+        CanUseDesktopPasskey = HasPasskeys;
+        PasskeyNoticeMessage = string.Empty;
+    }
 
     /// <summary>
     /// [VerifyAuditLogsAsync] 監査ログ一覧を取得し、ハッシュチェーンの改ざん検知検証を実行します。

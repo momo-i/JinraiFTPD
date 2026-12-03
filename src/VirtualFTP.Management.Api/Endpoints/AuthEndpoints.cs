@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の初期ブートストラップ、パスワード/TOTP/Passkey/公開鍵認証およびセッション管理エンドポイント定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Net;
@@ -165,10 +165,14 @@ public static class AuthEndpoints
             admin.LockedUntil = null;
             await db.SaveChangesAsync(ct);
 
-            if (admin.TotpEnabled)
+            bool hasPasskeys = await db.AdminWebAuthnCredentials
+                .AsNoTracking()
+                .AnyAsync(c => c.AdminUserId == admin.Id, ct);
+
+            if (admin.TotpEnabled || hasPasskeys)
             {
                 PendingMfaChallenge mfa = sessions.IssueMfaChallenge(admin.Id, admin.Username, admin.Role, admin.TotpSecretEnc);
-                return Results.Ok(new LoginResponse(true, mfa.MfaToken, null, admin.Username, admin.Role));
+                return Results.Ok(new LoginResponse(true, mfa.MfaToken, null, admin.Username, admin.Role, hasPasskeys));
             }
 
             AdminSessionInfo session = sessions.CreateSession(admin.Id, admin.Username, admin.Role);
@@ -177,7 +181,7 @@ public static class AuthEndpoints
                 "Admin", admin.Id.ToString("D"), GetClientIp(http),
                 "ADMIN_LOGIN", $"admin:{admin.Username}", "Success", "{}"), ct);
 
-            return Results.Ok(new LoginResponse(false, null, session.Token, session.Username, session.Role));
+            return Results.Ok(new LoginResponse(false, null, session.Token, session.Username, session.Role, false));
         });
 
         group.MapPost("/auth/totp", async (
@@ -433,6 +437,293 @@ public static class AuthEndpoints
             }
 
             return Results.Ok(new { loggedOut = true });
+        });
+
+        // WebAuthn / FIDO2 Passkeys (Registration & Management: authenticated admins only)
+        group.MapPost("/auth/passkeys/register/options", async (
+            WebAuthnPasskeyService passkeys,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid adminId))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!WebAuthnPasskeyService.TryResolveRpAndOrigin(http.Request, out string rpId, out string origin, out string errMsg))
+            {
+                return Results.BadRequest(new { error = errMsg });
+            }
+
+            string username = http.User.FindFirstValue(ClaimTypes.Name) ?? "admin";
+            List<byte[]> existingIds = await db.AdminWebAuthnCredentials
+                .AsNoTracking()
+                .Where(c => c.AdminUserId == adminId)
+                .Select(c => c.CredentialId)
+                .ToListAsync(ct);
+
+            (string challengeId, System.Text.Json.JsonElement optionsJson) =
+                passkeys.CreateRegistrationOptions(adminId, username, rpId, origin, existingIds);
+
+            return Results.Ok(new PasskeyRegisterOptionsResponse(challengeId, optionsJson));
+        });
+
+        group.MapPost("/auth/passkeys/register/verify", async (
+            PasskeyRegisterVerifyRequest req,
+            WebAuthnPasskeyService passkeys,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            TimeProvider timeProvider,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid adminId))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!WebAuthnPasskeyService.TryResolveRpAndOrigin(http.Request, out string rpId, out string origin, out string errMsg))
+            {
+                return Results.BadRequest(new { error = errMsg });
+            }
+
+            string deviceName = InputSanitizer.TrimText(req.DeviceName);
+            if (string.IsNullOrEmpty(deviceName) || InputSanitizer.ContainsControlCharacters(deviceName) || deviceName.Length > 128)
+            {
+                return Results.BadRequest(new { error = "デバイス名は 1〜128 文字の有効な文字列で指定してください。" });
+            }
+
+            (bool ok, var cred, string aaguid, string? verifyErr) = await passkeys.VerifyRegistrationAsync(
+                req.ChallengeId,
+                adminId,
+                rpId,
+                origin,
+                req.AttestationResponse,
+                async (credId, token) => !await db.AdminWebAuthnCredentials
+                    .AsNoTracking()
+                    .AnyAsync(c => c.CredentialId == credId, token),
+                ct);
+
+            if (!ok || cred is null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", adminId.ToString("D"), GetClientIp(http),
+                    "PASSKEY_REGISTER", $"device:{deviceName}", "Failure",
+                    $"{{\"reason\":{System.Text.Json.JsonSerializer.Serialize(verifyErr ?? "verify failed")}}}"), ct);
+                return Results.BadRequest(new { error = verifyErr ?? "パスキーの登録検証に失敗しました。" });
+            }
+
+            var entity = new AdminWebAuthnCredentialEntity
+            {
+                Id = Guid.CreateVersion7(),
+                AdminUserId = adminId,
+                CredentialId = cred.Id,
+                PublicKey = cred.PublicKey,
+                SignCount = cred.SignCount,
+                DeviceName = deviceName,
+                Aaguid = aaguid,
+                Transports = WebAuthnPasskeyService.FormatTransports(cred.Transports),
+                CreatedAt = timeProvider.GetUtcNow(),
+                LastUsedAt = null,
+            };
+
+            db.AdminWebAuthnCredentials.Add(entity);
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", adminId.ToString("D"), GetClientIp(http),
+                "PASSKEY_REGISTER", $"passkey:{entity.Id:D}", "Success",
+                $"{{\"deviceName\":{System.Text.Json.JsonSerializer.Serialize(entity.DeviceName)},\"aaguid\":\"{entity.Aaguid}\"}}"), ct);
+
+            return Results.Ok(new PasskeyCredentialDto(
+                entity.Id,
+                entity.DeviceName,
+                entity.Aaguid,
+                entity.Transports,
+                entity.SignCount,
+                entity.CreatedAt,
+                entity.LastUsedAt));
+        });
+
+        group.MapGet("/auth/passkeys", async (
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid adminId))
+            {
+                return Results.Unauthorized();
+            }
+
+            List<AdminWebAuthnCredentialEntity> rows = await db.AdminWebAuthnCredentials
+                .AsNoTracking()
+                .Where(c => c.AdminUserId == adminId)
+                .ToListAsync(ct);
+
+            PasskeyCredentialDto[] result = rows
+                .OrderByDescending(c => c.CreatedAt)
+                .Select(c => new PasskeyCredentialDto(
+                    c.Id,
+                    c.DeviceName,
+                    c.Aaguid,
+                    c.Transports,
+                    c.SignCount,
+                    c.CreatedAt,
+                    c.LastUsedAt))
+                .ToArray();
+
+            return Results.Ok(result);
+        });
+
+        group.MapDelete("/auth/passkeys/{id:guid}", async (
+            Guid id,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true
+                || !Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid adminId))
+            {
+                return Results.Unauthorized();
+            }
+
+            string role = http.User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+            AdminWebAuthnCredentialEntity? entity = await db.AdminWebAuthnCredentials
+                .FirstOrDefaultAsync(c => c.Id == id, ct);
+
+            if (entity is null)
+            {
+                return Results.NotFound();
+            }
+
+            if (entity.AdminUserId != adminId && !string.Equals(role, ManagementRbac.RoleSuperAdmin, StringComparison.Ordinal))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            string deletedName = entity.DeviceName;
+            db.AdminWebAuthnCredentials.Remove(entity);
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", adminId.ToString("D"), GetClientIp(http),
+                "PASSKEY_DELETE", $"passkey:{id:D}", "Success",
+                $"{{\"deviceName\":{System.Text.Json.JsonSerializer.Serialize(deletedName)}}}"), ct);
+
+            return Results.NoContent();
+        });
+
+        // WebAuthn / FIDO2 Passkeys (MFA Login Ceremony)
+        group.MapPost("/auth/passkeys/login/options", async (
+            PasskeyLoginOptionsRequest req,
+            ManagementSessionService sessions,
+            WebAuthnPasskeyService passkeys,
+            VirtualFtpDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (!sessions.TryPeekMfaChallenge(req.MfaToken, out PendingMfaChallenge? challenge) || challenge is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!WebAuthnPasskeyService.TryResolveRpAndOrigin(http.Request, out string rpId, out string origin, out string errMsg))
+            {
+                return Results.BadRequest(new { error = errMsg });
+            }
+
+            List<AdminWebAuthnCredentialEntity> creds = await db.AdminWebAuthnCredentials
+                .AsNoTracking()
+                .Where(c => c.AdminUserId == challenge.AdminUserId)
+                .ToListAsync(ct);
+
+            if (creds.Count == 0)
+            {
+                return Results.BadRequest(new { error = "この管理者アカウントにはパスキーが登録されていません。TOTP コードでログインしてください。" });
+            }
+
+            (string challengeId, System.Text.Json.JsonElement optionsJson) = passkeys.CreateAssertionOptions(
+                challenge.AdminUserId,
+                rpId,
+                origin,
+                creds.Select(c => (c.CredentialId, c.Transports)).ToArray());
+
+            return Results.Ok(new PasskeyLoginOptionsResponse(challengeId, optionsJson));
+        });
+
+        group.MapPost("/auth/passkeys/login/verify", async (
+            PasskeyLoginVerifyRequest req,
+            ManagementSessionService sessions,
+            WebAuthnPasskeyService passkeys,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            TimeProvider timeProvider,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (!sessions.TryPeekMfaChallenge(req.MfaToken, out PendingMfaChallenge? challenge) || challenge is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!WebAuthnPasskeyService.TryResolveRpAndOrigin(http.Request, out string rpId, out string origin, out string errMsg))
+            {
+                return Results.BadRequest(new { error = errMsg });
+            }
+
+            List<AdminWebAuthnCredentialEntity> userCreds = await db.AdminWebAuthnCredentials
+                .Where(c => c.AdminUserId == challenge.AdminUserId)
+                .ToListAsync(ct);
+
+            AdminWebAuthnCredentialEntity? matchedEntity = null;
+            (bool ok, byte[]? _, uint newSignCount, string? verifyErr) = await passkeys.VerifyAssertionAsync(
+                req.ChallengeId,
+                challenge.AdminUserId,
+                rpId,
+                origin,
+                req.AssertionResponse,
+                credId =>
+                {
+                    matchedEntity = userCreds.FirstOrDefault(c => c.CredentialId.AsSpan().SequenceEqual(credId));
+                    return matchedEntity is null
+                        ? (false, [], 0)
+                        : (true, matchedEntity.PublicKey, matchedEntity.SignCount);
+                },
+                ct);
+
+            if (!ok || matchedEntity is null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", challenge.AdminUserId.ToString("D"), GetClientIp(http),
+                    "ADMIN_LOGIN_PASSKEY", $"admin:{challenge.Username}", "Failure",
+                    $"{{\"reason\":{System.Text.Json.JsonSerializer.Serialize(verifyErr ?? "assertion failed")}}}"), ct);
+                return Results.Json(
+                    new { error = verifyErr ?? "パスキー認証に失敗しました。TOTP でログインすることもできます。" },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            if (!sessions.TryConsumeMfaChallenge(req.MfaToken, out PendingMfaChallenge? consumed) || consumed is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            matchedEntity.SignCount = newSignCount;
+            matchedEntity.LastUsedAt = timeProvider.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+
+            AdminSessionInfo session = sessions.CreateSession(consumed.AdminUserId, consumed.Username, consumed.Role);
+            AppendSessionCookie(http, session.Token);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", consumed.AdminUserId.ToString("D"), GetClientIp(http),
+                "ADMIN_LOGIN_PASSKEY", $"admin:{consumed.Username}", "Success",
+                $"{{\"deviceName\":{System.Text.Json.JsonSerializer.Serialize(matchedEntity.DeviceName)}}}"), ct);
+
+            return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
     }
 

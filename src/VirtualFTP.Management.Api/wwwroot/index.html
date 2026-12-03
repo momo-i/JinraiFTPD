@@ -73,7 +73,7 @@
       <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 Quota &amp; 手動GC</button>
       <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
-      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins();">SCR-042 管理者＆資格情報</button>
+      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys();">SCR-042 管理者＆資格情報</button>
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ＆検証</button>
     </nav>
     <main>
@@ -247,10 +247,19 @@
         <input id="login-user" placeholder="Username" />
         <input id="login-pass" type="password" placeholder="Password" />
         <button class="primary" onclick="doLogin()">ログイン</button><br />
-        <div id="mfa-box" class="hidden">
-          <input id="login-mfa-token" type="hidden" />
+        <input id="login-mfa-token" type="hidden" />
+        <div id="mfa-passkey-box" class="hidden" style="margin-top:10px;padding:12px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.08);">
+          <div style="font-weight:600;margin-bottom:8px;">二要素認証（MFA）：パスキー（Windows Hello / セキュリティキー）</div>
+          <button id="btn-passkey-mfa" class="primary" onclick="doPasskeyMfaLogin()">パスキーで認証（Windows Hello / セキュリティキー）</button>
+          <a href="#" onclick="showTotpFallback(true); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">TOTP アプリの 6 桁コードで認証する</a>
+        </div>
+        <div id="mfa-box" class="hidden" style="margin-top:10px;">
+          <div id="mfa-box-ip-note" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
+            パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます（現在は TOTP / リカバリーコードで認証してください）。
+          </div>
           <input id="login-totp" placeholder="6桁 TOTP または リカバリーコード" />
           <button class="primary" onclick="doTotp()">MFA 検証</button>
+          <a id="link-back-passkey" class="hidden" href="#" onclick="showPasskeyPrimary(); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">パスキーで認証する</a>
         </div>
         <pre id="login-out"></pre>
       </section>
@@ -869,6 +878,30 @@
         <button class="primary" onclick="createAdmin()">管理者作成</button>
         <button class="primary" onclick="loadAdmins()">再読込</button>
         <pre id="admins-out"></pre>
+        <hr style="border-color:var(--border);margin:16px 0;" />
+        <h3>パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）</h3>
+        <div id="passkeys-ip-notice" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
+          パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+          <input id="passkey-device-name" placeholder="例: 自宅PC Windows Hello / YubiKey 5C" style="min-width:280px;" />
+          <button id="btn-register-passkey" class="primary" onclick="registerPasskey()">新しいパスキーを登録</button>
+          <button class="primary" onclick="loadPasskeys()">パスキー一覧更新</button>
+        </div>
+        <div id="passkeys-msg" style="margin-top:8px;font-size:13px;"></div>
+        <table>
+          <thead>
+            <tr>
+              <th>デバイス名</th>
+              <th>トランスポート</th>
+              <th>署名回数</th>
+              <th>登録日時 (UTC)</th>
+              <th>最終使用日時 (UTC)</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="passkeys-body"></tbody>
+        </table>
       </section>
 
       <section id="SCR-043" class="card screen hidden">
@@ -885,13 +918,14 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-11-26
+     * @updated 2026-12-03
      */
     let accessToken = '';
     let isInitialized = false;
     let isAuthenticated = false;
     let currentRole = 'Guest';
     let principalNameMap = {};
+    let currentLoginHasPasskeys = false;
     /**
      * [v] 指定した ID の DOM 入力要素から value プロパティを取得します。
      * @param {string} id - 対象の要素 ID
@@ -1008,9 +1042,8 @@
       currentRole = 'Guest';
       document.getElementById('status-user').textContent = '未ログイン';
       document.getElementById('status-role').textContent = 'Guest';
-      document.getElementById('mfa-box').classList.add('hidden');
+      resetMfaUiState();
       document.getElementById('login-pass').value = '';
-      document.getElementById('login-totp').value = '';
       toggleDashboardAuto();
       updateSidebar();
       showScreen('SCR-003');
@@ -1034,9 +1067,8 @@
       currentRole = 'Guest';
       document.getElementById('status-user').textContent = '未ログイン';
       document.getElementById('status-role').textContent = 'Guest';
-      document.getElementById('mfa-box').classList.add('hidden');
+      resetMfaUiState();
       document.getElementById('login-pass').value = '';
-      document.getElementById('login-totp').value = '';
       document.getElementById('login-out').textContent = '';
       showLoginNotice('');
       toggleDashboardAuto();
@@ -1397,21 +1429,179 @@
     }
 
     /**
+     * [isIpAccessHost] 現在のアクセス先ホスト名が IPv4/IPv6 アドレス直接指定であるかを判定します。
+     * @returns {boolean} IP アドレスでアクセスしている場合は true、localhost またはドメイン名の場合は false
+     */
+    function isIpAccessHost() {
+      const host = (window.location.hostname || '').replace(/^\[|\]$/g, '');
+      if (!host) return false;
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+      return host.includes(':');
+    }
+
+    /**
+     * [base64UrlToBuffer] Base64Url エンコード文字列を WebAuthn API 用の Uint8Array バッファへ変換します。
+     * @param {string} base64Url - Base64Url 文字列
+     * @returns {Uint8Array} 変換後のバイト配列
+     */
+    function base64UrlToBuffer(base64Url) {
+      const padded = base64Url.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (base64Url.length % 4)) % 4);
+      const binary = atob(padded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    /**
+     * [bufferToBase64Url] ArrayBuffer または Uint8Array を WebAuthn API 送信用の Base64Url 文字列へ変換します。
+     * @param {ArrayBuffer|Uint8Array} buffer - 変換元のバイナリデータ
+     * @returns {string} パディングなしの Base64Url 文字列
+     */
+    function bufferToBase64Url(buffer) {
+      const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    }
+
+    /**
+     * [resetMfaUiState] MFA 入力セクション（パスキーおよび TOTP 入力欄）を初期状態へ戻します。
+     * @returns {void} なし
+     */
+    function resetMfaUiState() {
+      currentLoginHasPasskeys = false;
+      document.getElementById('login-mfa-token').value = '';
+      document.getElementById('login-totp').value = '';
+      document.getElementById('mfa-passkey-box').classList.add('hidden');
+      document.getElementById('mfa-box').classList.add('hidden');
+      document.getElementById('mfa-box-ip-note').classList.add('hidden');
+      document.getElementById('link-back-passkey').classList.add('hidden');
+    }
+
+    /**
+     * [showPasskeyPrimary] SCR-003 でパスキー MFA ボタンをプライマリ表示し、TOTP 入力欄を折りたたみます。
+     * @returns {void} なし
+     */
+    function showPasskeyPrimary() {
+      document.getElementById('mfa-passkey-box').classList.remove('hidden');
+      document.getElementById('mfa-box').classList.add('hidden');
+      document.getElementById('mfa-box-ip-note').classList.add('hidden');
+      document.getElementById('link-back-passkey').classList.add('hidden');
+    }
+
+    /**
+     * [showTotpFallback] SCR-003 で TOTP / リカバリーコードによるフォールバック入力欄を表示します。
+     * @param {boolean} showBackLink - パスキー認証への戻りリンクを表示する場合は true
+     * @returns {void} なし
+     */
+    function showTotpFallback(showBackLink) {
+      document.getElementById('mfa-passkey-box').classList.add('hidden');
+      document.getElementById('mfa-box').classList.remove('hidden');
+      const backLink = document.getElementById('link-back-passkey');
+      backLink.classList.toggle('hidden', !showBackLink || !currentLoginHasPasskeys || !window.PublicKeyCredential || isIpAccessHost());
+    }
+
+    /**
      * [doLogin] 管理者アカウントのユーザー名とパスワードでログインし、MFA 要否に応じて画面を更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note MFA 必須時は mfa-box を表示し、不要時は即座に認証済み状態へ遷移します
+     * @note MFA 必須時はパスキー登録済みであればパスキー UI を優先表示し、未登録時または IP アクセス時は TOTP フォールバックを表示します
      */
     async function doLogin() {
       showLoginNotice('');
+      resetMfaUiState();
       const r = await api('/api/v1/auth/login', 'POST', { username: v('login-user'), password: v('login-pass') });
       out('login-out', r.data);
       if (r.ok && r.data.requiresMfa) {
         document.getElementById('login-mfa-token').value = r.data.mfaToken;
-        document.getElementById('mfa-box').classList.remove('hidden');
+        currentLoginHasPasskeys = !!r.data.hasPasskeys;
+        const canUsePasskey = currentLoginHasPasskeys && !!window.PublicKeyCredential && !isIpAccessHost();
+        if (canUsePasskey) {
+          showPasskeyPrimary();
+        } else {
+          showTotpFallback(false);
+          if (currentLoginHasPasskeys && isIpAccessHost()) {
+            document.getElementById('mfa-box-ip-note').classList.remove('hidden');
+          }
+        }
       } else if (r.ok && (r.data.accessToken || r.data.username)) {
         accessToken = '';
         document.getElementById('login-pass').value = '';
         setAuth(r.data.username, r.data.role);
+      }
+    }
+
+    /**
+     * [doPasskeyMfaLogin] MFA トークンを用いてパスキー（WebAuthn Assertion）認証を実行し、管理セッションを確立します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note navigator.credentials.get() を呼び出し、検証成功後にダッシュボードへ遷移します
+     */
+    async function doPasskeyMfaLogin() {
+      showLoginNotice('');
+      if (!window.PublicKeyCredential || isIpAccessHost()) {
+        showLoginNotice('パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。');
+        return;
+      }
+      const mfaToken = v('login-mfa-token');
+      if (!mfaToken) {
+        showLoginNotice('先にユーザー名・パスワードでログインしてください。');
+        return;
+      }
+      try {
+        const optRes = await api('/api/v1/auth/passkeys/login/options', 'POST', { mfaToken });
+        if (!optRes.ok || !optRes.data || !optRes.data.options) {
+          out('login-out', optRes.data);
+          showLoginNotice((optRes.data && optRes.data.error) || 'パスキー認証オプションの取得に失敗しました。');
+          return;
+        }
+        const challengeId = optRes.data.challengeId;
+        const publicKey = { ...optRes.data.options };
+        publicKey.challenge = base64UrlToBuffer(publicKey.challenge);
+        if (Array.isArray(publicKey.allowCredentials)) {
+          publicKey.allowCredentials = publicKey.allowCredentials.map(c => ({
+            ...c,
+            id: base64UrlToBuffer(c.id)
+          }));
+        }
+
+        const credential = await navigator.credentials.get({ publicKey });
+        if (!credential) {
+          showLoginNotice('パスキー認証がキャンセルされました。');
+          return;
+        }
+
+        const assertionResponse = {
+          id: credential.id,
+          rawId: bufferToBase64Url(credential.rawId),
+          type: credential.type,
+          response: {
+            authenticatorData: bufferToBase64Url(credential.response.authenticatorData),
+            clientDataJSON: bufferToBase64Url(credential.response.clientDataJSON),
+            signature: bufferToBase64Url(credential.response.signature),
+            userHandle: credential.response.userHandle ? bufferToBase64Url(credential.response.userHandle) : null
+          }
+        };
+
+        const verifyRes = await api('/api/v1/auth/passkeys/login/verify', 'POST', {
+          challengeId,
+          mfaToken,
+          assertionResponse
+        });
+        out('login-out', verifyRes.data);
+        if (verifyRes.ok && (verifyRes.data.accessToken || verifyRes.data.username)) {
+          accessToken = '';
+          document.getElementById('login-pass').value = '';
+          resetMfaUiState();
+          setAuth(verifyRes.data.username, verifyRes.data.role);
+        } else {
+          showLoginNotice((verifyRes.data && verifyRes.data.error) || 'パスキー認証に失敗しました。TOTP での認証もお試しください。');
+        }
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        showLoginNotice('パスキー認証がキャンセルされたか失敗しました: ' + msg);
       }
     }
 
@@ -1427,7 +1617,7 @@
       if (r.ok && (r.data.accessToken || r.data.username)) {
         accessToken = '';
         document.getElementById('login-pass').value = '';
-        document.getElementById('login-totp').value = '';
+        resetMfaUiState();
         setAuth(r.data.username, r.data.role);
       }
     }
@@ -2899,6 +3089,141 @@
       out('admins-out', (await api('/api/v1/admin-users', 'POST', {
         username: v('a-user'), password: v('a-pass'), role: v('a-role'), ed25519PublicKeyBase64: null, keyIdentifier: null
       })).data);
+    }
+
+    /**
+     * [updatePasskeyAvailabilityNotice] パスキー利用可否（IP アドレスアクセスや WebAuthn 非対応環境）を確認して案内バナーを更新します。
+     * @returns {boolean} ブラウザで WebAuthn パスキーを登録可能な場合は true
+     */
+    function updatePasskeyAvailabilityNotice() {
+      const notice = document.getElementById('passkeys-ip-notice');
+      const btn = document.getElementById('btn-register-passkey');
+      if (!notice || !btn) return false;
+      if (isIpAccessHost()) {
+        notice.textContent = 'パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。現在は IP アドレスでアクセスしているため新規登録できません。';
+        notice.classList.remove('hidden');
+        btn.disabled = true;
+        return false;
+      }
+      if (!window.PublicKeyCredential) {
+        notice.textContent = '現在お使いのブラウザまたは非セキュアコンテキスト（HTTP）では WebAuthn パスキーを利用できません。HTTPS（localhost またはドメイン）でアクセスしてください。';
+        notice.classList.remove('hidden');
+        btn.disabled = true;
+        return false;
+      }
+      notice.classList.add('hidden');
+      btn.disabled = false;
+      return true;
+    }
+
+    /**
+     * [loadPasskeys] ログイン中の管理者に登録されたパスキー一覧を取得し、テーブルへ描画します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadPasskeys() {
+      updatePasskeyAvailabilityNotice();
+      const msg = document.getElementById('passkeys-msg');
+      const body = document.getElementById('passkeys-body');
+      const r = await api('/api/v1/auth/passkeys');
+      if (!r.ok) {
+        if (msg) msg.textContent = (r.data && r.data.error) || 'パスキー一覧の取得に失敗しました。';
+        if (body) body.innerHTML = '';
+        return;
+      }
+      const items = Array.isArray(r.data) ? r.data : [];
+      if (msg) msg.textContent = items.length === 0 ? '登録済みのパスキーはありません。' : `登録済みパスキー: ${items.length} 件`;
+      if (body) {
+        body.innerHTML = items.map(p => `<tr>
+          <td>${esc(p.deviceName || '')}</td>
+          <td><code>${esc(p.transports || '-')}</code></td>
+          <td>${esc(String(p.signCount ?? 0))}</td>
+          <td>${esc(p.createdAtUtc || '-')}</td>
+          <td>${esc(p.lastUsedAtUtc || '-')}</td>
+          <td><button class="danger" onclick="deletePasskey('${esc(p.id)}')">削除</button></td>
+        </tr>`).join('');
+      }
+    }
+
+    /**
+     * [registerPasskey] ブラウザの navigator.credentials.create() を呼び出し、新しいパスキーを登録します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function registerPasskey() {
+      const msg = document.getElementById('passkeys-msg');
+      if (!updatePasskeyAvailabilityNotice()) return;
+      const deviceName = v('passkey-device-name').trim() || 'ブラウザ パスキー';
+      if (msg) msg.textContent = 'パスキー登録オプションを取得しています...';
+      try {
+        const optRes = await api('/api/v1/auth/passkeys/register/options', 'POST', { deviceName });
+        if (!optRes.ok || !optRes.data || !optRes.data.options) {
+          if (msg) msg.textContent = (optRes.data && optRes.data.error) || 'パスキー登録オプションの取得に失敗しました。';
+          return;
+        }
+        const challengeId = optRes.data.challengeId;
+        const publicKey = { ...optRes.data.options };
+        publicKey.challenge = base64UrlToBuffer(publicKey.challenge);
+        if (publicKey.user && publicKey.user.id) {
+          publicKey.user = { ...publicKey.user, id: base64UrlToBuffer(publicKey.user.id) };
+        }
+        if (Array.isArray(publicKey.excludeCredentials)) {
+          publicKey.excludeCredentials = publicKey.excludeCredentials.map(c => ({
+            ...c,
+            id: base64UrlToBuffer(c.id)
+          }));
+        }
+
+        if (msg) msg.textContent = '認証器（Windows Hello / セキュリティキー）での承認をお待ちしています...';
+        const credential = await navigator.credentials.create({ publicKey });
+        if (!credential) {
+          if (msg) msg.textContent = 'パスキー登録がキャンセルされました。';
+          return;
+        }
+
+        const transports = credential.response && typeof credential.response.getTransports === 'function'
+          ? credential.response.getTransports()
+          : undefined;
+        const attestationResponse = {
+          id: credential.id,
+          rawId: bufferToBase64Url(credential.rawId),
+          type: credential.type,
+          response: {
+            attestationObject: bufferToBase64Url(credential.response.attestationObject),
+            clientDataJSON: bufferToBase64Url(credential.response.clientDataJSON),
+            ...(transports ? { transports } : {})
+          }
+        };
+
+        const verifyRes = await api('/api/v1/auth/passkeys/register/verify', 'POST', {
+          challengeId,
+          deviceName,
+          attestationResponse
+        });
+        if (!verifyRes.ok) {
+          if (msg) msg.textContent = (verifyRes.data && verifyRes.data.error) || 'パスキーのサーバー検証に失敗しました。';
+          return;
+        }
+        document.getElementById('passkey-device-name').value = '';
+        await loadPasskeys();
+        if (msg) msg.textContent = `パスキー「${deviceName}」を登録しました。`;
+      } catch (err) {
+        if (msg) msg.textContent = 'パスキー登録がキャンセルされたか失敗しました: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    /**
+     * [deletePasskey] 指定された ID の登録済みパスキーを削除し、一覧を更新します。
+     * @param {string} id - 削除するパスキー資格情報の GUID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function deletePasskey(id) {
+      const msg = document.getElementById('passkeys-msg');
+      const r = await api('/api/v1/auth/passkeys/' + encodeURIComponent(id), 'DELETE');
+      if (!r.ok) {
+        if (msg) msg.textContent = (r.data && r.data.error) || 'パスキー削除に失敗しました。';
+        return;
+      }
+      await loadPasskeys();
+      if (msg) msg.textContent = 'パスキーを削除しました。';
     }
     /**
      * [loadAudits] 監査ログ一覧 API を呼び出し、結果を audit-out 要素へ出力します。

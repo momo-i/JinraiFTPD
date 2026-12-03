@@ -3,12 +3,18 @@
 // 機能概要   : 管理 API の認証ロックアウト・RBAC・Ed25519 リプレイ防止・Cookie/CSRF 検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
+using System.Buffers.Binary;
+using System.Buffers.Text;
+using System.Formats.Cbor;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -344,6 +350,357 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
             HttpResponseMessage afterLogoutResp = await _client.SendAsync(afterLogoutReq);
             afterLogoutResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
+    }
+
+    /// <summary>
+    /// [ST011_WebAuthnPasskey_RegisterLoginCloneDetectionDeleteAndTotpFallback] パスキーの登録・一覧取得・IP拒否・パスキーMFAログイン・クローン検知・TOTPフォールバック・削除および監査ログ記録を検証します。
+    /// </summary>
+    [Fact]
+    public async Task ST011_WebAuthnPasskey_RegisterLoginCloneDetectionDeleteAndTotpFallback()
+    {
+        Guid adminId = Guid.CreateVersion7();
+        Guid expectedAaguid = Guid.Parse("7f4f9c2a-1122-4333-8444-5566778899aa");
+        string totpSecret;
+
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+            var totp = scope.ServiceProvider.GetRequiredService<TotpService>();
+            totpSecret = totp.GenerateSecretBase32();
+
+            db.AdminUsers.Add(new AdminUserEntity
+            {
+                Id = adminId,
+                Username = "passkeyadmin",
+                PasswordHash = hasher.HashPassword("PasskeyPass!123"),
+                Role = ManagementRbac.RoleSuperAdmin,
+                TotpEnabled = true,
+                TotpSecretEnc = totpSecret,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        int port = _client!.BaseAddress!.Port;
+        string localhostHost = $"localhost:{port}";
+        string localhostOrigin = $"http://localhost:{port}";
+
+        // 1) Initial login via TOTP (using step - 1 so step + 1 remains strictly newer for TOTP fallback check)
+        HttpResponseMessage initLoginResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("passkeyadmin", "PasskeyPass!123"));
+        initLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        LoginResponse? initLogin = await initLoginResp.Content.ReadFromJsonAsync<LoginResponse>();
+        initLogin.Should().NotBeNull();
+        initLogin!.RequiresMfa.Should().BeTrue();
+        initLogin.HasPasskeys.Should().BeFalse();
+
+        string stepMinusOneCode;
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var totp = scope.ServiceProvider.GetRequiredService<TotpService>();
+            long step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+            stepMinusOneCode = totp.ComputeCode(totpSecret, step - 1);
+        }
+
+        HttpResponseMessage initTotpResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/totp",
+            new TotpVerifyRequest(initLogin.MfaToken!, stepMinusOneCode));
+        initTotpResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        AuthTokenResponse? initToken = await initTotpResp.Content.ReadFromJsonAsync<AuthTokenResponse>();
+        string adminBearer = initToken!.AccessToken;
+
+        // 2) IP host direct access (127.0.0.1) must be rejected for passkey registration options
+        using (var ipReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/register/options"))
+        {
+            ipReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminBearer);
+            ipReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            ipReq.Content = JsonContent.Create(new PasskeyRegisterOptionsRequest("IP Test"));
+            HttpResponseMessage ipResp = await _client.SendAsync(ipReq);
+            ipResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        // 3) Register Passkey via localhost host + matching Origin
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] credId = RandomNumberGenerator.GetBytes(32);
+
+        PasskeyRegisterOptionsResponse? regOpts;
+        using (var optReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/register/options"))
+        {
+            optReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminBearer);
+            optReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            optReq.Headers.Host = localhostHost;
+            optReq.Headers.Add("Origin", localhostOrigin);
+            optReq.Content = JsonContent.Create(new PasskeyRegisterOptionsRequest("Test YubiKey 5C"));
+            HttpResponseMessage optResp = await _client.SendAsync(optReq);
+            optResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            regOpts = await optResp.Content.ReadFromJsonAsync<PasskeyRegisterOptionsResponse>();
+        }
+
+        JsonElement attestationJson = BuildAttestationResponse(regOpts!.Options, localhostOrigin, expectedAaguid, credId, ecdsa, 0);
+        PasskeyCredentialDto? registeredCred;
+        using (var verifyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/register/verify"))
+        {
+            verifyReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminBearer);
+            verifyReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            verifyReq.Headers.Host = localhostHost;
+            verifyReq.Headers.Add("Origin", localhostOrigin);
+            verifyReq.Content = JsonContent.Create(new PasskeyRegisterVerifyRequest(
+                regOpts.ChallengeId,
+                "Test YubiKey 5C",
+                attestationJson));
+            HttpResponseMessage verifyResp = await _client.SendAsync(verifyReq);
+            verifyResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            registeredCred = await verifyResp.Content.ReadFromJsonAsync<PasskeyCredentialDto>();
+        }
+
+        registeredCred.Should().NotBeNull();
+        registeredCred!.DeviceName.Should().Be("Test YubiKey 5C");
+        registeredCred.Aaguid.Should().Be(expectedAaguid.ToString("D"));
+
+        // Verify GET /api/v1/auth/passkeys lists it
+        using (var listReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/passkeys"))
+        {
+            listReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminBearer);
+            HttpResponseMessage listResp = await _client.SendAsync(listReq);
+            listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            List<PasskeyCredentialDto>? listed = await listResp.Content.ReadFromJsonAsync<List<PasskeyCredentialDto>>();
+            listed.Should().NotBeNull();
+            listed!.Should().ContainSingle(p => p.Id == registeredCred.Id && p.DeviceName == "Test YubiKey 5C");
+        }
+
+        // 4) Login now returns requiresMfa=true AND hasPasskeys=true
+        HttpResponseMessage passkeyLoginInitResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("passkeyadmin", "PasskeyPass!123"));
+        passkeyLoginInitResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        LoginResponse? passkeyLoginInit = await passkeyLoginInitResp.Content.ReadFromJsonAsync<LoginResponse>();
+        passkeyLoginInit.Should().NotBeNull();
+        passkeyLoginInit!.RequiresMfa.Should().BeTrue();
+        passkeyLoginInit.HasPasskeys.Should().BeTrue();
+        string mfaToken = passkeyLoginInit.MfaToken!;
+
+        // 5) Complete MFA with Passkey Assertion (signCount = 1) -> issues Bearer + jinrai_session Cookie
+        PasskeyLoginOptionsResponse? loginOpts;
+        using (var loReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/login/options"))
+        {
+            loReq.Headers.Host = localhostHost;
+            loReq.Headers.Add("Origin", localhostOrigin);
+            loReq.Content = JsonContent.Create(new PasskeyLoginOptionsRequest(mfaToken));
+            HttpResponseMessage loResp = await _client.SendAsync(loReq);
+            loResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            loginOpts = await loResp.Content.ReadFromJsonAsync<PasskeyLoginOptionsResponse>();
+        }
+
+        JsonElement assertion1 = BuildAssertionResponse(loginOpts!.Options, localhostOrigin, credId, ecdsa, 1, adminId.ToByteArray());
+        using (var lvReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/login/verify"))
+        {
+            lvReq.Headers.Host = localhostHost;
+            lvReq.Headers.Add("Origin", localhostOrigin);
+            lvReq.Content = JsonContent.Create(new PasskeyLoginVerifyRequest(loginOpts.ChallengeId, mfaToken, assertion1));
+            HttpResponseMessage lvResp = await _client.SendAsync(lvReq);
+            lvResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            AuthTokenResponse? passkeyAuth = await lvResp.Content.ReadFromJsonAsync<AuthTokenResponse>();
+            passkeyAuth.Should().NotBeNull();
+            passkeyAuth!.AccessToken.Should().NotBeNullOrWhiteSpace();
+            lvResp.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies).Should().BeTrue();
+            cookies!.Should().Contain(c => c.StartsWith($"{ManagementSessionService.SessionCookieName}=", StringComparison.Ordinal));
+        }
+
+        // 6) Replay/clone assertion with signCount = 1 again -> 401 Unauthorized
+        HttpResponseMessage cloneInitResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("passkeyadmin", "PasskeyPass!123"));
+        LoginResponse? cloneInit = await cloneInitResp.Content.ReadFromJsonAsync<LoginResponse>();
+
+        PasskeyLoginOptionsResponse? cloneOpts;
+        using (var coReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/login/options"))
+        {
+            coReq.Headers.Host = localhostHost;
+            coReq.Headers.Add("Origin", localhostOrigin);
+            coReq.Content = JsonContent.Create(new PasskeyLoginOptionsRequest(cloneInit!.MfaToken!));
+            HttpResponseMessage coResp = await _client.SendAsync(coReq);
+            coResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            cloneOpts = await coResp.Content.ReadFromJsonAsync<PasskeyLoginOptionsResponse>();
+        }
+
+        JsonElement cloneAssertion = BuildAssertionResponse(cloneOpts!.Options, localhostOrigin, credId, ecdsa, 1, adminId.ToByteArray());
+        using (var cvReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys/login/verify"))
+        {
+            cvReq.Headers.Host = localhostHost;
+            cvReq.Headers.Add("Origin", localhostOrigin);
+            cvReq.Content = JsonContent.Create(new PasskeyLoginVerifyRequest(cloneOpts.ChallengeId, cloneInit!.MfaToken!, cloneAssertion));
+            HttpResponseMessage cvResp = await _client.SendAsync(cvReq);
+            cvResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        // 7) Verify TOTP fallback remains operational while passkey is registered
+        HttpResponseMessage fallbackLoginResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("passkeyadmin", "PasskeyPass!123"));
+        LoginResponse? fallbackInit = await fallbackLoginResp.Content.ReadFromJsonAsync<LoginResponse>();
+        fallbackInit!.HasPasskeys.Should().BeTrue();
+
+        string stepPlusOneCode;
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var totp = scope.ServiceProvider.GetRequiredService<TotpService>();
+            long step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+            stepPlusOneCode = totp.ComputeCode(totpSecret, step + 1);
+        }
+
+        HttpResponseMessage fallbackTotpResp = await _client.PostAsJsonAsync(
+            "/api/v1/auth/totp",
+            new TotpVerifyRequest(fallbackInit.MfaToken!, stepPlusOneCode));
+        fallbackTotpResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 8) Delete passkey & verify audit log records
+        using (var delReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/auth/passkeys/{registeredCred.Id}"))
+        {
+            delReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminBearer);
+            delReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage delResp = await _client.SendAsync(delReq);
+            delResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using (var listAfterReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/passkeys"))
+        {
+            listAfterReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminBearer);
+            HttpResponseMessage listAfterResp = await _client.SendAsync(listAfterReq);
+            listAfterResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            List<PasskeyCredentialDto>? emptyList = await listAfterResp.Content.ReadFromJsonAsync<List<PasskeyCredentialDto>>();
+            emptyList!.Should().BeEmpty();
+        }
+
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            List<AuditLogEntity> audits = await db.AuditLogs.OrderBy(a => a.Id).ToListAsync();
+            audits.Should().Contain(a => a.Action == "PASSKEY_REGISTER" && a.Result == "Success");
+            audits.Should().Contain(a => a.Action == "ADMIN_LOGIN_PASSKEY" && a.Result == "Success");
+            audits.Should().Contain(a => a.Action == "ADMIN_LOGIN_PASSKEY" && a.Result == "Failure");
+            audits.Should().Contain(a => a.Action == "PASSKEY_DELETE" && a.Result == "Success");
+        }
+    }
+
+    /// <summary>
+    /// [BuildAttestationResponse] 統合テスト用の none アテステーション応答 JSON を生成します。
+    /// </summary>
+    private static JsonElement BuildAttestationResponse(
+        JsonElement options,
+        string origin,
+        Guid aaguid,
+        byte[] credId,
+        ECDsa ecdsa,
+        uint initialSignCount)
+    {
+        string rpId = options.GetProperty("rp").GetProperty("id").GetString()!;
+        string challenge = options.GetProperty("challenge").GetString()!;
+        byte[] clientDataJson = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            type = "webauthn.create",
+            challenge,
+            origin,
+            crossOrigin = false,
+        }));
+
+        ECParameters ec = ecdsa.ExportParameters(includePrivateParameters: false);
+        var coseWriter = new CborWriter();
+        coseWriter.WriteStartMap(5);
+        coseWriter.WriteInt32(1);
+        coseWriter.WriteInt32(2);
+        coseWriter.WriteInt32(3);
+        coseWriter.WriteInt32(-7);
+        coseWriter.WriteInt32(-1);
+        coseWriter.WriteInt32(1);
+        coseWriter.WriteInt32(-2);
+        coseWriter.WriteByteString(ec.Q.X!);
+        coseWriter.WriteInt32(-3);
+        coseWriter.WriteByteString(ec.Q.Y!);
+        coseWriter.WriteEndMap();
+        byte[] coseKey = coseWriter.Encode();
+
+        byte[] authData = new byte[55 + credId.Length + coseKey.Length];
+        SHA256.HashData(Encoding.UTF8.GetBytes(rpId), authData.AsSpan(0, 32));
+        authData[32] = 0x45;
+        BinaryPrimitives.WriteUInt32BigEndian(authData.AsSpan(33, 4), initialSignCount);
+        aaguid.TryWriteBytes(authData.AsSpan(37, 16), bigEndian: true, out _);
+        BinaryPrimitives.WriteUInt16BigEndian(authData.AsSpan(53, 2), (ushort)credId.Length);
+        credId.CopyTo(authData.AsSpan(55));
+        coseKey.CopyTo(authData.AsSpan(55 + credId.Length));
+
+        var attObjWriter = new CborWriter();
+        attObjWriter.WriteStartMap(3);
+        attObjWriter.WriteTextString("fmt");
+        attObjWriter.WriteTextString("none");
+        attObjWriter.WriteTextString("attStmt");
+        attObjWriter.WriteStartMap(0);
+        attObjWriter.WriteEndMap();
+        attObjWriter.WriteTextString("authData");
+        attObjWriter.WriteByteString(authData);
+        attObjWriter.WriteEndMap();
+
+        string credIdB64 = Base64Url.EncodeToString(credId);
+        return JsonSerializer.SerializeToElement(new
+        {
+            id = credIdB64,
+            rawId = credIdB64,
+            type = "public-key",
+            response = new
+            {
+                attestationObject = Base64Url.EncodeToString(attObjWriter.Encode()),
+                clientDataJSON = Base64Url.EncodeToString(clientDataJson),
+                transports = new[] { "usb", "internal" },
+            },
+        });
+    }
+
+    /// <summary>
+    /// [BuildAssertionResponse] 統合テスト用の ECDSA P-256 アサーション署名応答 JSON を生成します。
+    /// </summary>
+    private static JsonElement BuildAssertionResponse(
+        JsonElement options,
+        string origin,
+        byte[] credId,
+        ECDsa ecdsa,
+        uint signCount,
+        byte[]? userHandle)
+    {
+        string rpId = options.GetProperty("rpId").GetString()!;
+        string challenge = options.GetProperty("challenge").GetString()!;
+        byte[] clientDataJson = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            type = "webauthn.get",
+            challenge,
+            origin,
+            crossOrigin = false,
+        }));
+
+        byte[] authData = new byte[37];
+        SHA256.HashData(Encoding.UTF8.GetBytes(rpId), authData.AsSpan(0, 32));
+        authData[32] = 0x05;
+        BinaryPrimitives.WriteUInt32BigEndian(authData.AsSpan(33, 4), signCount);
+
+        byte[] clientDataHash = SHA256.HashData(clientDataJson);
+        byte[] signedBytes = new byte[authData.Length + clientDataHash.Length];
+        authData.CopyTo(signedBytes, 0);
+        clientDataHash.CopyTo(signedBytes, authData.Length);
+
+        byte[] signature = ecdsa.SignData(signedBytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        string credIdB64 = Base64Url.EncodeToString(credId);
+        return JsonSerializer.SerializeToElement(new
+        {
+            id = credIdB64,
+            rawId = credIdB64,
+            type = "public-key",
+            response = new
+            {
+                authenticatorData = Base64Url.EncodeToString(authData),
+                clientDataJSON = Base64Url.EncodeToString(clientDataJson),
+                signature = Base64Url.EncodeToString(signature),
+                userHandle = userHandle is { Length: > 0 } ? Base64Url.EncodeToString(userHandle) : null,
+            },
+        });
     }
 }
 

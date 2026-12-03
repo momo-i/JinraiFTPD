@@ -257,9 +257,17 @@
           <TextBox Watermark="ユーザー名" Text="{Binding LoginUsername}" />
           <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" />
           <Button Content="ログイン" Command="{Binding LoginCommand}" />
-          <StackPanel Spacing="6" IsVisible="{Binding IsMfaRequired}">
+          <StackPanel Spacing="8" IsVisible="{Binding IsMfaRequired}">
+            <Border BorderBrush="#38BDF8" BorderThickness="1" Background="#0F172A" CornerRadius="6" Padding="10" IsVisible="{Binding HasPasskeys}">
+              <StackPanel Spacing="6">
+                <TextBlock Text="二要素認証（MFA）：パスキー（Windows Hello / セキュリティキー）" FontWeight="SemiBold" Foreground="#38BDF8" />
+                <TextBlock Text="{Binding PasskeyNoticeMessage}" Foreground="#FBBF24" TextWrapping="Wrap" IsVisible="{Binding PasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Button Content="パスキーで認証（Windows Hello / セキュリティキー）" Command="{Binding VerifyPasskeyMfaCommand}" IsEnabled="{Binding CanUseDesktopPasskey}" />
+              </StackPanel>
+            </Border>
+            <TextBlock Text="または TOTP アプリの 6 桁コード / リカバリーコードで認証:" Foreground="#94A3B8" />
             <TextBox Watermark="6桁 TOTP / リカバリーコード" Text="{Binding LoginTotpCode}" />
-            <Button Content="MFA 検証" Command="{Binding VerifyTotpCommand}" />
+            <Button Content="MFA 検証（TOTP / リカバリー）" Command="{Binding VerifyTotpCommand}" />
           </StackPanel>
         </StackPanel>
 
@@ -998,11 +1006,38 @@
         </StackPanel>
 
         <!-- SCR-042 -->
-        <StackPanel Spacing="8" IsVisible="{Binding IsScr042}">
+        <StackPanel Spacing="10" IsVisible="{Binding IsScr042}">
           <TextBox Watermark="管理者名" Text="{Binding NewAdminUsername}" />
           <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
           <TextBox Watermark="ロール (SuperAdmin/Operator/Auditor)" Text="{Binding NewAdminRole}" />
           <Button Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
+          <Separator Margin="0,8" />
+          <TextBlock Text="パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+          <Border BorderBrush="#F59E0B" BorderThickness="1" Background="#292010" CornerRadius="6" Padding="10" IsVisible="{Binding PasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="{Binding PasskeyNoticeMessage}" Foreground="#FDE68A" TextWrapping="Wrap" />
+          </Border>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Watermark="例: 自宅PC Windows Hello / YubiKey 5C" Text="{Binding NewPasskeyDeviceName}" Width="280" />
+            <Button Content="新しいパスキーを登録" Command="{Binding RegisterPasskeyCommand}" IsEnabled="{Binding CanManageDesktopPasskey}" />
+            <Button Content="一覧更新" Command="{Binding LoadPasskeysCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding PasskeyManagementStatus}" Foreground="#94A3B8" IsVisible="{Binding PasskeyManagementStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ItemsControl ItemsSource="{Binding Passkeys}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="svc:DesktopPasskeyCredential">
+                <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                  <Grid ColumnDefinitions="2*,1.5*,80,2*,2*,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="{Binding DeviceName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Transports}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding SignCount}" Foreground="#38BDF8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding CreatedAtUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding LastUsedAtUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}', TargetNullValue='-'}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <Button Grid.Column="5" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeletePasskeyCommand}" CommandParameter="{Binding}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
 
         <!-- SCR-043 -->

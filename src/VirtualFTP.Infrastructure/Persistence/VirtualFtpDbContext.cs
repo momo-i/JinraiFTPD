@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +29,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
     public DbSet<QuotaEntity> Quotas => Set<QuotaEntity>();
     public DbSet<AdminUserEntity> AdminUsers => Set<AdminUserEntity>();
     public DbSet<AdminCredentialEntity> AdminCredentials => Set<AdminCredentialEntity>();
+    public DbSet<AdminWebAuthnCredentialEntity> AdminWebAuthnCredentials => Set<AdminWebAuthnCredentialEntity>();
     public DbSet<CertificateEntity> Certificates => Set<CertificateEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
@@ -50,6 +51,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         ConfigureQuotas(modelBuilder);
         ConfigureAdminUsers(modelBuilder);
         ConfigureAdminCredentials(modelBuilder);
+        ConfigureAdminWebAuthnCredentials(modelBuilder);
         ConfigureCertificates(modelBuilder);
         ConfigureSettings(modelBuilder);
         ConfigureAuditLogs(modelBuilder);
@@ -121,6 +123,26 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
                 ("upload_speed_limit_kbps", "INTEGER NOT NULL DEFAULT 0"),
                 ("enforce_read_on_cwd_and_list", "INTEGER NOT NULL DEFAULT 0"),
             ],
+            ct);
+
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "admin_webauthn_credentials" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_admin_webauthn_credentials" PRIMARY KEY,
+                "admin_user_id" TEXT NOT NULL,
+                "credential_id" BLOB NOT NULL,
+                "public_key" BLOB NOT NULL,
+                "sign_count" INTEGER NOT NULL DEFAULT 0,
+                "device_name" TEXT NOT NULL,
+                "aaguid" TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+                "transports" TEXT NOT NULL DEFAULT '',
+                "created_at" TEXT NOT NULL,
+                "last_used_at" TEXT NULL,
+                CONSTRAINT "FK_admin_webauthn_credentials_admin_users_admin_user_id" FOREIGN KEY ("admin_user_id") REFERENCES "admin_users" ("id") ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_admin_webauthn_credentials_credential_id" ON "admin_webauthn_credentials" ("credential_id");
+            CREATE INDEX IF NOT EXISTS "IX_admin_webauthn_credentials_admin_user_id" ON "admin_webauthn_credentials" ("admin_user_id");
+            """,
             ct);
     }
 
@@ -392,6 +414,35 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             b.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             b.HasIndex(x => x.KeyIdentifier);
             b.HasOne(x => x.AdminUser).WithMany(u => u.Credentials).HasForeignKey(x => x.AdminUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureAdminWebAuthnCredentials] <see cref="AdminWebAuthnCredentialEntity"/> のテーブル、CredentialId 一意制約および外部キー関連を構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    /// <remarks>
+    /// 注意点：管理者ユーザー削除時は登録済みパスキー資格情報もカスケード削除されます。
+    /// </remarks>
+    private static void ConfigureAdminWebAuthnCredentials(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AdminWebAuthnCredentialEntity>(b =>
+        {
+            b.ToTable("admin_webauthn_credentials");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.AdminUserId).HasColumnName("admin_user_id");
+            b.Property(x => x.CredentialId).HasColumnName("credential_id").IsRequired();
+            b.Property(x => x.PublicKey).HasColumnName("public_key").IsRequired();
+            b.Property(x => x.SignCount).HasColumnName("sign_count").HasDefaultValue(0u);
+            b.Property(x => x.DeviceName).HasColumnName("device_name").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Aaguid).HasColumnName("aaguid").HasMaxLength(64).IsRequired();
+            b.Property(x => x.Transports).HasColumnName("transports").HasMaxLength(256).HasDefaultValue(string.Empty);
+            b.Property(x => x.CreatedAt).HasColumnName("created_at");
+            b.Property(x => x.LastUsedAt).HasColumnName("last_used_at");
+            b.HasIndex(x => x.CredentialId).IsUnique();
+            b.HasIndex(x => x.AdminUserId);
+            b.HasOne(x => x.AdminUser).WithMany(u => u.WebAuthnCredentials).HasForeignKey(x => x.AdminUserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

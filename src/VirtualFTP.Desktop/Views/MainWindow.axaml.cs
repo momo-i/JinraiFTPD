@@ -3,7 +3,7 @@
 // 機能概要   : メインウィンドウの初期化・クリップボード連携・ユーザー一覧操作イベント処理
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using Avalonia.Controls;
@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
                         await Clipboard.SetTextAsync(text);
                     }
                 };
+                vm.GetWindowHandle = () => TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             }
         };
     }

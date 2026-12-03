@@ -3,7 +3,7 @@
 // 機能概要   : 管理UIおよび管理APIの管理者アカウント情報を永続化するエンティティクラス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 namespace VirtualFTP.Infrastructure.Persistence.Entities;
@@ -30,5 +30,7 @@ public sealed class AdminUserEntity
     public DateTimeOffset? LockedUntil { get; set; }
 
     public ICollection<AdminCredentialEntity> Credentials { get; set; } = [];
+
+    public ICollection<AdminWebAuthnCredentialEntity> WebAuthnCredentials { get; set; } = [];
 }
 

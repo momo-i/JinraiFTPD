@@ -13,8 +13,12 @@
   - Web 管理 UI：`src/VirtualFTP.Management.Api/wwwroot/favicon.ico`（`<link rel="icon" type="image/x-icon" href="/favicon.ico" />`）および `src/VirtualFTP.Management.Api/wwwroot/app-icon.png`（`<link rel="icon" type="image/png">` およびヘッダー＆サイドバーのロゴ表示）。
 
 ## 1. 管理API (`VirtualFTP.Management.Api`) 多層認証・セッション維持・CSRF 仕様
-1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。連続5回失敗で15分ロックアウト。
-2. **Passkey (WebAuthn / FIDO2)**：`POST /api/v1/auth/passkey/options` → `/verify`（`Fido2NetLib` 使用、Web UI向け）。
+1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行［TTL 5分・`hasPasskeys` フラグ返却］、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。`totp_enabled || hasPasskeys` の場合に `requiresMfa: true` とし、連続5回失敗で15分ロックアウト。
+2. **Passkey (WebAuthn / FIDO2：Windows Hello / セキュリティキー)**：`Fido2` 4.3.3 を用いて `WebAuthnPasskeyService` で実装（チャレンジ TTL 5分インメモリ保持・単回消費・RP ID はリクエスト `Host` から動的解決し、`Origin` ヘッダ一致かつ HTTPS または `localhost` を厳格検証、IP アドレス直接アクセス時は `400 BadRequest` 案内返却）。
+   - 登録（認証済み管理者）：`POST /api/v1/auth/passkeys/register/options` → `/verify`（`admin_webauthn_credentials` へ保存＋監査ログ `PASSKEY_REGISTER`）。
+   - 管理（認証済み管理者）：`GET /api/v1/auth/passkeys`・`DELETE /api/v1/auth/passkeys/{id}`（自アカウント所有資格情報のみ削除可＋監査ログ `PASSKEY_DELETE`）。
+   - 認証（一次認証後 MFA）：`POST /api/v1/auth/passkeys/login/options`（`mfaToken` 消費せず保持）→ `/verify`（署名・`sign_count` クローン検知検証後に `mfaToken` 単回消費・セッション Cookie + Bearer Token 発行・監査ログ `ADMIN_LOGIN_PASSKEY`、失敗時は TOTP フォールバック可能）。
+   - ※ 旧モック互換ルート `POST /api/v1/auth/passkey/options` / `verify` は後方互換として存置。
 3. **Ed25519 公開鍵チャレンジ認証**：`POST /api/v1/auth/pubkey/challenge`（32Bナンス・TTL30秒） → `/verify`（Avalonia Desktop GUI がOSキーストア秘密鍵で署名）。
 4. **スコープ付き API トークン**：Bearer トークン認証（DBにはSHA-256ハッシュのみ保存）。
 5. **ローカルOS権限自動認証**：`POST /api/v1/auth/local-bootstrap`（Loopback限定、特権ディレクトリのローカルブートストラップトークン検証）。
@@ -50,7 +54,7 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     4. **Step 4（必須）**：仮想ルート `/` ＆ `;` 区切り複数物理パス設定（「物理フォルダが存在しない場合は自動作成する」`createDirectoryIfNotExists: true` 対応、Step 2/3 のオーナー・グループ自動選択、3区分基本アクセス権初期値・`/` 初期 `Allow` ACL 登録。戻る→再実行時は冪等更新）。
     5. **Step 5（任意・スキップ可）**：FTPS サーバー証明書設定（`自動生成された自己署名 TLS 証明書を使用する（規定）` または `独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする`）。
     6. **Step 6（任意・スキップ可）**：Explicit FTPS 待受ポート（`21`）、PASV ポート範囲（`50000`〜`50100`）、PASV 外部公開 IP、最大同時接続数（`100`）、アイドルタイムアウト秒数（`300`）を保存後、`SCR-002` を非表示化して `SCR-010` へ遷移し完了サマリーを通知表示。
-  - `SCR-003` 管理者ログイン/MFA
+  - `SCR-003` **管理者ログイン/MFA**：`hasPasskeys == true` かつ非 IP HTTPS / `localhost` アクセス時は **「パスキーで認証（Windows Hello / セキュリティキー）」**（Web UI は `navigator.credentials.get()`、Desktop は `WindowsWebAuthnService` によるネイティブ `webauthn.dll` P/Invoke）をプライマリ提示し、常に **TOTP 6桁コード / リカバリーコード** へのフォールバック切替を許可。IP 直接アクセス時は案内バナーを表示。
 - **監視・運用（旧 `SCR-011`・`SCR-012` をダッシュボードへ統合し左メニューを整理）**：
   - `SCR-010` **ダッシュボード（RaidenFTPD 3ペイン監視コンソール、`GET /api/v1/dashboard/snapshot`）**：
     - **ヘッダー制御バー**：`リアルタイム更新` ON/OFF（OFF時は自動通信・再描画を完全停止、`2秒`/`5秒`/`10秒`間隔選択）、`更新`手動取得ボタン、`ログクリア`ボタン、合計速度サマリー（`Out/In KB/s`・累計転送量）。
@@ -80,7 +84,7 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
       - **古いログ自動削除（ガベージ）**：`logRetentionDays > 0` の場合、サーバー起動時および日次ローテーション発生時に `logDirectory` 配下の `jinraiftpd-*.log` を走査し、ファイル名日付（または最終更新日時）が保持日数を超過した古いファイルを削除（当日の稼働中ファイルは絶対に削除せず、権限・ロックエラー時は `WARN` ログ／コンソール出力のみで継続）。
     - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
-  - `SCR-042` 管理者＆認証資格情報管理（TOTP 再発行・`QRCoder` QR 返却対応）
+  - `SCR-042` **管理者＆認証資格情報管理**：管理者アカウント作成・一覧、TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）
   - `SCR-043` ログビューア＆ハッシュチェーン整合性検証
 
 ## 3. 横断入力バリデーション・API 互換規則

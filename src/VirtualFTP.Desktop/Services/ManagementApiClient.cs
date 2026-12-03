@@ -3,13 +3,14 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 
 namespace VirtualFTP.Desktop.Services;
 
@@ -23,6 +24,28 @@ public sealed record AuthSessionResult(
     string? AccessToken,
     string? Username,
     string? Role,
+    string? ErrorMessage,
+    bool HasPasskeys = false);
+
+/// <summary>
+/// 登録済み WebAuthn / FIDO2 パスキーのデスクトップ表示用レコードです。
+/// </summary>
+public sealed record DesktopPasskeyCredential(
+    Guid Id,
+    string DeviceName,
+    string Aaguid,
+    string Transports,
+    uint SignCount,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastUsedAtUtc);
+
+/// <summary>
+/// パスキー登録または認証チャレンジオプションの取得結果を表すレコードです。
+/// </summary>
+public sealed record DesktopPasskeyOptionsResult(
+    bool Success,
+    string? ChallengeId,
+    JsonElement? Options,
     string? ErrorMessage);
 
 /// <summary>
@@ -515,7 +538,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             SetBearerToken(payload.AccessToken);
         }
 
-        return new AuthSessionResult(true, payload.RequiresMfa, payload.MfaToken, payload.AccessToken, payload.Username, payload.Role, null);
+        return new AuthSessionResult(true, payload.RequiresMfa, payload.MfaToken, payload.AccessToken, payload.Username, payload.Role, null, payload.HasPasskeys);
     }
 
     /// <summary>
@@ -538,6 +561,163 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         if (!resp.IsSuccessStatusCode)
         {
             return new AuthSessionResult(false, false, null, null, null, null, $"MFA failed ({(int)resp.StatusCode}).");
+        }
+
+        TokenApiPayload? payload = await resp.Content.ReadFromJsonAsync<TokenApiPayload>(ct);
+        if (payload is null)
+        {
+            return new AuthSessionResult(false, false, null, null, null, null, "Empty response.");
+        }
+
+        SetBearerToken(payload.AccessToken);
+        return new AuthSessionResult(true, false, null, payload.AccessToken, payload.Username, payload.Role, null);
+    }
+
+    /// <summary>
+    /// [GetPasskeysAsync] ログイン中の管理者に登録されているパスキー一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>パスキー資格情報の読み取り専用リスト。</returns>
+    public async Task<IReadOnlyList<DesktopPasskeyCredential>> GetPasskeysAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.GetAsync("/api/v1/auth/passkeys", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return [];
+        }
+
+        return await resp.Content.ReadFromJsonAsync<List<DesktopPasskeyCredential>>(ct) ?? [];
+    }
+
+    /// <summary>
+    /// [BeginPasskeyRegistrationAsync] 新規パスキー登録用の WebAuthn オプションとチャレンジ識別子を取得します。
+    /// </summary>
+    /// <param name="deviceName">パスキーの表示名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>登録オプション取得結果。</returns>
+    public async Task<DesktopPasskeyOptionsResult> BeginPasskeyRegistrationAsync(string? deviceName, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
+            "/api/v1/auth/passkeys/register/options",
+            new { deviceName },
+            ct);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            string err = await ReadErrorMessageAsync(resp, ct);
+            LastErrorMessage = err;
+            return new DesktopPasskeyOptionsResult(false, null, null, err);
+        }
+
+        PasskeyOptionsPayload? payload = await resp.Content.ReadFromJsonAsync<PasskeyOptionsPayload>(ct);
+        return payload is null
+            ? new DesktopPasskeyOptionsResult(false, null, null, "パスキー登録オプションの応答が空です。")
+            : new DesktopPasskeyOptionsResult(true, payload.ChallengeId, payload.Options, null);
+    }
+
+    /// <summary>
+    /// [CompletePasskeyRegistrationAsync] クライアントが作成した Attestation 応答をサーバーで検証し、パスキーを保存します。
+    /// </summary>
+    /// <param name="challengeId">登録オプション取得時に発行されたチャレンジ ID。</param>
+    /// <param name="deviceName">登録するデバイス名。</param>
+    /// <param name="attestationResponse">WebAuthn Attestation JSON。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>登録されたパスキー情報。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
+    public async Task<DesktopPasskeyCredential?> CompletePasskeyRegistrationAsync(
+        string challengeId,
+        string deviceName,
+        JsonElement attestationResponse,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
+            "/api/v1/auth/passkeys/register/verify",
+            new { challengeId, deviceName, attestationResponse },
+            ct);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopPasskeyCredential>(ct);
+    }
+
+    /// <summary>
+    /// [DeletePasskeyAsync] 指定されたパスキー資格情報を削除します。
+    /// </summary>
+    /// <param name="passkeyId">削除対象のパスキー ID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除成功時は true、失敗時は false。</returns>
+    public async Task<bool> DeletePasskeyAsync(Guid passkeyId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.DeleteAsync($"/api/v1/auth/passkeys/{passkeyId}", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [BeginPasskeyLoginAsync] MFA トークンに紐づくパスキー認証オプション（AssertionOptions）を取得します。
+    /// </summary>
+    /// <param name="mfaToken">ログイン一次認証で発行された MFA トークン。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>認証オプション取得結果。</returns>
+    public async Task<DesktopPasskeyOptionsResult> BeginPasskeyLoginAsync(string mfaToken, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
+            "/api/v1/auth/passkeys/login/options",
+            new { mfaToken },
+            ct);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            string err = await ReadErrorMessageAsync(resp, ct);
+            LastErrorMessage = err;
+            return new DesktopPasskeyOptionsResult(false, null, null, err);
+        }
+
+        PasskeyOptionsPayload? payload = await resp.Content.ReadFromJsonAsync<PasskeyOptionsPayload>(ct);
+        return payload is null
+            ? new DesktopPasskeyOptionsResult(false, null, null, "パスキー認証オプションの応答が空です。")
+            : new DesktopPasskeyOptionsResult(true, payload.ChallengeId, payload.Options, null);
+    }
+
+    /// <summary>
+    /// [CompletePasskeyLoginAsync] クライアントの Assertion 応答を検証し、Bearer アクセストークンを確立します。
+    /// </summary>
+    /// <param name="challengeId">認証オプション取得時に発行されたチャレンジ ID。</param>
+    /// <param name="mfaToken">MFA トークン。</param>
+    /// <param name="assertionResponse">WebAuthn Assertion JSON。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>認証セッション結果。</returns>
+    public async Task<AuthSessionResult> CompletePasskeyLoginAsync(
+        string challengeId,
+        string mfaToken,
+        JsonElement assertionResponse,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
+            "/api/v1/auth/passkeys/login/verify",
+            new { challengeId, mfaToken, assertionResponse },
+            ct);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            string err = await ReadErrorMessageAsync(resp, ct);
+            LastErrorMessage = err;
+            return new AuthSessionResult(false, false, null, null, null, null, err);
         }
 
         TokenApiPayload? payload = await resp.Content.ReadFromJsonAsync<TokenApiPayload>(ct);
@@ -1391,7 +1571,10 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     private sealed record BootstrapApiPayload(string TotpSecretBase32, string? OtpauthUri, string? QrCodeDataUrl, IReadOnlyList<string> RecoveryCodes);
 
     /// <summary>ログイン API のレスポンスデシリアライズ用内部レコードです。</summary>
-    private sealed record LoginApiPayload(bool RequiresMfa, string? MfaToken, string? AccessToken, string? Username, string? Role);
+    private sealed record LoginApiPayload(bool RequiresMfa, string? MfaToken, string? AccessToken, string? Username, string? Role, bool HasPasskeys = false);
+
+    /// <summary>パスキーチャレンジ API のレスポンスデシリアライズ用内部レコードです。</summary>
+    private sealed record PasskeyOptionsPayload(string ChallengeId, JsonElement Options);
 
     /// <summary>トークン発行 API のレスポンスデシリアライズ用内部レコードです。</summary>
     private sealed record TokenApiPayload(string AccessToken, string Username, string Role);

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Text.Json;
@@ -141,19 +141,72 @@ public sealed record TotpReissueResponse(
 public sealed record LoginRequest(string Username, string Password);
 
 /// <summary>
-/// [LoginResponse] ログイン結果（MFA 要否・トークン・ユーザー情報）を表すレスポンスレコードです。
+/// [LoginResponse] ログイン結果（MFA 要否・パスキー利用可否・トークン・ユーザー情報）を表すレスポンスレコードです。
 /// </summary>
 public sealed record LoginResponse(
     bool RequiresMfa,
     string? MfaToken,
     string? AccessToken,
     string? Username,
-    string? Role);
+    string? Role,
+    bool HasPasskeys = false);
 
 /// <summary>
 /// [TotpVerifyRequest] TOTP またはリカバリーコードによる MFA 検証リクエストレコードです。
 /// </summary>
 public sealed record TotpVerifyRequest(string MfaToken, string Code);
+
+/// <summary>
+/// [PasskeyCredentialDto] 登録済み WebAuthn / FIDO2 パスキーの公開メタデータを表すレスポンスレコードです。
+/// </summary>
+public sealed record PasskeyCredentialDto(
+    Guid Id,
+    string DeviceName,
+    string Aaguid,
+    string Transports,
+    uint SignCount,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastUsedAtUtc);
+
+/// <summary>
+/// [PasskeyRegisterOptionsRequest] パスキー新規登録オプション生成リクエストレコードです。
+/// </summary>
+public sealed record PasskeyRegisterOptionsRequest(string? DeviceName = null);
+
+/// <summary>
+/// [PasskeyRegisterOptionsResponse] パスキー新規登録用の WebAuthn CreationOptions およびチャレンジ識別子を返すレスポンスレコードです。
+/// </summary>
+public sealed record PasskeyRegisterOptionsResponse(
+    string ChallengeId,
+    JsonElement Options);
+
+/// <summary>
+/// [PasskeyRegisterVerifyRequest] クライアントが作成した Attestation 応答を検証・保存するリクエストレコードです。
+/// </summary>
+public sealed record PasskeyRegisterVerifyRequest(
+    string ChallengeId,
+    string DeviceName,
+    JsonElement AttestationResponse);
+
+/// <summary>
+/// [PasskeyLoginOptionsRequest] MFA トークンに紐づくパスキー認証オプション生成リクエストレコードです。
+/// </summary>
+public sealed record PasskeyLoginOptionsRequest(string MfaToken);
+
+/// <summary>
+/// [PasskeyLoginOptionsResponse] パスキー認証用の WebAuthn RequestOptions およびチャレンジ識別子を返すレスポンスレコードです。
+/// </summary>
+public sealed record PasskeyLoginOptionsResponse(
+    string ChallengeId,
+    JsonElement Options);
+
+/// <summary>
+/// [PasskeyLoginVerifyRequest] クライアントが署名した Assertion 応答を検証してセッションを発行するリクエストレコードです。
+/// </summary>
+public sealed record PasskeyLoginVerifyRequest(
+    string ChallengeId,
+    string MfaToken,
+    JsonElement AssertionResponse);
 
 /// <summary>
 /// [AuthTokenResponse] 認証成功時にアクセストークンと有効期限を返すレスポンスレコードです。

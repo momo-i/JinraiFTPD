@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using FluentValidation;
@@ -37,6 +37,7 @@ public static class ManagementApiExtensions
         services.AddSingleton<PasswordHasher>();
         services.AddSingleton<TotpService>();
         services.AddSingleton<Ed25519Service>();
+        services.AddSingleton<WebAuthnPasskeyService>();
         services.AddSingleton<ManagementSessionService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
 

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API のセッション・MFA/Passkey チャレンジ・ブートストラップトークン管理サービス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Buffers.Text;
@@ -185,9 +185,36 @@ public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
             username,
             role,
             totpSecret,
-            _timeProvider.GetUtcNow().AddSeconds(60));
+            _timeProvider.GetUtcNow().AddMinutes(5));
         _mfaChallenges[mfaToken] = challenge;
         return challenge;
+    }
+
+    /// <summary>
+    /// [TryPeekMfaChallenge] MFA トークンを消費せずに存在および有効期限を検証します（パスキー開始時の TOTP フォールバック保持用）。
+    /// </summary>
+    /// <param name="mfaToken">検証対象の MFA トークン。</param>
+    /// <param name="challenge">トークンが有効な場合に出力されるチャレンジ情報。無効または期限切れ時は null。</param>
+    /// <returns>トークンが存在し有効期限内であれば true、それ以外は false。</returns>
+    /// <remarks>
+    /// 注意点：有効期限切れの場合はメモリから削除して false を返します。有効な場合は消費しないため、後から TOTP またはパスキー検証へ進めます。
+    /// </remarks>
+    public bool TryPeekMfaChallenge(string mfaToken, out PendingMfaChallenge? challenge)
+    {
+        if (string.IsNullOrWhiteSpace(mfaToken) || !_mfaChallenges.TryGetValue(mfaToken, out challenge))
+        {
+            challenge = null;
+            return false;
+        }
+
+        if (_timeProvider.GetUtcNow() > challenge.ExpiresAtUtc)
+        {
+            _mfaChallenges.TryRemove(mfaToken, out _);
+            challenge = null;
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
