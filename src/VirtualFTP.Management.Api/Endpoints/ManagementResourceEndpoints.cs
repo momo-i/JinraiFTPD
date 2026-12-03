@@ -725,30 +725,112 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            List<QuotaEntity> quotas = await db.Quotas.AsNoTracking().ToListAsync(ct);
-            return Results.Ok(quotas.Select(q => new QuotaDto(q.Id, q.PrincipalType, q.PrincipalId, q.MountId, q.MaxBytes, q.UsedBytesCached, q.ReservedBytes)));
+            List<QuotaEntity> quotas = await db.Quotas
+                .AsNoTracking()
+                .OrderByDescending(q => q.UpdatedAt)
+                .ToListAsync(ct);
+            return Results.Ok(quotas.Select(q => new QuotaDto(
+                q.Id,
+                q.PrincipalType,
+                q.PrincipalId,
+                q.MountId,
+                q.MaxBytes,
+                q.UsedBytesCached,
+                q.ReservedBytes,
+                q.UpdatedAt)));
         });
 
-        group.MapPut("/quotas", async (QuotaUpsertRequest req, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        group.MapPut("/quotas", async (QuotaUpsertRequest req, VirtualFtpDbContext db, IAuditLogService audit, HttpContext http, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            if (req.MaxBytes < 0)
-                return Results.BadRequest(new { error = "MaxBytes must be non-negative." });
-
-            var entity = new QuotaEntity
+            string rawType = InputSanitizer.TrimText(req.PrincipalType);
+            string? normalizedType = rawType.ToUpperInvariant() switch
             {
-                Id = Guid.CreateVersion7(),
-                PrincipalType = InputSanitizer.TrimText(req.PrincipalType),
-                PrincipalId = req.PrincipalId,
-                MountId = req.MountId,
-                MaxBytes = req.MaxBytes,
-                UpdatedAt = DateTimeOffset.UtcNow,
+                "USER" => "User",
+                "GROUP" => "Group",
+                _ => null,
             };
-            db.Quotas.Add(entity);
+            if (normalizedType is null)
+                return Results.BadRequest(new { error = "対象種別 (principalType) は User または Group を指定してください。" });
+            if (req.PrincipalId == Guid.Empty)
+                return Results.BadRequest(new { error = "有効な対象 (principalId) を選択してください。" });
+            if (req.MaxBytes < 0)
+                return Results.BadRequest(new { error = "上限バイト数 (maxBytes) は 0 以上を指定してください。" });
+
+            QuotaEntity? existing = await db.Quotas
+                .FirstOrDefaultAsync(q =>
+                    q.PrincipalType == normalizedType
+                    && q.PrincipalId == req.PrincipalId
+                    && q.MountId == req.MountId, ct);
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            QuotaEntity entity;
+            if (existing is not null)
+            {
+                existing.MaxBytes = req.MaxBytes;
+                existing.UpdatedAt = now;
+                entity = existing;
+            }
+            else
+            {
+                entity = new QuotaEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    PrincipalType = normalizedType,
+                    PrincipalId = req.PrincipalId,
+                    MountId = req.MountId,
+                    MaxBytes = req.MaxBytes,
+                    UpdatedAt = now,
+                };
+                db.Quotas.Add(entity);
+            }
+
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new QuotaDto(entity.Id, entity.PrincipalType, entity.PrincipalId, entity.MountId, entity.MaxBytes, entity.UsedBytesCached, entity.ReservedBytes));
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "QUOTA_UPSERT",
+                $"{normalizedType}:{req.PrincipalId}",
+                "Success",
+                $"{{\"maxBytes\":{entity.MaxBytes}}}"), ct);
+
+            return Results.Ok(new QuotaDto(
+                entity.Id,
+                entity.PrincipalType,
+                entity.PrincipalId,
+                entity.MountId,
+                entity.MaxBytes,
+                entity.UsedBytesCached,
+                entity.ReservedBytes,
+                entity.UpdatedAt));
+        });
+
+        group.MapDelete("/quotas/{id:guid}", async (Guid id, VirtualFtpDbContext db, IAuditLogService audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            QuotaEntity? entity = await db.Quotas.FirstOrDefaultAsync(q => q.Id == id, ct);
+            if (entity is null)
+                return Results.NotFound(new { error = "指定された Quota 設定が見つかりません。" });
+
+            string target = $"{entity.PrincipalType}:{entity.PrincipalId}";
+            db.Quotas.Remove(entity);
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "QUOTA_DELETE",
+                target,
+                "Success",
+                $"{{\"quotaId\":\"{id:D}\"}}"), ct);
+
+            return Results.NoContent();
         });
 
         // Settings
@@ -925,8 +1007,10 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            int deleted = gc is not null ? await gc.RunGarbageCollectionCycleAsync(ct) : 0;
-            return Results.Ok(new { deletedTempFiles = deleted });
+            TempFileGcCycleResult res = gc is not null
+                ? await gc.RunGarbageCollectionCycleDetailedAsync(ct)
+                : new TempFileGcCycleResult(0, 0, DateTimeOffset.UtcNow);
+            return Results.Ok(new TempGcRunResponse(res.DeletedFiles, res.FreedBytes, res.ExecutedAtUtc));
         });
 
         // Certificates (Private key is never returned)

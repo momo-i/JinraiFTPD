@@ -96,7 +96,9 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     - 左ペイン：登録済み `virtual path` 一覧＋`追加`（2ステップ新規マウントウィザード）＋`削除`。
     - 右ペイン：`;` 区切り複数物理パス＋`+`追加補助、仮想パス、オーナーユーザー/グループ選択、3区分×4権限の基本アクセス権マトリクス、Disk Quota (KB) / DL・UL 帯域制限 / CWD・LIST 強制、保存。
     - 下部折りたたみセクション：「個別ユーザー・グループ詳細 ACL 設定」（ユーザー/グループ・マウント候補ドロップダウン選択＋登録済み名前解決一覧）。
-  - `SCR-032` Quota使用状況＆一時ファイル手動GC
+  - `SCR-032` **Quota設定 ＆ 一時ファイル手動GC（2カード統合構成・Web UI / Desktop 両対応）**：
+    - **上段カード「ストレージ Quota（容量制限）管理」**：`User`/`Group` 種別と `GET /api/v1/users`・`/api/v1/groups` 由来の名前選択ドロップダウン（GUID 手入力廃止）、`MB`/`GB`/`TB` 単位選択＋`無制限 (0)` チェック＋クイックプリセット（`100 MB` / `1 GB` / `10 GB` / `100 GB`）でバイト換算保存（`PUT /api/v1/quotas`：既存 `(PrincipalType, PrincipalId, MountId)` は上書き更新し `QUOTA_UPSERT` 監査ログ記録）。インライン緑/赤フィードバック通知とスティッキー/固定ヘッダ一覧テーブル（対象種別バッジ・名前解決・可読容量・使用率プログレスバー・`displayTimeZone` 変換更新日時・編集/確認付き削除 `DELETE /api/v1/quotas/{id}`・0件案内「設定されている Quota はありません」）を備える。
+    - **下段カード「一時ファイル手動 GC（ガベージコレクション）」**：説明と実行中無効化制御付き `手動 GC を実行` ボタン（`POST /api/v1/maintenance/gc-temp` → `deletedTempFiles`, `freedBytes`, `executedAtUtc`）および結果サマリーカード（成功/エラーバッジ・実行日時［`displayTimeZone` 変換］・削除ファイル数・解放容量・折りたたみ Raw JSON）を表示する。
 - **システム・監査**：
   - `SCR-040` **FTP/FTPS サーバー全体設定（RaidenFTPD 高密度3ブロック統合構成）**：
     - DB一元管理方針に基づき、外部ファイルパス指定欄（VFSファイル・ユーザー/グループファイル・IP許可ファイル）および匿名（Anonymous）許可は搭載しない。

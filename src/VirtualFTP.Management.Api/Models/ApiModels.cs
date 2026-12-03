@@ -446,7 +446,8 @@ public sealed record QuotaDto(
     Guid? MountId,
     long MaxBytes,
     long UsedBytesCached,
-    long ReservedBytes);
+    long ReservedBytes,
+    DateTimeOffset? UpdatedAtUtc = null);
 
 /// <summary>
 /// [QuotaUpsertRequest] ディスククォータの作成・更新リクエストレコードです。
@@ -456,6 +457,14 @@ public sealed record QuotaUpsertRequest(
     Guid PrincipalId,
     Guid? MountId,
     long MaxBytes);
+
+/// <summary>
+/// [TempGcRunResponse] 一時ファイル手動 GC 実行結果のレスポンスレコードです。
+/// </summary>
+public sealed record TempGcRunResponse(
+    int DeletedTempFiles,
+    long FreedBytes,
+    DateTimeOffset ExecutedAtUtc);
 
 /// <summary>
 /// [ServerSettingsDto] FTP/FTPS サーバー全体設定を表す DTO レコードです。

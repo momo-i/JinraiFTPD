@@ -184,7 +184,22 @@ public sealed record DesktopAclEntry(
 /// <summary>
 /// ユーザーまたはグループのディスククォータ情報を表すレコードです。
 /// </summary>
-public sealed record DesktopQuota(Guid Id, string PrincipalType, Guid PrincipalId, long MaxBytes, long UsedBytesCached);
+public sealed record DesktopQuota(
+    Guid Id,
+    string PrincipalType,
+    Guid PrincipalId,
+    long MaxBytes,
+    long UsedBytesCached,
+    long ReservedBytes = 0,
+    DateTimeOffset? UpdatedAtUtc = null);
+
+/// <summary>
+/// 一時ファイル手動 GC 実行結果のサマリーを表すレコードです。
+/// </summary>
+public sealed record DesktopTempGcResult(
+    int DeletedTempFiles,
+    long FreedBytes,
+    DateTimeOffset ExecutedAtUtc);
 
 /// <summary>
 /// FTP/FTPS サーバーおよび管理 API の動作設定全体を表すレコードです。
@@ -1467,8 +1482,60 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <remarks>
     /// 注意点：mountId は null（グローバルクォータ）として送信されます。
     /// </remarks>
-    public async Task<bool> UpsertQuotaAsync(string principalType, Guid principalId, long maxBytes, CancellationToken ct = default) =>
-        (await httpClient.PutAsJsonAsync("/api/v1/quotas", new { principalType, principalId, mountId = (Guid?)null, maxBytes }, ct)).IsSuccessStatusCode;
+    public async Task<bool> UpsertQuotaAsync(string principalType, Guid principalId, long maxBytes, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PutAsJsonAsync("/api/v1/quotas", new { principalType, principalId, mountId = (Guid?)null, maxBytes }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [DeleteQuotaAsync] 指定された識別子の Quota 設定を削除します。
+    /// </summary>
+    /// <param name="quotaId">削除対象 Quota の GUID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除成功時は true、それ以外は false。</returns>
+    public async Task<bool> DeleteQuotaAsync(Guid quotaId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.DeleteAsync($"/api/v1/quotas/{quotaId}", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [RunTempGcDetailedAsync] サーバーの一時アップロードファイルガベージコレクションを即時実行し、削除件数・解放サイズ・実行時刻を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>GC 実行結果サマリー。失敗時は null。</returns>
+    public async Task<DesktopTempGcResult?> RunTempGcDetailedAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.PostAsync("/api/v1/maintenance/gc-temp", null, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopTempGcResult>(cancellationToken: ct);
+    }
 
     /// <summary>
     /// [RunTempGcAsync] サーバーの一時アップロードファイルガベージコレクションを即時実行します。
@@ -1479,7 +1546,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// 注意点：特になし。
     /// </remarks>
     public async Task<bool> RunTempGcAsync(CancellationToken ct = default) =>
-        (await httpClient.PostAsync("/api/v1/maintenance/gc-temp", null, ct)).IsSuccessStatusCode;
+        (await RunTempGcDetailedAsync(ct)) is not null;
 
     /// <summary>
     /// [GetSettingsAsync] サーバーの現在の全体設定を取得します。

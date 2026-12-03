@@ -3,7 +3,7 @@
 // 機能概要   : 有効なマウント上に残存する期限切れ一時ファイルを定期回収し監査ログを記録するバックグラウンドサービス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using Microsoft.Extensions.Hosting;
@@ -24,6 +24,14 @@ namespace VirtualFTP.Infrastructure.BackgroundServices;
 /// 注意点：特になし。
 /// </remarks>
 public sealed record TempFileGcMountTarget(Guid MountId, IStorageProvider StorageProvider);
+
+/// <summary>
+/// [TempFileGcCycleResult] 1 回分の一時ファイル GC 実行結果サマリーを表します。
+/// </summary>
+/// <param name="DeletedFiles">削除に成功した一時ファイル件数。</param>
+/// <param name="FreedBytes">解放された合計サイズ（バイト）。</param>
+/// <param name="ExecutedAtUtc">実行完了時刻（UTC）。</param>
+public sealed record TempFileGcCycleResult(int DeletedFiles, long FreedBytes, DateTimeOffset ExecutedAtUtc);
 
 /// <summary>
 /// 有効化されているマウントのストレージプロバイダ一覧を取得するためのアクセサインターフェースです。
@@ -133,8 +141,17 @@ public sealed class TempFileGarbageCollectorService(
     /// 注意点：削除成功ごとにファイル削除と監査ログ永続化の副作用が発生します。削除失敗時は警告ログを出力して処理を継続します。
     /// </remarks>
     public async Task<int> RunGarbageCollectionCycleAsync(CancellationToken ct = default)
+        => (await RunGarbageCollectionCycleDetailedAsync(ct)).DeletedFiles;
+
+    /// <summary>
+    /// [RunGarbageCollectionCycleDetailedAsync] 全有効マウントを走査し、削除件数・解放バイト数・実行時刻（UTC）を返します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除件数および解放サイズを含む実行サマリー。</returns>
+    public async Task<TempFileGcCycleResult> RunGarbageCollectionCycleDetailedAsync(CancellationToken ct = default)
     {
         int deletedCount = 0;
+        long freedBytes = 0;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         IReadOnlyList<TempFileGcMountTarget> mounts = await mountStorageAccessor.GetEnabledMountsAsync(ct);
 
@@ -160,6 +177,7 @@ public sealed class TempFileGarbageCollectorService(
                 if (deleteResult.IsSuccess)
                 {
                     deletedCount++;
+                    freedBytes += Math.Max(0L, tempEntry.SizeBytes);
                     await auditLogService.RecordAsync(
                         new AuditLogEntryInput(
                             ActorType: "SystemGC",
@@ -181,7 +199,7 @@ public sealed class TempFileGarbageCollectorService(
             }
         }
 
-        return deletedCount;
+        return new TempFileGcCycleResult(deletedCount, freedBytes, now);
     }
 
     /// <summary>
