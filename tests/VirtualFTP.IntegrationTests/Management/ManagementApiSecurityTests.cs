@@ -27,6 +27,9 @@ using Org.BouncyCastle.Crypto.Generators;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
 using Org.BouncyCastle.Security;
+using VirtualFTP.Application.Auditing;
+using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core;
 using VirtualFTP.Host;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -98,11 +101,11 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// [ST007_FiveConsecutiveFailedLogins_LockOutAdminAndRecordAuditLog] 5 回連続のログイン失敗で管理者アカウントがロックアウト（423 Locked）され監査ログが記録されることを検証します。
+    /// [ST007_FiveConsecutiveFailedLogins_LockOutAdminAndRecordAuditLog] 5 回連続のログイン失敗で管理者アカウントがロックアウトされ、ユーザー列挙防止のため 401 が返され監査ログが記録されることを検証します。
     /// </summary>
     /// <returns>非同期テストの完了を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：ロックアウト中は正しいパスワードでも 423 Locked が返されます。
+    /// 注意点：ロックアウト中も攻撃者へロック状態を知られないよう、通常の認証失敗と同じ HTTP 401 応答を返します。
     /// </remarks>
     [Fact]
     public async Task ST007_FiveConsecutiveFailedLogins_LockOutAdminAndRecordAuditLog()
@@ -133,19 +136,28 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         HttpResponseMessage fifthFail = await _client!.PostAsJsonAsync(
             "/api/v1/auth/login",
             new LoginRequest("locktest", "WrongPass!"));
-        fifthFail.StatusCode.Should().Be(HttpStatusCode.Locked);
+        fifthFail.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
-        // Even correct password is rejected while locked out
+        // Even correct password is rejected with indistinguishable 401 while locked out
         HttpResponseMessage duringLock = await _client!.PostAsJsonAsync(
             "/api/v1/auth/login",
             new LoginRequest("locktest", "CorrectPass!123"));
-        duringLock.StatusCode.Should().Be(HttpStatusCode.Locked);
+        duringLock.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        string duringLockBody = await duringLock.Content.ReadAsStringAsync();
+        duringLockBody.Should().Contain("ユーザー名またはパスワードが正しくありません");
 
         using (IServiceScope scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            AdminUserEntity? lockedAdmin = await db.AdminUsers.FirstOrDefaultAsync(a => a.Username == "locktest");
+            lockedAdmin.Should().NotBeNull();
+            lockedAdmin!.IsLocked.Should().BeTrue();
+            lockedAdmin.FailedLoginCount.Should().Be(5);
+
             bool hasLockAudit = await db.AuditLogs.AnyAsync(a => a.Action == "ADMIN_LOCKOUT");
             hasLockAudit.Should().BeTrue();
+            bool hasLockedAttemptAudit = await db.AuditLogs.AnyAsync(a => a.Action == "ADMIN_LOGIN_LOCKED");
+            hasLockedAttemptAudit.Should().BeTrue();
         }
     }
 
@@ -915,6 +927,272 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
             deniedAudits.Should().HaveCountGreaterThanOrEqualTo(2);
             deniedAudits.Should().Contain(a => a.TargetResource == "/api/v1/settings" && a.Result == "Denied");
         }
+    }
+
+    /// <summary>
+    /// [ST014_AccountLockout_AdminMfaFtpUnlockAndCliRecovery] 管理画面 TOTP ロックアウト、時間経過自動解除、UI ロック解除 RBAC、FTPS 認証ロックアウト/即時解除、および CLI リカバリーを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    [Fact]
+    public async Task ST014_AccountLockout_AdminMfaFtpUnlockAndCliRecovery()
+    {
+        Guid superAdminId = Guid.CreateVersion7();
+        Guid operatorId = Guid.CreateVersion7();
+        Guid mfaAdminId = Guid.CreateVersion7();
+        Guid ftpUserId = Guid.CreateVersion7();
+        string totpSecret;
+
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+            var totp = scope.ServiceProvider.GetRequiredService<TotpService>();
+            totpSecret = totp.GenerateSecretBase32();
+
+            db.AdminUsers.AddRange(
+                new AdminUserEntity
+                {
+                    Id = superAdminId,
+                    Username = "super_lock",
+                    PasswordHash = hasher.HashPassword("SuperLock!123"),
+                    Role = ManagementRbac.RoleSuperAdmin,
+                    TotpEnabled = false,
+                },
+                new AdminUserEntity
+                {
+                    Id = operatorId,
+                    Username = "op_lock",
+                    PasswordHash = hasher.HashPassword("OpLock!12345"),
+                    Role = ManagementRbac.RoleOperator,
+                    TotpEnabled = false,
+                },
+                new AdminUserEntity
+                {
+                    Id = mfaAdminId,
+                    Username = "mfa_lock",
+                    PasswordHash = hasher.HashPassword("MfaLock!1234"),
+                    Role = ManagementRbac.RoleOperator,
+                    TotpSecretEnc = totpSecret,
+                    TotpEnabled = true,
+                });
+
+            db.FtpUsers.Add(new FtpUserEntity
+            {
+                Id = ftpUserId,
+                Username = "ftplockuser",
+                PasswordHash = hasher.HashPassword("FtpUser!1234"),
+                IsEnabled = true,
+                HomeVirtualPath = "/",
+            });
+
+            await db.SaveChangesAsync();
+        }
+
+        // Login SuperAdmin & Operator
+        LoginResponse superLogin = (await (await _client!.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("super_lock", "SuperLock!123"))).Content.ReadFromJsonAsync<LoginResponse>())!;
+        LoginResponse opLogin = (await (await _client!.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("op_lock", "OpLock!12345"))).Content.ReadFromJsonAsync<LoginResponse>())!;
+
+        // 1) Configure lockout threshold = 2 (admin: 24h auto-unlock, ftp: permanent) via PUT /api/v1/settings
+        var settingsUpdate = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10,
+            AdminLockoutEnabled: true,
+            AdminMaxFailedAttempts: 2,
+            AdminLockoutDurationHours: 24,
+            FtpLockoutEnabled: true,
+            FtpMaxFailedAttempts: 2,
+            FtpLockoutDurationHours: 0);
+
+        using (var putReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            putReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superLogin.AccessToken);
+            putReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            putReq.Content = JsonContent.Create(settingsUpdate);
+            HttpResponseMessage putResp = await _client!.SendAsync(putReq);
+            putResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // 2) TOTP consecutive failures lock mfa_lock and return generic 401
+        HttpResponseMessage mfaPwOk = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("mfa_lock", "MfaLock!1234"));
+        mfaPwOk.StatusCode.Should().Be(HttpStatusCode.OK);
+        LoginResponse mfaChallenge = (await mfaPwOk.Content.ReadFromJsonAsync<LoginResponse>())!;
+        mfaChallenge.RequiresMfa.Should().BeTrue();
+        string mfaToken = mfaChallenge.MfaToken!;
+
+        string wrongCode;
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var totp = scope.ServiceProvider.GetRequiredService<TotpService>();
+            long step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+            HashSet<string> validWindow =
+            [
+                totp.ComputeCode(totpSecret, step - 1),
+                totp.ComputeCode(totpSecret, step),
+                totp.ComputeCode(totpSecret, step + 1),
+            ];
+            wrongCode = Enumerable.Range(0, 100)
+                .Select(i => i.ToString("000000"))
+                .First(c => !validWindow.Contains(c));
+        }
+
+        HttpResponseMessage totpFail1 = await _client.PostAsJsonAsync("/api/v1/auth/totp", new TotpVerifyRequest(mfaToken, wrongCode));
+        totpFail1.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        HttpResponseMessage totpFail2 = await _client.PostAsJsonAsync("/api/v1/auth/totp", new TotpVerifyRequest(mfaToken, wrongCode));
+        totpFail2.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Next password attempt is denied with generic 401 while locked
+        HttpResponseMessage mfaDuringLock = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("mfa_lock", "MfaLock!1234"));
+        mfaDuringLock.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 3) Admin unlock RBAC: Operator -> 403, SuperAdmin -> 200
+        using (var opUnlockReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/admin/users/{mfaAdminId}/unlock"))
+        {
+            opUnlockReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opLogin.AccessToken);
+            opUnlockReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage opUnlockResp = await _client.SendAsync(opUnlockReq);
+            opUnlockResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        using (var superUnlockReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/admin/users/{mfaAdminId}/unlock"))
+        {
+            superUnlockReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superLogin.AccessToken);
+            superUnlockReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage superUnlockResp = await _client.SendAsync(superUnlockReq);
+            superUnlockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            AdminUserDto? unlockedDto = await superUnlockResp.Content.ReadFromJsonAsync<AdminUserDto>();
+            unlockedDto!.IsLocked.Should().BeFalse();
+            unlockedDto.FailedLoginCount.Should().Be(0);
+        }
+
+        // Verify valid login + TOTP works cleanly after unlock
+        LoginResponse mfaChallenge2 = (await (await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("mfa_lock", "MfaLock!1234"))).Content.ReadFromJsonAsync<LoginResponse>())!;
+        string validCode;
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var totp = scope.ServiceProvider.GetRequiredService<TotpService>();
+            validCode = totp.ComputeCode(totpSecret, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        }
+        HttpResponseMessage totpOk = await _client.PostAsJsonAsync(
+            "/api/v1/auth/totp",
+            new TotpVerifyRequest(mfaChallenge2.MfaToken!, validCode));
+        totpOk.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 4) Expired LockedUntil auto-unlocks on next login
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            AdminUserEntity opEntity = await db.AdminUsers.FirstAsync(a => a.Id == operatorId);
+            opEntity.IsLocked = true;
+            opEntity.FailedLoginCount = 5;
+            opEntity.LockedUntil = DateTimeOffset.UtcNow.AddMinutes(-10);
+            await db.SaveChangesAsync();
+        }
+
+        HttpResponseMessage expiredUnlockLogin = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("op_lock", "OpLock!12345"));
+        expiredUnlockLogin.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 5) FTPS DbUserAuthenticator lockout -> HTTP 530 mapped ErrorCode -> Operator unlock -> immediate success
+        var scopeFactory = _app.Services.GetRequiredService<IServiceScopeFactory>();
+        var pwHasher = _app.Services.GetRequiredService<PasswordHasher>();
+        var lockoutSvc = _app.Services.GetRequiredService<AccountLockoutPolicyService>();
+        var telemetrySvc = _app.Services.GetService<IDashboardTelemetryService>();
+        var ftpAuth = new DbUserAuthenticator(scopeFactory, pwHasher, lockoutSvc, telemetrySvc);
+
+        (await ftpAuth.AuthenticateAsync("ftplockuser", "WrongPass1", "10.1.2.3")).IsSuccess.Should().BeFalse();
+        (await ftpAuth.AuthenticateAsync("ftplockuser", "WrongPass2", "10.1.2.3")).IsSuccess.Should().BeFalse();
+
+        var ftpWhileLocked = await ftpAuth.AuthenticateAsync("ftplockuser", "FtpUser!1234", "10.1.2.3");
+        ftpWhileLocked.IsSuccess.Should().BeFalse();
+        ftpWhileLocked.ErrorCode.Should().Be(ErrorCode.AuthInvalidCredentials);
+
+        using (var ftpUnlockReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/ftp/users/{ftpUserId}/unlock"))
+        {
+            ftpUnlockReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opLogin.AccessToken);
+            ftpUnlockReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            HttpResponseMessage ftpUnlockResp = await _client.SendAsync(ftpUnlockReq);
+            ftpUnlockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            FtpUserDto? unlockedFtp = await ftpUnlockResp.Content.ReadFromJsonAsync<FtpUserDto>();
+            unlockedFtp!.IsLocked.Should().BeFalse();
+            unlockedFtp.FailedLoginCount.Should().Be(0);
+        }
+
+        var ftpAfterUnlock = await ftpAuth.AuthenticateAsync("ftplockuser", "FtpUser!1234", "10.1.2.3");
+        ftpAfterUnlock.IsSuccess.Should().BeTrue();
+
+        // 6) CLI Recovery subcommands (reject plaintext --password flag, unlock, and reset-password)
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+
+            AdminUserEntity superEntity = await db.AdminUsers.FirstAsync(a => a.Id == superAdminId);
+            superEntity.IsLocked = true;
+            superEntity.FailedLoginCount = 5;
+            superEntity.LockedUntil = null;
+            await db.SaveChangesAsync();
+
+            using var errWriter = new StringWriter();
+            using var outWriter = new StringWriter();
+            int rejectExit = await AdminRecoveryCli.ExecuteWithContextAsync(
+                ["admin", "reset-password", "--user", "super_lock", "--password", "Plaintext!123"],
+                db,
+                hasher,
+                audit,
+                _ => "Ignored!12345",
+                outWriter,
+                errWriter);
+            rejectExit.Should().Be(1);
+            errWriter.ToString().Should().Contain("コマンドライン引数で平文パスワードを渡すことは禁止されています");
+
+            int unlockExit = await AdminRecoveryCli.ExecuteWithContextAsync(
+                ["admin", "unlock", "--user", "super_lock"],
+                db,
+                hasher,
+                audit,
+                null,
+                outWriter,
+                errWriter);
+            unlockExit.Should().Be(0);
+
+            int resetExit = await AdminRecoveryCli.ExecuteWithContextAsync(
+                ["admin", "reset-password", "--user", "super_lock"],
+                db,
+                hasher,
+                audit,
+                _ => "RecoveredPass!2026",
+                outWriter,
+                errWriter);
+            resetExit.Should().Be(0);
+
+            bool hasCliAudit = await db.AuditLogs.AnyAsync(a => a.Action == "CLI_RECOVERY" && a.ActorType == "CLI");
+            hasCliAudit.Should().BeTrue();
+        }
+
+        HttpResponseMessage recoveredLogin = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("super_lock", "RecoveredPass!2026"));
+        recoveredLogin.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
 

@@ -98,7 +98,22 @@ public sealed record DesktopUserGridRow(
     string LastOnlineText,
     string UpText,
     string DownText,
-    DesktopFtpUser Raw);
+    DesktopFtpUser Raw,
+    bool IsLocked = false,
+    string LockStatusText = "正常");
+
+/// <summary>
+/// [DesktopAdminUserRow] 管理者一覧グリッドの1行分の表示項目を表します。
+/// </summary>
+public sealed record DesktopAdminUserRow(
+    Guid Id,
+    string Username,
+    string Role,
+    bool TotpEnabled,
+    int FailedLoginCount,
+    bool IsLocked,
+    string LockStatusText,
+    bool CanUnlock);
 
 /// <summary>
 /// [MainWindowViewModel] 管理デスクトップアプリの画面状態、認証セッション、および各管理機能のコマンドを提供するViewModelです。
@@ -842,6 +857,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _settingRestartNoticeMessage = string.Empty;
     [ObservableProperty] private string _settingCurrentClientIp = "-";
     [ObservableProperty] private bool _settingManagementAlwaysAllowLocalhost = true;
+    [ObservableProperty] private bool _settingAdminLockoutEnabled = true;
+    [ObservableProperty] private int _settingAdminMaxFailedAttempts = 5;
+    [ObservableProperty] private int _settingAdminLockoutDurationHours;
+    [ObservableProperty] private bool _settingFtpLockoutEnabled = true;
+    [ObservableProperty] private int _settingFtpMaxFailedAttempts = 5;
+    [ObservableProperty] private int _settingFtpLockoutDurationHours;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasWildcardManagementAcl))]
@@ -945,6 +966,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<DesktopQuota> Quotas { get; } = [];
     public ObservableCollection<DesktopCertificate> Certificates { get; } = [];
     public ObservableCollection<DesktopAdminUser> AdminUsers { get; } = [];
+    public ObservableCollection<DesktopAdminUserRow> AdminUserRows { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> Passkeys { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> BootstrapRegisteredPasskeys { get; } = [];
     public ObservableCollection<DesktopAuditLog> AuditLogs { get; } = [];
@@ -1360,6 +1382,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-042")
         {
             UpdatePasskeyAvailability();
+            _ = LoadAdminUsersAsync();
             _ = LoadPasskeysAsync();
         }
     }
@@ -2570,13 +2593,66 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 u.LastOnlineAtUtc?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") ?? "never",
                 FormatBytes(u.UploadedBytes),
                 FormatBytes(u.DownloadedBytes),
-                u));
+                u,
+                u.IsLocked,
+                FormatLockStatusText(u.IsLocked, u.LockedUntilUtc)));
         }
 
         if (prevSelected is not null)
         {
             SelectedUserRow = UserGridRows.FirstOrDefault(r => r.Id == prevSelected);
         }
+    }
+
+    /// <summary>
+    /// [UnlockSelectedFtpUserAsync] 選択中の FTP ユーザーのアカウントロックを解除し一覧を再読み込みします。
+    /// </summary>
+    [RelayCommand]
+    public Task UnlockSelectedFtpUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (SelectedUserRow is null)
+        {
+            OperationFeedback = "ロック解除する FTP ユーザーを選択してください。";
+            return;
+        }
+
+        bool ok = await _apiClient.UnlockFtpUserAsync(SelectedUserRow.Id, ct);
+        if (!ok)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "FTP ユーザーのロック解除に失敗しました。";
+            return;
+        }
+
+        string uname = SelectedUserRow.Username;
+        await LoadUsersAsync(ct);
+        OperationFeedback = $"FTP ユーザー '{uname}' のロックを解除しました。";
+    });
+
+    /// <summary>
+    /// [FormatLockStatusText] ロック中フラグおよび解除予定時刻から表示用ステータス文字列を生成します。
+    /// </summary>
+    public static string FormatLockStatusText(bool isLocked, DateTimeOffset? lockedUntilUtc)
+    {
+        if (!isLocked)
+        {
+            return "正常";
+        }
+
+        if (!lockedUntilUtc.HasValue)
+        {
+            return "ロック中（無期限）";
+        }
+
+        TimeSpan remaining = lockedUntilUtc.Value - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero)
+        {
+            return "正常";
+        }
+
+        int totalMin = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
+        int hrs = totalMin / 60;
+        int mins = totalMin % 60;
+        return $"ロック中（残り {hrs}時間{mins}分）";
     }
 
     /// <summary>
@@ -3721,6 +3797,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingManagementAllowedClientsText = string.Join(
             Environment.NewLine,
             d.ManagementAllowedClients ?? ["127.0.0.1", "::1"]);
+        SettingAdminLockoutEnabled = d.AdminLockoutEnabled;
+        SettingAdminMaxFailedAttempts = d.AdminMaxFailedAttempts > 0 ? d.AdminMaxFailedAttempts : 5;
+        SettingAdminLockoutDurationHours = Math.Max(0, d.AdminLockoutDurationHours);
+        SettingFtpLockoutEnabled = d.FtpLockoutEnabled;
+        SettingFtpMaxFailedAttempts = d.FtpMaxFailedAttempts > 0 ? d.FtpMaxFailedAttempts : 5;
+        SettingFtpLockoutDurationHours = Math.Max(0, d.FtpLockoutDurationHours);
         SettingRestartNoticeMessage = string.Empty;
         SettingRequireProtP = d.RequireProtP;
         SettingPasvExternalIp = d.PasvExternalIp ?? string.Empty;
@@ -3856,7 +3938,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ManagementBindAddresses: mgmtBindAddrs,
             ManagementPort: SettingHttpsPort,
             ManagementAllowedClients: ReadManagementAllowedClientsFromUi(),
-            ManagementAlwaysAllowLocalhost: SettingManagementAlwaysAllowLocalhost), ct);
+            ManagementAlwaysAllowLocalhost: SettingManagementAlwaysAllowLocalhost,
+            AdminLockoutEnabled: SettingAdminLockoutEnabled,
+            AdminMaxFailedAttempts: SettingAdminMaxFailedAttempts,
+            AdminLockoutDurationHours: SettingAdminLockoutDurationHours,
+            FtpLockoutEnabled: SettingFtpLockoutEnabled,
+            FtpMaxFailedAttempts: SettingFtpMaxFailedAttempts,
+            FtpLockoutDurationHours: SettingFtpLockoutDurationHours), ct);
 
         if (saved is null)
         {
@@ -3976,7 +4064,63 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         bool ok = await _apiClient.CreateAdminUserAsync(NewAdminUsername, NewAdminPassword, NewAdminRole, ct);
         OperationFeedback = ok ? "Admin user created." : "Failed to create admin user.";
+        if (ok)
+        {
+            await LoadAdminUsersInternalAsync(ct);
+        }
     });
+
+    /// <summary>
+    /// [LoadAdminUsersAsync] 管理者ユーザー一覧を取得して AdminUserRows へ反映します。
+    /// </summary>
+    [RelayCommand]
+    public Task LoadAdminUsersAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        await LoadAdminUsersInternalAsync(ct);
+        OperationFeedback = $"管理者一覧を更新しました ({AdminUserRows.Count} 件)。";
+    });
+
+    /// <summary>
+    /// [UnlockAdminUserAsync] 指定された管理者アカウントのロックを解除し一覧を再読み込みします（SuperAdmin 専用）。
+    /// </summary>
+    [RelayCommand]
+    public Task UnlockAdminUserAsync(DesktopAdminUserRow? row, CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        bool ok = await _apiClient.UnlockAdminUserAsync(row.Id, ct);
+        if (!ok)
+        {
+            OperationFeedback = _apiClient.LastErrorMessage ?? "管理者アカウントのロック解除に失敗しました。";
+            return;
+        }
+
+        await LoadAdminUsersInternalAsync(ct);
+        OperationFeedback = $"管理者 '{row.Username}' のロックを解除しました。";
+    });
+
+    private async Task LoadAdminUsersInternalAsync(CancellationToken ct)
+    {
+        IReadOnlyList<DesktopAdminUser> admins = await _apiClient.GetAdminUsersAsync(ct);
+        AdminUsers.Clear();
+        AdminUserRows.Clear();
+        foreach (DesktopAdminUser a in admins)
+        {
+            AdminUsers.Add(a);
+            AdminUserRows.Add(new DesktopAdminUserRow(
+                a.Id,
+                a.Username,
+                a.Role,
+                a.TotpEnabled,
+                a.FailedLoginCount,
+                a.IsLocked,
+                FormatLockStatusText(a.IsLocked, a.LockedUntilUtc),
+                CanAdminister && a.IsLocked));
+        }
+    }
 
     /// <summary>
     /// [LoadPasskeysAsync] ログイン中の管理者アカウントに登録されているパスキー一覧を読み込みます。

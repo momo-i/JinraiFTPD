@@ -252,6 +252,22 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
                 return alwaysLocal || x.ManagementAllowedClients is null || x.ManagementAllowedClients.Any(e => !string.IsNullOrWhiteSpace(e));
             })
             .WithMessage("ローカルホスト許可が無効な場合、管理画面アクセス許可リストに 1 件以上のエントリが必要です。");
+
+        RuleFor(x => x.AdminMaxFailedAttempts)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 1000)
+            .WithMessage("管理画面アカウントロック閾値 (adminMaxFailedAttempts) は 1〜1000 回で指定してください。");
+
+        RuleFor(x => x.AdminLockoutDurationHours)
+            .Must(v => !v.HasValue || v.Value is >= 0 and <= 87_600)
+            .WithMessage("管理画面アカウントロック時間 (adminLockoutDurationHours) は 0（無期限）〜87600 時間で指定してください。");
+
+        RuleFor(x => x.FtpMaxFailedAttempts)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 1000)
+            .WithMessage("FTPS アカウントロック閾値 (ftpMaxFailedAttempts) は 1〜1000 回で指定してください。");
+
+        RuleFor(x => x.FtpLockoutDurationHours)
+            .Must(v => !v.HasValue || v.Value is >= 0 and <= 87_600)
+            .WithMessage("FTPS アカウントロック時間 (ftpLockoutDurationHours) は 0（無期限）〜87600 時間で指定してください。");
     }
 }
 

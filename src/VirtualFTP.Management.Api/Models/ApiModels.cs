@@ -307,7 +307,11 @@ public sealed record FtpUserDto(
     bool IgnoreIpCheck = false,
     bool IgnoreMaxUsersLimit = false,
     IReadOnlyList<string>? AllowedIpPatterns = null,
-    string Memo = "");
+    string Memo = "",
+    int FailedLoginCount = 0,
+    bool IsLocked = false,
+    DateTimeOffset? LockedUntilUtc = null,
+    DateTimeOffset? LastFailedLoginAtUtc = null);
 
 /// <summary>
 /// [FtpUserUpsertRequest] FTP ユーザーの作成・更新リクエストレコードです。
@@ -508,7 +512,13 @@ public sealed record ServerSettingsDto(
     bool RequiresRestart = false,
     IReadOnlyList<string>? ManagementAllowedClients = null,
     bool ManagementAlwaysAllowLocalhost = true,
-    string? CurrentClientIp = null);
+    string? CurrentClientIp = null,
+    bool AdminLockoutEnabled = true,
+    int AdminMaxFailedAttempts = 5,
+    int AdminLockoutDurationHours = 0,
+    bool FtpLockoutEnabled = true,
+    int FtpMaxFailedAttempts = 5,
+    int FtpLockoutDurationHours = 0);
 
 /// <summary>
 /// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
@@ -562,7 +572,13 @@ public sealed record ServerSettingsUpdateRequest(
     IReadOnlyList<string>? ManagementBindAddresses = null,
     int? ManagementPort = null,
     IReadOnlyList<string>? ManagementAllowedClients = null,
-    bool? ManagementAlwaysAllowLocalhost = null);
+    bool? ManagementAlwaysAllowLocalhost = null,
+    bool? AdminLockoutEnabled = null,
+    int? AdminMaxFailedAttempts = null,
+    int? AdminLockoutDurationHours = null,
+    bool? FtpLockoutEnabled = null,
+    int? FtpMaxFailedAttempts = null,
+    int? FtpLockoutDurationHours = null);
 
 /// <summary>
 /// [CertificateDto] 登録済み TLS 証明書のメタデータを表す DTO レコードです。
@@ -595,7 +611,9 @@ public sealed record AdminUserDto(
     string Role,
     bool TotpEnabled,
     int FailedLoginCount,
-    DateTimeOffset? LockedUntilUtc);
+    DateTimeOffset? LockedUntilUtc,
+    bool IsLocked = false,
+    DateTimeOffset? LastFailedLoginAtUtc = null);
 
 /// <summary>
 /// [AdminUserCreateRequest] 管理者ユーザー新規作成リクエストレコードです。

@@ -107,6 +107,20 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
                 ("ignore_max_users_limit", "INTEGER NOT NULL DEFAULT 0"),
                 ("allowed_ip_patterns", "TEXT NOT NULL DEFAULT ''"),
                 ("memo", "TEXT NOT NULL DEFAULT ''"),
+                ("failed_login_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
+                ("locked_until", "TEXT NULL"),
+                ("last_failed_login_at", "TEXT NULL"),
+            ],
+            ct);
+
+        await EnsureTableColumnsAsync(
+            "admin_users",
+            [
+                ("failed_login_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
+                ("locked_until", "TEXT NULL"),
+                ("last_failed_login_at", "TEXT NULL"),
             ],
             ct);
 
@@ -235,6 +249,10 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             b.Property(x => x.IgnoreMaxUsersLimit).HasColumnName("ignore_max_users_limit").HasDefaultValue(false);
             b.Property(x => x.AllowedIpPatterns).HasColumnName("allowed_ip_patterns").HasMaxLength(4096).HasDefaultValue(string.Empty);
             b.Property(x => x.Memo).HasColumnName("memo").HasMaxLength(2048).HasDefaultValue(string.Empty);
+            b.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
+            b.Property(x => x.IsLocked).HasColumnName("is_locked").HasDefaultValue(false);
+            b.Property(x => x.LockedUntil).HasColumnName("locked_until");
+            b.Property(x => x.LastFailedLoginAt).HasColumnName("last_failed_login_at");
             b.Property(x => x.CreatedAt).HasColumnName("created_at");
             b.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             b.HasIndex(x => x.Username).IsUnique();
@@ -387,7 +405,9 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             b.Property(x => x.TotpSecretEnc).HasColumnName("totp_secret_enc");
             b.Property(x => x.TotpEnabled).HasColumnName("totp_enabled").HasDefaultValue(false);
             b.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
+            b.Property(x => x.IsLocked).HasColumnName("is_locked").HasDefaultValue(false);
             b.Property(x => x.LockedUntil).HasColumnName("locked_until");
+            b.Property(x => x.LastFailedLoginAt).HasColumnName("last_failed_login_at");
             b.HasIndex(x => x.Username).IsUnique();
         });
     }

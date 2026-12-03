@@ -13,7 +13,11 @@
   - Web 管理 UI：`src/VirtualFTP.Management.Api/wwwroot/favicon.ico`（`<link rel="icon" type="image/x-icon" href="/favicon.ico" />`）および `src/VirtualFTP.Management.Api/wwwroot/app-icon.png`（`<link rel="icon" type="image/png">` およびヘッダー＆サイドバーのロゴ表示）。
 
 ## 1. 管理API (`VirtualFTP.Management.Api`) 多層認証・セッション維持・CSRF 仕様
-1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行［TTL 5分・`hasPasskeys` フラグ返却］、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。`totp_enabled || hasPasskeys` の場合に `requiresMfa: true` とし、連続5回失敗で15分ロックアウト。
+1. **Password + TOTP (MFA)**：`POST /api/v1/auth/login` → `POST /api/v1/auth/totp`（Argon2id検証後、短期MFAトークン発行［TTL 5分・`hasPasskeys` フラグ返却］、6桁TOTP ±30秒許容＋リプレイ防止またはリカバリーコード検証）。`totp_enabled || hasPasskeys` の場合に `requiresMfa: true` とする。
+   - **アカウントロックアウト ＆ ユーザー列挙防止**：`adminLockoutEnabled`（既定 `true`）有効時、パスワード認証または MFA 検証を合算して連続 `adminMaxFailedAttempts` 回（既定 `5`）失敗するとアカウントをロックする（`adminLockoutDurationHours` が `0` の場合は無期限、`> 0` の場合は現在時刻 + 時間後に自動解除、成功時は `failed_login_count` リセット）。ロック中も攻撃者へロック有無を推測させないため HTTP 応答は通常の認証失敗と同じ `401 Unauthorized`（「ユーザー名またはパスワードが正しくありません。」／「認証コードが正しくありません。」）とし、WARN テレメトリおよび監査ログ（`ADMIN_LOCKOUT` / `ADMIN_LOGIN_LOCKED` / `ADMIN_LOGIN_MFA_FAILED`）を記録する。
+   - **FTPS 認証ロックアウト**：`DbUserAuthenticator`（`VirtualFTP.Host`）も同様に `ftpLockoutEnabled`（既定 `true`）・`ftpMaxFailedAttempts`（既定 `5`）・`ftpLockoutDurationHours`（既定 `0`=無期限）を適用し、ロック中または試行上限到達時は `ErrorCode.AuthInvalidCredentials`（Rust Engine 側で `530 Login incorrect.` へマップ）を返却、WARN テレメトリおよび監査ログ（`FTP_USER_LOCKOUT` / `FTP_LOGIN_LOCKED` / `FTP_LOGIN_FAILED`）を記録する。
+   - **ロック解除 API**：`POST /api/v1/admin/users/{id}/unlock`（`SuperAdmin` 限定、`ADMIN_USER_UNLOCK` 監査ログ）および `POST /api/v1/ftp/users/{id}/unlock`（`Operator`/`SuperAdmin` 可、`FTP_USER_UNLOCK` 監査ログ。サーバー再起動不要で即時ログイン可能）。
+   - **CLI リカバリー（全最高権限ロック時救済）**：`VirtualFTP.Host.exe admin unlock --user <IDまたはユーザー名>` および `VirtualFTP.Host.exe admin reset-password --user <IDまたはユーザー名>`（Kestrel/エンジンを起動せず対話マスク入力2回＋複雑性チェックで解除/再設定、平文引数 `--password`/`-p`/`--pass` は明示拒否、監査ログ `CLI_RECOVERY` 記録）。
 2. **Passkey (WebAuthn / FIDO2：Windows Hello / セキュリティキー)**：`Fido2` 4.3.3 を用いて `WebAuthnPasskeyService` で実装（チャレンジ TTL 5分インメモリ保持・単回消費・RP ID はリクエスト `Host` から動的解決し、`Origin` ヘッダ一致かつ HTTPS または `localhost` を厳格検証、IP アドレス直接アクセス時は `400 BadRequest` 案内返却）。
    - 登録（認証済み管理者）：`POST /api/v1/auth/passkeys/register/options` → `/verify`（`admin_webauthn_credentials` へ保存＋監査ログ `PASSKEY_REGISTER`）。
    - 管理（認証済み管理者）：`GET /api/v1/auth/passkeys`・`DELETE /api/v1/auth/passkeys/{id}`（自アカウント所有資格情報のみ削除可＋監査ログ `PASSKEY_DELETE`）。
@@ -69,8 +73,8 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     - **右下ペイン（詳細インスペクター `設定`/`数（値）` 表）**：ルート選択時はサーバー全体ステータス9項目（`アドレス`, `LAN IP`, `ポート`, `最大ユーザー`, `タイムアウト`, `スタートアップ時間`, `サーバー状態`, `アウトプット`, `インプット`）、クライアント選択時はセッション詳細19項目（`接続元 IP`, 非同期キャッシュ `ドメイン`, `コメント`, `今のバーチャルディレクトリ`, DL/UL速度・累計, `トランスファー`, `クライアントタイプ`, `リアルタイムの速度`, `転送残り時間`, `接続時間`, `無活動時間`, `レート`, ユーザー累計転送量, `レベル`, `グループ`）を表示。
 - **ユーザー管理（旧 `SCR-020` / `SCR-021` / `SCR-022` を統合）**：
   - `SCR-020` **FTPユーザー管理（RaidenFTPD スタイル統合画面）**：
-    - 全8列（`user`, `lvl`, `group`, `enable`, `expiration`, `last online`, `up`, `down`［自動単位変換/`never`表示］）の列ヘッダークリック昇順・降順ソート対応「全ユーザー簡易リスト」。
-    - 下部アクションバー：`追加`（4ステップ新規ユーザー追加ウィザード起動・`自動` パスワード/レベル/VFSor個別ホーム/帯域・IP・3日一時アカウント設定）、`削除`、`更新`、`詳細編集`（または行ダブルクリック）、`許可` / `禁止` 即座切替（`PATCH /api/v1/users/{id}/status`）、`グループ変更`（グループ新規作成・削除モーダル連携）。
+    - 全9列（`user`, `lvl`, `group`, `enable`, `expiration`, `last online`, `up`, `down`［自動単位変換/`never`表示］, **`lock`（ロック状態バッジ：`正常` / 赤バッジ `ロック中（無期限）`・`ロック中（残り ○時間○分）`）**）の列ヘッダークリック昇順・降順ソート対応「全ユーザー簡易リスト」。
+    - 下部アクションバー：`追加`（4ステップ新規ユーザー追加ウィザード起動・`自動` パスワード/レベル/VFSor個別ホーム/帯域・IP・3日一時アカウント設定）、`削除`、`更新`、`詳細編集`（または行ダブルクリック）、`許可` / `禁止` 即座切替（`PATCH /api/v1/users/{id}/status`）、`ロック解除`（ロック中ユーザー選択時に有効・`POST /api/v1/ftp/users/{id}/unlock`）、`グループ変更`（グループ新規作成・削除モーダル連携）。
     - **ユーザーマネージメント詳細画面（2カラム構成）**：左ペイン（ユーザー切替・`Last logon`・パスワード・グループ＋`+`新規作成・レベル・メモ・有効期限・フラグ・転送量表示＋リセット・`!IP` 許可/拒否リスト）、右ペイン（ファイルシステム切替・マウント/ACL確認・`SCR-030` ACL ジャンプ）。
 - **VFS・ACL・容量（旧 `SCR-030` / `SCR-031` を統合）**：
   - `SCR-030` **VFS & マウント管理（RaidenFTPD VFS エディタ形式・左右2ペイン構成）**：
@@ -92,9 +96,10 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
       - プリセット：`ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】` / `すべてのアドレス（0.0.0.0）` / `カスタム指定（カンマ・改行区切り複数 IP）` ＋ポート入力欄。変更保存時は `requiresRestart: true` とし「管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます」と通知。
       - `VirtualFTP.Host` 起動時に DB `ftp.settings` から待受アドレス・ポートを読み込んで Kestrel を動的構成し、存在しない IP やポート競合でバインドに失敗した場合はロックアウト防止のため自動的に `127.0.0.1:8443` へフォールバックし、WARN ログ（「指定された管理待受アドレスのバインドに失敗したため 127.0.0.1:8443 へフォールバックしました」）を記録する。
     - **ブロック5直下（管理画面アクセス許可リスト IP / CIDR / ホスト名 UI）**：現在の接続元 IP（`currentClientIp`）参考表示、`ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）` チェックボックス、1行1エントリの複数行編集欄（`0.0.0.0/0` または `::/0` を含む場合は全ネットワーク許可警告を表示）。
-    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成＋`ManagementAccessControlService` 即時更新） / `キャンセル（再読み込み）`。
+    - **ブロック6（アカウントロック設定：管理画面 ＆ FTPS）**：管理画面アカウント（`adminLockoutEnabled` 既定 `true`, `adminMaxFailedAttempts` 既定 `5`［1..1000］, `adminLockoutDurationHours` 既定 `0`=無期限［0..87600］）および FTPS アカウント（`ftpLockoutEnabled` 既定 `true`, `ftpMaxFailedAttempts` 既定 `5`［1..1000］, `ftpLockoutDurationHours` 既定 `0`=無期限［0..87600］）。変更時は `AccountLockoutPolicyService` へ即時反映。
+    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成＋`ManagementAccessControlService` 即時更新＋`AccountLockoutPolicyService` 即時更新） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
-  - `SCR-042` **管理者＆認証資格情報管理**：管理者アカウント作成・一覧、TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）
+  - `SCR-042` **管理者＆認証資格情報管理**：管理者アカウント作成・一覧（ロール、`SuperAdmin`/`Operator`/`Auditor`、TOTP状態、失敗回数、赤ロックバッジ、`SuperAdmin` 限定の「ロック解除」ボタン）、TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）
   - `SCR-043` ログビューア＆ハッシュチェーン整合性検証
 
 ## 3. 横断入力バリデーション・API 互換規則

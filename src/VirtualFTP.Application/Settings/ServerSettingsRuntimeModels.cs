@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定のランタイムスナップショットおよび更新通知インターフェースを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 namespace VirtualFTP.Application.Settings;
@@ -54,7 +54,13 @@ public sealed record ServerSettingsRuntimeSnapshot(
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
     int LogRetentionDays = 0,
-    int AdminSessionTimeoutSeconds = 0)
+    int AdminSessionTimeoutSeconds = 0,
+    bool AdminLockoutEnabled = true,
+    int AdminMaxFailedAttempts = 5,
+    int AdminLockoutDurationHours = 0,
+    bool FtpLockoutEnabled = true,
+    int FtpMaxFailedAttempts = 5,
+    int FtpLockoutDurationHours = 0)
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
@@ -107,7 +113,13 @@ public sealed record ServerSettingsRuntimeSnapshot(
         FileLogLevel: "INFO",
         MaxLogFileSizeMb: 50,
         LogRetentionDays: 0,
-        AdminSessionTimeoutSeconds: 0);
+        AdminSessionTimeoutSeconds: 0,
+        AdminLockoutEnabled: true,
+        AdminMaxFailedAttempts: 5,
+        AdminLockoutDurationHours: 0,
+        FtpLockoutEnabled: true,
+        FtpMaxFailedAttempts: 5,
+        FtpLockoutDurationHours: 0);
 }
 
 /// <summary>

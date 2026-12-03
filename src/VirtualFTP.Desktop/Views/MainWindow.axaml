@@ -408,7 +408,7 @@
         <StackPanel Spacing="8" IsVisible="{Binding IsScr020}">
           <!-- Sortable Column Headers -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" Padding="6,4">
-            <Grid ColumnDefinitions="130,70,120,65,100,130,90,90" ColumnSpacing="6">
+            <Grid ColumnDefinitions="130,70,120,65,100,130,90,90,150" ColumnSpacing="6">
               <Button Grid.Column="0" Content="user" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="username" />
               <Button Grid.Column="1" Content="lvl" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="userLevel" />
               <Button Grid.Column="2" Content="group" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="group" />
@@ -417,12 +417,13 @@
               <Button Grid.Column="5" Content="last online" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="lastOnlineAtUtc" />
               <Button Grid.Column="6" Content="up" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="uploadedBytes" />
               <Button Grid.Column="7" Content="down" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="downloadedBytes" />
+              <TextBlock Grid.Column="8" Text="lock" Foreground="#94A3B8" VerticalAlignment="Center" Padding="2" />
             </Grid>
           </Border>
           <ListBox x:Name="UserGridListBox" ItemsSource="{Binding UserGridRows}" SelectedItem="{Binding SelectedUserRow}" Height="240" DoubleTapped="OnUserGridDoubleTapped">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:DesktopUserGridRow">
-                <Grid ColumnDefinitions="130,70,120,65,100,130,90,90" ColumnSpacing="6">
+                <Grid ColumnDefinitions="130,70,120,65,100,130,90,90,150" ColumnSpacing="6">
                   <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding UserLevel}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="2" Text="{Binding GroupName}" VerticalAlignment="Center" />
@@ -431,6 +432,9 @@
                   <TextBlock Grid.Column="5" Text="{Binding LastOnlineText}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="6" Text="{Binding UpText}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="7" Text="{Binding DownText}" VerticalAlignment="Center" />
+                  <Border Grid.Column="8" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsLocked}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding LockStatusText}" Foreground="#FECACA" FontSize="11" FontWeight="SemiBold" />
+                  </Border>
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -444,6 +448,7 @@
             <Button Content="詳細編集" Command="{Binding OpenDetailModalCommand}" />
             <Button Content="許可" Command="{Binding EnableSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
             <Button Content="禁止" Command="{Binding DisableSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
+            <Button Content="ロック解除" Command="{Binding UnlockSelectedFtpUserCommand}" IsEnabled="{Binding CanOperate}" />
             <Button Content="グループ変更" Command="{Binding OpenGroupModalCommand}" IsEnabled="{Binding CanOperate}" />
           </StackPanel>
 
@@ -1054,6 +1059,41 @@
             </StackPanel>
           </Border>
 
+          <!-- セクション6: アカウントロック設定（管理画面 / FTPS） -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="6. アカウントロック設定（管理画面 / FTPS）" FontWeight="Bold" FontSize="15" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <TextBlock Text="管理画面アカウントロック設定" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <CheckBox Content="連続失敗によるアカウントロックを有効にする" IsChecked="{Binding SettingAdminLockoutEnabled}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="最大失敗回数:" Width="120" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="1000" Value="{Binding SettingAdminMaxFailedAttempts}" Width="110" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="ロック期間(時間):" Width="120" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="87600" Value="{Binding SettingAdminLockoutDurationHours}" Width="110" />
+                    <TextBlock Text="0=無期限" Foreground="#94A3B8" VerticalAlignment="Center" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Text="FTPS アカウントロック設定" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <CheckBox Content="連続失敗によるアカウントロックを有効にする" IsChecked="{Binding SettingFtpLockoutEnabled}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="最大失敗回数:" Width="120" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="1" Maximum="1000" Value="{Binding SettingFtpMaxFailedAttempts}" Width="110" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="ロック期間(時間):" Width="120" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="87600" Value="{Binding SettingFtpLockoutDurationHours}" Width="110" />
+                    <TextBlock Text="0=無期限" Foreground="#94A3B8" VerticalAlignment="Center" />
+                  </StackPanel>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
           <!-- フッター -->
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
@@ -1075,7 +1115,29 @@
           <TextBox Watermark="管理者名" Text="{Binding NewAdminUsername}" />
           <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
           <TextBox Watermark="ロール (SuperAdmin/Operator/Auditor)" Text="{Binding NewAdminRole}" />
-          <Button Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
+            <Button Content="管理者一覧更新" Command="{Binding LoadAdminUsersCommand}" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding AdminUserRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DesktopAdminUserRow">
+                <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                  <Grid ColumnDefinitions="1.5*,1*,80,80,1.5*,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Role}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding FailedLoginCount, StringFormat='失敗:{0}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding TotpEnabled, StringFormat='TOTP:{0}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <Border Grid.Column="4" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsLocked}" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding LockStatusText}" Foreground="#FECACA" FontSize="11" FontWeight="SemiBold" />
+                    </Border>
+                    <TextBlock Grid.Column="4" Text="{Binding LockStatusText}" Foreground="#94A3B8" IsVisible="{Binding !IsLocked}" VerticalAlignment="Center" />
+                    <Button Grid.Column="5" Content="ロック解除" IsEnabled="{Binding CanUnlock}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UnlockAdminUserCommand}" CommandParameter="{Binding}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <Separator Margin="0,8" />
           <TextBlock Text="パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
           <Border BorderBrush="#F59E0B" BorderThickness="1" Background="#292010" CornerRadius="6" Padding="10" IsVisible="{Binding PasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">

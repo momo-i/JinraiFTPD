@@ -39,6 +39,7 @@ public static class ManagementApiExtensions
         services.AddSingleton<Ed25519Service>();
         services.AddSingleton<WebAuthnPasskeyService>();
         services.AddSingleton<ManagementAccessControlService>();
+        services.AddSingleton<AccountLockoutPolicyService>();
         services.AddSingleton<ManagementSessionService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
 

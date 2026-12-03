@@ -31,12 +31,16 @@ using VirtualFTP.Management.Api.Endpoints;
 using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Vfs;
 
-var bootstrapConfig = new ConfigurationBuilder()
+bool isRecoveryCli = AdminRecoveryCli.IsAdminRecoveryCommand(args);
+var bootstrapConfigBuilder = new ConfigurationBuilder()
     .SetBasePath(Directory.GetCurrentDirectory())
     .AddJsonFile("appsettings.json", optional: true)
-    .AddEnvironmentVariables()
-    .AddCommandLine(args)
-    .Build();
+    .AddEnvironmentVariables();
+if (!isRecoveryCli)
+{
+    bootstrapConfigBuilder.AddCommandLine(args);
+}
+var bootstrapConfig = bootstrapConfigBuilder.Build();
 
 var rawIpcOptions = bootstrapConfig.GetSection("Ipc").Get<IpcTransportOptions>() ?? new IpcTransportOptions();
 string resolvedInstanceId = string.IsNullOrWhiteSpace(rawIpcOptions.InstanceId) || rawIpcOptions.InstanceId == "default"
@@ -52,6 +56,13 @@ var dbProvider = Enum.TryParse<DatabaseProvider>(
     ? parsedProvider
     : DatabaseProvider.Sqlite;
 string connectionString = bootstrapConfig["Database:ConnectionString"] ?? "Data Source=data/virtualftp.db";
+
+if (AdminRecoveryCli.IsAdminRecoveryCommand(args))
+{
+    int exitCode = await AdminRecoveryCli.ExecuteAsync(args, dbProvider, connectionString);
+    Environment.ExitCode = exitCode;
+    return;
+}
 
 (IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
     await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, baseMgmtOptions.HttpsPort);
@@ -218,6 +229,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");
         var sessionSvcForStartup = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
         var accessControlForStartup = scope.ServiceProvider.GetRequiredService<ManagementAccessControlService>();
+        var lockoutPolicyForStartup = scope.ServiceProvider.GetRequiredService<AccountLockoutPolicyService>();
         if (settingRow is not null)
         {
             var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
@@ -227,6 +239,14 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             (IReadOnlyList<string> allowedClients, bool alwaysLocal) =
                 ManagementResourceEndpoints.ExtractManagementAccessControlSettings(settingRow.Value);
             accessControlForStartup.UpdatePolicy(allowedClients, alwaysLocal);
+            AccountLockoutPolicySnapshot lockPolicy = ManagementResourceEndpoints.ExtractLockoutPolicy(settingRow.Value);
+            lockoutPolicyForStartup.Update(
+                lockPolicy.AdminLockoutEnabled,
+                lockPolicy.AdminMaxFailedAttempts,
+                lockPolicy.AdminLockoutDurationHours,
+                lockPolicy.FtpLockoutEnabled,
+                lockPolicy.FtpMaxFailedAttempts,
+                lockPolicy.FtpLockoutDurationHours);
             telemetrySvc.ConfigureFileLogging(
                 snapshot.EnableFileLogging,
                 snapshot.LogDirectory,
@@ -238,6 +258,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         {
             sessionSvcForStartup.ConfigureSessionTimeout(0);
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
+            lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
             telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
         }
 

@@ -27,7 +27,11 @@ public sealed class AdminUserEntity
 
     public int FailedLoginCount { get; set; }
 
+    public bool IsLocked { get; set; }
+
     public DateTimeOffset? LockedUntil { get; set; }
+
+    public DateTimeOffset? LastFailedLoginAt { get; set; }
 
     public ICollection<AdminCredentialEntity> Credentials { get; set; } = [];
 

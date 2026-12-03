@@ -3,7 +3,7 @@
 // 機能概要   : FTP/FTPS 接続ユーザーアカウント・帯域制限・統計情報を永続化するエンティティクラス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 namespace VirtualFTP.Infrastructure.Persistence.Entities;
@@ -50,6 +50,14 @@ public sealed class FtpUserEntity
     public string AllowedIpPatterns { get; set; } = string.Empty;
 
     public string Memo { get; set; } = string.Empty;
+
+    public int FailedLoginCount { get; set; }
+
+    public bool IsLocked { get; set; }
+
+    public DateTimeOffset? LockedUntil { get; set; }
+
+    public DateTimeOffset? LastFailedLoginAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 

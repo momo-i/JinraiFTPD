@@ -365,6 +365,7 @@
                 <th class="sortable" onclick="sortUsers('lastOnlineAtUtc')">last online</th>
                 <th class="sortable" onclick="sortUsers('uploadedBytes')">up</th>
                 <th class="sortable" onclick="sortUsers('downloadedBytes')">down</th>
+                <th>lock / 操作</th>
               </tr>
             </thead>
             <tbody id="users-tbody"></tbody>
@@ -917,6 +918,25 @@
           </div>
         </div>
 
+        <!-- セクション6: アカウントロック設定（管理画面 / FTPS） -->
+        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">6. アカウントロック設定（管理画面 / FTPS）</h3>
+          <div class="grid-2">
+            <div>
+              <div style="font-weight:600;margin-bottom:6px;">管理画面アカウントロック設定</div>
+              <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-admin-lock-en" checked /> 連続失敗による管理アカウントロックを有効にする (<code>adminLockoutEnabled</code>)</label>
+              <div style="margin-bottom:6px;">最大連続失敗回数 (<code>adminMaxFailedAttempts</code>): <input id="s-admin-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
+              <div>ロック期間 (<code>adminLockoutDurationHours</code>): <input id="s-admin-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
+            </div>
+            <div>
+              <div style="font-weight:600;margin-bottom:6px;">FTPS アカウントロック設定</div>
+              <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-ftp-lock-en" checked /> 連続失敗による FTPS アカウントロックを有効にする (<code>ftpLockoutEnabled</code>)</label>
+              <div style="margin-bottom:6px;">最大連続失敗回数 (<code>ftpMaxFailedAttempts</code>): <input id="s-ftp-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
+              <div>ロック期間 (<code>ftpLockoutDurationHours</code>): <input id="s-ftp-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
+            </div>
+          </div>
+        </div>
+
         <div class="action-bar" style="justify-content:flex-end;">
           <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
           <button class="small" type="button" onclick="loadSettings()">キャンセル（再読み込み）</button>
@@ -943,6 +963,21 @@
         <select id="a-role"><option value="Operator">Operator</option><option value="Auditor">Auditor</option><option value="SuperAdmin">SuperAdmin</option></select>
         <button class="primary" onclick="createAdmin()">管理者作成</button>
         <button class="primary" onclick="loadAdmins()">再読込</button>
+        <div style="overflow-x:auto;margin-top:8px;">
+          <table>
+            <thead>
+              <tr>
+                <th>ユーザー名</th>
+                <th>ロール</th>
+                <th>TOTP</th>
+                <th>失敗回数</th>
+                <th>ロック状態</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="admins-tbody"></tbody>
+          </table>
+        </div>
         <pre id="admins-out"></pre>
         <hr style="border-color:var(--border);margin:16px 0;" />
         <h3>パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）</h3>
@@ -2212,6 +2247,26 @@
     }
 
     /**
+     * [formatLockBadgeHtml] アカウントロック状態を表す赤いステータスバッジ HTML を生成します。
+     * @param {boolean} isLocked - ロック中フラグ
+     * @param {string|null} lockedUntilUtc - 自動解除予定の UTC ISO 8601 文字列（無期限時は null）
+     * @returns {string} HTML 断片文字列
+     */
+    function formatLockBadgeHtml(isLocked, lockedUntilUtc) {
+      if (!isLocked) return '<span class="muted">正常</span>';
+      let label = 'ロック中（無期限）';
+      if (lockedUntilUtc) {
+        const ms = new Date(lockedUntilUtc).getTime() - Date.now();
+        if (ms <= 0) return '<span class="muted">正常</span>';
+        const totalMin = Math.max(1, Math.ceil(ms / 60000));
+        const hrs = Math.floor(totalMin / 60);
+        const mins = totalMin % 60;
+        label = `ロック中（残り ${hrs}時間${mins}分）`;
+      }
+      return `<span style="display:inline-block;background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:2px 6px;font-size:11px;font-weight:600;">${esc(label)}</span>`;
+    }
+
+    /**
      * [renderUsersTable] cachedUsers を現在のソート条件で並び替え、ユーザー一覧テーブルを描画します。
      * @returns {void} なし
      * @note users-tbody 要素の存在を前提とし、選択中行には selected クラスを付与します
@@ -2234,6 +2289,9 @@
       });
       tbody.innerHTML = sorted.map(u => {
         const sel = u.id === selectedUserId ? 'selected' : '';
+        const lockCell = u.isEnabled && u.isLocked
+          ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser('${esc(u.id)}', '${esc(u.username)}')">ロック解除</button>`
+          : formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc);
         return `<tr class="user-row ${sel}" onclick="selectUserRow('${esc(u.id)}')" ondblclick="selectUserRow('${esc(u.id)}'); openDetailModal();">
           <td>${esc(u.username)}</td>
           <td>${esc(u.userLevel || 'Normal')}</td>
@@ -2243,8 +2301,25 @@
           <td>${esc(formatDateTimeYmdHm(u.lastOnlineAtUtc))}</td>
           <td>${esc(formatBytes(u.uploadedBytes))}</td>
           <td>${esc(formatBytes(u.downloadedBytes))}</td>
+          <td>${lockCell}</td>
         </tr>`;
       }).join('');
+    }
+
+    /**
+     * [unlockFtpUser] ロック中の FTP ユーザーのアカウントロックを解除し一覧を更新します。
+     * @param {string} id - FTP ユーザー GUID
+     * @param {string} username - 表示用ユーザー名
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function unlockFtpUser(id, username) {
+      const r = await api('/api/v1/ftp/users/' + encodeURIComponent(id) + '/unlock', 'POST');
+      document.getElementById('user-op-msg').textContent = r.ok
+        ? `FTP ユーザー「${username}」のロックを解除しました。`
+        : extractApiError(r);
+      if (r.ok) {
+        await loadUsers();
+      }
     }
 
     /**
@@ -2269,7 +2344,7 @@
       const [uRes, gRes] = await Promise.all([api('/api/v1/users'), api('/api/v1/groups')]);
       if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
       if (!uRes.ok || !Array.isArray(uRes.data)) {
-        document.getElementById('users-tbody').innerHTML = `<tr><td colspan="8">${esc(JSON.stringify(uRes.data))}</td></tr>`;
+        document.getElementById('users-tbody').innerHTML = `<tr><td colspan="9">${esc(JSON.stringify(uRes.data))}</td></tr>`;
         return;
       }
       cachedUsers = uRes.data;
@@ -3282,6 +3357,12 @@
         document.getElementById('s-log-level').value = (d.fileLogLevel || 'INFO').toUpperCase();
         document.getElementById('s-log-maxmb').value = d.maxLogFileSizeMb ?? 50;
         document.getElementById('s-log-retention').value = String(d.logRetentionDays ?? 0);
+        document.getElementById('s-admin-lock-en').checked = d.adminLockoutEnabled ?? true;
+        document.getElementById('s-admin-lock-max').value = d.adminMaxFailedAttempts ?? 5;
+        document.getElementById('s-admin-lock-hours').value = d.adminLockoutDurationHours ?? 0;
+        document.getElementById('s-ftp-lock-en').checked = d.ftpLockoutEnabled ?? true;
+        document.getElementById('s-ftp-lock-max').value = d.ftpMaxFailedAttempts ?? 5;
+        document.getElementById('s-ftp-lock-hours').value = d.ftpLockoutDurationHours ?? 0;
         applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
@@ -3360,7 +3441,13 @@
         fileLogLevel: v('s-log-level') || 'INFO',
         maxLogFileSizeMb: Number(v('s-log-maxmb') || 50),
         logRetentionDays: Number(v('s-log-retention') || 0),
-        adminSessionTimeoutSeconds: sessionTimeoutSec
+        adminSessionTimeoutSeconds: sessionTimeoutSec,
+        adminLockoutEnabled: document.getElementById('s-admin-lock-en').checked,
+        adminMaxFailedAttempts: Number(v('s-admin-lock-max') || 5),
+        adminLockoutDurationHours: Number(v('s-admin-lock-hours') || 0),
+        ftpLockoutEnabled: document.getElementById('s-ftp-lock-en').checked,
+        ftpMaxFailedAttempts: Number(v('s-ftp-lock-max') || 5),
+        ftpLockoutDurationHours: Number(v('s-ftp-lock-hours') || 0)
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {
@@ -3409,7 +3496,44 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      * @note admins-out 要素の存在を前提とします
      */
-    async function loadAdmins() { out('admins-out', (await api('/api/v1/admin-users')).data); }
+    /**
+     * [loadAdmins] 管理ユーザー一覧 API を呼び出し、一覧テーブルと admins-out 要素を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadAdmins() {
+      const r = await api('/api/v1/admin-users');
+      out('admins-out', r.data);
+      const tbody = document.getElementById('admins-tbody');
+      if (!tbody) return;
+      const list = Array.isArray(r.data) ? r.data : [];
+      tbody.innerHTML = list.map(a => {
+        const canUnlock = currentRole === 'SuperAdmin' && !!a.isLocked;
+        const btnAttr = canUnlock ? '' : 'disabled';
+        return `<tr>
+          <td>${esc(a.username || '')}</td>
+          <td>${esc(a.role || '')}</td>
+          <td>${a.totpEnabled ? '有効' : '無効'}</td>
+          <td>${esc(String(a.failedLoginCount ?? 0))}</td>
+          <td>${formatLockBadgeHtml(!!a.isLocked, a.lockedUntilUtc)}</td>
+          <td><button class="small" ${btnAttr} onclick="unlockAdminUser('${esc(a.id)}', '${esc(a.username)}')">ロック解除</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    /**
+     * [unlockAdminUser] ロック中の管理者アカウントをロック解除し、管理者一覧を再読み込みします。
+     * @param {string} id - 管理者ユーザー GUID
+     * @param {string} username - 表示用管理者名
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function unlockAdminUser(id, username) {
+      const r = await api('/api/v1/admin/users/' + encodeURIComponent(id) + '/unlock', 'POST');
+      if (!r.ok) {
+        out('admins-out', extractApiError(r));
+        return;
+      }
+      await loadAdmins();
+    }
     /**
      * [createAdmin] 指定されたユーザー名・パスワード・ロールで新規管理ユーザーを作成します。
      * @returns {Promise<void>} 完了時に解決する Promise

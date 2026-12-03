@@ -11,7 +11,10 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using VirtualFTP.Application.Auditing;
+using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Auth;
@@ -115,53 +118,77 @@ public static class AuthEndpoints
             VirtualFtpDbContext db,
             PasswordHasher hasher,
             ManagementSessionService sessions,
+            AccountLockoutPolicyService lockoutPolicy,
             IAuditLogService audit,
             TimeProvider timeProvider,
             HttpContext http,
             CancellationToken ct) =>
         {
+            const string genericFailedMsg = "ユーザー名またはパスワードが正しくありません。";
             string username = InputSanitizer.TrimText(req.Username);
             if (InputSanitizer.ContainsControlCharacters(username) || string.IsNullOrEmpty(username))
             {
                 return Results.BadRequest(new { error = "Invalid username." });
             }
 
+            string clientIp = GetClientIp(http);
             AdminUserEntity? admin = await db.AdminUsers
                 .FirstOrDefaultAsync(a => a.Username == username, ct);
 
             if (admin is null)
             {
-                return Results.Unauthorized();
+                return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
             DateTimeOffset now = timeProvider.GetUtcNow();
-            if (admin.LockedUntil.HasValue && admin.LockedUntil.Value > now)
+            AccountLockoutPolicySnapshot policy = lockoutPolicy.Current;
+
+            if (AccountLockoutPolicyService.IsExpiredLock(admin.IsLocked, admin.LockedUntil, now))
             {
-                return Results.StatusCode(StatusCodes.Status423Locked);
+                admin.IsLocked = false;
+                admin.LockedUntil = null;
+                admin.FailedLoginCount = 0;
+                await db.SaveChangesAsync(ct);
+            }
+            else if (policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(admin.IsLocked, admin.LockedUntil, now))
+            {
+                RecordAdminLockWarnAndTelemetry(http, $"アカウントロックによる拒否（ユーザー名={admin.Username}, IP={clientIp}）");
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", admin.Id.ToString("D"), clientIp,
+                    "ADMIN_LOGIN_LOCKED", $"admin:{admin.Username}", "Denied", "{}"), ct);
+                return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
             if (string.IsNullOrEmpty(admin.PasswordHash) || !hasher.VerifyPassword(req.Password, admin.PasswordHash))
             {
-                admin.FailedLoginCount++;
-                if (admin.FailedLoginCount >= 5)
+                if (policy.AdminLockoutEnabled)
                 {
-                    admin.LockedUntil = now.AddMinutes(15);
+                    admin.FailedLoginCount++;
+                    admin.LastFailedLoginAt = now;
+                    if (admin.FailedLoginCount >= policy.AdminMaxFailedAttempts)
+                    {
+                        admin.IsLocked = true;
+                        admin.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.AdminLockoutDurationHours);
+                        await db.SaveChangesAsync(ct);
+                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました（ユーザー名={admin.Username}, 失敗回数={admin.FailedLoginCount}, IP={clientIp}）");
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "Admin", admin.Id.ToString("D"), clientIp,
+                            "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
+                            $"{{\"failedCount\":{admin.FailedLoginCount}}}"), ct);
+                        return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
+                    }
+
                     await db.SaveChangesAsync(ct);
-                    await audit.RecordAsync(new AuditLogEntryInput(
-                        "Admin", admin.Id.ToString("D"), GetClientIp(http),
-                        "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
-                        $"{{\"failedCount\":{admin.FailedLoginCount}}}"), ct);
-                    return Results.StatusCode(StatusCodes.Status423Locked);
                 }
 
-                await db.SaveChangesAsync(ct);
                 await audit.RecordAsync(new AuditLogEntryInput(
-                    "Admin", admin.Id.ToString("D"), GetClientIp(http),
+                    "Admin", admin.Id.ToString("D"), clientIp,
                     "ADMIN_LOGIN_FAILED", $"admin:{admin.Username}", "Failure", "{}"), ct);
-                return Results.Unauthorized();
+                return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
             admin.FailedLoginCount = 0;
+            admin.IsLocked = false;
             admin.LockedUntil = null;
             await db.SaveChangesAsync(ct);
 
@@ -178,7 +205,7 @@ public static class AuthEndpoints
             AdminSessionInfo session = sessions.CreateSession(admin.Id, admin.Username, admin.Role);
             AppendSessionCookie(http, session.Token);
             await audit.RecordAsync(new AuditLogEntryInput(
-                "Admin", admin.Id.ToString("D"), GetClientIp(http),
+                "Admin", admin.Id.ToString("D"), clientIp,
                 "ADMIN_LOGIN", $"admin:{admin.Username}", "Success", "{}"), ct);
 
             return Results.Ok(new LoginResponse(false, null, session.Token, session.Username, session.Role, false));
@@ -188,14 +215,39 @@ public static class AuthEndpoints
             TotpVerifyRequest req,
             ManagementSessionService sessions,
             TotpService totp,
+            AccountLockoutPolicyService lockoutPolicy,
             VirtualFtpDbContext db,
             IAuditLogService audit,
+            TimeProvider timeProvider,
             HttpContext http,
             CancellationToken ct) =>
         {
-            if (!sessions.TryConsumeMfaChallenge(req.MfaToken, out PendingMfaChallenge? challenge) || challenge is null)
+            const string genericFailedMsg = "ユーザー名またはパスワードが正しくありません。";
+            if (!sessions.TryPeekMfaChallenge(req.MfaToken, out PendingMfaChallenge? challenge) || challenge is null)
             {
                 return Results.Unauthorized();
+            }
+
+            string clientIp = GetClientIp(http);
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            AccountLockoutPolicySnapshot policy = lockoutPolicy.Current;
+            AdminUserEntity? admin = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == challenge.AdminUserId, ct);
+
+            if (admin is not null && AccountLockoutPolicyService.IsExpiredLock(admin.IsLocked, admin.LockedUntil, now))
+            {
+                admin.IsLocked = false;
+                admin.LockedUntil = null;
+                admin.FailedLoginCount = 0;
+                await db.SaveChangesAsync(ct);
+            }
+            else if (admin is not null && policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(admin.IsLocked, admin.LockedUntil, now))
+            {
+                sessions.TryConsumeMfaChallenge(req.MfaToken, out _);
+                RecordAdminLockWarnAndTelemetry(http, $"MFA アカウントロックによる拒否（ユーザー名={admin.Username}, IP={clientIp}）");
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", admin.Id.ToString("D"), clientIp,
+                    "ADMIN_LOGIN_LOCKED", $"admin:{admin.Username}", "Denied", "{\"stage\":\"MFA\"}"), ct);
+                return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
             bool verified = false;
@@ -224,14 +276,51 @@ public static class AuthEndpoints
 
             if (!verified)
             {
+                if (admin is not null && policy.AdminLockoutEnabled)
+                {
+                    admin.FailedLoginCount++;
+                    admin.LastFailedLoginAt = now;
+                    if (admin.FailedLoginCount >= policy.AdminMaxFailedAttempts)
+                    {
+                        admin.IsLocked = true;
+                        admin.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.AdminLockoutDurationHours);
+                        await db.SaveChangesAsync(ct);
+                        sessions.TryConsumeMfaChallenge(req.MfaToken, out _);
+                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました（MFA失敗, ユーザー名={admin.Username}, 失敗回数={admin.FailedLoginCount}, IP={clientIp}）");
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "Admin", admin.Id.ToString("D"), clientIp,
+                            "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
+                            $"{{\"stage\":\"MFA\",\"failedCount\":{admin.FailedLoginCount}}}"), ct);
+                        return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                }
+
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", challenge.AdminUserId.ToString("D"), clientIp,
+                    "ADMIN_LOGIN_MFA_FAILED", $"admin:{challenge.Username}", "Failure", "{}"), ct);
+                return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            if (!sessions.TryConsumeMfaChallenge(req.MfaToken, out PendingMfaChallenge? consumed) || consumed is null)
+            {
                 return Results.Unauthorized();
             }
 
-            AdminSessionInfo session = sessions.CreateSession(challenge.AdminUserId, challenge.Username, challenge.Role);
+            if (admin is not null && (admin.FailedLoginCount != 0 || admin.IsLocked || admin.LockedUntil is not null))
+            {
+                admin.FailedLoginCount = 0;
+                admin.IsLocked = false;
+                admin.LockedUntil = null;
+                await db.SaveChangesAsync(ct);
+            }
+
+            AdminSessionInfo session = sessions.CreateSession(consumed.AdminUserId, consumed.Username, consumed.Role);
             AppendSessionCookie(http, session.Token);
             await audit.RecordAsync(new AuditLogEntryInput(
-                "Admin", challenge.AdminUserId.ToString("D"), GetClientIp(http),
-                "ADMIN_LOGIN_MFA", $"admin:{challenge.Username}", "Success", "{}"), ct);
+                "Admin", consumed.AdminUserId.ToString("D"), clientIp,
+                "ADMIN_LOGIN_MFA", $"admin:{consumed.Username}", "Success", "{}"), ct);
 
             return Results.Ok(new AuthTokenResponse(session.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });
@@ -714,6 +803,13 @@ public static class AuthEndpoints
 
             matchedEntity.SignCount = newSignCount;
             matchedEntity.LastUsedAt = timeProvider.GetUtcNow();
+            AdminUserEntity? admin = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == consumed.AdminUserId, ct);
+            if (admin is not null)
+            {
+                admin.FailedLoginCount = 0;
+                admin.IsLocked = false;
+                admin.LockedUntil = null;
+            }
             await db.SaveChangesAsync(ct);
 
             AdminSessionInfo session = sessions.CreateSession(consumed.AdminUserId, consumed.Username, consumed.Role);
@@ -779,6 +875,18 @@ public static class AuthEndpoints
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
+    /// <summary>
+    /// [RecordAdminLockWarnAndTelemetry] 管理者アカウントロックおよびロック拒否イベントをサーバーロガーとテレメトリへ WARN レベルで記録します。
+    /// </summary>
+    private static void RecordAdminLockWarnAndTelemetry(HttpContext http, string message)
+    {
+        var logger = http.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("VirtualFTP.Management.Api.AuthEndpoints");
+        logger?.LogWarning("{Message}", message);
+
+        var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+        telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "SECURITY", message);
+    }
+
     internal static string GetClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 }

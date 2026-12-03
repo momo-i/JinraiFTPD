@@ -683,5 +683,50 @@ public sealed class ManagementValidationTests
         validator.Validate(baseReq with { ManagementAllowedClients = ["bad host!"], ManagementAlwaysAllowLocalhost = true }).IsValid.Should().BeFalse();
         validator.Validate(baseReq with { ManagementAllowedClients = ["192.168.1.0/24", "admin-pc.local"], ManagementAlwaysAllowLocalhost = false }).IsValid.Should().BeTrue();
     }
+
+    /// <summary>
+    /// [UI007_AccountLockout_ValidatorAndPolicyHelperRules] アカウントロック設定バリデーション境界値と自動解除・有効期限判定ロジックを検証します。
+    /// </summary>
+    [Fact]
+    public void UI007_AccountLockout_ValidatorAndPolicyHelperRules()
+    {
+        var validator = new ServerSettingsValidator();
+        var baseReq = new ServerSettingsUpdateRequest(21, 990, 8443, 50000, 50100, false, true, 100, 10);
+
+        validator.Validate(baseReq with
+        {
+            AdminLockoutEnabled = true,
+            AdminMaxFailedAttempts = 5,
+            AdminLockoutDurationHours = 0,
+            FtpLockoutEnabled = true,
+            FtpMaxFailedAttempts = 5,
+            FtpLockoutDurationHours = 24,
+        }).IsValid.Should().BeTrue();
+
+        validator.Validate(baseReq with { AdminMaxFailedAttempts = 0 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { AdminMaxFailedAttempts = 1001 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { AdminLockoutDurationHours = -1 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { AdminLockoutDurationHours = 87_601 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { FtpMaxFailedAttempts = 0 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { FtpMaxFailedAttempts = 1001 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { FtpLockoutDurationHours = -1 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { FtpLockoutDurationHours = 87_601 }).IsValid.Should().BeFalse();
+
+        DateTimeOffset now = DateTimeOffset.Parse("2026-12-03T12:00:00Z");
+        AccountLockoutPolicyService.ComputeLockedUntil(now, 0).Should().BeNull();
+        AccountLockoutPolicyService.ComputeLockedUntil(now, 24).Should().Be(now.AddHours(24));
+
+        // Permanent lock (lockedUntil == null) stays locked and is not expired
+        AccountLockoutPolicyService.IsCurrentlyLocked(true, null, now).Should().BeTrue();
+        AccountLockoutPolicyService.IsExpiredLock(true, null, now).Should().BeFalse();
+
+        // Future lockedUntil stays locked and is not expired
+        AccountLockoutPolicyService.IsCurrentlyLocked(true, now.AddMinutes(10), now).Should().BeTrue();
+        AccountLockoutPolicyService.IsExpiredLock(true, now.AddMinutes(10), now).Should().BeFalse();
+
+        // Past lockedUntil is no longer locked and is marked expired for DB reset
+        AccountLockoutPolicyService.IsCurrentlyLocked(true, now.AddSeconds(-1), now).Should().BeFalse();
+        AccountLockoutPolicyService.IsExpiredLock(true, now.AddSeconds(-1), now).Should().BeTrue();
+    }
 }
 

@@ -90,7 +90,11 @@ public sealed record DesktopFtpUser(
     bool IgnoreIpCheck = false,
     bool IgnoreMaxUsersLimit = false,
     IReadOnlyList<string>? AllowedIpPatterns = null,
-    string Memo = "");
+    string Memo = "",
+    int FailedLoginCount = 0,
+    bool IsLocked = false,
+    DateTimeOffset? LockedUntilUtc = null,
+    DateTimeOffset? LastFailedLoginAtUtc = null);
 
 /// <summary>
 /// FTP ユーザーの作成・更新リクエスト用ペイロードを表すレコードです。
@@ -228,7 +232,13 @@ public sealed record DesktopServerSettings(
     bool RequiresRestart = false,
     IReadOnlyList<string>? ManagementAllowedClients = null,
     bool ManagementAlwaysAllowLocalhost = true,
-    string? CurrentClientIp = null);
+    string? CurrentClientIp = null,
+    bool AdminLockoutEnabled = true,
+    int AdminMaxFailedAttempts = 5,
+    int AdminLockoutDurationHours = 0,
+    bool FtpLockoutEnabled = true,
+    int FtpMaxFailedAttempts = 5,
+    int FtpLockoutDurationHours = 0);
 
 /// <summary>
 /// 現在の管理コンソールセッションの認証状態を表すレコードです。
@@ -248,7 +258,15 @@ public sealed record DesktopCertificate(Guid Id, string Name, string Usage, Date
 /// <summary>
 /// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
 /// </summary>
-public sealed record DesktopAdminUser(Guid Id, string Username, string Role, bool TotpEnabled);
+public sealed record DesktopAdminUser(
+    Guid Id,
+    string Username,
+    string Role,
+    bool TotpEnabled,
+    int FailedLoginCount = 0,
+    DateTimeOffset? LockedUntilUtc = null,
+    bool IsLocked = false,
+    DateTimeOffset? LastFailedLoginAtUtc = null);
 
 /// <summary>
 /// 監査ログの 1 エントリを表すレコードです。
@@ -1413,6 +1431,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             adminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds,
             managementAllowedClients = req.ManagementAllowedClients ?? ["127.0.0.1", "::1"],
             managementAlwaysAllowLocalhost = req.ManagementAlwaysAllowLocalhost,
+            adminLockoutEnabled = req.AdminLockoutEnabled,
+            adminMaxFailedAttempts = req.AdminMaxFailedAttempts,
+            adminLockoutDurationHours = req.AdminLockoutDurationHours,
+            ftpLockoutEnabled = req.FtpLockoutEnabled,
+            ftpMaxFailedAttempts = req.FtpMaxFailedAttempts,
+            ftpLockoutDurationHours = req.FtpLockoutDurationHours,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -1519,6 +1543,46 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             ed25519PublicKeyBase64 = (string?)null,
             keyIdentifier = (string?)null,
         }, ct)).IsSuccessStatusCode;
+
+    /// <summary>
+    /// [UnlockAdminUserAsync] 指定された管理者アカウントのロックを解除します（SuperAdmin 専用）。
+    /// </summary>
+    /// <param name="adminId">ロック解除対象の管理者 GUID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功時は true、失敗時は false。</returns>
+    public async Task<bool> UnlockAdminUserAsync(Guid adminId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsync($"/api/v1/admin/users/{adminId}/unlock", null, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [UnlockFtpUserAsync] 指定された FTP ユーザーのアカウントロックを解除します。
+    /// </summary>
+    /// <param name="userId">ロック解除対象の FTP ユーザー GUID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功時は true、失敗時は false。</returns>
+    public async Task<bool> UnlockFtpUserAsync(Guid userId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await httpClient.PostAsync($"/api/v1/ftp/users/{userId}/unlock", null, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [GetAuditLogsAsync] サーバーの監査ログ一覧を取得します。

@@ -3,14 +3,18 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Auth;
 using VirtualFTP.Application.Quota;
+using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
 using VirtualFTP.Core;
 using VirtualFTP.Infrastructure.BackgroundServices;
@@ -28,12 +32,20 @@ namespace VirtualFTP.Host;
 /// </summary>
 /// <param name="scopeFactory">リクエストごとに DbContext を解決するためのサービススコープファクトリー。</param>
 /// <param name="passwordHasher">Argon2id パスワードハッシュの検証を行うハッシャー。</param>
+/// <param name="lockoutPolicy">FTPS アカウントロックポリシー（省略時は既定設定を使用）。</param>
+/// <param name="telemetry">システムログ記録用テレメトリサービス（省略可）。</param>
+/// <param name="timeProvider">現在時刻プロバイダ（省略時はシステム時刻）。</param>
+/// <param name="logger">ロガー（省略可）。</param>
 /// <remarks>
 /// 注意点：スコープ単位で DbContext を生成するため、シングルトンサービスとして安全に利用できます。
 /// </remarks>
 internal sealed class DbUserAuthenticator(
     IServiceScopeFactory scopeFactory,
-    PasswordHasher passwordHasher) : IUserAuthenticator
+    PasswordHasher passwordHasher,
+    AccountLockoutPolicyService? lockoutPolicy = null,
+    IDashboardTelemetryService? telemetry = null,
+    TimeProvider? timeProvider = null,
+    ILogger<DbUserAuthenticator>? logger = null) : IUserAuthenticator
 {
     /// <summary>
     /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
@@ -87,7 +99,34 @@ internal sealed class DbUserAuthenticator(
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
         }
 
-        if (user.ExpiresAt is not null && user.ExpiresAt <= DateTimeOffset.UtcNow)
+        DateTimeOffset now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        AccountLockoutPolicySnapshot policy = (lockoutPolicy ?? new AccountLockoutPolicyService()).Current;
+        var audit = scope.ServiceProvider.GetService<IAuditLogService>();
+        string sourceIp = string.IsNullOrWhiteSpace(clientIp) ? "unknown" : clientIp.Trim();
+
+        if (AccountLockoutPolicyService.IsExpiredLock(user.IsLocked, user.LockedUntil, now))
+        {
+            user.IsLocked = false;
+            user.LockedUntil = null;
+            user.FailedLoginCount = 0;
+            await db.SaveChangesAsync(ct);
+        }
+        else if (policy.FtpLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(user.IsLocked, user.LockedUntil, now))
+        {
+            string warnMsg = $"FTPS アカウントロックによる拒否（ユーザー名={user.Username}, IP={sourceIp}）";
+            logger?.LogWarning("{Message}", warnMsg);
+            telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "FTPS", warnMsg);
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "FTP_LOGIN_LOCKED", $"ftp:{user.Username}", "Denied", "{}"), ct);
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
+        }
+
+        if (user.ExpiresAt is not null && user.ExpiresAt <= now)
         {
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
         }
@@ -103,10 +142,46 @@ internal sealed class DbUserAuthenticator(
 
         if (!valid)
         {
+            if (policy.FtpLockoutEnabled)
+            {
+                user.FailedLoginCount++;
+                user.LastFailedLoginAt = now;
+                if (user.FailedLoginCount >= policy.FtpMaxFailedAttempts)
+                {
+                    user.IsLocked = true;
+                    user.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.FtpLockoutDurationHours);
+                    await db.SaveChangesAsync(ct);
+
+                    string lockMsg = $"FTPS アカウントをロックしました（ユーザー名={user.Username}, 失敗回数={user.FailedLoginCount}, IP={sourceIp}）";
+                    logger?.LogWarning("{Message}", lockMsg);
+                    telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "FTPS", lockMsg);
+                    if (audit is not null)
+                    {
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "FtpUser", user.Id.ToString("D"), sourceIp,
+                            "FTP_USER_LOCKOUT", $"ftp:{user.Username}", "Locked",
+                            JsonSerializer.Serialize(new { failedCount = user.FailedLoginCount })), ct);
+                    }
+                }
+                else
+                {
+                    await db.SaveChangesAsync(ct);
+                    if (audit is not null)
+                    {
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "FtpUser", user.Id.ToString("D"), sourceIp,
+                            "FTP_LOGIN_FAILED", $"ftp:{user.Username}", "Failure", "{}"), ct);
+                    }
+                }
+            }
+
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
         }
 
-        user.LastOnlineAt = DateTimeOffset.UtcNow;
+        user.FailedLoginCount = 0;
+        user.IsLocked = false;
+        user.LockedUntil = null;
+        user.LastOnlineAt = now;
         await db.SaveChangesAsync(ct);
 
         long effectiveBps = user.BandwidthLimitBps > 0

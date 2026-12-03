@@ -771,6 +771,7 @@ public static class ManagementResourceEndpoints
             ServerSettingsUpdateRequest req,
             IValidator<ServerSettingsUpdateRequest> validator,
             ManagementAccessControlService accessControl,
+            AccountLockoutPolicyService lockoutPolicy,
             VirtualFtpDbContext db,
             IAuditLogService audit,
             HttpContext http,
@@ -834,6 +835,13 @@ public static class ManagementResourceEndpoints
 
             await db.SaveChangesAsync(ct);
             accessControl.UpdatePolicy(nextAllowedClients, nextAlwaysLocal);
+            lockoutPolicy.Update(
+                normalized.AdminLockoutEnabled ?? true,
+                normalized.AdminMaxFailedAttempts ?? 5,
+                normalized.AdminLockoutDurationHours ?? 0,
+                normalized.FtpLockoutEnabled ?? true,
+                normalized.FtpMaxFailedAttempts ?? 5,
+                normalized.FtpLockoutDurationHours ?? 0);
 
             var sessionSvc = http.RequestServices.GetService<ManagementSessionService>();
             sessionSvc?.ConfigureSessionTimeout(normalized.AdminSessionTimeoutSeconds);
@@ -1004,13 +1012,75 @@ public static class ManagementResourceEndpoints
         });
 
         // Admin Users (protect last SuperAdmin)
-        group.MapGet("/admin-users", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        group.MapGet("/admin-users", async (HttpContext http, VirtualFtpDbContext db, TimeProvider timeProvider, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
+            DateTimeOffset now = timeProvider.GetUtcNow();
             List<AdminUserEntity> admins = await db.AdminUsers.AsNoTracking().ToListAsync(ct);
-            return Results.Ok(admins.Select(a => new AdminUserDto(a.Id, a.Username, a.Role, a.TotpEnabled, a.FailedLoginCount, a.LockedUntil)));
+            return Results.Ok(admins.Select(a => ToAdminUserDto(a, now)));
+        });
+
+        group.MapPost("/admin/users/{id:guid}/unlock", async (
+            Guid id,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminUserEntity? target = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == id, ct);
+            if (target is null)
+                return Results.NotFound();
+
+            target.IsLocked = false;
+            target.LockedUntil = null;
+            target.FailedLoginCount = 0;
+            await db.SaveChangesAsync(ct);
+
+            var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            telemetry?.AppendLog(VirtualFtpLogLevel.Notice, "SECURITY", $"管理者 '{target.Username}' のアカウントロックを解除しました（操作者={GetActorId(http)}）。");
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                "ADMIN_USER_UNLOCK", $"admin:{target.Username}", "Success", "{}"), ct);
+
+            return Results.Ok(ToAdminUserDto(target, DateTimeOffset.UtcNow));
+        });
+
+        group.MapPost("/ftp/users/{id:guid}/unlock", async (
+            Guid id,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FtpUserEntity? target = await db.FtpUsers
+                .Include(u => u.UserGroups)
+                .FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (target is null)
+                return Results.NotFound();
+
+            target.IsLocked = false;
+            target.LockedUntil = null;
+            target.FailedLoginCount = 0;
+            target.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+
+            var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            telemetry?.AppendLog(VirtualFtpLogLevel.Notice, "SECURITY", $"FTP ユーザー '{target.Username}' のアカウントロックを解除しました（操作者={GetActorId(http)}）。");
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                "FTP_USER_UNLOCK", $"ftp:{target.Username}", "Success", "{}"), ct);
+
+            return Results.Ok(ToUserDto(target));
         });
 
         group.MapPost("/admin-users", async (
@@ -1307,27 +1377,86 @@ public static class ManagementResourceEndpoints
     /// <remarks>
     /// 注意点：<c>u.UserGroups</c> があらかじめ読み込まれていることを前提とします。パスワードハッシュは DTO に含めません。
     /// </remarks>
-    private static FtpUserDto ToUserDto(FtpUserEntity u) => new(
-        u.Id,
-        u.Username,
-        u.IsEnabled,
-        u.HomeVirtualPath,
-        u.MaxConcurrentSessions,
-        u.MaxConcurrentTransfers,
-        u.BandwidthLimitBps,
-        u.CreatedAt,
-        u.UserGroups.Select(g => g.GroupId).ToArray(),
-        u.UserLevel,
-        u.ExpiresAt,
-        u.LastOnlineAt,
-        u.UploadedBytes,
-        u.DownloadedBytes,
-        u.UploadSpeedLimitKbps,
-        u.DownloadSpeedLimitKbps,
-        u.IgnoreIpCheck,
-        u.IgnoreMaxUsersLimit,
-        SplitIpPatterns(u.AllowedIpPatterns),
-        u.Memo);
+    private static FtpUserDto ToUserDto(FtpUserEntity u)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        bool locked = AccountLockoutPolicyService.IsCurrentlyLocked(u.IsLocked, u.LockedUntil, now);
+        return new(
+            u.Id,
+            u.Username,
+            u.IsEnabled,
+            u.HomeVirtualPath,
+            u.MaxConcurrentSessions,
+            u.MaxConcurrentTransfers,
+            u.BandwidthLimitBps,
+            u.CreatedAt,
+            u.UserGroups.Select(g => g.GroupId).ToArray(),
+            u.UserLevel,
+            u.ExpiresAt,
+            u.LastOnlineAt,
+            u.UploadedBytes,
+            u.DownloadedBytes,
+            u.UploadSpeedLimitKbps,
+            u.DownloadSpeedLimitKbps,
+            u.IgnoreIpCheck,
+            u.IgnoreMaxUsersLimit,
+            SplitIpPatterns(u.AllowedIpPatterns),
+            u.Memo,
+            locked ? u.FailedLoginCount : u.FailedLoginCount,
+            locked,
+            locked ? u.LockedUntil : null,
+            u.LastFailedLoginAt);
+    }
+
+    /// <summary>
+    /// [ToAdminUserDto] 管理者ユーザーエンティティを API レスポンス用の DTO に変換します。
+    /// </summary>
+    private static AdminUserDto ToAdminUserDto(AdminUserEntity a, DateTimeOffset now)
+    {
+        bool locked = AccountLockoutPolicyService.IsCurrentlyLocked(a.IsLocked, a.LockedUntil, now);
+        return new AdminUserDto(
+            a.Id,
+            a.Username,
+            a.Role,
+            a.TotpEnabled,
+            a.FailedLoginCount,
+            locked ? a.LockedUntil : null,
+            locked,
+            a.LastFailedLoginAt);
+    }
+
+    /// <summary>
+    /// [ExtractLockoutPolicy] 設定 JSON 文字列からアカウントロックポリシーを抽出します。
+    /// </summary>
+    public static AccountLockoutPolicySnapshot ExtractLockoutPolicy(string? settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return new AccountLockoutPolicySnapshot(true, 5, 0, true, 5, 0);
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return new AccountLockoutPolicySnapshot(true, 5, 0, true, 5, 0);
+            }
+
+            ServerSettingsUpdateRequest norm = NormalizeSettingsRequest(parsed);
+            return new AccountLockoutPolicySnapshot(
+                norm.AdminLockoutEnabled ?? true,
+                norm.AdminMaxFailedAttempts ?? 5,
+                norm.AdminLockoutDurationHours ?? 0,
+                norm.FtpLockoutEnabled ?? true,
+                norm.FtpMaxFailedAttempts ?? 5,
+                norm.FtpLockoutDurationHours ?? 0);
+        }
+        catch
+        {
+            return new AccountLockoutPolicySnapshot(true, 5, 0, true, 5, 0);
+        }
+    }
 
     /// <summary>
     /// [CreateDefaultSettingsRequest] サーバー設定の既定値を保持するリクエストモデルを生成します。
@@ -1454,7 +1583,13 @@ public static class ManagementResourceEndpoints
         ManagementBindAddresses: DefaultManagementBindAddresses,
         ManagementPort: 8443,
         ManagementAllowedClients: ManagementAccessControlService.DefaultAllowedClients,
-        ManagementAlwaysAllowLocalhost: true);
+        ManagementAlwaysAllowLocalhost: true,
+        AdminLockoutEnabled: true,
+        AdminMaxFailedAttempts: 5,
+        AdminLockoutDurationHours: 0,
+        FtpLockoutEnabled: true,
+        FtpMaxFailedAttempts: 5,
+        FtpLockoutDurationHours: 0);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -1521,6 +1656,12 @@ public static class ManagementResourceEndpoints
             MaxLogFileSizeMb = Math.Clamp(req.MaxLogFileSizeMb, 1, 10_240),
             LogRetentionDays = req.LogRetentionDays is 7 or 30 or 365 ? req.LogRetentionDays : 0,
             AdminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds <= 0 ? 0 : Math.Clamp(req.AdminSessionTimeoutSeconds, 30, 31_536_000),
+            AdminLockoutEnabled = req.AdminLockoutEnabled ?? true,
+            AdminMaxFailedAttempts = Math.Clamp(req.AdminMaxFailedAttempts ?? 5, 1, 1000),
+            AdminLockoutDurationHours = Math.Clamp(req.AdminLockoutDurationHours ?? 0, 0, 87_600),
+            FtpLockoutEnabled = req.FtpLockoutEnabled ?? true,
+            FtpMaxFailedAttempts = Math.Clamp(req.FtpMaxFailedAttempts ?? 5, 1, 1000),
+            FtpLockoutDurationHours = Math.Clamp(req.FtpLockoutDurationHours ?? 0, 0, 87_600),
         };
     }
 
@@ -1598,7 +1739,13 @@ public static class ManagementResourceEndpoints
             RequiresRestart: requiresRestart,
             ManagementAllowedClients: req.ManagementAllowedClients ?? ManagementAccessControlService.DefaultAllowedClients,
             ManagementAlwaysAllowLocalhost: req.ManagementAlwaysAllowLocalhost ?? true,
-            CurrentClientIp: currentClientIp);
+            CurrentClientIp: currentClientIp,
+            AdminLockoutEnabled: req.AdminLockoutEnabled ?? true,
+            AdminMaxFailedAttempts: req.AdminMaxFailedAttempts ?? 5,
+            AdminLockoutDurationHours: req.AdminLockoutDurationHours ?? 0,
+            FtpLockoutEnabled: req.FtpLockoutEnabled ?? true,
+            FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
+            FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0);
     }
 
     /// <summary>
@@ -1683,7 +1830,13 @@ public static class ManagementResourceEndpoints
             FileLogLevel: req.FileLogLevel,
             MaxLogFileSizeMb: req.MaxLogFileSizeMb,
             LogRetentionDays: req.LogRetentionDays,
-            AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds);
+            AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds,
+            AdminLockoutEnabled: req.AdminLockoutEnabled ?? true,
+            AdminMaxFailedAttempts: req.AdminMaxFailedAttempts ?? 5,
+            AdminLockoutDurationHours: req.AdminLockoutDurationHours ?? 0,
+            FtpLockoutEnabled: req.FtpLockoutEnabled ?? true,
+            FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
+            FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0);
     }
 
     /// <summary>
