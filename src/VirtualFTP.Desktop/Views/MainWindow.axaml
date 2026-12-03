@@ -1132,6 +1132,25 @@
             </StackPanel>
           </Border>
 
+          <!-- セクション7: 表示タイムゾーン設定 -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="7. 表示タイムゾーン設定（Display TimeZone）" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="DB 内の保存形式（UTC ISO 8601）および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="表示タイムゾーン:" VerticalAlignment="Center" Width="130" />
+                <ComboBox Width="340" ItemsSource="{Binding DisplayTimeZoneOptions}" SelectedItem="{Binding SelectedDisplayTimeZoneOption}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+DisplayTimeZoneOption">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Text="{Binding DisplayTimeZonePreviewText}" Foreground="#38BDF8" VerticalAlignment="Center" FontSize="12" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
           <!-- フッター -->
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
@@ -1230,17 +1249,17 @@
             <Button Content="一覧更新" Command="{Binding LoadPasskeysCommand}" />
           </StackPanel>
           <TextBlock Text="{Binding PasskeyManagementStatus}" Foreground="#94A3B8" IsVisible="{Binding PasskeyManagementStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <ItemsControl ItemsSource="{Binding Passkeys}">
+          <ItemsControl ItemsSource="{Binding PasskeyRows}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="svc:DesktopPasskeyCredential">
+              <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopPasskeyRow">
                 <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
                   <Grid ColumnDefinitions="2*,1.5*,80,2*,2*,Auto" ColumnSpacing="8">
                     <TextBlock Grid.Column="0" Text="{Binding DeviceName}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Text="{Binding Transports}" Foreground="#94A3B8" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" Text="{Binding SignCount}" Foreground="#38BDF8" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="{Binding CreatedAtUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" Foreground="#94A3B8" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="4" Text="{Binding LastUsedAtUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}', TargetNullValue='-'}" Foreground="#94A3B8" VerticalAlignment="Center" />
-                    <Button Grid.Column="5" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeletePasskeyCommand}" CommandParameter="{Binding}" />
+                    <TextBlock Grid.Column="3" Text="{Binding CreatedAtDisplay}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding LastUsedAtDisplay}" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    <Button Grid.Column="5" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeletePasskeyRowCommand}" CommandParameter="{Binding}" />
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -1249,16 +1268,111 @@
         </StackPanel>
 
         <!-- SCR-043 -->
-        <StackPanel Spacing="8" IsVisible="{Binding IsScr043}">
-          <Button Content="監査ログ取得 ＆ ハッシュチェーン検証" Command="{Binding VerifyAuditLogsCommand}" />
-          <TextBlock Text="{Binding AuditIntegritySummary}" FontWeight="SemiBold" />
-          <ListBox ItemsSource="{Binding AuditLogs}" Height="200">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="svc:DesktopAuditLog">
-                <TextBlock Text="{Binding Action}" />
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+        <StackPanel Spacing="10" IsVisible="{Binding IsScr043}">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Text="監査ログビューア ＆ ハッシュチェーン検証" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="ログ再読込" Command="{Binding LoadAuditLogsCommand}" />
+            <Button Grid.Column="2" Content="ハッシュチェーン整合性検証を実行" Command="{Binding VerifyAuditLogsCommand}" />
+          </Grid>
+
+          <!-- 整合性検証ステータスカード -->
+          <Border Background="{Binding AuditIntegrityCardBackground}" BorderBrush="{Binding AuditIntegrityCardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                <TextBlock Grid.Column="0" Text="{Binding AuditIntegrityStatusTitle}" Foreground="{Binding AuditIntegrityStatusForeground}" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding AuditIntegrityCheckedCountText, StringFormat='検証件数: {0}'}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding AuditIntegrityVerifiedAtText, StringFormat='検証時刻: {0}'}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding AuditIntegrityDetailText}" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding AuditIntegrityDetailText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </Border>
+
+          <!-- フィルタバー -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+            <WrapPanel Orientation="Horizontal">
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4">
+                <TextBlock Text="カテゴリ:" VerticalAlignment="Center" FontSize="12" />
+                <ComboBox Width="115" ItemsSource="{Binding AuditCategoryFilterOptions}" SelectedItem="{Binding SelectedAuditCategoryFilter}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4">
+                <TextBlock Text="結果:" VerticalAlignment="Center" FontSize="12" />
+                <ComboBox Width="110" ItemsSource="{Binding AuditResultFilterOptions}" SelectedItem="{Binding SelectedAuditResultFilter}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4">
+                <TextBlock Text="キーワード:" VerticalAlignment="Center" FontSize="12" />
+                <TextBox Width="220" Watermark="操作者・IP・アクション・リソース検索..." Text="{Binding AuditSearchQuery}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4">
+                <TextBlock Text="取得件数:" VerticalAlignment="Center" FontSize="12" />
+                <ComboBox Width="90" ItemsSource="{Binding AuditLimitOptions}" SelectedItem="{Binding SelectedAuditLimit}" />
+              </StackPanel>
+              <TextBlock Text="{Binding AuditLogCountText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="0,0,0,4" />
+            </WrapPanel>
+          </Border>
+
+          <!-- 構造化監査ログテーブル -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220" Padding="4">
+            <StackPanel Spacing="4">
+              <Grid ColumnDefinitions="145,82,1.3*,95,1.1*,115,1.2*,105" ColumnSpacing="8" Margin="8,4">
+                <TextBlock Grid.Column="0" Text="日時" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="1" Text="カテゴリ" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="2" Text="アクション" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="3" Text="結果" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="4" Text="操作者" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="5" Text="接続元 IP" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="6" Text="対象リソース" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                <TextBlock Grid.Column="7" Text="ハッシュ先頭" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+              </Grid>
+              <ListBox ItemsSource="{Binding AuditLogRows}" SelectedItem="{Binding SelectedAuditLogRow}" Height="280">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopAuditLogRow">
+                    <Grid ColumnDefinitions="145,82,1.3*,95,1.1*,115,1.2*,105" ColumnSpacing="8" Margin="2">
+                      <TextBlock Grid.Column="0" Text="{Binding TimestampDisplay}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                      <Border Grid.Column="1" Background="{Binding CategoryBadgeBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Category}" Foreground="{Binding CategoryBadgeForeground}" FontSize="10" FontWeight="Bold" />
+                      </Border>
+                      <TextBlock Grid.Column="2" Text="{Binding Action}" FontFamily="Consolas" FontSize="11" Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Border Grid.Column="3" Background="{Binding ResultBadgeBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Result}" Foreground="{Binding ResultBadgeForeground}" FontSize="10" FontWeight="Bold" />
+                      </Border>
+                      <TextBlock Grid.Column="4" Text="{Binding ActorDisplay}" FontSize="11" Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="5" Text="{Binding SourceIp}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="6" Text="{Binding TargetResource}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="7" Text="{Binding ShortEntryHash}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+          </Border>
+
+          <!-- 選択レコード詳細パネル -->
+          <Border IsVisible="{Binding HasSelectedAuditLog}" Background="#0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="8" Padding="12">
+            <StackPanel Spacing="6">
+              <TextBlock Text="選択レコード詳細" FontWeight="Bold" FontSize="14" Foreground="#38BDF8" />
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                <TextBlock Grid.Column="0" Text="{Binding SelectedAuditLogRow.Id, StringFormat='ID: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" />
+                <TextBlock Grid.Column="1" Text="{Binding SelectedAuditLogRow.TimestampDisplay, StringFormat='発生日時: {0}'}" FontSize="11" Foreground="#CBD5E1" />
+                <TextBlock Grid.Column="2" Text="{Binding SelectedAuditLogRow.SourceIp, StringFormat='接続元 IP: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                <TextBlock Grid.Column="0" Text="{Binding SelectedAuditLogRow.Category, StringFormat='カテゴリ: {0}'}" FontSize="11" Foreground="#CBD5E1" />
+                <TextBlock Grid.Column="1" Text="{Binding SelectedAuditLogRow.Action, StringFormat='アクション: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" />
+                <TextBlock Grid.Column="2" Text="{Binding SelectedAuditLogRow.Result, StringFormat='結果: {0}'}" FontSize="11" Foreground="#CBD5E1" />
+              </Grid>
+              <TextBlock Text="{Binding SelectedAuditLogRow.ActorDisplay, StringFormat='操作者: {0}'}" FontSize="11" Foreground="#CBD5E1" />
+              <TextBlock Text="{Binding SelectedAuditLogRow.TargetResource, StringFormat='対象リソース: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedAuditLogRow.PrevHash, StringFormat='直前ハッシュ (PrevHash): {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedAuditLogRow.EntryHash, StringFormat='エントリハッシュ (EntryHash): {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+              <TextBlock Text="Detail JSON:" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+              <TextBox IsReadOnly="True" AcceptsReturn="True" Height="110" FontFamily="Consolas" FontSize="11" Text="{Binding SelectedAuditLogRow.DetailJsonPretty}" />
+            </StackPanel>
+          </Border>
+
+          <!-- Raw JSON 折りたたみ表示 -->
+          <Expander Header="Raw JSON レスポンスを表示" IsExpanded="{Binding IsAuditRawJsonExpanded}">
+            <TextBox IsReadOnly="True" AcceptsReturn="True" Height="180" FontFamily="Consolas" FontSize="11" Text="{Binding AuditRawJsonText}" />
+          </Expander>
         </StackPanel>
         </StackPanel>
       </StackPanel>

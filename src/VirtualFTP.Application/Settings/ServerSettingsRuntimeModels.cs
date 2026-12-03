@@ -61,7 +61,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
     bool FtpLockoutEnabled = true,
     int FtpMaxFailedAttempts = 5,
     int FtpLockoutDurationHours = 0,
-    string AdminConcurrentSessionPolicy = "Allow")
+    string AdminConcurrentSessionPolicy = "Allow",
+    string DisplayTimeZone = "auto")
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
@@ -121,7 +122,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
         FtpLockoutEnabled: true,
         FtpMaxFailedAttempts: 5,
         FtpLockoutDurationHours: 0,
-        AdminConcurrentSessionPolicy: "Allow");
+        AdminConcurrentSessionPolicy: "Allow",
+        DisplayTimeZone: "auto");
 }
 
 /// <summary>

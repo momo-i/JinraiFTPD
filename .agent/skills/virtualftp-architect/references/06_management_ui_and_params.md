@@ -112,13 +112,17 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
       - `VirtualFTP.Host` 起動時に DB `ftp.settings` から待受アドレス・ポートを読み込んで Kestrel を動的構成し、存在しない IP やポート競合でバインドに失敗した場合はロックアウト防止のため自動的に `127.0.0.1:8443` へフォールバックし、WARN ログ（「指定された管理待受アドレスのバインドに失敗したため 127.0.0.1:8443 へフォールバックしました」）を記録する。
     - **ブロック5直下（管理画面アクセス許可リスト IP / CIDR / ホスト名 UI）**：現在の接続元 IP（`currentClientIp`）参考表示、`ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）` チェックボックス、1行1エントリの複数行編集欄（`0.0.0.0/0` または `::/0` を含む場合は全ネットワーク許可警告を表示）。
     - **ブロック6（アカウントロック設定 ＆ 管理画面多重ログイン制御）**：管理画面アカウント（`adminLockoutEnabled` 既定 `true`, `adminMaxFailedAttempts` 既定 `5`［1..1000］, `adminLockoutDurationHours` 既定 `0`=無期限［0..87600］）、FTPS アカウント（`ftpLockoutEnabled` 既定 `true`, `ftpMaxFailedAttempts` 既定 `5`［1..1000］, `ftpLockoutDurationHours` 既定 `0`=無期限［0..87600］）、および「管理画面の多重ログイン制御」（`adminConcurrentSessionPolicy`: `Allow` / `SingleLatestWins` / `SingleFirstWins`、先勝ち選択時かつタイムアウト=`0`秒時は注意警告バナー表示）。変更時は `AccountLockoutPolicyService` および `ManagementSessionService` へ即時反映。
+    - **ブロック7（表示タイムゾーン設定 `displayTimeZone`）**：`"auto"`（既定：クライアント OS / ブラウザ自動）・`"UTC"`・主要 IANA タイムゾーンプリセット（`Asia/Tokyo`, `America/New_York`, `America/Los_Angeles`, `Europe/London`, `Europe/Berlin`, `Asia/Singapore`, `Australia/Sydney` 等）の選択コンボボックスと現在時刻ライブプレビューを提供。DB 永続化・ログ出力・監査ハッシュチェーンの UTC ISO 8601 形式は変更せず、Web UI（`formatDisplayDateTime`）および Desktop（`DisplayTimeZoneHelper`）の両方で `SCR-010`（ログ/起動時刻）・`SCR-020`（有効期限/最終オンライン/詳細）・`SCR-042`（セッション/パスキー日時）・`SCR-043`（監査ログ/検証時刻）の全 UI 日時表示へ統一適用し、設定保存後は再読み込み不要で即時再描画する。
     - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成＋`ManagementAccessControlService` 即時更新＋`AccountLockoutPolicyService` 即時更新＋`ManagementSessionService` 多重ログインポリシー即時更新） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
   - `SCR-042` **管理者＆認証資格情報＆アクティブセッション管理**（全認証ロール表示可、管理者作成・アカウント一覧は `SuperAdmin` 専用パネル）：
     - 管理者アカウント作成・一覧（`SuperAdmin` のみ：ロール、`SuperAdmin`/`Operator`/`Auditor`、TOTP状態、失敗回数、赤ロックバッジ、「ロック解除」ボタン）。
     - **現在のアクティブセッション一覧**：「更新」・「自分以外のセッションをすべてログアウト」（確認ダイアログ付き）、表示列（管理者 ID / ロール / クライアント種別［`Web UI`・`Desktop`］ / 接続元 IP / ログイン日時 / 最終アクセス日時 / 操作［「現在のセッション」バッジまたは「強制ログアウト」ボタン］）。
     - TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）。
-  - `SCR-043` ログビューア＆ハッシュチェーン整合性検証
+  - `SCR-043` **監査ログビューア＆ハッシュチェーン整合性検証**（Web UI / Desktop 両対応）：
+    - **整合性検証ステータスカード**：`POST /api/v1/audit-logs/verify-integrity` の詳細結果（`isValid`, `checkedCount`, `verifiedAtUtc`, `firstEntryHash`, `lastEntryHash`, 改ざん検出時の `mismatchRecordId` / `expectedPrevHash` / `actualPrevHash`）を緑/赤ステータスカードで視覚表示。
+    - **絞り込みフィルタバー**：カテゴリ（`ALL`/`AUTH`/`SETTINGS`/`USER`/`VFS`/`OTHER`）・結果（`ALL`/`SUCCESS`/`FAILURE`）・キーワード（操作者/IP/アクション/対象リソース/詳細）・取得件数（`50`/`100`/`200`/`500`/`1000`、`GET /api/v1/audit-logs?limit=...`）に対応。
+    - **構造化テーブル ＆ 詳細パネル**：日時（`displayTimeZone` 変換）・カテゴリ色バッジ・アクション・結果色バッジ・操作者・接続元 IP・対象リソース・`entryHash` 先頭プレビューの 8 列テーブルと、行選択時にレコード詳細・`prevHash`/`entryHash`・整形済み `detailJson` を表示し、生 JSON は折りたたみ要素（Web `<details>` / Desktop `Expander`）で参照可能。
 
 ## 3. 横断入力バリデーション・API 互換規則
 - パスワード以外の全テキストは前後空白（Trim）を除去し、ASCII制御文字（`0x00..0x1F, 0x7F`）を拒否する。

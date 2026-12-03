@@ -3,7 +3,7 @@
 // 機能概要   : ハッシュチェーンを用いた改ざん検知対応の監査ログ記録・整合性検証サービス実装
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Security.Cryptography;
@@ -93,6 +93,87 @@ public sealed class AuditLogService(VirtualFtpDbContext dbContext, TimeProvider?
         }
 
         return VfsResult<bool>.Success(true);
+    }
+
+    /// <summary>
+    /// [AuditIntegrityDetailedResult] 監査ログハッシュチェーン検証の詳細結果を表します。
+    /// </summary>
+    /// <param name="IsValid">全件のハッシュチェーンが整合している場合は true</param>
+    /// <param name="CheckedCount">検証した監査ログ件数</param>
+    /// <param name="VerifiedAtUtc">検証実行時刻（UTC）</param>
+    /// <param name="FirstEntryHash">先頭レコードのエントリハッシュ</param>
+    /// <param name="LastEntryHash">末尾レコードのエントリハッシュ</param>
+    /// <param name="MismatchRecordId">不整合が検出されたレコード ID（正常時は null）</param>
+    /// <param name="ExpectedPrevHash">期待される直前ハッシュ値（不整合検出時のみ）</param>
+    /// <param name="ActualPrevHash">実際に記録されていた直前ハッシュ値（不整合検出時のみ）</param>
+    public sealed record AuditIntegrityDetailedResult(
+        bool IsValid,
+        int CheckedCount,
+        DateTimeOffset VerifiedAtUtc,
+        string? FirstEntryHash,
+        string? LastEntryHash,
+        Guid? MismatchRecordId,
+        string? ExpectedPrevHash,
+        string? ActualPrevHash);
+
+    /// <summary>
+    /// [VerifyIntegrityDetailedAsync] 監査ログ全体のハッシュチェーンを先頭から検証し、件数・先頭/末尾ハッシュ・不整合箇所を含む詳細結果を返します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン</param>
+    /// <returns>検証詳細結果</returns>
+    public async Task<AuditIntegrityDetailedResult> VerifyIntegrityDetailedAsync(CancellationToken ct = default)
+    {
+        List<AuditLogEntity> entries = await dbContext.AuditLogs.AsNoTracking().OrderBy(x => x.Id).ToListAsync(ct);
+        DateTimeOffset verifiedAtUtc = _timeProvider.GetUtcNow();
+        if (entries.Count == 0)
+        {
+            return new AuditIntegrityDetailedResult(
+                true,
+                0,
+                verifiedAtUtc,
+                null,
+                null,
+                null,
+                null,
+                null);
+        }
+
+        string expectedPrev = GenesisHash;
+        string? firstEntryHash = null;
+        string? lastEntryHash = null;
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            AuditLogEntity e = entries[i];
+            if (!string.Equals(e.PrevHash, expectedPrev, StringComparison.Ordinal))
+            {
+                return new AuditIntegrityDetailedResult(
+                    false,
+                    i + 1,
+                    verifiedAtUtc,
+                    firstEntryHash,
+                    lastEntryHash,
+                    e.Id,
+                    expectedPrev,
+                    e.PrevHash);
+            }
+
+            string entryHash = ComputeEntryHash(e);
+            if (i == 0)
+                firstEntryHash = entryHash;
+            lastEntryHash = entryHash;
+            expectedPrev = entryHash;
+        }
+
+        return new AuditIntegrityDetailedResult(
+            true,
+            entries.Count,
+            verifiedAtUtc,
+            firstEntryHash,
+            lastEntryHash,
+            null,
+            null,
+            null);
     }
 
     /// <summary>

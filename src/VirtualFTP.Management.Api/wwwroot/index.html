@@ -965,6 +965,29 @@
           </div>
         </div>
 
+        <div style="margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(15,23,42,0.45);">
+          <h3 style="margin-top:0;">7. 表示タイムゾーン設定（Display TimeZone）</h3>
+          <p class="muted" style="margin-top:0;font-size:13px;">
+            DB 内の保存形式（UTC ISO 8601）および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+            <label>表示タイムゾーン:
+              <select id="s-display-timezone" onchange="updateDisplayTimeZonePreview()" style="min-width:280px;">
+                <option value="auto">auto (クライアントOS / ブラウザ自動)</option>
+                <option value="UTC">UTC (協定世界時)</option>
+                <option value="Asia/Tokyo">Asia/Tokyo (JST / UTC+09:00)</option>
+                <option value="America/New_York">America/New_York (EST / EDT)</option>
+                <option value="America/Los_Angeles">America/Los_Angeles (PST / PDT)</option>
+                <option value="Europe/London">Europe/London (GMT / BST)</option>
+                <option value="Europe/Berlin">Europe/Berlin (CET / CEST)</option>
+                <option value="Asia/Singapore">Asia/Singapore (SGT / UTC+08:00)</option>
+                <option value="Australia/Sydney">Australia/Sydney (AEST / AEDT)</option>
+              </select>
+            </label>
+            <span id="s-display-timezone-preview" class="muted" style="font-size:13px;"></span>
+          </div>
+        </div>
+
         <div class="action-bar" style="justify-content:flex-end;">
           <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
           <button class="small" type="button" onclick="loadSettings()">キャンセル（再読み込み）</button>
@@ -1060,10 +1083,86 @@
       </section>
 
       <section id="SCR-043" class="card screen hidden">
-        <h2>SCR-043 監査ログビューア &amp; ハッシュチェーン検証</h2>
-        <button class="primary" onclick="loadAudits()">ログ再読込</button>
-        <button class="primary" onclick="verifyAudit()">整合性検証実行</button>
-        <pre id="audit-out"></pre>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+          <h2 style="margin:0;">SCR-043 監査ログビューア &amp; ハッシュチェーン検証</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="primary" onclick="loadAudits()">ログ再読込</button>
+            <button type="button" class="primary" onclick="verifyAudit()">ハッシュチェーン整合性検証を実行</button>
+          </div>
+        </div>
+
+        <div id="audit-verify-card" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;background:rgba(15,23,42,0.55);">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <strong id="audit-verify-status">整合性検証: 未実行（上の「ハッシュチェーン整合性検証を実行」を押してください）</strong>
+            <span id="audit-verify-meta" class="muted" style="font-size:12px;"></span>
+          </div>
+          <div id="audit-verify-detail" class="muted" style="margin-top:6px;font-size:12px;word-break:break-all;"></div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.35);">
+          <label style="font-size:12px;">カテゴリ:
+            <select id="audit-filter-category" onchange="renderAuditsView()">
+              <option value="ALL">すべて</option>
+              <option value="AUTH">AUTH（認証・MFA・セッション）</option>
+              <option value="SETTINGS">SETTINGS（サーバー設定・TLS・ACL）</option>
+              <option value="USER">USER（ユーザー・グループ）</option>
+              <option value="VFS">VFS（マウント・権限・クォータ・GC）</option>
+              <option value="OTHER">OTHER（その他）</option>
+            </select>
+          </label>
+          <label style="font-size:12px;">結果:
+            <select id="audit-filter-result" onchange="renderAuditsView()">
+              <option value="ALL">すべて</option>
+              <option value="SUCCESS">成功 (Success)</option>
+              <option value="FAILURE">失敗 / 拒否 (Failure / Denied)</option>
+            </select>
+          </label>
+          <label style="font-size:12px;">キーワード:
+            <input id="audit-filter-query" placeholder="操作者・IP・アクション・リソース検索..." oninput="renderAuditsView()" style="min-width:220px;" />
+          </label>
+          <label style="font-size:12px;">取得件数:
+            <select id="audit-limit" onchange="loadAudits()">
+              <option value="50">50 件</option>
+              <option value="100">100 件</option>
+              <option value="200" selected>200 件</option>
+              <option value="500">500 件</option>
+              <option value="1000">1000 件</option>
+            </select>
+          </label>
+          <span id="audit-count-label" class="muted" style="margin-left:auto;font-size:12px;">0 件</span>
+        </div>
+
+        <div style="overflow-x:auto;max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;">
+          <table>
+            <thead>
+              <tr>
+                <th>日時</th>
+                <th>カテゴリ</th>
+                <th>アクション</th>
+                <th>結果</th>
+                <th>操作者</th>
+                <th>接続元 IP</th>
+                <th>対象リソース</th>
+                <th>エントリハッシュ</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody">
+              <tr><td colspan="8" class="muted">監査ログを読み込んでください。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="audit-detail-panel" class="hidden" style="margin-top:12px;border:1px solid var(--border);border-radius:8px;padding:12px;background:rgba(15,23,42,0.55);">
+          <h3 style="margin-top:0;margin-bottom:8px;">選択レコード詳細</h3>
+          <div id="audit-detail-meta" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px;font-size:12px;margin-bottom:8px;"></div>
+          <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Detail JSON:</div>
+          <pre id="audit-detail-json" style="max-height:180px;overflow:auto;margin:0;"></pre>
+        </div>
+
+        <details style="margin-top:12px;">
+          <summary style="cursor:pointer;color:var(--muted);font-size:13px;">Raw JSON レスポンスを表示</summary>
+          <pre id="audit-out" style="margin-top:8px;max-height:240px;overflow:auto;"></pre>
+        </details>
       </section>
     </main>
   </div>
@@ -2151,8 +2250,10 @@
       document.getElementById('status-role').textContent = currentRole;
       updateSidebar();
       showScreen('SCR-010');
-      loadDashboard();
-      toggleDashboardAuto();
+      loadDisplayTimeZonePreference().finally(() => {
+        loadDashboard();
+        toggleDashboardAuto();
+      });
     }
 
     let dashTimer = null;
@@ -2256,17 +2357,146 @@
       renderDashboardInspector();
     }
 
+    let activeDisplayTimeZone = 'auto';
+
     /**
-     * [formatLogTimestamp] ISO 8601 形式の日時文字列を YYYY/MM/DD HH:MM:SS 形式へ整形します。
+     * [resolveEffectiveTimeZone] 現在の表示タイムゾーン設定を実 IANA タイムゾーン名へ解決します。
+     * @param {string} [overrideTz] - 任意の一時指定タイムゾーン
+     * @returns {string} 解決された IANA タイムゾーン文字列
+     */
+    function resolveEffectiveTimeZone(overrideTz) {
+      const tz = (overrideTz || activeDisplayTimeZone || 'auto').trim();
+      if (!tz || tz.toLowerCase() === 'auto') {
+        try {
+          return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        } catch {
+          return 'UTC';
+        }
+      }
+      if (tz.toUpperCase() === 'UTC') return 'UTC';
+      return tz;
+    }
+
+    /**
+     * [formatDisplayDateTime] ISO 8601 形式の UTC 日時文字列を現在の表示タイムゾーンで整形します。
+     * @param {string|null|undefined} iso - 変換対象の ISO 8601 文字列
+     * @param {'date'|'datetime'|'datetime-sec'} [mode='datetime-sec'] - 出力粒度
+     * @param {string} [overrideTz] - 任意のプレビュー用タイムゾーン指定
+     * @returns {string} フォーマット済み日時文字列（無効時はモードに応じたフォールバック）
+     */
+    function formatDisplayDateTime(iso, mode = 'datetime-sec', overrideTz) {
+      const fallback = mode === 'datetime-sec' ? '--/--/-- --:--:--' : 'never';
+      if (!iso) return fallback;
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return fallback;
+      const tz = resolveEffectiveTimeZone(overrideTz);
+      try {
+        const opts = {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour12: false,
+          hourCycle: 'h23'
+        };
+        if (mode !== 'date') {
+          opts.hour = '2-digit';
+          opts.minute = '2-digit';
+          if (mode === 'datetime-sec') opts.second = '2-digit';
+        }
+        const parts = new Intl.DateTimeFormat('en-US', opts).formatToParts(d);
+        const get = t => (parts.find(p => p.type === t) || {}).value || '00';
+        const dateStr = `${get('year')}/${get('month')}/${get('day')}`;
+        if (mode === 'date') return dateStr;
+        const h = get('hour') === '24' ? '00' : get('hour');
+        if (mode === 'datetime') return `${dateStr} ${h}:${get('minute')}`;
+        return `${dateStr} ${h}:${get('minute')}:${get('second')}`;
+      } catch {
+        const p = n => String(n).padStart(2, '0');
+        const dateStr = `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+        if (mode === 'date') return dateStr;
+        if (mode === 'datetime') return `${dateStr} ${p(d.getHours())}:${p(d.getMinutes())}`;
+        return `${dateStr} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      }
+    }
+
+    /**
+     * [updateDisplayTimeZonePreview] 設定画面のタイムゾーン選択に対応する現在時刻プレビューを更新します。
+     * @returns {void} なし
+     */
+    function updateDisplayTimeZonePreview() {
+      const sel = document.getElementById('s-display-timezone');
+      const prev = document.getElementById('s-display-timezone-preview');
+      if (!sel || !prev) return;
+      const val = sel.value || 'auto';
+      const resolved = resolveEffectiveTimeZone(val);
+      const nowFormatted = formatDisplayDateTime(new Date().toISOString(), 'datetime-sec', val);
+      prev.textContent = val === 'auto'
+        ? `プレビュー: ${nowFormatted} (ブラウザ自動: ${resolved})`
+        : `プレビュー: ${nowFormatted} (${resolved})`;
+    }
+
+    /**
+     * [applyDisplayTimeZoneSelection] 指定された表示タイムゾーン値を SCR-040 のセレクトボックスとグローバル状態へ反映します。
+     * @param {string|null|undefined} tz - 設定から取得したタイムゾーン識別子
+     * @returns {void} なし
+     */
+    function applyDisplayTimeZoneSelection(tz) {
+      const normalized = (tz && String(tz).trim()) ? String(tz).trim() : 'auto';
+      activeDisplayTimeZone = normalized;
+      const sel = document.getElementById('s-display-timezone');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === normalized)) {
+          const opt = document.createElement('option');
+          opt.value = normalized;
+          opt.textContent = normalized;
+          sel.appendChild(opt);
+        }
+        sel.value = normalized;
+      }
+      updateDisplayTimeZonePreview();
+    }
+
+    /**
+     * [loadDisplayTimeZonePreference] ログイン直後にサーバー設定から表示タイムゾーンを取得して UI フォーマッタへ反映します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadDisplayTimeZonePreference() {
+      try {
+        const r = await api('/api/v1/settings');
+        if (r.ok && r.data && r.data.displayTimeZone) {
+          applyDisplayTimeZoneSelection(r.data.displayTimeZone);
+        }
+      } catch {
+        // Keep current activeDisplayTimeZone on failure
+      }
+    }
+
+    /**
+     * [refreshAllTimeDisplays] 表示タイムゾーン変更後に現在保持中の各画面の日時表示を即時再描画します。
+     * @returns {void} なし
+     */
+    function refreshAllTimeDisplays() {
+      if (dashSnapshot) {
+        renderDashboardLogs();
+        renderDashboardInspector();
+      }
+      if (Array.isArray(cachedUsers) && cachedUsers.length > 0) {
+        renderUsersTable();
+      }
+      if (Array.isArray(cachedAudits) && cachedAudits.length > 0) {
+        renderAuditsView();
+      }
+    }
+
+    /**
+     * [formatLogTimestamp] ISO 8601 形式の日時文字列を現在設定の表示タイムゾーンで YYYY/MM/DD HH:MM:SS 形式へ整形します。
      * @param {string} iso - ISO 8601 形式のタイムスタンプ文字列
-     * @returns {string} 整形されたローカル日時文字列（不正値の場合は '--/--/-- --:--:--'）
-     * @note 特になし
+     * @returns {string} 整形された日時文字列（不正値の場合は '--/--/-- --:--:--'）
+     * @note activeDisplayTimeZone の設定に従って変換します
      */
     function formatLogTimestamp(iso) {
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return '--/--/-- --:--:--';
-      const p = n => String(n).padStart(2, '0');
-      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      return formatDisplayDateTime(iso, 'datetime-sec');
     }
 
     /**
@@ -2461,25 +2691,17 @@
      * @note 特になし
      */
     function formatDateYmd(iso) {
-      if (!iso) return 'never';
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return 'never';
-      const p = n => String(n).padStart(2, '0');
-      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+      return formatDisplayDateTime(iso, 'date');
     }
 
     /**
-     * [formatDateTimeYmdHm] ISO 8601 形式の日時文字列を YYYY/MM/DD HH:MM 形式へ整形します。
+     * [formatDateTimeYmdHm] ISO 8601 形式の日時文字列を現在設定の表示タイムゾーンで YYYY/MM/DD HH:MM 形式へ整形します。
      * @param {string|null|undefined} iso - ISO 8601 形式の日時文字列
      * @returns {string} 整形された日時文字列（未設定または不正値の場合は 'never'）
      * @note 特になし
      */
     function formatDateTimeYmdHm(iso) {
-      if (!iso) return 'never';
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return 'never';
-      const p = n => String(n).padStart(2, '0');
-      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      return formatDisplayDateTime(iso, 'datetime');
     }
 
     /**
@@ -3639,6 +3861,7 @@
         document.getElementById('s-ftp-lock-max').value = d.ftpMaxFailedAttempts ?? 5;
         document.getElementById('s-ftp-lock-hours').value = d.ftpLockoutDurationHours ?? 0;
         document.getElementById('s-admin-concurrent-policy').value = d.adminConcurrentSessionPolicy || 'Allow';
+        applyDisplayTimeZoneSelection(d.displayTimeZone || 'auto');
         applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
         updateConcurrentPolicyWarning();
         renderSettingsIpLists();
@@ -3725,10 +3948,13 @@
         ftpLockoutEnabled: document.getElementById('s-ftp-lock-en').checked,
         ftpMaxFailedAttempts: Number(v('s-ftp-lock-max') || 5),
         ftpLockoutDurationHours: Number(v('s-ftp-lock-hours') || 0),
-        adminConcurrentSessionPolicy: v('s-admin-concurrent-policy') || 'Allow'
+        adminConcurrentSessionPolicy: v('s-admin-concurrent-policy') || 'Allow',
+        displayTimeZone: v('s-display-timezone') || 'auto'
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {
+        applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
+        refreshAllTimeDisplays();
         const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;
         const nextPort = Number(r.data.managementPort ?? r.data.managementHttpsPort ?? mgmtPort);
         const changedLocally = loadedMgmtPort !== nextPort
@@ -3835,8 +4061,8 @@
         return;
       }
       tbody.innerHTML = list.map(s => {
-        const created = s.createdAtUtc ? new Date(s.createdAtUtc).toISOString().replace('T', ' ').slice(0, 19) : '-';
-        const lastAccess = s.lastAccessedAtUtc ? new Date(s.lastAccessedAtUtc).toISOString().replace('T', ' ').slice(0, 19) : '-';
+        const created = s.createdAtUtc ? formatDisplayDateTime(s.createdAtUtc, 'datetime-sec') : '-';
+        const lastAccess = s.lastAccessedAtUtc ? formatDisplayDateTime(s.lastAccessedAtUtc, 'datetime-sec') : '-';
         const actionHtml = s.isCurrentSession
           ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;font-size:12px;font-weight:600;">現在のセッション</span>'
           : `<button class="small danger" onclick="revokeSessionById('${esc(s.sessionId)}', '${esc(s.username)}')">強制ログアウト</button>`;
@@ -3960,8 +4186,8 @@
           <td>${esc(p.deviceName || '')}</td>
           <td><code>${esc(p.transports || '-')}</code></td>
           <td>${esc(String(p.signCount ?? 0))}</td>
-          <td>${esc(p.createdAtUtc || '-')}</td>
-          <td>${esc(p.lastUsedAtUtc || '-')}</td>
+          <td>${esc(p.createdAtUtc ? formatDisplayDateTime(p.createdAtUtc, 'datetime-sec') : '-')}</td>
+          <td>${esc(p.lastUsedAtUtc ? formatDisplayDateTime(p.lastUsedAtUtc, 'datetime-sec') : '-')}</td>
           <td><button class="danger" onclick="deletePasskey('${esc(p.id)}')">削除</button></td>
         </tr>`).join('');
       }
@@ -4048,18 +4274,236 @@
       await loadPasskeys();
       if (msg) msg.textContent = 'パスキーを削除しました。';
     }
+    let cachedAudits = [];
+    let selectedAuditId = null;
+
     /**
-     * [loadAudits] 監査ログ一覧 API を呼び出し、結果を audit-out 要素へ出力します。
-     * @returns {Promise<void>} 完了時に解決する Promise
-     * @note audit-out 要素の存在を前提とします
+     * [classifyAuditCategory] 監査ログのアクション名から表示用カテゴリ（AUTH/SETTINGS/USER/VFS/OTHER）を判定します。
+     * @param {string} action - 監査ログのアクション文字列
+     * @returns {string} カテゴリ名
      */
-    async function loadAudits() { out('audit-out', (await api('/api/v1/audit-logs')).data); }
+    function classifyAuditCategory(action) {
+      const a = String(action || '').toUpperCase();
+      if (a.includes('LOGIN') || a.includes('MFA') || a.includes('TOTP') || a.includes('PASSKEY') || a.includes('SESSION') || a.includes('BOOTSTRAP') || a.includes('LOGOUT') || a.includes('LOCK')) {
+        return 'AUTH';
+      }
+      if (a.includes('SETTING') || a.includes('CERT') || a.includes('TLS') || a.includes('ACL_CLIENT')) {
+        return 'SETTINGS';
+      }
+      if (a.includes('USER') || a.includes('GROUP') || a.includes('ADMIN')) {
+        return 'USER';
+      }
+      if (a.includes('MOUNT') || a.includes('ACL') || a.includes('QUOTA') || a.includes('GC') || a.includes('VFS')) {
+        return 'VFS';
+      }
+      return 'OTHER';
+    }
+
     /**
-     * [verifyAudit] 監査ログのハッシュチェーン整合性検証 API を実行し、結果を audit-out 要素へ出力します。
-     * @returns {Promise<void>} 完了時に解決する Promise
-     * @note audit-out 要素の存在を前提とします
+     * [formatAuditCategoryBadgeHtml] 監査ログカテゴリの色分けバッジ HTML を返します。
+     * @param {string} category - カテゴリ名
+     * @returns {string} バッジ HTML 文字列
      */
-    async function verifyAudit() { out('audit-out', (await api('/api/v1/audit-logs/verify-integrity', 'POST')).data); }
+    function formatAuditCategoryBadgeHtml(category) {
+      const palette = {
+        AUTH: 'background:#1e3a8a;border:1px solid #3b82f6;color:#bfdbfe;',
+        SETTINGS: 'background:#3b0764;border:1px solid #a855f7;color:#e9d5ff;',
+        USER: 'background:#0f766e;border:1px solid #14b8a6;color:#ccfbf1;',
+        VFS: 'background:#78350f;border:1px solid #f59e0b;color:#fef3c7;',
+        OTHER: 'background:#1e293b;border:1px solid #475569;color:#cbd5e1;'
+      };
+      const st = palette[category] || palette.OTHER;
+      return `<span style="display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;${st}">${esc(category)}</span>`;
+    }
+
+    /**
+     * [formatAuditResultBadgeHtml] 監査ログ結果文字列の成功/失敗バッジ HTML を返します。
+     * @param {string} result - 結果文字列
+     * @returns {string} バッジ HTML 文字列
+     */
+    function formatAuditResultBadgeHtml(result) {
+      const r = String(result || '');
+      const upper = r.toUpperCase();
+      const isFail = upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
+      const st = isFail
+        ? 'background:#7f1d1d;border:1px solid #ef4444;color:#fecaca;'
+        : 'background:#064e3b;border:1px solid #10b981;color:#a7f3d0;';
+      return `<span style="display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;${st}">${esc(r || 'Unknown')}</span>`;
+    }
+
+    /**
+     * [isAuditFailureResult] 監査ログの結果が失敗・拒否系であるかを判定します。
+     * @param {string} result - 結果文字列
+     * @returns {boolean} 失敗系の場合は true
+     */
+    function isAuditFailureResult(result) {
+      const upper = String(result || '').toUpperCase();
+      return upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
+    }
+
+    /**
+     * [prettyFormatAuditDetailJson] DetailJson 文字列を整形して返します。
+     * @param {string} raw - JSON 文字列
+     * @returns {string} 整形済み JSON または元の文字列
+     */
+    function prettyFormatAuditDetailJson(raw) {
+      if (!raw) return '{}';
+      try {
+        return JSON.stringify(JSON.parse(raw), null, 2);
+      } catch {
+        return String(raw);
+      }
+    }
+
+    /**
+     * [selectAuditRecord] 指定 ID の監査ログを選択状態にし、詳細パネルを描画します。
+     * @param {string} id - 監査ログレコード GUID
+     * @returns {void} なし
+     */
+    function selectAuditRecord(id) {
+      selectedAuditId = id;
+      const item = cachedAudits.find(x => String(x.id) === String(id));
+      const panel = document.getElementById('audit-detail-panel');
+      if (!panel) return;
+      if (!item) {
+        panel.classList.add('hidden');
+        return;
+      }
+      panel.classList.remove('hidden');
+      const cat = classifyAuditCategory(item.action);
+      document.getElementById('audit-detail-meta').innerHTML = [
+        ['レコード ID', `<code>${esc(item.id || '-')}</code>`],
+        ['発生日時', esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))],
+        ['カテゴリ', formatAuditCategoryBadgeHtml(cat)],
+        ['結果', formatAuditResultBadgeHtml(item.result)],
+        ['アクション', `<code>${esc(item.action || '-')}</code>`],
+        ['操作者', `${esc(item.actorType || '-')} / <strong>${esc(item.actorId || '-')}</strong>`],
+        ['接続元 IP', `<code>${esc(item.sourceIp || '-')}</code>`],
+        ['対象リソース', `<code>${esc(item.targetResource || '-')}</code>`],
+        ['直前ハッシュ (PrevHash)', `<code style="word-break:break-all;">${esc(item.prevHash || '-')}</code>`],
+        ['エントリハッシュ (EntryHash)', `<code style="word-break:break-all;">${esc(item.entryHash || '-')}</code>`]
+      ].map(([k, val]) => `<div><span class="muted">${k}:</span> ${val}</div>`).join('');
+      document.getElementById('audit-detail-json').textContent = prettyFormatAuditDetailJson(item.detailJson);
+      document.querySelectorAll('#audit-tbody tr').forEach(tr => {
+        tr.classList.toggle('selected', tr.dataset.id === String(id));
+      });
+    }
+
+    /**
+     * [renderAuditsView] キャッシュ済み監査ログ一覧を現在のフィルタ条件で絞り込み、テーブルを再描画します。
+     * @returns {void} なし
+     */
+    function renderAuditsView() {
+      const tbody = document.getElementById('audit-tbody');
+      const countEl = document.getElementById('audit-count-label');
+      if (!tbody) return;
+      const catFilter = v('audit-filter-category') || 'ALL';
+      const resFilter = v('audit-filter-result') || 'ALL';
+      const q = (v('audit-filter-query') || '').trim().toLowerCase();
+
+      const filtered = cachedAudits.filter(item => {
+        const cat = classifyAuditCategory(item.action);
+        if (catFilter !== 'ALL' && cat !== catFilter) return false;
+        const fail = isAuditFailureResult(item.result);
+        if (resFilter === 'SUCCESS' && fail) return false;
+        if (resFilter === 'FAILURE' && !fail) return false;
+        if (q) {
+          const hay = `${item.action || ''} ${item.actorType || ''} ${item.actorId || ''} ${item.sourceIp || ''} ${item.targetResource || ''} ${item.result || ''} ${item.detailJson || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (countEl) countEl.textContent = `表示中: ${filtered.length} / 取得: ${cachedAudits.length} 件`;
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="muted">条件に一致する監査ログはありません。</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => {
+        const cat = classifyAuditCategory(item.action);
+        const shortHash = item.entryHash ? String(item.entryHash).slice(0, 12) + '…' : '-';
+        const selClass = selectedAuditId && String(selectedAuditId) === String(item.id) ? 'selected' : '';
+        return `<tr data-id="${esc(item.id)}" class="${selClass}" style="cursor:pointer;" onclick="selectAuditRecord('${esc(item.id)}')">
+          <td style="white-space:nowrap;">${esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))}</td>
+          <td>${formatAuditCategoryBadgeHtml(cat)}</td>
+          <td><code>${esc(item.action || '')}</code></td>
+          <td>${formatAuditResultBadgeHtml(item.result)}</td>
+          <td>${esc(item.actorType || '')}: <strong>${esc(item.actorId || '')}</strong></td>
+          <td><code>${esc(item.sourceIp || '-')}</code></td>
+          <td>${esc(item.targetResource || '-')}</td>
+          <td><code title="${esc(item.entryHash || '')}">${esc(shortHash)}</code></td>
+        </tr>`;
+      }).join('');
+    }
+
+    /**
+     * [loadAudits] 監査ログ一覧 API を呼び出し、一覧テーブルと Raw JSON を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note audit-tbody および audit-out 要素の存在を前提とします
+     */
+    async function loadAudits() {
+      const limit = Number(v('audit-limit') || 200);
+      const r = await api('/api/v1/audit-logs?limit=' + encodeURIComponent(limit));
+      out('audit-out', r.data);
+      if (!r.ok) {
+        cachedAudits = [];
+        renderAuditsView();
+        return;
+      }
+      cachedAudits = Array.isArray(r.data) ? r.data : [];
+      if (selectedAuditId && !cachedAudits.some(x => String(x.id) === String(selectedAuditId))) {
+        selectedAuditId = null;
+        const panel = document.getElementById('audit-detail-panel');
+        if (panel) panel.classList.add('hidden');
+      }
+      renderAuditsView();
+    }
+
+    /**
+     * [verifyAudit] 監査ログのハッシュチェーン整合性検証 API を実行し、検証ステータスカードと Raw JSON を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note audit-verify-card および audit-out 要素の存在を前提とします
+     */
+    async function verifyAudit() {
+      const r = await api('/api/v1/audit-logs/verify-integrity', 'POST');
+      out('audit-out', r.data);
+      const card = document.getElementById('audit-verify-card');
+      const statusEl = document.getElementById('audit-verify-status');
+      const metaEl = document.getElementById('audit-verify-meta');
+      const detailEl = document.getElementById('audit-verify-detail');
+      if (!card || !statusEl || !metaEl || !detailEl) return;
+
+      if (!r.ok || !r.data) {
+        card.style.borderColor = '#ef4444';
+        card.style.background = 'rgba(127,29,29,0.25)';
+        statusEl.textContent = '⚠ 整合性検証の実行に失敗しました';
+        statusEl.style.color = '#fecaca';
+        metaEl.textContent = '';
+        detailEl.textContent = extractApiError(r);
+        return;
+      }
+
+      const d = r.data;
+      const verifiedStr = d.verifiedAtUtc ? formatDisplayDateTime(d.verifiedAtUtc, 'datetime-sec') : '-';
+      metaEl.textContent = `検証時刻: ${verifiedStr} / 検証件数: ${d.checkedCount ?? 0} 件`;
+
+      if (d.isValid) {
+        card.style.borderColor = '#22c55e';
+        card.style.background = 'rgba(6,78,59,0.28)';
+        statusEl.textContent = `✓ ハッシュチェーン整合性: 正常（全 ${d.checkedCount ?? 0} 件の改ざんなし）`;
+        statusEl.style.color = '#86efac';
+        detailEl.innerHTML = d.checkedCount > 0
+          ? `先頭ハッシュ: <code>${esc(d.firstEntryHash || '-')}</code><br />末尾ハッシュ: <code>${esc(d.lastEntryHash || '-')}</code>`
+          : '監査ログレコードはまだ 0 件です（ジェネシス状態で正常）。';
+      } else {
+        card.style.borderColor = '#ef4444';
+        card.style.background = 'rgba(127,29,29,0.32)';
+        statusEl.textContent = '⚠ ハッシュチェーン不整合（改ざんの可能性）を検出しました';
+        statusEl.style.color = '#fecaca';
+        detailEl.innerHTML = `不整合レコード ID: <code>${esc(d.mismatchRecordId || '-')}</code><br />期待された直前ハッシュ: <code>${esc(d.expectedPrevHash || '-')}</code><br />記録されていた直前ハッシュ: <code>${esc(d.actualPrevHash || '-')}</code>`;
+      }
+    }
 
     window.addEventListener('DOMContentLoaded', async () => {
       await runHealthCheck();

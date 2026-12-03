@@ -519,7 +519,8 @@ public sealed record ServerSettingsDto(
     bool FtpLockoutEnabled = true,
     int FtpMaxFailedAttempts = 5,
     int FtpLockoutDurationHours = 0,
-    string AdminConcurrentSessionPolicy = "Allow");
+    string AdminConcurrentSessionPolicy = "Allow",
+    string DisplayTimeZone = "auto");
 
 /// <summary>
 /// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
@@ -580,7 +581,8 @@ public sealed record ServerSettingsUpdateRequest(
     bool? FtpLockoutEnabled = null,
     int? FtpMaxFailedAttempts = null,
     int? FtpLockoutDurationHours = null,
-    string? AdminConcurrentSessionPolicy = null);
+    string? AdminConcurrentSessionPolicy = null,
+    string? DisplayTimeZone = null);
 
 /// <summary>
 /// [ActiveAdminSessionDto] アクティブ管理セッション一覧 API で返却するマスク済みセッション情報 DTO です。
@@ -673,12 +675,21 @@ public sealed record AuditLogDto(
     string TargetResource,
     string Result,
     string DetailJson,
-    string PrevHash);
+    string PrevHash,
+    string EntryHash = "");
 
 /// <summary>
 /// [AuditIntegrityResponse] 監査ログのハッシュチェーン整合性検証結果を表すレスポンスレコードです。
 /// </summary>
-public sealed record AuditIntegrityResponse(bool IsValid, int CheckedCount);
+public sealed record AuditIntegrityResponse(
+    bool IsValid,
+    int CheckedCount,
+    DateTimeOffset? VerifiedAtUtc = null,
+    string? FirstEntryHash = null,
+    string? LastEntryHash = null,
+    Guid? MismatchRecordId = null,
+    string? ExpectedPrevHash = null,
+    string? ActualPrevHash = null);
 
 /// <summary>
 /// [DashboardLogEntryDto] ダッシュボード表示用のリアルタイムログエントリ DTO レコードです。

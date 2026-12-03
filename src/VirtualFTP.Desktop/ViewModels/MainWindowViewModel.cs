@@ -8,9 +8,11 @@
 
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VirtualFTP.Core;
 using VirtualFTP.Desktop.Models;
 using VirtualFTP.Desktop.Services;
 
@@ -981,6 +983,65 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [DisplayTimeZoneOption] 管理 UI の表示タイムゾーン選択肢を表します。
+    /// </summary>
+    /// <param name="Id">設定値（auto / UTC / IANA ID）。</param>
+    /// <param name="Label">画面表示ラベル。</param>
+    public sealed record DisplayTimeZoneOption(string Id, string Label);
+
+    /// <summary>
+    /// [DesktopPasskeyRow] パスキー一覧テーブル表示用のフォーマット済み行レコードです。
+    /// </summary>
+    public sealed record DesktopPasskeyRow(
+        Guid Id,
+        string DeviceName,
+        string Transports,
+        uint SignCount,
+        string CreatedAtDisplay,
+        string LastUsedAtDisplay,
+        DesktopPasskeyCredential Credential);
+
+    /// <summary>
+    /// [DesktopAuditLogRow] SCR-043 監査ログ一覧・詳細表示用の整形済み行レコードです。
+    /// </summary>
+    public sealed record DesktopAuditLogRow(
+        Guid Id,
+        string TimestampDisplay,
+        string Category,
+        string CategoryBadgeBackground,
+        string CategoryBadgeForeground,
+        string Action,
+        string Result,
+        bool IsFailureResult,
+        string ResultBadgeBackground,
+        string ResultBadgeForeground,
+        string ActorDisplay,
+        string SourceIp,
+        string TargetResource,
+        string ShortEntryHash,
+        string EntryHash,
+        string PrevHash,
+        string DetailJsonPretty,
+        DesktopAuditLog Raw);
+
+    public ObservableCollection<DisplayTimeZoneOption> DisplayTimeZoneOptions { get; } =
+        new(DisplayTimeZoneHelper.Presets.Select(p => new DisplayTimeZoneOption(p.Id, p.Label)));
+
+    [ObservableProperty]
+    private DisplayTimeZoneOption? _selectedDisplayTimeZoneOption;
+
+    [ObservableProperty]
+    private string _activeDisplayTimeZone = DisplayTimeZoneHelper.Auto;
+
+    [ObservableProperty]
+    private string _displayTimeZonePreviewText = string.Empty;
+
+    partial void OnSelectedDisplayTimeZoneOptionChanged(DisplayTimeZoneOption? value)
+    {
+        UpdateDisplayTimeZonePreview();
+    }
+
+    /// <summary>
     /// [LogRetentionOption] ログ保持日数の選択肢を表します。
     /// </summary>
     /// <param name="Days">保持日数（0 は削除しない）。</param>
@@ -1024,6 +1085,85 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private string _auditIntegritySummary = "未検証";
 
+    [ObservableProperty]
+    private bool _hasAuditIntegrityResult;
+
+    [ObservableProperty]
+    private bool _isAuditIntegrityValid;
+
+    [ObservableProperty]
+    private string _auditIntegrityStatusTitle = "整合性検証: 未実行（上の「ハッシュチェーン整合性検証を実行」を押してください）";
+
+    [ObservableProperty]
+    private string _auditIntegrityVerifiedAtText = "-";
+
+    [ObservableProperty]
+    private string _auditIntegrityCheckedCountText = "0 件";
+
+    [ObservableProperty]
+    private string _auditIntegrityDetailText = string.Empty;
+
+    [ObservableProperty]
+    private string _auditIntegrityCardBackground = "#0F172A";
+
+    [ObservableProperty]
+    private string _auditIntegrityCardBorderBrush = "#334155";
+
+    [ObservableProperty]
+    private string _auditIntegrityStatusForeground = "#CBD5E1";
+
+    public IReadOnlyList<string> AuditCategoryFilterOptions { get; } = ["ALL", "AUTH", "SETTINGS", "USER", "VFS", "OTHER"];
+    public IReadOnlyList<string> AuditResultFilterOptions { get; } = ["ALL", "SUCCESS", "FAILURE"];
+    public IReadOnlyList<int> AuditLimitOptions { get; } = [50, 100, 200, 500, 1000];
+
+    [ObservableProperty]
+    private string _selectedAuditCategoryFilter = "ALL";
+
+    [ObservableProperty]
+    private string _selectedAuditResultFilter = "ALL";
+
+    [ObservableProperty]
+    private string _auditSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    private int _selectedAuditLimit = 200;
+
+    [ObservableProperty]
+    private string _auditLogCountText = "表示中: 0 / 取得: 0 件";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedAuditLog))]
+    private DesktopAuditLogRow? _selectedAuditLogRow;
+
+    /// <summary>監査ログ行が選択されているかどうかを返します。</summary>
+    public bool HasSelectedAuditLog => SelectedAuditLogRow is not null;
+
+    [ObservableProperty]
+    private bool _isAuditRawJsonExpanded;
+
+    [ObservableProperty]
+    private string _auditRawJsonText = string.Empty;
+
+    private IReadOnlyList<DesktopActiveAdminSession> _cachedActiveSessions = [];
+    private DesktopAuditIntegrity? _lastAuditIntegrity;
+    private static readonly JsonSerializerOptions PrettyJsonOptions = new() { WriteIndented = true };
+
+    partial void OnSelectedAuditCategoryFilterChanged(string value) => RebuildAuditLogRows();
+    partial void OnSelectedAuditResultFilterChanged(string value) => RebuildAuditLogRows();
+    partial void OnAuditSearchQueryChanged(string value) => RebuildAuditLogRows();
+
+    /// <summary>
+    /// [OnSelectedAuditLimitChanged] 取得上限コンボボックス変更時に認証済みかつ SCR-043 表示中ならログを再読込します。
+    /// </summary>
+    /// <param name="value">変更後の取得上限件数。</param>
+    partial void OnSelectedAuditLimitChanged(int value)
+    {
+        if (IsAuthenticated && IsScr043)
+        {
+            _ = LoadAuditLogsAsync();
+        }
+    }
+
     public AclMatrixViewModel AclMatrix { get; } = new();
 
     public ObservableCollection<DesktopFtpUser> Users { get; } = [];
@@ -1049,8 +1189,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<DesktopAdminUserRow> AdminUserRows { get; } = [];
     public ObservableCollection<DesktopActiveSessionRow> ActiveSessionRows { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> Passkeys { get; } = [];
+    public ObservableCollection<DesktopPasskeyRow> PasskeyRows { get; } = [];
     public ObservableCollection<DesktopPasskeyCredential> BootstrapRegisteredPasskeys { get; } = [];
     public ObservableCollection<DesktopAuditLog> AuditLogs { get; } = [];
+    public ObservableCollection<DesktopAuditLogRow> AuditLogRows { get; } = [];
 
     private static readonly ScreenNavigationItem[] AllNavigationItems =
     [
@@ -1154,8 +1296,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ApplyHealthDisplay(true, true);
         SelectedDashboardInterval ??= DashboardIntervalOptions[0];
         SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
+        SelectedDisplayTimeZoneOption ??= DisplayTimeZoneOptions[0];
+        UpdateDisplayTimeZonePreview();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-010");
+        _ = LoadDisplayTimeZonePreferenceAsync();
         UpdateDashboardPollingLoop();
         UpdateHealthPollingLoop();
     }
@@ -1714,6 +1859,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
             _ = LoadPasskeysAsync();
             _ = LoadActiveSessionsAsync();
+        }
+        else if (item.ScreenId == "SCR-043")
+        {
+            _ = LoadAuditLogsAsync();
         }
     }
 
@@ -2731,7 +2880,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 "ERROR" or "FATAL" => BrushError,
                 _ => BrushInfo,
             };
-            string ts = log.TimestampUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
+            string ts = FormatUiDateTime(log.TimestampUtc, "yyyy/MM/dd HH:mm:ss");
             DashboardLogDisplayItems.Add(new DashboardLogDisplayItem(log.Id, ts, $"[{lvl,-6}]", brush, $"[{log.Category}]", log.Message));
             lines.Add($"[{lvl}] {ts} [{log.Category}] {log.Message}");
         }
@@ -2789,7 +2938,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DashboardInspectorRows.Add(new("ポート", s.PortsDisplay));
         DashboardInspectorRows.Add(new("最大ユーザー", s.MaxUsers.ToString()));
         DashboardInspectorRows.Add(new("タイムアウト", $"{s.TimeoutSeconds} sec"));
-        DashboardInspectorRows.Add(new("スタートアップ時間", s.StartupTimeUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")));
+        DashboardInspectorRows.Add(new("スタートアップ時間", FormatUiDateTime(s.StartupTimeUtc, "yyyy/MM/dd HH:mm:ss")));
         DashboardInspectorRows.Add(new("サーバー状態", s.ServerState));
         DashboardInspectorRows.Add(new("アウトプット", FormatBytes(s.OutputBytesTotal)));
         DashboardInspectorRows.Add(new("インプット", FormatBytes(s.InputBytesTotal)));
@@ -2919,8 +3068,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 string.IsNullOrWhiteSpace(u.UserLevel) ? "Normal" : u.UserLevel,
                 ResolveGroupName(u, groupMap),
                 u.IsEnabled ? "yes" : "no",
-                u.ExpiresAtUtc?.ToLocalTime().ToString("yyyy/MM/dd") ?? "never",
-                u.LastOnlineAtUtc?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") ?? "never",
+                u.ExpiresAtUtc is { } exp ? FormatUiDateTime(exp, "yyyy/MM/dd") : "never",
+                u.LastOnlineAtUtc is { } lastOn ? FormatUiDateTime(lastOn, "yyyy/MM/dd HH:mm") : "never",
                 FormatBytes(u.UploadedBytes),
                 FormatBytes(u.DownloadedBytes),
                 u,
@@ -3429,7 +3578,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private async Task LoadDetailUserFieldsAsync(DesktopFtpUser u, CancellationToken ct)
     {
         DetailSelectedUser = u;
-        DetailLastLogonText = u.LastOnlineAtUtc?.ToLocalTime().ToString("yyyy/MM/dd HH:mm") ?? "never";
+        DetailLastLogonText = u.LastOnlineAtUtc is { } lastOnline
+            ? FormatUiDateTime(lastOnline, "yyyy/MM/dd HH:mm")
+            : "never";
         DetailPassword = string.Empty;
         Guid? gid = u.GroupIds?.FirstOrDefault();
         DetailSelectedGroup = gid is { } g ? Groups.FirstOrDefault(x => x.Id == g) : null;
@@ -4178,6 +4329,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
         SelectedConcurrentPolicyOption = ConcurrentPolicyOptions.FirstOrDefault(o => o.Value == d.AdminConcurrentSessionPolicy)
             ?? ConcurrentPolicyOptions[0];
+        ApplyDisplayTimeZoneToUi(d.DisplayTimeZone);
 
         SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
         if (matchedTimeout is not null)
@@ -4277,7 +4429,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             FtpLockoutEnabled: SettingFtpLockoutEnabled,
             FtpMaxFailedAttempts: SettingFtpMaxFailedAttempts,
             FtpLockoutDurationHours: SettingFtpLockoutDurationHours,
-            AdminConcurrentSessionPolicy: SelectedConcurrentPolicyOption?.Value ?? "Allow"), ct);
+            AdminConcurrentSessionPolicy: SelectedConcurrentPolicyOption?.Value ?? "Allow",
+            DisplayTimeZone: SelectedDisplayTimeZoneOption?.Id ?? ActiveDisplayTimeZone), ct);
 
         if (saved is null)
         {
@@ -4292,6 +4445,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool needsRestart = saved.RequiresRestart || changedLocally;
 
         ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
+        ApplyDisplayTimeZoneToUi(saved.DisplayTimeZone);
+        RefreshAllTimestampDisplays();
         if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
         {
             SettingCurrentClientIp = saved.CurrentClientIp;
@@ -4522,8 +4677,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private async Task LoadActiveSessionsInternalAsync(CancellationToken ct)
     {
         IReadOnlyList<DesktopActiveAdminSession> list = await _apiClient.GetActiveSessionsAsync(ct);
+        _cachedActiveSessions = list;
+        RebuildActiveSessionRows();
+    }
+
+    /// <summary>
+    /// [RebuildActiveSessionRows] キャッシュ済みアクティブセッション一覧を表示タイムゾーン付きで行コレクションへ反映します。
+    /// </summary>
+    private void RebuildActiveSessionRows()
+    {
         ActiveSessionRows.Clear();
-        foreach (DesktopActiveAdminSession s in list)
+        foreach (DesktopActiveAdminSession s in _cachedActiveSessions)
         {
             string clientDisplay = string.Equals(s.ClientType, "Desktop", StringComparison.OrdinalIgnoreCase)
                 ? "Desktop"
@@ -4536,8 +4700,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 s.ClientType,
                 clientDisplay,
                 s.RemoteIpAddress,
-                s.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss"),
-                s.LastAccessedAtUtc.ToString("yyyy-MM-dd HH:mm:ss"),
+                FormatUiDateTime(s.CreatedAtUtc, "yyyy/MM/dd HH:mm:ss"),
+                FormatUiDateTime(s.LastAccessedAtUtc, "yyyy/MM/dd HH:mm:ss"),
                 s.IsCurrentSession,
                 !s.IsCurrentSession));
         }
@@ -4582,6 +4746,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             Passkeys.Add(item);
         }
+        RebuildPasskeyRows();
 
         if (_apiClient.LastErrorMessage is { Length: > 0 } err)
         {
@@ -4661,6 +4826,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             Passkeys.Add(p);
         }
+        RebuildPasskeyRows();
 
         PasskeyManagementStatus = $"パスキー「{saved.DeviceName}」を登録しました。";
         OperationFeedback = PasskeyManagementStatus;
@@ -4688,6 +4854,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         Passkeys.Remove(item);
+        RebuildPasskeyRows();
         PasskeyManagementStatus = $"パスキー「{item.DeviceName}」を削除しました。";
         OperationFeedback = PasskeyManagementStatus;
     });
@@ -4719,26 +4886,359 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [LoadAuditLogsAsync] 監査ログ一覧を取得し、フィルタ表示と Raw JSON テキストを更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task LoadAuditLogsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IReadOnlyList<DesktopAuditLog> logs = await _apiClient.GetAuditLogsAsync(SelectedAuditLimit, ct);
+        AuditLogs.Clear();
+        foreach (DesktopAuditLog l in logs) AuditLogs.Add(l);
+        RebuildAuditLogRows();
+        AuditRawJsonText = JsonSerializer.Serialize(logs, PrettyJsonOptions);
+        OperationFeedback = $"監査ログを読み込みました ({AuditLogs.Count} 件)。";
+    });
+
+    /// <summary>
     /// [VerifyAuditLogsAsync] 監査ログ一覧を取得し、ハッシュチェーンの改ざん検知検証を実行します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：検証結果は AuditIntegritySummary および OperationFeedback へ反映されます。
+    /// 注意点：検証結果は AuditIntegritySummary、詳細ステータスカード、および OperationFeedback へ反映されます。
     /// </remarks>
     [RelayCommand]
     public Task VerifyAuditLogsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        IReadOnlyList<DesktopAuditLog> logs = await _apiClient.GetAuditLogsAsync(ct);
+        IReadOnlyList<DesktopAuditLog> logs = await _apiClient.GetAuditLogsAsync(SelectedAuditLimit, ct);
         AuditLogs.Clear();
         foreach (DesktopAuditLog l in logs) AuditLogs.Add(l);
+        RebuildAuditLogRows();
 
         DesktopAuditIntegrity? res = await _apiClient.VerifyAuditIntegrityAsync(ct);
-        AuditIntegritySummary = res is null
-            ? "検証失敗"
-            : $"Valid={res.IsValid}, Checked={res.CheckedCount}";
+        _lastAuditIntegrity = res;
+        ApplyAuditIntegrityDisplay(res);
+        AuditRawJsonText = JsonSerializer.Serialize(new { integrity = res, logs }, PrettyJsonOptions);
         OperationFeedback = $"Audit verification: {AuditIntegritySummary}";
     });
+
+    /// <summary>
+    /// [DeletePasskeyRowAsync] 表示行レコードから対応するパスキー資格情報を削除します。
+    /// </summary>
+    /// <param name="row">削除対象のパスキー行。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task DeletePasskeyRowAsync(DesktopPasskeyRow? row)
+        => row is null ? Task.CompletedTask : DeletePasskeyAsync(row.Credential);
+
+    /// <summary>
+    /// [FormatUiDateTime] 指定された UTC 日時を現在アクティブな表示タイムゾーンへ変換して書式化します。
+    /// </summary>
+    /// <param name="timestamp">変換対象の日時。</param>
+    /// <param name="format">出力フォーマット文字列。</param>
+    /// <returns>変換・整形済みの日時文字列。</returns>
+    private string FormatUiDateTime(DateTimeOffset timestamp, string format = "yyyy/MM/dd HH:mm:ss")
+        => DisplayTimeZoneHelper.FormatTimestamp(timestamp, ActiveDisplayTimeZone, format);
+
+    /// <summary>
+    /// [UpdateDisplayTimeZonePreview] 設定画面のタイムゾーン選択に対応する現在時刻プレビューを更新します。
+    /// </summary>
+    private void UpdateDisplayTimeZonePreview()
+    {
+        string tz = SelectedDisplayTimeZoneOption?.Id ?? ActiveDisplayTimeZone;
+        DisplayTimeZonePreviewText = $"現在時刻プレビュー: {DisplayTimeZoneHelper.FormatPreview(DateTimeOffset.UtcNow, tz)}";
+    }
+
+    /// <summary>
+    /// [ApplyDisplayTimeZoneToUi] 指定された表示タイムゾーン識別子を ViewModel 状態およびコンボボックス選択値へ反映します。
+    /// </summary>
+    /// <param name="timeZoneId">サーバー設定または入力から取得したタイムゾーン識別子。</param>
+    private void ApplyDisplayTimeZoneToUi(string? timeZoneId)
+    {
+        string normalized = DisplayTimeZoneHelper.Normalize(timeZoneId);
+        ActiveDisplayTimeZone = normalized;
+
+        DisplayTimeZoneOption? existing = DisplayTimeZoneOptions.FirstOrDefault(
+            o => string.Equals(o.Id, normalized, StringComparison.OrdinalIgnoreCase));
+        if (existing is null)
+        {
+            existing = new DisplayTimeZoneOption(normalized, normalized);
+            DisplayTimeZoneOptions.Add(existing);
+        }
+
+        SelectedDisplayTimeZoneOption = existing;
+        UpdateDisplayTimeZonePreview();
+    }
+
+    /// <summary>
+    /// [LoadDisplayTimeZonePreferenceAsync] ログイン直後にサーバー設定から表示タイムゾーンを取得し全画面フォーマッタへ適用します。
+    /// </summary>
+    /// <returns>非同期処理を表すタスク。</returns>
+    private async Task LoadDisplayTimeZonePreferenceAsync()
+    {
+        try
+        {
+            DesktopServerSettings? settings = await _apiClient.GetSettingsAsync();
+            if (settings is not null)
+            {
+                await InvokeOnUiThreadAsync(() =>
+                {
+                    ApplyDisplayTimeZoneToUi(settings.DisplayTimeZone);
+                    RefreshAllTimestampDisplays();
+                });
+            }
+        }
+        catch
+        {
+            // Keep default "auto" if settings fetch fails
+        }
+    }
+
+    /// <summary>
+    /// [RefreshAllTimestampDisplays] 表示タイムゾーンの変更後に各画面の日時表示コレクションを即時再構築します。
+    /// </summary>
+    private void RefreshAllTimestampDisplays()
+    {
+        RebuildDashboardLogDisplayItems();
+        RebuildDashboardInspector();
+        RebuildUserGridRows();
+        if (SelectedUserRow is not null)
+        {
+            DetailLastLogonText = SelectedUserRow.Raw.LastOnlineAtUtc is { } lastOn
+                ? FormatUiDateTime(lastOn, "yyyy/MM/dd HH:mm")
+                : "never";
+        }
+        RebuildActiveSessionRows();
+        RebuildPasskeyRows();
+        RebuildAuditLogRows();
+        if (_lastAuditIntegrity is not null)
+        {
+            ApplyAuditIntegrityDisplay(_lastAuditIntegrity);
+        }
+    }
+
+    /// <summary>
+    /// [RebuildPasskeyRows] 登録済みパスキー一覧を表示タイムゾーン付きで行コレクションへ整形します。
+    /// </summary>
+    private void RebuildPasskeyRows()
+    {
+        PasskeyRows.Clear();
+        foreach (DesktopPasskeyCredential p in Passkeys)
+        {
+            PasskeyRows.Add(new DesktopPasskeyRow(
+                p.Id,
+                p.DeviceName,
+                p.Transports,
+                p.SignCount,
+                FormatUiDateTime(p.CreatedAtUtc, "yyyy/MM/dd HH:mm:ss"),
+                p.LastUsedAtUtc is { } lu ? FormatUiDateTime(lu, "yyyy/MM/dd HH:mm:ss") : "-",
+                p));
+        }
+    }
+
+    /// <summary>
+    /// [RebuildAuditLogRows] AuditLogs をフィルタ条件と表示タイムゾーンで絞り込み・整形し AuditLogRows を再構築します。
+    /// </summary>
+    private void RebuildAuditLogRows()
+    {
+        Guid? prevSelectedId = SelectedAuditLogRow?.Id;
+        AuditLogRows.Clear();
+
+        string catFilter = SelectedAuditCategoryFilter;
+        string resFilter = SelectedAuditResultFilter;
+        string query = AuditSearchQuery?.Trim() ?? string.Empty;
+
+        foreach (DesktopAuditLog item in AuditLogs)
+        {
+            string cat = ClassifyAuditCategory(item.Action);
+            if (!string.Equals(catFilter, "ALL", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(cat, catFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            bool isFail = IsAuditFailureResult(item.Result);
+            if (string.Equals(resFilter, "SUCCESS", StringComparison.OrdinalIgnoreCase) && isFail) continue;
+            if (string.Equals(resFilter, "FAILURE", StringComparison.OrdinalIgnoreCase) && !isFail) continue;
+
+            if (!string.IsNullOrEmpty(query))
+            {
+                bool matched = item.Action.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || item.ActorType.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || item.ActorId.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || item.SourceIp.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || item.TargetResource.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || item.Result.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || item.DetailJson.Contains(query, StringComparison.OrdinalIgnoreCase);
+                if (!matched) continue;
+            }
+
+            (string catBg, string catFg) = cat switch
+            {
+                "AUTH" => ("#1E3A8A", "#BFDBFE"),
+                "SETTINGS" => ("#3B0764", "#E9D5FF"),
+                "USER" => ("#0F766E", "#CCFBF1"),
+                "VFS" => ("#78350F", "#FEF3C7"),
+                _ => ("#1E293B", "#CBD5E1"),
+            };
+
+            string resBg = isFail ? "#7F1D1D" : "#064E3B";
+            string resFg = isFail ? "#FECACA" : "#A7F3D0";
+            string actor = string.IsNullOrWhiteSpace(item.ActorId)
+                ? item.ActorType
+                : $"{item.ActorType}: {item.ActorId}";
+            string shortHash = !string.IsNullOrEmpty(item.EntryHash) && item.EntryHash.Length > 12
+                ? $"{item.EntryHash[..12]}…"
+                : (string.IsNullOrEmpty(item.EntryHash) ? "-" : item.EntryHash);
+
+            AuditLogRows.Add(new DesktopAuditLogRow(
+                item.Id,
+                FormatUiDateTime(item.OccurredAtUtc, "yyyy/MM/dd HH:mm:ss"),
+                cat,
+                catBg,
+                catFg,
+                item.Action,
+                item.Result,
+                isFail,
+                resBg,
+                resFg,
+                actor,
+                string.IsNullOrWhiteSpace(item.SourceIp) ? "-" : item.SourceIp,
+                string.IsNullOrWhiteSpace(item.TargetResource) ? "-" : item.TargetResource,
+                shortHash,
+                item.EntryHash,
+                item.PrevHash,
+                PrettyFormatAuditJson(item.DetailJson),
+                item));
+        }
+
+        AuditLogCountText = $"表示中: {AuditLogRows.Count} / 取得: {AuditLogs.Count} 件";
+        if (prevSelectedId is { } selId)
+        {
+            SelectedAuditLogRow = AuditLogRows.FirstOrDefault(r => r.Id == selId);
+        }
+    }
+
+    /// <summary>
+    /// [ApplyAuditIntegrityDisplay] ハッシュチェーン整合性検証結果をステータスカード用プロパティへ反映します。
+    /// </summary>
+    /// <param name="res">検証結果 DTO。</param>
+    private void ApplyAuditIntegrityDisplay(DesktopAuditIntegrity? res)
+    {
+        if (res is null)
+        {
+            HasAuditIntegrityResult = true;
+            IsAuditIntegrityValid = false;
+            AuditIntegritySummary = "検証失敗";
+            AuditIntegrityStatusTitle = "⚠ ハッシュチェーン整合性検証に失敗しました";
+            AuditIntegrityVerifiedAtText = FormatUiDateTime(DateTimeOffset.UtcNow, "yyyy/MM/dd HH:mm:ss");
+            AuditIntegrityCheckedCountText = "-";
+            AuditIntegrityDetailText = _apiClient.LastErrorMessage ?? "サーバーから検証結果を取得できませんでした。";
+            AuditIntegrityCardBackground = "#2A1215";
+            AuditIntegrityCardBorderBrush = "#EF4444";
+            AuditIntegrityStatusForeground = "#FECACA";
+            return;
+        }
+
+        HasAuditIntegrityResult = true;
+        IsAuditIntegrityValid = res.IsValid;
+        AuditIntegritySummary = $"Valid={res.IsValid}, Checked={res.CheckedCount}";
+        AuditIntegrityCheckedCountText = $"{res.CheckedCount} 件";
+        AuditIntegrityVerifiedAtText = res.VerifiedAtUtc is { } vat
+            ? FormatUiDateTime(vat, "yyyy/MM/dd HH:mm:ss")
+            : FormatUiDateTime(DateTimeOffset.UtcNow, "yyyy/MM/dd HH:mm:ss");
+
+        if (res.IsValid)
+        {
+            AuditIntegrityStatusTitle = $"✓ ハッシュチェーン整合性: 正常（全 {res.CheckedCount} 件の改ざんなし）";
+            AuditIntegrityDetailText = res.CheckedCount > 0
+                ? $"先頭ハッシュ: {res.FirstEntryHash ?? "-"}\n末尾ハッシュ: {res.LastEntryHash ?? "-"}"
+                : "監査ログレコードは 0 件です（ジェネシス状態）。";
+            AuditIntegrityCardBackground = "#062E24";
+            AuditIntegrityCardBorderBrush = "#22C55E";
+            AuditIntegrityStatusForeground = "#86EFAC";
+        }
+        else
+        {
+            AuditIntegrityStatusTitle = "⚠ ハッシュチェーン不整合（改ざんの可能性）を検出しました";
+            AuditIntegrityDetailText = $"不整合レコード ID: {res.MismatchRecordId?.ToString() ?? "-"}\n期待値 PrevHash: {res.ExpectedPrevHash ?? "-"}\n実測値 PrevHash: {res.ActualPrevHash ?? "-"}";
+            AuditIntegrityCardBackground = "#3B1114";
+            AuditIntegrityCardBorderBrush = "#EF4444";
+            AuditIntegrityStatusForeground = "#FECACA";
+        }
+    }
+
+    /// <summary>
+    /// [ClassifyAuditCategory] 監査ログのアクション名から表示用カテゴリを分類します。
+    /// </summary>
+    /// <param name="action">アクション文字列。</param>
+    /// <returns>カテゴリ文字列。</returns>
+    private static string ClassifyAuditCategory(string? action)
+    {
+        string a = (action ?? string.Empty).ToUpperInvariant();
+        if (a.Contains("LOGIN", StringComparison.Ordinal) || a.Contains("MFA", StringComparison.Ordinal)
+            || a.Contains("TOTP", StringComparison.Ordinal) || a.Contains("PASSKEY", StringComparison.Ordinal)
+            || a.Contains("SESSION", StringComparison.Ordinal) || a.Contains("BOOTSTRAP", StringComparison.Ordinal)
+            || a.Contains("LOGOUT", StringComparison.Ordinal) || a.Contains("LOCK", StringComparison.Ordinal))
+        {
+            return "AUTH";
+        }
+
+        if (a.Contains("SETTING", StringComparison.Ordinal) || a.Contains("CERT", StringComparison.Ordinal)
+            || a.Contains("TLS", StringComparison.Ordinal) || a.Contains("ACL_CLIENT", StringComparison.Ordinal))
+        {
+            return "SETTINGS";
+        }
+
+        if (a.Contains("USER", StringComparison.Ordinal) || a.Contains("GROUP", StringComparison.Ordinal)
+            || a.Contains("ADMIN", StringComparison.Ordinal))
+        {
+            return "USER";
+        }
+
+        if (a.Contains("MOUNT", StringComparison.Ordinal) || a.Contains("ACL", StringComparison.Ordinal)
+            || a.Contains("QUOTA", StringComparison.Ordinal) || a.Contains("GC", StringComparison.Ordinal)
+            || a.Contains("VFS", StringComparison.Ordinal))
+        {
+            return "VFS";
+        }
+
+        return "OTHER";
+    }
+
+    /// <summary>
+    /// [IsAuditFailureResult] 監査ログ結果が失敗または拒否系であるかを判定します。
+    /// </summary>
+    /// <param name="result">結果文字列。</param>
+    /// <returns>失敗系の場合は true。</returns>
+    private static bool IsAuditFailureResult(string? result)
+    {
+        string u = (result ?? string.Empty).ToUpperInvariant();
+        return u.Contains("FAIL", StringComparison.Ordinal) || u.Contains("DENY", StringComparison.Ordinal)
+            || u.Contains("DENIED", StringComparison.Ordinal) || u.Contains("ERROR", StringComparison.Ordinal)
+            || u.Contains("BLOCK", StringComparison.Ordinal) || u.Contains("LOCK", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// [PrettyFormatAuditJson] 詳細 JSON 文字列をインデント整形して返します。
+    /// </summary>
+    /// <param name="raw">整形前の JSON 文字列。</param>
+    /// <returns>整形後の文字列。</returns>
+    private static string PrettyFormatAuditJson(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "{}";
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(raw);
+            return JsonSerializer.Serialize(doc.RootElement, PrettyJsonOptions);
+        }
+        catch
+        {
+            return raw;
+        }
+    }
 
     /// <summary>
     /// [ConfigureApiClientCallbacks] 現在の API クライアントへ未認証および通信断検知コールバックを設定します。

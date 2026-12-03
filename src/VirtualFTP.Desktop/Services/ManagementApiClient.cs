@@ -248,7 +248,8 @@ public sealed record DesktopServerSettings(
     bool FtpLockoutEnabled = true,
     int FtpMaxFailedAttempts = 5,
     int FtpLockoutDurationHours = 0,
-    string AdminConcurrentSessionPolicy = "Allow");
+    string AdminConcurrentSessionPolicy = "Allow",
+    string DisplayTimeZone = "auto");
 
 /// <summary>
 /// アクティブな管理セッション一覧に表示するマスク済みセッション情報レコードです。
@@ -301,12 +302,25 @@ public sealed record DesktopAuditLog(
     string ActorType,
     string Action,
     string TargetResource,
-    string Result);
+    string Result,
+    string ActorId = "",
+    string SourceIp = "",
+    string DetailJson = "",
+    string PrevHash = "",
+    string EntryHash = "");
 
 /// <summary>
 /// 監査ログチェーン整合性検証の結果を表すレコードです。
 /// </summary>
-public sealed record DesktopAuditIntegrity(bool IsValid, int CheckedCount);
+public sealed record DesktopAuditIntegrity(
+    bool IsValid,
+    int CheckedCount,
+    DateTimeOffset? VerifiedAtUtc = null,
+    string? FirstEntryHash = null,
+    string? LastEntryHash = null,
+    Guid? MismatchRecordId = null,
+    string? ExpectedPrevHash = null,
+    string? ActualPrevHash = null);
 
 /// <summary>
 /// ダッシュボードに表示するリアルタイムログエントリを表すレコードです。
@@ -1822,15 +1836,27 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// [GetAuditLogsAsync] サーバーの監査ログ一覧を取得します。
+    /// [GetAuditLogsAsync] サーバーの監査ログ一覧（既定 200 件）を取得します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>監査ログの読み取り専用リスト。</returns>
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public async Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(CancellationToken ct = default) =>
-        await httpClient.GetFromJsonAsync<List<DesktopAuditLog>>("/api/v1/audit-logs", ct) ?? [];
+    public Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(CancellationToken ct = default) =>
+        GetAuditLogsAsync(200, ct);
+
+    /// <summary>
+    /// [GetAuditLogsAsync] 指定した上限件数でサーバーの監査ログ一覧を取得します。
+    /// </summary>
+    /// <param name="limit">最大取得件数（1〜1000）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>監査ログの読み取り専用リスト。</returns>
+    /// <remarks>
+    /// 注意点：指定件数は 1〜1000 の範囲へ丸められます。
+    /// </remarks>
+    public async Task<IReadOnlyList<DesktopAuditLog>> GetAuditLogsAsync(int limit, CancellationToken ct = default) =>
+        await httpClient.GetFromJsonAsync<List<DesktopAuditLog>>($"/api/v1/audit-logs?limit={Math.Clamp(limit, 1, 1000)}", ct) ?? [];
 
     /// <summary>
     /// [VerifyAuditIntegrityAsync] 監査ログのハッシュチェーン整合性検証をサーバーへ要求します。

@@ -19,6 +19,7 @@ using VirtualFTP.Application.Auth;
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Infrastructure.Auditing;
 using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -1182,8 +1183,26 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            List<AuditLogEntity> logs = await db.AuditLogs.AsNoTracking().OrderByDescending(x => x.Id).Take(200).ToListAsync(ct);
-            return Results.Ok(logs.Select(l => new AuditLogDto(l.Id, l.OccurredAt, l.ActorType, l.ActorId, l.SourceIp, l.Action, l.TargetResource, l.Result, l.DetailJson, l.PrevHash)));
+            int limit = 200;
+            if (http.Request.Query.TryGetValue("limit", out Microsoft.Extensions.Primitives.StringValues rawLimit)
+                && int.TryParse(rawLimit.ToString(), out int parsedLimit))
+            {
+                limit = Math.Clamp(parsedLimit, 1, 1000);
+            }
+
+            List<AuditLogEntity> logs = await db.AuditLogs.AsNoTracking().OrderByDescending(x => x.Id).Take(limit).ToListAsync(ct);
+            return Results.Ok(logs.Select(l => new AuditLogDto(
+                l.Id,
+                l.OccurredAt,
+                l.ActorType,
+                l.ActorId,
+                l.SourceIp,
+                l.Action,
+                l.TargetResource,
+                l.Result,
+                l.DetailJson,
+                l.PrevHash,
+                AuditLogService.ComputeEntryHash(l))));
         });
 
         group.MapPost("/audit-logs/verify-integrity", async (HttpContext http, IAuditLogService audit, VirtualFtpDbContext db, CancellationToken ct) =>
@@ -1191,9 +1210,23 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
+            if (audit is AuditLogService concreteAudit)
+            {
+                AuditLogService.AuditIntegrityDetailedResult detail = await concreteAudit.VerifyIntegrityDetailedAsync(ct);
+                return Results.Ok(new AuditIntegrityResponse(
+                    detail.IsValid,
+                    detail.CheckedCount,
+                    detail.VerifiedAtUtc,
+                    detail.FirstEntryHash,
+                    detail.LastEntryHash,
+                    detail.MismatchRecordId,
+                    detail.ExpectedPrevHash,
+                    detail.ActualPrevHash));
+            }
+
             VfsResult<bool> valid = await audit.VerifyIntegrityAsync(ct);
             int count = await db.AuditLogs.AsNoTracking().CountAsync(ct);
-            return Results.Ok(new AuditIntegrityResponse(valid.IsSuccess && valid.Value, count));
+            return Results.Ok(new AuditIntegrityResponse(valid.IsSuccess && valid.Value, count, DateTimeOffset.UtcNow));
         });
     }
 
@@ -1594,7 +1627,8 @@ public static class ManagementResourceEndpoints
         FtpLockoutEnabled: true,
         FtpMaxFailedAttempts: 5,
         FtpLockoutDurationHours: 0,
-        AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Allow);
+        AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Allow,
+        DisplayTimeZone: DisplayTimeZoneHelper.Auto);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -1668,6 +1702,7 @@ public static class ManagementResourceEndpoints
             FtpMaxFailedAttempts = Math.Clamp(req.FtpMaxFailedAttempts ?? 5, 1, 1000),
             FtpLockoutDurationHours = Math.Clamp(req.FtpLockoutDurationHours ?? 0, 0, 87_600),
             AdminConcurrentSessionPolicy = AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
+            DisplayTimeZone = DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone),
         };
     }
 
@@ -1752,7 +1787,8 @@ public static class ManagementResourceEndpoints
             FtpLockoutEnabled: req.FtpLockoutEnabled ?? true,
             FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
             FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0,
-            AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy));
+            AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
+            DisplayTimeZone: DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone));
     }
 
     /// <summary>
@@ -1844,7 +1880,8 @@ public static class ManagementResourceEndpoints
             FtpLockoutEnabled: req.FtpLockoutEnabled ?? true,
             FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
             FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0,
-            AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy));
+            AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
+            DisplayTimeZone: DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone));
     }
 
     /// <summary>

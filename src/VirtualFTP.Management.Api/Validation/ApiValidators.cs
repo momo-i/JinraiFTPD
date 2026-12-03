@@ -8,6 +8,7 @@
 
 using System.Net;
 using FluentValidation;
+using VirtualFTP.Core;
 using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
 
@@ -272,6 +273,10 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.AdminConcurrentSessionPolicy)
             .Must(v => string.IsNullOrWhiteSpace(v) || AdminConcurrentSessionPolicies.IsValid(v))
             .WithMessage("管理画面の多重ログイン制御 (adminConcurrentSessionPolicy) は Allow / SingleLatestWins / SingleFirstWins のいずれかを指定してください。");
+
+        RuleFor(x => x.DisplayTimeZone)
+            .Must(v => string.IsNullOrWhiteSpace(v) || DisplayTimeZoneHelper.IsValid(v))
+            .WithMessage("表示タイムゾーン (displayTimeZone) は auto、UTC、または有効な IANA タイムゾーン識別子を指定してください。");
     }
 }
 
