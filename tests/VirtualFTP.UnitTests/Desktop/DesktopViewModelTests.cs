@@ -434,6 +434,129 @@ public sealed class DesktopViewModelTests
         vm.HasWildcardManagementAcl.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UI009_MainWindowViewModel_ServerDisconnectBlocksNavigationAndReconnectReturnsToLogin] 通信断検知時のステータス更新、メニュー遷移ブロック、および再接続後の 401 検知によるログイン画面（SCR-003）復帰を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI009_MainWindowViewModel_ServerDisconnectBlocksNavigationAndReconnectReturnsToLogin()
+    {
+        bool failNetwork = false;
+        HttpStatusCode healthCode = HttpStatusCode.OK;
+        bool engineConnected = true;
+        bool initialized = true;
+        HttpStatusCode sessionCode = HttpStatusCode.OK;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            if (failNetwork)
+            {
+                throw new HttpRequestException("Connection refused");
+            }
+
+            string path = req.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path == "/api/v1/system/health")
+            {
+                if (healthCode != HttpStatusCode.OK)
+                {
+                    return new HttpResponseMessage(healthCode);
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    hostStatus = "Running",
+                    engineStatus = engineConnected ? "Connected" : "Disconnected",
+                    isEngineConnected = engineConnected,
+                    isInitialized = initialized,
+                });
+            }
+
+            if (path == "/api/v1/auth/session")
+            {
+                if (sessionCode != HttpStatusCode.OK)
+                {
+                    return new HttpResponseMessage(sessionCode);
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    authenticated = true,
+                    adminUserId = Guid.Empty,
+                    username = "admin",
+                    role = "SuperAdmin",
+                    sessionTimeoutSeconds = 0,
+                });
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        client.SetBearerToken("tok-1");
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.ActiveScreenId.Should().Be("SCR-010");
+        vm.IsInteractionEnabled.Should().BeTrue();
+
+        // 1) Network drop during health check -> Host: Disconnected / Engine: Disconnected, blocks navigation
+        failNetwork = true;
+        await vm.CheckServerHealthOnceAsync();
+        await Task.Delay(30);
+
+        vm.IsServerConnected.Should().BeFalse();
+        vm.IsConnectionLost.Should().BeTrue();
+        vm.IsInteractionEnabled.Should().BeFalse();
+        vm.HostEngineStatus.Should().Be("Host: Disconnected / Engine: Disconnected");
+        vm.HostEngineStatusColor.Should().Be("#FECACA");
+
+        ScreenNavigationItem scr020 = vm.NavigationItems.First(n => n.ScreenId == "SCR-020");
+        vm.NavigateTo(scr020);
+        vm.ActiveScreenId.Should().Be("SCR-010");
+
+        // 2) Brief outage recovers while session is still valid (200 OK), with Engine still stopped -> stays on SCR-010
+        failNetwork = false;
+        engineConnected = false;
+        sessionCode = HttpStatusCode.OK;
+        await vm.CheckServerHealthOnceAsync();
+
+        vm.IsServerConnected.Should().BeTrue();
+        vm.IsConnectionLost.Should().BeFalse();
+        vm.IsInteractionEnabled.Should().BeTrue();
+        vm.IsAuthenticated.Should().BeTrue();
+        vm.ActiveScreenId.Should().Be("SCR-010");
+        vm.HostEngineStatus.Should().Be("Host: Running / Engine: Disconnected");
+
+        // 3) Gateway 503 disconnect then full server restart (session 401) -> transitions to SCR-003 with notice
+        healthCode = HttpStatusCode.ServiceUnavailable;
+        await vm.CheckServerHealthOnceAsync();
+        vm.IsConnectionLost.Should().BeTrue();
+        vm.HostEngineStatus.Should().Be("Host: Disconnected / Engine: Disconnected");
+
+        healthCode = HttpStatusCode.OK;
+        engineConnected = true;
+        sessionCode = HttpStatusCode.Unauthorized;
+        await vm.CheckServerHealthOnceAsync();
+
+        vm.IsConnectionLost.Should().BeFalse();
+        vm.IsServerConnected.Should().BeTrue();
+        vm.IsAuthenticated.Should().BeFalse();
+        vm.ActiveScreenId.Should().Be("SCR-003");
+        vm.LoginNoticeMessage.Should().Contain("サーバーへ再接続しました。再度ログインしてください。");
+        vm.HostEngineStatus.Should().Be("Host: Running / Engine: Connected");
+
+        // 4) Return to SCR-001 during disconnect clears overlay cleanly
+        failNetwork = true;
+        await vm.CheckServerHealthOnceAsync();
+        vm.IsConnectionLost.Should().BeTrue();
+        await vm.ReturnToServerSelectionCommand.ExecuteAsync(null);
+        vm.IsConnectionLost.Should().BeFalse();
+        vm.IsServerConnected.Should().BeFalse();
+        vm.ActiveScreenId.Should().Be("SCR-001");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

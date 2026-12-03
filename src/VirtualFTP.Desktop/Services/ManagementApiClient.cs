@@ -71,6 +71,15 @@ public sealed record DesktopSystemStatus(
     long ConfigGeneration);
 
 /// <summary>
+/// 軽量ヘルスチェックエンドポイント（<c>/api/v1/system/health</c>）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopSystemHealth(
+    string HostStatus,
+    string EngineStatus,
+    bool IsEngineConnected,
+    bool IsInitialized);
+
+/// <summary>
 /// 管理コンソールで扱う FTP ユーザー情報を表すレコードです。
 /// </summary>
 public sealed record DesktopFtpUser(
@@ -376,9 +385,21 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public string? LastErrorMessage { get; private set; }
     /// <summary>認証済み状態で 401 Unauthorized 応答を受信した際に呼び出されるコールバックを取得または設定します。</summary>
     public Action? OnUnauthorized { get; set; }
+    /// <summary>サーバーとの通信断または 502/503/504 エラーを検知した際に呼び出されるコールバックを取得または設定します。</summary>
+    public Action<string>? OnDisconnected { get; set; }
 
     /// <summary>
-    /// [CheckUnauthorized] HTTP 応答が 401 Unauthorized かつ Bearer トークン設定済みの場合に未認証コールバックを起動します。
+    /// [IsDisconnectStatusCode] HTTP ステータスコードがゲートウェイエラーまたはサービス停止（502 / 503 / 504）を表すか判定します。
+    /// </summary>
+    /// <param name="statusCode">判定対象の HTTP ステータスコード。</param>
+    /// <returns>502 / 503 / 504 の場合は true。</returns>
+    public static bool IsDisconnectStatusCode(System.Net.HttpStatusCode statusCode) =>
+        statusCode is System.Net.HttpStatusCode.BadGateway
+            or System.Net.HttpStatusCode.ServiceUnavailable
+            or System.Net.HttpStatusCode.GatewayTimeout;
+
+    /// <summary>
+    /// [CheckUnauthorized] HTTP 応答が 502/503/504 の場合は切断通知、401 Unauthorized かつトークン設定済みの場合は未認証コールバックを起動します。
     /// </summary>
     /// <param name="resp">検査対象の HTTP レスポンス。</param>
     /// <remarks>
@@ -386,9 +407,45 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// </remarks>
     private void CheckUnauthorized(HttpResponseMessage resp)
     {
+        if (IsDisconnectStatusCode(resp.StatusCode))
+        {
+            OnDisconnected?.Invoke($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim());
+            return;
+        }
+
         if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && !string.IsNullOrEmpty(_bearerToken))
         {
             OnUnauthorized?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// [SendCheckedAsync] HttpClient 呼び出しを共通ラップし、通信例外・タイムアウト・502/503/504 応答を検知した際に <see cref="OnDisconnected"/> を通知します。
+    /// </summary>
+    /// <param name="sendAsync">HTTP リクエスト送信デリゲート。</param>
+    /// <param name="ct">呼び出し元のキャンセルトークン。</param>
+    /// <returns>取得された HTTP レスポンス。</returns>
+    private async Task<HttpResponseMessage> SendCheckedAsync(Func<Task<HttpResponseMessage>> sendAsync, CancellationToken ct)
+    {
+        try
+        {
+            HttpResponseMessage resp = await sendAsync();
+            if (IsDisconnectStatusCode(resp.StatusCode))
+            {
+                OnDisconnected?.Invoke($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim());
+            }
+
+            return resp;
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            OnDisconnected?.Invoke($"通信タイムアウト: {ex.Message}");
+            throw;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null || IsDisconnectStatusCode(ex.StatusCode.Value))
+        {
+            OnDisconnected?.Invoke(ex.Message);
+            throw;
         }
     }
 
@@ -509,8 +566,86 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// </remarks>
     public async Task<bool?> GetBootstrapStatusAsync(CancellationToken ct = default)
     {
-        BootstrapStatusPayload? payload = await httpClient.GetFromJsonAsync<BootstrapStatusPayload>("/api/v1/system/bootstrap-status", ct);
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/system/bootstrap-status", ct), ct);
+        resp.EnsureSuccessStatusCode();
+        BootstrapStatusPayload? payload = await resp.Content.ReadFromJsonAsync<BootstrapStatusPayload>(ct);
         return payload?.IsInitialized;
+    }
+
+    /// <summary>
+    /// [GetHealthAsync] 軽量ヘルスチェックエンドポイント（<c>/api/v1/system/health</c>）を呼び出し、Host / Engine 接続状態と初期化状態を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>応答正常時は <see cref="DesktopSystemHealth"/>。通信断・タイムアウト・5xx 時は null。</returns>
+    public async Task<DesktopSystemHealth?> GetHealthAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+            HttpResponseMessage resp = await httpClient.GetAsync("/api/v1/system/health", timeoutCts.Token);
+            if (IsDisconnectStatusCode(resp.StatusCode))
+            {
+                OnDisconnected?.Invoke($"HTTP {(int)resp.StatusCode}");
+                return null;
+            }
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                bool? init = await GetBootstrapStatusAsync(timeoutCts.Token);
+                return init.HasValue ? new DesktopSystemHealth("Running", "Connected", true, init.Value) : null;
+            }
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            return await resp.Content.ReadFromJsonAsync<DesktopSystemHealth>(timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            OnDisconnected?.Invoke(ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// [CheckSessionAsync] 再接続後などに現在のセッション有効性を検証し、到達可否・認証状態・セッション詳細を返却します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>到達可否・認証有効フラグ・セッション情報のタプル。</returns>
+    public async Task<(bool Reachable, bool Authenticated, DesktopSessionStatus? Session)> CheckSessionAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/auth/session", ct), ct);
+            if (IsDisconnectStatusCode(resp.StatusCode))
+            {
+                return (false, false, null);
+            }
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                return (true, false, null);
+            }
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                return (true, false, null);
+            }
+
+            DesktopSessionStatus? sess = await resp.Content.ReadFromJsonAsync<DesktopSessionStatus>(ct);
+            return (true, sess?.Authenticated == true, sess);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            return (false, false, null);
+        }
     }
 
     /// <summary>
@@ -1328,8 +1463,17 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public async Task<DesktopServerSettings?> GetSettingsAsync(CancellationToken ct = default) =>
-        await httpClient.GetFromJsonAsync<DesktopServerSettings>("/api/v1/settings", ct);
+    public async Task<DesktopServerSettings?> GetSettingsAsync(CancellationToken ct = default)
+    {
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/settings", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopServerSettings>(ct);
+    }
 
     /// <summary>
     /// [UpdateSettingsAsync] 現在の設定を取得したうえで主要ポート・接続制限設定を上書き更新します。
@@ -1474,8 +1618,19 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public async Task<DesktopDashboardSnapshot?> GetDashboardSnapshotAsync(long sinceLogId = 0, CancellationToken ct = default) =>
-        await httpClient.GetFromJsonAsync<DesktopDashboardSnapshot>($"/api/v1/dashboard/snapshot?sinceLogId={sinceLogId}", ct);
+    public async Task<DesktopDashboardSnapshot?> GetDashboardSnapshotAsync(long sinceLogId = 0, CancellationToken ct = default)
+    {
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.GetAsync($"/api/v1/dashboard/snapshot?sinceLogId={sinceLogId}", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopDashboardSnapshot>(ct);
+    }
 
     /// <summary>
     /// [GetCertificatesAsync] サーバーに登録されている TLS 証明書の一覧を取得します。

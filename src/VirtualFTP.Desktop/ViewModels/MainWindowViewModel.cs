@@ -162,7 +162,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel(ManagementApiClient apiClient)
     {
         _apiClient = apiClient;
-        _apiClient.OnUnauthorized = HandleSessionExpired;
+        _apiClient.OnUnauthorized = () => HandleSessionExpired();
+        _apiClient.OnDisconnected = reason => _ = InvokeOnUiThreadAsync(() => HandleServerDisconnected(reason));
         _selectedDashboardInterval = DashboardIntervalOptions[0];
         _selectedDashboardLogLevel = DashboardLogLevelOptions[0];
         _selectedTlsPolicyOption = TlsPolicyOptions[0];
@@ -217,6 +218,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private string _hostEngineStatus = "Host: Unknown";
+
+    [ObservableProperty]
+    private string _hostEngineStatusColor = "#94A3B8";
+
+    [ObservableProperty]
+    private string _hostEngineStatusBadgeBackground = "#1E293B";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInteractionEnabled))]
+    private bool _isConnectionLost;
+
+    /// <summary>サーバー接続中（通信断ブロック中ではない）であれば操作を許可します。</summary>
+    public bool IsInteractionEnabled => !IsConnectionLost;
+
+    /// <summary>バックグラウンドの定期ヘルスチェックループを有効にするかどうか（単体テストでは無効化可）。</summary>
+    public bool EnableBackgroundHealthPolling { get; set; } = true;
+
+    private CancellationTokenSource? _healthPollingCts;
+    private int _healthCheckInFlight;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsScr001))]
@@ -1079,7 +1099,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ServerProfile.IsValidHttpsUrl(ConnectedServerUrl))
         {
             _apiClient = ManagementApiClient.Create(ConnectedServerUrl, value);
-            _apiClient.OnUnauthorized = HandleSessionExpired;
+            ConfigureApiClientCallbacks();
         }
     }
 
@@ -1127,14 +1147,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CurrentUsername = username;
         CurrentRole = role;
         IsServerConnected = true;
+        IsConnectionLost = false;
         IsInitialized = true;
         IsAuthenticated = true;
         LoginNoticeMessage = string.Empty;
+        ApplyHealthDisplay(true, true);
         SelectedDashboardInterval ??= DashboardIntervalOptions[0];
         SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
         RefreshNavigationItems();
         NavigateToScreenId("SCR-010");
         UpdateDashboardPollingLoop();
+        UpdateHealthPollingLoop();
     }
 
     /// <summary>
@@ -1214,12 +1237,45 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [ApplyHealthDisplay] Host / Engine の稼働状態テキストおよびバッジ配色を更新します。
+    /// </summary>
+    /// <param name="hostConnected">Host API へ接続できている場合は true。</param>
+    /// <param name="engineConnected">Rust FTP/FTPS エンジンが接続中の場合は true。</param>
+    public void ApplyHealthDisplay(bool hostConnected, bool engineConnected)
+    {
+        if (!hostConnected)
+        {
+            HostEngineStatus = "Host: Disconnected / Engine: Disconnected";
+            HostEngineStatusColor = "#FECACA";
+            HostEngineStatusBadgeBackground = "#7F1D1D";
+        }
+        else if (!engineConnected)
+        {
+            HostEngineStatus = "Host: Running / Engine: Disconnected";
+            HostEngineStatusColor = "#FDE68A";
+            HostEngineStatusBadgeBackground = "#451A03";
+        }
+        else
+        {
+            HostEngineStatus = "Host: Running / Engine: Connected";
+            HostEngineStatusColor = "#86EFAC";
+            HostEngineStatusBadgeBackground = "#052E16";
+        }
+    }
+
+    /// <summary>
+    /// [HandleSessionExpired] APIから未認証応答を受けた際に既定メッセージでセッション状態をリセットしログイン画面へ戻します。
+    /// </summary>
+    public void HandleSessionExpired() => HandleSessionExpired(null);
+
+    /// <summary>
     /// [HandleSessionExpired] APIから未認証応答を受けた際にセッション状態をリセットしログイン画面へ戻します。
     /// </summary>
+    /// <param name="reason">ログイン画面へ表示する失効理由（null時は既定メッセージ）。</param>
     /// <remarks>
     /// 注意点：未認証状態では重複実行せず、ポーリング停止とトークン破棄を行います。
     /// </remarks>
-    public void HandleSessionExpired()
+    public void HandleSessionExpired(string? reason)
     {
         if (!IsAuthenticated) return;
         _apiClient.SetBearerToken(null);
@@ -1227,6 +1283,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CurrentRole = "Guest";
         IsAuthenticated = false;
         IsServerConnected = true;
+        IsConnectionLost = false;
         IsInitialized = true;
         IsMfaRequired = false;
         HasPasskeys = false;
@@ -1235,11 +1292,204 @@ public sealed partial class MainWindowViewModel : ObservableObject
         PendingMfaToken = null;
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
-        LoginNoticeMessage = "セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。";
+        LoginNoticeMessage = string.IsNullOrWhiteSpace(reason)
+            ? "セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。"
+            : reason;
         UpdateDashboardPollingLoop();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
         OperationFeedback = LoginNoticeMessage;
+    }
+
+    /// <summary>
+    /// [HandleServerDisconnected] サーバー通信断を検知した際に切断状態・ステータス赤表示・操作ブロックへ即時遷移し、再接続ポーリングを開始します。
+    /// </summary>
+    /// <param name="reason">切断理由（診断用）。</param>
+    public void HandleServerDisconnected(string? reason = null)
+    {
+        if (!IsServerConnected && !IsAuthenticated && ActiveScreenId == "SCR-001" && !IsConnectionLost)
+        {
+            return;
+        }
+
+        bool wasLost = IsConnectionLost;
+        IsServerConnected = false;
+        IsConnectionLost = true;
+        ApplyHealthDisplay(false, false);
+        OperationFeedback = string.IsNullOrWhiteSpace(reason)
+            ? "サーバーとの接続が切断されました。再接続を待機しています…"
+            : $"サーバーとの接続が切断されました（{reason}）。再接続を待機しています…";
+        UpdateDashboardPollingLoop();
+        if (!wasLost)
+        {
+            UpdateHealthPollingLoop();
+        }
+    }
+
+    /// <summary>
+    /// [ReturnToServerSelectionAsync] 通信断バナーから接続先設定画面（SCR-001）へ戻り、再接続監視を停止します。
+    /// </summary>
+    [RelayCommand]
+    public async Task ReturnToServerSelectionAsync()
+    {
+        _apiClient.SetBearerToken(null);
+        IsConnectionLost = false;
+        IsServerConnected = false;
+        IsAuthenticated = false;
+        IsInitialized = false;
+        CurrentUsername = "未ログイン";
+        CurrentRole = "Guest";
+        LoginPassword = string.Empty;
+        LoginTotpCode = string.Empty;
+        LoginNoticeMessage = string.Empty;
+        ApplyHealthDisplay(false, false);
+        UpdateDashboardPollingLoop();
+        UpdateHealthPollingLoop();
+        RefreshNavigationItems();
+        NavigateToScreenId("SCR-001");
+        OperationFeedback = "接続先サーバーを選択または変更してください。";
+        await Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// [RetryConnectionAsync] 切断バナーの「今すぐ再試行」ボタンから手動でヘルスチェック・再接続確認を実行します。
+    /// </summary>
+    [RelayCommand]
+    public Task RetryConnectionAsync(CancellationToken ct = default) => CheckServerHealthOnceAsync(ct);
+
+    /// <summary>
+    /// [CheckServerHealthOnceAsync] 1 回分の軽量ヘルスチェックを実行し、切断検知・Engine 状態更新・再接続時のセッション復帰を行います。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task CheckServerHealthOnceAsync(CancellationToken ct = default)
+    {
+        if (Interlocked.CompareExchange(ref _healthCheckInFlight, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            DesktopSystemHealth? health = await _apiClient.GetHealthAsync(ct);
+            if (health is null)
+            {
+                if (IsServerConnected || IsConnectionLost || IsAuthenticated)
+                {
+                    await InvokeOnUiThreadAsync(() => HandleServerDisconnected("応答なし"));
+                }
+
+                return;
+            }
+
+            bool wasDisconnected = IsConnectionLost || !IsServerConnected;
+            await InvokeOnUiThreadAsync(() => ApplyHealthDisplay(true, health.IsEngineConnected));
+
+            if (!wasDisconnected)
+            {
+                return;
+            }
+
+            if (!health.IsInitialized)
+            {
+                await InvokeOnUiThreadAsync(() =>
+                {
+                    _apiClient.SetBearerToken(null);
+                    IsConnectionLost = false;
+                    IsServerConnected = true;
+                    IsInitialized = false;
+                    IsAuthenticated = false;
+                    CurrentUsername = "未ログイン";
+                    CurrentRole = "Guest";
+                    RefreshNavigationItems();
+                    TryPresetLocalBootstrapToken();
+                    NavigateToScreenId("SCR-002");
+                    OperationFeedback = "サーバーへ再接続しました（未初期化のため初回設定へ移動します）。";
+                    UpdateDashboardPollingLoop();
+                    UpdateHealthPollingLoop();
+                });
+                return;
+            }
+
+            if (IsAuthenticated)
+            {
+                (bool reachable, bool authenticated, _) = await _apiClient.CheckSessionAsync(ct);
+                if (!reachable)
+                {
+                    await InvokeOnUiThreadAsync(() => HandleServerDisconnected("セッション再確認タイムアウト"));
+                    return;
+                }
+
+                await InvokeOnUiThreadAsync(() =>
+                {
+                    IsConnectionLost = false;
+                    IsServerConnected = true;
+                    IsInitialized = true;
+                    if (authenticated)
+                    {
+                        OperationFeedback = "サーバーへ再接続しました。";
+                        UpdateDashboardPollingLoop();
+                    }
+                    else
+                    {
+                        HandleSessionExpired("サーバーへ再接続しました。再度ログインしてください。");
+                    }
+
+                    UpdateHealthPollingLoop();
+                });
+                return;
+            }
+
+            await InvokeOnUiThreadAsync(() =>
+            {
+                IsConnectionLost = false;
+                IsServerConnected = true;
+                IsInitialized = true;
+                RefreshNavigationItems();
+                NavigateToScreenId("SCR-003");
+                LoginNoticeMessage = "サーバーへ再接続しました。ログインしてください。";
+                OperationFeedback = LoginNoticeMessage;
+                UpdateHealthPollingLoop();
+            });
+        }
+        finally
+        {
+            Volatile.Write(ref _healthCheckInFlight, 0);
+        }
+    }
+
+    /// <summary>
+    /// [UpdateHealthPollingLoop] サーバー接続状態に応じた定期ヘルスチェックループ（通常5秒、切断中3秒）を制御します。
+    /// </summary>
+    private void UpdateHealthPollingLoop()
+    {
+        _healthPollingCts?.Cancel();
+        _healthPollingCts?.Dispose();
+        _healthPollingCts = null;
+
+        if (!EnableBackgroundHealthPolling || (!IsServerConnected && !IsConnectionLost))
+        {
+            return;
+        }
+
+        int intervalSec = IsConnectionLost ? 3 : 5;
+        var cts = new CancellationTokenSource();
+        _healthPollingCts = cts;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(intervalSec));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(cts.Token))
+                {
+                    await CheckServerHealthOnceAsync(cts.Token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped
+            }
+        }, cts.Token);
     }
 
     /// <summary>
@@ -1254,6 +1504,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         await _apiClient.LogoutAsync();
         IsServerConnected = false;
+        IsConnectionLost = false;
         IsInitialized = false;
         IsAuthenticated = false;
         IsStep1Authenticated = false;
@@ -1273,8 +1524,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
         LoginNoticeMessage = string.Empty;
-        HostEngineStatus = "Host: Disconnected";
+        ApplyHealthDisplay(false, false);
         UpdateDashboardPollingLoop();
+        UpdateHealthPollingLoop();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-001");
         OperationFeedback = "サーバーから切断しました。接続先サーバーを選択してください。";
@@ -1326,44 +1578,52 @@ public sealed partial class MainWindowViewModel : ObservableObject
             if (initialized == false)
             {
                 IsServerConnected = true;
+                IsConnectionLost = false;
                 IsInitialized = false;
                 IsAuthenticated = false;
                 RefreshNavigationItems();
                 TryPresetLocalBootstrapToken();
                 NavigateToScreenId("SCR-002");
-                HostEngineStatus = "Host: Running (未初期化)";
+                ApplyHealthDisplay(true, true);
                 OperationFeedback = "未初期化のため SCR-002 初回ブートストラップへ遷移しました。";
+                UpdateHealthPollingLoop();
             }
             else if (initialized == true)
             {
                 IsServerConnected = true;
+                IsConnectionLost = false;
                 IsInitialized = true;
                 RefreshNavigationItems();
-                HostEngineStatus = "Host: Running / Engine: Connected";
+                ApplyHealthDisplay(true, true);
                 if (!IsAuthenticated)
                 {
                     NavigateToScreenId("SCR-003");
                 }
+                UpdateHealthPollingLoop();
             }
             else
             {
                 IsServerConnected = false;
+                IsConnectionLost = false;
                 IsAuthenticated = false;
                 UpdateDashboardPollingLoop();
+                UpdateHealthPollingLoop();
                 RefreshNavigationItems();
                 NavigateToScreenId("SCR-001");
-                HostEngineStatus = "Host: Unreachable";
+                ApplyHealthDisplay(false, false);
                 OperationFeedback = "サーバー状態の取得に失敗しました。接続先を確認してください。";
             }
         }
         catch (Exception ex)
         {
             IsServerConnected = false;
+            IsConnectionLost = false;
             IsAuthenticated = false;
             UpdateDashboardPollingLoop();
+            UpdateHealthPollingLoop();
             RefreshNavigationItems();
             NavigateToScreenId("SCR-001");
-            HostEngineStatus = "Host: Unreachable";
+            ApplyHealthDisplay(false, false);
             OperationFeedback = $"サーバー未接続: {ex.Message}";
         }
     }
@@ -1414,7 +1674,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public void NavigateTo(ScreenNavigationItem? item)
     {
-        if (item is null)
+        if (item is null || IsConnectionLost)
         {
             return;
         }
@@ -1477,7 +1737,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         ConnectedServerUrl = NewProfileUrl.Trim();
         _apiClient = ManagementApiClient.Create(ConnectedServerUrl, AllowSelfSignedSsl);
-        _apiClient.OnUnauthorized = HandleSessionExpired;
+        ConfigureApiClientCallbacks();
         ProfileValidationMessage = $"Connected endpoint set to {ConnectedServerUrl}";
         await CheckBootstrapAndNavigateAsync(ct);
     }
@@ -2330,7 +2590,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _dashboardPollingCts?.Dispose();
         _dashboardPollingCts = null;
 
-        if (!IsAuthenticated || !DashboardAutoRefresh)
+        if (!IsAuthenticated || !DashboardAutoRefresh || !IsServerConnected || IsConnectionLost)
         {
             return;
         }
@@ -2391,7 +2651,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
             _lastDashboardSnapshot = snap;
             DesktopDashboardServerInfo srv = snap.Server;
-            HostEngineStatus = $"Host: Running / Engine: {(srv.ServerState == "running" ? "Connected" : "Stopped")}";
+            ApplyHealthDisplay(true, srv.ServerState == "running");
             DashboardSummary = $"Conn={srv.ActiveConnections}, Transfers={srv.ActiveTransfers}, Gen={srv.ConfigGeneration}";
             DashboardSpeedBadge = $"Out: {srv.OutSpeedKbps:F2} KB/s | In: {srv.InSpeedKbps:F2} KB/s | 総送信: {FormatBytes(srv.OutputBytesTotal)} | 総受信: {FormatBytes(srv.InputBytesTotal)}";
 
@@ -4481,6 +4741,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     /// <summary>
+    /// [ConfigureApiClientCallbacks] 現在の API クライアントへ未認証および通信断検知コールバックを設定します。
+    /// </summary>
+    private void ConfigureApiClientCallbacks()
+    {
+        _apiClient.OnUnauthorized = HandleSessionExpired;
+        _apiClient.OnDisconnected = reason => _ = InvokeOnUiThreadAsync(() => HandleServerDisconnected(reason));
+    }
+
+    /// <summary>
     /// [RunSafeAsync] 非同期コマンド処理を安全に実行し、未認証エラーや例外を共通ハンドリングします。
     /// </summary>
     /// <param name="action">実行する非同期処理デリゲート。</param>
@@ -4497,6 +4766,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized && IsAuthenticated)
         {
             HandleSessionExpired();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null
+            || ManagementApiClient.IsDisconnectStatusCode(ex.StatusCode.Value))
+        {
+            HandleServerDisconnected(ex.Message);
+        }
+        catch (OperationCanceledException) when (!IsConnectionLost)
+        {
+            HandleServerDisconnected("通信タイムアウト");
         }
         catch (Exception ex)
         {

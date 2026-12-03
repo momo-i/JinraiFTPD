@@ -47,6 +47,16 @@ public static class AuthEndpoints
             return Results.Ok(new BootstrapStatusResponse(initialized));
         });
 
+        group.MapGet("/system/health", async (VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            bool initialized = await db.AdminUsers.AsNoTracking().AnyAsync(ct);
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
+            bool engineConnected = eng?.IsEngineConnected ?? false;
+            string engineStatus = engineConnected ? "Connected" : "Disconnected";
+            return Results.Ok(new SystemHealthResponse("Running", engineStatus, engineConnected, initialized));
+        });
+
         group.MapPost("/auth/bootstrap", async (
             BootstrapRequest req,
             IValidator<BootstrapRequest> validator,

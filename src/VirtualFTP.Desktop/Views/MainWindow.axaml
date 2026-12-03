@@ -21,8 +21,18 @@
         <StackPanel Orientation="Horizontal" Spacing="16" DockPanel.Dock="Right" HorizontalAlignment="Right">
           <TextBlock Text="{Binding CurrentUsername}" Foreground="#F8FAFC" VerticalAlignment="Center" />
           <TextBlock Text="{Binding CurrentRole}" Foreground="#94A3B8" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding HostEngineStatus}" Foreground="#4ADE80" VerticalAlignment="Center" />
-          <Button Content="ログアウト" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" Padding="10,4" />
+          <Border Background="{Binding HostEngineStatusBadgeBackground}"
+                  BorderBrush="{Binding HostEngineStatusColor}"
+                  BorderThickness="1"
+                  CornerRadius="10"
+                  Padding="8,2"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding HostEngineStatus}"
+                       Foreground="{Binding HostEngineStatusColor}"
+                       FontSize="12"
+                       FontWeight="SemiBold" />
+          </Border>
+          <Button Content="ログアウト" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" IsEnabled="{Binding IsInteractionEnabled}" Padding="10,4" />
           <Button Content="サーバー切断" Command="{Binding DisconnectServerCommand}" IsVisible="{Binding IsServerConnected}" Padding="10,4" />
         </StackPanel>
       </DockPanel>
@@ -45,7 +55,7 @@
             </StackPanel>
           </StackPanel>
         </Border>
-        <ListBox ItemsSource="{Binding NavigationItems}" Background="Transparent">
+        <ListBox ItemsSource="{Binding NavigationItems}" Background="Transparent" IsEnabled="{Binding IsInteractionEnabled}">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:ScreenNavigationItem">
               <Button Content="{Binding Title}"
@@ -62,7 +72,23 @@
     <!-- Main Content Area -->
     <ScrollViewer Padding="20">
       <StackPanel Spacing="12">
-        <TextBlock Text="{Binding ActiveScreenTitle}" FontSize="20" FontWeight="Bold" />
+        <Border Background="#450A0A"
+                BorderBrush="#EF4444"
+                BorderThickness="2"
+                CornerRadius="8"
+                Padding="14"
+                IsVisible="{Binding IsConnectionLost}">
+          <StackPanel Spacing="8">
+            <TextBlock Text="サーバーとの接続が切断されました" Foreground="#FECACA" FontSize="15" FontWeight="Bold" />
+            <TextBlock Text="サーバーとの接続が切断されました。再接続を待機しています…（3秒ごとに自動再試行）" Foreground="#F8FAFC" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="今すぐ再試行" Command="{Binding RetryConnectionCommand}" />
+              <Button Content="接続先設定（SCR-001）へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <StackPanel Spacing="12" IsEnabled="{Binding IsInteractionEnabled}">
+          <TextBlock Text="{Binding ActiveScreenTitle}" FontSize="20" FontWeight="Bold" />
 
         <!-- SCR-001 -->
         <StackPanel Spacing="8" IsVisible="{Binding IsScr001}">
@@ -1233,6 +1259,7 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+        </StackPanel>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>

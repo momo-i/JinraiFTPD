@@ -745,3 +745,12 @@ public sealed record DashboardSnapshotDto(
     IReadOnlyList<DashboardSessionDetailDto> Clients,
     IReadOnlyList<DashboardLogEntryDto> Logs);
 
+/// <summary>
+/// [SystemHealthResponse] 軽量ヘルスチェックエンドポイント（<c>GET /api/v1/system/health</c>）の応答 DTO です。
+/// </summary>
+public sealed record SystemHealthResponse(
+    string HostStatus,
+    string EngineStatus,
+    bool IsEngineConnected,
+    bool IsInitialized);
+
