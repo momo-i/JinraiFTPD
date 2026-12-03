@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API バリデータ・設定ストア・テレメトリ・ログローテーション・管理セッションを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using FluentAssertions;
@@ -593,6 +593,35 @@ public sealed class ManagementValidationTests
             AdminSessionTimeoutSeconds: timeoutSec);
 
         validator.Validate(req).IsValid.Should().Be(expectedValid);
+    }
+
+    /// <summary>
+    /// [UI005_ServerSettingsValidator_ValidatesManagementBindAddressesAndPort] 管理画面待受 IP アドレス配列（空配列・不正文字列の拒否と IPv4/IPv6/0.0.0.0/:: の許可）およびポート番号・重複チェックを検証します。
+    /// </summary>
+    [Fact]
+    public void UI005_ServerSettingsValidator_ValidatesManagementBindAddressesAndPort()
+    {
+        var validator = new ServerSettingsValidator();
+        var baseReq = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10);
+
+        validator.Validate(baseReq with { ManagementBindAddresses = ["127.0.0.1", "::1"], ManagementPort = 8443 }).IsValid.Should().BeTrue();
+        validator.Validate(baseReq with { ManagementBindAddresses = ["0.0.0.0"], ManagementPort = 9443 }).IsValid.Should().BeTrue();
+        validator.Validate(baseReq with { ManagementBindAddresses = ["::", "192.168.1.10"], ManagementPort = 8443 }).IsValid.Should().BeTrue();
+
+        // Empty list, invalid IP string, invalid port, or overlapping FTP port must be rejected
+        validator.Validate(baseReq with { ManagementBindAddresses = [] }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { ManagementBindAddresses = ["127.0.0.1", "invalid-host"] }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { ManagementBindAddresses = ["127.0.0.1"], ManagementPort = 0 }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { ManagementBindAddresses = ["127.0.0.1"], ManagementPort = 21 }).IsValid.Should().BeFalse();
     }
 }
 

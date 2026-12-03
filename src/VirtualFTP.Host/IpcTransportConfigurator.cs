@@ -3,11 +3,12 @@
 // 機能概要   : Kestrel の IPC（Named Pipe / Unix Socket）および管理 API 用 HTTPS 待受設定を行う構成ヘルパー。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-25
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.IO.Pipes;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -43,7 +44,16 @@ public sealed record IpcTransportOptions(
 /// </remarks>
 public sealed record ManagementHttpsOptions(
     int HttpsPort = 8443,
-    string CertificatePath = "data/management-https.pfx");
+    string CertificatePath = "data/management-https.pfx",
+    IReadOnlyList<string>? BindAddresses = null);
+
+/// <summary>
+/// [ManagementBindResolution] 管理用 HTTPS リスナーの解決済みバインド先およびフォールバック有無を表します。
+/// </summary>
+public sealed record ManagementBindResolution(
+    IReadOnlyList<IPEndPoint> Endpoints,
+    bool UsedFallback,
+    string? FallbackReason);
 
 /// <summary>
 /// Kestrel サーバーに対して OS ごとの IPC エンドポイント（Named Pipe / Unix Socket）と管理用 HTTPS 待受を設定する静的クラスです。
@@ -56,19 +66,133 @@ public static class IpcTransportConfigurator
     public const int Http2InitialStreamWindowSizeBytes = 1024 * 1024; // 1 MiB
     public const int Http2InitialConnectionWindowSizeBytes = 4 * 1024 * 1024; // 4 MiB
 
+    /// <summary>ロックアウト防止用の管理画面既定フォールバック先エンドポイント（127.0.0.1:8443）。</summary>
+    public static readonly IPEndPoint FallbackManagementEndpoint = new(IPAddress.Loopback, 8443);
+
+    /// <summary>
+    /// [ResolveManagementEndpointsWithFallback] 指定された管理待受 IP アドレス群およびポート番号へのバインド可能性を検証し、失敗時は 127.0.0.1:8443 へフォールバックします。
+    /// </summary>
+    /// <param name="configuredAddresses">設定された待受 IP アドレス一覧（null/空の場合は 127.0.0.1 と ::1）。</param>
+    /// <param name="configuredPort">設定された HTTPS ポート番号。</param>
+    /// <returns>Kestrel へ構成すべきエンドポイント一覧およびフォールバック判定結果。</returns>
+    /// <remarks>
+    /// 注意点：設定アドレスが存在しない、またはポート競合が発生した場合でも管理画面へのロックアウトを防ぐため、確実に安全な 127.0.0.1:8443 を返します。
+    /// </remarks>
+    public static ManagementBindResolution ResolveManagementEndpointsWithFallback(
+        IReadOnlyList<string>? configuredAddresses,
+        int configuredPort)
+    {
+        if (configuredPort is < 1 or > 65_535)
+        {
+            return new ManagementBindResolution(
+                [FallbackManagementEndpoint],
+                true,
+                $"無効な管理ポート番号 ({configuredPort}) が指定されました。");
+        }
+
+        IReadOnlyList<string> rawAddrs = configuredAddresses is { Count: > 0 }
+            ? configuredAddresses
+            : ["127.0.0.1", "::1"];
+
+        bool isDefaultLocalhostPair = configuredAddresses is null
+            || (rawAddrs.Count == 2
+                && rawAddrs.Contains("127.0.0.1", StringComparer.OrdinalIgnoreCase)
+                && rawAddrs.Contains("::1", StringComparer.OrdinalIgnoreCase));
+
+        var targetEndpoints = new List<IPEndPoint>();
+        foreach (string raw in rawAddrs)
+        {
+            if (string.IsNullOrWhiteSpace(raw) || !IPAddress.TryParse(raw.Trim(), out IPAddress? ip))
+            {
+                return new ManagementBindResolution(
+                    [FallbackManagementEndpoint],
+                    true,
+                    $"管理待受アドレス '{raw}' は有効な IP アドレスではありません。");
+            }
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6 && !Socket.OSSupportsIPv6)
+            {
+                if (isDefaultLocalhostPair)
+                {
+                    continue;
+                }
+
+                return new ManagementBindResolution(
+                    [FallbackManagementEndpoint],
+                    true,
+                    $"OS で IPv6 が無効なため '{ip}' にバインドできません。");
+            }
+
+            var ep = new IPEndPoint(ip, configuredPort);
+            if (!targetEndpoints.Any(e => e.Address.Equals(ep.Address) && e.Port == ep.Port))
+            {
+                targetEndpoints.Add(ep);
+            }
+        }
+
+        if (targetEndpoints.Count == 0)
+        {
+            return new ManagementBindResolution(
+                [FallbackManagementEndpoint],
+                true,
+                "バインド可能な管理待受アドレスが 1 件もありません。");
+        }
+
+        var probeSockets = new List<Socket>();
+        try
+        {
+            foreach (IPEndPoint ep in targetEndpoints)
+            {
+                var sock = new Socket(ep.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                if (ep.AddressFamily == AddressFamily.InterNetworkV6)
+                {
+                    sock.DualMode = false;
+                }
+
+                sock.Bind(ep);
+                probeSockets.Add(sock);
+            }
+
+            return new ManagementBindResolution(targetEndpoints, false, null);
+        }
+        catch (Exception ex) when (ex is SocketException or InvalidOperationException)
+        {
+            return new ManagementBindResolution(
+                [FallbackManagementEndpoint],
+                true,
+                ex.Message);
+        }
+        finally
+        {
+            foreach (Socket sock in probeSockets)
+            {
+                try
+                {
+                    sock.Dispose();
+                }
+                catch
+                {
+                    // Ignore probe socket cleanup failures
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// [ConfigureIpcKestrel] WebApplicationBuilder の Kestrel 設定に IPC 待受および管理用 HTTPS 待受を組み込みます。
     /// </summary>
     /// <param name="builder">構成対象の WebApplicationBuilder。</param>
     /// <param name="options">IPC トランスポート設定オプション。</param>
     /// <param name="managementOptions">管理用 HTTPS 設定オプション。null の場合は HTTPS 待受を構成しません。</param>
+    /// <param name="resolvedManagementEndpoints">事前検証済みの管理 HTTPS 待受エンドポイント一覧。省略時は <paramref name="managementOptions"/> から解決します。</param>
     /// <remarks>
     /// 注意点：Windows では Named Pipe と PipeSecurity を構成し、Linux では Unix ドメインソケットディレクトリを準備して待受を設定します。
     /// </remarks>
     public static void ConfigureIpcKestrel(
         WebApplicationBuilder builder,
         IpcTransportOptions options,
-        ManagementHttpsOptions? managementOptions = null)
+        ManagementHttpsOptions? managementOptions = null,
+        IReadOnlyList<IPEndPoint>? resolvedManagementEndpoints = null)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -83,6 +207,12 @@ public static class IpcTransportConfigurator
         X509Certificate2? mgmtCert = managementOptions is not null
             ? LoadOrCreateManagementCertificate(managementOptions.CertificatePath)
             : null;
+
+        IReadOnlyList<IPEndPoint>? endpoints = managementOptions is null
+            ? null
+            : resolvedManagementEndpoints ?? ResolveManagementEndpointsWithFallback(
+                managementOptions.BindAddresses,
+                managementOptions.HttpsPort).Endpoints;
 
         builder.WebHost.ConfigureKestrel(serverOptions =>
         {
@@ -108,13 +238,16 @@ public static class IpcTransportConfigurator
                 });
             }
 
-            if (managementOptions is not null && mgmtCert is not null)
+            if (managementOptions is not null && mgmtCert is not null && endpoints is not null)
             {
-                serverOptions.ListenAnyIP(managementOptions.HttpsPort, listenOptions =>
+                foreach (IPEndPoint ep in endpoints)
                 {
-                    listenOptions.Protocols = HttpProtocols.Http1AndHttp2;
-                    listenOptions.UseHttps(mgmtCert);
-                });
+                    serverOptions.Listen(ep, listenOptions =>
+                    {
+                        listenOptions.Protocols = HttpProtocols.Http1AndHttp2;
+                        listenOptions.UseHttps(mgmtCert);
+                    });
+                }
             }
         });
     }
@@ -149,6 +282,7 @@ public static class IpcTransportConfigurator
             RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         san.AddIpAddress(IPAddress.Loopback);
+        san.AddIpAddress(IPAddress.IPv6Loopback);
         san.AddDnsName("localhost");
         req.CertificateExtensions.Add(san.Build());
 

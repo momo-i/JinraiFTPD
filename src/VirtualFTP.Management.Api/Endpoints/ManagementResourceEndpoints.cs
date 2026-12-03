@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 using System.Net;
 using System.Net.NetworkInformation;
@@ -783,16 +783,42 @@ public static class ManagementResourceEndpoints
 
             ServerSettingsUpdateRequest normalized = NormalizeSettingsRequest(req);
             SettingEntity? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+            ServerSettingsUpdateRequest previousNorm = CreateDefaultSettingsRequest();
+            if (setting is not null)
+            {
+                try
+                {
+                    ServerSettingsUpdateRequest? prevParsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(setting.Value);
+                    if (prevParsed is not null)
+                    {
+                        previousNorm = NormalizeSettingsRequest(prevParsed);
+                    }
+                }
+                catch
+                {
+                    // Compare against defaults if existing JSON cannot be parsed
+                }
+            }
+
+            IReadOnlyList<string> prevAddrs = previousNorm.ManagementBindAddresses ?? DefaultManagementBindAddresses;
+            IReadOnlyList<string> nextAddrs = normalized.ManagementBindAddresses ?? DefaultManagementBindAddresses;
+            int prevMgmtPort = previousNorm.ManagementPort ?? previousNorm.ManagementHttpsPort;
+            int nextMgmtPort = normalized.ManagementPort ?? normalized.ManagementHttpsPort;
+            bool managementEndpointChanged =
+                prevMgmtPort != nextMgmtPort
+                || !prevAddrs.SequenceEqual(nextAddrs, StringComparer.OrdinalIgnoreCase);
+
             string json = JsonSerializer.Serialize(normalized);
             if (setting is null)
             {
-                setting = new SettingEntity { Key = "ftp.settings", Value = json, Generation = 1, RequiresRestart = false };
+                setting = new SettingEntity { Key = "ftp.settings", Value = json, Generation = 1, RequiresRestart = managementEndpointChanged };
                 db.Settings.Add(setting);
             }
             else
             {
                 setting.Value = json;
                 setting.Generation++;
+                setting.RequiresRestart = managementEndpointChanged;
             }
 
             await db.SaveChangesAsync(ct);
@@ -812,7 +838,7 @@ public static class ManagementResourceEndpoints
                 telemetry.AppendLog(
                     VirtualFtpLogLevel.Notice,
                     "SETTINGS",
-                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}, AdminSessionTimeoutSeconds={normalized.AdminSessionTimeoutSeconds}).");
+                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}, AdminSessionTimeoutSeconds={normalized.AdminSessionTimeoutSeconds}, MgmtPort={nextMgmtPort}, MgmtBind=[{string.Join(", ", nextAddrs)}]).");
             }
 
             var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
@@ -825,7 +851,7 @@ public static class ManagementResourceEndpoints
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
                 "SETTINGS_UPDATE", "ftp.settings", "Success", $"{{\"generation\":{setting.Generation}}}"), ct);
 
-            return Results.Ok(ToServerSettingsDto(normalized, setting.Generation));
+            return Results.Ok(ToServerSettingsDto(normalized, setting.Generation, managementEndpointChanged));
         });
 
         // Session / Transfer / GC Control
@@ -1294,6 +1320,44 @@ public static class ManagementResourceEndpoints
     /// <remarks>
     /// 注意点：スレッドセーフです。DB に設定レコードが存在しない場合やデシリアライズ失敗時のフォールバックに使用されます。
     /// </remarks>
+    /// <summary>初回起動時の管理用 Web UI / API 既定待受 IP アドレス一覧（ローカルホスト限定）。</summary>
+    public static readonly string[] DefaultManagementBindAddresses = ["127.0.0.1", "::1"];
+
+    /// <summary>
+    /// [ExtractManagementBindSettings] 設定 JSON 文字列から管理画面用 Web UI / API の待受 IP アドレス一覧およびポート番号を抽出します。
+    /// </summary>
+    /// <param name="settingsJson">DB に保存された <c>ftp.settings</c> の JSON 文字列。</param>
+    /// <param name="fallbackPort">JSON 未設定時に使用する既定ポート番号。</param>
+    /// <returns>待受 IP アドレス一覧およびポート番号のタプル。</returns>
+    public static (IReadOnlyList<string> BindAddresses, int Port) ExtractManagementBindSettings(string? settingsJson, int fallbackPort = 8443)
+    {
+        int defaultPort = fallbackPort is >= 1 and <= 65_535 ? fallbackPort : 8443;
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return (DefaultManagementBindAddresses, defaultPort);
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return (DefaultManagementBindAddresses, defaultPort);
+            }
+
+            ServerSettingsUpdateRequest norm = NormalizeSettingsRequest(parsed);
+            IReadOnlyList<string> addrs = norm.ManagementBindAddresses is { Count: > 0 }
+                ? norm.ManagementBindAddresses
+                : DefaultManagementBindAddresses;
+            int port = norm.ManagementPort ?? (norm.ManagementHttpsPort is >= 1 and <= 65_535 ? norm.ManagementHttpsPort : defaultPort);
+            return (addrs, port);
+        }
+        catch
+        {
+            return (DefaultManagementBindAddresses, defaultPort);
+        }
+    }
+
     private static ServerSettingsUpdateRequest CreateDefaultSettingsRequest() => new(
         FtpPort: 21,
         ImplicitFtpsPort: 990,
@@ -1339,7 +1403,9 @@ public static class ManagementResourceEndpoints
         FileLogLevel: "INFO",
         MaxLogFileSizeMb: 50,
         LogRetentionDays: 0,
-        AdminSessionTimeoutSeconds: 0);
+        AdminSessionTimeoutSeconds: 0,
+        ManagementBindAddresses: DefaultManagementBindAddresses,
+        ManagementPort: 8443);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -1352,16 +1418,33 @@ public static class ManagementResourceEndpoints
     private static ServerSettingsUpdateRequest NormalizeSettingsRequest(ServerSettingsUpdateRequest req)
     {
         int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
+        int mgmtPort = req.ManagementPort ?? (req.ManagementHttpsPort is >= 1 and <= 65_535 ? req.ManagementHttpsPort : 8443);
         bool plainEnabled = req.PlainFtpEnabled ?? req.AllowPlaintextFtp;
         int maxNormal = req.MaxNormalUsers ?? req.MaxConnections;
         string[] addIps = (req.AdditionalServerIps ?? []).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         string[] exIps = (req.ExcludedIps ?? []).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] mgmtBindAddrs = req.ManagementBindAddresses is null
+            ? DefaultManagementBindAddresses
+            : req.ManagementBindAddresses
+                .Select(s => s.Trim())
+                .Where(s => !string.IsNullOrEmpty(s))
+                .Select(s => IPAddress.TryParse(s, out IPAddress? parsedIp) ? parsedIp.ToString() : s)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        if (mgmtBindAddrs.Length == 0)
+        {
+            mgmtBindAddrs = DefaultManagementBindAddresses;
+        }
+
         VirtualFtpLogLevel parsedFileLevel = VirtualFtpLogLevelParser.ParseOrDefault(req.FileLogLevel, VirtualFtpLogLevel.Info);
 
         return req with
         {
             FtpPort = explicitPort,
             ExplicitFtpsPort = explicitPort,
+            ManagementHttpsPort = mgmtPort,
+            ManagementPort = mgmtPort,
+            ManagementBindAddresses = mgmtBindAddrs,
             AllowPlaintextFtp = plainEnabled,
             PlainFtpEnabled = plainEnabled,
             MaxConnections = maxNormal,
@@ -1386,20 +1469,22 @@ public static class ManagementResourceEndpoints
     /// </summary>
     /// <param name="req">変換元の <see cref="ServerSettingsUpdateRequest"/>。</param>
     /// <param name="generation">現在の設定世代番号。</param>
+    /// <param name="requiresRestart">再起動が必要な管理待受アドレス・ポート変更が行われた場合は true。</param>
     /// <returns>構築された <see cref="ServerSettingsDto"/>。</returns>
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    private static ServerSettingsDto ToServerSettingsDto(ServerSettingsUpdateRequest req, long generation)
+    private static ServerSettingsDto ToServerSettingsDto(ServerSettingsUpdateRequest req, long generation, bool requiresRestart = false)
     {
         int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
+        int mgmtPort = req.ManagementPort ?? req.ManagementHttpsPort;
         bool plainEnabled = req.PlainFtpEnabled ?? req.AllowPlaintextFtp;
         int maxNormal = req.MaxNormalUsers ?? req.MaxConnections;
 
         return new ServerSettingsDto(
             FtpPort: explicitPort,
             ImplicitFtpsPort: req.ImplicitFtpsPort,
-            ManagementHttpsPort: req.ManagementHttpsPort,
+            ManagementHttpsPort: mgmtPort,
             PasvPortMin: req.PasvPortMin,
             PasvPortMax: req.PasvPortMax,
             AllowPlaintextFtp: plainEnabled,
@@ -1442,7 +1527,10 @@ public static class ManagementResourceEndpoints
             FileLogLevel: req.FileLogLevel,
             MaxLogFileSizeMb: req.MaxLogFileSizeMb,
             LogRetentionDays: req.LogRetentionDays,
-            AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds);
+            AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds,
+            ManagementBindAddresses: req.ManagementBindAddresses ?? DefaultManagementBindAddresses,
+            ManagementPort: mgmtPort,
+            RequiresRestart: requiresRestart);
     }
 
     /// <summary>

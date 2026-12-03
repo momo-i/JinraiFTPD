@@ -333,6 +333,98 @@ public sealed class DesktopViewModelTests
         vm.SetupStep1NextButtonText.Should().Be("次へ（Step 2: FTP 初期グループ作成） >");
     }
 
+    /// <summary>
+    /// [UI010_Scr003AutoFocusAndScr040MgmtBindRestartNotice] SCR-003 ログイン一次通過後のパスキー/TOTP 自動フォーカス分岐と、SCR-040 管理待受アドレス設定プリセット・再起動通知表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI010_Scr003AutoFocusAndScr040MgmtBindRestartNotice()
+    {
+        bool nextLoginHasPasskeys = false;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/auth/login")
+            {
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    requiresMfa = true,
+                    mfaToken = "mfa-focus-test",
+                    accessToken = (string?)null,
+                    username = (string?)null,
+                    role = (string?)null,
+                    hasPasskeys = nextLoginHasPasskeys,
+                });
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 1,
+                    ManagementBindAddresses: ["127.0.0.1", "::1"],
+                    ManagementPort: 8443,
+                    RequiresRestart: false));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Put)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 9443, 50000, 50100, false, true, 100, 10, 2,
+                    ManagementBindAddresses: ["0.0.0.0"],
+                    ManagementPort: 9443,
+                    RequiresRestart: true));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") });
+        var vm = new MainWindowViewModel(client)
+        {
+            ConnectedServerUrl = "https://localhost:8443",
+        };
+
+        int totpFocusCount = 0;
+        int passkeyFocusCount = 0;
+        vm.FocusLoginTotpInput = () => totpFocusCount++;
+        vm.FocusPasskeyMfaButton = () => passkeyFocusCount++;
+
+        // Case 1: hasPasskeys == false -> TOTP input receives focus immediately
+        nextLoginHasPasskeys = false;
+        vm.LoginUsername = "admin";
+        vm.LoginPassword = "Password!123";
+        await vm.LoginCommand.ExecuteAsync(null);
+        totpFocusCount.Should().Be(1);
+        passkeyFocusCount.Should().Be(0);
+
+        // Case 2: hasPasskeys == true -> Passkey button receives focus on Windows localhost (TOTP fallback otherwise)
+        nextLoginHasPasskeys = true;
+        await vm.LoginCommand.ExecuteAsync(null);
+        if (WindowsWebAuthnService.IsSupported)
+        {
+            passkeyFocusCount.Should().Be(1);
+            vm.FocusTotpFallbackCommand.Execute(null);
+            totpFocusCount.Should().Be(2);
+        }
+        else
+        {
+            totpFocusCount.Should().Be(2);
+        }
+
+        // Case 3: SCR-040 loads default localhost preset, switches to all, saves -> displays restart notice
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.IsMgmtBindLocalhost.Should().BeTrue();
+        vm.SettingHttpsPort.Should().Be(8443);
+        vm.SettingRestartNoticeMessage.Should().BeEmpty();
+
+        vm.IsMgmtBindAll = true;
+        vm.SettingHttpsPort = 9443;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        vm.IsMgmtBindAll.Should().BeTrue();
+        vm.SettingHttpsPort.Should().Be(9443);
+        vm.SettingRestartNoticeMessage.Should().Contain("再起動");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

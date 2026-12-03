@@ -264,22 +264,26 @@
       <section id="SCR-003" class="card screen">
         <h2>JinraiFTPD 管理者ログイン / MFA (SCR-003)</h2>
         <div id="login-notice" class="danger-box hidden"></div>
-        <input id="login-user" placeholder="Username" />
-        <input id="login-pass" type="password" placeholder="Password" />
-        <button class="primary" onclick="doLogin()">ログイン</button><br />
+        <form id="login-form" onsubmit="event.preventDefault(); doLogin();">
+          <input id="login-user" placeholder="Username" autocomplete="username" />
+          <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
+          <button type="submit" class="primary">ログイン</button>
+        </form>
         <input id="login-mfa-token" type="hidden" />
         <div id="mfa-passkey-box" class="hidden" style="margin-top:10px;padding:12px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.08);">
           <div style="font-weight:600;margin-bottom:8px;">二要素認証（MFA）：パスキー（Windows Hello / セキュリティキー）</div>
-          <button id="btn-passkey-mfa" class="primary" onclick="doPasskeyMfaLogin()">パスキーで認証（Windows Hello / セキュリティキー）</button>
+          <button id="btn-passkey-mfa" type="button" class="primary" onclick="doPasskeyMfaLogin()">パスキーで認証（Windows Hello / セキュリティキー）</button>
           <a href="#" onclick="showTotpFallback(true); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">TOTP アプリの 6 桁コードで認証する</a>
         </div>
         <div id="mfa-box" class="hidden" style="margin-top:10px;">
           <div id="mfa-box-ip-note" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
             パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます（現在は TOTP / リカバリーコードで認証してください）。
           </div>
-          <input id="login-totp" placeholder="6桁 TOTP または リカバリーコード" />
-          <button class="primary" onclick="doTotp()">MFA 検証</button>
-          <a id="link-back-passkey" class="hidden" href="#" onclick="showPasskeyPrimary(); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">パスキーで認証する</a>
+          <form id="totp-form" onsubmit="event.preventDefault(); doTotp();">
+            <input id="login-totp" placeholder="6桁 TOTP または リカバリーコード" autocomplete="one-time-code" />
+            <button type="submit" class="primary">MFA 検証</button>
+            <a id="link-back-passkey" class="hidden" href="#" onclick="showPasskeyPrimary(); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">パスキーで認証する</a>
+          </form>
         </div>
         <pre id="login-out"></pre>
       </section>
@@ -743,7 +747,6 @@
               </div>
               <div>
                 <label><input type="checkbox" id="s-protp" checked /> PROT P 必須 (データチャネル TLS)</label>
-                HTTPS Port: <input id="s-https" type="number" value="8443" style="width:80px;" />
               </div>
               <div style="margin-top:8px;">
                 <strong>IP チェックセキュリティ:</strong><br />
@@ -867,6 +870,34 @@
               </div>
               <div>ローテーション上限 (MB, 既定 50): <input id="s-log-maxmb" type="number" value="50" style="width:100px;" /></div>
               <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>jinraiftpd-YYYYMMDD.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次自動切替で分離出力されます（同日中の上限超過時は <code>.1.log</code> 連番退避）。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
+        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">5. 管理画面（Web UI / API）待受設定</h3>
+          <div class="grid-2">
+            <div>
+              <div style="margin-bottom:6px;"><strong>待受 IP アドレスモード (<code>managementBindAddresses</code>):</strong></div>
+              <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="localhost" checked onchange="toggleMgmtBindCustom()" /> ローカルホストのみ（<code>127.0.0.1</code>, <code>::1</code>）【既定・推奨】</label>
+              <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="all" onchange="toggleMgmtBindCustom()" /> すべてのアドレス（<code>0.0.0.0</code>）</label>
+              <label style="display:block;margin-bottom:6px;"><input type="radio" name="s-mgmt-bind-mode" value="custom" onchange="toggleMgmtBindCustom()" /> カスタム指定（複数 IP アドレスをカンマまたは改行区切りで入力）</label>
+              <div id="s-mgmt-bind-custom-wrap" class="hidden" style="margin-top:4px;">
+                <textarea id="s-mgmt-bind-custom" rows="3" placeholder="例: 127.0.0.1, 192.168.1.10" style="width:94%;font-family:ui-monospace,Consolas,monospace;"></textarea>
+              </div>
+            </div>
+            <div>
+              <div>
+                <label>管理画面 HTTPS ポート番号 (<code>managementPort</code>、既定 8443):</label><br />
+                <input id="s-https" type="number" value="8443" min="1" max="65535" style="width:120px;" />
+              </div>
+              <div class="muted" style="margin-top:6px;">
+                ※ 設定された待受アドレスまたはポートで起動時バインドに失敗した場合は、ロックアウト防止のため自動的に <code>127.0.0.1:8443</code> へフォールバックします。
+              </div>
+              <div id="settings-restart-notice" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.14);color:#fde68a;font-weight:600;font-size:13px;">
+                管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。
+              </div>
             </div>
           </div>
         </div>
@@ -1650,7 +1681,7 @@
     }
 
     /**
-     * [showPasskeyPrimary] SCR-003 でパスキー MFA ボタンをプライマリ表示し、TOTP 入力欄を折りたたみます。
+     * [showPasskeyPrimary] SCR-003 でパスキー MFA ボタンをプライマリ表示し、TOTP 入力欄を折りたたんでパスキーボタンへ自動フォーカスします。
      * @returns {void} なし
      */
     function showPasskeyPrimary() {
@@ -1658,10 +1689,11 @@
       document.getElementById('mfa-box').classList.add('hidden');
       document.getElementById('mfa-box-ip-note').classList.add('hidden');
       document.getElementById('link-back-passkey').classList.add('hidden');
+      setTimeout(() => document.getElementById('btn-passkey-mfa')?.focus(), 0);
     }
 
     /**
-     * [showTotpFallback] SCR-003 で TOTP / リカバリーコードによるフォールバック入力欄を表示します。
+     * [showTotpFallback] SCR-003 で TOTP / リカバリーコードによるフォールバック入力欄を表示し、TOTP 入力欄へ自動フォーカスします。
      * @param {boolean} showBackLink - パスキー認証への戻りリンクを表示する場合は true
      * @returns {void} なし
      */
@@ -1670,6 +1702,7 @@
       document.getElementById('mfa-box').classList.remove('hidden');
       const backLink = document.getElementById('link-back-passkey');
       backLink.classList.toggle('hidden', !showBackLink || !currentLoginHasPasskeys || !window.PublicKeyCredential || isIpAccessHost());
+      setTimeout(() => document.getElementById('login-totp')?.focus(), 0);
     }
 
     /**
@@ -3100,14 +3133,68 @@
       return Number(preset || 0);
     }
 
+    let loadedMgmtBindAddresses = ['127.0.0.1', '::1'];
+    let loadedMgmtPort = 8443;
+
+    /**
+     * [toggleMgmtBindCustom] 管理画面待受アドレスプリセットに応じてカスタム入力欄の表示状態を切り替えます。
+     * @returns {void} なし
+     */
+    function toggleMgmtBindCustom() {
+      const selected = document.querySelector('input[name="s-mgmt-bind-mode"]:checked');
+      const wrap = document.getElementById('s-mgmt-bind-custom-wrap');
+      if (wrap) wrap.classList.toggle('hidden', !selected || selected.value !== 'custom');
+    }
+
+    /**
+     * [applyManagementBindToUi] 取得した管理画面待受アドレス一覧とポート番号を SCR-040 UI に反映します。
+     * @param {string[]} addresses - サーバーから取得した管理待受 IP アドレス配列
+     * @param {number} port - 管理画面 HTTPS ポート番号
+     * @returns {void} なし
+     */
+    function applyManagementBindToUi(addresses, port) {
+      const list = Array.isArray(addresses) && addresses.length > 0 ? addresses : ['127.0.0.1', '::1'];
+      loadedMgmtBindAddresses = [...list];
+      loadedMgmtPort = Number(port || 8443);
+
+      const lower = list.map(a => String(a).trim().toLowerCase());
+      let mode = 'custom';
+      if (lower.length === 2 && lower.includes('127.0.0.1') && lower.includes('::1')) {
+        mode = 'localhost';
+      } else if (lower.length === 1 && lower[0] === '0.0.0.0') {
+        mode = 'all';
+      }
+      document.querySelectorAll('input[name="s-mgmt-bind-mode"]').forEach(el => { el.checked = (el.value === mode); });
+      const customEl = document.getElementById('s-mgmt-bind-custom');
+      if (customEl) {
+        customEl.value = mode === 'custom' ? list.join('\n') : '';
+      }
+      toggleMgmtBindCustom();
+    }
+
+    /**
+     * [readManagementBindAddressesFromUi] SCR-040 の選択プリセット／カスタム入力欄から待受 IP アドレス配列を読み取ります。
+     * @returns {string[]} 送信する待受 IP アドレス配列
+     */
+    function readManagementBindAddressesFromUi() {
+      const selected = document.querySelector('input[name="s-mgmt-bind-mode"]:checked');
+      const mode = selected ? selected.value : 'localhost';
+      if (mode === 'localhost') return ['127.0.0.1', '::1'];
+      if (mode === 'all') return ['0.0.0.0'];
+      const raw = (v('s-mgmt-bind-custom') || '');
+      return raw.split(/[\s,;\r\n]+/).map(s => s.trim()).filter(Boolean);
+    }
+
     /**
      * [loadSettings] サーバー設定 API を取得し、システム設定画面の各フォーム項目と世代バッジを更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト UI の同期を行います
+     * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト・管理待受設定 UI の同期を行います
      */
     async function loadSettings() {
       const r = await api('/api/v1/settings');
       out('settings-out', r.data);
+      const restartNotice = document.getElementById('settings-restart-notice');
+      if (restartNotice) restartNotice.classList.add('hidden');
       if (r.ok && r.data) {
         const d = r.data;
         document.getElementById('s-bind').value = d.bindAddress || '0.0.0.0';
@@ -3120,7 +3207,9 @@
         document.getElementById('s-plain').checked = d.plainFtpEnabled ?? d.allowPlaintextFtp ?? false;
         document.getElementById('s-plain-port').value = d.plainFtpPort ?? 2121;
         document.getElementById('s-protp').checked = d.requireProtP ?? true;
-        document.getElementById('s-https').value = d.managementHttpsPort ?? 8443;
+        const mgmtPort = d.managementPort ?? d.managementHttpsPort ?? 8443;
+        document.getElementById('s-https').value = mgmtPort;
+        applyManagementBindToUi(d.managementBindAddresses, mgmtPort);
         document.getElementById('s-pasv-ext').value = d.pasvExternalIp || '';
         document.getElementById('s-auto-ext').checked = d.autoDetectExternalIp ?? false;
         const ipMode = d.ipCheckMode || 'Strict';
@@ -3161,7 +3250,7 @@
     /**
      * [saveSettings] システム設定画面の全フォーム値を収集・検証し、サーバー設定 API へ保存します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note セッションタイムアウト検証エラー時はリクエストを送信せずエラーメッセージを表示します
+     * @note 管理待受アドレスまたはポートが変更された場合はサーバー再起動が必要である旨を通知します
      */
     async function saveSettings() {
       const explicitPort = Number(v('s-ftp'));
@@ -3173,6 +3262,12 @@
         out('settings-out', '管理画面セッションタイムアウトの任意分数は 1 分以上の数値を指定してください。');
         return;
       }
+      const mgmtBindAddresses = readManagementBindAddressesFromUi();
+      if (mgmtBindAddresses.length === 0) {
+        out('settings-out', '管理画面の待受 IP アドレスを 1 件以上指定してください。');
+        return;
+      }
+      const mgmtPort = Number(v('s-https'));
       const r = await api('/api/v1/settings', 'PUT', {
         ftpPort: explicitPort,
         explicitFtpsEnabled: document.getElementById('s-exp-en').checked,
@@ -3182,7 +3277,9 @@
         plainFtpEnabled: plainEnabled,
         allowPlaintextFtp: plainEnabled,
         plainFtpPort: Number(v('s-plain-port')),
-        managementHttpsPort: Number(v('s-https')),
+        managementHttpsPort: mgmtPort,
+        managementPort: mgmtPort,
+        managementBindAddresses: mgmtBindAddresses,
         requireProtP: document.getElementById('s-protp').checked,
         bindAddress: v('s-bind').trim() || '0.0.0.0',
         serverName: v('s-name').trim() || 'JinraiFTPD',
@@ -3222,7 +3319,20 @@
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (r.ok && r.data) {
-        document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${r.data.generation} (適用済み)`;
+        const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;
+        const nextPort = Number(r.data.managementPort ?? r.data.managementHttpsPort ?? mgmtPort);
+        const changedLocally = loadedMgmtPort !== nextPort
+          || loadedMgmtBindAddresses.length !== nextAddrs.length
+          || loadedMgmtBindAddresses.some((x, idx) => String(x).toLowerCase() !== String(nextAddrs[idx]).toLowerCase());
+        const needsRestart = !!(r.data.requiresRestart || changedLocally);
+        applyManagementBindToUi(nextAddrs, nextPort);
+        const restartNotice = document.getElementById('settings-restart-notice');
+        if (restartNotice) {
+          restartNotice.classList.toggle('hidden', !needsRestart);
+        }
+        document.getElementById('settings-gen-badge').textContent = needsRestart
+          ? `ConfigGeneration: ${r.data.generation} (管理待受設定変更: サーバー再起動後に反映)`
+          : `ConfigGeneration: ${r.data.generation} (適用済み)`;
       }
     }
     /**

@@ -502,7 +502,10 @@ public sealed record ServerSettingsDto(
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
     int LogRetentionDays = 0,
-    int AdminSessionTimeoutSeconds = 0);
+    int AdminSessionTimeoutSeconds = 0,
+    IReadOnlyList<string>? ManagementBindAddresses = null,
+    int ManagementPort = 8443,
+    bool RequiresRestart = false);
 
 /// <summary>
 /// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
@@ -552,7 +555,9 @@ public sealed record ServerSettingsUpdateRequest(
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
     int LogRetentionDays = 0,
-    int AdminSessionTimeoutSeconds = 0);
+    int AdminSessionTimeoutSeconds = 0,
+    IReadOnlyList<string>? ManagementBindAddresses = null,
+    int? ManagementPort = null);
 
 /// <summary>
 /// [CertificateDto] 登録済み TLS 証明書のメタデータを表す DTO レコードです。

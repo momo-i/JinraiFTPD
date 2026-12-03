@@ -12,6 +12,7 @@ using System.Formats.Cbor;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,6 +27,7 @@ using Org.BouncyCastle.Crypto.Generators;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
 using Org.BouncyCastle.Security;
+using VirtualFTP.Host;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api;
@@ -701,6 +703,106 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
                 userHandle = userHandle is { Length: > 0 } ? Base64Url.EncodeToString(userHandle) : null,
             },
         });
+    }
+
+    /// <summary>
+    /// [ST012_ManagementBindAddresses_ValidationSettingsPersistenceAndFallback] 管理画面待受アドレス設定の既定値・検証（空/不正IP拒否）・永続化/RequiresRestart応答・バインド失敗時フォールバックを検証します。
+    /// </summary>
+    [Fact]
+    public async Task ST012_ManagementBindAddresses_ValidationSettingsPersistenceAndFallback()
+    {
+        Guid adminId = Guid.CreateVersion7();
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+            db.AdminUsers.Add(new AdminUserEntity
+            {
+                Id = adminId,
+                Username = "bindadmin",
+                PasswordHash = hasher.HashPassword("BindAdmin!1234"),
+                Role = ManagementRbac.RoleSuperAdmin,
+                TotpEnabled = false,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        HttpResponseMessage loginResp = await _client!.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("bindadmin", "BindAdmin!1234"));
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        LoginResponse? login = await loginResp.Content.ReadFromJsonAsync<LoginResponse>();
+        string token = login!.AccessToken!;
+
+        // 1) GET /api/v1/settings returns Secure-by-Default localhost bind addresses & port 8443
+        ServerSettingsDto? initial;
+        using (var getReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/settings"))
+        {
+            getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage getResp = await _client!.SendAsync(getReq);
+            getResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            initial = await getResp.Content.ReadFromJsonAsync<ServerSettingsDto>();
+        }
+
+        initial.Should().NotBeNull();
+        initial!.ManagementBindAddresses.Should().BeEquivalentTo(["127.0.0.1", "::1"]);
+        initial.ManagementPort.Should().Be(8443);
+        initial.RequiresRestart.Should().BeFalse();
+
+        // 2) PUT /api/v1/settings rejects empty managementBindAddresses and invalid IP strings
+        var baseUpdate = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10);
+
+        foreach (string[] badAddrs in new[] { Array.Empty<string>(), ["127.0.0.1", "not-an-ip"] })
+        {
+            using var badReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings");
+            badReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            badReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            badReq.Content = JsonContent.Create(baseUpdate with { ManagementBindAddresses = badAddrs, ManagementPort = 8443 });
+            HttpResponseMessage badResp = await _client.SendAsync(badReq);
+            badResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        // 3) PUT /api/v1/settings persists custom/all addresses + custom port and sets requiresRestart = true
+        using (var putReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            putReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            putReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            putReq.Content = JsonContent.Create(baseUpdate with
+            {
+                ManagementBindAddresses = ["0.0.0.0"],
+                ManagementPort = 9443,
+                ManagementHttpsPort = 9443,
+            });
+            HttpResponseMessage putResp = await _client.SendAsync(putReq);
+            putResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            ServerSettingsDto? saved = await putResp.Content.ReadFromJsonAsync<ServerSettingsDto>();
+            saved.Should().NotBeNull();
+            saved!.ManagementBindAddresses.Should().Equal("0.0.0.0");
+            saved.ManagementPort.Should().Be(9443);
+            saved.RequiresRestart.Should().BeTrue();
+        }
+
+        // 4) Non-existent bind IP falls back safely to 127.0.0.1:8443 with UsedFallback = true
+        ManagementBindResolution missingIpRes = IpcTransportConfigurator.ResolveManagementEndpointsWithFallback(["203.0.113.250"], 9443);
+        missingIpRes.UsedFallback.Should().BeTrue();
+        missingIpRes.Endpoints.Should().ContainSingle().Which.Should().Be(IpcTransportConfigurator.FallbackManagementEndpoint);
+
+        // 5) Port conflict also falls back safely to 127.0.0.1:8443 with UsedFallback = true
+        using var occupied = new TcpListener(IPAddress.Loopback, 0);
+        occupied.Start();
+        int conflictPort = ((IPEndPoint)occupied.LocalEndpoint).Port;
+        ManagementBindResolution conflictRes = IpcTransportConfigurator.ResolveManagementEndpointsWithFallback(["127.0.0.1"], conflictPort);
+        conflictRes.UsedFallback.Should().BeTrue();
+        conflictRes.Endpoints.Should().ContainSingle().Which.Should().Be(IpcTransportConfigurator.FallbackManagementEndpoint);
     }
 }
 

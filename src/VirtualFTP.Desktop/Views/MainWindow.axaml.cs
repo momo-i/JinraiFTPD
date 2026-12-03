@@ -8,6 +8,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using VirtualFTP.Desktop.ViewModels;
 
 namespace VirtualFTP.Desktop.Views;
@@ -18,7 +19,7 @@ namespace VirtualFTP.Desktop.Views;
 public sealed partial class MainWindow : Window
 {
     /// <summary>
-    /// [MainWindow] コンポーネントを初期化し、DataContext 変更時に ViewModel へクリップボードコピー処理を注入します。
+    /// [MainWindow] コンポーネントを初期化し、DataContext 変更時に ViewModel へクリップボード・HWND・フォーカス制御処理を注入します。
     /// </summary>
     /// <remarks>
     /// 注意点：Clipboard プロパティが null の環境ではコピー処理はスキップされます。
@@ -38,8 +39,42 @@ public sealed partial class MainWindow : Window
                     }
                 };
                 vm.GetWindowHandle = () => TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+                vm.FocusLoginTotpInput = () => Dispatcher.UIThread.Post(
+                    () => LoginTotpBox?.Focus(),
+                    DispatcherPriority.Loaded);
+                vm.FocusPasskeyMfaButton = () => Dispatcher.UIThread.Post(
+                    () => PasskeyMfaButton?.Focus(),
+                    DispatcherPriority.Loaded);
             }
         };
+    }
+
+    /// <summary>
+    /// [OnLoginInputKeyDown] SCR-003 のユーザー名・パスワード入力欄での Enter キー押下時にログインコマンドを実行します。
+    /// </summary>
+    /// <param name="sender">イベント送信元オブジェクト。</param>
+    /// <param name="e">キーイベント引数。</param>
+    private void OnLoginInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DataContext is MainWindowViewModel vm && vm.LoginCommand.CanExecute(null))
+        {
+            e.Handled = true;
+            vm.LoginCommand.Execute(null);
+        }
+    }
+
+    /// <summary>
+    /// [OnTotpInputKeyDown] SCR-003 の TOTP 入力欄での Enter キー押下時に MFA 検証コマンドを実行します。
+    /// </summary>
+    /// <param name="sender">イベント送信元オブジェクト。</param>
+    /// <param name="e">キーイベント引数。</param>
+    private void OnTotpInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DataContext is MainWindowViewModel vm && vm.VerifyTotpCommand.CanExecute(null))
+        {
+            e.Handled = true;
+            vm.VerifyTotpCommand.Execute(null);
+        }
     }
 
     /// <summary>

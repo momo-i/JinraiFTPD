@@ -54,7 +54,9 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     4. **Step 4（必須）**：仮想ルート `/` ＆ `;` 区切り複数物理パス設定（「物理フォルダが存在しない場合は自動作成する」`createDirectoryIfNotExists: true` 対応、Step 2/3 のオーナー・グループ自動選択、3区分基本アクセス権初期値・`/` 初期 `Allow` ACL 登録。戻る→再実行時は冪等更新）。
     5. **Step 5（任意・スキップ可）**：FTPS サーバー証明書設定（`自動生成された自己署名 TLS 証明書を使用する（規定）` または `独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする`）。
     6. **Step 6（任意・スキップ可）**：Explicit FTPS 待受ポート（`21`）、PASV ポート範囲（`50000`〜`50100`）、PASV 外部公開 IP、最大同時接続数（`100`）、アイドルタイムアウト秒数（`300`）を保存後、`SCR-002` を非表示化して `SCR-010` へ遷移し完了サマリーを通知表示。
-  - `SCR-003` **管理者ログイン/MFA**：`hasPasskeys == true` かつ非 IP HTTPS / `localhost` アクセス時は **「パスキーで認証（Windows Hello / セキュリティキー）」**（Web UI は `navigator.credentials.get()`、Desktop は `WindowsWebAuthnService` によるネイティブ `webauthn.dll` P/Invoke）をプライマリ提示し、常に **TOTP 6桁コード / リカバリーコード** へのフォールバック切替を許可。IP 直接アクセス時は案内バナーを表示。
+  - `SCR-003` **管理者ログイン/MFA**：
+    - **キーボード操作 UX**：Web UI（`wwwroot/index.html` の `<form onsubmit="event.preventDefault(); ...">`）および Desktop GUI（`KeyDown` Enter 送信）の双方で、ID / パスワード入力欄のどちらからでも Enter キーで一次認証を実行可能。一次認証通過後、`hasPasskeys == false`（TOTP のみ）の場合は 6 桁 TOTP 入力欄へ自動フォーカス（Enter で MFA 検証送信）、`hasPasskeys == true` の場合は「パスキーで認証」ボタンへ自動フォーカス（Enter で認証ダイアログ起動、TOTP へ切替時は TOTP 入力欄へ自動フォーカス）する。
+    - **多要素認証フロー**：`hasPasskeys == true` かつ非 IP HTTPS / `localhost` アクセス時は **「パスキーで認証（Windows Hello / セキュリティキー）」**（Web UI は `navigator.credentials.get()`、Desktop は `WindowsWebAuthnService` によるネイティブ `webauthn.dll` P/Invoke）をプライマリ提示し、常に **TOTP 6桁コード / リカバリーコード** へのフォールバック切替を許可。IP 直接アクセス時は案内バナーを表示。
 - **監視・運用（旧 `SCR-011`・`SCR-012` をダッシュボードへ統合し左メニューを整理）**：
   - `SCR-010` **ダッシュボード（RaidenFTPD 3ペイン監視コンソール、`GET /api/v1/dashboard/snapshot`）**：
     - **ヘッダー制御バー**：`リアルタイム更新` ON/OFF（OFF時は自動通信・再描画を完全停止、`2秒`/`5秒`/`10秒`間隔選択）、`更新`手動取得ボタン、`ログクリア`ボタン、合計速度サマリー（`Out/In KB/s`・累計転送量）。
@@ -82,6 +84,9 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
       - **出力ファイル名規則（ローカルタイム基準 `YYYYMMDD`）**：`INFO`〜`FATAL` は `logs/jinraiftpd-YYYYMMDD.log`、`DEBUG`/`TRACE` は `logs/jinraiftpd-debug-YYYYMMDD.log` へ分離出力。
       - **起動中自動日次ローテーション ＆ サイズ超過退避**：連続稼働中に 00:00 を跨ぐとスレッドセーフに旧日付ファイルを閉じて新日付ファイルへ即時切替。同日中に `maxLogFileSizeMb` を超過した場合は `jinraiftpd-YYYYMMDD.1.log`（以降 `.2.log` ...）へ連番退避。
       - **古いログ自動削除（ガベージ）**：`logRetentionDays > 0` の場合、サーバー起動時および日次ローテーション発生時に `logDirectory` 配下の `jinraiftpd-*.log` を走査し、ファイル名日付（または最終更新日時）が保持日数を超過した古いファイルを削除（当日の稼働中ファイルは絶対に削除せず、権限・ロックエラー時は `WARN` ログ／コンソール出力のみで継続）。
+    - **ブロック5（管理画面 Web UI / API 待受設定・自動フォールバック）**：`managementBindAddresses`（既定 `["127.0.0.1", "::1"]`、初回ローカル限定）、`managementPort`（既定 `8443`、`managementHttpsPort` と同期）。有効な IPv4 / IPv6 アドレス（`0.0.0.0` や `::` 含む）のみ許可し空配列・不正文字列は `400 Bad Request`。
+      - プリセット：`ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】` / `すべてのアドレス（0.0.0.0）` / `カスタム指定（カンマ・改行区切り複数 IP）` ＋ポート入力欄。変更保存時は `requiresRestart: true` とし「管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます」と通知。
+      - `VirtualFTP.Host` 起動時に DB `ftp.settings` から待受アドレス・ポートを読み込んで Kestrel を動的構成し、存在しない IP やポート競合でバインドに失敗した場合はロックアウト防止のため自動的に `127.0.0.1:8443` へフォールバックし、WARN ログ（「指定された管理待受アドレスのバインドに失敗したため 127.0.0.1:8443 へフォールバックしました」）を記録する。
     - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
   - `SCR-042` **管理者＆認証資格情報管理**：管理者アカウント作成・一覧、TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）

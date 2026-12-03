@@ -147,6 +147,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     public Func<IntPtr>? GetWindowHandle { get; set; }
 
+    /// <summary>
+    /// SCR-003 の 6 桁 TOTP 入力欄へフォーカスを移動する UI デリゲートです。
+    /// </summary>
+    public Action? FocusLoginTotpInput { get; set; }
+
+    /// <summary>
+    /// SCR-003 のパスキー認証ボタンへフォーカスを移動する UI デリゲートです。
+    /// </summary>
+    public Action? FocusPasskeyMfaButton { get; set; }
+
     [ObservableProperty]
     private bool _isServerConnected;
 
@@ -814,6 +824,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _newExcludedIpInput = string.Empty;
     [ObservableProperty] private string? _selectedExcludedIp;
     [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMgmtBindLocalhost))]
+    [NotifyPropertyChangedFor(nameof(IsMgmtBindAll))]
+    [NotifyPropertyChangedFor(nameof(IsMgmtBindCustom))]
+    private string _settingManagementBindMode = "localhost";
+
+    /// <summary>管理画面待受が「ローカルホストのみ（127.0.0.1, ::1）」モードかどうかを取得・設定します。</summary>
+    public bool IsMgmtBindLocalhost { get => SettingManagementBindMode == "localhost"; set { if (value) SettingManagementBindMode = "localhost"; } }
+    /// <summary>管理画面待受が「すべてのアドレス（0.0.0.0）」モードかどうかを取得・設定します。</summary>
+    public bool IsMgmtBindAll { get => SettingManagementBindMode == "all"; set { if (value) SettingManagementBindMode = "all"; } }
+    /// <summary>管理画面待受が「カスタム指定」モードかどうかを取得・設定します。</summary>
+    public bool IsMgmtBindCustom { get => SettingManagementBindMode == "custom"; set { if (value) SettingManagementBindMode = "custom"; } }
+
+    [ObservableProperty] private string _settingManagementBindCustomText = string.Empty;
+    [ObservableProperty] private string _settingRestartNoticeMessage = string.Empty;
+    private string[] _loadedManagementBindAddresses = ["127.0.0.1", "::1"];
+    private int _loadedManagementPort = 8443;
 
     /// <summary>
     /// [SessionTimeoutOption] 管理セッションタイムアウトの選択肢を表します。
@@ -2019,9 +2047,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
             HasPasskeys = res.HasPasskeys;
             PendingMfaToken = res.MfaToken;
             UpdatePasskeyAvailability();
-            OperationFeedback = CanUseDesktopPasskey
-                ? "MFA required. Authenticate with Passkey (Windows Hello) or enter TOTP code."
-                : "MFA required. Enter 6-digit TOTP or recovery code.";
+            if (CanUseDesktopPasskey)
+            {
+                FocusPasskeyMfaButton?.Invoke();
+                OperationFeedback = "MFA required. Authenticate with Passkey (Windows Hello) or enter TOTP code.";
+            }
+            else
+            {
+                FocusLoginTotpInput?.Invoke();
+                OperationFeedback = "MFA required. Enter 6-digit TOTP or recovery code.";
+            }
+
             return;
         }
 
@@ -2031,6 +2067,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ApplyAuthenticatedSession(res.Username ?? LoginUsername, res.Role ?? "Auditor");
         OperationFeedback = "Logged in.";
     });
+
+    /// <summary>
+    /// [FocusTotpFallback] SCR-003 でパスキー MFA 表示中から TOTP 入力欄へキーボードフォーカスを移します。
+    /// </summary>
+    [RelayCommand]
+    public void FocusTotpFallback() => FocusLoginTotpInput?.Invoke();
 
     /// <summary>
     /// [VerifyPasskeyMfaAsync] Windows Hello / セキュリティキーを用いたネイティブ WebAuthn Assertion 検証でログインを完了します。
@@ -3660,7 +3702,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingImplicitFtpsPort = d.ImplicitFtpsPort;
         AllowPlaintextFtpWarning = d.PlainFtpEnabled || d.AllowPlaintextFtp;
         SettingPlainFtpPort = d.PlainFtpPort > 0 ? d.PlainFtpPort : 2121;
-        SettingHttpsPort = d.ManagementHttpsPort;
+        SettingHttpsPort = d.ManagementPort > 0 ? d.ManagementPort : d.ManagementHttpsPort;
+        ApplyManagementBindSettingsToUi(d.ManagementBindAddresses, SettingHttpsPort);
+        SettingRestartNoticeMessage = string.Empty;
         SettingRequireProtP = d.RequireProtP;
         SettingPasvExternalIp = d.PasvExternalIp ?? string.Empty;
         SettingAutoDetectExternalIp = d.AutoDetectExternalIp;
@@ -3734,6 +3778,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task SaveSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        string[] mgmtBindAddrs = ReadManagementBindAddressesFromUi();
+        if (mgmtBindAddrs.Length == 0)
+        {
+            OperationFeedback = "管理画面の待受 IP アドレスを 1 件以上指定してください。";
+            return;
+        }
+
         string tlsPolicy = SelectedTlsPolicyOption?.Value ?? SettingTlsVersionPolicy;
         int sessionTimeoutSec = SelectedSessionTimeoutOption?.Seconds is int presetSec
             ? presetSec
@@ -3784,7 +3835,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
             MaxLogFileSizeMb: SettingMaxLogFileSizeMb,
             LogRetentionDays: SelectedLogRetentionOption?.Days ?? 0,
-            AdminSessionTimeoutSeconds: sessionTimeoutSec), ct);
+            AdminSessionTimeoutSeconds: sessionTimeoutSec,
+            ManagementBindAddresses: mgmtBindAddrs,
+            ManagementPort: SettingHttpsPort), ct);
 
         if (saved is null)
         {
@@ -3792,9 +3845,71 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        SettingGenerationText = $"ConfigGeneration: {saved.Generation} (即時適用済み)";
-        OperationFeedback = $"サーバー設定を保存・適用しました (ConfigGeneration={saved.Generation})。";
+        string[] savedAddrs = (saved.ManagementBindAddresses ?? mgmtBindAddrs).ToArray();
+        int savedPort = saved.ManagementPort > 0 ? saved.ManagementPort : saved.ManagementHttpsPort;
+        bool changedLocally = _loadedManagementPort != savedPort
+            || !_loadedManagementBindAddresses.SequenceEqual(savedAddrs, StringComparer.OrdinalIgnoreCase);
+        bool needsRestart = saved.RequiresRestart || changedLocally;
+
+        ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
+        SettingRestartNoticeMessage = needsRestart
+            ? "管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。"
+            : string.Empty;
+        SettingGenerationText = needsRestart
+            ? $"ConfigGeneration: {saved.Generation} (要再起動)"
+            : $"ConfigGeneration: {saved.Generation} (即時適用済み)";
+        OperationFeedback = needsRestart
+            ? $"サーバー設定を保存しました (ConfigGeneration={saved.Generation})。管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。"
+            : $"サーバー設定を保存・適用しました (ConfigGeneration={saved.Generation})。";
     });
+
+    /// <summary>
+    /// [ApplyManagementBindSettingsToUi] 管理画面待受アドレス一覧とポート番号を SCR-040 ViewModel プロパティへ反映します。
+    /// </summary>
+    private void ApplyManagementBindSettingsToUi(IReadOnlyList<string>? addresses, int port)
+    {
+        string[] normalized = addresses is { Count: > 0 }
+            ? addresses.Select(a => a.Trim()).Where(a => !string.IsNullOrEmpty(a)).ToArray()
+            : ["127.0.0.1", "::1"];
+        if (normalized.Length == 0)
+        {
+            normalized = ["127.0.0.1", "::1"];
+        }
+
+        _loadedManagementBindAddresses = normalized;
+        _loadedManagementPort = port > 0 ? port : 8443;
+
+        if (normalized.Length == 2
+            && normalized.Contains("127.0.0.1", StringComparer.OrdinalIgnoreCase)
+            && normalized.Contains("::1", StringComparer.OrdinalIgnoreCase))
+        {
+            SettingManagementBindMode = "localhost";
+            SettingManagementBindCustomText = string.Empty;
+        }
+        else if (normalized.Length == 1 && normalized[0] == "0.0.0.0")
+        {
+            SettingManagementBindMode = "all";
+            SettingManagementBindCustomText = string.Empty;
+        }
+        else
+        {
+            SettingManagementBindMode = "custom";
+            SettingManagementBindCustomText = string.Join(Environment.NewLine, normalized);
+        }
+    }
+
+    /// <summary>
+    /// [ReadManagementBindAddressesFromUi] SCR-040 の選択プリセットおよびカスタム入力欄から待受 IP アドレス配列を生成します。
+    /// </summary>
+    private string[] ReadManagementBindAddressesFromUi() => SettingManagementBindMode switch
+    {
+        "localhost" => ["127.0.0.1", "::1"],
+        "all" => ["0.0.0.0"],
+        _ => SettingManagementBindCustomText
+            .Split([',', ';', '\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray(),
+    };
 
     /// <summary>
     /// [UploadCertificateAsync] PEM形式のFTPSサーバー証明書および秘密鍵を管理APIへアップロードします。

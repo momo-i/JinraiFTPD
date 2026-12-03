@@ -3,10 +3,13 @@
 // 機能概要   : VirtualFTP.Host のエントリーポイント。DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
+using System.Net;
+using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,115 +31,250 @@ using VirtualFTP.Management.Api.Endpoints;
 using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Vfs;
 
-var builder = WebApplication.CreateBuilder(args);
+var bootstrapConfig = new ConfigurationBuilder()
+    .SetBasePath(Directory.GetCurrentDirectory())
+    .AddJsonFile("appsettings.json", optional: true)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args)
+    .Build();
 
-var rawIpcOptions = builder.Configuration.GetSection("Ipc").Get<IpcTransportOptions>() ?? new IpcTransportOptions();
+var rawIpcOptions = bootstrapConfig.GetSection("Ipc").Get<IpcTransportOptions>() ?? new IpcTransportOptions();
 string resolvedInstanceId = string.IsNullOrWhiteSpace(rawIpcOptions.InstanceId) || rawIpcOptions.InstanceId == "default"
     ? $"inst-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}"
     : rawIpcOptions.InstanceId;
 var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
-var engineOptions = builder.Configuration.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions();
-var mgmtOptions = builder.Configuration.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
+var engineOptions = bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions();
+var baseMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
 var dbProvider = Enum.TryParse<DatabaseProvider>(
-    builder.Configuration["Database:Provider"],
+    bootstrapConfig["Database:Provider"],
     ignoreCase: true,
     out DatabaseProvider parsedProvider)
     ? parsedProvider
     : DatabaseProvider.Sqlite;
-string connectionString = builder.Configuration["Database:ConnectionString"] ?? "Data Source=data/virtualftp.db";
+string connectionString = bootstrapConfig["Database:ConnectionString"] ?? "Data Source=data/virtualftp.db";
 
-IpcTransportConfigurator.ConfigureIpcKestrel(builder, ipcOptions, mgmtOptions);
+(IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
+    await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, baseMgmtOptions.HttpsPort);
 
-builder.Services.AddGrpc();
-builder.Services.AddVirtualFtpPersistence(new DatabaseOptions(dbProvider, connectionString));
-builder.Services.AddVirtualFtpManagementApi();
+ManagementBindResolution bindResolution = IpcTransportConfigurator.ResolveManagementEndpointsWithFallback(
+    configuredBindAddresses,
+    configuredMgmtPort);
 
-builder.Services.AddSingleton(ipcOptions);
-builder.Services.AddSingleton(engineOptions);
-builder.Services.AddSingleton<VfsPathNormalizer>();
-builder.Services.AddSingleton<AclEvaluator>();
-builder.Services.AddSingleton<VfsService>();
-builder.Services.AddSingleton<QuotaCalculator>();
-builder.Services.AddSingleton<HandleTable>();
-builder.Services.AddSingleton<IActiveHandleRegistry>(sp => sp.GetRequiredService<HandleTable>());
-builder.Services.AddSingleton<EngineEventHub>();
-builder.Services.AddSingleton<ISessionKickNotifier>(sp => sp.GetRequiredService<EngineEventHub>());
-builder.Services.AddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
-builder.Services.AddSingleton<EngineRuntimeSettingsStore>();
-builder.Services.AddSingleton<IServerSettingsRuntimeNotifier>(sp => sp.GetRequiredService<EngineRuntimeSettingsStore>());
-builder.Services.AddSingleton<IUserAuthenticator, DbUserAuthenticator>();
-builder.Services.AddSingleton<IUserTransferStatsRecorder, DbUserTransferStatsRecorder>();
-builder.Services.AddSingleton<ISessionManager, InMemorySessionManager>();
-builder.Services.AddSingleton<IVfsContextProvider, DbVfsContextProvider>();
-builder.Services.AddSingleton<IMountStorageAccessor, DbMountStorageAccessor>();
-builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+WebApplication app = await BuildAndInitializeHostAsync(
+    args,
+    ipcOptions,
+    engineOptions,
+    baseMgmtOptions,
+    dbProvider,
+    connectionString,
+    bindResolution);
 
-builder.Services.AddHostedService<TempFileGarbageCollectorService>();
-builder.Services.AddHostedService<RustEngineSupervisorService>();
-
-var app = builder.Build();
-
-string dataDir = Path.GetFullPath("data");
-if (!Directory.Exists(dataDir))
+try
 {
-    Directory.CreateDirectory(dataDir);
+    await app.StartAsync();
+}
+catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureException(ex))
+{
+    await app.DisposeAsync();
+    bindResolution = new ManagementBindResolution(
+        [IpcTransportConfigurator.FallbackManagementEndpoint],
+        true,
+        ex.Message);
+    app = await BuildAndInitializeHostAsync(
+        args,
+        ipcOptions,
+        engineOptions,
+        baseMgmtOptions,
+        dbProvider,
+        connectionString,
+        bindResolution);
+    await app.StartAsync();
 }
 
-using (IServiceScope scope = app.Services.CreateScope())
+IpcTransportConfigurator.ApplyLinuxSocketPermissions(ipcOptions);
+string listenedUrls = string.Join(", ", bindResolution.Endpoints.Select(ep =>
+    ep.AddressFamily == AddressFamily.InterNetworkV6
+        ? $"https://[{ep.Address}]:{ep.Port}"
+        : $"https://{ep.Address}:{ep.Port}"));
+app.Logger.LogInformation("JinraiFTPD Management Web UI & API listening on {Urls}", listenedUrls);
+await app.WaitForShutdownAsync();
+
+/// <summary>
+/// [ReadStartupManagementBindSettingsAsync] Kestrel 構成前に既存 DB から管理用 Web UI / API の待受アドレスおよびポート番号を読み込みます。
+/// </summary>
+static async Task<(IReadOnlyList<string> BindAddresses, int Port)> ReadStartupManagementBindSettingsAsync(
+    DatabaseProvider provider,
+    string connectionString,
+    int fallbackPort)
 {
-    var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
-    var telemetrySvc = scope.ServiceProvider.GetRequiredService<IDashboardTelemetryService>();
+    int safeFallbackPort = fallbackPort is >= 1 and <= 65_535 ? fallbackPort : 8443;
+    if (provider != DatabaseProvider.Sqlite)
+    {
+        return (ManagementResourceEndpoints.DefaultManagementBindAddresses, safeFallbackPort);
+    }
+
     try
     {
-        await db.Database.EnsureCreatedAsync();
-        await db.EnsureSqliteWalModeAsync();
-        await db.EnsureSqliteSchemaColumnsAsync();
-    }
-    catch (Exception ex)
-    {
-        telemetrySvc.AppendLog(VirtualFtpLogLevel.Fatal, "DB", $"Database initialization failed: {ex.Message}");
-        throw;
-    }
-
-    var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");
-    var sessionSvcForStartup = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
-    if (settingRow is not null)
-    {
-        var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
-        var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
-        store.Initialize(snapshot);
-        sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
-        telemetrySvc.ConfigureFileLogging(
-            snapshot.EnableFileLogging,
-            snapshot.LogDirectory,
-            snapshot.FileLogLevel,
-            snapshot.MaxLogFileSizeMb,
-            snapshot.LogRetentionDays);
-    }
-    else
-    {
-        sessionSvcForStartup.ConfigureSessionTimeout(0);
-        telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
-    }
-
-    telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"VirtualFTP Host started (Management HTTPS Port={mgmtOptions.HttpsPort}).");
-
-    if (!await db.AdminUsers.AsNoTracking().AnyAsync())
-    {
-        var sessionSvc = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
-        if (!string.IsNullOrWhiteSpace(sessionSvc.CurrentBootstrapToken))
+        var csb = new SqliteConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(csb.DataSource)
+            || string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
         {
-            string tokenPath = Path.Combine(dataDir, "bootstrap.token");
-            await File.WriteAllTextAsync(tokenPath, sessionSvc.CurrentBootstrapToken);
-            app.Logger.LogInformation("System is uninitialized. Bootstrap token written to: {TokenPath}", tokenPath);
+            return (ManagementResourceEndpoints.DefaultManagementBindAddresses, safeFallbackPort);
         }
+
+        string dbPath = Path.GetFullPath(csb.DataSource);
+        if (!File.Exists(dbPath))
+        {
+            return (ManagementResourceEndpoints.DefaultManagementBindAddresses, safeFallbackPort);
+        }
+
+        await using var conn = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = dbPath,
+            Mode = SqliteOpenMode.ReadOnly,
+        }.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT \"value\" FROM \"settings\" WHERE \"key\" = 'ftp.settings' LIMIT 1;";
+        object? scalar = await cmd.ExecuteScalarAsync();
+        return ManagementResourceEndpoints.ExtractManagementBindSettings(scalar as string, safeFallbackPort);
+    }
+    catch
+    {
+        return (ManagementResourceEndpoints.DefaultManagementBindAddresses, safeFallbackPort);
     }
 }
 
-app.UseVirtualFtpManagementApi();
-app.MapGrpcService<EngineIpcService>();
+/// <summary>
+/// [BuildAndInitializeHostAsync] 指定された管理待受エンドポイント一覧を用いて WebApplication ホストを構築・初期化します。
+/// </summary>
+static async Task<WebApplication> BuildAndInitializeHostAsync(
+    string[] args,
+    IpcTransportOptions ipcOptions,
+    EngineSupervisorOptions engineOptions,
+    ManagementHttpsOptions baseMgmtOptions,
+    DatabaseProvider dbProvider,
+    string connectionString,
+    ManagementBindResolution bindResolution)
+{
+    var builder = WebApplication.CreateBuilder(args);
+    IpcTransportConfigurator.ConfigureIpcKestrel(
+        builder,
+        ipcOptions,
+        baseMgmtOptions,
+        bindResolution.Endpoints);
 
-await app.StartAsync();
-IpcTransportConfigurator.ApplyLinuxSocketPermissions(ipcOptions);
-app.Logger.LogInformation("JinraiFTPD Management Web UI & API listening on https://0.0.0.0:{Port}", mgmtOptions.HttpsPort);
-await app.WaitForShutdownAsync();
+    builder.Services.AddGrpc();
+    builder.Services.AddVirtualFtpPersistence(new DatabaseOptions(dbProvider, connectionString));
+    builder.Services.AddVirtualFtpManagementApi();
+
+    builder.Services.AddSingleton(ipcOptions);
+    builder.Services.AddSingleton(engineOptions);
+    builder.Services.AddSingleton<VfsPathNormalizer>();
+    builder.Services.AddSingleton<AclEvaluator>();
+    builder.Services.AddSingleton<VfsService>();
+    builder.Services.AddSingleton<QuotaCalculator>();
+    builder.Services.AddSingleton<HandleTable>();
+    builder.Services.AddSingleton<IActiveHandleRegistry>(sp => sp.GetRequiredService<HandleTable>());
+    builder.Services.AddSingleton<EngineEventHub>();
+    builder.Services.AddSingleton<ISessionKickNotifier>(sp => sp.GetRequiredService<EngineEventHub>());
+    builder.Services.AddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
+    builder.Services.AddSingleton<EngineRuntimeSettingsStore>();
+    builder.Services.AddSingleton<IServerSettingsRuntimeNotifier>(sp => sp.GetRequiredService<EngineRuntimeSettingsStore>());
+    builder.Services.AddSingleton<IUserAuthenticator, DbUserAuthenticator>();
+    builder.Services.AddSingleton<IUserTransferStatsRecorder, DbUserTransferStatsRecorder>();
+    builder.Services.AddSingleton<ISessionManager, InMemorySessionManager>();
+    builder.Services.AddSingleton<IVfsContextProvider, DbVfsContextProvider>();
+    builder.Services.AddSingleton<IMountStorageAccessor, DbMountStorageAccessor>();
+    builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+
+    builder.Services.AddHostedService<TempFileGarbageCollectorService>();
+    builder.Services.AddHostedService<RustEngineSupervisorService>();
+
+    WebApplication app = builder.Build();
+
+    string dataDir = Path.GetFullPath("data");
+    if (!Directory.Exists(dataDir))
+    {
+        Directory.CreateDirectory(dataDir);
+    }
+
+    using (IServiceScope scope = app.Services.CreateScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+        var telemetrySvc = scope.ServiceProvider.GetRequiredService<IDashboardTelemetryService>();
+        try
+        {
+            await db.Database.EnsureCreatedAsync();
+            await db.EnsureSqliteWalModeAsync();
+            await db.EnsureSqliteSchemaColumnsAsync();
+        }
+        catch (Exception ex)
+        {
+            telemetrySvc.AppendLog(VirtualFtpLogLevel.Fatal, "DB", $"Database initialization failed: {ex.Message}");
+            throw;
+        }
+
+        var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");
+        var sessionSvcForStartup = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
+        if (settingRow is not null)
+        {
+            var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
+            var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
+            store.Initialize(snapshot);
+            sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
+            telemetrySvc.ConfigureFileLogging(
+                snapshot.EnableFileLogging,
+                snapshot.LogDirectory,
+                snapshot.FileLogLevel,
+                snapshot.MaxLogFileSizeMb,
+                snapshot.LogRetentionDays);
+        }
+        else
+        {
+            sessionSvcForStartup.ConfigureSessionTimeout(0);
+            telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
+        }
+
+        if (bindResolution.UsedFallback)
+        {
+            string warnMsg = $"指定された管理待受アドレスのバインドに失敗したため 127.0.0.1:8443 へフォールバックしました ({bindResolution.FallbackReason})";
+            app.Logger.LogWarning("{WarningMessage}", warnMsg);
+            telemetrySvc.AppendLog(VirtualFtpLogLevel.Warn, "SYSTEM", warnMsg);
+        }
+
+        string endpointsSummary = string.Join(", ", bindResolution.Endpoints.Select(ep => ep.ToString()));
+        telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"JinraiFTPD Host started (Management Endpoints=[{endpointsSummary}]).");
+
+        if (!await db.AdminUsers.AsNoTracking().AnyAsync())
+        {
+            var sessionSvc = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
+            if (!string.IsNullOrWhiteSpace(sessionSvc.CurrentBootstrapToken))
+            {
+                string tokenPath = Path.Combine(dataDir, "bootstrap.token");
+                await File.WriteAllTextAsync(tokenPath, sessionSvc.CurrentBootstrapToken);
+                app.Logger.LogInformation("System is uninitialized. Bootstrap token written to: {TokenPath}", tokenPath);
+            }
+        }
+    }
+
+    app.UseVirtualFtpManagementApi();
+    app.MapGrpcService<EngineIpcService>();
+    return app;
+}
+
+/// <summary>
+/// [IsBindFailureException] 例外チェーン内にソケットバインド失敗（SocketException / IOException / AddressInUseException）が含まれるか判定します。
+/// </summary>
+static bool IsBindFailureException(Exception ex)
+{
+    for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+    {
+        if (cur is SocketException or IOException)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}

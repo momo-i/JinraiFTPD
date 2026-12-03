@@ -286,19 +286,22 @@
           <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="10" IsVisible="{Binding LoginNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <TextBlock Text="{Binding LoginNoticeMessage}" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
           </Border>
-          <TextBox Watermark="ユーザー名" Text="{Binding LoginUsername}" />
-          <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" />
+          <TextBox x:Name="LoginUsernameBox" Watermark="ユーザー名" Text="{Binding LoginUsername}" KeyDown="OnLoginInputKeyDown" />
+          <TextBox x:Name="LoginPasswordBox" Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" KeyDown="OnLoginInputKeyDown" />
           <Button Content="ログイン" Command="{Binding LoginCommand}" />
           <StackPanel Spacing="8" IsVisible="{Binding IsMfaRequired}">
             <Border BorderBrush="#38BDF8" BorderThickness="1" Background="#0F172A" CornerRadius="6" Padding="10" IsVisible="{Binding HasPasskeys}">
               <StackPanel Spacing="6">
                 <TextBlock Text="二要素認証（MFA）：パスキー（Windows Hello / セキュリティキー）" FontWeight="SemiBold" Foreground="#38BDF8" />
                 <TextBlock Text="{Binding PasskeyNoticeMessage}" Foreground="#FBBF24" TextWrapping="Wrap" IsVisible="{Binding PasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <Button Content="パスキーで認証（Windows Hello / セキュリティキー）" Command="{Binding VerifyPasskeyMfaCommand}" IsEnabled="{Binding CanUseDesktopPasskey}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button x:Name="PasskeyMfaButton" Content="パスキーで認証（Windows Hello / セキュリティキー）" Command="{Binding VerifyPasskeyMfaCommand}" IsEnabled="{Binding CanUseDesktopPasskey}" />
+                  <Button Content="TOTP アプリの 6 桁コードで認証する" Command="{Binding FocusTotpFallbackCommand}" />
+                </StackPanel>
               </StackPanel>
             </Border>
             <TextBlock Text="または TOTP アプリの 6 桁コード / リカバリーコードで認証:" Foreground="#94A3B8" />
-            <TextBox Watermark="6桁 TOTP / リカバリーコード" Text="{Binding LoginTotpCode}" />
+            <TextBox x:Name="LoginTotpBox" Watermark="6桁 TOTP / リカバリーコード" Text="{Binding LoginTotpCode}" KeyDown="OnTotpInputKeyDown" />
             <Button Content="MFA 検証（TOTP / リカバリー）" Command="{Binding VerifyTotpCommand}" />
           </StackPanel>
         </StackPanel>
@@ -870,8 +873,6 @@
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <CheckBox Content="PROT P 必須" IsChecked="{Binding SettingRequireProtP}" Width="180" />
-                    <TextBlock Text="HTTPS:" VerticalAlignment="Center" />
-                    <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingHttpsPort}" Width="110" />
                   </StackPanel>
                   <TextBlock Text="IP チェックセキュリティ:" Margin="0,4,0,0" FontWeight="SemiBold" />
                   <StackPanel Orientation="Horizontal" Spacing="12">
@@ -1016,6 +1017,30 @@
                     <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingMaxLogFileSizeMb}" Width="120" />
                   </StackPanel>
                   <TextBlock Text="※ INFO〜FATAL は logs/jinraiftpd-YYYYMMDD.log、DEBUG/TRACE は logs/jinraiftpd-debug-YYYYMMDD.log へ日次自動切替で分離出力されます（サイズ超過時は .1.log 連番退避）。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="5. 管理画面（Web UI / API）待受設定" FontWeight="Bold" FontSize="15" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <StackPanel Grid.Column="0" Spacing="6">
+                  <TextBlock Text="待受 IP アドレスモード (managementBindAddresses):" FontWeight="SemiBold" />
+                  <RadioButton GroupName="Scr040MgmtBindMode" Content="ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】" IsChecked="{Binding IsMgmtBindLocalhost}" />
+                  <RadioButton GroupName="Scr040MgmtBindMode" Content="すべてのアドレス（0.0.0.0）" IsChecked="{Binding IsMgmtBindAll}" />
+                  <RadioButton GroupName="Scr040MgmtBindMode" Content="カスタム指定（複数 IP アドレスをカンマまたは改行区切りで入力）" IsChecked="{Binding IsMgmtBindCustom}" />
+                  <TextBox IsVisible="{Binding IsMgmtBindCustom}" AcceptsReturn="True" Height="64" Text="{Binding SettingManagementBindCustomText}" Watermark="例: 127.0.0.1, 192.168.1.10" FontFamily="Consolas" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Text="管理画面 HTTPS ポート番号 (managementPort、既定 8443):" FontWeight="SemiBold" />
+                  <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingHttpsPort}" Width="140" HorizontalAlignment="Left" />
+                  <TextBlock Text="※ 設定された待受アドレスまたはポートで起動時バインドに失敗した場合は、ロックアウト防止のため自動的に 127.0.0.1:8443 へフォールバックします。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  <Border BorderBrush="#F59E0B" BorderThickness="1" Background="#292010" CornerRadius="6" Padding="8" IsVisible="{Binding SettingRestartNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding SettingRestartNoticeMessage}" Foreground="#FDE68A" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  </Border>
                 </StackPanel>
               </Grid>
             </StackPanel>

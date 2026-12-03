@@ -222,7 +222,10 @@ public sealed record DesktopServerSettings(
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
     int LogRetentionDays = 0,
-    int AdminSessionTimeoutSeconds = 0);
+    int AdminSessionTimeoutSeconds = 0,
+    IReadOnlyList<string>? ManagementBindAddresses = null,
+    int ManagementPort = 8443,
+    bool RequiresRestart = false);
 
 /// <summary>
 /// 現在の管理コンソールセッションの認証状態を表すレコードです。
@@ -1367,6 +1370,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             allowPlaintextFtp = req.PlainFtpEnabled,
             plainFtpPort = req.PlainFtpPort,
             managementHttpsPort = req.ManagementHttpsPort,
+            managementPort = req.ManagementPort,
+            managementBindAddresses = req.ManagementBindAddresses ?? ["127.0.0.1", "::1"],
             requireProtP = req.RequireProtP,
             bindAddress = req.BindAddress,
             serverName = req.ServerName,

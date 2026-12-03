@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-26
+// 更新日     : 2026-12-03
 // ============================================================================
 
 using System.Net;
@@ -157,15 +157,21 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.ImplicitFtpsPort).InclusiveBetween(1, 65_535);
         RuleFor(x => x.PlainFtpPort).InclusiveBetween(1, 65_535);
         RuleFor(x => x.ManagementHttpsPort).InclusiveBetween(1, 65_535);
+        RuleFor(x => x.ManagementPort).Must(p => !p.HasValue || p.Value is >= 1 and <= 65_535);
 
         RuleFor(x => x)
             .Must(x =>
             {
                 int explicitPort = x.ExplicitFtpsPort ?? x.FtpPort;
-                int[] ports = [explicitPort, x.ImplicitFtpsPort, x.PlainFtpPort, x.ManagementHttpsPort];
+                int effectiveMgmtPort = x.ManagementPort ?? x.ManagementHttpsPort;
+                int[] ports = [explicitPort, x.ImplicitFtpsPort, x.PlainFtpPort, effectiveMgmtPort];
                 return ports.Distinct().Count() == ports.Length;
             })
             .WithMessage("Listener ports (Explicit FTPS / Implicit FTPS / Plain FTP / Management HTTPS) must not overlap.");
+
+        RuleFor(x => x.ManagementBindAddresses)
+            .Must(list => list is null || (list.Count > 0 && list.All(ip => !string.IsNullOrWhiteSpace(ip) && !InputSanitizer.ContainsControlCharacters(ip) && IPAddress.TryParse(ip.Trim(), out _))))
+            .WithMessage("管理画面待受アドレス (managementBindAddresses) には 1 件以上の有効な IPv4 または IPv6 アドレス（0.0.0.0 / :: 含む）を指定してください。");
 
         RuleFor(x => x.PasvPortMin).InclusiveBetween(1024, 65_535);
         RuleFor(x => x.PasvPortMax).InclusiveBetween(1024, 65_535);
