@@ -840,6 +840,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty] private string _settingManagementBindCustomText = string.Empty;
     [ObservableProperty] private string _settingRestartNoticeMessage = string.Empty;
+    [ObservableProperty] private string _settingCurrentClientIp = "-";
+    [ObservableProperty] private bool _settingManagementAlwaysAllowLocalhost = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWildcardManagementAcl))]
+    private string _settingManagementAllowedClientsText = "127.0.0.1" + Environment.NewLine + "::1";
+
+    /// <summary>許可リストに 0.0.0.0/0 または ::/0 が含まれているかを返します。</summary>
+    public bool HasWildcardManagementAcl => ReadManagementAllowedClientsFromUi()
+        .Any(e => string.Equals(e, "0.0.0.0/0", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(e, "::/0", StringComparison.OrdinalIgnoreCase));
+
     private string[] _loadedManagementBindAddresses = ["127.0.0.1", "::1"];
     private int _loadedManagementPort = 8443;
 
@@ -3704,6 +3716,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingPlainFtpPort = d.PlainFtpPort > 0 ? d.PlainFtpPort : 2121;
         SettingHttpsPort = d.ManagementPort > 0 ? d.ManagementPort : d.ManagementHttpsPort;
         ApplyManagementBindSettingsToUi(d.ManagementBindAddresses, SettingHttpsPort);
+        SettingCurrentClientIp = string.IsNullOrWhiteSpace(d.CurrentClientIp) ? "-" : d.CurrentClientIp;
+        SettingManagementAlwaysAllowLocalhost = d.ManagementAlwaysAllowLocalhost;
+        SettingManagementAllowedClientsText = string.Join(
+            Environment.NewLine,
+            d.ManagementAllowedClients ?? ["127.0.0.1", "::1"]);
         SettingRestartNoticeMessage = string.Empty;
         SettingRequireProtP = d.RequireProtP;
         SettingPasvExternalIp = d.PasvExternalIp ?? string.Empty;
@@ -3837,7 +3854,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             LogRetentionDays: SelectedLogRetentionOption?.Days ?? 0,
             AdminSessionTimeoutSeconds: sessionTimeoutSec,
             ManagementBindAddresses: mgmtBindAddrs,
-            ManagementPort: SettingHttpsPort), ct);
+            ManagementPort: SettingHttpsPort,
+            ManagementAllowedClients: ReadManagementAllowedClientsFromUi(),
+            ManagementAlwaysAllowLocalhost: SettingManagementAlwaysAllowLocalhost), ct);
 
         if (saved is null)
         {
@@ -3852,6 +3871,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool needsRestart = saved.RequiresRestart || changedLocally;
 
         ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
+        if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
+        {
+            SettingCurrentClientIp = saved.CurrentClientIp;
+        }
+        SettingManagementAlwaysAllowLocalhost = saved.ManagementAlwaysAllowLocalhost;
+        if (saved.ManagementAllowedClients is not null)
+        {
+            SettingManagementAllowedClientsText = string.Join(Environment.NewLine, saved.ManagementAllowedClients);
+        }
         SettingRestartNoticeMessage = needsRestart
             ? "管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。"
             : string.Empty;
@@ -3910,6 +3938,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray(),
     };
+
+    /// <summary>
+    /// [ReadManagementAllowedClientsFromUi] SCR-040 の管理画面アクセス許可リスト入力欄からエントリ配列を生成します。
+    /// </summary>
+    private string[] ReadManagementAllowedClientsFromUi() =>
+        SettingManagementAllowedClientsText
+            .Split([',', ';', '\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     /// <summary>
     /// [UploadCertificateAsync] PEM形式のFTPSサーバー証明書および秘密鍵を管理APIへアップロードします。

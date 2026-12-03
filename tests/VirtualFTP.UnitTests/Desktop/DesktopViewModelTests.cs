@@ -423,6 +423,15 @@ public sealed class DesktopViewModelTests
         vm.IsMgmtBindAll.Should().BeTrue();
         vm.SettingHttpsPort.Should().Be(9443);
         vm.SettingRestartNoticeMessage.Should().Contain("再起動");
+
+        // Case 4: SCR-040 Management ACL wildcard warning triggers for 0.0.0.0/0 and ::/0
+        vm.HasWildcardManagementAcl.Should().BeFalse();
+        vm.SettingManagementAllowedClientsText = "192.168.1.0/24\n0.0.0.0/0";
+        vm.HasWildcardManagementAcl.Should().BeTrue();
+        vm.SettingManagementAllowedClientsText = "::/0";
+        vm.HasWildcardManagementAcl.Should().BeTrue();
+        vm.SettingManagementAllowedClientsText = "192.168.1.50\nadmin-pc.local";
+        vm.HasWildcardManagementAcl.Should().BeFalse();
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

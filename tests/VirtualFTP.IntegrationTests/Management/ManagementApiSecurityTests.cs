@@ -804,5 +804,117 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         conflictRes.UsedFallback.Should().BeTrue();
         conflictRes.Endpoints.Should().ContainSingle().Which.Should().Be(IpcTransportConfigurator.FallbackManagementEndpoint);
     }
+
+    /// <summary>
+    /// [ST013_ManagementAccessControl_SelfLockoutPreventionLiveReloadAnd403Audit] 管理画面 ACL の既定値、自己ロックアウト防止（400）、即時反映、および非許可アクセス時の 403 拒否と監査ログ記録を検証します。
+    /// </summary>
+    [Fact]
+    public async Task ST013_ManagementAccessControl_SelfLockoutPreventionLiveReloadAnd403Audit()
+    {
+        Guid adminId = Guid.CreateVersion7();
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+            db.AdminUsers.Add(new AdminUserEntity
+            {
+                Id = adminId,
+                Username = "acladmin",
+                PasswordHash = hasher.HashPassword("AclAdmin!1234"),
+                Role = ManagementRbac.RoleSuperAdmin,
+                TotpEnabled = false,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        HttpResponseMessage loginResp = await _client!.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("acladmin", "AclAdmin!1234"));
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        LoginResponse? login = await loginResp.Content.ReadFromJsonAsync<LoginResponse>();
+        string token = login!.AccessToken!;
+
+        // 1) Initial GET /api/v1/settings returns default ACL & currentClientIp = 127.0.0.1
+        ServerSettingsDto? initial;
+        using (var getReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/settings"))
+        {
+            getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage getResp = await _client!.SendAsync(getReq);
+            getResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            initial = await getResp.Content.ReadFromJsonAsync<ServerSettingsDto>();
+        }
+
+        initial!.ManagementAllowedClients.Should().BeEquivalentTo(["127.0.0.1", "::1"]);
+        initial.ManagementAlwaysAllowLocalhost.Should().BeTrue();
+        initial.CurrentClientIp.Should().Be("127.0.0.1");
+
+        var baseUpdate = new ServerSettingsUpdateRequest(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10);
+
+        // 2) Self-lockout attempt (excluding 127.0.0.1 while alwaysAllowLocalhost = false) -> 400 BadRequest
+        using (var lockoutReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            lockoutReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            lockoutReq.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            lockoutReq.Content = JsonContent.Create(baseUpdate with
+            {
+                ManagementAllowedClients = ["192.168.99.0/24"],
+                ManagementAlwaysAllowLocalhost = false,
+            });
+            HttpResponseMessage lockoutResp = await _client.SendAsync(lockoutReq);
+            lockoutResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            string errBody = await lockoutResp.Content.ReadAsStringAsync();
+            errBody.Should().Contain("現在の接続元 IP が許可リストに含まれていないため保存できません");
+        }
+
+        // 3) Valid PUT including loopback CIDR + custom host updates live policy without restart
+        using (var validPut = new HttpRequestMessage(HttpMethod.Put, "/api/v1/settings"))
+        {
+            validPut.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            validPut.Headers.Add(ManagementSessionService.CsrfHeaderName, ManagementSessionService.CsrfHeaderExpectedValue);
+            validPut.Content = JsonContent.Create(baseUpdate with
+            {
+                ManagementAllowedClients = ["127.0.0.0/8", "192.168.1.50", "admin-pc.local"],
+                ManagementAlwaysAllowLocalhost = false,
+            });
+            HttpResponseMessage validResp = await _client.SendAsync(validPut);
+            validResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var accessControl = _app.Services.GetRequiredService<ManagementAccessControlService>();
+        accessControl.CurrentAlwaysAllowLocalhost.Should().BeFalse();
+        accessControl.CurrentAllowedClients.Should().Contain("127.0.0.0/8");
+
+        // 4) When active middleware policy rejects 127.0.0.1, both static "/" and "/api/v1/settings" return 403 & record audit log
+        accessControl.UpdatePolicy(["203.0.113.10"], alwaysAllowLocalhost: false);
+
+        HttpResponseMessage staticDenied = await _client.GetAsync("/");
+        staticDenied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        using (var apiDeniedReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/settings"))
+        {
+            apiDeniedReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage apiDenied = await _client.SendAsync(apiDeniedReq);
+            apiDenied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+            List<AuditLogEntity> deniedAudits = await db.AuditLogs
+                .Where(a => a.Action == "MANAGEMENT_ACCESS_DENIED")
+                .ToListAsync();
+            deniedAudits.Should().HaveCountGreaterThanOrEqualTo(2);
+            deniedAudits.Should().Contain(a => a.TargetResource == "/api/v1/settings" && a.Result == "Denied");
+        }
+    }
 }
 

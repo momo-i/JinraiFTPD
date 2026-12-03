@@ -217,12 +217,16 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 
         var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");
         var sessionSvcForStartup = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
+        var accessControlForStartup = scope.ServiceProvider.GetRequiredService<ManagementAccessControlService>();
         if (settingRow is not null)
         {
             var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
             var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
             store.Initialize(snapshot);
             sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
+            (IReadOnlyList<string> allowedClients, bool alwaysLocal) =
+                ManagementResourceEndpoints.ExtractManagementAccessControlSettings(settingRow.Value);
+            accessControlForStartup.UpdatePolicy(allowedClients, alwaysLocal);
             telemetrySvc.ConfigureFileLogging(
                 snapshot.EnableFileLogging,
                 snapshot.LogDirectory,
@@ -233,6 +237,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         else
         {
             sessionSvcForStartup.ConfigureSessionTimeout(0);
+            accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
         }
 

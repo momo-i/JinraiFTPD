@@ -623,5 +623,65 @@ public sealed class ManagementValidationTests
         validator.Validate(baseReq with { ManagementBindAddresses = ["127.0.0.1"], ManagementPort = 0 }).IsValid.Should().BeFalse();
         validator.Validate(baseReq with { ManagementBindAddresses = ["127.0.0.1"], ManagementPort = 21 }).IsValid.Should().BeFalse();
     }
+
+    /// <summary>
+    /// [UI005_ManagementAccessControl_ValidatesFormatsMatchesCidrAndCachesDns] 管理画面 ACL の単一IP/CIDR/ホスト名形式検証、IPv4-mapped IPv6 正規化、60秒 DNS キャッシュおよび解決失敗時の安全な不一致動作を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI005_ManagementAccessControl_ValidatesFormatsMatchesCidrAndCachesDns()
+    {
+        ManagementAccessControlService.IsValidAllowedClientEntry("192.168.1.50").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("::1").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("192.168.1.0/24").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("fe80::/10").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("0.0.0.0/0").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("::/0").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("admin-pc.local").Should().BeTrue();
+        ManagementAccessControlService.IsValidAllowedClientEntry("ops.example.com").Should().BeTrue();
+
+        ManagementAccessControlService.IsValidAllowedClientEntry("").Should().BeFalse();
+        ManagementAccessControlService.IsValidAllowedClientEntry("192.168.1.0/33").Should().BeFalse();
+        ManagementAccessControlService.IsValidAllowedClientEntry("999.999.999.999").Should().BeFalse();
+        ManagementAccessControlService.IsValidAllowedClientEntry("bad/host/name").Should().BeFalse();
+
+        var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-12-03T00:00:00Z"));
+        int dnsCalls = 0;
+        var svc = new ManagementAccessControlService(clock, (host, _) =>
+        {
+            dnsCalls++;
+            if (host == "admin-pc.local")
+            {
+                return Task.FromResult(new[] { System.Net.IPAddress.Parse("192.168.1.50") });
+            }
+
+            throw new System.Net.Sockets.SocketException(11001);
+        });
+
+        svc.UpdatePolicy(["10.0.0.0/8", "admin-pc.local", "unreachable.invalid"], alwaysAllowLocalhost: true);
+
+        // ::ffff:127.0.0.1 normalizes to loopback -> allowed
+        (await svc.IsAllowedAsync(System.Net.IPAddress.Parse("::ffff:127.0.0.1"))).Should().BeTrue();
+        // CIDR 10.0.0.0/8 match
+        (await svc.IsAllowedAsync(System.Net.IPAddress.Parse("10.20.30.40"))).Should().BeTrue();
+        // Hostname match uses 60-second cache
+        (await svc.IsAllowedAsync(System.Net.IPAddress.Parse("192.168.1.50"))).Should().BeTrue();
+        int callsAfterFirstHit = dnsCalls;
+        (await svc.IsAllowedAsync(System.Net.IPAddress.Parse("192.168.1.50"))).Should().BeTrue();
+        dnsCalls.Should().Be(callsAfterFirstHit);
+
+        // After 61 seconds TTL expires and refreshes
+        clock.CurrentUtc = clock.CurrentUtc.AddSeconds(61);
+        (await svc.IsAllowedAsync(System.Net.IPAddress.Parse("192.168.1.50"))).Should().BeTrue();
+        dnsCalls.Should().BeGreaterThan(callsAfterFirstHit);
+
+        // Unmatched IP safely returns false even when unreachable.invalid throws DNS exception
+        (await svc.IsAllowedAsync(System.Net.IPAddress.Parse("203.0.113.99"))).Should().BeFalse();
+
+        var validator = new ServerSettingsValidator();
+        var baseReq = new ServerSettingsUpdateRequest(21, 990, 8443, 50000, 50100, false, true, 100, 10);
+        validator.Validate(baseReq with { ManagementAllowedClients = [], ManagementAlwaysAllowLocalhost = false }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { ManagementAllowedClients = ["bad host!"], ManagementAlwaysAllowLocalhost = true }).IsValid.Should().BeFalse();
+        validator.Validate(baseReq with { ManagementAllowedClients = ["192.168.1.0/24", "admin-pc.local"], ManagementAlwaysAllowLocalhost = false }).IsValid.Should().BeTrue();
+    }
 }
 

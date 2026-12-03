@@ -29,6 +29,10 @@
    - **スライディングタイムアウト**：`adminSessionTimeoutSeconds`（既定 `0` = 無限）が `> 0` の場合、各リクエストで `LastAccessedAt` からの経過秒数を検証し、超過時はセッション破棄＋`401 Unauthorized` を返却（有効時は `LastAccessedAt` を現在時刻へ更新）。
    - **セッション確認・明示的ログアウト**：`GET /api/v1/auth/session`（有効時はユーザー情報・ロール・タイムアウト秒数、無効・タイムアウト時は `401`＋Cookie 削除）、`POST /api/v1/auth/logout`（インメモリ即時削除＋Cookie 削除＋監査ログ記録）。
    - **Web UI 起動時復元 ＆ 401 復帰**：`DOMContentLoaded` 時に `bootstrap-status` に続けて `GET /api/v1/auth/session` を確認し、有効セッションがあれば `SCR-003` を表示せず `SCR-010` へ直接復帰。稼働中に `401` を受信した場合は `SCR-003` へ遷移し「セッションがタイムアウトしたか、サーバーが再起動されました。」と通知表示する。
+7. **管理用 Web UI / API アクセス元制御（ACL：単一 IP / CIDR / ホスト名）**：
+   - `ManagementAccessControlMiddleware` を Kestrel パイプライン最前段（静的ファイル配信・`AdminAuthMiddleware`・エンドポイントより前、Named Pipe/Unix Socket 内部 gRPC IPC のみ除外）に配置し、IPv4-mapped IPv6（`::ffff:127.0.0.1` 等）を正規化して評価する。
+   - **設定項目**：`managementAllowedClients`（単一 IPv4/IPv6、CIDR［`192.168.1.0/24` / `fe80::/10` / `0.0.0.0/0` / `::/0`］、ホスト名/FQDN 配列、既定 `["127.0.0.1", "::1"]`）および `managementAlwaysAllowLocalhost`（既定 `true`）。ホスト名は `Dns.GetHostAddressesAsync` 結果を 60 秒キャッシュし、DNS 解決失敗時は安全側（不一致）として継続する。
+   - **自己ロックアウト防止 ＆ 即時反映**：`PUT /api/v1/settings` 時にリクエスト元 `RemoteIpAddress` が新しい許可リスト（`managementAlwaysAllowLocalhost` 含む）に一致しない場合は `400 Bad Request`（「現在の接続元 IP が許可リストに含まれていないため保存できません。」）で拒否。保存成功時は再起動不要で `ManagementAccessControlService.UpdatePolicy(...)` に即時反映する。非許可アクセスは即座に `403 Forbidden` を返し、WARN ログおよび監査ログ `MANAGEMENT_ACCESS_DENIED` を記録する。
 
 ## 2. 認証・初期化状態によるメニュー遷移と統合画面仕様（Web / Desktop 完全パリティ）
 Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.Desktop`）で共通のプロダクト名（`JinraiFTPD`）・アイコン・画面ID・状態遷移・RBAC制御（`SuperAdmin` / `Operator` / `Auditor`）・全画面機能パリティ（`SCR-002` 6ステップウィザード、`SCR-010` 3ペイン監視、`SCR-020` 統合ユーザー管理、`SCR-030` 統合 VFS & ACL、`SCR-040` RaidenFTPD サーバー設定＋ログ設定＋管理画面セッションタイムアウト、`POST /api/v1/auth/logout`・`401` セッション失効復帰）を採用する。
@@ -87,7 +91,8 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     - **ブロック5（管理画面 Web UI / API 待受設定・自動フォールバック）**：`managementBindAddresses`（既定 `["127.0.0.1", "::1"]`、初回ローカル限定）、`managementPort`（既定 `8443`、`managementHttpsPort` と同期）。有効な IPv4 / IPv6 アドレス（`0.0.0.0` や `::` 含む）のみ許可し空配列・不正文字列は `400 Bad Request`。
       - プリセット：`ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】` / `すべてのアドレス（0.0.0.0）` / `カスタム指定（カンマ・改行区切り複数 IP）` ＋ポート入力欄。変更保存時は `requiresRestart: true` とし「管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます」と通知。
       - `VirtualFTP.Host` 起動時に DB `ftp.settings` から待受アドレス・ポートを読み込んで Kestrel を動的構成し、存在しない IP やポート競合でバインドに失敗した場合はロックアウト防止のため自動的に `127.0.0.1:8443` へフォールバックし、WARN ログ（「指定された管理待受アドレスのバインドに失敗したため 127.0.0.1:8443 へフォールバックしました」）を記録する。
-    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成） / `キャンセル（再読み込み）`。
+    - **ブロック5直下（管理画面アクセス許可リスト IP / CIDR / ホスト名 UI）**：現在の接続元 IP（`currentClientIp`）参考表示、`ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）` チェックボックス、1行1エントリの複数行編集欄（`0.0.0.0/0` または `::/0` を含む場合は全ネットワーク許可警告を表示）。
+    - **フッター**：`OK（保存して即時適用）`（DB保存＋`Generation`インクリメント＋`IServerSettingsRuntimeNotifier` 経由で `ConfigGenerationUpdatedCommand` 配信＋`RollingLogFileSink` 即時再構成＋`ManagementAccessControlService` 即時更新） / `キャンセル（再読み込み）`。
   - `SCR-041` TLS証明書管理（PEM / PFX インポート対応）
   - `SCR-042` **管理者＆認証資格情報管理**：管理者アカウント作成・一覧、TOTP 再発行・`QRCoder` QR 返却、および **WebAuthn/FIDO2 パスキー管理**（デバイス名入力＋「新しいパスキーを登録」［Web `navigator.credentials.create()` / Desktop Windows Hello ネイティブ P/Invoke］、登録済みパスキー一覧［デバイス名・Transports・署名回数・登録日時・最終使用日時］、削除・IP アクセス時案内表示）
   - `SCR-043` ログビューア＆ハッシュチェーン整合性検証

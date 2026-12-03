@@ -754,21 +754,23 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
+            string currentClientIp = ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress);
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
             if (setting is null)
             {
-                return Results.Ok(ToServerSettingsDto(CreateDefaultSettingsRequest(), 1));
+                return Results.Ok(ToServerSettingsDto(CreateDefaultSettingsRequest(), 1, false, currentClientIp));
             }
 
             ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(setting.Value);
             return parsed is null
-                ? Results.Ok(ToServerSettingsDto(CreateDefaultSettingsRequest(), setting.Generation))
-                : Results.Ok(ToServerSettingsDto(NormalizeSettingsRequest(parsed), setting.Generation));
+                ? Results.Ok(ToServerSettingsDto(CreateDefaultSettingsRequest(), setting.Generation, false, currentClientIp))
+                : Results.Ok(ToServerSettingsDto(NormalizeSettingsRequest(parsed), setting.Generation, false, currentClientIp));
         });
 
         group.MapPut("/settings", async (
             ServerSettingsUpdateRequest req,
             IValidator<ServerSettingsUpdateRequest> validator,
+            ManagementAccessControlService accessControl,
             VirtualFtpDbContext db,
             IAuditLogService audit,
             HttpContext http,
@@ -782,6 +784,15 @@ public static class ManagementResourceEndpoints
                 return Results.BadRequest(new { errors = val.Errors.Select(e => e.ErrorMessage) });
 
             ServerSettingsUpdateRequest normalized = NormalizeSettingsRequest(req);
+            IReadOnlyList<string> nextAllowedClients = normalized.ManagementAllowedClients ?? ManagementAccessControlService.DefaultAllowedClients;
+            bool nextAlwaysLocal = normalized.ManagementAlwaysAllowLocalhost ?? true;
+
+            if (http.Connection.RemoteIpAddress is not null
+                && !await accessControl.IsAllowedAgainstAsync(http.Connection.RemoteIpAddress, nextAllowedClients, nextAlwaysLocal, ct))
+            {
+                return Results.BadRequest(new { error = "現在の接続元 IP が許可リストに含まれていないため保存できません。" });
+            }
+
             SettingEntity? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
             ServerSettingsUpdateRequest previousNorm = CreateDefaultSettingsRequest();
             if (setting is not null)
@@ -822,6 +833,7 @@ public static class ManagementResourceEndpoints
             }
 
             await db.SaveChangesAsync(ct);
+            accessControl.UpdatePolicy(nextAllowedClients, nextAlwaysLocal);
 
             var sessionSvc = http.RequestServices.GetService<ManagementSessionService>();
             sessionSvc?.ConfigureSessionTimeout(normalized.AdminSessionTimeoutSeconds);
@@ -851,7 +863,11 @@ public static class ManagementResourceEndpoints
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
                 "SETTINGS_UPDATE", "ftp.settings", "Success", $"{{\"generation\":{setting.Generation}}}"), ct);
 
-            return Results.Ok(ToServerSettingsDto(normalized, setting.Generation, managementEndpointChanged));
+            return Results.Ok(ToServerSettingsDto(
+                normalized,
+                setting.Generation,
+                managementEndpointChanged,
+                ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress)));
         });
 
         // Session / Transfer / GC Control
@@ -1358,6 +1374,37 @@ public static class ManagementResourceEndpoints
         }
     }
 
+    /// <summary>
+    /// [ExtractManagementAccessControlSettings] 設定 JSON 文字列から管理用 Web UI / API の接続元 ACL 設定を抽出します。
+    /// </summary>
+    /// <param name="settingsJson">DB に保存された <c>ftp.settings</c> の JSON 文字列。</param>
+    /// <returns>許可クライアント一覧およびローカルホスト常時許可フラグのタプル。</returns>
+    public static (IReadOnlyList<string> AllowedClients, bool AlwaysAllowLocalhost) ExtractManagementAccessControlSettings(string? settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return (ManagementAccessControlService.DefaultAllowedClients, true);
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return (ManagementAccessControlService.DefaultAllowedClients, true);
+            }
+
+            ServerSettingsUpdateRequest norm = NormalizeSettingsRequest(parsed);
+            return (
+                norm.ManagementAllowedClients ?? ManagementAccessControlService.DefaultAllowedClients,
+                norm.ManagementAlwaysAllowLocalhost ?? true);
+        }
+        catch
+        {
+            return (ManagementAccessControlService.DefaultAllowedClients, true);
+        }
+    }
+
     private static ServerSettingsUpdateRequest CreateDefaultSettingsRequest() => new(
         FtpPort: 21,
         ImplicitFtpsPort: 990,
@@ -1405,7 +1452,9 @@ public static class ManagementResourceEndpoints
         LogRetentionDays: 0,
         AdminSessionTimeoutSeconds: 0,
         ManagementBindAddresses: DefaultManagementBindAddresses,
-        ManagementPort: 8443);
+        ManagementPort: 8443,
+        ManagementAllowedClients: ManagementAccessControlService.DefaultAllowedClients,
+        ManagementAlwaysAllowLocalhost: true);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -1436,6 +1485,15 @@ public static class ManagementResourceEndpoints
             mgmtBindAddrs = DefaultManagementBindAddresses;
         }
 
+        bool alwaysAllowLocalhost = req.ManagementAlwaysAllowLocalhost ?? true;
+        string[] allowedClients = req.ManagementAllowedClients is null
+            ? ManagementAccessControlService.DefaultAllowedClients
+            : req.ManagementAllowedClients
+                .Select(s => s.Trim())
+                .Where(s => !string.IsNullOrEmpty(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
         VirtualFtpLogLevel parsedFileLevel = VirtualFtpLogLevelParser.ParseOrDefault(req.FileLogLevel, VirtualFtpLogLevel.Info);
 
         return req with
@@ -1445,6 +1503,8 @@ public static class ManagementResourceEndpoints
             ManagementHttpsPort = mgmtPort,
             ManagementPort = mgmtPort,
             ManagementBindAddresses = mgmtBindAddrs,
+            ManagementAllowedClients = allowedClients,
+            ManagementAlwaysAllowLocalhost = alwaysAllowLocalhost,
             AllowPlaintextFtp = plainEnabled,
             PlainFtpEnabled = plainEnabled,
             MaxConnections = maxNormal,
@@ -1470,11 +1530,16 @@ public static class ManagementResourceEndpoints
     /// <param name="req">変換元の <see cref="ServerSettingsUpdateRequest"/>。</param>
     /// <param name="generation">現在の設定世代番号。</param>
     /// <param name="requiresRestart">再起動が必要な管理待受アドレス・ポート変更が行われた場合は true。</param>
+    /// <param name="currentClientIp">現在の接続元 IP アドレス文字列表現（任意）。</param>
     /// <returns>構築された <see cref="ServerSettingsDto"/>。</returns>
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    private static ServerSettingsDto ToServerSettingsDto(ServerSettingsUpdateRequest req, long generation, bool requiresRestart = false)
+    private static ServerSettingsDto ToServerSettingsDto(
+        ServerSettingsUpdateRequest req,
+        long generation,
+        bool requiresRestart = false,
+        string? currentClientIp = null)
     {
         int explicitPort = req.ExplicitFtpsPort ?? req.FtpPort;
         int mgmtPort = req.ManagementPort ?? req.ManagementHttpsPort;
@@ -1530,7 +1595,10 @@ public static class ManagementResourceEndpoints
             AdminSessionTimeoutSeconds: req.AdminSessionTimeoutSeconds,
             ManagementBindAddresses: req.ManagementBindAddresses ?? DefaultManagementBindAddresses,
             ManagementPort: mgmtPort,
-            RequiresRestart: requiresRestart);
+            RequiresRestart: requiresRestart,
+            ManagementAllowedClients: req.ManagementAllowedClients ?? ManagementAccessControlService.DefaultAllowedClients,
+            ManagementAlwaysAllowLocalhost: req.ManagementAlwaysAllowLocalhost ?? true,
+            CurrentClientIp: currentClientIp);
     }
 
     /// <summary>

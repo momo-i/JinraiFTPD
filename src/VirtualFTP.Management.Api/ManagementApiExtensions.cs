@@ -38,6 +38,7 @@ public static class ManagementApiExtensions
         services.AddSingleton<TotpService>();
         services.AddSingleton<Ed25519Service>();
         services.AddSingleton<WebAuthnPasskeyService>();
+        services.AddSingleton<ManagementAccessControlService>();
         services.AddSingleton<ManagementSessionService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
 
@@ -56,10 +57,11 @@ public static class ManagementApiExtensions
     /// <param name="app">WebApplication インスタンス。</param>
     /// <returns>構成後の WebApplication。</returns>
     /// <remarks>
-    /// 注意点：エンドポイントマッピング前に AdminAuthMiddleware が実行される順序で登録されます。
+    /// 注意点：最前段で ManagementAccessControlMiddleware を適用し、その後静的配信・AdminAuthMiddleware を通過させて各エンドポイントを実行します。
     /// </remarks>
     public static WebApplication UseVirtualFtpManagementApi(this WebApplication app)
     {
+        app.UseMiddleware<ManagementAccessControlMiddleware>();
         app.UseWebSockets();
         app.UseDefaultFiles();
         app.UseStaticFiles();

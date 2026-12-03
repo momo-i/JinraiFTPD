@@ -505,7 +505,10 @@ public sealed record ServerSettingsDto(
     int AdminSessionTimeoutSeconds = 0,
     IReadOnlyList<string>? ManagementBindAddresses = null,
     int ManagementPort = 8443,
-    bool RequiresRestart = false);
+    bool RequiresRestart = false,
+    IReadOnlyList<string>? ManagementAllowedClients = null,
+    bool ManagementAlwaysAllowLocalhost = true,
+    string? CurrentClientIp = null);
 
 /// <summary>
 /// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
@@ -557,7 +560,9 @@ public sealed record ServerSettingsUpdateRequest(
     int LogRetentionDays = 0,
     int AdminSessionTimeoutSeconds = 0,
     IReadOnlyList<string>? ManagementBindAddresses = null,
-    int? ManagementPort = null);
+    int? ManagementPort = null,
+    IReadOnlyList<string>? ManagementAllowedClients = null,
+    bool? ManagementAlwaysAllowLocalhost = null);
 
 /// <summary>
 /// [CertificateDto] 登録済み TLS 証明書のメタデータを表す DTO レコードです。

@@ -9,6 +9,7 @@
 using System.Net;
 using FluentValidation;
 using VirtualFTP.Management.Api.Models;
+using VirtualFTP.Management.Api.Security;
 
 namespace VirtualFTP.Management.Api.Validation;
 
@@ -239,6 +240,18 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.AdminSessionTimeoutSeconds)
             .Must(v => v == 0 || v is >= 30 and <= 31_536_000)
             .WithMessage("管理画面セッションタイムアウト (adminSessionTimeoutSeconds) は 0（無限）または 30〜31536000 秒で指定してください。");
+
+        RuleFor(x => x.ManagementAllowedClients)
+            .Must(list => list is null || list.All(ManagementAccessControlService.IsValidAllowedClientEntry))
+            .WithMessage("管理画面アクセス許可リスト (managementAllowedClients) に無効な IP / CIDR / ホスト名が含まれています。");
+
+        RuleFor(x => x)
+            .Must(x =>
+            {
+                bool alwaysLocal = x.ManagementAlwaysAllowLocalhost ?? true;
+                return alwaysLocal || x.ManagementAllowedClients is null || x.ManagementAllowedClients.Any(e => !string.IsNullOrWhiteSpace(e));
+            })
+            .WithMessage("ローカルホスト許可が無効な場合、管理画面アクセス許可リストに 1 件以上のエントリが必要です。");
     }
 }
 

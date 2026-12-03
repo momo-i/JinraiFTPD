@@ -900,6 +900,21 @@
               </div>
             </div>
           </div>
+          <hr style="border-color:var(--border);margin:14px 0;" />
+          <div>
+            <h4 style="margin:0 0 8px 0;">管理画面アクセス許可リスト（IP / CIDR / ホスト名）</h4>
+            <div style="margin-bottom:8px;font-size:13px;">
+              現在の接続元: <code id="s-current-client-ip">-</code>
+            </div>
+            <label style="display:block;margin-bottom:8px;">
+              <input type="checkbox" id="s-mgmt-allow-localhost" checked />
+              ローカルホスト（<code>127.0.0.1</code> / <code>::1</code>）を常に許可する（ロックアウト防止・推奨）
+            </label>
+            <div id="s-mgmt-acl-wildcard-warn" class="danger-box hidden" style="margin-bottom:8px;">
+              警告: すべてのネットワークからの管理画面アクセスが許可されます（<code>0.0.0.0/0</code> または <code>::/0</code> を含みます）。
+            </div>
+            <textarea id="s-mgmt-allowed-clients" rows="4" oninput="updateMgmtAclWildcardWarning()" placeholder="1行に1エントリを入力&#10;例:&#10;192.168.1.0/24&#10;192.168.1.50&#10;admin-pc.local" style="width:97%;font-family:ui-monospace,Consolas,monospace;"></textarea>
+          </div>
         </div>
 
         <div class="action-bar" style="justify-content:flex-end;">
@@ -3186,6 +3201,27 @@
     }
 
     /**
+     * [readManagementAllowedClientsFromUi] 管理画面アクセス許可リスト入力欄からエントリ配列を読み取ります。
+     * @returns {string[]} トリム済みの許可エントリ配列
+     */
+    function readManagementAllowedClientsFromUi() {
+      const raw = v('s-mgmt-allowed-clients') || '';
+      return raw.split(/[\s,;\r\n]+/).map(s => s.trim()).filter(Boolean);
+    }
+
+    /**
+     * [updateMgmtAclWildcardWarning] 許可リストに 0.0.0.0/0 または ::/0 が含まれる場合に警告バナーを表示します。
+     * @returns {void} なし
+     */
+    function updateMgmtAclWildcardWarning() {
+      const warnEl = document.getElementById('s-mgmt-acl-wildcard-warn');
+      if (!warnEl) return;
+      const entries = readManagementAllowedClientsFromUi();
+      const hasWildcard = entries.some(e => e === '0.0.0.0/0' || e === '::/0');
+      warnEl.classList.toggle('hidden', !hasWildcard);
+    }
+
+    /**
      * [loadSettings] サーバー設定 API を取得し、システム設定画面の各フォーム項目と世代バッジを更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
      * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト・管理待受設定 UI の同期を行います
@@ -3210,6 +3246,11 @@
         const mgmtPort = d.managementPort ?? d.managementHttpsPort ?? 8443;
         document.getElementById('s-https').value = mgmtPort;
         applyManagementBindToUi(d.managementBindAddresses, mgmtPort);
+        document.getElementById('s-current-client-ip').textContent = d.currentClientIp || '-';
+        document.getElementById('s-mgmt-allow-localhost').checked = d.managementAlwaysAllowLocalhost ?? true;
+        const aclList = Array.isArray(d.managementAllowedClients) ? d.managementAllowedClients : ['127.0.0.1', '::1'];
+        document.getElementById('s-mgmt-allowed-clients').value = aclList.join('\n');
+        updateMgmtAclWildcardWarning();
         document.getElementById('s-pasv-ext').value = d.pasvExternalIp || '';
         document.getElementById('s-auto-ext').checked = d.autoDetectExternalIp ?? false;
         const ipMode = d.ipCheckMode || 'Strict';
@@ -3268,6 +3309,8 @@
         return;
       }
       const mgmtPort = Number(v('s-https'));
+      const mgmtAllowedClients = readManagementAllowedClientsFromUi();
+      const mgmtAlwaysLocal = document.getElementById('s-mgmt-allow-localhost').checked;
       const r = await api('/api/v1/settings', 'PUT', {
         ftpPort: explicitPort,
         explicitFtpsEnabled: document.getElementById('s-exp-en').checked,
@@ -3280,6 +3323,8 @@
         managementHttpsPort: mgmtPort,
         managementPort: mgmtPort,
         managementBindAddresses: mgmtBindAddresses,
+        managementAllowedClients: mgmtAllowedClients,
+        managementAlwaysAllowLocalhost: mgmtAlwaysLocal,
         requireProtP: document.getElementById('s-protp').checked,
         bindAddress: v('s-bind').trim() || '0.0.0.0',
         serverName: v('s-name').trim() || 'JinraiFTPD',
@@ -3326,6 +3371,14 @@
           || loadedMgmtBindAddresses.some((x, idx) => String(x).toLowerCase() !== String(nextAddrs[idx]).toLowerCase());
         const needsRestart = !!(r.data.requiresRestart || changedLocally);
         applyManagementBindToUi(nextAddrs, nextPort);
+        if (r.data.currentClientIp) {
+          document.getElementById('s-current-client-ip').textContent = r.data.currentClientIp;
+        }
+        if (Array.isArray(r.data.managementAllowedClients)) {
+          document.getElementById('s-mgmt-allowed-clients').value = r.data.managementAllowedClients.join('\n');
+        }
+        document.getElementById('s-mgmt-allow-localhost').checked = r.data.managementAlwaysAllowLocalhost ?? mgmtAlwaysLocal;
+        updateMgmtAclWildcardWarning();
         const restartNotice = document.getElementById('settings-restart-notice');
         if (restartNotice) {
           restartNotice.classList.toggle('hidden', !needsRestart);

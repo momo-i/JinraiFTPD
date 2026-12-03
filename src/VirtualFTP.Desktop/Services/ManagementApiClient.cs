@@ -225,7 +225,10 @@ public sealed record DesktopServerSettings(
     int AdminSessionTimeoutSeconds = 0,
     IReadOnlyList<string>? ManagementBindAddresses = null,
     int ManagementPort = 8443,
-    bool RequiresRestart = false);
+    bool RequiresRestart = false,
+    IReadOnlyList<string>? ManagementAllowedClients = null,
+    bool ManagementAlwaysAllowLocalhost = true,
+    string? CurrentClientIp = null);
 
 /// <summary>
 /// 現在の管理コンソールセッションの認証状態を表すレコードです。
@@ -1408,6 +1411,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             maxLogFileSizeMb = req.MaxLogFileSizeMb,
             logRetentionDays = req.LogRetentionDays,
             adminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds,
+            managementAllowedClients = req.ManagementAllowedClients ?? ["127.0.0.1", "::1"],
+            managementAlwaysAllowLocalhost = req.ManagementAlwaysAllowLocalhost,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {

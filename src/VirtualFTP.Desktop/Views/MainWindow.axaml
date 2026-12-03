@@ -1043,6 +1043,14 @@
                   </Border>
                 </StackPanel>
               </Grid>
+              <Separator Margin="0,6" />
+              <TextBlock Text="管理画面アクセス許可リスト（IP / CIDR / ホスト名）" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <TextBlock Text="{Binding SettingCurrentClientIp, StringFormat='現在の接続元: {0}'}" Foreground="#94A3B8" />
+              <CheckBox Content="ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）" IsChecked="{Binding SettingManagementAlwaysAllowLocalhost}" />
+              <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="8" IsVisible="{Binding HasWildcardManagementAcl}">
+                <TextBlock Text="警告: すべてのネットワークからの管理画面アクセスが許可されます（0.0.0.0/0 または ::/0 を含みます）。" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+              <TextBox AcceptsReturn="True" Height="96" Text="{Binding SettingManagementAllowedClientsText}" Watermark="1行に1エントリ（例: 192.168.1.0/24 / 192.168.1.50 / admin-pc.local）" FontFamily="Consolas" />
             </StackPanel>
           </Border>
 
