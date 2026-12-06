@@ -78,17 +78,18 @@ public sealed class AcmeWizardAndHookBuilderTests
             .And.Contain(@"C:\Program Files (x86)\teraterm5\ttpmacro.exe")
             .And.Contain(@"C:\Program Files (x86)\teraterm\ttpmacro.exe")
             .And.Contain("exit 1");
-        ttHttpKey.Files[2].Content.Should().Contain("/auth=publickey").And.Contain("/srv/www/.well-known/acme-challenge");
-        ttHttpKey.Files[3].Content.Should().Contain("rm -f");
+        ttHttpKey.Files[2].Content.Should().Contain("/auth=publickey").And.Contain("/srv/www/.well-known/acme-challenge").And.NotContain("\\\"");
+        ttHttpKey.Files[3].Content.Should().Contain("rm -f").And.NotContain("\\\"");
 
         AcmeHookScriptResult ttHttpPass = AcmeHookScriptGenerator.Generate(
             AcmeHookTemplateKind.TeraTermHttp01,
             new AcmeHookScriptOptions { TeraTermAuthMode = "Password", TeraTermHost = "192.168.1.50" });
         ttHttpPass.Files[0].Content.Should().Contain(@"C:\Program Files\teraterm5\ttpmacro.exe");
-        ttHttpPass.Files[2].Content.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
+        ttHttpPass.Files[2].Content.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder).And.NotContain("\\\"");
+        ttHttpPass.Files[3].Content.Should().NotContain("\\\"");
         ttHttpPass.SecurityNotice.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
 
-        // 5. DNS-01 Tera Term マクロ（4ファイル構成・Tera Term 5 既定＋自動フォールバック・Password 認証時の生パスワード非埋め込み）
+        // 5. DNS-01 Tera Term マクロ（4ファイル構成・Tera Term 5 既定＋自動フォールバック・\" エスケープ廃止・Password 認証時の生パスワード非埋め込み）
         AcmeHookScriptResult ttDnsPass = AcmeHookScriptGenerator.Generate(
             AcmeHookTemplateKind.TeraTermDns01,
             new AcmeHookScriptOptions { TeraTermAuthMode = "Password", TeraTermHost = "dns01.local", TeraTermRemoteTsigKeyPath = "/etc/bind/tsig.key" });
@@ -100,9 +101,23 @@ public sealed class AcmeWizardAndHookBuilderTests
             .And.Contain("exit 1")
             .And.Contain("'/V'");
         ttDnsPass.Files[1].Content.Should().Contain(@"C:\Program Files\teraterm5\ttpmacro.exe").And.Contain("exit 1");
-        ttDnsPass.Files[2].Content.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder).And.Contain("nsupdate -k '/etc/bind/tsig.key'").And.Contain("_acme-challenge.");
-        ttDnsPass.Files[3].Content.Should().Contain("update delete _acme-challenge.");
+        ttDnsPass.Files[2].Content.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder)
+            .And.Contain("dq = '\"'")
+            .And.Contain("param2 dq param4 dq")
+            .And.Contain("nsupdate -k '/etc/bind/tsig.key'")
+            .And.Contain("_acme-challenge.")
+            .And.NotContain("\\\"");
+        ttDnsPass.Files[3].Content.Should().Contain("dq = '\"'")
+            .And.Contain("param2 dq param4 dq")
+            .And.Contain("update delete _acme-challenge.")
+            .And.NotContain("\\\"");
         ttDnsPass.SecurityNotice.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
+
+        AcmeHookScriptResult ttDnsKey = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermDns01,
+            new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile", TeraTermHost = "dns01.local" });
+        ttDnsKey.Files[2].Content.Should().Contain("/auth=publickey").And.NotContain("\\\"");
+        ttDnsKey.Files[3].Content.Should().Contain("/auth=publickey").And.NotContain("\\\"");
 
         // 6. 汎用カスタムテンプレート
         AcmeHookScriptResult generic = AcmeHookScriptGenerator.Generate(

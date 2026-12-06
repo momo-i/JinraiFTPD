@@ -628,7 +628,8 @@ public static class AcmeHookScriptGenerator
         createTtl.AppendLine("; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE");
         createTtl.AppendLine(connectStmt);
         createTtl.AppendLine("wait '$' '#'");
-        createTtl.AppendLine($"sprintf2 cmd \"printf 'update add _acme-challenge.%s. 60 TXT \\\"%s\\\"\\nsend\\n' | {nsupdateCmdPrefix}\" param2 param4");
+        createTtl.AppendLine("dq = '\"'");
+        createTtl.AppendLine($"sprintf2 cmd \"printf 'update add _acme-challenge.%s. 60 TXT %s%s%s\\nsend\\n' | {nsupdateCmdPrefix}\" param2 dq param4 dq");
         createTtl.AppendLine("sendln cmd");
         createTtl.AppendLine("wait '$' '#'");
         createTtl.AppendLine("sendln 'exit'");
@@ -640,7 +641,8 @@ public static class AcmeHookScriptGenerator
         cleanupTtl.AppendLine("; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE");
         cleanupTtl.AppendLine(connectStmt);
         cleanupTtl.AppendLine("wait '$' '#'");
-        cleanupTtl.AppendLine($"sprintf2 cmd \"printf 'update delete _acme-challenge.%s. TXT \\\"%s\\\"\\nsend\\n' | {nsupdateCmdPrefix}\" param2 param4");
+        cleanupTtl.AppendLine("dq = '\"'");
+        cleanupTtl.AppendLine($"sprintf2 cmd \"printf 'update delete _acme-challenge.%s. TXT %s%s%s\\nsend\\n' | {nsupdateCmdPrefix}\" param2 dq param4 dq");
         cleanupTtl.AppendLine("sendln cmd");
         cleanupTtl.AppendLine("wait '$' '#'");
         cleanupTtl.AppendLine("sendln 'exit'");
