@@ -79,6 +79,15 @@ public static class ManagementResourceEndpoints
             return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
         });
 
+        group.MapGet("/system/filesystem/browse", (string? path, HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            FilesystemBrowseResult result = FilesystemBrowseService.Browse(path);
+            return FilesystemBrowseService.ToHttpResult(result);
+        });
+
         group.MapGet("/dashboard/snapshot", async (long? sinceLogId, string? minLevel, HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)

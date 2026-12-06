@@ -808,3 +808,20 @@ public sealed record ManagementHostRuntimeInfo(
     DateTimeOffset ServerStartedAtUtc,
     string? FallbackEngineVersion = null);
 
+/// <summary>
+/// [FilesystemBrowseEntry] サーバー側ドライブまたはサブディレクトリの単一参照エントリ DTO です。
+/// </summary>
+public sealed record FilesystemBrowseEntry(
+    string Name,
+    string FullPath,
+    string Kind,
+    string Label);
+
+/// <summary>
+/// [FilesystemBrowseResponse] サーバー側フォルダ参照エンドポイント（<c>GET /api/v1/system/filesystem/browse</c>）の応答 DTO です。
+/// </summary>
+public sealed record FilesystemBrowseResponse(
+    string? CurrentPath,
+    string? ParentPath,
+    IReadOnlyList<FilesystemBrowseEntry> Entries);
+

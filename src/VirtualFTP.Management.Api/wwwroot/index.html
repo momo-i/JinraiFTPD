@@ -54,6 +54,14 @@
     .disconnect-overlay { position: fixed; top: 48px; left: 0; right: 0; bottom: 0; z-index: 250; background: rgba(15,23,42,0.86); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 20px; }
     .disconnect-overlay.hidden { display: none; }
     .disconnect-card { background: var(--panel); border: 2px solid var(--danger); border-radius: 10px; padding: 22px 26px; max-width: 520px; width: 100%; box-shadow: 0 20px 50px rgba(0,0,0,0.55); text-align: center; }
+    .path-input-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    .path-input-row input { flex: 1; margin: 0; }
+    .fb-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .fb-row:last-child { border-bottom: none; }
+    .fb-row:hover { background: rgba(56,189,248,0.10); }
+    .fb-row.selected { background: rgba(56,189,248,0.24); }
+    .fb-crumb { background: #0f172a; color: #7dd3fc; border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+    .fb-crumb:hover { border-color: var(--accent); }
   </style>
 </head>
 <body>
@@ -211,7 +219,12 @@
         <div id="setup-step-4" class="hidden">
           <p><strong>Step 4/6 (必須): 仮想FTPルート（/）＆ 物理パス設定</strong></p>
           <label>仮想パス:<br /><input id="s4-vpath" value="/" size="24" /></label><br />
-          <label>物理パス（<code>;</code> 区切りで複数指定可）:<br /><input id="s4-phys" value="D:\ftproot" size="48" /></label><br />
+          <label>物理パス（<code>;</code> 区切りで複数指定可）:</label>
+          <div class="path-input-row" style="max-width:560px;">
+            <input id="s4-phys" value="D:\ftproot" />
+            <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('s4-phys', 's4-path-msg')">＋</button>
+          </div>
+          <div id="s4-path-msg" class="muted" style="margin-bottom:4px;"></div>
           <label><input type="checkbox" id="s4-mkdir" checked /> 物理フォルダが存在しない場合は自動作成する</label><br />
           <label>オーナーユーザー: <select id="s4-owner-user"></select></label>
           <label style="margin-left:10px;">オーナーグループ: <select id="s4-owner-grp"></select></label>
@@ -560,11 +573,11 @@
           <div class="card" style="margin-bottom:0;">
             <strong>選択中の仮想パス詳細設定</strong>
             <div style="margin-top:8px;">
-              <label>物理的なパス（<code>;</code> 区切りで複数指定可）:<br />
-                <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" style="width:72%;" />
-              </label>
-              <input id="vfs-phys-add" placeholder="追加パス" style="width:18%;" />
-              <button class="small" onclick="appendVfsPhysicalPath()">+</button><br />
+              <label>物理的なパス（<code>;</code> 区切りで複数指定可）:</label>
+              <div class="path-input-row">
+                <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
+                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-op-msg')">＋</button>
+              </div>
               <label>仮想的なパス:<br />
                 <input id="vfs-vpath" placeholder="/document" style="width:50%;" />
               </label>
@@ -662,9 +675,12 @@
             <h3>仮想パス追加ウィザード (<span id="mwiz-step-label">Step 1 / 2</span>)</h3>
             <div id="mwiz-step-1">
               <p><strong>Step 1: 物理的なパスと仮想的なパスの指定</strong></p>
-              <label>物理的なパス（<code>;</code> 区切りで複数パス統合可）:<br />
-                <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" style="width:95%;" />
-              </label><br />
+              <label>物理的なパス（<code>;</code> 区切りで複数パス統合可）:</label>
+              <div class="path-input-row">
+                <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
+                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('mwiz-phys', 'mwiz-path-msg')">＋</button>
+              </div>
+              <div id="mwiz-path-msg" class="muted" style="margin-bottom:6px;"></div>
               <label>仮想的なパス:<br />
                 <input id="mwiz-vpath" placeholder="例: /document" style="width:60%;" />
               </label>
@@ -1423,6 +1439,33 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Server Folder Browser Modal -->
+  <div id="folder-browser-modal" class="modal-backdrop hidden" style="z-index:160;" role="dialog" aria-modal="true" aria-labelledby="fb-modal-title">
+    <div class="modal-box" style="width:700px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 id="fb-modal-title" style="margin:0;">フォルダーの参照</h3>
+        <span class="muted">ダブルクリックまたは「開く」で下位階層へ移動します</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
+        <button id="fb-btn-up" type="button" class="small" style="padding:5px 10px;" onclick="navigateFolderBrowserUp()" disabled>⬆ 上の階層へ</button>
+        <button id="fb-btn-refresh" type="button" class="small" style="padding:5px 10px;" onclick="refreshFolderBrowser()">更新</button>
+        <span class="muted" style="margin-left:4px;">現在位置:</span>
+        <code id="fb-current-path" style="color:#7dd3fc;">サーバーのドライブ一覧</code>
+      </div>
+      <div id="fb-breadcrumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:8px;"></div>
+      <div id="fb-error" class="danger-box hidden" style="margin-bottom:8px;padding:8px 10px;font-size:13px;"></div>
+      <div id="fb-list" style="border:1px solid var(--border);border-radius:6px;background:var(--bg);max-height:44vh;min-height:220px;overflow-y:auto;"></div>
+      <div style="margin-top:10px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#0f172a;font-size:13px;">
+        <span class="muted">選択中のパス: </span>
+        <code id="fb-selected-path" style="color:#86efac;">（未選択）</code>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="small" style="padding:6px 14px;" onclick="closeFolderBrowser()">キャンセル</button>
+        <button id="fb-btn-ok" type="button" class="primary" onclick="confirmFolderBrowser()" disabled>OK（追加）</button>
+      </div>
+    </div>
   </div>
   <script>
     /**
@@ -3650,17 +3693,309 @@
       document.getElementById('vfs-enforce-read').checked = !!m.enforceReadOnCwdAndList;
       document.getElementById('acl-path').value = m.virtualPath || '/';
     }
+    let folderBrowserState = {
+      targetInputId: '',
+      feedbackElementId: '',
+      currentPath: null,
+      parentPath: null,
+      selectedPath: null,
+      entries: [],
+      selectedIndex: -1,
+      loading: false
+    };
+
     /**
-     * [appendVfsPhysicalPath] 追加用物理パス入力欄の値をセミコロン区切りで vfs-phys-paths へ追記します。
-     * @returns {void} なし
-     * @note 空文字の場合は追記せず、追記後は追加用入力欄をクリアします
+     * [normalizePathForCompare] 物理パス文字列を重複比較用の正規化キーへ変換します。
+     * @param {string} pathStr - 比較対象のパス文字列
+     * @returns {string} 重複判定用に正規化されたパス文字列
+     * @note Windows パスは大小文字を区別せず末尾バックスラッシュ（ドライブルートを除く）を除去します
      */
-    function appendVfsPhysicalPath() {
-      const add = v('vfs-phys-add').trim();
-      if (!add) return;
-      const cur = v('vfs-phys-paths').trim();
-      document.getElementById('vfs-phys-paths').value = cur ? `${cur};${add}` : add;
-      document.getElementById('vfs-phys-add').value = '';
+    function normalizePathForCompare(pathStr) {
+      const trimmed = String(pathStr || '').trim();
+      if (!trimmed) return '';
+      const looksWindows = (/^[A-Za-z]:/.test(trimmed)) || trimmed.startsWith('\\\\') || trimmed.startsWith('//') || trimmed.includes('\\');
+      if (looksWindows) {
+        let unified = trimmed.replace(/\//g, '\\');
+        if (unified.length === 2 && /^[A-Za-z]:$/.test(unified)) {
+          unified += '\\';
+        }
+        if (unified.length === 3 && /^[A-Za-z]:\\$/.test(unified)) {
+          return unified.toLowerCase();
+        }
+        if (unified.length > 3) {
+          unified = unified.replace(/\\+$/, '');
+          if (unified.length === 2 && /^[A-Za-z]:$/.test(unified)) {
+            unified += '\\';
+          }
+        }
+        return unified.toLowerCase();
+      }
+      return trimmed.length > 1 ? trimmed.replace(/\/+$/, '') : trimmed;
+    }
+
+    /**
+     * [appendPhysicalPathValue] 既存のセミコロン区切り物理パス文字列へ新しいパスを正規化して連結し重複を防止します。
+     * @param {string} existingValue - 既存の物理パス文字列
+     * @param {string} pathToAdd - 追加する物理パス文字列
+     * @returns {{ value: string, added: boolean, isDuplicate: boolean }} 連結結果と追加・重複フラグ
+     * @note 前後の余分な空白や末尾セミコロン（例: "A; "）を正規化してから連結し、A;;B を防ぎます
+     */
+    function appendPhysicalPathValue(existingValue, pathToAdd) {
+      const segments = String(existingValue || '')
+        .split(';')
+        .map(s => s.trim())
+        .filter(Boolean);
+      const candidate = String(pathToAdd || '').trim();
+      if (!candidate) {
+        return { value: segments.join(';'), added: false, isDuplicate: false };
+      }
+      const candidateKey = normalizePathForCompare(candidate);
+      const isDuplicate = segments.some(seg => normalizePathForCompare(seg) === candidateKey);
+      if (isDuplicate) {
+        return { value: segments.join(';'), added: false, isDuplicate: true };
+      }
+      segments.push(candidate);
+      return { value: segments.join(';'), added: true, isDuplicate: false };
+    }
+
+    /**
+     * [openFolderBrowser] 指定された物理パス入力欄向けにサーバー側フォルダ参照モーダルを開きます。
+     * @param {string} targetInputId - 確定したパスを連結反映する入力要素 ID
+     * @param {string} [feedbackElementId] - 追加結果・重複通知を表示する要素 ID
+     * @returns {Promise<void>} 初回ルートドライブ一覧取得完了時に解決する Promise
+     * @note folder-browser-modal が DOM 上に存在することを前提とします
+     */
+    async function openFolderBrowser(targetInputId, feedbackElementId) {
+      folderBrowserState = {
+        targetInputId,
+        feedbackElementId: feedbackElementId || '',
+        currentPath: null,
+        parentPath: null,
+        selectedPath: null,
+        entries: [],
+        selectedIndex: -1,
+        loading: false
+      };
+      document.getElementById('fb-error').classList.add('hidden');
+      document.getElementById('fb-error').textContent = '';
+      document.getElementById('folder-browser-modal').classList.remove('hidden');
+      await browseServerFolder(null);
+    }
+
+    /**
+     * [closeFolderBrowser] サーバー側フォルダ参照モーダルを閉じます。
+     * @returns {void} なし
+     * @note 選択中の変更は破棄され、対象入力欄は変更されません
+     */
+    function closeFolderBrowser() {
+      document.getElementById('folder-browser-modal').classList.add('hidden');
+    }
+
+    /**
+     * [browseServerFolder] サーバー API GET /api/v1/system/filesystem/browse を呼び出し指定パスのフォルダ一覧を取得します。
+     * @param {string|null} path - 参照対象パス（null または空文字でルートドライブ一覧）
+     * @returns {Promise<void>} API 応答および描画完了時に解決する Promise
+     * @note サブフォルダ以外は API 側で除外されます。権限エラーや存在しないパス時はエラー枠に表示します
+     */
+    async function browseServerFolder(path) {
+      if (folderBrowserState.loading) return;
+      folderBrowserState.loading = true;
+      const errEl = document.getElementById('fb-error');
+      const listEl = document.getElementById('fb-list');
+      errEl.classList.add('hidden');
+      errEl.textContent = '';
+      listEl.innerHTML = '<div class="muted" style="padding:14px;">読み込み中...</div>';
+
+      try {
+        const qs = path ? `?path=${encodeURIComponent(path)}` : '';
+        const r = await api(`/api/v1/system/filesystem/browse${qs}`);
+        if (!r.ok) {
+          errEl.textContent = extractApiError(r) || 'フォルダ一覧の取得に失敗しました。';
+          errEl.classList.remove('hidden');
+          renderFolderBrowserEntries();
+          updateFolderBrowserFooter();
+          return;
+        }
+        const data = r.data || {};
+        folderBrowserState.currentPath = data.currentPath || null;
+        folderBrowserState.parentPath = data.parentPath || null;
+        folderBrowserState.entries = Array.isArray(data.entries) ? data.entries : [];
+        folderBrowserState.selectedIndex = -1;
+        folderBrowserState.selectedPath = folderBrowserState.currentPath || null;
+        document.getElementById('fb-current-path').textContent = folderBrowserState.currentPath || 'サーバーのドライブ一覧';
+        document.getElementById('fb-btn-up').disabled = !folderBrowserState.currentPath;
+        renderFolderBrowserBreadcrumbs(folderBrowserState.currentPath);
+        renderFolderBrowserEntries();
+        updateFolderBrowserFooter();
+      } finally {
+        folderBrowserState.loading = false;
+      }
+    }
+
+    /**
+     * [navigateFolderBrowserUp] 1 つ上の親フォルダ（ドライブ直下の場合はドライブ一覧）へ移動します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ルートドライブ一覧表示中は何もしません
+     */
+    async function navigateFolderBrowserUp() {
+      if (!folderBrowserState.currentPath) return;
+      await browseServerFolder(folderBrowserState.parentPath || null);
+    }
+
+    /**
+     * [refreshFolderBrowser] 現在表示中のフォルダ一覧を再読み込みします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note folderBrowserState.currentPath を再取得します
+     */
+    async function refreshFolderBrowser() {
+      await browseServerFolder(folderBrowserState.currentPath || null);
+    }
+
+    /**
+     * [renderFolderBrowserBreadcrumbs] 現在パスを階層ボタンのパンくずリストとして描画します。
+     * @param {string|null} currentPath - 現在のフルパス
+     * @returns {void} なし
+     * @note Windows（C:\a\b / \\srv\share\a）および POSIX（/a/b）双方に対応します
+     */
+    function renderFolderBrowserBreadcrumbs(currentPath) {
+      const container = document.getElementById('fb-breadcrumbs');
+      const crumbs = [{ label: 'ドライブ一覧', path: null }];
+      if (currentPath) {
+        if (/^[A-Za-z]:\\/.test(currentPath)) {
+          const driveRoot = currentPath.slice(0, 3);
+          crumbs.push({ label: driveRoot, path: driveRoot });
+          const rest = currentPath.slice(3).split('\\').filter(Boolean);
+          let acc = driveRoot;
+          for (const seg of rest) {
+            acc = acc.endsWith('\\') ? `${acc}${seg}` : `${acc}\\${seg}`;
+            crumbs.push({ label: seg, path: acc });
+          }
+        } else if (currentPath.startsWith('\\\\')) {
+          const parts = currentPath.slice(2).split('\\').filter(Boolean);
+          let acc = parts.length >= 2 ? `\\\\${parts[0]}\\${parts[1]}` : currentPath;
+          crumbs.push({ label: acc, path: acc });
+          for (let i = 2; i < parts.length; i++) {
+            acc = `${acc}\\${parts[i]}`;
+            crumbs.push({ label: parts[i], path: acc });
+          }
+        } else {
+          crumbs.push({ label: '/', path: '/' });
+          const parts = currentPath.split('/').filter(Boolean);
+          let acc = '';
+          for (const seg of parts) {
+            acc += `/${seg}`;
+            crumbs.push({ label: seg, path: acc });
+          }
+        }
+      }
+      container.innerHTML = crumbs.map((c, idx) => {
+        const sep = idx > 0 ? '<span class="muted">/</span>' : '';
+        const encoded = c.path === null ? '' : encodeURIComponent(c.path);
+        return `${sep}<button type="button" class="fb-crumb" onclick="browseServerFolder(${c.path === null ? 'null' : `decodeURIComponent('${encoded}')`})">${esc(c.label)}</button>`;
+      }).join('');
+    }
+
+    /**
+     * [renderFolderBrowserEntries] 取得済みドライブ・サブディレクトリ一覧をリストへ描画します。
+     * @returns {void} なし
+     * @note シングルクリックで選択状態更新、ダブルクリックまたは「開く」ボタンで下位階層へ移動します
+     */
+    function renderFolderBrowserEntries() {
+      const listEl = document.getElementById('fb-list');
+      const entries = folderBrowserState.entries || [];
+      if (entries.length === 0) {
+        const emptyMsg = folderBrowserState.currentPath
+          ? 'サブフォルダがありません（現在のフォルダを追加する場合は「OK（追加）」を押してください）'
+          : '利用可能なドライブが見つかりませんでした';
+        listEl.innerHTML = `<div class="muted" style="padding:14px;">${esc(emptyMsg)}</div>`;
+        return;
+      }
+      listEl.innerHTML = entries.map((e, idx) => {
+        const selClass = idx === folderBrowserState.selectedIndex ? ' selected' : '';
+        const icon = e.kind === 'Drive' ? '💾' : '📁';
+        const subText = e.kind === 'Drive' ? `<span class="muted" style="margin-left:8px;">${esc(e.fullPath)}</span>` : '';
+        return `<div class="fb-row${selClass}" onclick="selectFolderBrowserEntry(${idx})" ondblclick="openFolderBrowserEntry(${idx})">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;">
+            <span>${icon}</span>
+            <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.label || e.name)}</strong>
+            ${subText}
+          </div>
+          <button type="button" class="small" style="flex-shrink:0;" onclick="event.stopPropagation(); openFolderBrowserEntry(${idx})">開く ▸</button>
+        </div>`;
+      }).join('');
+    }
+
+    /**
+     * [selectFolderBrowserEntry] 指定インデックスのエントリをシングルクリック選択状態にします。
+     * @param {number} index - folderBrowserState.entries 内のインデックス
+     * @returns {void} なし
+     * @note 下部の「選択中のパス」および OK ボタン有効状態を同期更新します
+     */
+    function selectFolderBrowserEntry(index) {
+      const entry = folderBrowserState.entries[index];
+      if (!entry) return;
+      folderBrowserState.selectedIndex = index;
+      folderBrowserState.selectedPath = entry.fullPath;
+      renderFolderBrowserEntries();
+      updateFolderBrowserFooter();
+    }
+
+    /**
+     * [openFolderBrowserEntry] 指定インデックスのドライブ・フォルダの下位階層を開きます。
+     * @param {number} index - folderBrowserState.entries 内のインデックス
+     * @returns {Promise<void>} 下位フォルダ取得完了時に解決する Promise
+     * @note ダブルクリックまたは行内「開く」ボタンから呼び出されます
+     */
+    async function openFolderBrowserEntry(index) {
+      const entry = folderBrowserState.entries[index];
+      if (!entry) return;
+      await browseServerFolder(entry.fullPath);
+    }
+
+    /**
+     * [updateFolderBrowserFooter] モーダル下部の「選択中のパス」表示と OK ボタンの有効状態を更新します。
+     * @returns {void} なし
+     * @note selectedPath が未設定の間は OK ボタンを無効化します
+     */
+    function updateFolderBrowserFooter() {
+      const sp = folderBrowserState.selectedPath;
+      const pathEl = document.getElementById('fb-selected-path');
+      const okBtn = document.getElementById('fb-btn-ok');
+      if (sp) {
+        pathEl.textContent = sp;
+        okBtn.disabled = false;
+      } else {
+        pathEl.textContent = '（未選択）';
+        okBtn.disabled = true;
+      }
+    }
+
+    /**
+     * [confirmFolderBrowser] 選択中のフォルダを確定して対象入力欄へセミコロン連結（重複時はスキップ通知）しモーダルを閉じます。
+     * @returns {void} なし
+     * @note 重複時は「すでに追加済みのパスです」を対象フィードバック要素に表示します
+     */
+    function confirmFolderBrowser() {
+      const selected = folderBrowserState.selectedPath;
+      const inputEl = document.getElementById(folderBrowserState.targetInputId);
+      if (!selected || !inputEl) return;
+
+      const res = appendPhysicalPathValue(inputEl.value, selected);
+      inputEl.value = res.value;
+      closeFolderBrowser();
+
+      if (folderBrowserState.feedbackElementId) {
+        const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
+        if (fbEl) {
+          if (res.isDuplicate) {
+            fbEl.style.color = '#fde68a';
+            fbEl.textContent = 'すでに追加済みのパスです';
+          } else if (res.added) {
+            fbEl.style.color = '#86efac';
+            fbEl.textContent = `物理パスを追加しました: ${selected}`;
+          }
+        }
+      }
     }
     /**
      * [testVfsMount] 入力中の物理パスに対するローカルマウント接続テスト API を実行し結果メッセージを表示します。
@@ -3720,6 +4055,8 @@
       document.getElementById('mwiz-phys').value = '';
       document.getElementById('mwiz-vpath').value = '/document';
       document.getElementById('mwiz-err').textContent = '';
+      const mwizPathMsg = document.getElementById('mwiz-path-msg');
+      if (mwizPathMsg) mwizPathMsg.textContent = '';
       populateOwnerSelects('mwiz-owner-user', 'mwiz-owner-group', '', '');
       updateMountWizUi();
       document.getElementById('mount-wizard-modal').classList.remove('hidden');

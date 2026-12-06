@@ -214,6 +214,23 @@ public sealed record DesktopSystemInfo(
     DateTimeOffset ServerStartedAtUtc);
 
 /// <summary>
+/// サーバー側ドライブまたはサブディレクトリの単一参照エントリを表すレコードです。
+/// </summary>
+public sealed record DesktopFilesystemEntry(
+    string Name,
+    string FullPath,
+    string Kind,
+    string Label);
+
+/// <summary>
+/// サーバー側フォルダ参照 API（GET /api/v1/system/filesystem/browse）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopFilesystemBrowseResponse(
+    string? CurrentPath,
+    string? ParentPath,
+    IReadOnlyList<DesktopFilesystemEntry> Entries);
+
+/// <summary>
 /// FTP/FTPS サーバーおよび管理 API の動作設定全体を表すレコードです。
 /// </summary>
 public sealed record DesktopServerSettings(
@@ -2065,6 +2082,32 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopSystemInfo>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [BrowseFilesystemAsync] サーバー側ドライブおよびサブディレクトリ一覧（GET /api/v1/system/filesystem/browse）を取得します。
+    /// </summary>
+    /// <param name="path">参照対象のサーバー側パス（null または空文字時はルートドライブ一覧）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>フォルダ参照応答。権限不足や存在しないパス等の失敗時は null。</returns>
+    /// <remarks>
+    /// 注意点：失敗時は <see cref="LastErrorMessage"/> にサーバーからのエラーメッセージが格納されます。
+    /// </remarks>
+    public async Task<DesktopFilesystemBrowseResponse?> BrowseFilesystemAsync(string? path = null, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        string url = string.IsNullOrWhiteSpace(path)
+            ? "/api/v1/system/filesystem/browse"
+            : $"/api/v1/system/filesystem/browse?path={Uri.EscapeDataString(path)}";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync(url, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopFilesystemBrowseResponse>(cancellationToken: ct);
     }
 
     /// <summary>

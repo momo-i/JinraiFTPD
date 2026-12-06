@@ -3,7 +3,7 @@
 // 機能概要   : メインウィンドウの初期化・クリップボード連携・ユーザー一覧操作イベント処理
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using Avalonia.Controls;
@@ -91,6 +91,52 @@ public sealed partial class MainWindow : Window
         {
             vm.OpenDetailModalCommand.Execute(null);
         }
+    }
+
+    /// <summary>
+    /// [OnFolderBrowserDoubleTapped] サーバー側フォルダ参照一覧のダブルタップ時に選択中のドライブまたはフォルダを開きます。
+    /// </summary>
+    /// <param name="sender">イベント送信元オブジェクト。</param>
+    /// <param name="e">タップイベント引数。</param>
+    /// <remarks>
+    /// 注意点：行内の「開く」ボタン上での連打による二重実行を防ぐため、ボタン起点のイベントは除外します。
+    /// </remarks>
+    private void OnFolderBrowserDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (IsEventFromButton(e.Source))
+        {
+            return;
+        }
+
+        if (DataContext is MainWindowViewModel vm &&
+            vm.OpenFolderBrowserEntryCommand.CanExecute(vm.FolderBrowserSelectedEntry))
+        {
+            vm.OpenFolderBrowserEntryCommand.Execute(vm.FolderBrowserSelectedEntry);
+        }
+    }
+
+    /// <summary>
+    /// [IsEventFromButton] イベント発生元要素またはその親に Button コントロールが含まれるかを判定します。
+    /// </summary>
+    /// <param name="source">イベント発生元オブジェクト。</param>
+    /// <returns>ボタン内部から発生したイベントの場合は true。</returns>
+    /// <remarks>
+    /// 注意点：論理親（StyledElement.Parent）を遡って Button を検出します。
+    /// </remarks>
+    private static bool IsEventFromButton(object? source)
+    {
+        Avalonia.StyledElement? current = source as Avalonia.StyledElement;
+        while (current is not null)
+        {
+            if (current is Button)
+            {
+                return true;
+            }
+
+            current = current.Parent;
+        }
+
+        return false;
     }
 }
 
