@@ -79,6 +79,13 @@
     .acme-script-file-card { border: 1px solid var(--border); border-radius: 6px; background: #0f172a; padding: 10px; margin-bottom: 10px; }
     pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; font-size: 11.5px; line-height: 1.5; white-space: pre; }
     .acme-wiz-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .tls-reload-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: rgba(2,132,199,0.24); border-bottom: 2px solid #38bdf8; color: #e0f2fe; padding: 10px 18px; font-size: 13px; }
+    .tls-reload-banner.hidden { display: none; }
+    .acme-prog-footer-actions { margin-top: 10px; display: flex; justify-content: flex-end; gap: 8px; }
+    .acme-prog-footer-actions.hidden { display: none; }
+    .cert-reload-inline-msg { font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid #22c55e; background: rgba(6,78,59,0.28); color: #86efac; }
+    .cert-reload-inline-msg.error { border-color: #ef4444; background: rgba(127,29,29,0.28); color: #fecaca; }
+    .cert-reload-inline-msg.hidden { display: none; }
   </style>
 </head>
 <body>
@@ -95,6 +102,13 @@
       <button id="btn-logout" class="small hidden" style="margin-left:10px;" onclick="doLogout()">ログアウト</button>
     </div>
   </header>
+  <div id="mgmt-tls-reload-banner" class="tls-reload-banner hidden" role="status" aria-live="polite">
+    <span id="mgmt-tls-reload-msg">管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。</span>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button id="btn-mgmt-tls-reload" type="button" class="primary" style="margin:0;" onclick="reloadForNewManagementCert()">今すぐ再読み込み</button>
+      <button type="button" class="small" style="padding:6px 10px;" onclick="dismissManagementTlsReloadNotice()">閉じる</button>
+    </div>
+  </div>
   <div id="server-disconnected-overlay" class="disconnect-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-overlay-title">
     <div class="disconnect-card">
       <h3 id="disconnect-overlay-title" style="margin-top:0;color:#fecaca;">サーバーとの接続が切断されました</h3>
@@ -1118,7 +1132,10 @@
       <section id="SCR-041" class="card screen hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
           <h2 style="margin:0;">SCR-041 TLS証明書管理 (SuperAdmin)</h2>
-          <button type="button" class="primary" onclick="loadCerts()">再読込</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span id="cert-reload-inline-msg" class="cert-reload-inline-msg hidden" role="status"></span>
+            <button type="button" id="btn-cert-reload" class="primary" style="margin:0;" onclick="loadCerts({ manualRefresh: true })">再読込</button>
+          </div>
         </div>
         <div id="cert-op-msg" class="card hidden" style="margin-bottom:12px;padding:10px 12px;"></div>
         <details id="cert-error-details-wrap" class="card hidden" style="margin-bottom:12px;padding:10px 12px;border-color:#ef4444;background:rgba(127,29,29,0.18);">
@@ -1136,7 +1153,10 @@
               <strong style="color:#7dd3fc;">ACME 検証進捗</strong>
               <span id="acme-prog-badge" class="health-badge health-warn">検証実行中...</span>
             </div>
-            <button type="button" id="btn-acme-prog-clear" class="small" onclick="clearAcmeVerificationProgress()">進捗をクリア</button>
+            <button type="button" id="btn-acme-prog-clear" class="primary hidden" style="margin:0;padding:5px 12px;font-size:12px;" onclick="clearAcmeVerificationProgress()">完了ログを閉じる（クリア）</button>
+          </div>
+          <div id="acme-prog-success-box" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:12px;line-height:1.5;">
+            証明書の発行が完了しました。内容を確認したら「完了ログを閉じる（クリア）」ボタンで非表示にできます。
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 12px;font-size:12px;margin-bottom:8px;">
             <div><span class="muted">対象ドメイン:</span> <code id="acme-prog-domain">-</code></div>
@@ -1153,6 +1173,9 @@
             <button type="button" class="small" onclick="copyAcmeProgressLogs()">ログをコピー</button>
           </div>
           <pre id="acme-prog-logs-pre" style="margin:0;max-height:200px;overflow:auto;white-space:pre-wrap;font-size:11px;line-height:1.45;background:#020617;border:1px solid #334155;border-radius:6px;padding:8px;color:#e2e8f0;"></pre>
+          <div id="acme-prog-footer-actions" class="acme-prog-footer-actions hidden">
+            <button type="button" id="btn-acme-prog-clear-bottom" class="primary" style="margin:0;padding:6px 14px;font-size:12px;" onclick="clearAcmeVerificationProgress()">完了ログを閉じる（クリア）</button>
+          </div>
         </div>
 
         <!-- 上段: 現在適用中の証明書ステータス (2カード横並び) -->
@@ -1288,7 +1311,7 @@
                     </details>
                   </div>
                   <label>適用用途:<br />
-                    <select id="acme-usage" style="width:95%;">
+                    <select id="acme-usage" style="width:95%;" onchange="updateAcmeStep4ManagementNotice()">
                       <option value="Ftps">FTPS サーバー用 (Ftps)</option>
                       <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
                       <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
@@ -1505,13 +1528,14 @@
                 <label><input type="checkbox" id="acme-auto-renew" checked /> 有効期限の</label>
                 <input id="acme-renew-days" type="number" min="1" max="90" value="30" style="width:65px;" /> 日前にバックグラウンド自動更新する
                 <span id="acme-auto-renew-note" class="muted hidden">（手動 DNS-01 は自動更新不可）</span><br />
-                <label style="display:inline-block;margin-top:6px;"><input type="checkbox" id="acme-apply-now" checked /> 取得完了後すぐに適用する</label>
+                <label style="display:inline-block;margin-top:6px;"><input type="checkbox" id="acme-apply-now" checked onchange="updateAcmeStep4ManagementNotice()" /> 取得完了後すぐに適用する</label>
               </div>
               <div style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);margin-bottom:12px;">
                 <h4 style="margin:0 0 8px 0;color:#7dd3fc;">入力内容の確認サマリー</h4>
                 <table style="margin-top:0;">
                   <tbody id="acme-wiz-summary-body"></tbody>
                 </table>
+                <div id="acme-wiz-mgmt-switch-note" class="hidden" style="margin-top:10px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);color:#fde68a;font-size:12px;line-height:1.5;"></div>
               </div>
               <div>
                 <button type="button" id="btn-acme-submit" class="primary" onclick="submitAcmeOrder()">無料証明書を取得する</button>
@@ -2007,6 +2031,10 @@
     let isInitialized = false;
     let isAuthenticated = false;
     let isServerConnected = true;
+    let isManagementTlsSwitching = false;
+    let pendingAcmeJobAppliesManagementTls = false;
+    let certReloadInFlight = false;
+    let certReloadToastTimer = null;
     let healthTimer = null;
     let healthCheckInFlight = false;
     let currentRole = 'Guest';
@@ -2130,10 +2158,128 @@
     }
 
     /**
+     * [isManagementUsage] 指定された証明書用途が管理画面 HTTPS 用証明書を切り替えるかどうかを判定します。
+     * @param {string|null|undefined} usage - 証明書用途文字列
+     * @returns {boolean} ManagementHttps / Management / Both の場合は true
+     */
+    function isManagementUsage(usage) {
+      return usage === 'ManagementHttps' || usage === 'Management' || usage === 'Both';
+    }
+
+    /**
+     * [showManagementTlsReloadNotice] 管理画面 TLS 証明書切替直後の誤切断ポップアップを抑止し、ページ再読み込み案内バナーを表示します。
+     * @param {string} [customMsg] - 任意の案内メッセージ
+     * @returns {void} なし
+     */
+    function showManagementTlsReloadNotice(customMsg) {
+      isManagementTlsSwitching = true;
+      isServerConnected = true;
+      pauseAcmeProgressPolling();
+      applyDisconnectedUiBlock(false);
+      const msgEl = document.getElementById('mgmt-tls-reload-msg');
+      if (msgEl) {
+        msgEl.textContent = customMsg || '管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。';
+      }
+      document.getElementById('mgmt-tls-reload-banner')?.classList.remove('hidden');
+      const healthEl = document.getElementById('status-health');
+      if (healthEl) {
+        healthEl.classList.remove('health-ok', 'health-error');
+        healthEl.classList.add('health-warn');
+        healthEl.textContent = 'Host: TLS切替完了（再読込推奨）';
+      }
+    }
+
+    /**
+     * [reloadForNewManagementCert] 新しい管理画面 TLS 証明書で再接続するため現在のページを再読み込みします。
+     * @returns {void} なし
+     */
+    function reloadForNewManagementCert() {
+      window.location.reload();
+    }
+
+    /**
+     * [dismissManagementTlsReloadNotice] 管理画面 TLS 証明書切替案内バナーを閉じ、切替中フラグを解除します。
+     * @returns {void} なし
+     */
+    function dismissManagementTlsReloadNotice() {
+      document.getElementById('mgmt-tls-reload-banner')?.classList.add('hidden');
+      isManagementTlsSwitching = false;
+    }
+
+    /**
+     * [updateAcmeStep4ManagementNotice] Step 4 の管理画面用証明書即時適用に関する事前注記表示を更新します。
+     * @returns {void} なし
+     */
+    function updateAcmeStep4ManagementNotice() {
+      const noteEl = document.getElementById('acme-wiz-mgmt-switch-note');
+      if (!noteEl) return;
+      const appliesMgmt = isManagementUsage(v('acme-usage')) && !!document.getElementById('acme-apply-now')?.checked;
+      if (!appliesMgmt) {
+        noteEl.classList.add('hidden');
+        noteEl.textContent = '';
+        return;
+      }
+      const isStaging = v('acme-provider') === 'LetsEncryptStaging';
+      noteEl.textContent = isStaging
+        ? "※ 管理画面の証明書が切り替わるため、取得完了後にページの再読み込みやブラウザでのステージング証明書確認が必要になる場合があります（Let's Encrypt ステージング環境のためブラウザでは警告が表示されます）。"
+        : '※ 管理画面の証明書が切り替わるため、取得完了後にページの再読み込みやブラウザの証明書確認が必要になる場合があります。';
+      noteEl.classList.remove('hidden');
+    }
+
+    /**
+     * [setCertReloadButtonBusy] SCR-041 右上「再読込」ボタンの無効化および「読込中...」表示を切り替えます。
+     * @param {boolean} busy - 読み込み中の場合は true
+     * @returns {void} なし
+     */
+    function setCertReloadButtonBusy(busy) {
+      const btn = document.getElementById('btn-cert-reload');
+      if (!btn) return;
+      btn.disabled = !!busy;
+      btn.textContent = busy ? '読込中...' : '再読込';
+    }
+
+    /**
+     * [showCertReloadInlineMessage] SCR-041 右上「再読込」ボタン横に更新完了または失敗のインラインフィードバックを表示します。
+     * @param {string} msg - 表示メッセージ（空文字で非表示）
+     * @param {boolean} [isError=false] - エラー表示時は true
+     * @param {number} [autoHideMs=4500] - 自動非表示までのミリ秒（0 以下で維持）
+     * @returns {void} なし
+     */
+    function showCertReloadInlineMessage(msg, isError = false, autoHideMs = 4500) {
+      if (certReloadToastTimer) {
+        clearTimeout(certReloadToastTimer);
+        certReloadToastTimer = null;
+      }
+      const el = document.getElementById('cert-reload-inline-msg');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        el.classList.remove('error');
+        el.textContent = '';
+        return;
+      }
+      el.textContent = msg;
+      el.classList.toggle('error', !!isError);
+      el.classList.remove('hidden');
+      if (autoHideMs > 0) {
+        certReloadToastTimer = setTimeout(() => {
+          el.classList.add('hidden');
+          el.classList.remove('error');
+          el.textContent = '';
+          certReloadToastTimer = null;
+        }, autoHideMs);
+      }
+    }
+
+    /**
      * [markServerDisconnected] 通信断を検知した際にステータス表示・操作ブロック・ダッシュボード更新停止・3秒間隔再接続ポーリングへ切り替えます。
      * @returns {void} なし
      */
     function markServerDisconnected() {
+      if (isManagementTlsSwitching || (acmeProgressLastStatus === 'Running' && pendingAcmeJobAppliesManagementTls)) {
+        showManagementTlsReloadNotice();
+        return;
+      }
       const wasConnected = isServerConnected;
       isServerConnected = false;
       updateConnectionStatusBadge(false, false);
@@ -2217,17 +2363,25 @@
         });
         clearTimeout(timeoutId);
         if (!res.ok || res.status === 502 || res.status === 503 || res.status === 504) {
+          if (isManagementTlsSwitching || (acmeProgressLastStatus === 'Running' && pendingAcmeJobAppliesManagementTls)) {
+            showManagementTlsReloadNotice();
+            return;
+          }
           markServerDisconnected();
           return;
         }
         const data = await res.json();
         if (!isServerConnected) {
           await handleServerReconnected(data);
-        } else {
+        } else if (!isManagementTlsSwitching) {
           updateConnectionStatusBadge(true, !!data?.isEngineConnected);
         }
       } catch {
         clearTimeout(timeoutId);
+        if (isManagementTlsSwitching || (acmeProgressLastStatus === 'Running' && pendingAcmeJobAppliesManagementTls)) {
+          showManagementTlsReloadNotice();
+          return;
+        }
         markServerDisconnected();
       } finally {
         healthCheckInFlight = false;
@@ -2383,6 +2537,17 @@
             statusText: 'Request Timeout',
             data: { message: timeoutMsg, error: timeoutMsg },
             timedOut: true
+          };
+        }
+        if (isManagementTlsSwitching || (acmeProgressLastStatus === 'Running' && pendingAcmeJobAppliesManagementTls)) {
+          showManagementTlsReloadNotice();
+          return {
+            ok: false,
+            status: 0,
+            statusText: 'TlsChanged',
+            data: { message: '管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。' },
+            networkError: true,
+            tlsChanged: true
           };
         }
         markServerDisconnected();
@@ -6239,6 +6404,9 @@
       acmeProgressLastStatus = '';
       acmeProgressLastLogText = '';
       document.getElementById('acme-progress-panel')?.classList.add('hidden');
+      document.getElementById('acme-prog-success-box')?.classList.add('hidden');
+      document.getElementById('acme-prog-footer-actions')?.classList.add('hidden');
+      document.getElementById('btn-acme-prog-clear')?.classList.add('hidden');
       const errorBox = document.getElementById('acme-prog-error-box');
       if (errorBox) {
         errorBox.classList.add('hidden');
@@ -6295,8 +6463,32 @@
               : '検証実行中...';
       }
 
+      const clearLabel = status === 'Succeeded' ? '完了ログを閉じる（クリア）' : 'エラーログを閉じる（クリア）';
       const clearBtn = document.getElementById('btn-acme-prog-clear');
-      if (clearBtn) clearBtn.disabled = isRunning;
+      if (clearBtn) {
+        clearBtn.disabled = isRunning;
+        clearBtn.classList.toggle('hidden', isRunning);
+        clearBtn.textContent = clearLabel;
+        clearBtn.className = status === 'Succeeded' ? 'primary' : 'danger';
+        clearBtn.style.margin = '0';
+        clearBtn.style.padding = '5px 12px';
+        clearBtn.style.fontSize = '12px';
+        if (isRunning) clearBtn.classList.add('hidden');
+      }
+
+      const footerEl = document.getElementById('acme-prog-footer-actions');
+      const bottomClearBtn = document.getElementById('btn-acme-prog-clear-bottom');
+      if (footerEl) footerEl.classList.toggle('hidden', isRunning);
+      if (bottomClearBtn) {
+        bottomClearBtn.disabled = isRunning;
+        bottomClearBtn.textContent = clearLabel;
+        bottomClearBtn.className = status === 'Succeeded' ? 'primary' : 'danger';
+        bottomClearBtn.style.margin = '0';
+        bottomClearBtn.style.padding = '6px 14px';
+        bottomClearBtn.style.fontSize = '12px';
+      }
+
+      document.getElementById('acme-prog-success-box')?.classList.toggle('hidden', status !== 'Succeeded');
 
       const completeBtn = document.getElementById('btn-acme-complete-dns');
       if (completeBtn) completeBtn.disabled = isRunning;
@@ -6361,24 +6553,37 @@
 
       pauseAcmeProgressPolling();
       if (status === 'Succeeded' && (options.triggerCompletionReload || prevStatus === 'Running')) {
+        const appliedCert = (cachedCertOverview?.items || []).find(c => String(c.id).toLowerCase() === String(prog.certificateId || '').toLowerCase());
+        const shouldShowReload = pendingAcmeJobAppliesManagementTls
+          || (appliedCert && isManagementUsage(appliedCert.usage) && !!document.getElementById('acme-apply-now')?.checked)
+          || (isManagementUsage(v('acme-usage')) && !!document.getElementById('acme-apply-now')?.checked);
+        pendingAcmeJobAppliesManagementTls = false;
         clearCertErrorDetails();
         if (prog.operationType === 'Dns01Complete' || prog.operationType === 'AcmeOrder') {
           renderPendingDnsPanel(null, []);
           resetAcmeWizardToInitialState();
         }
         showCertFeedback(prog.summaryMessage || 'ACME 検証に成功し、証明書を発行しました。', false);
+        if (shouldShowReload) {
+          showManagementTlsReloadNotice();
+        }
         void loadCerts({ skipDraftLoad: true, skipProgressLoad: true });
-      } else if (status === 'Failed' && (options.triggerCompletionReload || prevStatus === 'Running')) {
-        showCertFeedback(prog.errorSummary || 'ACME 検証に失敗しました。詳細は進捗ログをご確認ください。', true);
-        renderCertErrorDetails({
-          targetDomain: prog.targetDomain,
-          expectedTxtRecordName: prog.expectedTxtRecordName,
-          expectedTxtValue: prog.expectedTxtValue,
-          acmeStatus: prog.lastAcmeStatus,
-          acmeErrorType: prog.acmeErrorType,
-          acmeErrorDetail: prog.acmeErrorDetail,
-          diagnosticLogs: prog.diagnosticLogs
-        });
+      } else if ((status === 'Failed' || status === 'Cancelled') && (options.triggerCompletionReload || prevStatus === 'Running')) {
+        pendingAcmeJobAppliesManagementTls = false;
+        if (status === 'Failed') {
+          showCertFeedback(prog.errorSummary || 'ACME 検証に失敗しました。詳細は進捗ログをご確認ください。', true);
+          renderCertErrorDetails({
+            targetDomain: prog.targetDomain,
+            expectedTxtRecordName: prog.expectedTxtRecordName,
+            expectedTxtValue: prog.expectedTxtValue,
+            acmeStatus: prog.lastAcmeStatus,
+            acmeErrorType: prog.acmeErrorType,
+            acmeErrorDetail: prog.acmeErrorDetail,
+            diagnosticLogs: prog.diagnosticLogs
+          });
+        }
+      } else if (!isRunning) {
+        pendingAcmeJobAppliesManagementTls = false;
       }
     }
 
@@ -6389,6 +6594,11 @@
     async function refreshAcmeVerificationProgress() {
       if (currentRole !== 'SuperAdmin') return;
       const r = await api('/api/v1/certificates/acme/verification-progress');
+      if (r.tlsChanged) {
+        pauseAcmeProgressPolling();
+        showManagementTlsReloadNotice();
+        return;
+      }
       if (r.ok && r.data) {
         const wasRunning = acmeProgressLastStatus === 'Running';
         renderAcmeProgressPanel(r.data, { triggerCompletionReload: wasRunning && r.data.status !== 'Running' });
@@ -6396,7 +6606,7 @@
     }
 
     /**
-     * [clearAcmeVerificationProgress] DELETE /api/v1/certificates/acme/verification-progress を呼び出し進捗パネルとエラー表示をクリアします。
+     * [clearAcmeVerificationProgress] DELETE /api/v1/certificates/acme/verification-progress を呼び出し進捗パネルとエラー表示をクリアして一覧を再読込します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function clearAcmeVerificationProgress() {
@@ -6408,6 +6618,7 @@
       hideAcmeProgressPanel();
       clearCertErrorDetails();
       showCertFeedback('', false);
+      await loadCerts({ skipDraftLoad: true, skipProgressLoad: true });
     }
 
     /**
@@ -6430,11 +6641,14 @@
 
     /**
      * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
-     * @param {{skipDraftLoad?: boolean, skipProgressLoad?: boolean}} [options] - ドラフトや進捗再読込をスキップする場合のオプション
+     * @param {{skipDraftLoad?: boolean, skipProgressLoad?: boolean, manualRefresh?: boolean}} [options] - ドラフトや進捗再読込・手動フィードバック表示のオプション
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note try / catch / finally により成功・空配列・失敗のいずれでも「読み込み中...」を確実に解除します。
+     * @note try / catch / finally により成功・空配列・失敗のいずれでも「読み込み中...」と「読込中...」ボタン状態を確実に解除します。
      */
     async function loadCerts(options = {}) {
+      if (options.manualRefresh && certReloadInFlight) return;
+      certReloadInFlight = true;
+      setCertReloadButtonBusy(true);
       let loadErrorMsg = '';
       try {
         bindAcmeDraftAutoSaveListeners();
@@ -6456,9 +6670,16 @@
         }
 
         const r = await api('/api/v1/certificates/overview');
+        if (r.tlsChanged) {
+          showManagementTlsReloadNotice();
+          return;
+        }
         if (!r.ok) {
           loadErrorMsg = extractApiError(r) || '証明書一覧の取得に失敗しました。';
           showCertFeedback(loadErrorMsg, true);
+          if (options.manualRefresh) {
+            showCertReloadInlineMessage(loadErrorMsg, true, 7000);
+          }
           renderCertErrorDetails(r.data);
           renderCertificatesLoadError(loadErrorMsg);
           return;
@@ -6473,11 +6694,20 @@
           items: Array.isArray(payload.items) ? payload.items : []
         };
         renderCertificatesView();
+        if (options.manualRefresh) {
+          const updatedTimeStr = formatDisplayDateTime(new Date().toISOString(), 'time-sec');
+          showCertReloadInlineMessage(`証明書一覧を更新しました（${updatedTimeStr}）`, false, 4500);
+        }
       } catch (err) {
         loadErrorMsg = err?.message || '証明書画面の初期化中に予期しないエラーが発生しました。';
         showCertFeedback(loadErrorMsg, true);
+        if (options.manualRefresh) {
+          showCertReloadInlineMessage(loadErrorMsg, true, 7000);
+        }
         renderCertificatesLoadError(loadErrorMsg);
       } finally {
+        certReloadInFlight = false;
+        setCertReloadButtonBusy(false);
         clearStaleCertLoadingPlaceholders(loadErrorMsg);
       }
     }
@@ -6574,6 +6804,7 @@
           autoRenewNote?.classList.add('hidden');
         }
       }
+      updateAcmeStep4ManagementNotice();
     }
 
     /**
@@ -6888,6 +7119,7 @@
       tbody.innerHTML = rows.map(([k, val]) =>
         `<tr><th style="width:180px;">${esc(k)}</th><td><code>${esc(val)}</code></td></tr>`
       ).join('');
+      updateAcmeStep4ManagementNotice();
     }
 
     /**
@@ -7376,6 +7608,9 @@
         }
       };
 
+      const affectsMgmt = isManagementUsage(payload.usage) && payload.applyImmediately;
+      pendingAcmeJobAppliesManagementTls = affectsMgmt;
+
       if (btn) btn.disabled = true;
       clearCertErrorDetails();
       showCertFeedback('ACME 検証ジョブを開始しています...', false);
@@ -7385,6 +7620,13 @@
           suppressDisconnectOnTimeout: true
         });
         if (!r.ok) {
+          if (affectsMgmt && (r.tlsChanged || r.networkError)) {
+            pendingAcmeJobAppliesManagementTls = false;
+            showManagementTlsReloadNotice();
+            showCertFeedback('管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。', false);
+            return;
+          }
+          pendingAcmeJobAppliesManagementTls = false;
           showCertFeedback(extractApiError(r), true);
           renderCertErrorDetails(r.data);
           return;
@@ -7397,14 +7639,20 @@
         clearCertErrorDetails();
         showCertFeedback(r.data?.message || 'ACME 処理が完了しました。', false);
         if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
+          pendingAcmeJobAppliesManagementTls = false;
           renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
           await saveAcmeWizardDraftNow();
         } else {
+          pendingAcmeJobAppliesManagementTls = false;
           renderPendingDnsPanel(null, []);
           resetAcmeWizardToInitialState();
+          if (affectsMgmt) {
+            showManagementTlsReloadNotice();
+          }
         }
         await loadCerts({ skipDraftLoad: true });
       } catch (err) {
+        pendingAcmeJobAppliesManagementTls = false;
         showCertFeedback(err?.message || 'ACME 証明書取得処理で予期しないエラーが発生しました。', true);
       } finally {
         if (btn) btn.disabled = false;
@@ -7433,15 +7681,26 @@
       if (verifyingBox) verifyingBox.classList.remove('hidden');
       clearCertErrorDetails();
       showCertFeedback('DNS-01 バックグラウンド検証を開始しています...', false);
+      const applyImmediately = !!document.getElementById('acme-apply-now')?.checked;
+      const targetCert = (cachedCertOverview?.items || []).find(c => String(c.id).toLowerCase() === String(certId).toLowerCase());
+      const affectsMgmt = applyImmediately && isManagementUsage(targetCert?.usage || v('acme-usage'));
+      pendingAcmeJobAppliesManagementTls = affectsMgmt;
       let isRunningAsync = false;
       try {
         const r = await api(`/api/v1/certificates/${certId}/acme/complete`, 'POST', {
-          applyImmediately: !!document.getElementById('acme-apply-now')?.checked
+          applyImmediately
         }, {
           timeoutMs: 60000,
           suppressDisconnectOnTimeout: true
         });
         if (!r.ok) {
+          if (affectsMgmt && (r.tlsChanged || r.networkError)) {
+            pendingAcmeJobAppliesManagementTls = false;
+            showManagementTlsReloadNotice();
+            showCertFeedback('管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。', false);
+            return;
+          }
+          pendingAcmeJobAppliesManagementTls = false;
           showCertFeedback(extractApiError(r) || 'ACME サーバーによる DNS-01 検証の開始に失敗しました。', true);
           renderCertErrorDetails(r.data);
           return;
@@ -7452,12 +7711,17 @@
           showCertFeedback(r.data?.summaryMessage || 'DNS 反映と ACME 検証をバックグラウンドで実行中...', false);
           return;
         }
+        pendingAcmeJobAppliesManagementTls = false;
         clearCertErrorDetails();
         renderPendingDnsPanel(null, []);
         resetAcmeWizardToInitialState();
         showCertFeedback(r.data?.message || 'DNS-01 証明書の発行が完了しました。', false);
+        if (affectsMgmt) {
+          showManagementTlsReloadNotice();
+        }
         await loadCerts({ skipDraftLoad: true });
       } catch (err) {
+        pendingAcmeJobAppliesManagementTls = false;
         showCertFeedback(err?.message || 'DNS-01 検証完了処理中にエラーが発生しました。', true);
       } finally {
         if (!isRunningAsync) {
@@ -7474,14 +7738,29 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function applyCertificate(certId, usage) {
+      const affectsMgmt = isManagementUsage(usage);
+      if (affectsMgmt) {
+        isManagementTlsSwitching = true;
+      }
       const r = await api(`/api/v1/certificates/${certId}/apply`, 'POST', { usage });
       if (!r.ok) {
+        if (affectsMgmt && (r.tlsChanged || r.networkError)) {
+          showManagementTlsReloadNotice();
+          showCertFeedback('管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。', false);
+          return;
+        }
+        if (affectsMgmt) {
+          isManagementTlsSwitching = false;
+        }
         showCertFeedback(extractApiError(r), true);
         renderCertErrorDetails(r.data);
         return;
       }
       clearCertErrorDetails();
       showCertFeedback(`証明書を ${usage} へ適用しました。`, false);
+      if (affectsMgmt) {
+        showManagementTlsReloadNotice();
+      }
       await loadCerts();
     }
 
@@ -7491,6 +7770,9 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function reissueCertificate(certId) {
+      const targetCert = (cachedCertOverview?.items || []).find(c => String(c.id).toLowerCase() === String(certId).toLowerCase());
+      const affectsMgmt = !!(targetCert?.isActiveForManagement || isManagementUsage(targetCert?.usage));
+      pendingAcmeJobAppliesManagementTls = affectsMgmt;
       clearCertErrorDetails();
       showCertFeedback('ACME 証明書の更新・再取得ジョブを開始しています...', false);
       const r = await api(`/api/v1/certificates/${certId}/reissue`, 'POST', { applyAfterReissue: true }, {
@@ -7498,6 +7780,13 @@
         suppressDisconnectOnTimeout: true
       });
       if (!r.ok) {
+        if (affectsMgmt && (r.tlsChanged || r.networkError)) {
+          pendingAcmeJobAppliesManagementTls = false;
+          showManagementTlsReloadNotice();
+          showCertFeedback('管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。', false);
+          return;
+        }
+        pendingAcmeJobAppliesManagementTls = false;
         showCertFeedback(extractApiError(r), true);
         renderCertErrorDetails(r.data);
         return;
@@ -7507,9 +7796,12 @@
         showCertFeedback(r.data?.summaryMessage || 'バックグラウンドで証明書を更新中です...', false);
         return;
       }
+      pendingAcmeJobAppliesManagementTls = false;
       clearCertErrorDetails();
       if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
         renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
+      } else if (affectsMgmt) {
+        showManagementTlsReloadNotice();
       }
       showCertFeedback(r.data?.message || '証明書を再取得しました。', false);
       await loadCerts();
@@ -7647,18 +7939,35 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function uploadCert() {
+      const usage = v('c-usage');
+      const applyNow = !!document.getElementById('c-apply')?.checked;
+      const affectsMgmt = applyNow && isManagementUsage(usage);
+      if (affectsMgmt) {
+        isManagementTlsSwitching = true;
+      }
       const r = await api('/api/v1/certificates', 'POST', {
         name: v('c-name'),
-        usage: v('c-usage'),
+        usage,
         certPem: v('c-cert'),
         privateKeyPem: v('c-key'),
-        isActive: !!document.getElementById('c-apply')?.checked
+        isActive: applyNow
       });
       if (!r.ok) {
+        if (affectsMgmt && (r.tlsChanged || r.networkError)) {
+          showManagementTlsReloadNotice();
+          showCertFeedback('管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。', false);
+          return;
+        }
+        if (affectsMgmt) {
+          isManagementTlsSwitching = false;
+        }
         showCertFeedback(extractApiError(r), true);
         return;
       }
       showCertFeedback(`証明書 '${r.data?.name || ''}' をインポートしました。`, false);
+      if (affectsMgmt) {
+        showManagementTlsReloadNotice();
+      }
       await loadCerts();
     }
     /**

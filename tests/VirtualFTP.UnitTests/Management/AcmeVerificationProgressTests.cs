@@ -7,6 +7,7 @@
 // ============================================================================
 
 using System.Net;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
@@ -338,6 +339,320 @@ public sealed class AcmeVerificationProgressTests
         vm.HasAcmeProgress.Should().BeFalse();
         vm.HasPendingDnsChallenges.Should().BeFalse();
         vm.HasCertErrorDetails.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// [UT_ACME_PROG_004_DesktopViewModel_ManagementCertSwitchTlsException_ShowsReconnectNoticeInsteadOfDisconnect]
+    /// 管理画面証明書切替直後の TLS 例外で「サーバー切断」にならず再接続案内へ遷移し、トークン引継ぎ再接続および Step 4 事前注記が動作することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_PROG_004_DesktopViewModel_ManagementCertSwitchTlsException_ShowsReconnectNoticeInsteadOfDisconnect()
+    {
+        Guid certId = Guid.CreateVersion7();
+        bool certSwitched = false;
+        bool allowUntrustedInServer = true;
+        int overviewCalls = 0;
+        string? observedReconnectBearer = null;
+
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Post && path == $"/api/v1/certificates/{certId}/apply")
+            {
+                certSwitched = true;
+                allowUntrustedInServer = false;
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { applied = true }));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/overview")
+            {
+                if (certSwitched && !allowUntrustedInServer)
+                {
+                    throw new HttpRequestException(
+                        "The SSL connection could not be established, see inner exception.",
+                        new AuthenticationException("The remote certificate is invalid according to the validation procedure."));
+                }
+
+                overviewCalls++;
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    activeFtps = (object?)null,
+                    activeManagement = (object?)null,
+                    items = Array.Empty<object>(),
+                }));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/system/health")
+            {
+                if (certSwitched && !allowUntrustedInServer)
+                {
+                    throw new HttpRequestException(
+                        "The SSL connection could not be established.",
+                        new AuthenticationException("RemoteCertificateNameMismatch"));
+                }
+
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    hostStatus = "Running",
+                    engineStatus = "Connected",
+                    isEngineConnected = true,
+                    isInitialized = true,
+                }));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/auth/session")
+            {
+                observedReconnectBearer = req.Headers.Authorization?.Parameter;
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    authenticated = true,
+                    username = "admin",
+                    role = "SuperAdmin",
+                    authMethod = "Password",
+                }));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        var initialHttp = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var initialApi = new ManagementApiClient(initialHttp);
+        initialApi.SetBearerToken("test-jwt-token");
+
+        var vm = new MainWindowViewModel(initialApi)
+        {
+            EnableBackgroundHealthPolling = false,
+            ConnectedServerUrl = "https://127.0.0.1:8443",
+            CurrentRole = "SuperAdmin",
+            IsAuthenticated = true,
+            IsServerConnected = true,
+            ActiveScreenId = "SCR-041",
+            AllowSelfSignedSsl = false,
+            ApiClientFactory = (url, allowSelfSigned) =>
+            {
+                allowUntrustedInServer = allowSelfSigned;
+                return new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri(url) });
+            },
+        };
+
+        // 1) Step 4 事前注記の条件検証
+        vm.AcmeUsage = "Ftps";
+        vm.AcmeApplyImmediately = true;
+        vm.ShowAcmeStep4ManagementSwitchNote.Should().BeFalse();
+
+        vm.AcmeUsage = "ManagementHttps";
+        vm.AcmeProvider = "LetsEncryptStaging";
+        vm.ShowAcmeStep4ManagementSwitchNote.Should().BeTrue();
+        vm.AcmeStep4ManagementSwitchNote.Should().Contain("ステージング");
+
+        vm.AcmeApplyImmediately = false;
+        vm.ShowAcmeStep4ManagementSwitchNote.Should().BeFalse();
+
+        // 2) 管理画面用証明書適用後の TLS 検証エラーで誤切断にならず専用案内が出ること
+        var detail = new DesktopCertificateDetail(
+            certId,
+            "Staging Mgmt",
+            "ManagementHttps",
+            "Acme",
+            "LetsEncryptStaging",
+            null,
+            "admin@example.com",
+            ["ftp.example.com"],
+            "Dns01Manual",
+            null,
+            true,
+            30,
+            "Active",
+            "Let's Encrypt Staging",
+            "CN=ftp.example.com",
+            "AABBCC",
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddDays(90),
+            90,
+            true,
+            false,
+            true,
+            null,
+            null,
+            false,
+            [],
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow);
+        var row = new MainWindowViewModel.CertificateRowItem(
+            certId,
+            "Staging Mgmt",
+            "管理画面",
+            "ftp.example.com",
+            "Let's Encrypt Staging",
+            "ACME",
+            "2027/03/01 00:00:00",
+            "残り 90 日",
+            "#86EFAC",
+            "#064E3B",
+            "適用中",
+            "#86EFAC",
+            "#064E3B",
+            true,
+            false,
+            true,
+            true,
+            false,
+            detail);
+
+        await vm.ApplyCertificateToMgmtRowAsync(row);
+
+        vm.IsManagementTlsCertSwitched.Should().BeTrue();
+        vm.IsConnectionLost.Should().BeFalse();
+        vm.ManagementTlsSwitchMessage.Should().Contain("管理画面の TLS 証明書が切り替わりました");
+        vm.ManagementTlsSwitchMessage.Should().Contain("自己署名 TLS 証明書を許可");
+
+        // 3) 自己署名許可 ON にして「再接続」を実行するとトークンを引き継いで再接続・一覧再読込されること
+        int overviewBeforeReconnect = overviewCalls;
+        vm.AllowSelfSignedSsl = true;
+        await vm.ReconnectAfterTlsSwitchCommand.ExecuteAsync(null);
+
+        vm.IsManagementTlsCertSwitched.Should().BeFalse();
+        vm.IsConnectionLost.Should().BeFalse();
+        observedReconnectBearer.Should().Be("test-jwt-token");
+        overviewCalls.Should().BeGreaterThan(overviewBeforeReconnect);
+    }
+
+    /// <summary>
+    /// [UT_ACME_PROG_005_DesktopViewModel_ReloadFeedbackAndTerminalProgressClearReloadsList]
+    /// SCR-041 の右上「再読込」ボタンの「読込中...」制御と更新完了/失敗フィードバック、および終了状態 ACME 進捗パネルのクリア導線・クリア後再読込を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_PROG_005_DesktopViewModel_ReloadFeedbackAndTerminalProgressClearReloadsList()
+    {
+        var overviewStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOverview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool holdNextOverview = true;
+        bool failNextOverview = false;
+        string progressStatusToReturn = "Succeeded";
+        int deleteProgressCalls = 0;
+        int overviewCalls = 0;
+        int overviewAtDelete = 0;
+
+        using var handler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/acme/wizard-draft")
+            {
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    hasDraft = false,
+                    currentStep = 1,
+                    payload = (object?)null,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                });
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/acme/verification-progress")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopAcmeVerificationProgress(
+                    HasProgress: true,
+                    JobId: "job-terminal",
+                    Status: progressStatusToReturn,
+                    OperationType: "Dns01Complete",
+                    CertificateId: Guid.CreateVersion7(),
+                    ElapsedSeconds: 22,
+                    TimeoutSeconds: 180,
+                    CurrentAttempt: 5,
+                    LastAcmeStatus: progressStatusToReturn == "Succeeded" ? "valid" : "invalid",
+                    TargetDomain: "ftp.example.com",
+                    SummaryMessage: progressStatusToReturn == "Succeeded" ? "発行完了" : "検証失敗",
+                    ErrorSummary: progressStatusToReturn == "Failed" ? "TXT mismatch" : null,
+                    DiagnosticLogs: ["[22:10:00Z] done"]));
+            }
+
+            if (req.Method == HttpMethod.Delete && path == "/api/v1/certificates/acme/verification-progress")
+            {
+                deleteProgressCalls++;
+                overviewAtDelete = overviewCalls;
+                return JsonResponse(HttpStatusCode.OK, new { cleared = true });
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/overview")
+            {
+                overviewCalls++;
+                if (holdNextOverview)
+                {
+                    holdNextOverview = false;
+                    overviewStarted.TrySetResult();
+                    await releaseOverview.Task.WaitAsync(ct);
+                }
+
+                if (failNextOverview)
+                {
+                    return JsonResponse(HttpStatusCode.InternalServerError, new { message = "DB一時障害" });
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    activeFtps = (object?)null,
+                    activeManagement = (object?)null,
+                    items = Array.Empty<object>(),
+                });
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var api = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(api)
+        {
+            EnableBackgroundHealthPolling = false,
+            CurrentRole = "SuperAdmin",
+            IsAuthenticated = true,
+            ActiveScreenId = "SCR-041",
+            CertReloadFeedbackDuration = TimeSpan.Zero,
+            UtcNowProvider = () => new DateTimeOffset(2026, 12, 6, 13, 30, 15, TimeSpan.Zero),
+        };
+        vm.ActiveDisplayTimeZone = "UTC";
+
+        // 1) 再読込実行中は「読込中...」へ変化し無効化、完了後に復帰＋時刻付きフィードバック表示
+        Task loadTask = vm.LoadCertificatesCommand.ExecuteAsync(null);
+        await overviewStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        vm.IsCertificatesLoading.Should().BeTrue();
+        vm.CanReloadCertificates.Should().BeFalse();
+        vm.ReloadCertificatesButtonText.Should().Be("読込中...");
+
+        releaseOverview.SetResult();
+        await loadTask;
+
+        vm.IsCertificatesLoading.Should().BeFalse();
+        vm.CanReloadCertificates.Should().BeTrue();
+        vm.ReloadCertificatesButtonText.Should().Be("再読込");
+        vm.HasCertReloadFeedback.Should().BeTrue();
+        vm.IsCertReloadFeedbackError.Should().BeFalse();
+        vm.CertReloadFeedback.Should().Be("証明書一覧を更新しました（13:30:15）");
+
+        // 2) 完了済み進捗パネルのボタン文言と案内表示、クリア後のパネル非表示＋一覧再読込
+        vm.IsAcmeProgressSucceeded.Should().BeTrue();
+        vm.ShowAcmeProgressClearButton.Should().BeTrue();
+        vm.AcmeProgressClearButtonText.Should().Be("完了ログを閉じる（クリア）");
+        vm.AcmeProgressSuccessNotice.Should().Contain("完了ログを閉じる（クリア）");
+
+        await vm.ClearAcmeVerificationProgressCommand.ExecuteAsync(null);
+        deleteProgressCalls.Should().Be(1);
+        vm.HasAcmeProgress.Should().BeFalse();
+        overviewCalls.Should().BeGreaterThan(overviewAtDelete);
+
+        // 3) 失敗状態のボタン文言と、一覧取得エラー時もボタンが復帰すること
+        progressStatusToReturn = "Failed";
+        await vm.RefreshAcmeVerificationProgressAsync();
+        vm.IsAcmeProgressSucceeded.Should().BeFalse();
+        vm.ShowAcmeProgressClearButton.Should().BeTrue();
+        vm.AcmeProgressClearButtonText.Should().Be("エラーログを閉じる（クリア）");
+
+        failNextOverview = true;
+        await vm.LoadCertificatesCommand.ExecuteAsync(null);
+        vm.IsCertificatesLoading.Should().BeFalse();
+        vm.ReloadCertificatesButtonText.Should().Be("再読込");
+        vm.HasCertReloadFeedback.Should().BeTrue();
+        vm.IsCertReloadFeedbackError.Should().BeTrue();
+        vm.CertReloadFeedback.Should().Contain("DB一時障害");
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)

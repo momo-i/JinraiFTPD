@@ -8,6 +8,7 @@
 
 using System.Collections.ObjectModel;
 using System.Reflection;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -209,6 +210,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _settingsStore = settingsStore;
         _apiClient.OnUnauthorized = () => HandleSessionExpired();
         _apiClient.OnDisconnected = reason => _ = InvokeOnUiThreadAsync(() => HandleServerDisconnected(reason));
+        _apiClient.OnDisconnectedException = ex => _ = InvokeOnUiThreadAsync(() => HandleNetworkOrTlsException(ex));
         _selectedDashboardInterval = DashboardIntervalOptions[0];
         _selectedDashboardLogLevel = DashboardLogLevelOptions[0];
         _selectedTlsPolicyOption = TlsPolicyOptions[0];
@@ -241,7 +243,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return (ManagementApiClient.Create(initialUrl, allowSelfSignedCertificate: true), store);
     }
 
-    internal Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
+    /// <summary>現在時刻 (UTC) 取得デリゲート（単体テストで固定時刻を注入可能）。</summary>
+    public Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
 
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
 
@@ -297,6 +300,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanRunTempGc))]
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     [NotifyPropertyChangedFor(nameof(CanClearAcmeProgress))]
+    [NotifyPropertyChangedFor(nameof(ShowAcmeProgressClearButton))]
     private string _currentRole = "Guest";
 
     [ObservableProperty]
@@ -314,6 +318,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>サーバー接続中（通信断ブロック中ではない）であれば操作を許可します。</summary>
     public bool IsInteractionEnabled => !IsConnectionLost;
+
+    /// <summary>管理画面用 TLS 証明書切替直後に表示する再接続案内メッセージの既定文言です。</summary>
+    public const string DefaultManagementTlsSwitchMessage =
+        "管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続してください（ステージングや自己署名証明書の場合は『自己署名 TLS 証明書を許可』設定を確認してください）。";
+
+    private static readonly TimeSpan ManagementTlsSwitchGraceWindow = TimeSpan.FromMinutes(3);
+    private bool _isManagementTlsSwitchPending;
+    private DateTimeOffset? _managementTlsSwitchStartedUtc;
+    private bool _pendingAcmeJobAppliesManagementTls;
+
+    [ObservableProperty]
+    private bool _isManagementTlsCertSwitched;
+
+    [ObservableProperty]
+    private string _managementTlsSwitchMessage = DefaultManagementTlsSwitchMessage;
 
     /// <summary>バックグラウンドの定期ヘルスチェックループを有効にするかどうか（単体テストでは無効化可）。</summary>
     public bool EnableBackgroundHealthPolling { get; set; } = true;
@@ -1426,7 +1445,40 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CertFeedbackForeground))]
     private bool _isCertFeedbackError;
 
-    [ObservableProperty] private bool _isCertificatesLoading;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadCertificates))]
+    [NotifyPropertyChangedFor(nameof(ReloadCertificatesButtonText))]
+    private bool _isCertificatesLoading;
+
+    /// <summary>SCR-041 の一覧手動更新フィードバックを自動消去するまでの待機時間（規定: 4.5 秒、単体テストで変更可）。</summary>
+    public TimeSpan CertReloadFeedbackDuration { get; set; } = TimeSpan.FromMilliseconds(4500);
+
+    private CancellationTokenSource? _certReloadFeedbackCts;
+
+    /// <summary>SCR-041 右上の「再読込」ボタンを押下可能かを返します。</summary>
+    public bool CanReloadCertificates => !IsCertificatesLoading;
+
+    /// <summary>SCR-041 右上の「再読込」ボタンに表示するラベル（読込中は「読込中...」）を返します。</summary>
+    public string ReloadCertificatesButtonText => IsCertificatesLoading ? "読込中..." : "再読込";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCertReloadFeedback))]
+    private string _certReloadFeedback = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CertReloadFeedbackForeground))]
+    [NotifyPropertyChangedFor(nameof(CertReloadFeedbackBackground))]
+    [NotifyPropertyChangedFor(nameof(CertReloadFeedbackBorderBrush))]
+    private bool _isCertReloadFeedbackError;
+
+    /// <summary>SCR-041 右上の更新完了／失敗フィードバックを表示するかを返します。</summary>
+    public bool HasCertReloadFeedback => !string.IsNullOrWhiteSpace(CertReloadFeedback);
+    /// <summary>一覧更新フィードバック文字色を取得します。</summary>
+    public string CertReloadFeedbackForeground => IsCertReloadFeedbackError ? "#FECACA" : "#86EFAC";
+    /// <summary>一覧更新フィードバック背景色を取得します。</summary>
+    public string CertReloadFeedbackBackground => IsCertReloadFeedbackError ? "#450A0A" : "#064E3B";
+    /// <summary>一覧更新フィードバック枠線色を取得します。</summary>
+    public string CertReloadFeedbackBorderBrush => IsCertReloadFeedbackError ? "#EF4444" : "#22C55E";
     [ObservableProperty] private bool _hasNoCertificates;
     [ObservableProperty] private string _certificatesEmptyMessage = "登録済み証明書はありません";
     [ObservableProperty] private bool _hasCertErrorDetails;
@@ -1468,6 +1520,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcmeZeroSsl))]
     [NotifyPropertyChangedFor(nameof(IsAcmeCustomCa))]
+    [NotifyPropertyChangedFor(nameof(AcmeStep4ManagementSwitchNote))]
     private string _acmeProvider = "LetsEncrypt";
 
     public bool IsAcmeZeroSsl => string.Equals(AcmeProvider, "ZeroSSL", StringComparison.Ordinal);
@@ -1516,7 +1569,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _acmeCertName = string.Empty;
     [ObservableProperty] private string _acmeEmail = string.Empty;
     [ObservableProperty] private string _acmeDomainsText = string.Empty;
-    [ObservableProperty] private string _acmeUsage = "Ftps";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAcmeStep4ManagementSwitchNote))]
+    [NotifyPropertyChangedFor(nameof(AcmeStep4ManagementSwitchNote))]
+    private string _acmeUsage = "Ftps";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcmeHttpBuiltIn))]
@@ -1662,7 +1718,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _acmeHookArguments = string.Empty;
     [ObservableProperty] private bool _acmeAutoRenewEnabled = true;
     [ObservableProperty] private int _acmeRenewBeforeDays = 30;
-    [ObservableProperty] private bool _acmeApplyImmediately = true;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAcmeStep4ManagementSwitchNote))]
+    [NotifyPropertyChangedFor(nameof(AcmeStep4ManagementSwitchNote))]
+    private bool _acmeApplyImmediately = true;
+
+    /// <summary>ウィザード Step 4 で管理画面用証明書即時適用に伴う事前注記を表示するかを返します。</summary>
+    public bool ShowAcmeStep4ManagementSwitchNote => IsManagementUsage(AcmeUsage) && AcmeApplyImmediately;
+
+    /// <summary>ウィザード Step 4 に表示する管理画面用証明書切替の事前注記テキストを返します。</summary>
+    public string AcmeStep4ManagementSwitchNote => string.Equals(AcmeProvider, "LetsEncryptStaging", StringComparison.Ordinal)
+        ? "※ 管理画面の証明書が切り替わるため、取得完了後に再接続や『自己署名 TLS 証明書を許可』の確認が必要になる場合があります（Let's Encrypt ステージング証明書のため信頼エラーが発生します）。"
+        : "※ 管理画面の証明書が切り替わるため、取得完了後に再接続や TLS 証明書の確認が必要になる場合があります。";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     private bool _isAcmeSubmitting;
@@ -1691,7 +1758,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcmeProgressRunning))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeProgressSucceeded))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeProgressTerminal))]
+    [NotifyPropertyChangedFor(nameof(ShowAcmeProgressClearButton))]
     [NotifyPropertyChangedFor(nameof(CanClearAcmeProgress))]
+    [NotifyPropertyChangedFor(nameof(AcmeProgressClearButtonText))]
+    [NotifyPropertyChangedFor(nameof(AcmeProgressClearButtonBackground))]
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     private string _acmeProgressStatus = string.Empty;
 
@@ -1711,8 +1783,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>現在バックグラウンド ACME 検証ジョブが Running 中かを返します。</summary>
     public bool IsAcmeProgressRunning => string.Equals(AcmeProgressStatus, "Running", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>ACME 検証ジョブが正常完了（Succeeded）状態かを返します。</summary>
+    public bool IsAcmeProgressSucceeded => string.Equals(AcmeProgressStatus, "Succeeded", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>ACME 検証ジョブが終了状態（Succeeded / Failed / Cancelled）かを返します。</summary>
+    public bool IsAcmeProgressTerminal => AcmeProgressStatus is "Succeeded" or "Failed" or "Cancelled";
+
+    /// <summary>終了状態に応じたクリアボタンを表示するかを返します（Running 中は誤操作防止のため非表示）。</summary>
+    public bool ShowAcmeProgressClearButton => CanAdminister && IsAcmeProgressTerminal;
+
     /// <summary>「進捗をクリア」ボタンを押下可能か（SuperAdmin かつ非 Running 中）を返します。</summary>
     public bool CanClearAcmeProgress => CanAdminister && !IsAcmeProgressRunning;
+
+    /// <summary>完了状態に応じたクリアボタン文言を返します。</summary>
+    public string AcmeProgressClearButtonText => IsAcmeProgressSucceeded
+        ? "完了ログを閉じる（クリア）"
+        : "エラーログを閉じる（クリア）";
+
+    /// <summary>完了状態に応じたクリアボタン背景色を返します。</summary>
+    public string AcmeProgressClearButtonBackground => IsAcmeProgressSucceeded ? "#0284C7" : "#DC2626";
+
+    /// <summary>ACME 検証正常完了時のパネル上部案内文言を返します。</summary>
+    public string AcmeProgressSuccessNotice => "証明書の発行が完了しました。内容を確認したら「完了ログを閉じる（クリア）」ボタンで非表示にできます。";
 
     [ObservableProperty] private bool _hasPendingDnsChallenges;
     [ObservableProperty] private string _pendingDnsBind9ZoneText = string.Empty;
@@ -2086,7 +2178,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (ServerProfile.IsValidHttpsUrl(ConnectedServerUrl))
         {
-            _apiClient = ManagementApiClient.Create(ConnectedServerUrl, value);
+            string? token = _apiClient.BearerToken;
+            _apiClient = (ApiClientFactory ?? ManagementApiClient.Create)(ConnectedServerUrl, value);
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                _apiClient.SetBearerToken(token);
+            }
             ConfigureApiClientCallbacks();
         }
     }
@@ -2295,6 +2392,161 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [IsManagementUsage] 指定された証明書用途文字列が管理画面 HTTPS 用証明書を切り替えるかどうかを判定します。
+    /// </summary>
+    /// <param name="usage">証明書用途（Ftps / ManagementHttps / Management / Both 等）。</param>
+    /// <returns>管理画面用証明書を切り替える用途の場合は true。</returns>
+    public static bool IsManagementUsage(string? usage)
+        => string.Equals(usage, "ManagementHttps", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(usage, "Management", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(usage, "Both", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// [MarkManagementTlsSwitchPending] 管理画面 TLS 証明書切替直後フラグと猶予開始時刻を記録します。
+    /// </summary>
+    private void MarkManagementTlsSwitchPending()
+    {
+        _isManagementTlsSwitchPending = true;
+        _managementTlsSwitchStartedUtc = UtcNowProvider();
+    }
+
+    /// <summary>
+    /// [IsWithinManagementTlsSwitchWindow] 管理画面 TLS 証明書切替猶予期間内かどうかを判定します。
+    /// </summary>
+    /// <returns>切替猶予期間内の場合は true。</returns>
+    private bool IsWithinManagementTlsSwitchWindow()
+    {
+        if (!_isManagementTlsSwitchPending || _managementTlsSwitchStartedUtc is not { } started)
+        {
+            return false;
+        }
+
+        if (UtcNowProvider() - started <= ManagementTlsSwitchGraceWindow)
+        {
+            return true;
+        }
+
+        _isManagementTlsSwitchPending = false;
+        _managementTlsSwitchStartedUtc = null;
+        return false;
+    }
+
+    /// <summary>
+    /// [HandleNetworkOrTlsException] 通信断および TLS 例外を判別し、管理画面証明書切替直後の場合は再接続案内バナーを表示します。
+    /// </summary>
+    /// <param name="ex">発生した例外。</param>
+    public void HandleNetworkOrTlsException(Exception ex)
+    {
+        bool duringMgmtTlsSwitch = IsManagementTlsCertSwitched
+            || IsWithinManagementTlsSwitchWindow()
+            || (_pendingAcmeJobAppliesManagementTls && IsAcmeProgressRunning);
+        if (duringMgmtTlsSwitch
+            && (IsManagementTlsCertSwitched
+                || ManagementApiClient.IsTlsCertificateException(ex)
+                || ex is HttpRequestException { StatusCode: null }))
+        {
+            HandleManagementTlsCertificateSwitched(ex.Message);
+            return;
+        }
+
+        HandleServerDisconnected(ex.Message);
+    }
+
+    /// <summary>
+    /// [HandleManagementTlsCertificateSwitched] 管理画面 TLS 証明書切替後の再接続案内状態へ遷移し、通常のサーバー切断表示を抑止します。
+    /// </summary>
+    /// <param name="detail">任意の補足エラー詳細。</param>
+    public void HandleManagementTlsCertificateSwitched(string? detail = null)
+    {
+        IsManagementTlsCertSwitched = true;
+        IsConnectionLost = false;
+        IsServerConnected = true;
+        PauseAcmeProgressPolling();
+        ManagementTlsSwitchMessage = string.IsNullOrWhiteSpace(detail)
+            ? DefaultManagementTlsSwitchMessage
+            : $"{DefaultManagementTlsSwitchMessage} ({detail})";
+        OperationFeedback = DefaultManagementTlsSwitchMessage;
+    }
+
+    /// <summary>
+    /// [ReconnectAfterTlsSwitchAsync] 管理画面 TLS 証明書切替後に現在の『自己署名 TLS 証明書を許可』設定で API クライアントを再構築して再接続します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public async Task ReconnectAfterTlsSwitchAsync(CancellationToken ct = default)
+    {
+        if (!ServerProfile.IsValidHttpsUrl(ConnectedServerUrl))
+        {
+            ManagementTlsSwitchMessage = "有効な接続先 HTTPS URL が設定されていません。";
+            return;
+        }
+
+        string? token = _apiClient.BearerToken;
+        _apiClient = (ApiClientFactory ?? ManagementApiClient.Create)(ConnectedServerUrl, AllowSelfSignedSsl);
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            _apiClient.SetBearerToken(token);
+        }
+        ConfigureApiClientCallbacks();
+
+        try
+        {
+            DesktopSystemHealth? health = await _apiClient.GetHealthAsync(ct);
+            if (health is null)
+            {
+                IsManagementTlsCertSwitched = true;
+                IsConnectionLost = false;
+                ManagementTlsSwitchMessage = DefaultManagementTlsSwitchMessage;
+                OperationFeedback = "新しい証明書での再接続に失敗しました。『自己署名 TLS 証明書を許可』設定を確認してください。";
+                return;
+            }
+
+            IsManagementTlsCertSwitched = false;
+            _isManagementTlsSwitchPending = false;
+            _managementTlsSwitchStartedUtc = null;
+            IsConnectionLost = false;
+            IsServerConnected = true;
+            IsInitialized = health.IsInitialized;
+            ApplyHealthDisplay(true, health.IsEngineConnected);
+
+            if (IsAuthenticated)
+            {
+                (bool reachable, bool authenticated, _) = await _apiClient.CheckSessionAsync(ct);
+                if (reachable && !authenticated)
+                {
+                    HandleSessionExpired("新しい管理画面証明書へ再接続しました。再度ログインしてください。");
+                    return;
+                }
+            }
+
+            OperationFeedback = "新しい管理画面 TLS 証明書で再接続しました。";
+            UpdateDashboardPollingLoop();
+            UpdateHealthPollingLoop();
+
+            if (IsAuthenticated && string.Equals(ActiveScreenId, "SCR-041", StringComparison.Ordinal))
+            {
+                await LoadCertificatesCoreAsync(loadDraft: false, ct, showReloadFeedback: false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HandleManagementTlsCertificateSwitched(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// [DismissManagementTlsSwitchBanner] 管理画面 TLS 証明書切替案内バナーを閉じ、切替中状態を解除します。
+    /// </summary>
+    [RelayCommand]
+    public void DismissManagementTlsSwitchBanner()
+    {
+        IsManagementTlsCertSwitched = false;
+        _isManagementTlsSwitchPending = false;
+        _managementTlsSwitchStartedUtc = null;
+    }
+
+    /// <summary>
     /// [HandleServerDisconnected] サーバー通信断を検知した際に切断状態・ステータス赤表示・操作ブロックへ即時遷移し、再接続ポーリングを開始します。
     /// </summary>
     /// <param name="reason">切断理由（診断用）。</param>
@@ -2326,6 +2578,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public async Task ReturnToServerSelectionAsync()
     {
         _apiClient.SetBearerToken(null);
+        IsManagementTlsCertSwitched = false;
+        _isManagementTlsSwitchPending = false;
+        _managementTlsSwitchStartedUtc = null;
+        _pendingAcmeJobAppliesManagementTls = false;
         IsConnectionLost = false;
         IsServerConnected = false;
         IsAuthenticated = false;
@@ -2367,7 +2623,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             DesktopSystemHealth? health = await _apiClient.GetHealthAsync(ct);
             if (health is null)
             {
-                if (IsServerConnected || IsConnectionLost || IsAuthenticated)
+                if (!IsManagementTlsCertSwitched && (IsServerConnected || IsConnectionLost || IsAuthenticated))
                 {
                     await InvokeOnUiThreadAsync(() => HandleServerDisconnected("応答なし"));
                 }
@@ -2707,7 +2963,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         else if (item.ScreenId == "SCR-041")
         {
-            _ = LoadCertificatesAsync();
+            _ = RunSafeAsync(() => LoadCertificatesCoreAsync(loadDraft: true, CancellationToken.None, showReloadFeedback: false));
         }
         else if (item.ScreenId == "SCR-042")
         {
@@ -5900,13 +6156,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
             .ToArray();
 
     /// <summary>
-    /// [LoadCertificatesAsync] SCR-041 の現在適用中証明書カードおよび登録済み証明書一覧を取得・描画します。
+    /// [LoadCertificatesAsync] SCR-041 右上「再読込」から現在適用中証明書カードおよび登録済み証明書一覧を取得し、完了・失敗フィードバックを表示します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanReloadCertificates))]
     public Task LoadCertificatesAsync(CancellationToken ct = default) => RunSafeAsync(() =>
-        LoadCertificatesCoreAsync(loadDraft: true, ct));
+        LoadCertificatesCoreAsync(loadDraft: true, ct, showReloadFeedback: true));
 
     /// <summary>
     /// [LoadCertificatesCoreAsync] ドラフト復元・証明書概要取得・表示更新を安全に実行し、「読み込み中...」状態を確実に解除します。
@@ -5922,7 +6178,61 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private async Task LoadCertificatesCoreAsync(bool loadDraft, CancellationToken ct)
+    /// <summary>
+    /// [ShowCertReloadFeedback] SCR-041 右上ヘッダ近傍の一覧更新フィードバックを表示し、指定時間後に自動消去します。
+    /// </summary>
+    /// <param name="message">表示するメッセージ（空文字の場合は即時非表示）。</param>
+    /// <param name="isError">エラー表示時は true。</param>
+    private void ShowCertReloadFeedback(string message, bool isError)
+    {
+        if (_certReloadFeedbackCts is not null)
+        {
+            try
+            {
+                _certReloadFeedbackCts.Cancel();
+            }
+            catch
+            {
+                // Ignore cancellation exceptions
+            }
+            _certReloadFeedbackCts.Dispose();
+            _certReloadFeedbackCts = null;
+        }
+
+        IsCertReloadFeedbackError = isError;
+        CertReloadFeedback = message;
+        if (string.IsNullOrWhiteSpace(message) || CertReloadFeedbackDuration <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _certReloadFeedbackCts = cts;
+        TimeSpan delay = CertReloadFeedbackDuration;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, cts.Token);
+                if (!cts.IsCancellationRequested)
+                {
+                    await InvokeOnUiThreadAsync(() =>
+                    {
+                        if (!cts.IsCancellationRequested)
+                        {
+                            CertReloadFeedback = string.Empty;
+                        }
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignored when replaced or cancelled
+            }
+        }, CancellationToken.None);
+    }
+
+    private async Task LoadCertificatesCoreAsync(bool loadDraft, CancellationToken ct, bool showReloadFeedback = false)
     {
         IsCertificatesLoading = true;
         string? loadError = null;
@@ -5963,22 +6273,49 @@ public sealed partial class MainWindowViewModel : ObservableObject
             {
                 loadError = _apiClient.LastErrorMessage ?? "証明書一覧の取得に失敗しました。";
                 ApplyCertificateLoadErrorState(loadError);
+                if (showReloadFeedback)
+                {
+                    ShowCertReloadFeedback(loadError, isError: true);
+                }
                 return;
             }
 
             _lastCertOverview = overview;
             RebuildCertificateDisplays();
+            if (showReloadFeedback)
+            {
+                string timeText = FormatUiDateTime(UtcNowProvider(), "HH:mm:ss");
+                string msg = $"証明書一覧を更新しました（{timeText}）";
+                ShowCertReloadFeedback(msg, isError: false);
+                OperationFeedback = msg;
+            }
         }
-        catch (HttpRequestException ex) when (ex.StatusCode is null)
+        catch (Exception ex) when (ex is AuthenticationException || ex is HttpRequestException { StatusCode: null })
         {
+            if (IsManagementTlsCertSwitched
+                || IsWithinManagementTlsSwitchWindow()
+                || (_pendingAcmeJobAppliesManagementTls && IsAcmeProgressRunning))
+            {
+                HandleManagementTlsCertificateSwitched(ex.Message);
+                return;
+            }
+
             loadError = $"サーバーへの接続が切断されました: {ex.Message}";
             ApplyCertificateLoadErrorState(loadError);
+            if (showReloadFeedback)
+            {
+                ShowCertReloadFeedback(loadError, isError: true);
+            }
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             loadError = $"証明書一覧の読み込みに失敗しました: {ex.Message}";
             ApplyCertificateLoadErrorState(loadError);
+            if (showReloadFeedback)
+            {
+                ShowCertReloadFeedback(loadError, isError: true);
+            }
         }
         finally
         {
@@ -6100,6 +6437,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        bool affectsMgmt = ManualCertApplyImmediately && IsManagementUsage(ManualCertUsage);
+        if (affectsMgmt)
+        {
+            MarkManagementTlsSwitchPending();
+        }
+
         bool ok = await _apiClient.UploadCertificateAsync(
             CertName,
             ManualCertUsage,
@@ -6109,6 +6452,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             isActive: ManualCertApplyImmediately);
         if (!ok)
         {
+            if (affectsMgmt && !IsManagementTlsCertSwitched)
+            {
+                _isManagementTlsSwitchPending = false;
+                _managementTlsSwitchStartedUtc = null;
+            }
             CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。";
             IsCertFeedbackError = true;
             OperationFeedback = CertStatusFeedback;
@@ -6866,6 +7214,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AcmeBusyMessage = "ACME 検証ジョブを開始しています...";
         CertStatusFeedback = AcmeBusyMessage;
         IsCertFeedbackError = false;
+        bool affectsMgmt = IsManagementUsage(AcmeUsage) && AcmeApplyImmediately;
+        _pendingAcmeJobAppliesManagementTls = affectsMgmt;
+        if (affectsMgmt && AcmeChallengeType != "Dns01Manual")
+        {
+            MarkManagementTlsSwitchPending();
+        }
         bool startedBackground = false;
         try
         {
@@ -6913,10 +7267,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     return;
                 }
 
+                _pendingAcmeJobAppliesManagementTls = false;
                 ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "ACME 証明書の取得に失敗しました。", _apiClient.LastAcmeError);
                 return;
             }
 
+            _pendingAcmeJobAppliesManagementTls = false;
             ClearCertErrorDetails();
             UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
             if (res.PendingDnsChallenges.Count > 0)
@@ -6987,6 +7343,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 AcmeBusyMessage = "ACME 証明書の更新・再取得ジョブを開始しています...";
                 CertStatusFeedback = AcmeBusyMessage;
                 IsCertFeedbackError = false;
+                bool affectsMgmt = row.Raw.IsActiveForManagement || IsManagementUsage(row.Raw.Usage);
+                _pendingAcmeJobAppliesManagementTls = affectsMgmt;
+                if (affectsMgmt)
+                {
+                    MarkManagementTlsSwitchPending();
+                }
                 bool startedBackground = false;
                 try
                 {
@@ -7007,10 +7369,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                             return;
                         }
 
+                        _pendingAcmeJobAppliesManagementTls = false;
                         ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "証明書の再取得に失敗しました。", _apiClient.LastAcmeError);
                         return;
                     }
 
+                    _pendingAcmeJobAppliesManagementTls = false;
                     ClearCertErrorDetails();
                     UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
                     CertStatusFeedback = res.Message;
@@ -7243,7 +7607,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [ClearAcmeVerificationProgressAsync] DELETE /api/v1/certificates/acme/verification-progress を実行し進捗パネルとエラー表示をクリアします。
+    /// [ClearAcmeVerificationProgressAsync] DELETE /api/v1/certificates/acme/verification-progress を実行し進捗パネルを閉じて一覧を再読込します。
     /// </summary>
     [RelayCommand]
     public Task ClearAcmeVerificationProgressAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
@@ -7261,6 +7625,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ClearCertErrorDetails();
         CertStatusFeedback = string.Empty;
         IsCertFeedbackError = false;
+        await LoadCertificatesCoreAsync(loadDraft: false, ct, showReloadFeedback: false);
     });
 
     /// <summary>
@@ -7476,6 +7841,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (allowCompletionReload && string.Equals(status, "Succeeded", StringComparison.OrdinalIgnoreCase))
         {
+            bool affectsMgmt = _pendingAcmeJobAppliesManagementTls || (AcmeApplyImmediately && IsManagementUsage(AcmeUsage));
+            _pendingAcmeJobAppliesManagementTls = false;
+            if (affectsMgmt)
+            {
+                MarkManagementTlsSwitchPending();
+            }
             ClearCertErrorDetails();
             if (prog.OperationType is "Dns01Complete" or "AcmeOrder")
             {
@@ -7489,6 +7860,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         else if (allowCompletionReload && string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase))
         {
+            _pendingAcmeJobAppliesManagementTls = false;
             ApplyAcmeFailureFeedback(
                 prog.ErrorSummary ?? "ACME 検証に失敗しました。",
                 new DesktopAcmeOperationError(
@@ -7502,6 +7874,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     ExpectedTxtValue: prog.ExpectedTxtValue,
                     DiagnosticLogs: prog.DiagnosticLogs));
         }
+        else if (!isRunning)
+        {
+            _pendingAcmeJobAppliesManagementTls = false;
+        }
     }
 
     /// <summary>
@@ -7514,6 +7890,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AcmeBusyMessage = "DNS-01 バックグラウンド検証を開始しています...";
         CertStatusFeedback = AcmeBusyMessage;
         IsCertFeedbackError = false;
+        bool affectsMgmt = AcmeApplyImmediately && (IsManagementUsage(AcmeUsage)
+            || (_lastCertOverview?.Items.FirstOrDefault(c => c.Id == certId) is { } matchedCert && IsManagementUsage(matchedCert.Usage)));
+        _pendingAcmeJobAppliesManagementTls = affectsMgmt;
+        if (affectsMgmt)
+        {
+            MarkManagementTlsSwitchPending();
+        }
         bool startedBackground = false;
         try
         {
@@ -7534,10 +7917,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     return;
                 }
 
+                _pendingAcmeJobAppliesManagementTls = false;
                 ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "ACME サーバーによる DNS-01 検証に失敗しました。", _apiClient.LastAcmeError);
                 return;
             }
 
+            _pendingAcmeJobAppliesManagementTls = false;
             ClearCertErrorDetails();
             UpdatePendingDnsChallenges(null, []);
             ResetAcmeWizardToInitialState();
@@ -7558,9 +7943,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private Task ApplyCertificateInternalAsync(Guid certId, string usage, CancellationToken ct) => RunSafeAsync(async () =>
     {
+        bool affectsMgmt = IsManagementUsage(usage);
+        if (affectsMgmt)
+        {
+            MarkManagementTlsSwitchPending();
+        }
+
         bool ok = await _apiClient.ApplyCertificateAsync(certId, usage, ct);
         if (!ok)
         {
+            if (affectsMgmt && !IsManagementTlsCertSwitched)
+            {
+                _isManagementTlsSwitchPending = false;
+                _managementTlsSwitchStartedUtc = null;
+            }
             CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の適用に失敗しました。";
             IsCertFeedbackError = true;
             OperationFeedback = CertStatusFeedback;
@@ -8689,6 +9085,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         _apiClient.OnUnauthorized = HandleSessionExpired;
         _apiClient.OnDisconnected = reason => _ = InvokeOnUiThreadAsync(() => HandleServerDisconnected(reason));
+        _apiClient.OnDisconnectedException = ex => _ = InvokeOnUiThreadAsync(() => HandleNetworkOrTlsException(ex));
     }
 
     /// <summary>
@@ -8709,9 +9106,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             HandleSessionExpired();
         }
+        catch (AuthenticationException ex)
+        {
+            HandleNetworkOrTlsException(ex);
+        }
         catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
-            HandleServerDisconnected(ex.Message);
+            HandleNetworkOrTlsException(ex);
         }
         catch (HttpRequestException ex)
         {

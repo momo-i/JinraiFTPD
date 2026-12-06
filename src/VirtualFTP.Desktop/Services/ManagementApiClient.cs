@@ -9,6 +9,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 
@@ -656,6 +657,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 {
     private string? _bearerToken;
 
+    /// <summary>現在クライアントに設定されている Bearer アクセストークンを取得します。</summary>
+    public string? BearerToken => _bearerToken;
     /// <summary>直近の API 呼び出しで発生したエラーメッセージを取得します。</summary>
     public string? LastErrorMessage { get; private set; }
     /// <summary>直近の ACME 操作で取得された構造化エラー詳細（CA エラー・診断ログ等）を取得します。</summary>
@@ -666,6 +669,41 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public Action? OnUnauthorized { get; set; }
     /// <summary>サーバーとの通信断または 502/503/504 エラーを検知した際に呼び出されるコールバックを取得または設定します。</summary>
     public Action<string>? OnDisconnected { get; set; }
+    /// <summary>サーバー通信断や TLS 証明書検証エラーの原因例外を通知する拡張コールバックを取得または設定します。</summary>
+    public Action<Exception>? OnDisconnectedException { get; set; }
+
+    /// <summary>
+    /// [IsTlsCertificateException] 指定された例外（および内部例外チェーン）が TLS 証明書検証エラーに起因するかを判定します。
+    /// </summary>
+    /// <param name="ex">判定対象の例外。</param>
+    /// <returns>TLS 証明書検証エラーに起因する場合は true。</returns>
+    public static bool IsTlsCertificateException(Exception? ex)
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is AuthenticationException)
+            {
+                return true;
+            }
+
+            if (cur is HttpRequestException httpEx && httpEx.HttpRequestError == HttpRequestError.SecureConnectionError)
+            {
+                return true;
+            }
+
+            string msg = cur.Message ?? string.Empty;
+            if (msg.Contains("SSL", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("TLS", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("certificate", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("remote certificate", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("証明書", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// [IsDisconnectStatusCode] HTTP ステータスコードがゲートウェイエラーまたはサービス停止（502 / 503 / 504）を表すか判定します。
@@ -733,10 +771,31 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             OnDisconnected?.Invoke($"通信タイムアウト: {ex.Message}");
             throw;
         }
+        catch (AuthenticationException ex)
+        {
+            NotifyDisconnected(ex);
+            throw;
+        }
         catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
-            OnDisconnected?.Invoke(ex.Message);
+            NotifyDisconnected(ex);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// [NotifyDisconnected] 接続断または TLS 検証エラー発生時に登録された切断コールバックへ通知します。
+    /// </summary>
+    /// <param name="ex">原因となった例外。</param>
+    private void NotifyDisconnected(Exception ex)
+    {
+        if (OnDisconnectedException is not null)
+        {
+            OnDisconnectedException.Invoke(ex);
+        }
+        else
+        {
+            OnDisconnected?.Invoke(ex.Message);
         }
     }
 
@@ -945,9 +1004,9 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         {
             return null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or AuthenticationException)
         {
-            OnDisconnected?.Invoke(ex.Message);
+            NotifyDisconnected(ex);
             return null;
         }
     }
