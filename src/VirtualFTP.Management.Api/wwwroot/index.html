@@ -1417,7 +1417,10 @@
                         </select>
                       </label>
                       <label id="acme-hb-tt-key-row">秘密鍵ファイルパス:<br /><input id="acme-hb-tt-keyfile" value="C:\JinraiFTPD\keys\id_ed25519" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
-                      <label>ttpmacro.exe パス:<br /><input id="acme-hb-tt-exe" value="C:\Program Files (x86)\teraterm\ttpmacro.exe" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label>ttpmacro.exe パス（Tera Term 5 既定）:<br />
+                        <input id="acme-hb-tt-exe" value="C:\Program Files\teraterm5\ttpmacro.exe" placeholder="例: C:\Program Files\teraterm5\ttpmacro.exe" oninput="renderAcmeHookBuilder()" style="width:95%;" />
+                        <div class="muted">旧版例: <code>C:\Program Files (x86)\teraterm\ttpmacro.exe</code>（実行時は既定候補を自動フォールバック探索します）</div>
+                      </label>
                       <label id="acme-hb-tt-webroot-row">リモート Webroot パス:<br /><input id="acme-hb-tt-webroot" value="/var/www/html" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
                       <label id="acme-hb-tt-tsig-row" class="hidden">リモート TSIG 鍵パス（任意）:<br /><input id="acme-hb-tt-tsig" value="/etc/bind/acme-tsig.key" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
                     </div>
@@ -6012,8 +6015,8 @@
     }
 
     /**
-     * [buildTeraTermWrapperPs1] Tera Term マクロ（.ttl）を呼び出して終了を待機する PowerShell ラッパーを生成します。
-     * @param {string} macroExe - ttpmacro.exe パス
+     * [buildTeraTermWrapperPs1] Tera Term マクロ（.ttl）を自動フォールバック探索付きの ttpmacro.exe で呼び出して終了待機する PowerShell ラッパーを生成します。
+     * @param {string} macroExe - ユーザー指定の ttpmacro.exe パス
      * @param {string} ttlFileName - 呼び出す .ttl ファイル名
      * @param {string} phaseLabel - コメント表示用フェーズ名
      * @returns {string} PowerShell スクリプト本文
@@ -6022,10 +6025,19 @@
       return [
         `# JinraiFTPD ACME External Hook Wrapper - ${phaseLabel} (Tera Term)`,
         "$ErrorActionPreference = 'Stop'",
-        `$TtpMacro = '${escapePsSingleQuote(macroExe)}'`,
+        '$TtpMacroCandidates = @(',
+        `  '${escapePsSingleQuote(macroExe)}',`,
+        "  'C:\\Program Files\\teraterm5\\ttpmacro.exe',",
+        "  'C:\\Program Files (x86)\\teraterm5\\ttpmacro.exe',",
+        "  'C:\\Program Files (x86)\\teraterm\\ttpmacro.exe'",
+        ') | Select-Object -Unique',
+        '$TtpMacro = $TtpMacroCandidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
+        'if (-not $TtpMacro) {',
+        '  Write-Error "ttpmacro.exe が見つかりません。検索したパス: $($TtpMacroCandidates -join \', \')"',
+        '  exit 1',
+        '}',
         `$TtlPath  = Join-Path $PSScriptRoot '${escapePsSingleQuote(ttlFileName)}'`,
-        'if (-not (Test-Path -LiteralPath $TtpMacro)) { throw "ttpmacro.exe が見つかりません: $TtpMacro" }',
-        'if (-not (Test-Path -LiteralPath $TtlPath))  { throw "Tera Term マクロファイルが見つかりません: $TtlPath" }',
+        'if (-not (Test-Path -LiteralPath $TtlPath)) { Write-Error "Tera Term マクロファイルが見つかりません: $TtlPath"; exit 1 }',
         '$Domain = [string]$env:JINRAI_ACME_DOMAIN',
         '$Token  = [string]$env:JINRAI_ACME_TOKEN',
         '$Value  = [string]$env:JINRAI_ACME_VALUE',
@@ -6155,7 +6167,7 @@
           ];
         }
       } else if (tpl === 'TeraTermHttp01') {
-        const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files (x86)\\teraterm\\ttpmacro.exe';
+        const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files\\teraterm5\\ttpmacro.exe';
         const remoteWebroot = (v('acme-hb-tt-webroot').trim() || '/var/www/html').replace(/\/+$/, '') || '/';
         const conn = buildTeraTermConnectLine();
         files = [
@@ -6210,7 +6222,7 @@
           securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ（.ttl/.ps1）の NTFS/ACL 権限をサービス実行アカウントのみに限定してください（公開鍵認証を推奨します）。';
         }
       } else if (tpl === 'TeraTermDns01') {
-        const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files (x86)\\teraterm\\ttpmacro.exe';
+        const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files\\teraterm5\\ttpmacro.exe';
         const remoteTsig = v('acme-hb-tt-tsig').trim();
         const nsPrefix = remoteTsig ? `nsupdate -k '${escapePsSingleQuote(remoteTsig)}'` : 'nsupdate';
         const conn = buildTeraTermConnectLine();

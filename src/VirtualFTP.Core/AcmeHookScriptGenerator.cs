@@ -86,8 +86,8 @@ public sealed record AcmeHookScriptOptions
     /// <summary>Tera Term 公開鍵認証で使用する秘密鍵ファイルパス。</summary>
     public string TeraTermKeyFilePath { get; init; } = @"C:\JinraiFTPD\keys\id_ed25519";
 
-    /// <summary>ttpmacro.exe の実行ファイルパス。</summary>
-    public string TeraTermMacroExePath { get; init; } = @"C:\Program Files (x86)\teraterm\ttpmacro.exe";
+    /// <summary>ttpmacro.exe の実行ファイルパス（Tera Term 5 既定）。</summary>
+    public string TeraTermMacroExePath { get; init; } = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
 
     /// <summary>Tera Term HTTP-01 用：接続先 Linux サーバ上の Webroot パス。</summary>
     public string TeraTermRemoteWebrootPath { get; init; } = "/var/www/html";
@@ -133,6 +133,9 @@ public static class AcmeHookScriptGenerator
 
     /// <summary>既定のサーバー側フックスクリプト配置先ディレクトリ。</summary>
     public const string DefaultDeployDirectory = @"C:\JinraiFTPD\scripts";
+
+    /// <summary>Tera Term 5 における ttpmacro.exe の既定実行ファイルパス。</summary>
+    public const string DefaultTeraTermMacroExePath = @"C:\Program Files\teraterm5\ttpmacro.exe";
 
     /// <summary>
     /// [ResolveChallengeType] 指定テンプレートに対応する外部フックチャレンジ種別（dns-01 / http-01）を返します。
@@ -565,7 +568,7 @@ public static class AcmeHookScriptGenerator
 
     private static IReadOnlyList<AcmeHookGeneratedFile> GenerateTeraTermHttp01Files(AcmeHookScriptOptions opt)
     {
-        string macroExe = Fallback(opt.TeraTermMacroExePath, @"C:\Program Files (x86)\teraterm\ttpmacro.exe");
+        string macroExe = Fallback(opt.TeraTermMacroExePath, DefaultTeraTermMacroExePath);
         string remoteWebroot = Fallback(opt.TeraTermRemoteWebrootPath, "/var/www/html").TrimEnd('/');
         if (string.IsNullOrEmpty(remoteWebroot)) remoteWebroot = "/";
 
@@ -610,7 +613,7 @@ public static class AcmeHookScriptGenerator
 
     private static IReadOnlyList<AcmeHookGeneratedFile> GenerateTeraTermDns01Files(AcmeHookScriptOptions opt)
     {
-        string macroExe = Fallback(opt.TeraTermMacroExePath, @"C:\Program Files (x86)\teraterm\ttpmacro.exe");
+        string macroExe = Fallback(opt.TeraTermMacroExePath, DefaultTeraTermMacroExePath);
         string remoteTsig = opt.TeraTermRemoteTsigKeyPath?.Trim() ?? string.Empty;
         string nsupdateCmdPrefix = string.IsNullOrEmpty(remoteTsig)
             ? "nsupdate"
@@ -689,10 +692,19 @@ public static class AcmeHookScriptGenerator
         return
             $"# JinraiFTPD ACME External Hook Wrapper - {phaseLabel} (Tera Term)\n" +
             "$ErrorActionPreference = 'Stop'\n" +
-            "$TtpMacro = '" + EscapePsSingleQuote(macroExe) + "'\n" +
+            "$TtpMacroCandidates = @(\n" +
+            "  '" + EscapePsSingleQuote(macroExe) + "',\n" +
+            "  'C:\\Program Files\\teraterm5\\ttpmacro.exe',\n" +
+            "  'C:\\Program Files (x86)\\teraterm5\\ttpmacro.exe',\n" +
+            "  'C:\\Program Files (x86)\\teraterm\\ttpmacro.exe'\n" +
+            ") | Select-Object -Unique\n" +
+            "$TtpMacro = $TtpMacroCandidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_) } | Select-Object -First 1\n" +
+            "if (-not $TtpMacro) {\n" +
+            "  Write-Error \"ttpmacro.exe が見つかりません。検索したパス: $($TtpMacroCandidates -join ', ')\"\n" +
+            "  exit 1\n" +
+            "}\n" +
             "$TtlPath  = Join-Path $PSScriptRoot '" + EscapePsSingleQuote(ttlFileName) + "'\n" +
-            "if (-not (Test-Path -LiteralPath $TtpMacro)) { throw \"ttpmacro.exe が見つかりません: $TtpMacro\" }\n" +
-            "if (-not (Test-Path -LiteralPath $TtlPath))  { throw \"Tera Term マクロファイルが見つかりません: $TtlPath\" }\n" +
+            "if (-not (Test-Path -LiteralPath $TtlPath)) { Write-Error \"Tera Term マクロファイルが見つかりません: $TtlPath\"; exit 1 }\n" +
             "$Domain = [string]$env:JINRAI_ACME_DOMAIN\n" +
             "$Token  = [string]$env:JINRAI_ACME_TOKEN\n" +
             "$Value  = [string]$env:JINRAI_ACME_VALUE\n" +

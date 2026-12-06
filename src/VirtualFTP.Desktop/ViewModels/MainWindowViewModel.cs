@@ -1622,7 +1622,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsHookTeraTermKeyFile => !string.Equals(HookTeraTermAuthMode, "Password", StringComparison.OrdinalIgnoreCase);
 
     [ObservableProperty] private string _hookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519";
-    [ObservableProperty] private string _hookTeraTermMacroExePath = @"C:\Program Files (x86)\teraterm\ttpmacro.exe";
+    [ObservableProperty] private string _hookTeraTermMacroExePath = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
     [ObservableProperty] private string _hookTeraTermRemoteWebrootPath = "/var/www/html";
     [ObservableProperty] private string _hookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key";
     [ObservableProperty] private string _hookGenericChallengeType = "dns-01";

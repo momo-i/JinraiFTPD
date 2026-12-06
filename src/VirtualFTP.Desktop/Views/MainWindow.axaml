@@ -1812,8 +1812,9 @@
                             <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding HookTeraTermPort}" Width="120" HorizontalAlignment="Left" />
                             <TextBlock Text="SSH 認証方式 (KeyFile 推奨 / Password):" FontSize="12" Foreground="#94A3B8" />
                             <ComboBox ItemsSource="{Binding HookTeraTermAuthModeOptions}" SelectedItem="{Binding HookTeraTermAuthMode}" HorizontalAlignment="Stretch" />
-                            <TextBlock Text="ttpmacro.exe パス:" FontSize="12" Foreground="#94A3B8" />
-                            <TextBox Text="{Binding HookTeraTermMacroExePath}" />
+                            <TextBlock Text="ttpmacro.exe パス（Tera Term 5 既定）:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookTeraTermMacroExePath}" Watermark="例: C:\Program Files\teraterm5\ttpmacro.exe" />
+                            <TextBlock Text="旧版例: C:\Program Files (x86)\teraterm\ttpmacro.exe（実行時は自動フォールバック探索）" FontSize="10" Foreground="#94A3B8" TextWrapping="Wrap" />
                             <TextBlock Text="リモート TSIG 鍵パス（任意）:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplTeraTermDns01}" />
                             <TextBox Text="{Binding HookTeraTermRemoteTsigKeyPath}" IsVisible="{Binding IsHookTplTeraTermDns01}" />
                           </StackPanel>
