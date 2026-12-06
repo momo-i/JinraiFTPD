@@ -1277,6 +1277,8 @@ public static class ManagementResourceEndpoints
             AcmeOrderRequest req,
             VirtualFtpDbContext db,
             AcmeCertificateOrchestrator orchestrator,
+            AcmeVerificationProgressService progressService,
+            IServiceScopeFactory scopeFactory,
             IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
@@ -1286,17 +1288,72 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.OrderOrIssueAsync(
-                    req,
-                    db,
-                    audit,
-                    GetActorId(http),
-                    AuthEndpoints.GetClientIp(http),
-                    ct);
+                IReadOnlyList<string> normalizedDomains = (req.Domains ?? [])
+                    .Select(d => d.Trim().ToLowerInvariant())
+                    .Where(d => !string.IsNullOrWhiteSpace(d))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                int renewDays = req.RenewBeforeDays is >= 1 and <= 90 ? req.RenewBeforeDays : 30;
+                AcmeValidationResult val = TlsCertificateHelper.ValidateAcmeOrderRequest(
+                    req.AcmeProvider,
+                    req.CustomDirectoryUrl,
+                    req.Email,
+                    req.EabKid,
+                    req.EabHmacKey,
+                    normalizedDomains,
+                    req.Usage,
+                    req.ChallengeType,
+                    req.ChallengeConfig ?? new AcmeChallengeConfigModel(),
+                    renewDays);
+                if (!val.IsValid)
+                {
+                    return ToAcmeErrorResult(StatusCodes.Status400BadRequest, string.Join(" / ", val.Errors), null);
+                }
 
-                return outcome.IsSuccess && outcome.Data is not null
-                    ? Results.Json(outcome.Data, statusCode: outcome.StatusCode)
-                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+                if (string.Equals(req.ChallengeType?.Trim(), "Dns01Manual", StringComparison.Ordinal))
+                {
+                    AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.OrderOrIssueAsync(
+                        req,
+                        db,
+                        audit,
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        ct);
+
+                    return outcome.IsSuccess && outcome.Data is not null
+                        ? Results.Json(outcome.Data, statusCode: outcome.StatusCode)
+                        : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+                }
+
+                string actorId = GetActorId(http);
+                string sourceIp = AuthEndpoints.GetClientIp(http);
+                (_, AcmeVerificationProgressResponse progress) = progressService.StartOrAttachJob(
+                    "AcmeOrder",
+                    certificateId: null,
+                    normalizedDomains.FirstOrDefault(),
+                    expectedTxtRecordName: null,
+                    expectedTxtValue: null,
+                    AcmeV2Client.DefaultAuthorizationPollTimeoutSeconds,
+                    async (reporter, jobCt) =>
+                    {
+                        using IServiceScope scope = scopeFactory.CreateScope();
+                        VirtualFtpDbContext jobDb = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+                        IAuditLogService jobAudit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+                        AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.OrderOrIssueAsync(
+                            req,
+                            jobDb,
+                            jobAudit,
+                            actorId,
+                            sourceIp,
+                            jobCt,
+                            reporter);
+                        return new AcmeBackgroundJobResult(
+                            outcome.IsSuccess,
+                            outcome.Data?.Message ?? outcome.ErrorMessage,
+                            outcome.ErrorDetails);
+                    });
+
+                return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1405,6 +1462,7 @@ public static class ManagementResourceEndpoints
         group.MapDelete("/certificates/acme/wizard-draft", async (
             VirtualFtpDbContext db,
             AcmeWizardDraftService draftService,
+            AcmeVerificationProgressService progressService,
             IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
@@ -1414,6 +1472,7 @@ public static class ManagementResourceEndpoints
 
             try
             {
+                bool progressCleared = progressService.ClearAndCancelIfRunning();
                 bool cleared = await draftService.AbortDraftAsync(
                     db,
                     audit,
@@ -1421,7 +1480,7 @@ public static class ManagementResourceEndpoints
                     AuthEndpoints.GetClientIp(http),
                     ct);
 
-                return Results.Ok(new { aborted = true, cleared });
+                return Results.Ok(new { aborted = true, cleared, progressCleared });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1433,12 +1492,56 @@ public static class ManagementResourceEndpoints
             }
         });
 
+        group.MapGet("/certificates/acme/verification-progress", (
+            AcmeVerificationProgressService progressService,
+            HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            try
+            {
+                return Results.Ok(progressService.GetProgress());
+            }
+            catch (Exception ex)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"ACME 検証進捗情報の取得に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
+        });
+
+        group.MapDelete("/certificates/acme/verification-progress", (
+            AcmeVerificationProgressService progressService,
+            HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            try
+            {
+                bool cleared = progressService.ClearAndCancelIfRunning();
+                return Results.Ok(new { cleared, progress = progressService.GetProgress() });
+            }
+            catch (Exception ex)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"ACME 検証進捗情報のクリアに失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
+        });
+
         group.MapPost("/certificates/{id:guid}/acme/complete", async (
             Guid id,
             AcmeCompleteDnsRequest? req,
             VirtualFtpDbContext db,
             AcmeCertificateOrchestrator orchestrator,
-            IAuditLogService audit,
+            AcmeVerificationProgressService progressService,
+            IServiceScopeFactory scopeFactory,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -1447,24 +1550,50 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.CompleteDns01Async(
-                    id,
-                    req?.ApplyImmediately ?? true,
-                    db,
-                    audit,
-                    GetActorId(http),
-                    AuthEndpoints.GetClientIp(http),
-                    ct);
+                (bool canStart, int errStatus, AcmeOperationErrorResponse? errDetails, string? targetDomain, string? txtName, string? txtVal) =
+                    await orchestrator.ValidateDns01PendingForStartAsync(id, db, ct);
+                if (!canStart)
+                {
+                    return ToAcmeErrorResult(errStatus, errDetails?.Message, errDetails);
+                }
 
-                return outcome.IsSuccess
-                    ? Results.Ok(outcome.Data)
-                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+                bool applyImmediately = req?.ApplyImmediately ?? true;
+                string actorId = GetActorId(http);
+                string sourceIp = AuthEndpoints.GetClientIp(http);
+                (_, AcmeVerificationProgressResponse progress) = progressService.StartOrAttachJob(
+                    "Dns01Complete",
+                    id,
+                    targetDomain,
+                    txtName,
+                    txtVal,
+                    AcmeV2Client.DefaultAuthorizationPollTimeoutSeconds,
+                    async (reporter, jobCt) =>
+                    {
+                        using IServiceScope scope = scopeFactory.CreateScope();
+                        VirtualFtpDbContext jobDb = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+                        IAuditLogService jobAudit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+                        AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.CompleteDns01Async(
+                            id,
+                            applyImmediately,
+                            jobDb,
+                            jobAudit,
+                            actorId,
+                            sourceIp,
+                            jobCt,
+                            reporter);
+                        return new AcmeBackgroundJobResult(
+                            outcome.IsSuccess,
+                            outcome.Data?.Message ?? outcome.ErrorMessage,
+                            outcome.ErrorDetails);
+                    });
+
+                return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"DNS-01 検証完了処理中にエラーが発生しました: {ex.Message}",
+                    $"DNS-01 検証完了ジョブの開始中にエラーが発生しました: {ex.Message}",
                     null,
                     ex);
             }
@@ -1512,6 +1641,8 @@ public static class ManagementResourceEndpoints
             CertificateReissueRequest? req,
             VirtualFtpDbContext db,
             AcmeCertificateOrchestrator orchestrator,
+            AcmeVerificationProgressService progressService,
+            IServiceScopeFactory scopeFactory,
             IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
@@ -1521,19 +1652,66 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
-                    id,
-                    req?.ApplyAfterReissue ?? true,
-                    isAutoRenew: false,
-                    db,
-                    audit,
-                    GetActorId(http),
-                    AuthEndpoints.GetClientIp(http),
-                    ct);
+                CertificateEntity? target = await db.Certificates.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+                if (target is null)
+                {
+                    return ToAcmeErrorResult(StatusCodes.Status404NotFound, "指定された証明書が見つかりません。", null);
+                }
 
-                return outcome.IsSuccess
-                    ? Results.Ok(outcome.Data)
-                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+                if (!string.Equals(target.SourceType, "Acme", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ToAcmeErrorResult(StatusCodes.Status400BadRequest, "手動インポート証明書は自動再取得の対象外です。", null);
+                }
+
+                if (string.Equals(target.ChallengeType, "Dns01Manual", StringComparison.Ordinal))
+                {
+                    AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
+                        id,
+                        req?.ApplyAfterReissue ?? true,
+                        isAutoRenew: false,
+                        db,
+                        audit,
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        ct);
+
+                    return outcome.IsSuccess
+                        ? Results.Ok(outcome.Data)
+                        : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+                }
+
+                bool applyAfter = req?.ApplyAfterReissue ?? true;
+                string actorId = GetActorId(http);
+                string sourceIp = AuthEndpoints.GetClientIp(http);
+                (_, AcmeVerificationProgressResponse progress) = progressService.StartOrAttachJob(
+                    "AcmeReissue",
+                    id,
+                    target.Subject?.Replace("CN=", string.Empty, StringComparison.OrdinalIgnoreCase),
+                    expectedTxtRecordName: null,
+                    expectedTxtValue: null,
+                    AcmeV2Client.DefaultAuthorizationPollTimeoutSeconds,
+                    async (reporter, jobCt) =>
+                    {
+                        using IServiceScope scope = scopeFactory.CreateScope();
+                        VirtualFtpDbContext jobDb = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+                        IAuditLogService jobAudit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+                        AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
+                            id,
+                            applyAfter,
+                            isAutoRenew: false,
+                            jobDb,
+                            jobAudit,
+                            actorId,
+                            sourceIp,
+                            jobCt,
+                            reporter);
+                        return new AcmeBackgroundJobResult(
+                            outcome.IsSuccess,
+                            outcome.Data?.Message ?? outcome.ErrorMessage,
+                            outcome.ErrorDetails);
+                    });
+
+                return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

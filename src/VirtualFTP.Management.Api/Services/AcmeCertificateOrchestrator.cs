@@ -226,7 +226,8 @@ public sealed class AcmeCertificateOrchestrator
         IAuditLogService audit,
         string actorId,
         string sourceIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        AcmeProgressReporter? progressReporter = null)
     {
         IReadOnlyList<string> domains = (req.Domains ?? [])
             .Select(d => d.Trim().ToLowerInvariant())
@@ -266,7 +267,12 @@ public sealed class AcmeCertificateOrchestrator
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
         var diagnosticLogs = new List<string>();
-        void LogDiag(string msg) => diagnosticLogs.Add($"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}");
+        void LogDiag(string msg)
+        {
+            string line = $"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}";
+            diagnosticLogs.Add(line);
+            progressReporter?.AppendLog(line);
+        }
 
         try
         {
@@ -356,6 +362,7 @@ public sealed class AcmeCertificateOrchestrator
                 challengeType,
                 cfg,
                 LogDiag,
+                progressReporter,
                 ct);
 
             CertificateMetadataPreview meta = TlsCertificateHelper.ParseCertificatePem(certPem)
@@ -445,6 +452,50 @@ public sealed class AcmeCertificateOrchestrator
     }
 
     /// <summary>
+    /// [ValidateDns01PendingForStartAsync] DNS-01 バックグラウンド検証開始前の待機状態および設定妥当性を軽量検証します。
+    /// </summary>
+    /// <param name="certificateId">対象証明書 ID。</param>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>開始可否・エラー詳細・対象ドメインおよび期待 TXT 情報のタプル。</returns>
+    public async Task<(
+        bool CanStart,
+        int ErrorStatusCode,
+        AcmeOperationErrorResponse? Error,
+        string? TargetDomain,
+        string? ExpectedTxtRecordName,
+        string? ExpectedTxtValue)> ValidateDns01PendingForStartAsync(
+        Guid certificateId,
+        VirtualFtpDbContext db,
+        CancellationToken ct = default)
+    {
+        CertificateEntity? entity = await db.Certificates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == certificateId, ct);
+        if (entity is null)
+        {
+            const string msg = "指定された証明書が見つかりません。";
+            return (false, StatusCodes.Status404NotFound, new AcmeOperationErrorResponse(msg, msg), null, null, null);
+        }
+
+        if (!string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase))
+        {
+            string msg = $"この証明書は DNS-01 チャレンジ待機状態ではありません（現在: {entity.Status}）。";
+            return (false, StatusCodes.Status400BadRequest, new AcmeOperationErrorResponse(msg, msg, AcmeStatus: entity.Status), null, null, null);
+        }
+
+        PendingDnsOrderState? pending = DeserializePendingOrder(entity.PendingOrderJson);
+        if (pending is null || string.IsNullOrWhiteSpace(pending.FinalizeUrl) || pending.Challenges is not { Count: > 0 })
+        {
+            const string msg = "待機中の DNS-01 オーダー情報が見つかりません。ウィザードを中止して再作成してください。";
+            return (false, StatusCodes.Status400BadRequest, new AcmeOperationErrorResponse(msg, msg), null, null, null);
+        }
+
+        PendingDnsChallengeItem primary = pending.Challenges[0];
+        return (true, StatusCodes.Status200OK, null, primary.Domain, primary.RecordName, primary.TxtValue);
+    }
+
+    /// <summary>
     /// [CompleteDns01Async] PendingChallenge 状態の DNS-01 手動証明書についてチャレンジ検証と証明書発行（ステップ 2）を完了します。
     /// </summary>
     /// <remarks>
@@ -457,10 +508,16 @@ public sealed class AcmeCertificateOrchestrator
         IAuditLogService audit,
         string actorId,
         string sourceIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        AcmeProgressReporter? progressReporter = null)
     {
         var diagnosticLogs = new List<string>();
-        void LogDiag(string msg) => diagnosticLogs.Add($"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}");
+        void LogDiag(string msg)
+        {
+            string line = $"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}";
+            diagnosticLogs.Add(line);
+            progressReporter?.AppendLog(line);
+        }
 
         CertificateEntity? entity = null;
         PendingDnsChallengeItem? primaryChallenge = null;
@@ -502,6 +559,7 @@ public sealed class AcmeCertificateOrchestrator
             }
 
             primaryChallenge = pending.Challenges[0];
+            progressReporter?.SetTargetInfo(primaryChallenge.Domain, primaryChallenge.RecordName, primaryChallenge.TxtValue);
             LogDiag($"待機オーダーを復元しました (challenges={pending.Challenges.Count}, primaryDomain={primaryChallenge.Domain}, txtRecord={primaryChallenge.RecordName})");
 
             IReadOnlyList<string> domains = DeserializeStringArray(entity.DomainsJson);
@@ -550,7 +608,8 @@ public sealed class AcmeCertificateOrchestrator
                 ct,
                 LogDiag,
                 _pollTimeout,
-                _pollInterval);
+                _pollInterval,
+                (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
 
             var orderDesc = new AcmeOrderDescriptor(pending.OrderUrl, "ready", pending.FinalizeUrl, authzUrls);
             (string certPem, string keyPem) = await _acmeClient.FinalizeAndDownloadCertificateAsync(
@@ -561,7 +620,8 @@ public sealed class AcmeCertificateOrchestrator
                 ct,
                 LogDiag,
                 _pollTimeout,
-                _pollInterval);
+                _pollInterval,
+                (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
 
             CertificateMetadataPreview meta = TlsCertificateHelper.ParseCertificatePem(certPem)
                 ?? throw new InvalidOperationException("発行された証明書の PEM 解析に失敗しました。");
@@ -862,10 +922,16 @@ public sealed class AcmeCertificateOrchestrator
         IAuditLogService audit,
         string actorId,
         string sourceIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        AcmeProgressReporter? progressReporter = null)
     {
         var diagnosticLogs = new List<string>();
-        void LogDiag(string msg) => diagnosticLogs.Add($"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}");
+        void LogDiag(string msg)
+        {
+            string line = $"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}";
+            diagnosticLogs.Add(line);
+            progressReporter?.AppendLog(line);
+        }
         string auditAction = isAutoRenew ? "CERT_AUTO_RENEW" : "CERT_REISSUE";
         string? primaryDomain = null;
 
@@ -944,6 +1010,7 @@ public sealed class AcmeCertificateOrchestrator
                 challengeType,
                 cfg,
                 LogDiag,
+                progressReporter,
                 ct);
 
             CertificateMetadataPreview meta = TlsCertificateHelper.ParseCertificatePem(certPem)
@@ -1120,6 +1187,7 @@ public sealed class AcmeCertificateOrchestrator
         string challengeType,
         AcmeChallengeConfigModel cfg,
         Action<string>? diagnosticLog,
+        AcmeProgressReporter? progressReporter,
         CancellationToken ct)
     {
         var registeredTokens = new List<string>();
@@ -1213,7 +1281,8 @@ public sealed class AcmeCertificateOrchestrator
                 ct,
                 diagnosticLog,
                 _pollTimeout,
-                _pollInterval);
+                _pollInterval,
+                (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
             return await _acmeClient.FinalizeAndDownloadCertificateAsync(
                 dir,
                 account,
@@ -1222,7 +1291,8 @@ public sealed class AcmeCertificateOrchestrator
                 ct,
                 diagnosticLog,
                 _pollTimeout,
-                _pollInterval);
+                _pollInterval,
+                (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
         }
         finally
         {

@@ -505,6 +505,31 @@ public sealed record DesktopAcmeOperationError(
     IReadOnlyList<string>? DiagnosticLogs = null);
 
 /// <summary>
+/// ACME バックグラウンド検証・発行ジョブのリアルタイム進捗状態を表すレコードです。
+/// </summary>
+public sealed record DesktopAcmeVerificationProgress(
+    bool HasProgress,
+    string? JobId = null,
+    string? Status = null,
+    string? OperationType = null,
+    Guid? CertificateId = null,
+    DateTimeOffset? StartedAtUtc = null,
+    DateTimeOffset? UpdatedAtUtc = null,
+    int ElapsedSeconds = 0,
+    int TimeoutSeconds = 180,
+    int CurrentAttempt = 0,
+    string? LastAcmeStatus = null,
+    string? TargetDomain = null,
+    string? ExpectedTxtRecordName = null,
+    string? ExpectedTxtValue = null,
+    string? SummaryMessage = null,
+    string? ErrorSummary = null,
+    string? AcmeErrorType = null,
+    string? AcmeErrorDetail = null,
+    IReadOnlyList<string>? DiagnosticLogs = null,
+    bool AlreadyRunning = false);
+
+/// <summary>
 /// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
 /// </summary>
 public sealed record DesktopAdminUser(
@@ -635,6 +660,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public string? LastErrorMessage { get; private set; }
     /// <summary>直近の ACME 操作で取得された構造化エラー詳細（CA エラー・診断ログ等）を取得します。</summary>
     public DesktopAcmeOperationError? LastAcmeError { get; private set; }
+    /// <summary>直近の ACME 開始操作がバックグラウンド実行（202 Accepted）となった場合の進捗情報を取得します。</summary>
+    public DesktopAcmeVerificationProgress? LastStartedAcmeProgress { get; private set; }
     /// <summary>認証済み状態で 401 Unauthorized 応答を受信した際に呼び出されるコールバックを取得または設定します。</summary>
     public Action? OnUnauthorized { get; set; }
     /// <summary>サーバーとの通信断または 502/503/504 エラーを検知した際に呼び出されるコールバックを取得または設定します。</summary>
@@ -2114,6 +2141,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     {
         LastErrorMessage = null;
         LastAcmeError = null;
+        LastStartedAcmeProgress = null;
         try
         {
             HttpResponseMessage resp = await SendCheckedAsync(
@@ -2126,6 +2154,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 CheckUnauthorized(resp);
                 LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
                 LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.Accepted)
+            {
+                LastStartedAcmeProgress = await resp.Content.ReadFromJsonAsync<DesktopAcmeVerificationProgress>(cancellationToken: ct);
                 return null;
             }
 
@@ -2241,12 +2275,51 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
+    /// [GetAcmeVerificationProgressAsync] 現在実行中または直近終了した ACME 検証進捗情報を取得します。
+    /// </summary>
+    public async Task<DesktopAcmeVerificationProgress?> GetAcmeVerificationProgressAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.GetAsync("/api/v1/certificates/acme/verification-progress", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAcmeVerificationProgress>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [ClearAcmeVerificationProgressAsync] 保持中の ACME 検証進捗情報をクリアし、実行中の場合は安全にキャンセルします。
+    /// </summary>
+    public async Task<bool> ClearAcmeVerificationProgressAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.DeleteAsync("/api/v1/certificates/acme/verification-progress", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// [CompleteAcmeDns01Async] PendingChallenge 状態の DNS-01 手動証明書について検証および発行完了を実行します。
     /// </summary>
     public async Task<DesktopAcmeOrderResult?> CompleteAcmeDns01Async(Guid certificateId, bool applyImmediately, CancellationToken ct = default)
     {
         LastErrorMessage = null;
         LastAcmeError = null;
+        LastStartedAcmeProgress = null;
         try
         {
             HttpResponseMessage resp = await SendCheckedAsync(
@@ -2259,6 +2332,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 CheckUnauthorized(resp);
                 LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
                 LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.Accepted)
+            {
+                LastStartedAcmeProgress = await resp.Content.ReadFromJsonAsync<DesktopAcmeVerificationProgress>(cancellationToken: ct);
                 return null;
             }
 
@@ -2331,6 +2410,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     {
         LastErrorMessage = null;
         LastAcmeError = null;
+        LastStartedAcmeProgress = null;
         try
         {
             HttpResponseMessage resp = await SendCheckedAsync(
@@ -2343,6 +2423,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 CheckUnauthorized(resp);
                 LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
                 LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.Accepted)
+            {
+                LastStartedAcmeProgress = await resp.Content.ReadFromJsonAsync<DesktopAcmeVerificationProgress>(cancellationToken: ct);
                 return null;
             }
 

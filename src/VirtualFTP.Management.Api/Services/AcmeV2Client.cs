@@ -106,6 +106,9 @@ public sealed class AcmeProblemException : Exception
 /// </summary>
 public sealed class AcmeV2Client
 {
+    /// <summary>ACME Authorization ポーリングの既定タイムアウト上限秒数（180 秒 / 3 分）。</summary>
+    public const int DefaultAuthorizationPollTimeoutSeconds = 180;
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -422,15 +425,16 @@ public sealed class AcmeV2Client
     }
 
     /// <summary>
-    /// [WaitForAuthorizationsValidAsync] すべての Authorization が <c>valid</c> になるまで非同期でポーリング待機します。
+    /// [WaitForAuthorizationsValidAsync] すべての Authorization が <c>valid</c> になるまで適応間隔で非同期ポーリング待機します。
     /// </summary>
     /// <param name="directory">ACME ディレクトリ情報。</param>
     /// <param name="account">アカウント状態。</param>
     /// <param name="authzUrls">待機対象の Authorization URL 一覧。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
-    /// <param name="pollTimeout">最大ポーリング待機時間（省略時は 60 秒）。</param>
-    /// <param name="pollInterval">ポーリング間隔（省略時は 2 秒）。</param>
+    /// <param name="pollTimeout">最大ポーリング待機時間（省略時は 180 秒）。</param>
+    /// <param name="pollInterval">固定ポーリング間隔（省略時は開始 30 秒まで 2.5 秒、以降 5 秒の適応間隔）。</param>
+    /// <param name="onPollAttempt">試行ごとの試行回数・ドメイン・ステータス通知コールバック（任意）。</param>
     public async Task WaitForAuthorizationsValidAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
@@ -438,12 +442,13 @@ public sealed class AcmeV2Client
         CancellationToken ct = default,
         Action<string>? diagnosticLog = null,
         TimeSpan? pollTimeout = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        Action<int, string?, string>? onPollAttempt = null)
     {
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
-        TimeSpan effectiveTimeout = pollTimeout ?? TimeSpan.FromSeconds(60);
-        TimeSpan effectiveInterval = pollInterval ?? TimeSpan.FromSeconds(2);
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.Add(effectiveTimeout);
+        TimeSpan effectiveTimeout = pollTimeout ?? TimeSpan.FromSeconds(DefaultAuthorizationPollTimeoutSeconds);
+        DateTimeOffset startedAt = DateTimeOffset.UtcNow;
+        DateTimeOffset deadline = startedAt.Add(effectiveTimeout);
 
         foreach (string authzUrl in authzUrls)
         {
@@ -469,6 +474,7 @@ public sealed class AcmeV2Client
                 string status = root.TryGetProperty("status", out JsonElement st) ? st.GetString() ?? string.Empty : string.Empty;
                 string? authzDomain = ExtractAuthorizationDomain(root);
                 diagnosticLog?.Invoke($"Authorization ポーリング試行 #{attempt}: domain={authzDomain ?? "-"}, status={status}");
+                onPollAttempt?.Invoke(attempt, authzDomain, status);
 
                 if (string.Equals(status, "valid", StringComparison.OrdinalIgnoreCase))
                 {
@@ -488,13 +494,26 @@ public sealed class AcmeV2Client
                         targetDomain: authzDomain);
                 }
 
-                if (DateTimeOffset.UtcNow >= deadline)
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                if (now >= deadline)
                 {
                     diagnosticLog?.Invoke($"Authorization 検証ポーリングが {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました (domain={authzDomain ?? "-"}, lastStatus={status})");
-                    throw new TimeoutException($"ACME ドメイン所有権の検証待機がタイムアウトしました（最終ステータス: {status}）。");
+                    throw new TimeoutException($"ACME ドメイン所有権の検証待機が {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました（最終ステータス: {status}）。ZeroSSL 等の CA 側で検証に時間がかかっている場合があります。");
                 }
 
-                await Task.Delay(effectiveInterval, ct);
+                TimeSpan delay = pollInterval ?? (now - startedAt < TimeSpan.FromSeconds(30)
+                    ? TimeSpan.FromMilliseconds(2500)
+                    : TimeSpan.FromSeconds(5));
+                TimeSpan remaining = deadline - now;
+                if (delay > remaining)
+                {
+                    delay = remaining;
+                }
+
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, ct);
+                }
             }
         }
     }
@@ -508,8 +527,9 @@ public sealed class AcmeV2Client
     /// <param name="domains">CSR の SAN に含めるドメイン一覧。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
-    /// <param name="pollTimeout">最大オーダー待機時間（省略時は 45 秒）。</param>
+    /// <param name="pollTimeout">最大オーダー待機時間（省略時は 60 秒）。</param>
     /// <param name="pollInterval">ポーリング間隔（省略時は 2 秒）。</param>
+    /// <param name="onPollAttempt">オーダー確認ごとの通知コールバック（任意）。</param>
     /// <returns>発行された証明書 PEM チェーンと PKCS#8 秘密鍵 PEM のタプル。</returns>
     public async Task<(string CertPem, string PrivateKeyPem)> FinalizeAndDownloadCertificateAsync(
         AcmeDirectoryInfo directory,
@@ -519,7 +539,8 @@ public sealed class AcmeV2Client
         CancellationToken ct = default,
         Action<string>? diagnosticLog = null,
         TimeSpan? pollTimeout = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        Action<int, string?, string>? onPollAttempt = null)
     {
         diagnosticLog?.Invoke($"RSA-2048 CSR を生成し Finalize 要求を送信します (対象: {string.Join(", ", domains)})");
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
@@ -564,7 +585,7 @@ public sealed class AcmeV2Client
         }
 
         string? certificateUrl = null;
-        TimeSpan effectiveTimeout = pollTimeout ?? TimeSpan.FromSeconds(45);
+        TimeSpan effectiveTimeout = pollTimeout ?? TimeSpan.FromSeconds(60);
         TimeSpan effectiveInterval = pollInterval ?? TimeSpan.FromSeconds(2);
         DateTimeOffset deadline = DateTimeOffset.UtcNow.Add(effectiveTimeout);
         string currentOrderJson = finRes.Body;
@@ -578,6 +599,7 @@ public sealed class AcmeV2Client
                 JsonElement root = doc.RootElement;
                 string status = root.TryGetProperty("status", out JsonElement st) ? st.GetString() ?? string.Empty : string.Empty;
                 diagnosticLog?.Invoke($"Order 状態確認 #{orderAttempt}: status={status}");
+                onPollAttempt?.Invoke(orderAttempt, domains.FirstOrDefault(), $"order:{status}");
                 if (string.Equals(status, "valid", StringComparison.OrdinalIgnoreCase) &&
                     root.TryGetProperty("certificate", out JsonElement certEl) &&
                     certEl.GetString() is { } certUrl &&

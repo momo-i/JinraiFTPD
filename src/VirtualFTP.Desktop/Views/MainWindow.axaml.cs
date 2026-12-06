@@ -47,6 +47,9 @@ public sealed partial class MainWindow : Window
                 vm.FocusPasskeyMfaButton = () => Dispatcher.UIThread.Post(
                     () => PasskeyMfaButton?.Focus(),
                     DispatcherPriority.Loaded);
+                vm.ScrollAcmeProgressLogsToEnd = () => Dispatcher.UIThread.Post(
+                    () => AcmeProgressLogsScrollViewer?.ScrollToEnd(),
+                    DispatcherPriority.Background);
                 vm.PickTextFileAsync = async title =>
                 {
                     if (!StorageProvider.CanOpen) return null;

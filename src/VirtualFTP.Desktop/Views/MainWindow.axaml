@@ -1409,6 +1409,76 @@
             </StackPanel>
           </Expander>
 
+          <!-- ACME 検証バックグラウンド進捗パネル -->
+          <Border Background="#0F172A"
+                  BorderBrush="#38BDF8"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="12"
+                  IsVisible="{Binding HasAcmeProgress}">
+            <StackPanel Spacing="8">
+              <DockPanel>
+                <Button DockPanel.Dock="Right"
+                        Content="進捗をクリア"
+                        Command="{Binding ClearAcmeVerificationProgressCommand}"
+                        IsEnabled="{Binding CanClearAcmeProgress}"
+                        Padding="8,3"
+                        FontSize="11" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="ACME 検証進捗" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                  <Border Background="{Binding AcmeProgressBadgeBackground}" CornerRadius="4" Padding="6,2">
+                    <TextBlock Text="{Binding AcmeProgressStatusLabel}" Foreground="{Binding AcmeProgressBadgeForeground}" FontSize="11" FontWeight="SemiBold" />
+                  </Border>
+                </StackPanel>
+              </DockPanel>
+
+              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
+                <TextBlock Grid.Column="0" Text="{Binding AcmeProgressTargetDomain, StringFormat='対象ドメイン: {0}'}" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding AcmeProgressAttemptDisplay, StringFormat='試行回数: {0}'}" Foreground="#F8FAFC" FontSize="11" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="2" Text="{Binding AcmeProgressElapsedDisplay, StringFormat='経過時間: {0}'}" Foreground="#F8FAFC" FontSize="11" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="3" Text="{Binding AcmeProgressLastAcmeStatus, StringFormat='ACME ステータス: {0}'}" Foreground="#7DD3FC" FontFamily="Consolas" FontSize="11" />
+              </Grid>
+
+              <ProgressBar Minimum="0"
+                           Maximum="100"
+                           Value="{Binding AcmeProgressPercent}"
+                           Foreground="{Binding AcmeProgressBarColor}"
+                           Height="8" />
+
+              <Border Background="#450A0A"
+                      BorderBrush="#EF4444"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="8"
+                      IsVisible="{Binding HasAcmeProgressErrorGuidance}">
+                <TextBlock Text="{Binding AcmeProgressErrorGuidance}" Foreground="#FECACA" FontSize="11" TextWrapping="Wrap" />
+              </Border>
+
+              <DockPanel>
+                <Button DockPanel.Dock="Right"
+                        Content="ログをコピー"
+                        Command="{Binding CopyAcmeProgressLogsCommand}"
+                        Padding="8,3"
+                        FontSize="11" />
+                <TextBlock Text="時系列診断ログ" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" />
+              </DockPanel>
+
+              <Border Background="#020617" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="6">
+                <ScrollViewer x:Name="AcmeProgressLogsScrollViewer" MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                  <TextBox Text="{Binding AcmeProgressLogsText, Mode=OneWay}"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           FontFamily="Consolas"
+                           FontSize="11"
+                           Foreground="#E2E8F0"
+                           Background="#020617"
+                           BorderThickness="0"
+                           TextWrapping="Wrap" />
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- 上段: 現在適用中の証明書ステータス (2 カード横並び) -->
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
             <Border Grid.Column="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">

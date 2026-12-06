@@ -1099,3 +1099,48 @@ public sealed record AcmeOperationErrorResponse(
     string? ExpectedTxtValue = null,
     IReadOnlyList<string>? DiagnosticLogs = null);
 
+/// <summary>
+/// [AcmeVerificationProgressResponse] ACME バックグラウンド検証・取得ジョブのリアルタイム進捗と診断ログを表す応答 DTO です。
+/// </summary>
+/// <param name="HasProgress">保持中の進捗状態が存在する場合は <see langword="true"/>。</param>
+/// <param name="JobId">実行ジョブ識別子。</param>
+/// <param name="Status">ジョブ状態（<c>Running</c> / <c>Succeeded</c> / <c>Failed</c> / <c>Cancelled</c>）。</param>
+/// <param name="OperationType">実行種別（<c>Dns01Complete</c> / <c>AcmeOrder</c> / <c>AcmeReissue</c>）。</param>
+/// <param name="CertificateId">関連証明書 ID（存在する場合）。</param>
+/// <param name="StartedAtUtc">開始日時（UTC）。</param>
+/// <param name="UpdatedAtUtc">最終更新日時（UTC）。</param>
+/// <param name="ElapsedSeconds">経過秒数。</param>
+/// <param name="TimeoutSeconds">ポーリングタイムアウト上限秒数（規定 180 秒）。</param>
+/// <param name="CurrentAttempt">最新の Authorization / Order ポーリング試行回数。</param>
+/// <param name="LastAcmeStatus">CA から最後に受信した ACME ステータス（例：<c>pending</c> / <c>valid</c> / <c>invalid</c>）。</param>
+/// <param name="TargetDomain">検証対象ドメイン名。</param>
+/// <param name="ExpectedTxtRecordName">期待される DNS TXT レコード名。</param>
+/// <param name="ExpectedTxtValue">期待される DNS TXT レコード値。</param>
+/// <param name="SummaryMessage">完了または実行状況を表す日本語メッセージ。</param>
+/// <param name="ErrorSummary">失敗時の日本語要約メッセージ。</param>
+/// <param name="AcmeErrorType">CA が返却したエラー種別。</param>
+/// <param name="AcmeErrorDetail">CA が返却したエラー詳細文。</param>
+/// <param name="DiagnosticLogs">時系列診断ログ配列。</param>
+/// <param name="AlreadyRunning">既に実行中のジョブが存在したため既存ジョブへアタッチした場合は <see langword="true"/>。</param>
+public sealed record AcmeVerificationProgressResponse(
+    bool HasProgress,
+    string? JobId = null,
+    string? Status = null,
+    string? OperationType = null,
+    Guid? CertificateId = null,
+    DateTimeOffset? StartedAtUtc = null,
+    DateTimeOffset? UpdatedAtUtc = null,
+    int ElapsedSeconds = 0,
+    int TimeoutSeconds = 180,
+    int CurrentAttempt = 0,
+    string? LastAcmeStatus = null,
+    string? TargetDomain = null,
+    string? ExpectedTxtRecordName = null,
+    string? ExpectedTxtValue = null,
+    string? SummaryMessage = null,
+    string? ErrorSummary = null,
+    string? AcmeErrorType = null,
+    string? AcmeErrorDetail = null,
+    IReadOnlyList<string>? DiagnosticLogs = null,
+    bool AlreadyRunning = false);
+

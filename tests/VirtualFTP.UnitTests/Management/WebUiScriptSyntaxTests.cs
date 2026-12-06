@@ -52,11 +52,17 @@ public sealed partial class WebUiScriptSyntaxTests
 
         string combined = string.Join("\n", scripts.Select(s => s.Content));
         combined.Should().Contain("function showCertFeedback(");
+        combined.Should().Contain("function getDisplayTimeZoneLabel(");
         combined.Should().Contain("async function api(");
         combined.Should().Contain("function showScreen(");
         combined.Should().Contain("async function doLogin(");
         combined.Should().Contain("async function loadCerts(");
         combined.Should().Contain("async function completeAcmeDns01(");
+        combined.Should().Contain("async function refreshAcmeVerificationProgress(");
+        combined.Should().Contain("async function clearAcmeVerificationProgress(");
+        combined.Should().Contain("function renderAcmeProgressPanel(");
+        combined.Should().Contain("function startAcmeProgressPolling(");
+        combined.Should().Contain("function pauseAcmeProgressPolling(");
     }
 
     /// <summary>

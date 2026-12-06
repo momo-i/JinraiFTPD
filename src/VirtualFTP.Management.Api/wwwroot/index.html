@@ -1129,6 +1129,32 @@
           <pre id="cert-error-details-pre" style="margin-top:8px;max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px;color:#fecaca;"></pre>
         </details>
 
+        <!-- ACME 検証バックグラウンド進捗パネル -->
+        <div id="acme-progress-panel" class="card hidden" style="margin-bottom:14px;padding:12px;border:1px solid #38bdf8;background:#0f172a;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="color:#7dd3fc;">ACME 検証進捗</strong>
+              <span id="acme-prog-badge" class="health-badge health-warn">検証実行中...</span>
+            </div>
+            <button type="button" id="btn-acme-prog-clear" class="small" onclick="clearAcmeVerificationProgress()">進捗をクリア</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 12px;font-size:12px;margin-bottom:8px;">
+            <div><span class="muted">対象ドメイン:</span> <code id="acme-prog-domain">-</code></div>
+            <div><span class="muted">試行回数:</span> <strong id="acme-prog-attempt">#0</strong></div>
+            <div><span class="muted">経過時間:</span> <strong id="acme-prog-elapsed">0 秒 / 180 秒</strong></div>
+            <div><span class="muted">最新 ACME ステータス:</span> <code id="acme-prog-acme-status">-</code></div>
+          </div>
+          <div style="height:8px;width:100%;background:#1e293b;border-radius:999px;overflow:hidden;border:1px solid #334155;margin-bottom:8px;">
+            <div id="acme-prog-bar-fill" style="height:100%;width:0%;background:#38bdf8;transition:width 0.3s ease;"></div>
+          </div>
+          <div id="acme-prog-error-box" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.22);color:#fecaca;font-size:12px;line-height:1.6;"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+            <span class="muted" style="font-size:12px;">時系列診断ログ</span>
+            <button type="button" class="small" onclick="copyAcmeProgressLogs()">ログをコピー</button>
+          </div>
+          <pre id="acme-prog-logs-pre" style="margin:0;max-height:200px;overflow:auto;white-space:pre-wrap;font-size:11px;line-height:1.45;background:#020617;border:1px solid #334155;border-radius:6px;padding:8px;color:#e2e8f0;"></pre>
+        </div>
+
         <!-- 上段: 現在適用中の証明書ステータス (2カード横並び) -->
         <div class="grid-2" style="margin-bottom:16px;">
           <div class="card" style="margin-bottom:0;background:#0f172a;" id="cert-card-ftps">
@@ -2413,14 +2439,20 @@
       return `HTTP ${r?.status || 0} ${r?.statusText || 'Error'}`.trim();
     }
 
+    let currentActiveScreenId = 'SCR-003';
+
     /**
      * [showScreen] 指定した ID の画面セクションを表示し、サイドバーとステータスバーの表示を切り替えます。
      * @param {string} id - 表示する画面要素の ID（例: 'SCR-010'）
      * @returns {void} なし
-     * @note 指定 ID の .screen 要素と status-screen 要素の存在を前提とします
+     * @note SCR-041 から他画面へ遷移する際は ACME 進捗ポーリングタイマーのみ一時停止し、パネルとログは保持します。
      */
     function showScreen(id) {
       if (!isServerConnected) return;
+      if (currentActiveScreenId === 'SCR-041' && id !== 'SCR-041' && typeof pauseAcmeProgressPolling === 'function') {
+        pauseAcmeProgressPolling();
+      }
+      currentActiveScreenId = id;
       document.querySelectorAll('.screen').forEach(el => el.classList.add('hidden'));
       document.getElementById(id).classList.remove('hidden');
       document.querySelectorAll('#sidebar button').forEach(b => b.classList.toggle('active', b.dataset.scr === id));
@@ -3201,14 +3233,23 @@
     }
 
     /**
+     * [getDisplayTimeZoneLabel] 画面ラベル表示用に現在の表示タイムゾーン識別子（IANA 名または UTC）を返却します。
+     * @param {string} [overrideTz] - 任意の一時指定タイムゾーン
+     * @returns {string} 表示用タイムゾーンラベル
+     */
+    function getDisplayTimeZoneLabel(overrideTz) {
+      return resolveEffectiveTimeZone(overrideTz);
+    }
+
+    /**
      * [formatDisplayDateTime] ISO 8601 形式の UTC 日時文字列を現在の表示タイムゾーンで整形します。
      * @param {string|null|undefined} iso - 変換対象の ISO 8601 文字列
-     * @param {'date'|'datetime'|'datetime-sec'} [mode='datetime-sec'] - 出力粒度
+     * @param {'date'|'datetime'|'datetime-sec'|'time-sec'} [mode='datetime-sec'] - 出力粒度
      * @param {string} [overrideTz] - 任意のプレビュー用タイムゾーン指定
      * @returns {string} フォーマット済み日時文字列（無効時はモードに応じたフォールバック）
      */
     function formatDisplayDateTime(iso, mode = 'datetime-sec', overrideTz) {
-      const fallback = mode === 'datetime-sec' ? '--/--/-- --:--:--' : 'never';
+      const fallback = mode === 'time-sec' ? '--:--:--' : (mode === 'datetime-sec' ? '--/--/-- --:--:--' : 'never');
       if (!iso) return fallback;
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return fallback;
@@ -3225,19 +3266,21 @@
         if (mode !== 'date') {
           opts.hour = '2-digit';
           opts.minute = '2-digit';
-          if (mode === 'datetime-sec') opts.second = '2-digit';
+          if (mode === 'datetime-sec' || mode === 'time-sec') opts.second = '2-digit';
         }
         const parts = new Intl.DateTimeFormat('en-US', opts).formatToParts(d);
         const get = t => (parts.find(p => p.type === t) || {}).value || '00';
         const dateStr = `${get('year')}/${get('month')}/${get('day')}`;
         if (mode === 'date') return dateStr;
         const h = get('hour') === '24' ? '00' : get('hour');
+        if (mode === 'time-sec') return `${h}:${get('minute')}:${get('second')}`;
         if (mode === 'datetime') return `${dateStr} ${h}:${get('minute')}`;
         return `${dateStr} ${h}:${get('minute')}:${get('second')}`;
       } catch {
         const p = n => String(n).padStart(2, '0');
         const dateStr = `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
         if (mode === 'date') return dateStr;
+        if (mode === 'time-sec') return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
         if (mode === 'datetime') return `${dateStr} ${p(d.getHours())}:${p(d.getMinutes())}`;
         return `${dateStr} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
       }
@@ -6157,8 +6200,218 @@
       document.getElementById('acme-wiz-abort-modal')?.classList.add('hidden');
     }
 
+    let acmeProgressPollTimer = null;
+    let acmeProgressLastStatus = '';
+    let acmeProgressLastLogText = '';
+
     /**
-     * [confirmAbortAcmeWizard] DELETE /api/v1/certificates/acme/wizard-draft を実行しウィザードと DNS-01 待機状態を完全初期化します。
+     * [pauseAcmeProgressPolling] ACME 検証進捗のライブポーリングタイマーのみを一時停止します（表示中パネルは維持します）。
+     * @returns {void} なし
+     */
+    function pauseAcmeProgressPolling() {
+      if (acmeProgressPollTimer) {
+        clearInterval(acmeProgressPollTimer);
+        acmeProgressPollTimer = null;
+      }
+    }
+
+    /**
+     * [startAcmeProgressPolling] SCR-041 表示中に 1.5 秒間隔で ACME 検証進捗を自動取得します。
+     * @returns {void} なし
+     */
+    function startAcmeProgressPolling() {
+      if (acmeProgressPollTimer) return;
+      acmeProgressPollTimer = setInterval(() => {
+        if (currentActiveScreenId !== 'SCR-041' || !isAuthenticated || !isServerConnected) {
+          pauseAcmeProgressPolling();
+          return;
+        }
+        void refreshAcmeVerificationProgress();
+      }, 1500);
+    }
+
+    /**
+     * [hideAcmeProgressPanel] 画面上の ACME 検証進捗パネルを非表示へ戻します。
+     * @returns {void} なし
+     */
+    function hideAcmeProgressPanel() {
+      pauseAcmeProgressPolling();
+      acmeProgressLastStatus = '';
+      acmeProgressLastLogText = '';
+      document.getElementById('acme-progress-panel')?.classList.add('hidden');
+      const errorBox = document.getElementById('acme-prog-error-box');
+      if (errorBox) {
+        errorBox.classList.add('hidden');
+        errorBox.textContent = '';
+      }
+      const logsPre = document.getElementById('acme-prog-logs-pre');
+      if (logsPre) logsPre.textContent = '';
+      const completeBtn = document.getElementById('btn-acme-complete-dns');
+      if (completeBtn) completeBtn.disabled = false;
+      document.getElementById('acme-dns-verifying-box')?.classList.add('hidden');
+    }
+
+    /**
+     * [copyAcmeProgressLogs] ACME 検証進捗パネルの時系列診断ログをクリップボードへコピーします。
+     * @returns {void} なし
+     */
+    function copyAcmeProgressLogs() {
+      if (!acmeProgressLastLogText) return;
+      copyTextWithFeedback(acmeProgressLastLogText);
+      showCertFeedback('ACME 検証診断ログをコピーしました。', false);
+    }
+
+    /**
+     * [renderAcmeProgressPanel] バックエンドから取得した進捗 DTO に応じて ACME 検証進捗パネルと完了／失敗状態を描画します。
+     * @param {object|null} prog - AcmeVerificationProgressResponse オブジェクト
+     * @param {{triggerCompletionReload?: boolean}} [options={}] - Succeeded 遷移時に証明書一覧再読込を行うか
+     * @returns {void} なし
+     */
+    function renderAcmeProgressPanel(prog, options = {}) {
+      if (!prog || !prog.hasProgress) {
+        hideAcmeProgressPanel();
+        return;
+      }
+
+      const panel = document.getElementById('acme-progress-panel');
+      if (panel) panel.classList.remove('hidden');
+
+      const status = prog.status || 'Running';
+      const isRunning = status === 'Running';
+      const prevStatus = acmeProgressLastStatus;
+      acmeProgressLastStatus = status;
+
+      const badge = document.getElementById('acme-prog-badge');
+      if (badge) {
+        badge.className = 'health-badge ' + (
+          status === 'Succeeded' ? 'health-ok' : (status === 'Failed' ? 'health-error' : 'health-warn')
+        );
+        badge.textContent = status === 'Succeeded'
+          ? '検証成功・発行完了'
+          : status === 'Failed'
+            ? '検証失敗'
+            : status === 'Cancelled'
+              ? '中止済み'
+              : '検証実行中...';
+      }
+
+      const clearBtn = document.getElementById('btn-acme-prog-clear');
+      if (clearBtn) clearBtn.disabled = isRunning;
+
+      const completeBtn = document.getElementById('btn-acme-complete-dns');
+      if (completeBtn) completeBtn.disabled = isRunning;
+      document.getElementById('acme-dns-verifying-box')?.classList.toggle('hidden', !isRunning);
+
+      const domainEl = document.getElementById('acme-prog-domain');
+      if (domainEl) domainEl.textContent = prog.targetDomain || '-';
+      const attemptEl = document.getElementById('acme-prog-attempt');
+      if (attemptEl) attemptEl.textContent = `#${prog.currentAttempt ?? 0}`;
+
+      const timeoutSec = Math.max(1, Number(prog.timeoutSeconds) || 180);
+      const elapsedSec = Math.max(0, Number(prog.elapsedSeconds) || 0);
+      const elapsedEl = document.getElementById('acme-prog-elapsed');
+      if (elapsedEl) elapsedEl.textContent = `${elapsedSec} 秒 / ${timeoutSec} 秒`;
+
+      const acmeStatusEl = document.getElementById('acme-prog-acme-status');
+      if (acmeStatusEl) acmeStatusEl.textContent = prog.lastAcmeStatus || '-';
+
+      const fill = document.getElementById('acme-prog-bar-fill');
+      if (fill) {
+        const pct = status === 'Succeeded'
+          ? 100
+          : Math.min(100, Math.max(isRunning ? 5 : 0, Math.round((elapsedSec / timeoutSec) * 100)));
+        fill.style.width = `${pct}%`;
+        fill.style.background = status === 'Succeeded' ? '#22c55e' : (status === 'Failed' ? '#ef4444' : '#38bdf8');
+      }
+
+      const errBox = document.getElementById('acme-prog-error-box');
+      if (errBox) {
+        if (status === 'Failed') {
+          const lines = [];
+          if (prog.errorSummary) lines.push(prog.errorSummary);
+          if (prog.acmeErrorType || prog.acmeErrorDetail) {
+            lines.push(`CA 詳細: ${prog.acmeErrorDetail || ''} ${prog.acmeErrorType ? `(${prog.acmeErrorType})` : ''}`.trim());
+          }
+          lines.push('案内: ZeroSSL 等の CA 側で検証に時間がかかっている場合があります。DNS TXT レコードの反映状態を確認し、しばらく待ってから再度お試しください。');
+          errBox.textContent = lines.join('\n');
+          errBox.classList.remove('hidden');
+        } else {
+          errBox.classList.add('hidden');
+          errBox.textContent = '';
+        }
+      }
+
+      const logsPre = document.getElementById('acme-prog-logs-pre');
+      const nextLogText = Array.isArray(prog.diagnosticLogs) ? prog.diagnosticLogs.join('\n') : '';
+      const appended = nextLogText !== acmeProgressLastLogText;
+      acmeProgressLastLogText = nextLogText;
+      if (logsPre) {
+        logsPre.textContent = nextLogText;
+        if (appended) {
+          logsPre.scrollTop = logsPre.scrollHeight;
+        }
+      }
+
+      if (isRunning) {
+        if (currentActiveScreenId === 'SCR-041') {
+          startAcmeProgressPolling();
+        }
+        return;
+      }
+
+      pauseAcmeProgressPolling();
+      if (status === 'Succeeded' && (options.triggerCompletionReload || prevStatus === 'Running')) {
+        clearCertErrorDetails();
+        if (prog.operationType === 'Dns01Complete' || prog.operationType === 'AcmeOrder') {
+          renderPendingDnsPanel(null, []);
+          resetAcmeWizardToInitialState();
+        }
+        showCertFeedback(prog.summaryMessage || 'ACME 検証に成功し、証明書を発行しました。', false);
+        void loadCerts({ skipDraftLoad: true, skipProgressLoad: true });
+      } else if (status === 'Failed' && (options.triggerCompletionReload || prevStatus === 'Running')) {
+        showCertFeedback(prog.errorSummary || 'ACME 検証に失敗しました。詳細は進捗ログをご確認ください。', true);
+        renderCertErrorDetails({
+          targetDomain: prog.targetDomain,
+          expectedTxtRecordName: prog.expectedTxtRecordName,
+          expectedTxtValue: prog.expectedTxtValue,
+          acmeStatus: prog.lastAcmeStatus,
+          acmeErrorType: prog.acmeErrorType,
+          acmeErrorDetail: prog.acmeErrorDetail,
+          diagnosticLogs: prog.diagnosticLogs
+        });
+      }
+    }
+
+    /**
+     * [refreshAcmeVerificationProgress] GET /api/v1/certificates/acme/verification-progress を取得し進捗パネルを復元・更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function refreshAcmeVerificationProgress() {
+      if (currentRole !== 'SuperAdmin') return;
+      const r = await api('/api/v1/certificates/acme/verification-progress');
+      if (r.ok && r.data) {
+        const wasRunning = acmeProgressLastStatus === 'Running';
+        renderAcmeProgressPanel(r.data, { triggerCompletionReload: wasRunning && r.data.status !== 'Running' });
+      }
+    }
+
+    /**
+     * [clearAcmeVerificationProgress] DELETE /api/v1/certificates/acme/verification-progress を呼び出し進捗パネルとエラー表示をクリアします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function clearAcmeVerificationProgress() {
+      const r = await api('/api/v1/certificates/acme/verification-progress', 'DELETE');
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r) || '検証進捗のクリアに失敗しました。', true);
+        return;
+      }
+      hideAcmeProgressPanel();
+      clearCertErrorDetails();
+      showCertFeedback('', false);
+    }
+
+    /**
+     * [confirmAbortAcmeWizard] DELETE /api/v1/certificates/acme/wizard-draft を実行しウィザードと進捗表示・DNS-01 待機状態を完全初期化します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function confirmAbortAcmeWizard() {
@@ -6168,14 +6421,16 @@
         showCertFeedback(extractApiError(r) || 'ウィザードの中止処理に失敗しました。', true);
         return;
       }
+      hideAcmeProgressPanel();
+      clearCertErrorDetails();
       resetAcmeWizardToInitialState();
-      showCertFeedback('ウィザードを中止し、入力内容および待機中の DNS-01 チャレンジをリセットしました。', false);
-      await loadCerts({ skipDraftLoad: true });
+      showCertFeedback('ウィザードを中止し、入力内容・検証進捗および待機中の DNS-01 チャレンジをリセットしました。', false);
+      await loadCerts({ skipDraftLoad: true, skipProgressLoad: true });
     }
 
     /**
      * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
-     * @param {{skipDraftLoad?: boolean}} [options] - ドラフト再読込をスキップする場合は skipDraftLoad: true
+     * @param {{skipDraftLoad?: boolean, skipProgressLoad?: boolean}} [options] - ドラフトや進捗再読込をスキップする場合のオプション
      * @returns {Promise<void>} 完了時に解決する Promise
      * @note try / catch / finally により成功・空配列・失敗のいずれでも「読み込み中...」を確実に解除します。
      */
@@ -6190,6 +6445,13 @@
             await loadAcmeWizardDraft();
           } catch (draftErr) {
             console.warn('ACME wizard draft load warning:', draftErr);
+          }
+        }
+        if (!options.skipProgressLoad) {
+          try {
+            await refreshAcmeVerificationProgress();
+          } catch (progErr) {
+            console.warn('ACME progress load warning:', progErr);
           }
         }
 
@@ -7116,15 +7378,20 @@
 
       if (btn) btn.disabled = true;
       clearCertErrorDetails();
-      showCertFeedback('ACME サーバーと通信して証明書取得を実行中です（最大 90〜120 秒かかる場合があります）...', false);
+      showCertFeedback('ACME 検証ジョブを開始しています...', false);
       try {
         const r = await api('/api/v1/certificates/acme/order', 'POST', payload, {
-          timeoutMs: 120000,
+          timeoutMs: 60000,
           suppressDisconnectOnTimeout: true
         });
         if (!r.ok) {
           showCertFeedback(extractApiError(r), true);
           renderCertErrorDetails(r.data);
+          return;
+        }
+        if (r.status === 202 || r.data?.hasProgress) {
+          renderAcmeProgressPanel(r.data);
+          showCertFeedback(r.data?.summaryMessage || 'バックグラウンドで ACME 検証を実行中です...', false);
           return;
         }
         clearCertErrorDetails();
@@ -7157,7 +7424,7 @@
      * [completeAcmeDns01] 指定された DNS-01 待機中証明書の検証・発行完了（ステップ 2）API を呼び出します。
      * @param {string} certId - 証明書 ID
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note 検証失敗時は待機パネルを破棄せず、構造化エラーログを表示して再試行可能に保ちます。
+     * @note 202 Accepted 応答時はバックグラウンド進捗パネルとライブポーリングを開始し、失敗時も待機状態を保持します。
      */
     async function completeAcmeDns01(certId) {
       const btn = document.getElementById('btn-acme-complete-dns');
@@ -7165,17 +7432,24 @@
       if (btn) btn.disabled = true;
       if (verifyingBox) verifyingBox.classList.remove('hidden');
       clearCertErrorDetails();
-      showCertFeedback('DNS 反映と ACME 検証を実行中...（CA 応答待機のため最大 90〜120 秒かかる場合があります）', false);
+      showCertFeedback('DNS-01 バックグラウンド検証を開始しています...', false);
+      let isRunningAsync = false;
       try {
         const r = await api(`/api/v1/certificates/${certId}/acme/complete`, 'POST', {
           applyImmediately: !!document.getElementById('acme-apply-now')?.checked
         }, {
-          timeoutMs: 120000,
+          timeoutMs: 60000,
           suppressDisconnectOnTimeout: true
         });
         if (!r.ok) {
-          showCertFeedback(extractApiError(r) || 'ACME サーバーによる DNS-01 検証に失敗しました。', true);
+          showCertFeedback(extractApiError(r) || 'ACME サーバーによる DNS-01 検証の開始に失敗しました。', true);
           renderCertErrorDetails(r.data);
+          return;
+        }
+        if (r.status === 202 || r.data?.hasProgress) {
+          renderAcmeProgressPanel(r.data);
+          isRunningAsync = r.data?.status === 'Running';
+          showCertFeedback(r.data?.summaryMessage || 'DNS 反映と ACME 検証をバックグラウンドで実行中...', false);
           return;
         }
         clearCertErrorDetails();
@@ -7186,8 +7460,10 @@
       } catch (err) {
         showCertFeedback(err?.message || 'DNS-01 検証完了処理中にエラーが発生しました。', true);
       } finally {
-        if (btn) btn.disabled = false;
-        if (verifyingBox) verifyingBox.classList.add('hidden');
+        if (!isRunningAsync) {
+          if (btn) btn.disabled = false;
+          if (verifyingBox) verifyingBox.classList.add('hidden');
+        }
       }
     }
 
@@ -7216,14 +7492,19 @@
      */
     async function reissueCertificate(certId) {
       clearCertErrorDetails();
-      showCertFeedback('ACME 証明書の更新・再取得を実行中です（最大 90〜120 秒かかる場合があります）...', false);
+      showCertFeedback('ACME 証明書の更新・再取得ジョブを開始しています...', false);
       const r = await api(`/api/v1/certificates/${certId}/reissue`, 'POST', { applyAfterReissue: true }, {
-        timeoutMs: 120000,
+        timeoutMs: 60000,
         suppressDisconnectOnTimeout: true
       });
       if (!r.ok) {
         showCertFeedback(extractApiError(r), true);
         renderCertErrorDetails(r.data);
+        return;
+      }
+      if (r.status === 202 || r.data?.hasProgress) {
+        renderAcmeProgressPanel(r.data);
+        showCertFeedback(r.data?.summaryMessage || 'バックグラウンドで証明書を更新中です...', false);
         return;
       }
       clearCertErrorDetails();
