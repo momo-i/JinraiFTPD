@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using VirtualFTP.Core;
 using VirtualFTP.Desktop.ViewModels;
 
 namespace VirtualFTP.Desktop.Views;
@@ -71,8 +72,8 @@ public sealed partial class MainWindow : Window
                         });
                     if (file is null) return false;
                     await using Stream stream = await file.OpenWriteAsync();
-                    await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
-                    await writer.WriteAsync(content);
+                    string targetName = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : suggestedFileName;
+                    await AcmeHookScriptGenerator.WriteScriptFileAsync(stream, targetName, content);
                     return true;
                 };
             }

@@ -137,6 +137,58 @@ public static class AcmeHookScriptGenerator
     /// <summary>Tera Term 5 における ttpmacro.exe の既定実行ファイルパス。</summary>
     public const string DefaultTeraTermMacroExePath = @"C:\Program Files\teraterm5\ttpmacro.exe";
 
+    private static readonly Encoding Utf8WithBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+    private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>
+    /// [ResolveScriptFileEncoding] ファイル拡張子に応じた保存用 UTF-8 エンコーディング（.ps1 は BOM 付き、その他は BOM なし）を返します。
+    /// </summary>
+    /// <param name="fileName">保存対象のファイル名またはパス。</param>
+    /// <returns>PowerShell スクリプト (.ps1) の場合は UTF-8 with BOM、それ以外は UTF-8 without BOM。</returns>
+    public static Encoding ResolveScriptFileEncoding(string? fileName)
+        => !string.IsNullOrWhiteSpace(fileName) &&
+           fileName.Trim().EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)
+            ? Utf8WithBom
+            : Utf8WithoutBom;
+
+    /// <summary>
+    /// [EncodeScriptFileBytes] スクリプトファイル内容を指定ファイル名に応じた UTF-8（.ps1 は BOM 付与）バイト列へエンコードします。
+    /// </summary>
+    /// <param name="fileName">保存対象のファイル名またはパス。</param>
+    /// <param name="content">書き出すテキスト内容。</param>
+    /// <returns>必要に応じた UTF-8 BOM 先頭バイトを含む UTF-8 バイト配列。</returns>
+    public static byte[] EncodeScriptFileBytes(string? fileName, string content)
+    {
+        Encoding encoding = ResolveScriptFileEncoding(fileName);
+        byte[] preamble = encoding.GetPreamble();
+        byte[] body = encoding.GetBytes(content ?? string.Empty);
+        if (preamble.Length == 0)
+        {
+            return body;
+        }
+
+        byte[] result = new byte[preamble.Length + body.Length];
+        Buffer.BlockCopy(preamble, 0, result, 0, preamble.Length);
+        Buffer.BlockCopy(body, 0, result, preamble.Length, body.Length);
+        return result;
+    }
+
+    /// <summary>
+    /// [WriteScriptFileAsync] スクリプトファイル内容をストリームへ書き込みます（.ps1 は UTF-8 BOM 付き、.ttl 等は BOM なし）。
+    /// </summary>
+    /// <param name="stream">書き込み先のストリーム。</param>
+    /// <param name="fileName">保存対象のファイル名またはパス。</param>
+    /// <param name="content">書き出すテキスト内容。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期書き込みを表すタスク。</returns>
+    public static async Task WriteScriptFileAsync(Stream stream, string? fileName, string content, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        byte[] bytes = EncodeScriptFileBytes(fileName, content);
+        await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+        await stream.FlushAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// [ResolveChallengeType] 指定テンプレートに対応する外部フックチャレンジ種別（dns-01 / http-01）を返します。
     /// </summary>
@@ -417,7 +469,7 @@ public static class AcmeHookScriptGenerator
             "$Domain    = ($env:JINRAI_ACME_DOMAIN).Trim().TrimEnd('.')\n" +
             "$Value     = $env:JINRAI_ACME_VALUE\n" +
             "if ([string]::IsNullOrWhiteSpace($Domain) -or [string]::IsNullOrWhiteSpace($Value)) {\n" +
-            "  throw 'JINRAI_ACME_DOMAIN / JINRAI_ACME_VALUE 環境変数が設定されていません。'\n" +
+            "  throw 'JINRAI_ACME_DOMAIN / JINRAI_ACME_VALUE environment variables are not set.'\n" +
             "}\n" +
             "$RecordName = '_acme-challenge'\n" +
             "if ($Domain.Length -gt $DnsZone.Length -and $Domain.EndsWith(\".$DnsZone\", [System.StringComparison]::OrdinalIgnoreCase)) {\n" +
@@ -502,7 +554,7 @@ public static class AcmeHookScriptGenerator
         if (method == "Smb")
         {
             string createPs1 =
-                "# JinraiFTPD ACME External Hook (Create) - HTTP-01 SMB 共有フォルダ配置\n" +
+                "# JinraiFTPD ACME External Hook (Create) - HTTP-01 SMB Share\n" +
                 "$ErrorActionPreference = 'Stop'\n" +
                 "$Webroot = '" + EscapePsSingleQuote(remoteTarget) + "'\n" +
                 "$Token   = $env:JINRAI_ACME_TOKEN\n" +
@@ -513,7 +565,7 @@ public static class AcmeHookScriptGenerator
                 "[System.IO.File]::WriteAllText($TargetFile, $Value, [System.Text.UTF8Encoding]::new($false))\n";
 
             string cleanupPs1 =
-                "# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SMB 共有フォルダ削除\n" +
+                "# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SMB Share\n" +
                 "$ErrorActionPreference = 'Stop'\n" +
                 "$Webroot = '" + EscapePsSingleQuote(remoteTarget) + "'\n" +
                 "$Token   = $env:JINRAI_ACME_TOKEN\n" +
@@ -531,7 +583,7 @@ public static class AcmeHookScriptGenerator
         (string scpTargetHost, string scpTargetPath) = SplitScpTarget(remoteTarget);
 
         string scpCreatePs1 =
-            "# JinraiFTPD ACME External Hook (Create) - HTTP-01 scp 転送\n" +
+            "# JinraiFTPD ACME External Hook (Create) - HTTP-01 SCP Transfer\n" +
             "$ErrorActionPreference = 'Stop'\n" +
             "$RemoteHost    = '" + EscapePsSingleQuote(scpTargetHost) + "'\n" +
             "$RemoteWebroot = '" + EscapePsSingleQuote(scpTargetPath) + "'\n" +
@@ -550,7 +602,7 @@ public static class AcmeHookScriptGenerator
             "}\n";
 
         string scpCleanupPs1 =
-            "# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 scp 検証ファイル削除\n" +
+            "# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SCP Cleanup\n" +
             "$ErrorActionPreference = 'Stop'\n" +
             "$RemoteHost    = '" + EscapePsSingleQuote(scpTargetHost) + "'\n" +
             "$RemoteWebroot = '" + EscapePsSingleQuote(scpTargetPath) + "'\n" +
@@ -668,19 +720,19 @@ public static class AcmeHookScriptGenerator
             "$Token         = $env:JINRAI_ACME_TOKEN\n" +
             "$Value         = $env:JINRAI_ACME_VALUE\n" +
             "$ChallengeType = $env:JINRAI_ACME_CHALLENGE_TYPE\n" +
-            $"# 想定チャレンジ種別: {challengeType}\n";
+            $"# Expected challenge type: {challengeType}\n";
 
         string createPs1 =
-            "# JinraiFTPD ACME External Hook (Create) - 汎用カスタムテンプレート\n" +
+            "# JinraiFTPD ACME External Hook (Create) - Generic Custom Template\n" +
             common +
             "Write-Output \"[JinraiFTPD] Create hook: type=$ChallengeType domain=$Domain token=$Token\"\n" +
-            "# TODO: ここに外部 DNS API / Web サーバーへの検証情報登録処理を実装してください。\n";
+            "# TODO: Implement external DNS API / Web server challenge provisioning logic here.\n";
 
         string cleanupPs1 =
-            "# JinraiFTPD ACME External Hook (Cleanup) - 汎用カスタムテンプレート\n" +
+            "# JinraiFTPD ACME External Hook (Cleanup) - Generic Custom Template\n" +
             common +
             "Write-Output \"[JinraiFTPD] Cleanup hook: type=$ChallengeType domain=$Domain token=$Token\"\n" +
-            "# TODO: ここに検証用レコード・ファイルの削除処理を実装してください。\n";
+            "# TODO: Implement challenge record / file cleanup logic here.\n";
 
         return
         [
@@ -702,17 +754,17 @@ public static class AcmeHookScriptGenerator
             ") | Select-Object -Unique\n" +
             "$TtpMacro = $TtpMacroCandidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_) } | Select-Object -First 1\n" +
             "if (-not $TtpMacro) {\n" +
-            "  Write-Error \"ttpmacro.exe が見つかりません。検索したパス: $($TtpMacroCandidates -join ', ')\"\n" +
+            "  Write-Error \"ttpmacro.exe not found. Searched paths: $($TtpMacroCandidates -join ', ')\"\n" +
             "  exit 1\n" +
             "}\n" +
             "$TtlPath  = Join-Path $PSScriptRoot '" + EscapePsSingleQuote(ttlFileName) + "'\n" +
-            "if (-not (Test-Path -LiteralPath $TtlPath)) { Write-Error \"Tera Term マクロファイルが見つかりません: $TtlPath\"; exit 1 }\n" +
+            "if (-not (Test-Path -LiteralPath $TtlPath)) { Write-Error \"Tera Term macro file not found: $TtlPath\"; exit 1 }\n" +
             "$Domain = [string]$env:JINRAI_ACME_DOMAIN\n" +
             "$Token  = [string]$env:JINRAI_ACME_TOKEN\n" +
             "$Value  = [string]$env:JINRAI_ACME_VALUE\n" +
             "$proc = Start-Process -FilePath $TtpMacro -ArgumentList @('/V', $TtlPath, $Domain, $Token, $Value) -Wait -PassThru -NoNewWindow\n" +
             "if ($proc.ExitCode -ne 0) {\n" +
-            "  throw \"Tera Term マクロ ($TtlPath) が終了コード $($proc.ExitCode) で失敗しました。\"\n" +
+            "  throw \"Tera Term macro ($TtlPath) failed with exit code $($proc.ExitCode).\"\n" +
             "}\n";
     }
 

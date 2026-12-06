@@ -223,5 +223,57 @@ public sealed class AcmeWizardAndHookBuilderTests
         vm.AcmeWizardPrevCommand.Execute(null);
         vm.AcmeWizardStep.Should().Be(3);
     }
+
+    /// <summary>
+    /// [UT_ACME_WIZ_004_Ps1Templates_ArePureAsciiAndSavedWithUtf8Bom] 全6テンプレートの .ps1 出力が非 ASCII 文字を含まないこと、および .ps1 保存時のみ UTF-8 BOM が付与されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_WIZ_004_Ps1Templates_ArePureAsciiAndSavedWithUtf8Bom()
+    {
+        (string TemplateKind, AcmeHookScriptOptions Options)[] cases =
+        [
+            (AcmeHookTemplateKind.WindowsDns, new AcmeHookScriptOptions()),
+            (AcmeHookTemplateKind.BindNsupdate, new AcmeHookScriptOptions()),
+            (AcmeHookTemplateKind.HttpRemoteTransfer, new AcmeHookScriptOptions { HttpTransferMethod = "Smb" }),
+            (AcmeHookTemplateKind.HttpRemoteTransfer, new AcmeHookScriptOptions { HttpTransferMethod = "Scp" }),
+            (AcmeHookTemplateKind.TeraTermHttp01, new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile" }),
+            (AcmeHookTemplateKind.TeraTermHttp01, new AcmeHookScriptOptions { TeraTermAuthMode = "Password" }),
+            (AcmeHookTemplateKind.TeraTermDns01, new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile" }),
+            (AcmeHookTemplateKind.TeraTermDns01, new AcmeHookScriptOptions { TeraTermAuthMode = "Password" }),
+            (AcmeHookTemplateKind.GenericCustom, new AcmeHookScriptOptions { GenericChallengeType = "dns-01" }),
+            (AcmeHookTemplateKind.GenericCustom, new AcmeHookScriptOptions { GenericChallengeType = "http-01" }),
+        ];
+
+        foreach ((string templateKind, AcmeHookScriptOptions opts) in cases)
+        {
+            AcmeHookScriptResult res = AcmeHookScriptGenerator.Generate(templateKind, opts);
+            foreach (AcmeHookGeneratedFile file in res.Files)
+            {
+                if (file.FileName.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
+                {
+                    file.Content.Should().Match(
+                        s => s.All(c => c <= 0x7F),
+                        $"{templateKind}/{file.FileName} must be pure ASCII for Windows PowerShell 5.1 safety");
+
+                    using var ms = new MemoryStream();
+                    await AcmeHookScriptGenerator.WriteScriptFileAsync(ms, file.FileName, file.Content);
+                    byte[] written = ms.ToArray();
+                    written.Length.Should().BeGreaterThan(3);
+                    written[0].Should().Be(0xEF);
+                    written[1].Should().Be(0xBB);
+                    written[2].Should().Be(0xBF);
+                }
+                else if (file.FileName.EndsWith(".ttl", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var ms = new MemoryStream();
+                    await AcmeHookScriptGenerator.WriteScriptFileAsync(ms, file.FileName, file.Content);
+                    byte[] written = ms.ToArray();
+                    written.Should().NotBeEmpty();
+                    bool hasBom = written.Length >= 3 && written[0] == 0xEF && written[1] == 0xBB && written[2] == 0xBF;
+                    hasBom.Should().BeFalse(".ttl macro files should remain UTF-8 without BOM");
+                }
+            }
+        }
+    }
 }
 

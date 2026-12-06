@@ -6033,17 +6033,17 @@
         ') | Select-Object -Unique',
         '$TtpMacro = $TtpMacroCandidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_) } | Select-Object -First 1',
         'if (-not $TtpMacro) {',
-        '  Write-Error "ttpmacro.exe が見つかりません。検索したパス: $($TtpMacroCandidates -join \', \')"',
+        '  Write-Error "ttpmacro.exe not found. Searched paths: $($TtpMacroCandidates -join \', \')"',
         '  exit 1',
         '}',
         `$TtlPath  = Join-Path $PSScriptRoot '${escapePsSingleQuote(ttlFileName)}'`,
-        'if (-not (Test-Path -LiteralPath $TtlPath)) { Write-Error "Tera Term マクロファイルが見つかりません: $TtlPath"; exit 1 }',
+        'if (-not (Test-Path -LiteralPath $TtlPath)) { Write-Error "Tera Term macro file not found: $TtlPath"; exit 1 }',
         '$Domain = [string]$env:JINRAI_ACME_DOMAIN',
         '$Token  = [string]$env:JINRAI_ACME_TOKEN',
         '$Value  = [string]$env:JINRAI_ACME_VALUE',
         "$proc = Start-Process -FilePath $TtpMacro -ArgumentList @('/V', $TtlPath, $Domain, $Token, $Value) -Wait -PassThru -NoNewWindow",
         'if ($proc.ExitCode -ne 0) {',
-        '  throw "Tera Term マクロ ($TtlPath) が終了コード $($proc.ExitCode) で失敗しました。"',
+        '  throw "Tera Term macro ($TtlPath) failed with exit code $($proc.ExitCode)."',
         '}',
         ''
       ].join('\n');
@@ -6085,7 +6085,7 @@
           '$Domain    = ($env:JINRAI_ACME_DOMAIN).Trim().TrimEnd(\'.\')',
           '$Value     = $env:JINRAI_ACME_VALUE',
           'if ([string]::IsNullOrWhiteSpace($Domain) -or [string]::IsNullOrWhiteSpace($Value)) {',
-          "  throw 'JINRAI_ACME_DOMAIN / JINRAI_ACME_VALUE 環境変数が設定されていません。'",
+          "  throw 'JINRAI_ACME_DOMAIN / JINRAI_ACME_VALUE environment variables are not set.'",
           '}',
           "$RecordName = '_acme-challenge'",
           'if ($Domain.Length -gt $DnsZone.Length -and $Domain.EndsWith(".$DnsZone", [System.StringComparison]::OrdinalIgnoreCase)) {',
@@ -6140,12 +6140,12 @@
             {
               fileName: 'acme-create.ps1',
               description: 'HTTP-01 SMB 共有フォルダ検証ファイル配置スクリプト (PowerShell)',
-              content: `# JinraiFTPD ACME External Hook (Create) - HTTP-01 SMB 共有フォルダ配置\n$ErrorActionPreference = 'Stop'\n$Webroot = '${escapePsSingleQuote(remote)}'\n$Token   = $env:JINRAI_ACME_TOKEN\n$Value   = $env:JINRAI_ACME_VALUE\n$ChallengeDir = Join-Path $Webroot '.well-known\\acme-challenge'\nNew-Item -ItemType Directory -Path $ChallengeDir -Force | Out-Null\n$TargetFile = Join-Path $ChallengeDir $Token\n[System.IO.File]::WriteAllText($TargetFile, $Value, [System.Text.UTF8Encoding]::new($false))\n`
+              content: `# JinraiFTPD ACME External Hook (Create) - HTTP-01 SMB Share\n$ErrorActionPreference = 'Stop'\n$Webroot = '${escapePsSingleQuote(remote)}'\n$Token   = $env:JINRAI_ACME_TOKEN\n$Value   = $env:JINRAI_ACME_VALUE\n$ChallengeDir = Join-Path $Webroot '.well-known\\acme-challenge'\nNew-Item -ItemType Directory -Path $ChallengeDir -Force | Out-Null\n$TargetFile = Join-Path $ChallengeDir $Token\n[System.IO.File]::WriteAllText($TargetFile, $Value, [System.Text.UTF8Encoding]::new($false))\n`
             },
             {
               fileName: 'acme-cleanup.ps1',
               description: 'HTTP-01 SMB 共有フォルダ検証ファイル削除スクリプト (PowerShell)',
-              content: `# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SMB 共有フォルダ削除\n$ErrorActionPreference = 'Stop'\n$Webroot = '${escapePsSingleQuote(remote)}'\n$Token   = $env:JINRAI_ACME_TOKEN\n$TargetFile = Join-Path (Join-Path $Webroot '.well-known\\acme-challenge') $Token\nif (Test-Path -LiteralPath $TargetFile) { Remove-Item -LiteralPath $TargetFile -Force }\n`
+              content: `# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SMB Share\n$ErrorActionPreference = 'Stop'\n$Webroot = '${escapePsSingleQuote(remote)}'\n$Token   = $env:JINRAI_ACME_TOKEN\n$TargetFile = Join-Path (Join-Path $Webroot '.well-known\\acme-challenge') $Token\nif (Test-Path -LiteralPath $TargetFile) { Remove-Item -LiteralPath $TargetFile -Force }\n`
             }
           ];
         } else {
@@ -6157,12 +6157,12 @@
             {
               fileName: 'acme-create.ps1',
               description: 'HTTP-01 scp ファイル転送スクリプト (PowerShell)',
-              content: `# JinraiFTPD ACME External Hook (Create) - HTTP-01 scp 転送\n$ErrorActionPreference = 'Stop'\n$RemoteHost    = '${escapePsSingleQuote(scpHost)}'\n$RemoteWebroot = '${escapePsSingleQuote(scpPath)}'\n$SshKeyPath    = '${escapePsSingleQuote(sshKey)}'\n$Token = $env:JINRAI_ACME_TOKEN\n$Value = $env:JINRAI_ACME_VALUE\n$TempFile = [System.IO.Path]::GetTempFileName()\ntry {\n  [System.IO.File]::WriteAllText($TempFile, $Value, [System.Text.UTF8Encoding]::new($false))\n  & ssh -i $SshKeyPath -o StrictHostKeyChecking=accept-new $RemoteHost "mkdir -p '$RemoteWebroot/.well-known/acme-challenge'"\n  if ($LASTEXITCODE -ne 0) { throw "ssh mkdir failed ($LASTEXITCODE)" }\n  & scp -i $SshKeyPath -o StrictHostKeyChecking=accept-new $TempFile "\${RemoteHost}:\${RemoteWebroot}/.well-known/acme-challenge/\${Token}"\n  if ($LASTEXITCODE -ne 0) { throw "scp upload failed ($LASTEXITCODE)" }\n} finally {\n  if (Test-Path -LiteralPath $TempFile) { Remove-Item -LiteralPath $TempFile -Force }\n}\n`
+              content: `# JinraiFTPD ACME External Hook (Create) - HTTP-01 SCP Transfer\n$ErrorActionPreference = 'Stop'\n$RemoteHost    = '${escapePsSingleQuote(scpHost)}'\n$RemoteWebroot = '${escapePsSingleQuote(scpPath)}'\n$SshKeyPath    = '${escapePsSingleQuote(sshKey)}'\n$Token = $env:JINRAI_ACME_TOKEN\n$Value = $env:JINRAI_ACME_VALUE\n$TempFile = [System.IO.Path]::GetTempFileName()\ntry {\n  [System.IO.File]::WriteAllText($TempFile, $Value, [System.Text.UTF8Encoding]::new($false))\n  & ssh -i $SshKeyPath -o StrictHostKeyChecking=accept-new $RemoteHost "mkdir -p '$RemoteWebroot/.well-known/acme-challenge'"\n  if ($LASTEXITCODE -ne 0) { throw "ssh mkdir failed ($LASTEXITCODE)" }\n  & scp -i $SshKeyPath -o StrictHostKeyChecking=accept-new $TempFile "\${RemoteHost}:\${RemoteWebroot}/.well-known/acme-challenge/\${Token}"\n  if ($LASTEXITCODE -ne 0) { throw "scp upload failed ($LASTEXITCODE)" }\n} finally {\n  if (Test-Path -LiteralPath $TempFile) { Remove-Item -LiteralPath $TempFile -Force }\n}\n`
             },
             {
               fileName: 'acme-cleanup.ps1',
               description: 'HTTP-01 SSH ファイル削除スクリプト (PowerShell)',
-              content: `# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 scp 検証ファイル削除\n$ErrorActionPreference = 'Stop'\n$RemoteHost    = '${escapePsSingleQuote(scpHost)}'\n$RemoteWebroot = '${escapePsSingleQuote(scpPath)}'\n$SshKeyPath    = '${escapePsSingleQuote(sshKey)}'\n$Token = $env:JINRAI_ACME_TOKEN\n& ssh -i $SshKeyPath -o StrictHostKeyChecking=accept-new $RemoteHost "rm -f '$RemoteWebroot/.well-known/acme-challenge/$Token'"\nif ($LASTEXITCODE -ne 0) { throw "ssh cleanup failed ($LASTEXITCODE)" }\n`
+              content: `# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SCP Cleanup\n$ErrorActionPreference = 'Stop'\n$RemoteHost    = '${escapePsSingleQuote(scpHost)}'\n$RemoteWebroot = '${escapePsSingleQuote(scpPath)}'\n$SshKeyPath    = '${escapePsSingleQuote(sshKey)}'\n$Token = $env:JINRAI_ACME_TOKEN\n& ssh -i $SshKeyPath -o StrictHostKeyChecking=accept-new $RemoteHost "rm -f '$RemoteWebroot/.well-known/acme-challenge/$Token'"\nif ($LASTEXITCODE -ne 0) { throw "ssh cleanup failed ($LASTEXITCODE)" }\n`
             }
           ];
         }
@@ -6284,18 +6284,18 @@
           '$Token         = $env:JINRAI_ACME_TOKEN',
           '$Value         = $env:JINRAI_ACME_VALUE',
           '$ChallengeType = $env:JINRAI_ACME_CHALLENGE_TYPE',
-          `# 想定チャレンジ種別: ${challengeType}`
+          `# Expected challenge type: ${challengeType}`
         ].join('\n');
         files = [
           {
             fileName: 'acme-create.ps1',
             description: '汎用外部フック認証開始スクリプト (PowerShell)',
-            content: `# JinraiFTPD ACME External Hook (Create) - 汎用カスタムテンプレート\n${common}\nWrite-Output "[JinraiFTPD] Create hook: type=$ChallengeType domain=$Domain token=$Token"\n# TODO: ここに外部 DNS API / Web サーバーへの検証情報登録処理を実装してください。\n`
+            content: `# JinraiFTPD ACME External Hook (Create) - Generic Custom Template\n${common}\nWrite-Output "[JinraiFTPD] Create hook: type=$ChallengeType domain=$Domain token=$Token"\n# TODO: Implement external DNS API / Web server challenge provisioning logic here.\n`
           },
           {
             fileName: 'acme-cleanup.ps1',
             description: '汎用外部フッククリーンアップスクリプト (PowerShell)',
-            content: `# JinraiFTPD ACME External Hook (Cleanup) - 汎用カスタムテンプレート\n${common}\nWrite-Output "[JinraiFTPD] Cleanup hook: type=$ChallengeType domain=$Domain token=$Token"\n# TODO: ここに検証用レコード・ファイルの削除処理を実装してください。\n`
+            content: `# JinraiFTPD ACME External Hook (Cleanup) - Generic Custom Template\n${common}\nWrite-Output "[JinraiFTPD] Cleanup hook: type=$ChallengeType domain=$Domain token=$Token"\n# TODO: Implement challenge record / file cleanup logic here.\n`
           }
         ];
       }
@@ -6366,14 +6366,16 @@
     }
 
     /**
-     * [downloadGeneratedHookFile] 生成されたフックスクリプトファイルをブラウザからダウンロード保存します。
+     * [downloadGeneratedHookFile] 生成されたフックスクリプトファイルをブラウザからダウンロード保存します（.ps1 は UTF-8 BOM 付与）。
      * @param {number} index - ファイルインデックス
      * @returns {void} なし
      */
     function downloadGeneratedHookFile(index) {
       const f = lastGeneratedHookFiles[index];
       if (!f) return;
-      const blob = new Blob([f.content], { type: 'text/plain;charset=utf-8' });
+      const isPs1 = String(f.fileName || '').toLowerCase().endsWith('.ps1');
+      const parts = isPs1 ? [new Uint8Array([0xEF, 0xBB, 0xBF]), f.content] : [f.content];
+      const blob = new Blob(parts, { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
