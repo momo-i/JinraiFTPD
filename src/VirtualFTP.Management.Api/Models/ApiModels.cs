@@ -766,13 +766,19 @@ public sealed record CertificateRevokeRequest(
     bool ApplyAfterReissue = true);
 
 /// <summary>
-/// [CertificateRevokeResponse] ACME 証明書失効結果（再取得結果含む）応答 DTO です。
+/// [CertificateRevokeResponse] ACME 証明書失効結果（再取得結果・自動フォールバック情報含む）応答 DTO です。
 /// </summary>
 public sealed record CertificateRevokeResponse(
     CertificateDetailDto RevokedCertificate,
     CertificateDetailDto? ReissuedCertificate,
     IReadOnlyList<PendingDnsChallengeDto> PendingDnsChallenges,
-    string Message);
+    string Message,
+    bool FallbackApplied = false,
+    Guid? FallbackFtpsCertificateId = null,
+    string? FallbackFtpsCertificateName = null,
+    Guid? FallbackManagementCertificateId = null,
+    string? FallbackManagementCertificateName = null,
+    bool ManagementCertSwitched = false);
 
 /// <summary>
 /// [CertificateReissueRequest] 既存 ACME 証明書の更新・再取得リクエスト DTO です。

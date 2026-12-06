@@ -421,7 +421,13 @@ public sealed record DesktopCertificateRevokeResult(
     DesktopCertificateDetail RevokedCertificate,
     DesktopCertificateDetail? ReissuedCertificate,
     IReadOnlyList<DesktopPendingDnsChallenge> PendingDnsChallenges,
-    string Message);
+    string Message,
+    bool FallbackApplied = false,
+    Guid? FallbackFtpsCertificateId = null,
+    string? FallbackFtpsCertificateName = null,
+    Guid? FallbackManagementCertificateId = null,
+    string? FallbackManagementCertificateName = null,
+    bool ManagementCertSwitched = false);
 
 /// <summary>
 /// ZeroSSL EAB 自動取得 API（POST /api/v1/certificates/zerossl/eab）の応答レコードです。

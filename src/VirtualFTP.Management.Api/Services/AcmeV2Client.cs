@@ -109,6 +109,9 @@ public sealed class AcmeV2Client
     /// <summary>ACME Authorization ポーリングの既定タイムアウト上限秒数（180 秒 / 3 分）。</summary>
     public const int DefaultAuthorizationPollTimeoutSeconds = 180;
 
+    /// <summary>Replay-Nonce エラー（badNonce / base64url デコード不可等）発生時の最大自動リトライ回数（初回送信を含め最大 4 回試行）。</summary>
+    public const int MaxNonceRetryCount = 3;
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -258,7 +261,8 @@ public sealed class AcmeV2Client
             payload,
             accountKey,
             kid: null,
-            ct);
+            ct,
+            diagnosticLog: diagnosticLog);
 
         if (!res.IsSuccess)
         {
@@ -305,7 +309,8 @@ public sealed class AcmeV2Client
             payload,
             accountKey,
             account.AccountUrl,
-            ct);
+            ct,
+            diagnosticLog: diagnosticLog);
 
         if (!res.IsSuccess)
         {
@@ -356,7 +361,7 @@ public sealed class AcmeV2Client
         Action<string>? diagnosticLog = null)
     {
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
-        AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct);
+        AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct, diagnosticLog: diagnosticLog);
         if (!res.IsSuccess)
         {
             (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
@@ -409,7 +414,7 @@ public sealed class AcmeV2Client
         Action<string>? diagnosticLog = null)
     {
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
-        AcmeHttpResult res = await SendSignedAsync(directory, orderUrl, payload: null, accountKey, account.AccountUrl, ct);
+        AcmeHttpResult res = await SendSignedAsync(directory, orderUrl, payload: null, accountKey, account.AccountUrl, ct, diagnosticLog: diagnosticLog);
         if (!res.IsSuccess)
         {
             (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
@@ -450,7 +455,7 @@ public sealed class AcmeV2Client
         Action<string>? diagnosticLog = null)
     {
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
-        AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct);
+        AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct, diagnosticLog: diagnosticLog);
         if (!res.IsSuccess)
         {
             (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
@@ -508,7 +513,7 @@ public sealed class AcmeV2Client
     {
         diagnosticLog?.Invoke($"ACME チャレンジ検証通知を送信します: {challengeUrl}");
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
-        AcmeHttpResult res = await SendSignedAsync(directory, challengeUrl, new { }, accountKey, account.AccountUrl, ct);
+        AcmeHttpResult res = await SendSignedAsync(directory, challengeUrl, new { }, accountKey, account.AccountUrl, ct, diagnosticLog: diagnosticLog);
         if (!res.IsSuccess)
         {
             (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
@@ -556,7 +561,7 @@ public sealed class AcmeV2Client
             {
                 ct.ThrowIfCancellationRequested();
                 attempt++;
-                AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct);
+                AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct, diagnosticLog: diagnosticLog);
                 if (!res.IsSuccess)
                 {
                     (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
@@ -670,7 +675,8 @@ public sealed class AcmeV2Client
             new { csr = Base64UrlEncode(csrDer) },
             accountKey,
             account.AccountUrl,
-            ct);
+            ct,
+            diagnosticLog: diagnosticLog);
 
         if (!finRes.IsSuccess)
         {
@@ -728,7 +734,7 @@ public sealed class AcmeV2Client
             }
 
             await Task.Delay(effectiveInterval, ct);
-            AcmeHttpResult pollRes = await SendSignedAsync(directory, order.OrderUrl, payload: null, accountKey, account.AccountUrl, ct);
+            AcmeHttpResult pollRes = await SendSignedAsync(directory, order.OrderUrl, payload: null, accountKey, account.AccountUrl, ct, diagnosticLog: diagnosticLog);
             if (!pollRes.IsSuccess)
             {
                 (string? errType, string? errDetail) = ParseAcmeProblem(pollRes.Body);
@@ -750,7 +756,8 @@ public sealed class AcmeV2Client
             accountKey,
             account.AccountUrl,
             ct,
-            acceptHeader: "application/pem-certificate-chain");
+            acceptHeader: "application/pem-certificate-chain",
+            diagnosticLog: diagnosticLog);
 
         if (!dlRes.IsSuccess || !dlRes.Body.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
         {
@@ -801,7 +808,8 @@ public sealed class AcmeV2Client
             payload,
             accountKey,
             string.IsNullOrWhiteSpace(account.AccountUrl) ? null : account.AccountUrl,
-            ct);
+            ct,
+            diagnosticLog: diagnosticLog);
 
         if (!res.IsSuccess)
         {
@@ -818,8 +826,117 @@ public sealed class AcmeV2Client
     }
 
     /// <summary>
-    /// [SendSignedAsync] RFC 8555 JWS 署名付き HTTP POST を送信し、badNonce 応答時は 1 回自動再試行します。
+    /// [IsValidBase64UrlNonce] 指定文字列が空文字・空白・標準 Base64 記号・パディング・カンマ等を含まない有効な Base64Url 形式の Nonce であるかを検証します。
     /// </summary>
+    /// <param name="nonce">検証対象の Nonce 文字列。</param>
+    /// <returns>有効な Base64Url エンコード済みバイト列としてデコード可能な場合は <see langword="true"/>。</returns>
+    public static bool IsValidBase64UrlNonce(string? nonce)
+    {
+        if (string.IsNullOrEmpty(nonce) || nonce.Length % 4 == 1)
+        {
+            return false;
+        }
+
+        foreach (char ch in nonce)
+        {
+            bool isBase64UrlChar = (ch >= 'A' && ch <= 'Z')
+                || (ch >= 'a' && ch <= 'z')
+                || (ch >= '0' && ch <= '9')
+                || ch == '-'
+                || ch == '_';
+            if (!isBase64UrlChar)
+            {
+                return false;
+            }
+        }
+
+        string padded = nonce.Replace('-', '+').Replace('_', '/');
+        int mod = padded.Length % 4;
+        if (mod == 2) padded += "==";
+        else if (mod == 3) padded += "=";
+
+        byte[] buffer = new byte[(padded.Length * 3) / 4];
+        return Convert.TryFromBase64String(padded, buffer, out int written) && written > 0;
+    }
+
+    /// <summary>
+    /// [TryExtractValidReplayNonce] HTTP レスポンスの Replay-Nonce ヘッダーから単一かつ有効な Base64Url Nonce 値を抽出します。
+    /// </summary>
+    /// <param name="response">ACME サーバーからの HTTP レスポンスメッセージ。</param>
+    /// <param name="nonce">抽出・検証に成功した Nonce 文字列。</param>
+    /// <returns>単一かつ有効な Base64Url Nonce が抽出できた場合は <see langword="true"/>。</returns>
+    /// <remarks>
+    /// 注意点：複数ヘッダーのカンマ連結値や不正文字を含む値は拒否し、<see langword="false"/> を返します。
+    /// </remarks>
+    public static bool TryExtractValidReplayNonce(HttpResponseMessage response, out string nonce)
+    {
+        nonce = string.Empty;
+        if (!response.Headers.TryGetValues("Replay-Nonce", out IEnumerable<string>? rawValues))
+        {
+            return false;
+        }
+
+        string[] values = rawValues.ToArray();
+        if (values.Length != 1)
+        {
+            return false;
+        }
+
+        string candidate = values[0].Trim();
+        if (!IsValidBase64UrlNonce(candidate))
+        {
+            return false;
+        }
+
+        nonce = candidate;
+        return true;
+    }
+
+    /// <summary>
+    /// [IsRetryableNonceError] サーバー応答が badNonce または Base64Url デコード不能な Replay-Nonce エラー（リトライ対象）かどうかを判定します。
+    /// </summary>
+    /// <param name="statusCode">HTTP ステータスコード。</param>
+    /// <param name="responseBody">レスポンスボディ文字列。</param>
+    /// <returns>Nonce 再取得・再署名リトライを行うべきエラーの場合は <see langword="true"/>。</returns>
+    internal static bool IsRetryableNonceError(HttpStatusCode statusCode, string responseBody)
+    {
+        (string? errType, string? errDetail) = ParseAcmeProblem(responseBody);
+        if ((!string.IsNullOrWhiteSpace(errType) &&
+             errType.Contains("urn:ietf:params:acme:error:badNonce", StringComparison.OrdinalIgnoreCase)) ||
+            responseBody.Contains("badNonce", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (statusCode == HttpStatusCode.BadRequest)
+        {
+            bool hasReplayNonceMention =
+                (!string.IsNullOrWhiteSpace(errDetail) && errDetail.Contains("Replay Nonce", StringComparison.OrdinalIgnoreCase)) ||
+                responseBody.Contains("Replay Nonce", StringComparison.OrdinalIgnoreCase);
+            bool hasBase64UrlMention =
+                (!string.IsNullOrWhiteSpace(errDetail) && errDetail.Contains("base64url", StringComparison.OrdinalIgnoreCase)) ||
+                responseBody.Contains("base64url", StringComparison.OrdinalIgnoreCase);
+            if (hasReplayNonceMention || hasBase64UrlMention)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// [SendSignedAsync] RFC 8555 JWS 署名付き HTTP POST を送信し、Nonce エラー時はキャッシュ破棄・newNonce 再取得のうえ最大 3 回自動再試行します。
+    /// </summary>
+    /// <param name="directory">ACME ディレクトリ情報。</param>
+    /// <param name="url">送信先エンドポイント URL。</param>
+    /// <param name="payload">JWS ペイロード（POST-as-GET の場合は <see langword="null"/>）。</param>
+    /// <param name="accountKey">署名に使用するアカウント ECDSA 秘密鍵。</param>
+    /// <param name="kid">アカウント URL（newAccount 等 jwk 署名時は <see langword="null"/>）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="acceptHeader">Accept ヘッダー値。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
+    /// <returns>HTTP 応答結果。</returns>
     private async Task<AcmeHttpResult> SendSignedAsync(
         AcmeDirectoryInfo directory,
         string url,
@@ -827,11 +944,12 @@ public sealed class AcmeV2Client
         ECDsa accountKey,
         string? kid,
         CancellationToken ct,
-        string acceptHeader = "application/json")
+        string acceptHeader = "application/json",
+        Action<string>? diagnosticLog = null)
     {
-        for (int attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt <= MaxNonceRetryCount; attempt++)
         {
-            string nonce = await ConsumeOrFetchNonceAsync(directory.NewNonce, ct);
+            string nonce = await ConsumeOrFetchNonceAsync(directory.NewNonce, diagnosticLog, ct);
             string jwsBody = BuildJwsJson(accountKey, url, nonce, kid, payload);
             using var req = new HttpRequestMessage(HttpMethod.Post, url)
             {
@@ -841,16 +959,22 @@ public sealed class AcmeV2Client
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(acceptHeader));
 
             using HttpResponseMessage resp = await _http.SendAsync(req, ct);
-            CaptureNonce(resp);
+            await CaptureNonceAsync(resp, ct);
             string body = await resp.Content.ReadAsStringAsync(ct);
             string? location = resp.Headers.Location?.ToString();
 
-            if (!resp.IsSuccessStatusCode &&
-                attempt == 0 &&
-                body.Contains("badNonce", StringComparison.OrdinalIgnoreCase))
+            if (!resp.IsSuccessStatusCode && IsRetryableNonceError(resp.StatusCode, body))
             {
-                await RefreshNonceAsync(directory.NewNonce, ct);
-                continue;
+                if (attempt < MaxNonceRetryCount)
+                {
+                    await ClearLatestNonceAsync(ct);
+                    diagnosticLog?.Invoke(
+                        $"Replay-Nonce エラー (HTTP {(int)resp.StatusCode}) を検出したため Nonce を破棄し newNonce から再取得してリトライします ({attempt + 1}/{MaxNonceRetryCount}): {ExtractAcmeError(body)}");
+                    continue;
+                }
+
+                diagnosticLog?.Invoke(
+                    $"Replay-Nonce エラーのリトライ上限 ({MaxNonceRetryCount} 回) に達しました: {ExtractAcmeError(body)}");
             }
 
             return new AcmeHttpResult(resp.IsSuccessStatusCode, resp.StatusCode, location, body);
@@ -860,66 +984,107 @@ public sealed class AcmeV2Client
     }
 
     /// <summary>
-    /// [ConsumeOrFetchNonceAsync] 保持中の Replay-Nonce を取得・消費し、未保持時はサーバーから新規取得します。
+    /// [ConsumeOrFetchNonceAsync] 送信直前にキャッシュ済み Replay-Nonce の Base64Url 妥当性を検証して消費し、無効または未保持時は newNonce から新規取得します。
     /// </summary>
-    private async Task<string> ConsumeOrFetchNonceAsync(string newNonceUrl, CancellationToken ct)
+    /// <param name="newNonceUrl">ACME newNonce エンドポイント URL。</param>
+    /// <param name="diagnosticLog">診断ログ出力コールバック（任意）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>検証済みの有効な Base64Url Nonce 文字列。</returns>
+    private async Task<string> ConsumeOrFetchNonceAsync(
+        string newNonceUrl,
+        Action<string>? diagnosticLog,
+        CancellationToken ct)
     {
+        string? existing = null;
         await _nonceLock.WaitAsync(ct);
         try
         {
-            if (!string.IsNullOrWhiteSpace(_latestNonce))
-            {
-                string existing = _latestNonce;
-                _latestNonce = null;
-                return existing;
-            }
+            existing = _latestNonce;
+            _latestNonce = null;
         }
         finally
         {
             _nonceLock.Release();
         }
 
-        return await RefreshNonceAsync(newNonceUrl, ct);
+        if (IsValidBase64UrlNonce(existing))
+        {
+            return existing!;
+        }
+
+        if (existing is not null)
+        {
+            diagnosticLog?.Invoke("保持していた Replay-Nonce が不正な形式のため破棄し、newNonce から再取得します。");
+        }
+
+        return await RefreshNonceAsync(newNonceUrl, diagnosticLog, ct);
     }
 
     /// <summary>
-    /// [RefreshNonceAsync] ACME newNonce エンドポイントへ HEAD リクエストを送信して最新 Nonce を取得します。
+    /// [RefreshNonceAsync] ACME newNonce エンドポイントへ HEAD リクエスト（失敗時は GET フォールバック）を送信し、有効な Base64Url 形式の最新 Nonce を取得します。
     /// </summary>
-    private async Task<string> RefreshNonceAsync(string newNonceUrl, CancellationToken ct)
+    /// <param name="newNonceUrl">ACME newNonce エンドポイント URL。</param>
+    /// <param name="diagnosticLog">診断ログ出力コールバック（任意）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>取得・検証された Nonce 文字列。</returns>
+    private async Task<string> RefreshNonceAsync(
+        string newNonceUrl,
+        Action<string>? diagnosticLog,
+        CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Head, newNonceUrl);
-        using HttpResponseMessage resp = await _http.SendAsync(req, ct);
-        if (resp.Headers.TryGetValues("Replay-Nonce", out IEnumerable<string>? values))
+        using (var headReq = new HttpRequestMessage(HttpMethod.Head, newNonceUrl))
         {
-            string? nonce = values.FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(nonce))
+            using HttpResponseMessage headResp = await _http.SendAsync(headReq, ct);
+            if (TryExtractValidReplayNonce(headResp, out string headNonce))
             {
-                return nonce.Trim();
+                return headNonce;
             }
         }
 
-        throw new InvalidOperationException("ACME サーバーから Replay-Nonce ヘッダーを取得できませんでした。");
+        diagnosticLog?.Invoke("HEAD newNonce から有効な Replay-Nonce を取得できなかったため GET newNonce を試行します。");
+        using var getReq = new HttpRequestMessage(HttpMethod.Get, newNonceUrl);
+        using HttpResponseMessage getResp = await _http.SendAsync(getReq, ct);
+        if (TryExtractValidReplayNonce(getResp, out string getNonce))
+        {
+            return getNonce;
+        }
+
+        throw new InvalidOperationException("ACME サーバーから有効な Base64Url 形式の Replay-Nonce ヘッダーを取得できませんでした。");
     }
 
     /// <summary>
-    /// [CaptureNonce] ACME HTTP レスポンスに含まれる Replay-Nonce ヘッダーをキャッシュします。
+    /// [CaptureNonceAsync] ACME HTTP レスポンスの Replay-Nonce ヘッダーを検証し、有効な場合のみキャッシュし、無効または欠如時はキャッシュを破棄します。
     /// </summary>
-    private void CaptureNonce(HttpResponseMessage resp)
+    /// <param name="resp">HTTP レスポンス。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    private async Task CaptureNonceAsync(HttpResponseMessage resp, CancellationToken ct)
     {
-        if (resp.Headers.TryGetValues("Replay-Nonce", out IEnumerable<string>? values))
+        string? next = TryExtractValidReplayNonce(resp, out string validNonce) ? validNonce : null;
+        await _nonceLock.WaitAsync(ct);
+        try
         {
-            string? next = values.FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(next) && _nonceLock.Wait(0))
-            {
-                try
-                {
-                    _latestNonce = next.Trim();
-                }
-                finally
-                {
-                    _nonceLock.Release();
-                }
-            }
+            _latestNonce = next;
+        }
+        finally
+        {
+            _nonceLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// [ClearLatestNonceAsync] キャッシュ済みの Replay-Nonce を明示的に破棄します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    private async Task ClearLatestNonceAsync(CancellationToken ct)
+    {
+        await _nonceLock.WaitAsync(ct);
+        try
+        {
+            _latestNonce = null;
+        }
+        finally
+        {
+            _nonceLock.Release();
         }
     }
 

@@ -7494,7 +7494,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [ConfirmRevokeCertModalAsync] 失効理由・再取得設定で CA への証明書失効 (Revoke) を実行します。
+    /// [ConfirmRevokeCertModalAsync] 失効理由・再取得設定で CA への証明書失効 (Revoke) を実行し、管理画面証明書フォールバック時は専用切替通知を表示します。
     /// </summary>
     [RelayCommand]
     public Task ConfirmRevokeCertModalAsync(CancellationToken ct = default)
@@ -7506,12 +7506,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         string reason = RevokeSelectedReason;
         bool reissueAfter = RevokeReissueAfter;
+        CertificateRowItem? targetRow = CertificateRows.FirstOrDefault(r => r.Id == targetId);
+        bool affectsMgmt = targetRow is not null
+            && (targetRow.Raw.IsActiveForManagement || (reissueAfter && IsManagementUsage(targetRow.Raw.Usage)));
         IsCertRevokeModalOpen = false;
         RevokeTargetCertificateId = null;
 
         return RunSafeAsync(async () =>
         {
             ClearCertErrorDetails();
+            if (affectsMgmt)
+            {
+                MarkManagementTlsSwitchPending();
+            }
+
             DesktopCertificateRevokeResult? res = await _apiClient.RevokeCertificateAsync(
                 targetId,
                 reason,
@@ -7520,6 +7528,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 ct);
             if (res is null)
             {
+                if (IsManagementTlsCertSwitched)
+                {
+                    return;
+                }
+                if (affectsMgmt)
+                {
+                    _isManagementTlsSwitchPending = false;
+                    _managementTlsSwitchStartedUtc = null;
+                }
                 ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "証明書の失効 (Revoke) に失敗しました。", _apiClient.LastAcmeError);
                 return;
             }
@@ -7530,9 +7547,35 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 UpdatePendingDnsChallenges(res.ReissuedCertificate.Id, res.PendingDnsChallenges);
             }
 
-            CertStatusFeedback = res.Message;
+            if (res.ManagementCertSwitched)
+            {
+                string switchDetail = string.IsNullOrWhiteSpace(res.FallbackManagementCertificateName)
+                    ? "管理画面の TLS 証明書がフォールバック証明書へ切り替わりました。"
+                    : $"管理画面の TLS 証明書がフォールバック証明書 '{res.FallbackManagementCertificateName}' へ切り替わりました。";
+                HandleManagementTlsCertificateSwitched(switchDetail);
+                CertStatusFeedback = res.Message;
+                IsCertFeedbackError = false;
+                OperationFeedback = res.Message;
+                return;
+            }
+
+            if (affectsMgmt && !IsManagementTlsCertSwitched)
+            {
+                _isManagementTlsSwitchPending = false;
+                _managementTlsSwitchStartedUtc = null;
+            }
+
+            string feedback = res.Message;
+            if (res.FallbackApplied &&
+                !string.IsNullOrWhiteSpace(res.FallbackFtpsCertificateName) &&
+                !feedback.Contains(res.FallbackFtpsCertificateName, StringComparison.Ordinal))
+            {
+                feedback += $"（FTPS フォールバック先: {res.FallbackFtpsCertificateName}）";
+            }
+
+            CertStatusFeedback = feedback;
             IsCertFeedbackError = false;
-            OperationFeedback = res.Message;
+            OperationFeedback = feedback;
             await LoadCertificatesCoreAsync(loadDraft: false, ct);
         });
     }

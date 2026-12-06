@@ -103,7 +103,7 @@ public sealed class AcmeDiagnosticsAndLoadTests
                     resp = new HttpResponseMessage(HttpStatusCode.NotFound);
                 }
 
-                resp.Headers.TryAddWithoutValidation("Replay-Nonce", "nonce-value-1");
+                resp.Headers.TryAddWithoutValidation("Replay-Nonce", "nonce-value-01");
                 return Task.FromResult(resp);
             });
 

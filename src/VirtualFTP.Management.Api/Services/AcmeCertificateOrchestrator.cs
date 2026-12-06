@@ -1038,7 +1038,7 @@ public sealed class AcmeCertificateOrchestrator
 
             if (string.Equals(entity.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
             {
-                return AcmeOperationOutcome<CertificateDetailDto>.Fail(StatusCodes.Status400BadRequest, "失効済み（Revoked）の証明書は適用できません。");
+                return AcmeOperationOutcome<CertificateDetailDto>.Fail(StatusCodes.Status400BadRequest, "失効済みの証明書は適用できません。");
             }
 
             if (string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(entity.CertPem))
@@ -1140,6 +1140,13 @@ public sealed class AcmeCertificateOrchestrator
                 await _acmeClient.RevokeCertificateAsync(dir, account, entity.CertPem, reasonCode, ct, LogDiag);
             }
 
+            bool wasActiveFtps = entity.IsActiveForFtps
+                || (entity.IsActive && (string.Equals(entity.Usage, "Ftps", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(entity.Usage, "Both", StringComparison.OrdinalIgnoreCase)));
+            bool wasActiveMgmt = entity.IsActiveForManagement
+                || (entity.IsActive && (string.Equals(entity.Usage, "ManagementHttps", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(entity.Usage, "Both", StringComparison.OrdinalIgnoreCase)));
+
             DateTimeOffset now = _timeProvider.GetUtcNow();
             entity.Status = "Revoked";
             entity.RevokedAtUtc = now;
@@ -1152,6 +1159,115 @@ public sealed class AcmeCertificateOrchestrator
             entity.UpdatedAtUtc = now;
             await db.SaveChangesAsync(ct);
 
+            bool fallbackApplied = false;
+            Guid? fallbackFtpsId = null;
+            string? fallbackFtpsName = null;
+            Guid? fallbackMgmtId = null;
+            string? fallbackMgmtName = null;
+            bool managementCertSwitched = false;
+            var fallbackSummaryParts = new List<string>();
+
+            if (wasActiveFtps || wasActiveMgmt)
+            {
+                List<CertificateEntity> candidates = await db.Certificates
+                    .Where(c => c.Id != entity.Id)
+                    .ToListAsync(ct);
+
+                (CertificateEntity Entity, string PrivateKeyPem)? ftpsCandidate = wasActiveFtps
+                    ? SelectFallbackCandidate(candidates, "Ftps", now)
+                    : null;
+                (CertificateEntity Entity, string PrivateKeyPem)? mgmtCandidate = wasActiveMgmt
+                    ? SelectFallbackCandidate(candidates, "ManagementHttps", now)
+                    : null;
+
+                if (wasActiveFtps && wasActiveMgmt &&
+                    ftpsCandidate is { } fc &&
+                    mgmtCandidate is { } mc &&
+                    fc.Entity.Id == mc.Entity.Id)
+                {
+                    await SetActiveFlagsExclusiveAsync(db, fc.Entity, "Both", fc.PrivateKeyPem, ct);
+                    fallbackApplied = true;
+                    fallbackFtpsId = fc.Entity.Id;
+                    fallbackFtpsName = fc.Entity.Name;
+                    fallbackMgmtId = fc.Entity.Id;
+                    fallbackMgmtName = fc.Entity.Name;
+                    managementCertSwitched = true;
+                    fallbackSummaryParts.Add($"FTPS/管理画面 HTTPS を '{fc.Entity.Name}' へ切り替えました");
+                }
+                else if (wasActiveFtps && wasActiveMgmt && ftpsCandidate is null && mgmtCandidate is null)
+                {
+                    await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("Both", ct);
+                    fallbackApplied = true;
+                    fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+                    fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+                    managementCertSwitched = true;
+                    fallbackSummaryParts.Add($"FTPS/管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                }
+                else
+                {
+                    if (wasActiveFtps)
+                    {
+                        if (ftpsCandidate is { } ftpsChosen)
+                        {
+                            await SetActiveFlagsExclusiveAsync(db, ftpsChosen.Entity, "Ftps", ftpsChosen.PrivateKeyPem, ct);
+                            fallbackApplied = true;
+                            fallbackFtpsId = ftpsChosen.Entity.Id;
+                            fallbackFtpsName = ftpsChosen.Entity.Name;
+                            fallbackSummaryParts.Add($"FTPS を '{ftpsChosen.Entity.Name}' へ切り替えました");
+                        }
+                        else
+                        {
+                            await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("Ftps", ct);
+                            fallbackApplied = true;
+                            fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+                            fallbackSummaryParts.Add($"FTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                        }
+                    }
+
+                    if (wasActiveMgmt)
+                    {
+                        if (mgmtCandidate is { } mgmtChosen)
+                        {
+                            await SetActiveFlagsExclusiveAsync(db, mgmtChosen.Entity, "ManagementHttps", mgmtChosen.PrivateKeyPem, ct);
+                            fallbackApplied = true;
+                            fallbackMgmtId = mgmtChosen.Entity.Id;
+                            fallbackMgmtName = mgmtChosen.Entity.Name;
+                            managementCertSwitched = true;
+                            fallbackSummaryParts.Add($"管理画面 HTTPS を '{mgmtChosen.Entity.Name}' へ切り替えました");
+                        }
+                        else
+                        {
+                            await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("ManagementHttps", ct);
+                            fallbackApplied = true;
+                            fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+                            managementCertSwitched = true;
+                            fallbackSummaryParts.Add($"管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                        }
+                    }
+                }
+
+                await audit.RecordAsync(
+                    new AuditLogEntryInput(
+                        "Admin",
+                        actorId,
+                        sourceIp,
+                        "CERT_FALLBACK",
+                        $"cert:{entity.Id}",
+                        "Success",
+                        JsonSerializer.Serialize(new
+                        {
+                            revokedCertificateId = entity.Id,
+                            revokedCertificateName = entity.Name,
+                            wasActiveFtps,
+                            wasActiveMgmt,
+                            fallbackFtpsId,
+                            fallbackFtpsName,
+                            fallbackMgmtId,
+                            fallbackMgmtName,
+                        })),
+                    ct);
+            }
+
             await audit.RecordAsync(
                 new AuditLogEntryInput(
                     "Admin",
@@ -1160,18 +1276,33 @@ public sealed class AcmeCertificateOrchestrator
                     "CERT_REVOKE",
                     $"cert:{entity.Id}",
                     "Success",
-                    JsonSerializer.Serialize(new { reason = canonicalReason, reasonCode, reissueAfterRevoke = req.ReissueAfterRevoke })),
+                    JsonSerializer.Serialize(new
+                    {
+                        reason = canonicalReason,
+                        reasonCode,
+                        reissueAfterRevoke = req.ReissueAfterRevoke,
+                        fallbackApplied,
+                        fallbackFtpsId,
+                        fallbackFtpsName,
+                        fallbackMgmtId,
+                        fallbackMgmtName,
+                    })),
                 ct);
 
             _telemetry?.AppendLog(
                 VirtualFtpLogLevel.Notice,
                 "TLS",
-                $"ACME 証明書を失効 (Revoke) しました（証明書='{entity.Name}', 理由={canonicalReason}）。");
+                fallbackSummaryParts.Count > 0
+                    ? $"ACME 証明書を失効 (Revoke) し自動フォールバックを実行しました（証明書='{entity.Name}', 理由={canonicalReason}, {string.Join(" / ", fallbackSummaryParts)}）。"
+                    : $"ACME 証明書を失効 (Revoke) しました（証明書='{entity.Name}', 理由={canonicalReason}）。");
 
             CertificateDetailDto revokedDto = ToDetailDto(entity, _timeProvider.GetUtcNow());
             CertificateDetailDto? reissuedDto = null;
             IReadOnlyList<PendingDnsChallengeDto> pendingDns = [];
-            string message = $"証明書を失効（理由: {canonicalReason}）しました。";
+            string fallbackSuffix = fallbackSummaryParts.Count > 0
+                ? $"（自動フォールバック: {string.Join(" / ", fallbackSummaryParts)}）"
+                : string.Empty;
+            string message = $"証明書を失効（理由: {canonicalReason}）しました。{fallbackSuffix}";
 
             if (req.ReissueAfterRevoke)
             {
@@ -1191,18 +1322,38 @@ public sealed class AcmeCertificateOrchestrator
                             revokedDto,
                             null,
                             [],
-                            $"証明書を失効しましたが、再取得に失敗しました: {reissueOutcome.ErrorMessage}"));
+                            $"証明書を失効しましたが、再取得に失敗しました: {reissueOutcome.ErrorMessage}{fallbackSuffix}",
+                            fallbackApplied,
+                            fallbackFtpsId,
+                            fallbackFtpsName,
+                            fallbackMgmtId,
+                            fallbackMgmtName,
+                            managementCertSwitched));
                 }
 
                 reissuedDto = reissueOutcome.Data.Certificate;
                 pendingDns = reissueOutcome.Data.PendingDnsChallenges;
+                if (reissuedDto.IsActiveForManagement)
+                {
+                    managementCertSwitched = true;
+                }
                 message = pendingDns.Count > 0
-                    ? "証明書を失効し、新しい DNS-01 チャレンジを開始しました。"
+                    ? $"証明書を失効し、新しい DNS-01 チャレンジを開始しました。{fallbackSuffix}"
                     : "証明書を失効し、新しい証明書を再取得しました。";
             }
 
             return AcmeOperationOutcome<CertificateRevokeResponse>.Ok(
-                new CertificateRevokeResponse(revokedDto, reissuedDto, pendingDns, message));
+                new CertificateRevokeResponse(
+                    revokedDto,
+                    reissuedDto,
+                    pendingDns,
+                    message,
+                    fallbackApplied,
+                    fallbackFtpsId,
+                    fallbackFtpsName,
+                    fallbackMgmtId,
+                    fallbackMgmtName,
+                    managementCertSwitched));
         }
         catch (Exception ex)
         {
@@ -1448,6 +1599,93 @@ public sealed class AcmeCertificateOrchestrator
         await db.SaveChangesAsync(ct);
 
         await _runtimeService.ApplyToRuntimeAsync(target, targetUsage, decryptedPrivateKeyPem, ct);
+    }
+
+    /// <summary>
+    /// [SelectFallbackCandidate] 失効時にフォールバック可能な他の有効証明書（非失効・非待機・未期限切れ・秘密鍵復号可能・用途一致）を選出します。
+    /// </summary>
+    /// <param name="candidates">失効対象以外の登録済み証明書一覧。</param>
+    /// <param name="targetUsage">選出対象用途（"Ftps" または "ManagementHttps"）。</param>
+    /// <param name="nowUtc">現在時刻（UTC）。</param>
+    /// <returns>選出されたエンティティと復号済み秘密鍵 PEM のタプル。該当なしの場合は <see langword="null"/>。</returns>
+    /// <remarks>
+    /// 注意点：CA/外部発行証明書等の非自己署名証明書を優先し、該当がない場合にのみ登録済み自己署名証明書を選びます。
+    /// </remarks>
+    private (CertificateEntity Entity, string PrivateKeyPem)? SelectFallbackCandidate(
+        IReadOnlyList<CertificateEntity> candidates,
+        string targetUsage,
+        DateTimeOffset nowUtc)
+    {
+        IEnumerable<CertificateEntity> ordered = candidates
+            .Where(c =>
+                !string.Equals(c.Status, "Revoked", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(c.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase) &&
+                c.NotAfter > nowUtc &&
+                !string.IsNullOrWhiteSpace(c.CertPem) &&
+                !string.IsNullOrWhiteSpace(c.PrivateKeyEnc) &&
+                IsUsageCompatibleForFallback(c.Usage, targetUsage))
+            .OrderBy(c => IsSelfSignedCertificate(c) ? 1 : 0)
+            .ThenByDescending(c => c.UpdatedAtUtc)
+            .ThenByDescending(c => c.NotAfter);
+
+        foreach (CertificateEntity candidate in ordered)
+        {
+            try
+            {
+                string decryptedKey = _protector.Unprotect(candidate.PrivateKeyEnc);
+                if (!string.IsNullOrWhiteSpace(decryptedKey))
+                {
+                    return (candidate, decryptedKey);
+                }
+            }
+            catch
+            {
+                // 復号不能な破損レコードはスキップし次候補を評価
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// [IsSelfSignedCertificate] 対象証明書が自己署名証明書かどうかを判定します。
+    /// </summary>
+    /// <param name="cert">判定対象の証明書エンティティ。</param>
+    /// <returns>自己署名証明書の場合は <see langword="true"/>。</returns>
+    private static bool IsSelfSignedCertificate(CertificateEntity cert)
+    {
+        if (string.Equals(cert.SourceType, "SelfSigned", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cert.SourceType, "SelfSignedDefault", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(cert.Subject) &&
+               !string.IsNullOrWhiteSpace(cert.Issuer) &&
+               string.Equals(cert.Subject.Trim(), cert.Issuer.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// [IsUsageCompatibleForFallback] 証明書の登録用途が指定されたフォールバック用途へ適用可能かどうかを判定します。
+    /// </summary>
+    /// <param name="certUsage">証明書の用途文字列。</param>
+    /// <param name="targetUsage">フォールバック対象用途（"Ftps" または "ManagementHttps"）。</param>
+    /// <returns>適用可能な場合は <see langword="true"/>。</returns>
+    private static bool IsUsageCompatibleForFallback(string certUsage, string targetUsage)
+    {
+        if (string.Equals(targetUsage, "Ftps", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(certUsage, "Ftps", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(certUsage, "Both", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.Equals(targetUsage, "ManagementHttps", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(certUsage, "ManagementHttps", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(certUsage, "Both", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
     }
 
     /// <summary>

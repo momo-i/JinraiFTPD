@@ -8086,7 +8086,7 @@
     }
 
     /**
-     * [confirmRevokeCertificate] 失効確認モーダルで選択した理由・再取得オプションで Revoke API を実行します。
+     * [confirmRevokeCertificate] 失効確認モーダルで選択した理由・再取得オプションで Revoke API を実行し、管理画面証明書フォールバック時は再読み込み案内を表示します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function confirmRevokeCertificate() {
@@ -8094,6 +8094,14 @@
       const certId = pendingRevokeCertId;
       const reason = v('revoke-reason') || 'Unspecified';
       const reissueAfterRevoke = !!document.getElementById('revoke-reissue-after')?.checked;
+      const targetCert = (cachedCertOverview?.items || []).find(
+        c => String(c.id).toLowerCase() === String(certId).toLowerCase()
+      );
+      const affectsMgmt = !!(targetCert?.isActiveForManagement || (reissueAfterRevoke && isManagementUsage(targetCert?.usage)));
+      if (affectsMgmt) {
+        isManagementTlsSwitching = true;
+      }
+
       closeRevokeCertModal();
       clearCertErrorDetails();
       showCertFeedback('CA へ証明書失効 (Revoke) を要求中です...', false);
@@ -8106,6 +8114,15 @@
         suppressDisconnectOnTimeout: true
       });
       if (!r.ok) {
+        if (affectsMgmt && (r.tlsChanged || r.networkError)) {
+          const fallbackMsg = '管理画面の TLS 証明書がフォールバック証明書へ切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。';
+          showManagementTlsReloadNotice(fallbackMsg);
+          showCertFeedback(fallbackMsg, false);
+          return;
+        }
+        if (affectsMgmt) {
+          isManagementTlsSwitching = false;
+        }
         showCertFeedback(extractApiError(r), true);
         renderCertErrorDetails(r.data);
         return;
@@ -8114,7 +8131,25 @@
       if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0 && r.data?.reissuedCertificate) {
         renderPendingDnsPanel(r.data.reissuedCertificate.id, r.data.pendingDnsChallenges);
       }
-      showCertFeedback(r.data?.message || '証明書を失効しました。', false);
+
+      const mgmtSwitched = !!r.data?.managementCertSwitched;
+      if (mgmtSwitched) {
+        const fallbackMgmtName = r.data?.fallbackManagementCertificateName
+          ? `（切替先: ${r.data.fallbackManagementCertificateName}）`
+          : '';
+        const noticeMsg = `管理画面の TLS 証明書がフォールバック証明書へ切り替わりました${fallbackMgmtName}。新しい証明書で再接続するため、ページを再読み込みしてください。`;
+        showManagementTlsReloadNotice(noticeMsg);
+        showCertFeedback(r.data?.message || noticeMsg, false);
+      } else {
+        if (affectsMgmt) {
+          isManagementTlsSwitching = false;
+        }
+        let feedbackMsg = r.data?.message || '証明書を失効しました。';
+        if (r.data?.fallbackApplied && r.data?.fallbackFtpsCertificateName && !feedbackMsg.includes(r.data.fallbackFtpsCertificateName)) {
+          feedbackMsg += `（FTPS フォールバック先: ${r.data.fallbackFtpsCertificateName}）`;
+        }
+        showCertFeedback(feedbackMsg, false);
+      }
       await loadCerts();
     }
 

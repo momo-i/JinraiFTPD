@@ -6,6 +6,7 @@
 // 更新日     : 2026-12-06
 // ============================================================================
 
+using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using VirtualFTP.Application.Settings;
@@ -64,6 +65,9 @@ public sealed class ManagementCertificateHolder
 /// </summary>
 public sealed class TlsCertificateRuntimeService
 {
+    /// <summary>システム既定の自動フォールバック自己署名証明書に付与する表示名です。</summary>
+    public const string DefaultSelfSignedDisplayName = "システム既定自己署名証明書";
+
     private readonly string _dataDirectory;
     private readonly ManagementCertificateHolder? _mgmtHolder;
     private readonly IServerSettingsRuntimeNotifier? _settingsNotifier;
@@ -162,6 +166,83 @@ public sealed class TlsCertificateRuntimeService
     }
 
     /// <summary>
+    /// [ApplyDefaultSelfSignedFallbackAsync] 有効な代替証明書が存在しない場合にシステム既定の自己署名証明書を再生成し、FTPS／管理画面 HTTPS ランタイムへ動的反映します。
+    /// </summary>
+    /// <param name="targetUsage">フォールバック対象用途（"Ftps" / "ManagementHttps" / "Both"）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    public async Task ApplyDefaultSelfSignedFallbackAsync(string targetUsage, CancellationToken ct = default)
+    {
+        bool applyFtps = string.Equals(targetUsage, "Ftps", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(targetUsage, "Both", StringComparison.OrdinalIgnoreCase);
+        bool applyMgmt = string.Equals(targetUsage, "ManagementHttps", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(targetUsage, "Both", StringComparison.OrdinalIgnoreCase);
+
+        if (!applyFtps && !applyMgmt)
+        {
+            return;
+        }
+
+        if (!Directory.Exists(_dataDirectory))
+        {
+            Directory.CreateDirectory(_dataDirectory);
+        }
+
+        if (applyFtps)
+        {
+            using var rsa = RSA.Create(2048);
+            var req = new CertificateRequest("CN=JinraiFTPD", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddIpAddress(IPAddress.Loopback);
+            san.AddIpAddress(IPAddress.IPv6Loopback);
+            san.AddDnsName("localhost");
+            req.CertificateExtensions.Add(san.Build());
+
+            using X509Certificate2 cert = req.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddDays(-1),
+                DateTimeOffset.UtcNow.AddYears(2));
+
+            string certDerPath = Path.Combine(_dataDirectory, "ftps-cert.der");
+            string keyDerPath = Path.Combine(_dataDirectory, "ftps-key.der");
+            File.WriteAllBytes(certDerPath, cert.Export(X509ContentType.Cert));
+            File.WriteAllBytes(keyDerPath, rsa.ExportPkcs8PrivateKey());
+            _telemetry?.AppendLog(
+                VirtualFtpLogLevel.Notice,
+                "TLS",
+                "FTPS 用 TLS 証明書をシステム既定自己署名証明書へ自動フォールバックしました。");
+        }
+
+        if (applyMgmt)
+        {
+            using var rsa = RSA.Create(2048);
+            var req = new CertificateRequest("CN=JinraiFTPD Management", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddIpAddress(IPAddress.Loopback);
+            san.AddIpAddress(IPAddress.IPv6Loopback);
+            san.AddDnsName("localhost");
+            req.CertificateExtensions.Add(san.Build());
+
+            using X509Certificate2 cert = req.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddDays(-1),
+                DateTimeOffset.UtcNow.AddYears(2));
+
+            byte[] pfxBytes = cert.Export(X509ContentType.Pfx);
+            string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
+            File.WriteAllBytes(pfxPath, pfxBytes);
+            X509Certificate2 reloaded = X509CertificateLoader.LoadPkcs12(pfxBytes, password: null);
+            _mgmtHolder?.UpdateCertificate(reloaded);
+            _telemetry?.AppendLog(
+                VirtualFtpLogLevel.Notice,
+                "TLS",
+                "管理画面 HTTPS 用 TLS 証明書をシステム既定自己署名証明書へ自動フォールバックしました。");
+        }
+
+        if (_settingsNotifier is not null && _settingsNotifier.GetCurrentSnapshot() is { } current)
+        {
+            await _settingsNotifier.NotifySettingsUpdatedAsync(current with { Generation = current.Generation + 1 }, ct);
+        }
+    }
+
+    /// <summary>
     /// [GetFallbackRuntimeCertificateInfo] DB 上に明示的アクティブ証明書が存在しない場合、起動時の自己署名証明書ファイル等からステータスカード情報を構築します。
     /// </summary>
     /// <param name="usage">取得対象用途（"Ftps" または "ManagementHttps"）。</param>
@@ -221,7 +302,7 @@ public sealed class TlsCertificateRuntimeService
         string status = meta.NotAfterUtc <= nowUtc ? "Expired" : "Active";
         return new ActiveCertificateCardDto(
             CertificateId: null,
-            Name: "システム既定自己署名証明書",
+            Name: DefaultSelfSignedDisplayName,
             Usage: usage,
             SourceType: "SelfSignedDefault",
             Subject: meta.Subject,
