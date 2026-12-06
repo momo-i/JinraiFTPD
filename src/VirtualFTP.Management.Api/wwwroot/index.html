@@ -5480,22 +5480,15 @@
     let activePendingDnsCertId = null;
     let pendingRevokeCertId = null;
 
-    /**
-     * [showCertFeedback] SCR-041 の結果通知バナーへメッセージを表示します。
-     * @param {string} msg - 表示するメッセージ
-     * @param {boolean} isError - エラー通知の場合は true
-     * @returns {void} なし
-     */
-    function showCertFeedback(msg, isError = false) {
     let lastCertDiagnosticLogText = '';
 
     /**
      * [showCertFeedback] SCR-041 の結果通知バナーへメッセージを表示します。
      * @param {string} msg - 表示メッセージ（空文字で非表示）
-     * @param {boolean} isError - エラー時は true
+     * @param {boolean} [isError=false] - エラー時は true
      * @returns {void} なし
      */
-    function showCertFeedback(msg, isError) {
+    function showCertFeedback(msg, isError = false) {
       const el = document.getElementById('cert-op-msg');
       if (!el) return;
       if (!msg) {

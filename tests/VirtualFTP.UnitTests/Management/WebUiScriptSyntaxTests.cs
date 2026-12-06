@@ -1,0 +1,627 @@
+// ============================================================================
+// ファイル名 : WebUiScriptSyntaxTests.cs
+// 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-12-06
+// 更新日     : 2026-12-06
+// ============================================================================
+
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using FluentAssertions;
+
+namespace VirtualFTP.UnitTests.Management;
+
+/// <summary>
+/// [WebUiScriptSyntaxTests] <c>wwwroot/index.html</c> に埋め込まれた &lt;script&gt; ブロックの構文整合性を自動検証します。
+/// </summary>
+public sealed partial class WebUiScriptSyntaxTests
+{
+    private static readonly HashSet<string> RegexPrecedingKeywords = new(StringComparer.Ordinal)
+    {
+        "return", "throw", "case", "delete", "void", "typeof", "in",
+        "instanceof", "new", "else", "do", "yield", "await", "export", "default",
+    };
+
+    /// <summary>
+    /// [UT_WEBUI_JS_001_IndexHtmlScriptBlocks_HaveValidJavaScriptSyntaxAndBalancedDelimiters]
+    /// <c>wwwroot/index.html</c> の全 &lt;script&gt; ブロックで構文エラー・括弧不整合・未閉鎖リテラル・トップレベル重複関数が存在しないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_JS_001_IndexHtmlScriptBlocks_HaveValidJavaScriptSyntaxAndBalancedDelimiters()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        File.Exists(indexPath).Should().BeTrue($"index.html must exist at {indexPath}");
+
+        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        IReadOnlyList<ScriptBlock> scripts = ExtractInlineScriptBlocks(html);
+        scripts.Should().NotBeEmpty("index.html には少なくとも 1 つの <script> ブロックが必要です");
+
+        foreach (ScriptBlock block in scripts)
+        {
+            IReadOnlyList<string> errors = ValidateJavaScript(block.Content, block.StartLineInHtml);
+            errors.Should().BeEmpty(
+                $"index.html (HTML line {block.StartLineInHtml}) の <script> ブロックに JS 構文エラーが存在します:\n{string.Join("\n", errors)}");
+
+            if (TryRunNodeSyntaxCheck(block.Content, out string? nodeError))
+            {
+                nodeError.Should().BeNullOrWhiteSpace("node --check で構文エラーが検出されてはいけません");
+            }
+        }
+
+        string combined = string.Join("\n", scripts.Select(s => s.Content));
+        combined.Should().Contain("function showCertFeedback(");
+        combined.Should().Contain("async function api(");
+        combined.Should().Contain("function showScreen(");
+        combined.Should().Contain("async function doLogin(");
+        combined.Should().Contain("async function loadCerts(");
+        combined.Should().Contain("async function completeAcmeDns01(");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs]
+    /// JS 構文検証器が未閉鎖波括弧・未閉鎖テンプレート文字列・括弧不一致・重複関数宣言を正確に検出し、複雑な正規表現や入れ子テンプレートを誤検知しないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs()
+    {
+        // 1) 未閉鎖の関数波括弧（SCR-041 で発生した実障害パターン）
+        const string unclosedBraceJs = """
+            function showCertFeedback(msg, isError = false) {
+            let x = 1;
+            function other() {
+              return x;
+            }
+            """;
+        ValidateJavaScript(unclosedBraceJs, 1).Should().Contain(e => e.Contains("未閉鎖") && e.Contains('{'));
+
+        // 2) 未閉鎖テンプレートリテラル
+        ValidateJavaScript("const s = `hello ${name;", 1)
+            .Should().NotBeEmpty();
+
+        // 3) 未閉鎖文字列リテラル
+        ValidateJavaScript("const s = 'unterminated\nconst y = 1;", 1)
+            .Should().NotBeEmpty();
+
+        // 4) 括弧の不一致
+        ValidateJavaScript("const a = ([1, 2)];", 1)
+            .Should().Contain(e => e.Contains("不一致") || e.Contains("対応"));
+
+        // 5) トップレベル関数名の重複宣言
+        const string duplicateFuncJs = """
+            function dup() { return 1; }
+            function dup() { return 2; }
+            """;
+        ValidateJavaScript(duplicateFuncJs, 1)
+            .Should().Contain(e => e.Contains("重複") && e.Contains("dup"));
+
+        // 6) 正常な複雑構文（コメント内 {、除算 /、文字クラス付き正規表現 /.../、入れ子テンプレートリテラル）
+        const string validComplexJs = """
+            // comment with unclosed { and 'quote'
+            /* block comment with `backtick` and ( */
+            function parseDomain(x, y) {
+              const ratio = x / y;
+              const re = /^[a-z0-9\/_-]+(?:\.[a-z]+)+$/i;
+              const msg = `outer ${`inner ${ratio > 0 ? re.test(x) : false}`}`;
+              return { msg, ratio };
+            }
+            """;
+        ValidateJavaScript(validComplexJs, 1).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// [FindWebUiIndexHtmlPath] テスト実行ディレクトリから上位ディレクトリを辿って <c>src/VirtualFTP.Management.Api/wwwroot/index.html</c> を解決します。
+    /// </summary>
+    private static string FindWebUiIndexHtmlPath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "VirtualFTP.Management.Api", "wwwroot", "index.html");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "VirtualFTP.Management.Api", "wwwroot", "index.html"));
+    }
+
+    /// <summary>
+    /// [ExtractInlineScriptBlocks] HTML 文書からインライン &lt;script&gt;...&lt;/script&gt; ブロック群とその開始 HTML 行番号を抽出します。
+    /// </summary>
+    private static IReadOnlyList<ScriptBlock> ExtractInlineScriptBlocks(string html)
+    {
+        var result = new List<ScriptBlock>();
+        foreach (Match m in ScriptTagRegex().Matches(html))
+        {
+            string attrs = m.Groups["attrs"].Value;
+            if (Regex.IsMatch(attrs, @"\bsrc\s*=", RegexOptions.IgnoreCase))
+            {
+                continue;
+            }
+
+            string before = html[..m.Groups["body"].Index];
+            int startLine = 1 + before.Count(c => c == '\n');
+            result.Add(new ScriptBlock(m.Groups["body"].Value, startLine));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// [ValidateJavaScript] ECMAScript 字句規則（コメント・文字列・入れ子テンプレート式・正規表現・除算・括弧対・トップレベル重複関数）に基づき構文エラーを検出します。
+    /// </summary>
+    /// <param name="source">検証対象の JavaScript ソースコード。</param>
+    /// <param name="htmlStartLine">HTML 内での開始行番号（1 始まり）。</param>
+    /// <returns>検出された構文エラーメッセージ一覧。</returns>
+    private static IReadOnlyList<string> ValidateJavaScript(string source, int htmlStartLine)
+    {
+        var errors = new List<string>();
+        var stack = new Stack<DelimiterFrame>();
+        var topLevelFunctions = new HashSet<string>(StringComparer.Ordinal);
+
+        int len = source.Length;
+        int i = 0;
+        int line = htmlStartLine;
+        int col = 1;
+        bool canStartRegex = true;
+
+        void Advance(int count = 1)
+        {
+            for (int k = 0; k < count && i < len; k++)
+            {
+                if (source[i] == '\n')
+                {
+                    line++;
+                    col = 1;
+                }
+                else
+                {
+                    col++;
+                }
+
+                i++;
+            }
+        }
+
+        void ScanTemplateText()
+        {
+            int tplStartLine = line;
+            int tplStartCol = col;
+            while (i < len)
+            {
+                char ch = source[i];
+                if (ch == '\\')
+                {
+                    Advance();
+                    if (i < len)
+                    {
+                        if (source[i] == '\r' && i + 1 < len && source[i + 1] == '\n')
+                        {
+                            Advance(2);
+                        }
+                        else
+                        {
+                            Advance();
+                        }
+                    }
+                    continue;
+                }
+
+                if (ch == '`')
+                {
+                    Advance();
+                    canStartRegex = false;
+                    return;
+                }
+
+                if (ch == '$' && i + 1 < len && source[i + 1] == '{')
+                {
+                    int exprLine = line;
+                    int exprCol = col;
+                    Advance(2);
+                    stack.Push(new DelimiterFrame('{', exprLine, exprCol, IsTemplateExpr: true));
+                    canStartRegex = true;
+                    return;
+                }
+
+                Advance();
+            }
+
+            errors.Add($"line {tplStartLine}:{tplStartCol}: 未閉鎖のテンプレートリテラル (`) が検出されました。");
+        }
+
+        while (i < len)
+        {
+            char c = source[i];
+
+            if (char.IsWhiteSpace(c))
+            {
+                Advance();
+                continue;
+            }
+
+            // 行コメント
+            if (c == '/' && i + 1 < len && source[i + 1] == '/')
+            {
+                Advance(2);
+                while (i < len && source[i] != '\n')
+                {
+                    Advance();
+                }
+                continue;
+            }
+
+            // ブロックコメント
+            if (c == '/' && i + 1 < len && source[i + 1] == '*')
+            {
+                int startL = line;
+                int startC = col;
+                Advance(2);
+                bool closed = false;
+                while (i < len)
+                {
+                    if (source[i] == '*' && i + 1 < len && source[i + 1] == '/')
+                    {
+                        Advance(2);
+                        closed = true;
+                        break;
+                    }
+                    Advance();
+                }
+
+                if (!closed)
+                {
+                    errors.Add($"line {startL}:{startC}: 未閉鎖のブロックコメント (/* */) が検出されました。");
+                }
+                continue;
+            }
+
+            // 文字列リテラル
+            if (c is '\'' or '"')
+            {
+                char quote = c;
+                int startL = line;
+                int startC = col;
+                Advance();
+                bool closed = false;
+                while (i < len)
+                {
+                    char ch = source[i];
+                    if (ch == '\\')
+                    {
+                        Advance();
+                        if (i < len)
+                        {
+                            if (source[i] == '\r' && i + 1 < len && source[i + 1] == '\n')
+                            {
+                                Advance(2);
+                            }
+                            else
+                            {
+                                Advance();
+                            }
+                        }
+                        continue;
+                    }
+
+                    if (ch == '\r' || ch == '\n')
+                    {
+                        break;
+                    }
+
+                    if (ch == quote)
+                    {
+                        Advance();
+                        closed = true;
+                        break;
+                    }
+
+                    Advance();
+                }
+
+                if (!closed)
+                {
+                    errors.Add($"line {startL}:{startC}: 未閉鎖の文字列リテラル ({quote}) が検出されました。");
+                }
+
+                canStartRegex = false;
+                continue;
+            }
+
+            // テンプレートリテラル開始
+            if (c == '`')
+            {
+                Advance();
+                ScanTemplateText();
+                continue;
+            }
+
+            // 正規表現リテラルまたは除算演算子
+            if (c == '/')
+            {
+                if (canStartRegex)
+                {
+                    int startL = line;
+                    int startC = col;
+                    Advance();
+                    bool inCharClass = false;
+                    bool closed = false;
+                    while (i < len)
+                    {
+                        char ch = source[i];
+                        if (ch == '\\')
+                        {
+                            Advance();
+                            if (i < len && source[i] != '\n' && source[i] != '\r')
+                            {
+                                Advance();
+                            }
+                            continue;
+                        }
+
+                        if (ch == '\r' || ch == '\n')
+                        {
+                            break;
+                        }
+
+                        if (ch == '[' && !inCharClass)
+                        {
+                            inCharClass = true;
+                            Advance();
+                            continue;
+                        }
+
+                        if (ch == ']' && inCharClass)
+                        {
+                            inCharClass = false;
+                            Advance();
+                            continue;
+                        }
+
+                        if (ch == '/' && !inCharClass)
+                        {
+                            Advance();
+                            while (i < len && char.IsLetter(source[i]))
+                            {
+                                Advance();
+                            }
+                            closed = true;
+                            break;
+                        }
+
+                        Advance();
+                    }
+
+                    if (!closed)
+                    {
+                        errors.Add($"line {startL}:{startC}: 未閉鎖の正規表現リテラル (/.../) が検出されました。");
+                    }
+
+                    canStartRegex = false;
+                    continue;
+                }
+
+                Advance();
+                if (i < len && source[i] == '=')
+                {
+                    Advance();
+                }
+
+                canStartRegex = true;
+                continue;
+            }
+
+            // 開き括弧
+            if (c is '{' or '(' or '[')
+            {
+                stack.Push(new DelimiterFrame(c, line, col, IsTemplateExpr: false));
+                Advance();
+                canStartRegex = true;
+                continue;
+            }
+
+            // 閉じ括弧
+            if (c is '}' or ')' or ']')
+            {
+                int closeL = line;
+                int closeC = col;
+                char expectedOpen = c switch
+                {
+                    '}' => '{',
+                    ')' => '(',
+                    ']' => '[',
+                    _ => '\0',
+                };
+
+                if (stack.Count == 0)
+                {
+                    errors.Add($"line {closeL}:{closeC}: 対応する開き括弧のない '{c}' が検出されました。");
+                    Advance();
+                    canStartRegex = c == '}';
+                    continue;
+                }
+
+                DelimiterFrame top = stack.Pop();
+                if (top.OpenChar != expectedOpen)
+                {
+                    errors.Add($"line {closeL}:{closeC}: 括弧の不一致が検出されました。line {top.Line}:{top.Column} の '{top.OpenChar}' に対して '{c}' が閉じられています。");
+                    Advance();
+                    canStartRegex = c == '}';
+                    continue;
+                }
+
+                Advance();
+                if (top.IsTemplateExpr)
+                {
+                    ScanTemplateText();
+                }
+                else
+                {
+                    canStartRegex = c == '}';
+                }
+                continue;
+            }
+
+            // 識別子・キーワード（function 重複宣言検出を含む）
+            if (char.IsLetter(c) || c == '_' || c == '$')
+            {
+                int identStart = i;
+                int identLine = line;
+                int identCol = col;
+                while (i < len && (char.IsLetterOrDigit(source[i]) || source[i] is '_' or '$'))
+                {
+                    Advance();
+                }
+
+                string ident = source[identStart..i];
+                if (ident == "function" && stack.Count == 0)
+                {
+                    string? funcName = PeekDeclaredFunctionName(source, i);
+                    if (!string.IsNullOrEmpty(funcName) && !topLevelFunctions.Add(funcName))
+                    {
+                        errors.Add($"line {identLine}:{identCol}: トップレベル関数 '{funcName}' が重複宣言されています。");
+                    }
+                }
+
+                canStartRegex = RegexPrecedingKeywords.Contains(ident);
+                continue;
+            }
+
+            // 数値リテラル
+            if (char.IsDigit(c))
+            {
+                while (i < len && (char.IsLetterOrDigit(source[i]) || source[i] is '.' or '_'))
+                {
+                    Advance();
+                }
+
+                canStartRegex = false;
+                continue;
+            }
+
+            // その他演算子・区切り文字
+            if (c == '+' && i + 1 < len && source[i + 1] == '+')
+            {
+                Advance(2);
+                canStartRegex = false;
+                continue;
+            }
+
+            if (c == '-' && i + 1 < len && source[i + 1] == '-')
+            {
+                Advance(2);
+                canStartRegex = false;
+                continue;
+            }
+
+            if (c == '=' && i + 1 < len && source[i + 1] == '>')
+            {
+                Advance(2);
+                canStartRegex = true;
+                continue;
+            }
+
+            Advance();
+            canStartRegex = c != '.';
+        }
+
+        while (stack.Count > 0)
+        {
+            DelimiterFrame unclosed = stack.Pop();
+            string kind = unclosed.IsTemplateExpr ? "${...}" : $"'{unclosed.OpenChar}'";
+            errors.Add($"line {unclosed.Line}:{unclosed.Column}: EOF 到達時に未閉鎖の {kind} が残っています。");
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// [PeekDeclaredFunctionName] <c>function</c> キーワード直後から関数宣言名を読み取ります（無名関数の場合は null）。
+    /// </summary>
+    private static string? PeekDeclaredFunctionName(string source, int indexAfterFunctionKeyword)
+    {
+        int p = indexAfterFunctionKeyword;
+        int n = source.Length;
+        while (p < n && char.IsWhiteSpace(source[p])) p++;
+        if (p < n && source[p] == '*')
+        {
+            p++;
+            while (p < n && char.IsWhiteSpace(source[p])) p++;
+        }
+
+        if (p >= n || !(char.IsLetter(source[p]) || source[p] is '_' or '$'))
+        {
+            return null;
+        }
+
+        int start = p;
+        while (p < n && (char.IsLetterOrDigit(source[p]) || source[p] is '_' or '$'))
+        {
+            p++;
+        }
+
+        string name = source[start..p];
+        while (p < n && char.IsWhiteSpace(source[p])) p++;
+        return p < n && source[p] == '(' ? name : null;
+    }
+
+    /// <summary>
+    /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
+    /// </summary>
+    private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)
+    {
+        errorOutput = null;
+        string tempFile = Path.Combine(Path.GetTempPath(), $"vftp-js-check-{Guid.NewGuid():N}.js");
+        try
+        {
+            File.WriteAllText(tempFile, jsContent, new UTF8Encoding(false));
+            var psi = new ProcessStartInfo("node", $"--check \"{tempFile}\"")
+            {
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            using Process? proc = Process.Start(psi);
+            if (proc is null)
+            {
+                return false;
+            }
+
+            string stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit(10000);
+            if (proc.ExitCode != 0)
+            {
+                errorOutput = string.IsNullOrWhiteSpace(stderr) ? $"node --check exited with {proc.ExitCode}" : stderr.Trim();
+            }
+
+            return true;
+        }
+        catch
+        {
+            // Node.js 未導入環境では C# パーサ検証にフォールバック
+            return false;
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                try { File.Delete(tempFile); } catch { /* ignore cleanup errors */ }
+            }
+        }
+    }
+
+    [GeneratedRegex(@"<script(?<attrs>[^>]*)>(?<body>[\s\S]*?)</script>", RegexOptions.IgnoreCase)]
+    private static partial Regex ScriptTagRegex();
+
+    private sealed record ScriptBlock(string Content, int StartLineInHtml);
+
+    private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);
+}
+
