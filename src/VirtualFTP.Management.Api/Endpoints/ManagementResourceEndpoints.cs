@@ -1350,7 +1350,8 @@ public static class ManagementResourceEndpoints
                         return new AcmeBackgroundJobResult(
                             outcome.IsSuccess,
                             outcome.Data?.Message ?? outcome.ErrorMessage,
-                            outcome.ErrorDetails);
+                            outcome.ErrorDetails,
+                            outcome.Data?.Certificate.Id);
                     });
 
                 return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
@@ -1493,6 +1494,7 @@ public static class ManagementResourceEndpoints
         });
 
         group.MapGet("/certificates/acme/verification-progress", (
+            Guid? certificateId,
             AcmeVerificationProgressService progressService,
             HttpContext http) =>
         {
@@ -1501,7 +1503,7 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                return Results.Ok(progressService.GetProgress());
+                return Results.Ok(progressService.GetProgress(certificateId));
             }
             catch (Exception ex)
             {
@@ -1514,6 +1516,7 @@ public static class ManagementResourceEndpoints
         });
 
         group.MapDelete("/certificates/acme/verification-progress", (
+            Guid? certificateId,
             AcmeVerificationProgressService progressService,
             HttpContext http) =>
         {
@@ -1522,14 +1525,79 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                bool cleared = progressService.ClearAndCancelIfRunning();
-                return Results.Ok(new { cleared, progress = progressService.GetProgress() });
+                bool cleared = progressService.ClearAndCancelIfRunning(certificateId);
+                return Results.Ok(new { cleared, progress = progressService.GetProgress(certificateId) });
             }
             catch (Exception ex)
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
                     $"ACME 検証進捗情報のクリアに失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
+        });
+
+        group.MapPost("/certificates/{id:guid}/acme/recheck", async (
+            Guid id,
+            AcmeCompleteDnsRequest? req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            AcmeVerificationProgressService progressService,
+            IServiceScopeFactory scopeFactory,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            try
+            {
+                (bool canStart, int errStatus, AcmeOperationErrorResponse? errDetails, string? targetDomain, string? txtName, string? txtVal) =
+                    await orchestrator.ValidateDns01PendingForStartAsync(id, db, ct);
+                if (!canStart)
+                {
+                    return ToAcmeErrorResult(errStatus, errDetails?.Message, errDetails);
+                }
+
+                bool applyImmediately = req?.ApplyImmediately ?? true;
+                string actorId = GetActorId(http);
+                string sourceIp = AuthEndpoints.GetClientIp(http);
+                (_, AcmeVerificationProgressResponse progress) = progressService.StartOrAttachJob(
+                    "AcmeRecheck",
+                    id,
+                    targetDomain,
+                    txtName,
+                    txtVal,
+                    AcmeV2Client.DefaultAuthorizationPollTimeoutSeconds,
+                    async (reporter, jobCt) =>
+                    {
+                        using IServiceScope scope = scopeFactory.CreateScope();
+                        VirtualFtpDbContext jobDb = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
+                        IAuditLogService jobAudit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+                        AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.RecheckPendingAsync(
+                            id,
+                            applyImmediately,
+                            jobDb,
+                            jobAudit,
+                            actorId,
+                            sourceIp,
+                            jobCt,
+                            reporter);
+                        return new AcmeBackgroundJobResult(
+                            outcome.IsSuccess,
+                            outcome.Data?.Message ?? outcome.ErrorMessage,
+                            outcome.ErrorDetails,
+                            outcome.Data?.Certificate.Id ?? id);
+                    });
+
+                return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"認証状況の再確認ジョブ開始中にエラーが発生しました: {ex.Message}",
                     null,
                     ex);
             }
@@ -1584,7 +1652,8 @@ public static class ManagementResourceEndpoints
                         return new AcmeBackgroundJobResult(
                             outcome.IsSuccess,
                             outcome.Data?.Message ?? outcome.ErrorMessage,
-                            outcome.ErrorDetails);
+                            outcome.ErrorDetails,
+                            outcome.Data?.Certificate.Id);
                     });
 
                 return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
@@ -1708,7 +1777,8 @@ public static class ManagementResourceEndpoints
                         return new AcmeBackgroundJobResult(
                             outcome.IsSuccess,
                             outcome.Data?.Message ?? outcome.ErrorMessage,
-                            outcome.ErrorDetails);
+                            outcome.ErrorDetails,
+                            outcome.Data?.Certificate.Id);
                     });
 
                 return Results.Json(progress, statusCode: StatusCodes.Status202Accepted);
@@ -1764,6 +1834,7 @@ public static class ManagementResourceEndpoints
         group.MapDelete("/certificates/{id:guid}", async (
             Guid id,
             VirtualFtpDbContext db,
+            AcmeVerificationProgressService progressService,
             IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
@@ -1781,6 +1852,7 @@ public static class ManagementResourceEndpoints
                 return Results.BadRequest(new { error = "現在適用中の証明書は削除できません。先に別の証明書へ切り替えるか、失効（Revoke）を実行してください。" });
             }
 
+            progressService.ClearAndCancelIfRunning(id);
             db.Certificates.Remove(entity);
             await db.SaveChangesAsync(ct);
 

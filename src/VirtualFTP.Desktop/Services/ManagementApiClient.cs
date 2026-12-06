@@ -379,7 +379,9 @@ public sealed record DesktopCertificateDetail(
     bool HasEabCredentials,
     IReadOnlyList<DesktopPendingDnsChallenge> PendingDnsChallenges,
     DateTimeOffset? CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc);
+    DateTimeOffset? UpdatedAtUtc,
+    bool HasVerificationProgress = false,
+    string? VerificationStatus = null);
 
 /// <summary>
 /// SCR-041 概要 API（GET /api/v1/certificates/overview）の応答レコードです。
@@ -2334,13 +2336,18 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// [GetAcmeVerificationProgressAsync] 現在実行中または直近終了した ACME 検証進捗情報を取得します。
+    /// [GetAcmeVerificationProgressAsync] 指定された証明書 ID（省略時は直近ジョブ）の ACME 検証進捗情報を取得します。
     /// </summary>
-    public async Task<DesktopAcmeVerificationProgress?> GetAcmeVerificationProgressAsync(CancellationToken ct = default)
+    public async Task<DesktopAcmeVerificationProgress?> GetAcmeVerificationProgressAsync(
+        Guid? certificateId = null,
+        CancellationToken ct = default)
     {
         LastErrorMessage = null;
+        string url = certificateId is { } cid
+            ? $"/api/v1/certificates/acme/verification-progress?certificateId={cid:D}"
+            : "/api/v1/certificates/acme/verification-progress";
         HttpResponseMessage resp = await SendCheckedAsync(
-            () => httpClient.GetAsync("/api/v1/certificates/acme/verification-progress", ct),
+            () => httpClient.GetAsync(url, ct),
             ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -2355,11 +2362,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <summary>
     /// [ClearAcmeVerificationProgressAsync] 保持中の ACME 検証進捗情報をクリアし、実行中の場合は安全にキャンセルします。
     /// </summary>
-    public async Task<bool> ClearAcmeVerificationProgressAsync(CancellationToken ct = default)
+    public async Task<bool> ClearAcmeVerificationProgressAsync(
+        Guid? certificateId = null,
+        CancellationToken ct = default)
     {
         LastErrorMessage = null;
+        string url = certificateId is { } cid
+            ? $"/api/v1/certificates/acme/verification-progress?certificateId={cid:D}"
+            : "/api/v1/certificates/acme/verification-progress";
         HttpResponseMessage resp = await SendCheckedAsync(
-            () => httpClient.DeleteAsync("/api/v1/certificates/acme/verification-progress", ct),
+            () => httpClient.DeleteAsync(url, ct),
             ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -2369,6 +2381,53 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// [RecheckAcmeCertificateAsync] 待機中（PendingChallenge）証明書について CA 側の認証状況を再確認し、valid なら即発行・pending ならポーリング完了を行います。
+    /// </summary>
+    public async Task<DesktopAcmeOrderResult?> RecheckAcmeCertificateAsync(
+        Guid certificateId,
+        bool applyImmediately,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastAcmeError = null;
+        LastStartedAcmeProgress = null;
+        try
+        {
+            HttpResponseMessage resp = await SendCheckedAsync(
+                linkedCt => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/acme/recheck", new { applyImmediately }, linkedCt),
+                ct,
+                timeout: TimeSpan.FromSeconds(120),
+                suppressDisconnectOnTimeout: true);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CheckUnauthorized(resp);
+                LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
+                LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.Accepted)
+            {
+                LastStartedAcmeProgress = await resp.Content.ReadFromJsonAsync<DesktopAcmeVerificationProgress>(cancellationToken: ct);
+                return null;
+            }
+
+            return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+        }
+        catch (TimeoutException ex)
+        {
+            LastAcmeError = new DesktopAcmeOperationError(
+                ex.Message,
+                ex.Message,
+                AcmeErrorType: "local:client-timeout",
+                AcmeErrorDetail: ex.Message,
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/acme/recheck が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+            LastErrorMessage = ex.Message;
+            return null;
+        }
     }
 
     /// <summary>

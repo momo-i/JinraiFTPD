@@ -82,6 +82,7 @@ public sealed class AcmeCertificateOrchestrator
     private readonly AcmeWizardDraftService? _draftService;
     private readonly TimeSpan? _pollTimeout;
     private readonly TimeSpan? _pollInterval;
+    private readonly AcmeVerificationProgressService? _progressService;
 
     /// <summary>
     /// [AcmeCertificateOrchestrator] 必要なクライアント・保護サービス・ランタイム反映サービスを受け取って初期化します。
@@ -95,6 +96,7 @@ public sealed class AcmeCertificateOrchestrator
     /// <param name="draftService">ACME ウィザードドラフト永続化サービス（任意）。</param>
     /// <param name="pollTimeout">ACME ポーリング最大待機時間（テスト時短縮用・省略時は既定値）。</param>
     /// <param name="pollInterval">ACME ポーリング間隔（テスト時短縮用・省略時は既定値）。</param>
+    /// <param name="progressService">ACME 検証進捗状態サービス（任意・一覧 DTO への進捗フラグ付与用）。</param>
     public AcmeCertificateOrchestrator(
         AcmeV2Client acmeClient,
         AcmeChallengeStore challengeStore,
@@ -104,7 +106,8 @@ public sealed class AcmeCertificateOrchestrator
         IDashboardTelemetryService? telemetry = null,
         AcmeWizardDraftService? draftService = null,
         TimeSpan? pollTimeout = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        AcmeVerificationProgressService? progressService = null)
     {
         _acmeClient = acmeClient;
         _challengeStore = challengeStore;
@@ -115,6 +118,7 @@ public sealed class AcmeCertificateOrchestrator
         _draftService = draftService;
         _pollTimeout = pollTimeout;
         _pollInterval = pollInterval;
+        _progressService = progressService;
     }
 
     /// <summary>
@@ -126,6 +130,7 @@ public sealed class AcmeCertificateOrchestrator
     public async Task<CertificatesOverviewResponse> BuildOverviewAsync(VirtualFtpDbContext db, CancellationToken ct = default)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
+        IReadOnlyDictionary<Guid, string>? progressMap = _progressService?.GetAllCertificateProgressSummaries();
         List<CertificateEntity> entities = await db.Certificates
             .AsNoTracking()
             .ToListAsync(ct);
@@ -133,7 +138,12 @@ public sealed class AcmeCertificateOrchestrator
         List<CertificateDetailDto> items = entities
             .OrderByDescending(e => e.IsActiveForFtps || e.IsActiveForManagement || e.IsActive)
             .ThenByDescending(e => e.UpdatedAtUtc ?? e.CreatedAtUtc ?? e.NotAfter)
-            .Select(e => ToDetailDto(e, now))
+            .Select(e =>
+            {
+                bool hasProg = progressMap is not null && progressMap.TryGetValue(e.Id, out string? progStatus);
+                string? statusVal = progressMap is not null && progressMap.TryGetValue(e.Id, out string? s) ? s : null;
+                return ToDetailDto(e, now, hasProg, statusVal);
+            })
             .ToList();
 
         CertificateDetailDto? activeFtps = items.FirstOrDefault(i => i.IsActiveForFtps);
@@ -155,11 +165,17 @@ public sealed class AcmeCertificateOrchestrator
     /// </summary>
     /// <param name="entity">証明書エンティティ。</param>
     /// <param name="nowUtc">現在時刻（UTC）。</param>
+    /// <param name="hasVerificationProgress">サーバー上に該当証明書の検証進捗ログが存在する場合は <see langword="true"/>。</param>
+    /// <param name="verificationStatus">最新検証進捗ステータス文字列（存在しない場合は <see langword="null"/>）。</param>
     /// <returns><see cref="CertificateDetailDto"/>。</returns>
     /// <remarks>
     /// 注意点：秘密鍵・アカウント鍵・EAB HMAC キーは返却せず、<c>HasEabCredentials</c> フラグのみ提示します。
     /// </remarks>
-    public static CertificateDetailDto ToDetailDto(CertificateEntity entity, DateTimeOffset nowUtc)
+    public static CertificateDetailDto ToDetailDto(
+        CertificateEntity entity,
+        DateTimeOffset nowUtc,
+        bool hasVerificationProgress = false,
+        string? verificationStatus = null)
     {
         IReadOnlyList<string> domains = DeserializeStringArray(entity.DomainsJson);
         if (domains.Count == 0 && !string.IsNullOrWhiteSpace(entity.CertPem))
@@ -214,7 +230,9 @@ public sealed class AcmeCertificateOrchestrator
             HasEabCredentials: !string.IsNullOrWhiteSpace(entity.AcmeEabKid),
             PendingDnsChallenges: pendingDtos,
             CreatedAtUtc: entity.CreatedAtUtc,
-            UpdatedAtUtc: entity.UpdatedAtUtc);
+            UpdatedAtUtc: entity.UpdatedAtUtc,
+            HasVerificationProgress: hasVerificationProgress,
+            VerificationStatus: verificationStatus);
     }
 
     /// <summary>
@@ -612,63 +630,23 @@ public sealed class AcmeCertificateOrchestrator
                 (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
 
             var orderDesc = new AcmeOrderDescriptor(pending.OrderUrl, "ready", pending.FinalizeUrl, authzUrls);
-            (string certPem, string keyPem) = await _acmeClient.FinalizeAndDownloadCertificateAsync(
+            CertificateDetailDto dto = await FinalizeAndSavePendingDnsOrderAsync(
+                entity,
                 dir,
                 account,
                 orderDesc,
                 domains,
-                ct,
+                applyImmediately,
+                db,
+                audit,
+                actorId,
+                sourceIp,
+                auditAction: "CERT_ACME_COMPLETE",
                 LogDiag,
-                _pollTimeout,
-                _pollInterval,
-                (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
-
-            CertificateMetadataPreview meta = TlsCertificateHelper.ParseCertificatePem(certPem)
-                ?? throw new InvalidOperationException("発行された証明書の PEM 解析に失敗しました。");
-
-            DateTimeOffset now = _timeProvider.GetUtcNow();
-            entity.CertPem = certPem;
-            entity.PrivateKeyEnc = _protector.Protect(keyPem);
-            entity.NotBeforeUtc = meta.NotBeforeUtc;
-            entity.NotAfter = meta.NotAfterUtc;
-            entity.Issuer = meta.Issuer;
-            entity.Subject = meta.Subject;
-            entity.Thumbprint = meta.Thumbprint;
-            entity.DomainsJson = JsonSerializer.Serialize(meta.Domains.Count > 0 ? meta.Domains : domains);
-            entity.PendingOrderJson = null;
-            entity.UpdatedAtUtc = now;
-
-            if (applyImmediately)
-            {
-                await SetActiveFlagsExclusiveAsync(db, entity, entity.Usage, keyPem, ct);
-            }
-            else
-            {
-                entity.Status = "Inactive";
-                await db.SaveChangesAsync(ct);
-            }
-
-            await audit.RecordAsync(
-                new AuditLogEntryInput(
-                    "Admin",
-                    actorId,
-                    sourceIp,
-                    "CERT_ACME_COMPLETE",
-                    $"cert:{entity.Id}",
-                    "Success",
-                    JsonSerializer.Serialize(new { domains, applyImmediately })),
+                progressReporter,
                 ct);
 
-            if (_draftService is not null)
-            {
-                string? eabHmacPlain = string.IsNullOrWhiteSpace(entity.AcmeEabHmacKey)
-                    ? null
-                    : _protector.Unprotect(entity.AcmeEabHmacKey);
-                await _draftService.ClearActiveDraftOnCompletionAsync(db, entity.AcmeEabKid, eabHmacPlain, ct);
-            }
-
             LogDiag("DNS-01 検証および証明書保存が完了しました");
-            CertificateDetailDto dto = ToDetailDto(entity, _timeProvider.GetUtcNow());
             return AcmeOperationOutcome<AcmeOrderResponse>.Ok(
                 new AcmeOrderResponse(dto, [], "DNS-01 検証に成功し、証明書を発行しました。"));
         }
@@ -699,6 +677,337 @@ public sealed class AcmeCertificateOrchestrator
 
             return AcmeOperationOutcome<AcmeOrderResponse>.Fail(statusCode, errDetails.Message, errDetails);
         }
+    }
+
+    /// <summary>
+    /// [RecheckPendingAsync] 待機中（PendingChallenge）証明書について CA 側の Authorization / Order ステータスを再確認し、<c>valid</c> なら即発行、<c>pending</c> なら再ポーリング完了を行います。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：1 回目の即時ステータス確認で全 Authorization が <c>valid</c> または Order が <c>ready</c> の場合はチャレンジ再通知を行わず即座に Finalize へ進みます。
+    /// </remarks>
+    public async Task<AcmeOperationOutcome<AcmeOrderResponse>> RecheckPendingAsync(
+        Guid certificateId,
+        bool applyImmediately,
+        VirtualFtpDbContext db,
+        IAuditLogService audit,
+        string actorId,
+        string sourceIp,
+        CancellationToken ct = default,
+        AcmeProgressReporter? progressReporter = null)
+    {
+        var diagnosticLogs = new List<string>();
+        void LogDiag(string msg)
+        {
+            string line = $"[{_timeProvider.GetUtcNow():HH:mm:ss}Z] {msg}";
+            diagnosticLogs.Add(line);
+            progressReporter?.AppendLog(line);
+        }
+
+        CertificateEntity? entity = null;
+        PendingDnsChallengeItem? primaryChallenge = null;
+        PendingDnsOrderState? pending = null;
+
+        try
+        {
+            LogDiag($"待機中証明書の認証状況再確認を開始します (certId={certificateId})");
+            entity = await db.Certificates.FirstOrDefaultAsync(c => c.Id == certificateId, ct);
+            if (entity is null)
+            {
+                const string msg = "指定された証明書が見つかりません。";
+                return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
+                    StatusCodes.Status404NotFound,
+                    msg,
+                    new AcmeOperationErrorResponse(msg, msg, DiagnosticLogs: diagnosticLogs));
+            }
+
+            if (!string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase))
+            {
+                string msg = $"この証明書は認証待機状態ではありません（現在: {entity.Status}）。";
+                return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
+                    StatusCodes.Status400BadRequest,
+                    msg,
+                    new AcmeOperationErrorResponse(msg, msg, AcmeStatus: entity.Status, DiagnosticLogs: diagnosticLogs));
+            }
+
+            pending = DeserializePendingOrder(entity.PendingOrderJson);
+            if (pending is null || string.IsNullOrWhiteSpace(pending.FinalizeUrl) || pending.Challenges.Count == 0)
+            {
+                const string msg = "待機中のオーダー情報が見つかりません。ウィザードを中止して再作成してください。";
+                return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
+                    StatusCodes.Status400BadRequest,
+                    msg,
+                    new AcmeOperationErrorResponse(msg, msg, DiagnosticLogs: diagnosticLogs));
+            }
+
+            primaryChallenge = pending.Challenges[0];
+            progressReporter?.SetTargetInfo(primaryChallenge.Domain, primaryChallenge.RecordName, primaryChallenge.TxtValue);
+
+            IReadOnlyList<string> domains = DeserializeStringArray(entity.DomainsJson);
+            string directoryUrl = entity.AcmeDirectoryUrl
+                ?? TlsCertificateHelper.ResolveAcmeDirectoryUrl(entity.AcmeProvider, null);
+
+            string accountKeyPem = _protector.Unprotect(entity.AcmeAccountKeyPem);
+            if (string.IsNullOrWhiteSpace(accountKeyPem) || string.IsNullOrWhiteSpace(entity.AcmeAccountUrl))
+            {
+                const string msg = "ACME アカウント鍵情報が不足しています。ウィザードを中止して再取得してください。";
+                return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
+                    StatusCodes.Status400BadRequest,
+                    msg,
+                    new AcmeOperationErrorResponse(
+                        msg,
+                        msg,
+                        TargetDomain: primaryChallenge.Domain,
+                        ExpectedTxtRecordName: primaryChallenge.RecordName,
+                        ExpectedTxtValue: primaryChallenge.TxtValue,
+                        DiagnosticLogs: diagnosticLogs));
+            }
+
+            AcmeDirectoryInfo dir = await _acmeClient.GetDirectoryAsync(directoryUrl, ct, LogDiag);
+            var account = new AcmeAccountState(
+                accountKeyPem,
+                entity.AcmeAccountUrl,
+                AcmeV2Client.ComputeJwkThumbprint(accountKeyPem));
+
+            LogDiag("CA 側の認証・オーダー状況を再確認します (1 回目即時確認)");
+            string effectiveFinalizeUrl = pending.FinalizeUrl;
+            bool skipAuthzPolling = false;
+
+            if (!string.IsNullOrWhiteSpace(pending.OrderUrl))
+            {
+                (string orderStatus, _, string? finUrl, string? oErrType, string? oErrDetail) =
+                    await _acmeClient.GetOrderStatusAsync(dir, account, pending.OrderUrl, ct, LogDiag);
+                if (!string.IsNullOrWhiteSpace(finUrl))
+                {
+                    effectiveFinalizeUrl = finUrl;
+                }
+
+                if (string.Equals(orderStatus, "invalid", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AcmeProblemException(
+                        $"ACME オーダーが無効化されています: {oErrDetail ?? "詳細不明"}",
+                        HttpStatusCode.UnprocessableEntity,
+                        oErrType,
+                        oErrDetail,
+                        acmeStatus: orderStatus,
+                        targetDomain: primaryChallenge.Domain);
+                }
+
+                if (string.Equals(orderStatus, "ready", StringComparison.OrdinalIgnoreCase))
+                {
+                    progressReporter?.ReportAttempt(1, primaryChallenge.Domain, "ready");
+                    LogDiag("CA 側オーダーが ready（全ドメイン認証完了）です。直ちに証明書を発行します。");
+                    skipAuthzPolling = true;
+                }
+                else if (string.Equals(orderStatus, "valid", StringComparison.OrdinalIgnoreCase))
+                {
+                    const string alreadyDoneMsg = "この ACME オーダーは CA 側で既に発行完了（valid）済みですが、秘密鍵が未保存のため『更新/再取得』または新規取得を行ってください。";
+                    LogDiag(alreadyDoneMsg);
+                    return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
+                        StatusCodes.Status400BadRequest,
+                        alreadyDoneMsg,
+                        new AcmeOperationErrorResponse(
+                            alreadyDoneMsg,
+                            alreadyDoneMsg,
+                            AcmeStatus: "valid",
+                            TargetDomain: primaryChallenge.Domain,
+                            DiagnosticLogs: diagnosticLogs));
+                }
+            }
+
+            List<string> authzUrls = pending.Challenges
+                .Select(c => c.AuthorizationUrl)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (!skipAuthzPolling)
+            {
+                bool allValid = true;
+                var pendingAuthzUrls = new List<string>();
+                foreach (PendingDnsChallengeItem ch in pending.Challenges)
+                {
+                    (string? authDomain, string authStatus, string? aErrType, string? aErrDetail, IReadOnlyList<AcmeChallengeDescriptor> remoteChallenges) =
+                        await _acmeClient.GetAuthorizationStatusAsync(dir, account, ch.AuthorizationUrl, ct, LogDiag);
+                    progressReporter?.ReportAttempt(1, authDomain ?? ch.Domain, authStatus);
+
+                    if (string.Equals(authStatus, "invalid", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new AcmeProblemException(
+                            $"ACME ドメイン所有権の検証に失敗しました: {aErrDetail ?? "CA 側検証エラー"}",
+                            HttpStatusCode.UnprocessableEntity,
+                            aErrType,
+                            aErrDetail,
+                            acmeStatus: authStatus,
+                            targetDomain: authDomain ?? ch.Domain);
+                    }
+
+                    if (!string.Equals(authStatus, "valid", StringComparison.OrdinalIgnoreCase))
+                    {
+                        allValid = false;
+                        if (!pendingAuthzUrls.Contains(ch.AuthorizationUrl, StringComparer.Ordinal))
+                        {
+                            pendingAuthzUrls.Add(ch.AuthorizationUrl);
+                        }
+
+                        AcmeChallengeDescriptor? dnsChallenge = remoteChallenges.FirstOrDefault(rc =>
+                            string.Equals(rc.Url, ch.ChallengeUrl, StringComparison.Ordinal)
+                            || string.Equals(rc.Type, "dns-01", StringComparison.OrdinalIgnoreCase));
+                        string? challStatus = dnsChallenge?.Status;
+                        if (string.IsNullOrWhiteSpace(challStatus) || string.Equals(challStatus, "pending", StringComparison.OrdinalIgnoreCase))
+                        {
+                            LogDiag($"対象ドメイン {ch.Domain} ({ch.RecordName}) は未検証 (pending) のため CA へチャレンジ検証通知を送信します");
+                            await _acmeClient.TriggerChallengeAsync(dir, account, ch.ChallengeUrl, ct, LogDiag);
+                        }
+                        else
+                        {
+                            LogDiag($"対象ドメイン {ch.Domain} は CA 側で既に検証進行中 (challenge.status={challStatus}) のためポーリングを継続します");
+                        }
+                    }
+                }
+
+                if (allValid)
+                {
+                    LogDiag("すべてのドメイン認証が CA 側で valid になっています。直ちに証明書を発行します。");
+                }
+                else
+                {
+                    LogDiag($"CA 側の検証がまだ完了していないドメインがあるため最大 180 秒のポーリングを再開します (remainingAuthz={pendingAuthzUrls.Count})");
+                    await _acmeClient.WaitForAuthorizationsValidAsync(
+                        dir,
+                        account,
+                        pendingAuthzUrls,
+                        ct,
+                        LogDiag,
+                        _pollTimeout,
+                        _pollInterval,
+                        (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
+                }
+            }
+
+            var orderDesc = new AcmeOrderDescriptor(pending.OrderUrl, "ready", effectiveFinalizeUrl, authzUrls);
+            CertificateDetailDto dto = await FinalizeAndSavePendingDnsOrderAsync(
+                entity,
+                dir,
+                account,
+                orderDesc,
+                domains,
+                applyImmediately,
+                db,
+                audit,
+                actorId,
+                sourceIp,
+                auditAction: "CERT_ACME_RECHECK",
+                LogDiag,
+                progressReporter,
+                ct);
+
+            LogDiag("認証状況再確認および証明書の発行保存が完了しました");
+            return AcmeOperationOutcome<AcmeOrderResponse>.Ok(
+                new AcmeOrderResponse(dto, [], "認証状況を再確認し、証明書の発行を完了しました。"));
+        }
+        catch (Exception ex)
+        {
+            LogDiag($"認証状況の再確認処理が異常終了しました: {ex.GetType().Name}: {ex.Message}");
+
+            PendingDnsChallengeItem? matchedChallenge = primaryChallenge;
+            if (ex is AcmeProblemException acmeEx && !string.IsNullOrWhiteSpace(acmeEx.TargetDomain) && pending is not null)
+            {
+                matchedChallenge = pending.Challenges.FirstOrDefault(c =>
+                    string.Equals(c.Domain, acmeEx.TargetDomain, StringComparison.OrdinalIgnoreCase)) ?? primaryChallenge;
+            }
+
+            (int statusCode, AcmeOperationErrorResponse errDetails) = BuildStructuredAcmeFailure(
+                "ACME 認証状況の再確認・発行完了に失敗しました。CA 側の状態または DNS TXT レコードをご確認ください。",
+                ex,
+                matchedChallenge?.Domain,
+                matchedChallenge?.RecordName,
+                matchedChallenge?.TxtValue,
+                diagnosticLogs);
+
+            _telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "TLS", $"認証状況再確認に失敗しました: {errDetails.Message}");
+            if (entity is not null)
+            {
+                await TryRecordFailureAuditAsync(audit, actorId, sourceIp, "CERT_ACME_RECHECK", $"cert:{entity.Id}", errDetails.Message, ct);
+            }
+
+            return AcmeOperationOutcome<AcmeOrderResponse>.Fail(statusCode, errDetails.Message, errDetails);
+        }
+    }
+
+    /// <summary>
+    /// [FinalizeAndSavePendingDnsOrderAsync] ACME オーダーを Finalize して証明書 PEM・暗号化秘密鍵・有効期限を保存し、必要に応じて即時適用およびドラフト削除を行います。
+    /// </summary>
+    private async Task<CertificateDetailDto> FinalizeAndSavePendingDnsOrderAsync(
+        CertificateEntity entity,
+        AcmeDirectoryInfo dir,
+        AcmeAccountState account,
+        AcmeOrderDescriptor orderDesc,
+        IReadOnlyList<string> domains,
+        bool applyImmediately,
+        VirtualFtpDbContext db,
+        IAuditLogService audit,
+        string actorId,
+        string sourceIp,
+        string auditAction,
+        Action<string> logDiag,
+        AcmeProgressReporter? progressReporter,
+        CancellationToken ct)
+    {
+        (string certPem, string keyPem) = await _acmeClient.FinalizeAndDownloadCertificateAsync(
+            dir,
+            account,
+            orderDesc,
+            domains,
+            ct,
+            logDiag,
+            _pollTimeout,
+            _pollInterval,
+            (attempt, domain, status) => progressReporter?.ReportAttempt(attempt, domain, status));
+
+        CertificateMetadataPreview meta = TlsCertificateHelper.ParseCertificatePem(certPem)
+            ?? throw new InvalidOperationException("発行された証明書の PEM 解析に失敗しました。");
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        entity.CertPem = certPem;
+        entity.PrivateKeyEnc = _protector.Protect(keyPem);
+        entity.NotBeforeUtc = meta.NotBeforeUtc;
+        entity.NotAfter = meta.NotAfterUtc;
+        entity.Issuer = meta.Issuer;
+        entity.Subject = meta.Subject;
+        entity.Thumbprint = meta.Thumbprint;
+        entity.DomainsJson = JsonSerializer.Serialize(meta.Domains.Count > 0 ? meta.Domains : domains);
+        entity.PendingOrderJson = null;
+        entity.UpdatedAtUtc = now;
+
+        if (applyImmediately)
+        {
+            await SetActiveFlagsExclusiveAsync(db, entity, entity.Usage, keyPem, ct);
+        }
+        else
+        {
+            entity.Status = "Inactive";
+            await db.SaveChangesAsync(ct);
+        }
+
+        await audit.RecordAsync(
+            new AuditLogEntryInput(
+                "Admin",
+                actorId,
+                sourceIp,
+                auditAction,
+                $"cert:{entity.Id}",
+                "Success",
+                JsonSerializer.Serialize(new { domains, applyImmediately })),
+            ct);
+
+        if (_draftService is not null)
+        {
+            string? eabHmacPlain = string.IsNullOrWhiteSpace(entity.AcmeEabHmacKey)
+                ? null
+                : _protector.Unprotect(entity.AcmeEabHmacKey);
+            await _draftService.ClearActiveDraftOnCompletionAsync(db, entity.AcmeEabKid, eabHmacPlain, ct);
+        }
+
+        return ToDetailDto(entity, _timeProvider.GetUtcNow());
     }
 
     /// <summary>

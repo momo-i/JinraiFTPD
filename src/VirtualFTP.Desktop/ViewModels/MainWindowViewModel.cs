@@ -1420,7 +1420,32 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool CanReissue,
         bool CanRevoke,
         bool CanDelete,
-        DesktopCertificateDetail Raw);
+        DesktopCertificateDetail Raw,
+        bool HasVerificationProgress = false,
+        string? VerificationStatus = null,
+        bool CanSelectProgress = false,
+        bool IsProgressSelected = false)
+    {
+        /// <summary>進捗ラジオ列に表示する短縮検証ステータス文字列を取得します。</summary>
+        public string VerificationStatusMini => VerificationStatus switch
+        {
+            "Running" => "実行中",
+            "Succeeded" => "完了",
+            "Failed" => "失敗",
+            "Cancelled" => "中止",
+            _ => string.Empty,
+        };
+
+        /// <summary>短縮検証ステータスの前景色を取得します。</summary>
+        public string VerificationStatusColor => VerificationStatus switch
+        {
+            "Running" => "#FDE68A",
+            "Succeeded" => "#86EFAC",
+            "Failed" => "#FECACA",
+            "Cancelled" => "#CBD5E1",
+            _ => "#94A3B8",
+        };
+    }
 
     /// <summary>
     /// [CertChoiceOption] SCR-041 ドロップダウン選択肢（CA・用途・チャレンジ方式・失効理由等）を表すレコードです。
@@ -1755,6 +1780,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public TimeSpan AcmeProgressPollInterval { get; set; } = TimeSpan.FromMilliseconds(1500);
 
     [ObservableProperty] private bool _hasAcmeProgress;
+    [ObservableProperty] private Guid? _selectedProgressCertificateId;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAcmeProgressClearButton))]
+    private bool _hasAcmeProgressEmptyMessage;
+
+    [ObservableProperty] private string _acmeProgressEmptyMessage = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcmeProgressRunning))]
@@ -1789,8 +1821,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>ACME 検証ジョブが終了状態（Succeeded / Failed / Cancelled）かを返します。</summary>
     public bool IsAcmeProgressTerminal => AcmeProgressStatus is "Succeeded" or "Failed" or "Cancelled";
 
-    /// <summary>終了状態に応じたクリアボタンを表示するかを返します（Running 中は誤操作防止のため非表示）。</summary>
-    public bool ShowAcmeProgressClearButton => CanAdminister && IsAcmeProgressTerminal;
+    /// <summary>終了状態に応じたクリアボタンを表示するかを返します（Running 中・空ログ表示時は誤操作防止のため非表示）。</summary>
+    public bool ShowAcmeProgressClearButton => CanAdminister && IsAcmeProgressTerminal && !HasAcmeProgressEmptyMessage;
 
     /// <summary>「進捗をクリア」ボタンを押下可能か（SuperAdmin かつ非 Running 中）を返します。</summary>
     public bool CanClearAcmeProgress => CanAdminister && !IsAcmeProgressRunning;
@@ -1798,7 +1830,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>完了状態に応じたクリアボタン文言を返します。</summary>
     public string AcmeProgressClearButtonText => IsAcmeProgressSucceeded
         ? "完了ログを閉じる（クリア）"
-        : "エラーログを閉じる（クリア）";
+        : "ログをクリア";
 
     /// <summary>完了状態に応じたクリアボタン背景色を返します。</summary>
     public string AcmeProgressClearButtonBackground => IsAcmeProgressSucceeded ? "#0284C7" : "#DC2626";
@@ -2930,10 +2962,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        if (string.Equals(ActiveScreenId, "SCR-041", StringComparison.Ordinal) &&
+        string previousScreen = ActiveScreenId;
+        if (string.Equals(previousScreen, "SCR-041", StringComparison.Ordinal) &&
             !string.Equals(item.ScreenId, "SCR-041", StringComparison.Ordinal))
         {
             PauseAcmeProgressPolling();
+        }
+        else if (!string.Equals(previousScreen, "SCR-041", StringComparison.Ordinal) &&
+            string.Equals(item.ScreenId, "SCR-041", StringComparison.Ordinal))
+        {
+            ResetAcmeProgressSelectionUi();
         }
 
         ActiveScreenId = item.ScreenId;
@@ -2963,7 +3001,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         else if (item.ScreenId == "SCR-041")
         {
-            _ = RunSafeAsync(() => LoadCertificatesCoreAsync(loadDraft: true, CancellationToken.None, showReloadFeedback: false));
+            _ = RunSafeAsync(() => LoadCertificatesCoreAsync(loadDraft: true, CancellationToken.None, showReloadFeedback: false, keepProgressSelection: false));
         }
         else if (item.ScreenId == "SCR-042")
         {
@@ -6232,12 +6270,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }, CancellationToken.None);
     }
 
-    private async Task LoadCertificatesCoreAsync(bool loadDraft, CancellationToken ct, bool showReloadFeedback = false)
+    private async Task LoadCertificatesCoreAsync(
+        bool loadDraft,
+        CancellationToken ct,
+        bool showReloadFeedback = false,
+        bool keepProgressSelection = false)
     {
         IsCertificatesLoading = true;
         string? loadError = null;
         try
         {
+            if (!keepProgressSelection)
+            {
+                ResetAcmeProgressSelectionUi();
+            }
+
             if (loadDraft && CanAdminister)
             {
                 try
@@ -6254,17 +6301,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     OperationFeedback = $"ウィザードドラフトの復元に失敗しました: {draftEx.Message}";
                 }
 
-                try
+                if (keepProgressSelection && SelectedProgressCertificateId is not null)
                 {
-                    await RefreshAcmeVerificationProgressAsync(ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch
-                {
-                    // 進捗取得失敗で証明書一覧の初期化を止めない
+                    try
+                    {
+                        await RefreshAcmeVerificationProgressAsync(SelectedProgressCertificateId, allowEmptyPanel: false, ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        // 進捗取得失敗で証明書一覧の初期化を止めない
+                    }
                 }
             }
 
@@ -6622,6 +6672,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         ClearLocalAcmeProgressUi();
+        SelectedProgressCertificateId = null;
+        SyncCertificateRowProgressSelection();
         ClearCertErrorDetails();
         ResetAcmeWizardToInitialState();
         CertStatusFeedback = "ウィザードを中止し、入力内容・検証進捗および待機中の DNS-01 チャレンジをリセットしました。";
@@ -7256,6 +7308,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 if (_apiClient.LastStartedAcmeProgress is { HasProgress: true } started)
                 {
                     startedBackground = string.Equals(started.Status, "Running", StringComparison.OrdinalIgnoreCase);
+                    if (started.CertificateId is { } startedCid)
+                    {
+                        SelectedProgressCertificateId = startedCid;
+                        SyncCertificateRowProgressSelection();
+                    }
                     ApplyAcmeVerificationProgress(started, allowCompletionReload: false);
                     if (startedBackground)
                     {
@@ -7309,6 +7366,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
             : Task.CompletedTask;
 
     /// <summary>
+    /// [RecheckActivePendingDnsAsync] 待機パネルで表示中の DNS-01 証明書に対して CA 側の認証状況再確認を実行します。
+    /// </summary>
+    [RelayCommand]
+    public Task RecheckActivePendingDnsAsync(CancellationToken ct = default)
+        => _activePendingDnsCertId is { } certId
+            ? RunSafeAsync(async () => await RecheckAcmeInternalAsync(certId, ct))
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// [RecheckAcmeCertificateRowAsync] 一覧行から選択された待機中証明書の認証状況再確認を実行します。
+    /// </summary>
+    [RelayCommand]
+    public Task RecheckAcmeCertificateRowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null ? Task.CompletedTask : RunSafeAsync(async () => await RecheckAcmeInternalAsync(row.Id, ct));
+
+    /// <summary>
     /// [CompleteAcmeDns01RowAsync] 一覧行から選択された DNS-01 待機中証明書の検証・発行完了を実行します。
     /// </summary>
     [RelayCommand]
@@ -7349,6 +7422,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 {
                     MarkManagementTlsSwitchPending();
                 }
+                SelectedProgressCertificateId = row.Id;
+                SyncCertificateRowProgressSelection();
                 bool startedBackground = false;
                 try
                 {
@@ -7358,6 +7433,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                         if (_apiClient.LastStartedAcmeProgress is { HasProgress: true } started)
                         {
                             startedBackground = string.Equals(started.Status, "Running", StringComparison.OrdinalIgnoreCase);
+                            SelectedProgressCertificateId = started.CertificateId ?? row.Id;
+                            SyncCertificateRowProgressSelection();
                             ApplyAcmeVerificationProgress(started, allowCompletionReload: false);
                             if (startedBackground)
                             {
@@ -7607,12 +7684,53 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [ClearAcmeVerificationProgressAsync] DELETE /api/v1/certificates/acme/verification-progress を実行し進捗パネルを閉じて一覧を再読込します。
+    /// [SelectCertificateProgressRowAsync] 証明書一覧テーブルのラジオボタン選択時に対象証明書の検証進捗を取得・表示します。
+    /// </summary>
+    /// <param name="row">選択された証明書行。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task SelectCertificateProgressRowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null ? Task.CompletedTask : RunSafeAsync(() => SelectCertificateProgressAsync(row.Id, ct));
+
+    /// <summary>
+    /// [SelectCertificateProgressAsync] 指定された証明書 ID に対応する進捗パネルを表示し、Running 中であればライブポーリングを開始します。
+    /// </summary>
+    /// <param name="certificateId">選択対象の証明書 ID。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task SelectCertificateProgressAsync(Guid certificateId, CancellationToken ct = default)
+    {
+        PauseAcmeProgressPolling();
+        SelectedProgressCertificateId = certificateId;
+        SyncCertificateRowProgressSelection();
+        await RefreshAcmeVerificationProgressAsync(certificateId, allowEmptyPanel: true, ct);
+    }
+
+    /// <summary>
+    /// [CloseAcmeProgressPanel] サーバー上の進捗データは削除せず、進捗パネルを閉じて一覧ラジオ選択を解除します。
+    /// </summary>
+    [RelayCommand]
+    public void CloseAcmeProgressPanel() => ResetAcmeProgressSelectionUi();
+
+    /// <summary>
+    /// [ResetAcmeProgressSelectionUi] 進捗データの削除を行わずに進捗パネル表示とラジオ選択状態を初期非表示へ戻します。
+    /// </summary>
+    public void ResetAcmeProgressSelectionUi()
+    {
+        SelectedProgressCertificateId = null;
+        SyncCertificateRowProgressSelection();
+        ClearLocalAcmeProgressUi();
+    }
+
+    /// <summary>
+    /// [ClearAcmeVerificationProgressAsync] DELETE /api/v1/certificates/acme/verification-progress を実行し進捗ログを削除して一覧を再読込します。
     /// </summary>
     [RelayCommand]
     public Task ClearAcmeVerificationProgressAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        bool ok = await _apiClient.ClearAcmeVerificationProgressAsync(ct);
+        Guid? targetCertId = SelectedProgressCertificateId;
+        bool ok = await _apiClient.ClearAcmeVerificationProgressAsync(targetCertId, ct);
         if (!ok)
         {
             CertStatusFeedback = _apiClient.LastErrorMessage ?? "検証進捗のクリアに失敗しました。";
@@ -7621,11 +7739,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        ClearLocalAcmeProgressUi();
+        ResetAcmeProgressSelectionUi();
         ClearCertErrorDetails();
         CertStatusFeedback = string.Empty;
         IsCertFeedbackError = false;
-        await LoadCertificatesCoreAsync(loadDraft: false, ct, showReloadFeedback: false);
+        await LoadCertificatesCoreAsync(loadDraft: false, ct, showReloadFeedback: false, keepProgressSelection: false);
     });
 
     /// <summary>
@@ -7646,12 +7764,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>
     /// [RefreshAcmeVerificationProgressAsync] サーバーから最新の ACME 検証進捗を取得してパネルを復元・更新します。
     /// </summary>
-    public async Task RefreshAcmeVerificationProgressAsync(CancellationToken ct = default)
+    public Task RefreshAcmeVerificationProgressAsync(CancellationToken ct = default)
+        => RefreshAcmeVerificationProgressAsync(SelectedProgressCertificateId, allowEmptyPanel: false, ct);
+
+    /// <summary>
+    /// [RefreshAcmeVerificationProgressAsync] 指定された証明書 ID（省略時は直近）の ACME 検証進捗を取得してパネルを更新します。
+    /// </summary>
+    /// <param name="certificateId">取得対象の証明書 ID。</param>
+    /// <param name="allowEmptyPanel">進捗未存在時にも「検証進捗ログはありません」パネルを表示する場合は true。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task RefreshAcmeVerificationProgressAsync(
+        Guid? certificateId,
+        bool allowEmptyPanel,
+        CancellationToken ct = default)
     {
         if (!CanAdminister) return;
-        DesktopAcmeVerificationProgress? prog = await _apiClient.GetAcmeVerificationProgressAsync(ct);
+        DesktopAcmeVerificationProgress? prog = await _apiClient.GetAcmeVerificationProgressAsync(certificateId, ct);
         bool wasRunning = string.Equals(_lastAppliedAcmeProgressStatus, "Running", StringComparison.OrdinalIgnoreCase);
-        ApplyAcmeVerificationProgress(prog, allowCompletionReload: wasRunning && prog is not null && !string.Equals(prog.Status, "Running", StringComparison.OrdinalIgnoreCase));
+        ApplyAcmeVerificationProgress(
+            prog,
+            allowCompletionReload: wasRunning && prog is not null && !string.Equals(prog.Status, "Running", StringComparison.OrdinalIgnoreCase),
+            allowEmptyPanel: allowEmptyPanel,
+            requestedCertificateId: certificateId);
         if (prog is { HasProgress: true } && string.Equals(prog.Status, "Running", StringComparison.OrdinalIgnoreCase))
         {
             StartAcmeProgressPolling();
@@ -7694,7 +7829,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [PollAcmeProgressLoopAsync] SCR-041 表示かつ未切断・認証済み状態の間、一定間隔で進捗を取得して UI を更新します。
+    /// [PollAcmeProgressLoopAsync] SCR-041 表示かつ未切断・認証済み状態の間、一定間隔で選択中証明書の進捗を取得して UI を更新します。
     /// </summary>
     private async Task PollAcmeProgressLoopAsync(CancellationToken ct)
     {
@@ -7704,12 +7839,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
             {
                 await Task.Delay(AcmeProgressPollInterval, ct);
                 if (ct.IsCancellationRequested || !IsAuthenticated || IsConnectionLost ||
-                    !string.Equals(ActiveScreenId, "SCR-041", StringComparison.Ordinal))
+                    !HasAcmeProgress || !string.Equals(ActiveScreenId, "SCR-041", StringComparison.Ordinal))
                 {
                     break;
                 }
 
-                DesktopAcmeVerificationProgress? prog = await _apiClient.GetAcmeVerificationProgressAsync(ct);
+                Guid? targetId = SelectedProgressCertificateId;
+                DesktopAcmeVerificationProgress? prog = await _apiClient.GetAcmeVerificationProgressAsync(targetId, ct);
                 if (ct.IsCancellationRequested)
                 {
                     break;
@@ -7718,7 +7854,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 await InvokeOnUiThreadAsync(() =>
                 {
                     bool wasRunning = string.Equals(_lastAppliedAcmeProgressStatus, "Running", StringComparison.OrdinalIgnoreCase);
-                    ApplyAcmeVerificationProgress(prog, allowCompletionReload: wasRunning && prog is not null && !string.Equals(prog.Status, "Running", StringComparison.OrdinalIgnoreCase));
+                    ApplyAcmeVerificationProgress(
+                        prog,
+                        allowCompletionReload: wasRunning && prog is not null && !string.Equals(prog.Status, "Running", StringComparison.OrdinalIgnoreCase),
+                        allowEmptyPanel: false,
+                        requestedCertificateId: targetId);
                 });
 
                 if (prog is null || !prog.HasProgress || !string.Equals(prog.Status, "Running", StringComparison.OrdinalIgnoreCase))
@@ -7750,6 +7890,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _lastAppliedAcmeProgressStatus = string.Empty;
         _lastAppliedAcmeProgressLogText = string.Empty;
         HasAcmeProgress = false;
+        HasAcmeProgressEmptyMessage = false;
+        AcmeProgressEmptyMessage = string.Empty;
         AcmeProgressStatus = string.Empty;
         AcmeProgressStatusLabel = string.Empty;
         AcmeProgressTargetDomain = "-";
@@ -7767,12 +7909,49 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>
     /// [ApplyAcmeVerificationProgress] 取得した進捗 DTO を各表示プロパティへ反映し、完了・失敗時の画面遷移や再読込を制御します。
     /// </summary>
-    private void ApplyAcmeVerificationProgress(DesktopAcmeVerificationProgress? prog, bool allowCompletionReload)
+    private void ApplyAcmeVerificationProgress(
+        DesktopAcmeVerificationProgress? prog,
+        bool allowCompletionReload,
+        bool allowEmptyPanel = false,
+        Guid? requestedCertificateId = null)
     {
         if (prog is null || !prog.HasProgress)
         {
+            if (allowEmptyPanel)
+            {
+                PauseAcmeProgressPolling();
+                _lastAppliedAcmeProgressStatus = string.Empty;
+                _lastAppliedAcmeProgressLogText = string.Empty;
+                HasAcmeProgress = true;
+                HasAcmeProgressEmptyMessage = true;
+                AcmeProgressEmptyMessage = "この証明書の検証進捗ログはありません";
+                AcmeProgressStatus = string.Empty;
+                AcmeProgressStatusLabel = "進捗ログなし";
+                AcmeProgressBadgeBackground = "#334155";
+                AcmeProgressBadgeForeground = "#CBD5E1";
+                CertificateRowItem? matched = CertificateRows.FirstOrDefault(r => r.Id == (prog?.CertificateId ?? requestedCertificateId));
+                AcmeProgressTargetDomain = matched?.DomainsDisplay ?? "-";
+                AcmeProgressAttemptDisplay = "#0";
+                AcmeProgressElapsedDisplay = "0 秒 / 180 秒";
+                AcmeProgressPercent = 0;
+                AcmeProgressBarColor = "#475569";
+                AcmeProgressLastAcmeStatus = "-";
+                AcmeProgressLogsText = string.Empty;
+                HasAcmeProgressErrorGuidance = false;
+                AcmeProgressErrorGuidance = string.Empty;
+                return;
+            }
+
             ClearLocalAcmeProgressUi();
             return;
+        }
+
+        HasAcmeProgressEmptyMessage = false;
+        AcmeProgressEmptyMessage = string.Empty;
+        if (prog.CertificateId is { } progCid && SelectedProgressCertificateId != progCid)
+        {
+            SelectedProgressCertificateId = progCid;
+            SyncCertificateRowProgressSelection();
         }
 
         string status = prog.Status ?? "Running";
@@ -7807,7 +7986,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             {
                 gsb.AppendLine($"CA 詳細: {prog.AcmeErrorDetail ?? string.Empty} {(string.IsNullOrWhiteSpace(prog.AcmeErrorType) ? string.Empty : $"({prog.AcmeErrorType})")}".Trim());
             }
-            gsb.Append("案内: ZeroSSL 等の CA 側で検証に時間がかかっている場合があります。DNS TXT レコードの反映状態を確認し、しばらく待ってから再度お試しください。");
+            gsb.Append("案内: ZeroSSL 等の CA 側で検証に時間がかかっている場合があります。しばらく待ってから一覧の「認証状況を再確認」ボタンをお試しください。");
             AcmeProgressErrorGuidance = gsb.ToString().TrimEnd();
             HasAcmeProgressErrorGuidance = true;
         }
@@ -7848,7 +8027,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 MarkManagementTlsSwitchPending();
             }
             ClearCertErrorDetails();
-            if (prog.OperationType is "Dns01Complete" or "AcmeOrder")
+            if (prog.OperationType is "Dns01Complete" or "AcmeOrder" or "AcmeRecheck")
             {
                 UpdatePendingDnsChallenges(null, []);
                 ResetAcmeWizardToInitialState();
@@ -7856,7 +8035,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             CertStatusFeedback = prog.SummaryMessage ?? "ACME 検証に成功し、証明書を発行しました。";
             IsCertFeedbackError = false;
             OperationFeedback = CertStatusFeedback;
-            _ = RunSafeAsync(() => LoadCertificatesCoreAsync(loadDraft: false, CancellationToken.None));
+            _ = RunSafeAsync(() => LoadCertificatesCoreAsync(loadDraft: false, CancellationToken.None, showReloadFeedback: false, keepProgressSelection: true));
         }
         else if (allowCompletionReload && string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase))
         {
@@ -7873,10 +8052,76 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     ExpectedTxtRecordName: prog.ExpectedTxtRecordName,
                     ExpectedTxtValue: prog.ExpectedTxtValue,
                     DiagnosticLogs: prog.DiagnosticLogs));
+            _ = RunSafeAsync(() => LoadCertificatesCoreAsync(loadDraft: false, CancellationToken.None, showReloadFeedback: false, keepProgressSelection: true));
         }
         else if (!isRunning)
         {
             _pendingAcmeJobAppliesManagementTls = false;
+        }
+    }
+
+    /// <summary>
+    /// [RecheckAcmeInternalAsync] 待機中証明書の認証状況再確認をバックグラウンドジョブで開始し、対象ラジオ選択とリアルタイム進捗表示を行います。
+    /// </summary>
+    private async Task RecheckAcmeInternalAsync(Guid certId, CancellationToken ct)
+    {
+        ClearCertErrorDetails();
+        SelectedProgressCertificateId = certId;
+        SyncCertificateRowProgressSelection();
+        IsAcmeVerifying = true;
+        AcmeBusyMessage = "CA 側の認証状況を再確認しています...";
+        CertStatusFeedback = AcmeBusyMessage;
+        IsCertFeedbackError = false;
+        bool affectsMgmt = AcmeApplyImmediately && (IsManagementUsage(AcmeUsage)
+            || (_lastCertOverview?.Items.FirstOrDefault(c => c.Id == certId) is { } matchedCert && IsManagementUsage(matchedCert.Usage)));
+        _pendingAcmeJobAppliesManagementTls = affectsMgmt;
+        if (affectsMgmt)
+        {
+            MarkManagementTlsSwitchPending();
+        }
+        bool startedBackground = false;
+        try
+        {
+            DesktopAcmeOrderResult? res = await _apiClient.RecheckAcmeCertificateAsync(certId, AcmeApplyImmediately, ct);
+            if (res is null)
+            {
+                if (_apiClient.LastStartedAcmeProgress is { HasProgress: true } started)
+                {
+                    startedBackground = string.Equals(started.Status, "Running", StringComparison.OrdinalIgnoreCase);
+                    SelectedProgressCertificateId = started.CertificateId ?? certId;
+                    SyncCertificateRowProgressSelection();
+                    ApplyAcmeVerificationProgress(started, allowCompletionReload: false);
+                    if (startedBackground)
+                    {
+                        StartAcmeProgressPolling();
+                    }
+                    CertStatusFeedback = started.SummaryMessage ?? "CA 側の認証状況を再確認しています...";
+                    IsCertFeedbackError = false;
+                    OperationFeedback = CertStatusFeedback;
+                    return;
+                }
+
+                _pendingAcmeJobAppliesManagementTls = false;
+                ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "認証状況の再確認に失敗しました。", _apiClient.LastAcmeError);
+                return;
+            }
+
+            _pendingAcmeJobAppliesManagementTls = false;
+            ClearCertErrorDetails();
+            UpdatePendingDnsChallenges(null, []);
+            ResetAcmeWizardToInitialState();
+            CertStatusFeedback = res.Message;
+            IsCertFeedbackError = false;
+            OperationFeedback = res.Message;
+            await LoadCertificatesCoreAsync(loadDraft: false, ct, showReloadFeedback: false, keepProgressSelection: false);
+        }
+        finally
+        {
+            if (!startedBackground)
+            {
+                IsAcmeVerifying = false;
+                AcmeBusyMessage = string.Empty;
+            }
         }
     }
 
@@ -7886,6 +8131,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private async Task CompleteDns01InternalAsync(Guid certId, CancellationToken ct)
     {
         ClearCertErrorDetails();
+        SelectedProgressCertificateId = certId;
+        SyncCertificateRowProgressSelection();
         IsAcmeVerifying = true;
         AcmeBusyMessage = "DNS-01 バックグラウンド検証を開始しています...";
         CertStatusFeedback = AcmeBusyMessage;
@@ -7906,6 +8153,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 if (_apiClient.LastStartedAcmeProgress is { HasProgress: true } started)
                 {
                     startedBackground = string.Equals(started.Status, "Running", StringComparison.OrdinalIgnoreCase);
+                    SelectedProgressCertificateId = started.CertificateId ?? certId;
+                    SyncCertificateRowProgressSelection();
                     ApplyAcmeVerificationProgress(started, allowCompletionReload: false);
                     if (startedBackground)
                     {
@@ -7991,6 +8240,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [SyncCertificateRowProgressSelection] 証明書一覧テーブル各行の進捗ラジオ選択状態（IsProgressSelected）を同期します。
+    /// </summary>
+    private void SyncCertificateRowProgressSelection()
+    {
+        for (int i = 0; i < CertificateRows.Count; i++)
+        {
+            CertificateRowItem row = CertificateRows[i];
+            bool selected = SelectedProgressCertificateId is { } sid && row.Id == sid;
+            if (row.IsProgressSelected != selected)
+            {
+                CertificateRows[i] = row with { IsProgressSelected = selected };
+            }
+        }
+    }
+
+    /// <summary>
     /// [RebuildCertificateDisplays] 保持中の証明書概要データへ現在の displayTimeZone を適用し上段カードと一覧を再構築します。
     /// </summary>
     private void RebuildCertificateDisplays()
@@ -8016,6 +8281,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             (string stLabel, string stFg, string stBg) = FormatCertStatusBadge(c.Status);
             bool canApply = c.Status is not ("Revoked" or "PendingChallenge");
             bool isAcme = string.Equals(c.SourceType, "Acme", StringComparison.OrdinalIgnoreCase);
+            bool canSelectProg = isAcme || c.HasVerificationProgress;
+            bool isProgSelected = SelectedProgressCertificateId is { } sid && sid == c.Id;
 
             CertificateRows.Add(new CertificateRowItem(
                 Id: c.Id,
@@ -8036,7 +8303,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 CanReissue: isAcme && c.Status != "PendingChallenge",
                 CanRevoke: isAcme && c.Status != "Revoked",
                 CanDelete: (!(c.IsActiveForFtps || c.IsActiveForManagement)) || c.Status == "Revoked",
-                Raw: c));
+                Raw: c,
+                HasVerificationProgress: c.HasVerificationProgress,
+                VerificationStatus: c.VerificationStatus,
+                CanSelectProgress: canSelectProg,
+                IsProgressSelected: isProgSelected));
         }
 
         DesktopCertificateDetail? pending = _lastCertOverview.Items.FirstOrDefault(i => i.Status == "PendingChallenge" && i.PendingDnsChallenges.Count > 0);

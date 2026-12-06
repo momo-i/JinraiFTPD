@@ -393,6 +393,105 @@ public sealed class AcmeV2Client
     }
 
     /// <summary>
+    /// [GetOrderStatusAsync] ACME オーダー URL を POST-as-GET で照会し、現在のステータス・証明書 URL・エラー詳細を取得します。
+    /// </summary>
+    /// <param name="directory">ACME ディレクトリ情報。</param>
+    /// <param name="account">アカウント状態。</param>
+    /// <param name="orderUrl">照会対象の Order URL。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
+    /// <returns>(Status, CertificateUrl, FinalizeUrl, ErrorType, ErrorDetail) のタプル。</returns>
+    public async Task<(string Status, string? CertificateUrl, string? FinalizeUrl, string? ErrorType, string? ErrorDetail)> GetOrderStatusAsync(
+        AcmeDirectoryInfo directory,
+        AcmeAccountState account,
+        string orderUrl,
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
+    {
+        using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
+        AcmeHttpResult res = await SendSignedAsync(directory, orderUrl, payload: null, accountKey, account.AccountUrl, ct);
+        if (!res.IsSuccess)
+        {
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"Order 照会失敗 ({orderUrl}): HTTP {(int)res.StatusCode} {errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME オーダー状態の照会に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(res.Body);
+        JsonElement root = doc.RootElement;
+        string status = root.TryGetProperty("status", out JsonElement st) ? st.GetString() ?? string.Empty : string.Empty;
+        string? certUrl = root.TryGetProperty("certificate", out JsonElement cEl) ? cEl.GetString() : null;
+        string? finUrl = root.TryGetProperty("finalize", out JsonElement fEl) ? fEl.GetString() : null;
+        (string? oErrType, string? oErrDetail) = string.Equals(status, "invalid", StringComparison.OrdinalIgnoreCase)
+            ? ParseOrderError(root, res.Body)
+            : (null, null);
+        diagnosticLog?.Invoke($"Order 状態確認結果: status={status}");
+        return (status, certUrl, finUrl, oErrType, oErrDetail);
+    }
+
+    /// <summary>
+    /// [GetAuthorizationStatusAsync] Authorization URL を POST-as-GET で照会し、検証ステータスと失敗詳細を取得します。
+    /// </summary>
+    /// <param name="directory">ACME ディレクトリ情報。</param>
+    /// <param name="account">アカウント状態。</param>
+    /// <param name="authzUrl">照会対象の Authorization URL。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
+    /// <returns>(Domain, Status, ErrorType, ErrorDetail, Challenges) のタプル。</returns>
+    public async Task<(string? Domain, string Status, string? ErrorType, string? ErrorDetail, IReadOnlyList<AcmeChallengeDescriptor> Challenges)> GetAuthorizationStatusAsync(
+        AcmeDirectoryInfo directory,
+        AcmeAccountState account,
+        string authzUrl,
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
+    {
+        using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
+        AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct);
+        if (!res.IsSuccess)
+        {
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"Authorization 照会失敗 ({authzUrl}): HTTP {(int)res.StatusCode} {errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME Authorization の照会に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(res.Body);
+        JsonElement root = doc.RootElement;
+        string authzStatus = root.TryGetProperty("status", out JsonElement st) ? st.GetString() ?? string.Empty : string.Empty;
+        string? domain = ExtractAuthorizationDomain(root);
+        bool isWildcard = root.TryGetProperty("wildcard", out JsonElement wc) && wc.ValueKind == JsonValueKind.True;
+        string idValue = root.TryGetProperty("identifier", out JsonElement idEl) && idEl.TryGetProperty("value", out JsonElement valEl)
+            ? valEl.GetString() ?? string.Empty
+            : string.Empty;
+
+        var list = new List<AcmeChallengeDescriptor>();
+        if (root.TryGetProperty("challenges", out JsonElement chArr) && chArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement ch in chArr.EnumerateArray())
+            {
+                string type = ch.GetProperty("type").GetString() ?? string.Empty;
+                string url = ch.GetProperty("url").GetString() ?? string.Empty;
+                string token = ch.TryGetProperty("token", out JsonElement tk) ? tk.GetString() ?? string.Empty : string.Empty;
+                string cStatus = ch.TryGetProperty("status", out JsonElement cst) ? cst.GetString() ?? string.Empty : string.Empty;
+                list.Add(new AcmeChallengeDescriptor(type, url, token, cStatus, idValue, isWildcard));
+            }
+        }
+
+        (string? aErrType, string? aErrDetail) = string.Equals(authzStatus, "invalid", StringComparison.OrdinalIgnoreCase)
+            ? ExtractAuthorizationFailureInfo(root)
+            : (null, null);
+        diagnosticLog?.Invoke($"Authorization 状態確認: domain={domain ?? "-"}, status={authzStatus}");
+        return (domain, authzStatus, aErrType, aErrDetail, list);
+    }
+
+    /// <summary>
     /// [TriggerChallengeAsync] ACME サーバーへ対象チャレンジの検証開始を通知します。
     /// </summary>
     /// <param name="directory">ACME ディレクトリ情報。</param>

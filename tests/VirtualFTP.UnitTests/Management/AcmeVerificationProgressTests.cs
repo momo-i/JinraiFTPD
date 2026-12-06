@@ -8,13 +8,22 @@
 
 using System.Net;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using VirtualFTP.Desktop.Models;
 using VirtualFTP.Desktop.Services;
 using VirtualFTP.Desktop.ViewModels;
+using VirtualFTP.Infrastructure.Auditing;
+using VirtualFTP.Infrastructure.Persistence;
+using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Models;
+using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Management.Api.Services;
 
 namespace VirtualFTP.UnitTests.Management;
@@ -313,10 +322,15 @@ public sealed class AcmeVerificationProgressTests
         vm.HasAcmeProgress.Should().BeTrue();
         getProgressCalls.Should().Be(callsAtPause);
 
-        // 3) サーバー側完了後に SCR-041 へ戻ると Succeeded を復元し、クリアボタンが有効化されること
+        // 3) サーバー側完了後に SCR-041 へ戻ると既定で非表示＆未選択へリセットされ、対象証明書のラジオ選択で Succeeded を復元しクリア可能となること
         jobSucceeded = true;
         vm.NavigateTo(new ScreenNavigationItem("SCR-041", "SCR-041 TLS証明書管理"));
-        await WaitUntilAsync(() => vm.AcmeProgressStatus == "Succeeded");
+        vm.HasAcmeProgress.Should().BeFalse();
+        vm.SelectedProgressCertificateId.Should().BeNull();
+
+        await vm.SelectCertificateProgressAsync(certId);
+        vm.HasAcmeProgress.Should().BeTrue();
+        vm.AcmeProgressStatus.Should().Be("Succeeded");
         vm.CanClearAcmeProgress.Should().BeTrue();
         vm.AcmeProgressAttemptDisplay.Should().Be("#4");
         vm.AcmeProgressLastAcmeStatus.Should().Be("valid");
@@ -524,6 +538,7 @@ public sealed class AcmeVerificationProgressTests
     [Fact]
     public async Task UT_ACME_PROG_005_DesktopViewModel_ReloadFeedbackAndTerminalProgressClearReloadsList()
     {
+        Guid certId = Guid.CreateVersion7();
         var overviewStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOverview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool holdNextOverview = true;
@@ -554,7 +569,7 @@ public sealed class AcmeVerificationProgressTests
                     JobId: "job-terminal",
                     Status: progressStatusToReturn,
                     OperationType: "Dns01Complete",
-                    CertificateId: Guid.CreateVersion7(),
+                    CertificateId: certId,
                     ElapsedSeconds: 22,
                     TimeoutSeconds: 180,
                     CurrentAttempt: 5,
@@ -611,7 +626,7 @@ public sealed class AcmeVerificationProgressTests
         };
         vm.ActiveDisplayTimeZone = "UTC";
 
-        // 1) 再読込実行中は「読込中...」へ変化し無効化、完了後に復帰＋時刻付きフィードバック表示
+        // 1) 再読込実行中は「読込中...」へ変化し無効化、完了後に復帰＋時刻付きフィードバック表示＋パネルは既定非表示
         Task loadTask = vm.LoadCertificatesCommand.ExecuteAsync(null);
         await overviewStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         vm.IsCertificatesLoading.Should().BeTrue();
@@ -624,11 +639,14 @@ public sealed class AcmeVerificationProgressTests
         vm.IsCertificatesLoading.Should().BeFalse();
         vm.CanReloadCertificates.Should().BeTrue();
         vm.ReloadCertificatesButtonText.Should().Be("再読込");
+        vm.HasAcmeProgress.Should().BeFalse();
         vm.HasCertReloadFeedback.Should().BeTrue();
         vm.IsCertReloadFeedbackError.Should().BeFalse();
         vm.CertReloadFeedback.Should().Be("証明書一覧を更新しました（13:30:15）");
 
-        // 2) 完了済み進捗パネルのボタン文言と案内表示、クリア後のパネル非表示＋一覧再読込
+        // 2) 証明書選択で完了済み進捗パネルを復元、ボタン文言と案内表示・クリア後の非表示＋一覧再読込
+        await vm.SelectCertificateProgressAsync(certId);
+        vm.HasAcmeProgress.Should().BeTrue();
         vm.IsAcmeProgressSucceeded.Should().BeTrue();
         vm.ShowAcmeProgressClearButton.Should().BeTrue();
         vm.AcmeProgressClearButtonText.Should().Be("完了ログを閉じる（クリア）");
@@ -641,10 +659,10 @@ public sealed class AcmeVerificationProgressTests
 
         // 3) 失敗状態のボタン文言と、一覧取得エラー時もボタンが復帰すること
         progressStatusToReturn = "Failed";
-        await vm.RefreshAcmeVerificationProgressAsync();
+        await vm.SelectCertificateProgressAsync(certId);
         vm.IsAcmeProgressSucceeded.Should().BeFalse();
         vm.ShowAcmeProgressClearButton.Should().BeTrue();
-        vm.AcmeProgressClearButtonText.Should().Be("エラーログを閉じる（クリア）");
+        vm.AcmeProgressClearButtonText.Should().Be("ログをクリア");
 
         failNextOverview = true;
         await vm.LoadCertificatesCommand.ExecuteAsync(null);
@@ -653,6 +671,502 @@ public sealed class AcmeVerificationProgressTests
         vm.HasCertReloadFeedback.Should().BeTrue();
         vm.IsCertReloadFeedbackError.Should().BeTrue();
         vm.CertReloadFeedback.Should().Contain("DB一時障害");
+    }
+
+    /// <summary>
+    /// [UT_ACME_PROG_006_ProgressStore_PerCertificateIsolationAndSelectiveClear]
+    /// 進捗サービスが証明書 ID ごとに検証進捗・ログを分離保持し、証明書単位の取得・サマリー集計・選択クリアを行えることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_PROG_006_ProgressStore_PerCertificateIsolationAndSelectiveClear()
+    {
+        var svc = new AcmeVerificationProgressService();
+        Guid certA = Guid.CreateVersion7();
+        Guid certB = Guid.CreateVersion7();
+
+        svc.StartOrAttachJob(
+            "Dns01Complete",
+            certA,
+            "a.example.com",
+            "_acme-challenge.a.example.com",
+            "val-a",
+            180,
+            (rep, _) =>
+            {
+                rep.AppendLog("[certA] complete");
+                return Task.FromResult(new AcmeBackgroundJobResult(true, "certA 発行完了", CertificateId: certA));
+            });
+
+        await WaitUntilAsync(() => svc.GetProgress(certA).Status == "Succeeded");
+
+        svc.StartOrAttachJob(
+            "AcmeRecheck",
+            certB,
+            "b.example.com",
+            "_acme-challenge.b.example.com",
+            "val-b",
+            180,
+            (rep, _) =>
+            {
+                rep.AppendLog("[certB] failed");
+                return Task.FromResult(new AcmeBackgroundJobResult(
+                    false,
+                    "certB 検証失敗",
+                    new AcmeOperationErrorResponse("certB 検証失敗", "certB 検証失敗", DiagnosticLogs: ["[certB] timeout"]),
+                    CertificateId: certB));
+            });
+
+        await WaitUntilAsync(() => svc.GetProgress(certB).Status == "Failed");
+
+        AcmeVerificationProgressResponse snapA = svc.GetProgress(certA);
+        AcmeVerificationProgressResponse snapB = svc.GetProgress(certB);
+        snapA.HasProgress.Should().BeTrue();
+        snapA.TargetDomain.Should().Be("a.example.com");
+        snapA.DiagnosticLogs.Should().Contain(l => l.Contains("[certA] complete"));
+
+        snapB.HasProgress.Should().BeTrue();
+        snapB.TargetDomain.Should().Be("b.example.com");
+        snapB.DiagnosticLogs.Should().Contain(l => l.Contains("[certB] timeout"));
+
+        IReadOnlyDictionary<Guid, string> summaries = svc.GetAllCertificateProgressSummaries();
+        summaries.Should().ContainKey(certA).WhoseValue.Should().Be("Succeeded");
+        summaries.Should().ContainKey(certB).WhoseValue.Should().Be("Failed");
+
+        // certA のみクリアしても certB は保持されること
+        svc.ClearAndCancelIfRunning(certA).Should().BeTrue();
+        svc.GetProgress(certA).HasProgress.Should().BeFalse();
+        svc.GetProgress(certB).HasProgress.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// [UT_ACME_PROG_007_Orchestrator_RecheckPending_WhenCaAlreadyValid_IssuesCertificateImmediately]
+    /// 待機中（PendingChallenge）証明書の再確認 API（RecheckPendingAsync）にて CA 側 Authorization が既に valid の場合にチャレンジ再送信せず即座に証明書発行・DB 保存まで完了することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_PROG_007_Orchestrator_RecheckPending_WhenCaAlreadyValid_IssuesCertificateImmediately()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-recheck-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string dbPath = Path.Combine(tempDir, "virtualftp.db");
+
+        try
+        {
+            DbContextOptions<VirtualFtpDbContext> options = new DbContextOptionsBuilder<VirtualFtpDbContext>()
+                .UseSqlite($"Data Source={dbPath}")
+                .Options;
+            var runtimeInfo = new ManagementHostRuntimeInfo("JinraiFTPD", "0.1.0", tempDir, DateTimeOffset.UtcNow);
+            var protector = new CertificateSecretProtector(runtimeInfo);
+            var draftService = new AcmeWizardDraftService(protector, TimeProvider.System);
+            var challengeStore = new AcmeChallengeStore();
+            var runtimeService = new TlsCertificateRuntimeService(runtimeInfo);
+            var progressService = new AcmeVerificationProgressService();
+
+            using var caKey = RSA.Create(2048);
+            var caReq = new CertificateRequest("CN=Test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            caReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: true, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
+            caReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.DigitalSignature, critical: true));
+            using X509Certificate2 testCaCert = caReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(365));
+            string issuedPem = string.Empty;
+
+            bool triggerChallengeCalled = false;
+            bool finalizeCalled = false;
+
+            using var caHandler = new StubHttpMessageHandler(async (req, ct) =>
+            {
+                string url = req.RequestUri!.AbsoluteUri;
+                HttpResponseMessage resp;
+                if (url.EndsWith("/directory", StringComparison.Ordinal))
+                {
+                    resp = JsonResponse(HttpStatusCode.OK, new
+                    {
+                        newNonce = "https://ca.test/nonce",
+                        newAccount = "https://ca.test/acct",
+                        newOrder = "https://ca.test/order",
+                        revokeCert = "https://ca.test/revoke",
+                    });
+                }
+                else if (url.EndsWith("/nonce", StringComparison.Ordinal))
+                {
+                    resp = new HttpResponseMessage(HttpStatusCode.OK);
+                }
+                else if (url.EndsWith("/order/1", StringComparison.Ordinal))
+                {
+                    resp = JsonResponse(HttpStatusCode.OK, new
+                    {
+                        status = finalizeCalled ? "valid" : "pending",
+                        finalize = "https://ca.test/finalize/1",
+                        certificate = finalizeCalled ? "https://ca.test/cert/1" : null,
+                    });
+                }
+                else if (url.EndsWith("/authz/1", StringComparison.Ordinal))
+                {
+                    resp = JsonResponse(HttpStatusCode.OK, new
+                    {
+                        status = "valid",
+                        identifier = new { type = "dns", value = "recheck.example.com" },
+                        challenges = new[]
+                        {
+                            new
+                            {
+                                type = "dns-01",
+                                url = "https://ca.test/chall/1",
+                                status = "valid",
+                                token = "tok-recheck",
+                            },
+                        },
+                    });
+                }
+                else if (url.EndsWith("/chall/1", StringComparison.Ordinal))
+                {
+                    triggerChallengeCalled = true;
+                    resp = JsonResponse(HttpStatusCode.OK, new { status = "valid" });
+                }
+                else if (url.EndsWith("/finalize/1", StringComparison.Ordinal))
+                {
+                    finalizeCalled = true;
+                    string jwsRaw = await req.Content!.ReadAsStringAsync(ct);
+                    using JsonDocument jwsDoc = JsonDocument.Parse(jwsRaw);
+                    string payloadB64 = jwsDoc.RootElement.GetProperty("payload").GetString()!;
+                    string payloadJson = Encoding.UTF8.GetString(DecodeBase64Url(payloadB64));
+                    using JsonDocument payloadDoc = JsonDocument.Parse(payloadJson);
+                    byte[] csrDer = DecodeBase64Url(payloadDoc.RootElement.GetProperty("csr").GetString()!);
+                    CertificateRequest loadedCsr = CertificateRequest.LoadSigningRequest(
+                        csrDer,
+                        HashAlgorithmName.SHA256,
+                        CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+                    using X509Certificate2 signedLeaf = loadedCsr.Create(
+                        testCaCert.SubjectName,
+                        X509SignatureGenerator.CreateForRSA(caKey, RSASignaturePadding.Pkcs1),
+                        DateTimeOffset.UtcNow.AddDays(-1),
+                        DateTimeOffset.UtcNow.AddDays(90),
+                        [1, 2, 3, 4]);
+                    issuedPem = signedLeaf.ExportCertificatePem();
+                    resp = JsonResponse(HttpStatusCode.OK, new
+                    {
+                        status = "valid",
+                        certificate = "https://ca.test/cert/1",
+                    });
+                }
+                else if (url.EndsWith("/cert/1", StringComparison.Ordinal))
+                {
+                    resp = new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(issuedPem, Encoding.UTF8, "application/pem-certificate-chain"),
+                    };
+                }
+                else
+                {
+                    resp = new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
+
+                resp.Headers.TryAddWithoutValidation("Replay-Nonce", "nonce-recheck-1");
+                return resp;
+            });
+
+            var acmeClient = new AcmeV2Client(new HttpClient(caHandler));
+            var orchestrator = new AcmeCertificateOrchestrator(
+                acmeClient,
+                challengeStore,
+                protector,
+                runtimeService,
+                TimeProvider.System,
+                draftService: draftService,
+                pollTimeout: TimeSpan.FromSeconds(5),
+                pollInterval: TimeSpan.FromMilliseconds(10),
+                progressService: progressService);
+
+            await using var db = new VirtualFtpDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+            await db.EnsureSqliteSchemaColumnsAsync();
+            var audit = new AuditLogService(db);
+
+            string accountKeyPem = AcmeV2Client.GenerateAccountKeyPem();
+            Guid certId = Guid.CreateVersion7();
+            var pendingCert = new CertificateEntity
+            {
+                Id = certId,
+                Name = "Recheck Valid Cert",
+                Usage = "Ftps",
+                SourceType = "Acme",
+                AcmeProvider = "ZeroSSL",
+                AcmeDirectoryUrl = "https://ca.test/directory",
+                AcmeAccountEmail = "admin@example.com",
+                AcmeAccountKeyPem = protector.Protect(accountKeyPem),
+                AcmeAccountUrl = "https://ca.test/acct/1",
+                DomainsJson = JsonSerializer.Serialize(new[] { "recheck.example.com" }),
+                ChallengeType = "Dns01Manual",
+                PendingOrderJson = JsonSerializer.Serialize(new
+                {
+                    OrderUrl = "https://ca.test/order/1",
+                    FinalizeUrl = "https://ca.test/finalize/1",
+                    Challenges = new[]
+                    {
+                        new
+                        {
+                            Domain = "recheck.example.com",
+                            RecordName = "_acme-challenge.recheck.example.com",
+                            TxtValue = "txt-recheck-val",
+                            AuthorizationUrl = "https://ca.test/authz/1",
+                            ChallengeUrl = "https://ca.test/chall/1",
+                        },
+                    },
+                }),
+                Status = "PendingChallenge",
+            };
+            db.Certificates.Add(pendingCert);
+            await db.SaveChangesAsync();
+
+            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.RecheckPendingAsync(
+                certId,
+                applyImmediately: true,
+                db,
+                audit,
+                "superadmin",
+                "127.0.0.1");
+
+            outcome.IsSuccess.Should().BeTrue(outcome.ErrorMessage);
+            outcome.Data.Should().NotBeNull();
+            outcome.Data!.Message.Should().Contain("認証状況を再確認し");
+            triggerChallengeCalled.Should().BeFalse("CA側が既に valid の場合はチャレンジ再通知を行わず即座に Finalize します");
+            finalizeCalled.Should().BeTrue();
+
+            CertificateEntity reloaded = await db.Certificates.AsNoTracking().SingleAsync(c => c.Id == certId);
+            reloaded.Status.Should().Be("Active");
+            reloaded.PendingOrderJson.Should().BeNull();
+            reloaded.CertPem.Should().Contain("BEGIN CERTIFICATE");
+
+            AuditLogEntity? auditEntry = await db.AuditLogs.AsNoTracking().FirstOrDefaultAsync(a => a.Action == "CERT_ACME_RECHECK");
+            auditEntry.Should().NotBeNull();
+            auditEntry!.Result.Should().Be("Success");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { /* ignore temp cleanup */ }
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_ACME_PROG_008_DesktopViewModel_ReloadHidesPanelAndRadioSelectRestoresAndRecheckStartsJob]
+    /// Desktop ViewModel にて初期表示／再読込時はパネルが非表示へリセットされ、対象証明書のラジオ選択で進捗再表示・閉じる(非削除)・未保持案内・「認証状況を再確認」実行が動作することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_PROG_008_DesktopViewModel_ReloadHidesPanelAndRadioSelectRestoresAndRecheckStartsJob()
+    {
+        Guid pendingCertId = Guid.CreateVersion7();
+        Guid noLogCertId = Guid.CreateVersion7();
+        int deleteCalls = 0;
+        int recheckPostCalls = 0;
+
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            string query = req.RequestUri.Query;
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/acme/wizard-draft")
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    hasDraft = false,
+                    currentStep = 1,
+                    payload = (object?)null,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                }));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/overview")
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    activeFtps = (object?)null,
+                    activeManagement = (object?)null,
+                    items = new object[]
+                    {
+                        new
+                        {
+                            id = pendingCertId,
+                            name = "Pending Cert",
+                            usage = "Ftps",
+                            sourceType = "Acme",
+                            acmeProvider = "ZeroSSL",
+                            acmeDirectoryUrl = (string?)null,
+                            acmeAccountEmail = "admin@example.com",
+                            domains = new[] { "pending.example.com" },
+                            challengeType = "Dns01Manual",
+                            challengeConfigJson = (string?)null,
+                            autoRenewEnabled = false,
+                            renewBeforeDays = 30,
+                            status = "PendingChallenge",
+                            issuer = "ZeroSSL",
+                            subject = "CN=pending.example.com",
+                            thumbprint = string.Empty,
+                            notBeforeUtc = (DateTimeOffset?)null,
+                            notAfterUtc = DateTimeOffset.UtcNow.AddDays(90),
+                            remainingDays = 90,
+                            isActive = false,
+                            isActiveForFtps = false,
+                            isActiveForManagement = false,
+                            revokedAtUtc = (DateTimeOffset?)null,
+                            revokeReason = (string?)null,
+                            hasEabCredentials = false,
+                            pendingDnsChallenges = Array.Empty<object>(),
+                            createdAtUtc = DateTimeOffset.UtcNow,
+                            updatedAtUtc = DateTimeOffset.UtcNow,
+                            hasVerificationProgress = true,
+                            verificationStatus = "Failed",
+                        },
+                        new
+                        {
+                            id = noLogCertId,
+                            name = "No Log Cert",
+                            usage = "Ftps",
+                            sourceType = "Acme",
+                            acmeProvider = "LetsEncrypt",
+                            acmeDirectoryUrl = (string?)null,
+                            acmeAccountEmail = "admin@example.com",
+                            domains = new[] { "nolog.example.com" },
+                            challengeType = "Http01BuiltIn",
+                            challengeConfigJson = (string?)null,
+                            autoRenewEnabled = true,
+                            renewBeforeDays = 30,
+                            status = "Inactive",
+                            issuer = "Let's Encrypt",
+                            subject = "CN=nolog.example.com",
+                            thumbprint = "ABC",
+                            notBeforeUtc = DateTimeOffset.UtcNow,
+                            notAfterUtc = DateTimeOffset.UtcNow.AddDays(90),
+                            remainingDays = 90,
+                            isActive = false,
+                            isActiveForFtps = false,
+                            isActiveForManagement = false,
+                            revokedAtUtc = (DateTimeOffset?)null,
+                            revokeReason = (string?)null,
+                            hasEabCredentials = false,
+                            pendingDnsChallenges = Array.Empty<object>(),
+                            createdAtUtc = DateTimeOffset.UtcNow,
+                            updatedAtUtc = DateTimeOffset.UtcNow,
+                            hasVerificationProgress = false,
+                            verificationStatus = (string?)null,
+                        },
+                    },
+                }));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/acme/verification-progress")
+            {
+                if (query.Contains(pendingCertId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, new DesktopAcmeVerificationProgress(
+                        HasProgress: true,
+                        JobId: "job-timeout",
+                        Status: "Failed",
+                        OperationType: "Dns01Complete",
+                        CertificateId: pendingCertId,
+                        ElapsedSeconds: 180,
+                        TimeoutSeconds: 180,
+                        CurrentAttempt: 38,
+                        LastAcmeStatus: "pending",
+                        TargetDomain: "pending.example.com",
+                        ErrorSummary: "180 秒でタイムアウトしました。",
+                        DiagnosticLogs: ["[22:00:00Z] 180秒タイムアウト"])));
+                }
+
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new DesktopAcmeVerificationProgress(
+                    HasProgress: false,
+                    CertificateId: noLogCertId)));
+            }
+
+            if (req.Method == HttpMethod.Post && path == $"/api/v1/certificates/{pendingCertId}/acme/recheck")
+            {
+                recheckPostCalls++;
+                return Task.FromResult(JsonResponse(HttpStatusCode.Accepted, new DesktopAcmeVerificationProgress(
+                    HasProgress: true,
+                    JobId: "job-recheck-1",
+                    Status: "Running",
+                    OperationType: "AcmeRecheck",
+                    CertificateId: pendingCertId,
+                    ElapsedSeconds: 0,
+                    TimeoutSeconds: 180,
+                    CurrentAttempt: 1,
+                    LastAcmeStatus: "valid",
+                    TargetDomain: "pending.example.com",
+                    SummaryMessage: "CA 側の認証状況を再確認しています...",
+                    DiagnosticLogs: ["[22:05:00Z] CA 側の認証・オーダー状況を再確認します (1 回目即時確認)"])));
+            }
+
+            if (req.Method == HttpMethod.Delete && path == "/api/v1/certificates/acme/verification-progress")
+            {
+                deleteCalls++;
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { cleared = true }));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var api = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(api)
+        {
+            EnableBackgroundHealthPolling = false,
+            CurrentRole = "SuperAdmin",
+            IsAuthenticated = true,
+            ActiveScreenId = "SCR-041",
+            AcmeProgressPollInterval = TimeSpan.FromSeconds(5),
+        };
+
+        // 1) 再読込時は進捗ログが存在してもデフォルト非表示・ラジオ未選択であること
+        await vm.LoadCertificatesCommand.ExecuteAsync(null);
+        vm.HasAcmeProgress.Should().BeFalse();
+        vm.SelectedProgressCertificateId.Should().BeNull();
+        vm.CertificateRows.Should().HaveCount(2);
+        vm.CertificateRows.Should().OnlyContain(r => !r.IsProgressSelected);
+        vm.CertificateRows[0].VerificationStatusMini.Should().Be("失敗");
+
+        // 2) ラジオ選択で対象証明書の進捗パネルが再表示されること
+        await vm.SelectCertificateProgressRowCommand.ExecuteAsync(vm.CertificateRows[0]);
+        vm.HasAcmeProgress.Should().BeTrue();
+        vm.HasAcmeProgressEmptyMessage.Should().BeFalse();
+        vm.SelectedProgressCertificateId.Should().Be(pendingCertId);
+        vm.CertificateRows[0].IsProgressSelected.Should().BeTrue();
+        vm.AcmeProgressLogsText.Should().Contain("180秒タイムアウト");
+
+        // 3) 「パネルを閉じる（非表示）」はサーバー側 DELETE を呼ばずにパネルを閉じること
+        vm.CloseAcmeProgressPanelCommand.Execute(null);
+        vm.HasAcmeProgress.Should().BeFalse();
+        vm.SelectedProgressCertificateId.Should().BeNull();
+        vm.CertificateRows[0].IsProgressSelected.Should().BeFalse();
+        deleteCalls.Should().Be(0);
+
+        // 4) 進捗ログ未保持の ACME 証明書を選択すると空メッセージが表示されること
+        await vm.SelectCertificateProgressRowCommand.ExecuteAsync(vm.CertificateRows[1]);
+        vm.HasAcmeProgress.Should().BeTrue();
+        vm.HasAcmeProgressEmptyMessage.Should().BeTrue();
+        vm.AcmeProgressEmptyMessage.Should().Be("この証明書の検証進捗ログはありません");
+        vm.ShowAcmeProgressClearButton.Should().BeFalse();
+
+        // 5) 待機中証明書の「認証状況を再確認」押下で再確認 API が呼ばれ、対象ラジオ自動選択＋進捗表示されること
+        await vm.RecheckAcmeCertificateRowCommand.ExecuteAsync(vm.CertificateRows[0]);
+        vm.PauseAcmeProgressPolling();
+        recheckPostCalls.Should().Be(1);
+        vm.SelectedProgressCertificateId.Should().Be(pendingCertId);
+        vm.CertificateRows[0].IsProgressSelected.Should().BeTrue();
+        vm.HasAcmeProgress.Should().BeTrue();
+        vm.AcmeProgressStatus.Should().Be("Running");
+    }
+
+    private static byte[] DecodeBase64Url(string input)
+    {
+        string padded = input.Replace('-', '+').Replace('_', '/');
+        switch (padded.Length % 4)
+        {
+            case 2: padded += "=="; break;
+            case 3: padded += "="; break;
+        }
+
+        return Convert.FromBase64String(padded);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)

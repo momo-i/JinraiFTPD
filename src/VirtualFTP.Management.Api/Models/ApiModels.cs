@@ -685,7 +685,9 @@ public sealed record CertificateDetailDto(
     bool HasEabCredentials,
     IReadOnlyList<PendingDnsChallengeDto> PendingDnsChallenges,
     DateTimeOffset? CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc);
+    DateTimeOffset? UpdatedAtUtc,
+    bool HasVerificationProgress = false,
+    string? VerificationStatus = null);
 
 /// <summary>
 /// [CertificatesOverviewResponse] SCR-041 画面用の現在適用中カード 2 件および証明書一覧応答 DTO です。

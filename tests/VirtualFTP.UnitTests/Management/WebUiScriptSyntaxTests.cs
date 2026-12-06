@@ -67,6 +67,10 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function reloadForNewManagementCert(");
         combined.Should().Contain("function updateAcmeStep4ManagementNotice(");
         combined.Should().Contain("function showCertReloadInlineMessage(");
+        combined.Should().Contain("async function selectCertProgress(");
+        combined.Should().Contain("function closeAcmeProgressPanel(");
+        combined.Should().Contain("async function recheckAcmeCertificate(");
+        combined.Should().Contain("async function recheckActivePendingDns(");
     }
 
     /// <summary>

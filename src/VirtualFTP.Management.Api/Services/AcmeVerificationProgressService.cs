@@ -18,20 +18,24 @@ namespace VirtualFTP.Management.Api.Services;
 /// <param name="IsSuccess">検証・発行に成功した場合は <see langword="true"/>。</param>
 /// <param name="SummaryMessage">日本語の完了サマリーメッセージ。</param>
 /// <param name="ErrorDetails">失敗時の構造化エラー詳細（存在する場合）。</param>
+/// <param name="CertificateId">処理結果に関連付けられた証明書 ID（存在する場合）。</param>
 public sealed record AcmeBackgroundJobResult(
     bool IsSuccess,
     string? SummaryMessage,
-    AcmeOperationErrorResponse? ErrorDetails = null);
+    AcmeOperationErrorResponse? ErrorDetails = null,
+    Guid? CertificateId = null);
 
 /// <summary>
-/// [AcmeVerificationProgressService] 実行中および直近完了した ACME 検証ジョブの進捗状態（最大 180 秒ポーリング・ログ・重複防止・キャンセル）を管理するシングルトンサービスです。
+/// [AcmeVerificationProgressService] 実行中および証明書 ID ごとの ACME 検証ジョブ進捗状態（最大 180 秒ポーリング・ログ・重複防止・キャンセル）を管理するシングルトンサービスです。
 /// </summary>
 public sealed class AcmeVerificationProgressService
 {
     private readonly Lock _sync = new();
     private readonly TimeProvider _timeProvider;
     private readonly IDashboardTelemetryService? _telemetry;
-    private JobState? _currentJob;
+    private readonly Dictionary<Guid, JobState> _jobsByCertificateId = [];
+    private JobState? _runningJob;
+    private JobState? _latestJob;
 
     /// <summary>
     /// [AcmeVerificationProgressService] 時刻プロバイダおよびテレメトリサービスを受け取って初期化します。
@@ -47,23 +51,52 @@ public sealed class AcmeVerificationProgressService
     }
 
     /// <summary>
-    /// [GetProgress] 現在の進捗スナップショット（未存在時は <c>HasProgress = false</c>）を返却します。
+    /// [GetProgress] 指定された証明書 ID（省略時は直近ジョブ）の進捗スナップショット（未存在時は <c>HasProgress = false</c>）を返却します。
     /// </summary>
+    /// <param name="certificateId">取得対象の証明書 ID（省略時は直近ジョブ）。</param>
     /// <returns>進捗応答 DTO。</returns>
-    public AcmeVerificationProgressResponse GetProgress()
+    public AcmeVerificationProgressResponse GetProgress(Guid? certificateId = null)
     {
         lock (_sync)
         {
-            return _currentJob is null
+            if (certificateId is { } cid)
+            {
+                return _jobsByCertificateId.TryGetValue(cid, out JobState? certJob) && !certJob.IsCleared
+                    ? BuildSnapshotLocked(certJob, alreadyRunning: false)
+                    : new AcmeVerificationProgressResponse(HasProgress: false, CertificateId: cid);
+            }
+
+            return _latestJob is null || _latestJob.IsCleared
                 ? new AcmeVerificationProgressResponse(HasProgress: false)
-                : BuildSnapshotLocked(_currentJob, alreadyRunning: false);
+                : BuildSnapshotLocked(_latestJob, alreadyRunning: false);
+        }
+    }
+
+    /// <summary>
+    /// [GetAllCertificateProgressSummaries] 証明書一覧 DTO 付与用に証明書 ID ごとの最新検証進捗ステータス辞書を返却します。
+    /// </summary>
+    /// <returns>証明書 ID をキー、進捗ステータス文字列（Running / Succeeded / Failed / Cancelled）を値とする辞書。</returns>
+    public IReadOnlyDictionary<Guid, string> GetAllCertificateProgressSummaries()
+    {
+        lock (_sync)
+        {
+            var map = new Dictionary<Guid, string>(_jobsByCertificateId.Count);
+            foreach ((Guid certId, JobState job) in _jobsByCertificateId)
+            {
+                if (!job.IsCleared)
+                {
+                    map[certId] = job.Status;
+                }
+            }
+
+            return map;
         }
     }
 
     /// <summary>
     /// [StartOrAttachJob] バックグラウンドで ACME 検証ジョブを開始します。既に <c>Running</c> 中のジョブがある場合は二重実行せず既存ジョブへアタッチします。
     /// </summary>
-    /// <param name="operationType">操作種別（<c>Dns01Complete</c> / <c>AcmeOrder</c> / <c>AcmeReissue</c>）。</param>
+    /// <param name="operationType">操作種別（<c>Dns01Complete</c> / <c>AcmeRecheck</c> / <c>AcmeOrder</c> / <c>AcmeReissue</c>）。</param>
     /// <param name="certificateId">対象証明書 ID（任意）。</param>
     /// <param name="targetDomain">対象ドメイン名（任意）。</param>
     /// <param name="expectedTxtRecordName">期待 TXT レコード名（任意）。</param>
@@ -86,7 +119,7 @@ public sealed class AcmeVerificationProgressService
         AcmeVerificationProgressResponse snapshot;
         lock (_sync)
         {
-            if (_currentJob is { Status: "Running" } existing)
+            if (_runningJob is { Status: "Running", IsCleared: false } existing)
             {
                 return (false, BuildSnapshotLocked(existing, alreadyRunning: true));
             }
@@ -99,11 +132,11 @@ public sealed class AcmeVerificationProgressService
             job = new JobState(
                 JobId: Guid.CreateVersion7().ToString("N"),
                 OperationType: operationType,
-                CertificateId: certificateId,
                 StartedAtUtc: now,
                 TimeoutSeconds: resolvedTimeout,
                 Cts: new CancellationTokenSource())
             {
+                CertificateId = certificateId,
                 UpdatedAtUtc = now,
                 TargetDomain = targetDomain,
                 ExpectedTxtRecordName = expectedTxtRecordName,
@@ -111,7 +144,12 @@ public sealed class AcmeVerificationProgressService
                 SummaryMessage = "バックグラウンドで ACME 検証を実行中です...",
             };
             job.Logs.Add($"[{now:HH:mm:ss}Z] バックグラウンド検証ジョブを開始しました (op={operationType}, timeout={resolvedTimeout}s)");
-            _currentJob = job;
+            _runningJob = job;
+            _latestJob = job;
+            if (certificateId is { } cid)
+            {
+                _jobsByCertificateId[cid] = job;
+            }
             snapshot = BuildSnapshotLocked(job, alreadyRunning: false);
         }
 
@@ -121,24 +159,73 @@ public sealed class AcmeVerificationProgressService
     }
 
     /// <summary>
-    /// [ClearAndCancelIfRunning] 保持している進捗状態をクリアし、実行中のジョブがあれば安全にキャンセルします。
+    /// [ClearAndCancelIfRunning] 保持している進捗状態をクリアし、実行中の対象ジョブがあれば安全にキャンセルします。
     /// </summary>
+    /// <param name="certificateId">特定証明書の進捗のみ削除する場合は対象証明書 ID、全消去する場合は <see langword="null"/>。</param>
     /// <returns>クリア対象の進捗状態が存在した場合は <see langword="true"/>。</returns>
-    public bool ClearAndCancelIfRunning()
+    public bool ClearAndCancelIfRunning(Guid? certificateId = null)
     {
         CancellationTokenSource? ctsToCancel = null;
         bool hadProgress;
         lock (_sync)
         {
-            hadProgress = _currentJob is not null;
-            if (_currentJob is { Status: "Running" } running)
+            if (certificateId is { } cid)
             {
-                running.Status = "Cancelled";
-                running.UpdatedAtUtc = _timeProvider.GetUtcNow();
-                ctsToCancel = running.Cts;
-            }
+                hadProgress = _jobsByCertificateId.Remove(cid, out JobState? removed);
+                if (removed is not null)
+                {
+                    removed.IsCleared = true;
+                    if (string.Equals(removed.Status, "Running", StringComparison.OrdinalIgnoreCase))
+                    {
+                        removed.Status = "Cancelled";
+                        removed.UpdatedAtUtc = _timeProvider.GetUtcNow();
+                        ctsToCancel = removed.Cts;
+                    }
 
-            _currentJob = null;
+                    if (ReferenceEquals(_runningJob, removed))
+                    {
+                        _runningJob = null;
+                    }
+                }
+
+                if (_latestJob is not null && (_latestJob.IsCleared || _latestJob.CertificateId == cid))
+                {
+                    _latestJob = _jobsByCertificateId.Values
+                        .OrderByDescending(j => j.UpdatedAtUtc)
+                        .FirstOrDefault();
+                }
+            }
+            else
+            {
+                hadProgress = _latestJob is not null || _runningJob is not null || _jobsByCertificateId.Count > 0;
+                if (_runningJob is { Status: "Running" } running)
+                {
+                    running.IsCleared = true;
+                    running.Status = "Cancelled";
+                    running.UpdatedAtUtc = _timeProvider.GetUtcNow();
+                    ctsToCancel = running.Cts;
+                }
+
+                if (_latestJob is not null)
+                {
+                    _latestJob.IsCleared = true;
+                }
+
+                foreach (JobState item in _jobsByCertificateId.Values)
+                {
+                    item.IsCleared = true;
+                    if (string.Equals(item.Status, "Running", StringComparison.OrdinalIgnoreCase) && ctsToCancel is null)
+                    {
+                        item.Status = "Cancelled";
+                        item.UpdatedAtUtc = _timeProvider.GetUtcNow();
+                        ctsToCancel = item.Cts;
+                    }
+                }
+
+                _jobsByCertificateId.Clear();
+                _runningJob = null;
+                _latestJob = null;
+            }
         }
 
         if (ctsToCancel is not null)
@@ -157,6 +244,47 @@ public sealed class AcmeVerificationProgressService
     }
 
     /// <summary>
+    /// [FindJobByIdLocked] 指定されたジョブ ID に対応し、まだクリアされていない <see cref="JobState"/> を検索します。
+    /// </summary>
+    private JobState? FindActiveJobByIdLocked(string jobId)
+    {
+        if (_runningJob is not null && _runningJob.JobId == jobId && !_runningJob.IsCleared)
+        {
+            return _runningJob;
+        }
+
+        if (_latestJob is not null && _latestJob.JobId == jobId && !_latestJob.IsCleared)
+        {
+            return _latestJob;
+        }
+
+        foreach (JobState candidate in _jobsByCertificateId.Values)
+        {
+            if (candidate.JobId == jobId && !candidate.IsCleared)
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// [SetCertificateId] 実行中ジョブが対象とする証明書 ID を後から関連付けます。
+    /// </summary>
+    internal void SetCertificateId(string jobId, Guid certificateId)
+    {
+        lock (_sync)
+        {
+            JobState? job = FindActiveJobByIdLocked(jobId);
+            if (job is null) return;
+            job.CertificateId = certificateId;
+            job.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            _jobsByCertificateId[certificateId] = job;
+        }
+    }
+
+    /// <summary>
     /// [AppendLog] 指定ジョブが現在もアクティブな場合に時系列ログ 1 行を追記します。
     /// </summary>
     internal void AppendLog(string jobId, string message)
@@ -164,9 +292,10 @@ public sealed class AcmeVerificationProgressService
         if (string.IsNullOrWhiteSpace(message)) return;
         lock (_sync)
         {
-            if (_currentJob is null || _currentJob.JobId != jobId) return;
-            _currentJob.UpdatedAtUtc = _timeProvider.GetUtcNow();
-            AddLogUniqueLocked(_currentJob, message);
+            JobState? job = FindActiveJobByIdLocked(jobId);
+            if (job is null) return;
+            job.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            AddLogUniqueLocked(job, message);
         }
     }
 
@@ -177,19 +306,20 @@ public sealed class AcmeVerificationProgressService
     {
         lock (_sync)
         {
-            if (_currentJob is null || _currentJob.JobId != jobId) return;
-            _currentJob.UpdatedAtUtc = _timeProvider.GetUtcNow();
-            if (attempt > _currentJob.CurrentAttempt)
+            JobState? job = FindActiveJobByIdLocked(jobId);
+            if (job is null) return;
+            job.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            if (attempt > job.CurrentAttempt)
             {
-                _currentJob.CurrentAttempt = attempt;
+                job.CurrentAttempt = attempt;
             }
             if (!string.IsNullOrWhiteSpace(domain))
             {
-                _currentJob.TargetDomain = domain;
+                job.TargetDomain = domain;
             }
             if (!string.IsNullOrWhiteSpace(acmeStatus))
             {
-                _currentJob.LastAcmeStatus = acmeStatus;
+                job.LastAcmeStatus = acmeStatus;
             }
         }
     }
@@ -201,11 +331,12 @@ public sealed class AcmeVerificationProgressService
     {
         lock (_sync)
         {
-            if (_currentJob is null || _currentJob.JobId != jobId) return;
-            _currentJob.UpdatedAtUtc = _timeProvider.GetUtcNow();
-            if (!string.IsNullOrWhiteSpace(domain)) _currentJob.TargetDomain = domain;
-            if (!string.IsNullOrWhiteSpace(txtRecordName)) _currentJob.ExpectedTxtRecordName = txtRecordName;
-            if (!string.IsNullOrWhiteSpace(txtValue)) _currentJob.ExpectedTxtValue = txtValue;
+            JobState? job = FindActiveJobByIdLocked(jobId);
+            if (job is null) return;
+            job.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            if (!string.IsNullOrWhiteSpace(domain)) job.TargetDomain = domain;
+            if (!string.IsNullOrWhiteSpace(txtRecordName)) job.ExpectedTxtRecordName = txtRecordName;
+            if (!string.IsNullOrWhiteSpace(txtValue)) job.ExpectedTxtValue = txtValue;
         }
     }
 
@@ -223,9 +354,20 @@ public sealed class AcmeVerificationProgressService
             DateTimeOffset now = _timeProvider.GetUtcNow();
             lock (_sync)
             {
-                if (_currentJob is null || _currentJob.JobId != job.JobId || job.Cts.IsCancellationRequested)
+                if (job.IsCleared || job.Cts.IsCancellationRequested)
                 {
+                    if (ReferenceEquals(_runningJob, job)) _runningJob = null;
                     return;
+                }
+
+                if (result.CertificateId is { } resCertId && job.CertificateId is null)
+                {
+                    job.CertificateId = resCertId;
+                }
+
+                if (job.CertificateId is { } indexedCertId)
+                {
+                    _jobsByCertificateId[indexedCertId] = job;
                 }
 
                 job.UpdatedAtUtc = now;
@@ -258,6 +400,9 @@ public sealed class AcmeVerificationProgressService
                     }
                     AddLogUniqueLocked(job, $"[{now:HH:mm:ss}Z] 検証ジョブが失敗しました: {job.ErrorSummary}");
                 }
+
+                if (ReferenceEquals(_runningJob, job)) _runningJob = null;
+                _latestJob = job;
             }
         }
         catch (OperationCanceledException) when (job.Cts.IsCancellationRequested)
@@ -265,12 +410,14 @@ public sealed class AcmeVerificationProgressService
             DateTimeOffset now = _timeProvider.GetUtcNow();
             lock (_sync)
             {
-                if (_currentJob is null || _currentJob.JobId != job.JobId) return;
+                if (ReferenceEquals(_runningJob, job)) _runningJob = null;
+                if (job.IsCleared) return;
                 job.Status = "Cancelled";
                 job.UpdatedAtUtc = now;
                 job.CompletedAtUtc = now;
                 job.SummaryMessage = "検証ジョブが中止されました。";
                 AddLogUniqueLocked(job, $"[{now:HH:mm:ss}Z] {job.SummaryMessage}");
+                _latestJob = job;
             }
         }
         catch (Exception ex)
@@ -279,7 +426,8 @@ public sealed class AcmeVerificationProgressService
             _telemetry?.AppendLog(VirtualFtpLogLevel.Error, "TLS", $"バックグラウンド ACME 検証ジョブで例外発生: {ex.Message}");
             lock (_sync)
             {
-                if (_currentJob is null || _currentJob.JobId != job.JobId) return;
+                if (ReferenceEquals(_runningJob, job)) _runningJob = null;
+                if (job.IsCleared) return;
                 job.Status = "Failed";
                 job.UpdatedAtUtc = now;
                 job.CompletedAtUtc = now;
@@ -288,6 +436,7 @@ public sealed class AcmeVerificationProgressService
                 job.AcmeErrorType = $"local:{ex.GetType().Name}";
                 job.AcmeErrorDetail = ex.Message;
                 AddLogUniqueLocked(job, $"[{now:HH:mm:ss}Z] 予期しない例外: {ex.GetType().Name}: {ex.Message}");
+                _latestJob = job;
             }
         }
         finally
@@ -339,17 +488,17 @@ public sealed class AcmeVerificationProgressService
     private sealed class JobState(
         string JobId,
         string OperationType,
-        Guid? CertificateId,
         DateTimeOffset StartedAtUtc,
         int TimeoutSeconds,
         CancellationTokenSource Cts)
     {
         public string JobId { get; } = JobId;
         public string OperationType { get; } = OperationType;
-        public Guid? CertificateId { get; } = CertificateId;
+        public Guid? CertificateId { get; set; }
         public DateTimeOffset StartedAtUtc { get; } = StartedAtUtc;
         public int TimeoutSeconds { get; } = TimeoutSeconds;
         public CancellationTokenSource Cts { get; } = Cts;
+        public bool IsCleared { get; set; }
         public string Status { get; set; } = "Running";
         public DateTimeOffset UpdatedAtUtc { get; set; } = StartedAtUtc;
         public DateTimeOffset? CompletedAtUtc { get; set; }
@@ -382,6 +531,9 @@ public sealed class AcmeProgressReporter
 
     /// <summary>時系列ログ 1 行をジョブの進捗ログへ追記します。</summary>
     public void AppendLog(string message) => _owner.AppendLog(_jobId, message);
+
+    /// <summary>ジョブへ対象証明書 ID を関連付けます。</summary>
+    public void SetCertificateId(Guid certificateId) => _owner.SetCertificateId(_jobId, certificateId);
 
     /// <summary>ポーリング試行回数と対象ドメイン・ACME ステータスを更新します。</summary>
     public void ReportAttempt(int attempt, string? domain, string? acmeStatus)
