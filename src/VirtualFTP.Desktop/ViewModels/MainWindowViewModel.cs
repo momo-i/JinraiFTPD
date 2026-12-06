@@ -144,15 +144,31 @@ public sealed record DesktopActiveSessionRow(
 public sealed partial class MainWindowViewModel : ObservableObject
 {
     private ManagementApiClient _apiClient;
+    private readonly DesktopSettingsStore? _settingsStore;
+    private bool _isSyncingServerHistorySelection;
 
     /// <summary>
-    /// [MainWindowViewModel] 既定のローカル管理API接続先でインスタンスを初期化します。
+    /// 管理 API クライアント生成ファクトリ（既定は <see cref="ManagementApiClient.Create"/>、単体テスト差し替え用）。
+    /// </summary>
+    public Func<string, bool, ManagementApiClient>? ApiClientFactory { get; set; }
+
+    /// <summary>
+    /// [MainWindowViewModel] 保存済み接続先履歴の先頭 URL（未設定時はローカル規定値）でインスタンスを初期化します。
     /// </summary>
     /// <remarks>
-    /// 注意点：自己署名証明書を許可する開発・ローカル接続向けクライアントを生成します。
+    /// 注意点：自己署名証明書を許可する開発・ローカル接続向けクライアントを生成し、<c>desktop-settings.json</c> から履歴を読み込みます。
     /// </remarks>
     public MainWindowViewModel()
-        : this(ManagementApiClient.Create("https://127.0.0.1:8443", allowSelfSignedCertificate: true))
+        : this(CreateDefaultBootstrapState())
+    {
+    }
+
+    /// <summary>
+    /// [MainWindowViewModel] 既定起動時のクライアントとローカル設定ストアの組からインスタンスを初期化します。
+    /// </summary>
+    /// <param name="bootstrap">初期化されたクライアントおよび設定ストアのタプル。</param>
+    private MainWindowViewModel((ManagementApiClient Client, DesktopSettingsStore Store) bootstrap)
+        : this(bootstrap.Client, bootstrap.Store)
     {
     }
 
@@ -161,11 +177,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     /// <param name="apiClient">管理APIとの通信に使用するクライアント。</param>
     /// <remarks>
-    /// 注意点：apiClient が null でないことを前提とし、未認証コールバックおよび各選択肢の初期値を設定します。
+    /// 注意点：ローカル設定ストアを使用しないインメモリ初期化（既存単体テスト互換）を行います。
     /// </remarks>
     public MainWindowViewModel(ManagementApiClient apiClient)
+        : this(apiClient, null)
+    {
+    }
+
+    /// <summary>
+    /// [MainWindowViewModel] 指定された管理APIクライアントおよびローカル設定ストアを使用してインスタンスを初期化します。
+    /// </summary>
+    /// <param name="apiClient">管理APIとの通信に使用するクライアント。</param>
+    /// <param name="settingsStore">接続先履歴の永続化に使用するストア（null 可）。</param>
+    /// <remarks>
+    /// 注意点：settingsStore が指定されている場合、保存済み履歴の先頭 URL を <see cref="NewProfileUrl"/> へ自動設定します。
+    /// </remarks>
+    public MainWindowViewModel(ManagementApiClient apiClient, DesktopSettingsStore? settingsStore)
     {
         _apiClient = apiClient;
+        _settingsStore = settingsStore;
         _apiClient.OnUnauthorized = () => HandleSessionExpired();
         _apiClient.OnDisconnected = reason => _ = InvokeOnUiThreadAsync(() => HandleServerDisconnected(reason));
         _selectedDashboardInterval = DashboardIntervalOptions[0];
@@ -175,7 +205,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
         _selectedConcurrentPolicyOption = ConcurrentPolicyOptions[0];
         InitializeDefaultAuditDateRange();
+
+        if (_settingsStore is not null)
+        {
+            IReadOnlyList<string> loaded = _settingsStore.Load();
+            ApplyServerHistoryList(loaded, selectFirst: true);
+        }
+
         RefreshNavigationItems();
+    }
+
+    /// <summary>
+    /// [CreateDefaultBootstrapState] 設定ファイルを事前読込して初期クライアントとストアを構築します。
+    /// </summary>
+    /// <returns>初期接続先ベースの API クライアントと設定ストア。</returns>
+    private static (ManagementApiClient Client, DesktopSettingsStore Store) CreateDefaultBootstrapState()
+    {
+        var store = new DesktopSettingsStore();
+        IReadOnlyList<string> history = store.Load();
+        string initialUrl = history.Count > 0 ? history[0] : DesktopSettingsStore.DefaultServerUrl;
+        return (ManagementApiClient.Create(initialUrl, allowSelfSignedCertificate: true), store);
     }
 
     internal Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
@@ -277,7 +326,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // SCR-001
     [ObservableProperty]
-    private string _newProfileUrl = "https://127.0.0.1:8443";
+    [NotifyPropertyChangedFor(nameof(CanDeleteSelectedServerHistory))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteSelectedServerHistoryCommand))]
+    private string _newProfileUrl = DesktopSettingsStore.DefaultServerUrl;
+
+    [ObservableProperty]
+    private string? _selectedServerHistoryItem;
+
+    [ObservableProperty]
+    private bool _isLocalBootstrapHelpVisible;
+
+    /// <summary>接続先サーバー URL の過去履歴一覧です（最新接続順・最大 20 件）。</summary>
+    public ObservableCollection<string> ServerUrlHistory { get; } = [];
+
+    /// <summary>保存済み接続先履歴が 1 件以上存在するかどうかを取得します。</summary>
+    public bool HasServerUrlHistory => ServerUrlHistory.Count > 0;
+
+    /// <summary>現在入力または選択されている URL が保存済み履歴に一致し削除可能かどうかを取得します。</summary>
+    public bool CanDeleteSelectedServerHistory => DesktopSettingsStore.ContainsUrl(ServerUrlHistory, NewProfileUrl);
+
+    /// <summary>SCR-001 の「初回ローカル初期化用（詳細）」Expander の説明文言を取得します。</summary>
+    public string LocalBootstrapHelpText =>
+        "サーバーと同じ PC 上で初回セットアップ（初期管理者作成）を行う際に、data/ フォルダ内のワンタイムトークン（Local Bootstrap Token）を使って接続するための機能です。初回セットアップ完了後の通常利用や、別の PC 上のサーバーへ接続する場合は使用しません。";
 
     [ObservableProperty]
     private string _profileValidationMessage = string.Empty;
@@ -2235,6 +2305,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             bool? initialized = await _apiClient.GetBootstrapStatusAsync(ct);
             if (initialized == false)
             {
+                RecordConnectedServerHistory(ConnectedServerUrl);
                 IsServerConnected = true;
                 IsConnectionLost = false;
                 IsInitialized = false;
@@ -2248,6 +2319,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
             else if (initialized == true)
             {
+                RecordConnectedServerHistory(ConnectedServerUrl);
                 IsServerConnected = true;
                 IsConnectionLost = false;
                 IsInitialized = true;
@@ -2392,28 +2464,233 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [OnNewProfileUrlChanged] 入力中の接続先 URL 変化時に履歴ドロップダウンの選択状態および削除ボタン可否を同期更新します。
+    /// </summary>
+    /// <param name="value">入力された URL 文字列。</param>
+    partial void OnNewProfileUrlChanged(string value)
+    {
+        if (!_isSyncingServerHistorySelection)
+        {
+            _isSyncingServerHistorySelection = true;
+            try
+            {
+                string norm = DesktopSettingsStore.NormalizeServerUrl(value);
+                string? matched = string.IsNullOrEmpty(norm)
+                    ? null
+                    : ServerUrlHistory.FirstOrDefault(u =>
+                        string.Equals(DesktopSettingsStore.NormalizeServerUrl(u), norm, StringComparison.OrdinalIgnoreCase));
+                SelectedServerHistoryItem = matched;
+            }
+            finally
+            {
+                _isSyncingServerHistorySelection = false;
+            }
+        }
+
+        DeleteSelectedServerHistoryCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// [OnSelectedServerHistoryItemChanged] ドロップダウンで履歴が選択された際に接続先 URL 入力欄へ反映します。
+    /// </summary>
+    /// <param name="value">選択された履歴 URL。</param>
+    partial void OnSelectedServerHistoryItemChanged(string? value)
+    {
+        if (_isSyncingServerHistorySelection || string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        _isSyncingServerHistorySelection = true;
+        try
+        {
+            NewProfileUrl = value;
+        }
+        finally
+        {
+            _isSyncingServerHistorySelection = false;
+        }
+    }
+
+    /// <summary>
     /// [ValidateProfileUrlAsync] 入力された接続先URLを検証してAPIクライアントを更新し、サーバー状態を確認します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：https:// 以外のURLは拒否されます。
+    /// 注意点：https:// 以外のURLは拒否されます。疎通成功時には正規化した URL を接続履歴先頭へ記録します。
     /// </remarks>
     [RelayCommand]
     public async Task ValidateProfileUrlAsync(CancellationToken ct = default)
     {
-        if (!ServerProfile.IsValidHttpsUrl(NewProfileUrl))
+        string normalizedUrl = DesktopSettingsStore.NormalizeServerUrl(NewProfileUrl);
+        if (!ServerProfile.IsValidHttpsUrl(normalizedUrl))
         {
             ProfileValidationMessage = "Only https:// URLs are permitted.";
             OperationFeedback = ProfileValidationMessage;
             return;
         }
 
-        ConnectedServerUrl = NewProfileUrl.Trim();
-        _apiClient = ManagementApiClient.Create(ConnectedServerUrl, AllowSelfSignedSsl);
+        NewProfileUrl = normalizedUrl;
+        ConnectedServerUrl = normalizedUrl;
+        _apiClient = (ApiClientFactory ?? ManagementApiClient.Create)(ConnectedServerUrl, AllowSelfSignedSsl);
         ConfigureApiClientCallbacks();
         ProfileValidationMessage = $"Connected endpoint set to {ConnectedServerUrl}";
         await CheckBootstrapAndNavigateAsync(ct);
+    }
+
+    /// <summary>
+    /// [DeleteSelectedServerHistory] 現在選択・入力されている URL を接続先履歴およびローカル設定ファイルから削除します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：残りの履歴が存在する場合は先頭項目を選択し、履歴が空になった場合は既定 URL を入力欄へ戻します。
+    /// </remarks>
+    [RelayCommand(CanExecute = nameof(CanDeleteSelectedServerHistory))]
+    public void DeleteSelectedServerHistory()
+    {
+        (bool removed, string removedUrl, IReadOnlyList<string> updated) = _settingsStore is not null
+            ? _settingsStore.RemoveFromHistory(ServerUrlHistory, NewProfileUrl)
+            : RemoveFromHistoryInMemory(ServerUrlHistory, NewProfileUrl);
+
+        if (!removed)
+        {
+            return;
+        }
+
+        ApplyServerHistoryList(updated, selectFirst: true);
+        ProfileValidationMessage = $"接続履歴から '{removedUrl}' を削除しました。";
+        OperationFeedback = ProfileValidationMessage;
+    }
+
+    /// <summary>
+    /// [ToggleLocalBootstrapHelp] SCR-001 の初回ローカル初期化に関するヘルプ説明パネルの表示状態を切り替えます。
+    /// </summary>
+    [RelayCommand]
+    public void ToggleLocalBootstrapHelp()
+    {
+        IsLocalBootstrapHelpVisible = !IsLocalBootstrapHelpVisible;
+    }
+
+    /// <summary>
+    /// [RecordConnectedServerHistory] 接続成功したサーバー URL を履歴先頭へ追加・重複移動しローカル設定へ保存します。
+    /// </summary>
+    /// <param name="url">接続成功したサーバー URL。</param>
+    private void RecordConnectedServerHistory(string? url)
+    {
+        string normalized = DesktopSettingsStore.NormalizeServerUrl(url);
+        if (string.IsNullOrEmpty(normalized))
+        {
+            return;
+        }
+
+        IReadOnlyList<string> updated = _settingsStore is not null
+            ? _settingsStore.RecordSuccessfulConnection(ServerUrlHistory, normalized)
+            : RecordHistoryInMemory(ServerUrlHistory, normalized);
+
+        ApplyServerHistoryList(updated, selectFirst: false);
+
+        _isSyncingServerHistorySelection = true;
+        try
+        {
+            SelectedServerHistoryItem = ServerUrlHistory.FirstOrDefault(u =>
+                string.Equals(DesktopSettingsStore.NormalizeServerUrl(u), normalized, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _isSyncingServerHistorySelection = false;
+        }
+
+        OnPropertyChanged(nameof(CanDeleteSelectedServerHistory));
+        DeleteSelectedServerHistoryCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// [ApplyServerHistoryList] 履歴コレクションを更新し、必要に応じて先頭項目または既定 URL を選択状態へ反映します。
+    /// </summary>
+    /// <param name="items">適用する履歴 URL 一覧。</param>
+    /// <param name="selectFirst">先頭項目を入力欄・選択状態へセットする場合は <see langword="true"/>。</param>
+    private void ApplyServerHistoryList(IReadOnlyList<string> items, bool selectFirst)
+    {
+        ServerUrlHistory.Clear();
+        foreach (string item in items)
+        {
+            ServerUrlHistory.Add(item);
+        }
+
+        OnPropertyChanged(nameof(HasServerUrlHistory));
+
+        if (selectFirst)
+        {
+            _isSyncingServerHistorySelection = true;
+            try
+            {
+                if (ServerUrlHistory.Count > 0)
+                {
+                    NewProfileUrl = ServerUrlHistory[0];
+                    ConnectedServerUrl = ServerUrlHistory[0];
+                    SelectedServerHistoryItem = ServerUrlHistory[0];
+                }
+                else
+                {
+                    NewProfileUrl = DesktopSettingsStore.DefaultServerUrl;
+                    SelectedServerHistoryItem = null;
+                }
+            }
+            finally
+            {
+                _isSyncingServerHistorySelection = false;
+            }
+        }
+
+        OnPropertyChanged(nameof(CanDeleteSelectedServerHistory));
+        DeleteSelectedServerHistoryCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// [RecordHistoryInMemory] 永続ストア未指定環境向けにメモリ内だけで履歴の先頭移動・重複除去・上限 20 件を適用します。
+    /// </summary>
+    private static IReadOnlyList<string> RecordHistoryInMemory(IEnumerable<string> current, string normalizedUrl)
+    {
+        var list = new List<string> { normalizedUrl };
+        foreach (string item in current)
+        {
+            string norm = DesktopSettingsStore.NormalizeServerUrl(item);
+            if (!string.IsNullOrEmpty(norm) && !string.Equals(norm, normalizedUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(norm);
+            }
+            if (list.Count >= DesktopSettingsStore.MaxHistoryCount) break;
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// [RemoveFromHistoryInMemory] 永続ストア未指定環境向けにメモリ内履歴から対象 URL のみを除去します。
+    /// </summary>
+    private static (bool Removed, string RemovedUrl, IReadOnlyList<string> Updated) RemoveFromHistoryInMemory(
+        IEnumerable<string> current,
+        string rawUrl)
+    {
+        string target = DesktopSettingsStore.NormalizeServerUrl(rawUrl);
+        if (string.IsNullOrEmpty(target))
+        {
+            return (false, string.Empty, current.ToList());
+        }
+
+        var filtered = new List<string>();
+        bool removed = false;
+        foreach (string item in current)
+        {
+            string norm = DesktopSettingsStore.NormalizeServerUrl(item);
+            if (string.Equals(norm, target, StringComparison.OrdinalIgnoreCase))
+            {
+                removed = true;
+                continue;
+            }
+            if (!string.IsNullOrEmpty(norm)) filtered.Add(norm);
+        }
+
+        return (removed, target, filtered);
     }
 
     /// <summary>
@@ -2430,6 +2707,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AuthSessionResult res = await _apiClient.LocalBootstrapAsync(LocalBootstrapTokenInput, ct);
         if (res.Success)
         {
+            RecordConnectedServerHistory(ConnectedServerUrl);
             ApplyAuthenticatedSession(res.Username ?? "local-admin", res.Role ?? "SuperAdmin");
             OperationFeedback = "Local bootstrap login succeeded.";
         }

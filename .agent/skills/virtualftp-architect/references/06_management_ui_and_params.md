@@ -69,7 +69,10 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
 
 ### 2.2 画面一覧（統合構成）
 - **認証・接続・初回セットアップ**：
-  - `SCR-001` 接続先サーバー選択（Desktop固有）
+  - `SCR-001` **接続先サーバー選択（Desktop固有）**：
+    - `DesktopSettingsStore` により `%LOCALAPPDATA%/JinraiFTPD/desktop-settings.json`（クロスプラットフォーム時は `SpecialFolder.LocalApplicationData` 配下）へ接続成功 URL 履歴を永続化（前後空白・末尾スラッシュ正規化、重複時は最新先頭移動、最大 20 件、起動時は直近接続先または未保存時 `https://127.0.0.1:8443` 自動設定、破損時は安全フォールバック）。
+    - 手入力 `TextBox`＋履歴選択 `ComboBox` の双方向同期と「履歴削除」ボタン（入力/選択中 URL が保存済み履歴へ正規化一致するときのみ有効）を備える。
+    - `Local Bootstrap Token` 入力および「ローカルOS自動接続 (local-bootstrap)」は初期状態閉じた `Expander`（「初回ローカル初期化用（詳細）」）内へ格納し、`?` ヘルプボタン（ツールチップ＋クリック展開説明）を併設する。
   - `SCR-002` **初回セットアップウィザード（全6ステップ・ステップインジケーター・Step 2〜6 `< 戻る` ボタン・冪等再実行対応）**：
     1. **Step 1（必須＋任意パスキー追加）**：Web/Desktop SuperAdmin 作成 → `QRCoder`（`PngByteQRCode`）による正規 PNG QR コード（`qrCodeDataUrl`）、Base32 シークレットコピー、読み取り専用バックアップコード一括コピー → 6桁 TOTP コード疎通検証。TOTP 検証成功時は自動遷移せず Step 1 内に **「✓ TOTP 認証の設定が完了しました」バッジ** と **「パスキーを今すぐ登録する（任意：Windows Hello / セキュリティキー）」パネル** を展開し、デバイス名入力・登録（Web `navigator.credentials.create()` / Desktop `WindowsWebAuthnService`、複数予備キーの連続登録対応、IP 接続や非対応環境での案内表示）・**「スキップして次へ / 次へ（Step 2: FTP 初期グループ作成）」** ボタンで Step 2 へ遷移（Step 2 から `< 戻る` で戻った場合も検証済み状態と登録済みパスキー表示を冪等に保持。またはログイン画面へスキップ）。
     2. **Step 2（必須）**：FTP 管理グループ（既定 `ftp-admins`）＆ 一般グループ（既定 `ftp-users`）作成（`POST /api/v1/groups`、既存同名グループ時は既存 ID を冪等に引き継ぎ）。
