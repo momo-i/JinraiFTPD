@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Text.Json;
@@ -690,12 +690,19 @@ public sealed record CertificateDetailDto(
     string? VerificationStatus = null);
 
 /// <summary>
-/// [CertificatesOverviewResponse] SCR-041 画面用の現在適用中カード 2 件および証明書一覧応答 DTO です。
+/// [CertificatesOverviewResponse] SCR-041 画面用の現在適用中カード 2 件および証明書一覧（整合性チェック・自動フォールバック結果含む）応答 DTO です。
 /// </summary>
 public sealed record CertificatesOverviewResponse(
     ActiveCertificateCardDto? ActiveFtps,
     ActiveCertificateCardDto? ActiveManagement,
-    IReadOnlyList<CertificateDetailDto> Items);
+    IReadOnlyList<CertificateDetailDto> Items,
+    bool FallbackTriggered = false,
+    bool ManagementCertSwitched = false,
+    Guid? FallbackFtpsCertificateId = null,
+    string? FallbackFtpsCertificateName = null,
+    Guid? FallbackManagementCertificateId = null,
+    string? FallbackManagementCertificateName = null,
+    string? FallbackMessage = null);
 
 /// <summary>
 /// [CertificatePreviewRequest] PEM 形式証明書のメタデータプレビュー要求 DTO です。

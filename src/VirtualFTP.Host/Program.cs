@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
@@ -271,6 +271,26 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
             telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
+        }
+
+        try
+        {
+            var certOrchestrator = scope.ServiceProvider.GetRequiredService<AcmeCertificateOrchestrator>();
+            var startupAudit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+            CertificateReconcileResult reconcileResult = await certOrchestrator.ReconcileActiveCertificatesAsync(
+                db,
+                startupAudit,
+                actorId: "system:startup",
+                sourceIp: "127.0.0.1",
+                trigger: "startup");
+            if (reconcileResult.FallbackTriggered && !string.IsNullOrWhiteSpace(reconcileResult.Message))
+            {
+                app.Logger.LogWarning("{WarningMessage}", reconcileResult.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            telemetrySvc.AppendLog(VirtualFtpLogLevel.Warn, "TLS", $"起動時アクティブ証明書整合性チェックに失敗しました: {ex.Message}");
         }
 
         if (bindResolution.UsedFallback)

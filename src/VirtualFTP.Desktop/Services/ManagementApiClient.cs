@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -384,12 +384,19 @@ public sealed record DesktopCertificateDetail(
     string? VerificationStatus = null);
 
 /// <summary>
-/// SCR-041 概要 API（GET /api/v1/certificates/overview）の応答レコードです。
+/// SCR-041 概要 API（GET /api/v1/certificates/overview および POST /api/v1/certificates/reconcile）の応答レコードです。
 /// </summary>
 public sealed record DesktopCertificatesOverview(
     DesktopActiveCertificateCard? ActiveFtps,
     DesktopActiveCertificateCard? ActiveManagement,
-    IReadOnlyList<DesktopCertificateDetail> Items);
+    IReadOnlyList<DesktopCertificateDetail> Items,
+    bool FallbackTriggered = false,
+    bool ManagementCertSwitched = false,
+    Guid? FallbackFtpsCertificateId = null,
+    string? FallbackFtpsCertificateName = null,
+    Guid? FallbackManagementCertificateId = null,
+    string? FallbackManagementCertificateName = null,
+    string? FallbackMessage = null);
 
 /// <summary>
 /// PEM 証明書プレビュー API（POST /api/v1/certificates/preview）の応答レコードです。
@@ -2153,6 +2160,27 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     {
         LastErrorMessage = null;
         HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/certificates/overview", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopCertificatesOverview>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [ReconcileCertificatesAsync] POST /api/v1/certificates/reconcile を呼び出しアクティブ証明書の整合性チェックと必要時の自動フォールバックを実行します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>整合性チェック後の <see cref="DesktopCertificatesOverview"/>。</returns>
+    public async Task<DesktopCertificatesOverview?> ReconcileCertificatesAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsync("/api/v1/certificates/reconcile", content: null, ct),
+            ct);
         if (!resp.IsSuccessStatusCode)
         {
             CheckUnauthorized(resp);

@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -6332,7 +6332,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
             _lastCertOverview = overview;
             RebuildCertificateDisplays();
-            if (showReloadFeedback)
+            if (overview.ManagementCertSwitched)
+            {
+                string switchDetail = string.IsNullOrWhiteSpace(overview.FallbackManagementCertificateName)
+                    ? "管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました。"
+                    : $"管理画面の TLS 証明書が無効状態だったためフォールバック証明書 '{overview.FallbackManagementCertificateName}' へ切り替わりました。";
+                HandleManagementTlsCertificateSwitched(switchDetail);
+                string statusMsg = overview.FallbackMessage ?? switchDetail;
+                CertStatusFeedback = statusMsg;
+                IsCertFeedbackError = false;
+                OperationFeedback = statusMsg;
+                if (showReloadFeedback)
+                {
+                    ShowCertReloadFeedback(statusMsg, isError: false);
+                }
+            }
+            else if (overview.FallbackTriggered)
+            {
+                string ftpsTarget = string.IsNullOrWhiteSpace(overview.FallbackFtpsCertificateName)
+                    ? "システム既定自己署名証明書"
+                    : overview.FallbackFtpsCertificateName;
+                string fallbackMsg = overview.FallbackMessage
+                    ?? $"無効な FTPS 証明書を検出し、フォールバック証明書 '{ftpsTarget}' へ切り替えました。";
+                CertStatusFeedback = fallbackMsg;
+                IsCertFeedbackError = false;
+                OperationFeedback = fallbackMsg;
+                if (showReloadFeedback)
+                {
+                    ShowCertReloadFeedback(fallbackMsg, isError: false);
+                }
+            }
+            else if (showReloadFeedback)
             {
                 string timeText = FormatUiDateTime(UtcNowProvider(), "HH:mm:ss");
                 string msg = $"証明書一覧を更新しました（{timeText}）";

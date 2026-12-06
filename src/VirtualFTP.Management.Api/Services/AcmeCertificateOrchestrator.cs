@@ -3,7 +3,7 @@
 // 機能概要   : ACME v2 の 4 チャレンジ方式（内蔵HTTP-01 / Webroot / 手動DNS-01 / 外部フック）・適用・失効・再取得を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Diagnostics;
@@ -64,10 +64,33 @@ public sealed record AcmeOperationOutcome<T>(
 }
 
 /// <summary>
+/// [CertificateReconcileResult] アクティブ証明書整合性チェックおよび自動フォールバックの結果を表します。
+/// </summary>
+public sealed record CertificateReconcileResult(
+    bool FallbackTriggered,
+    bool ManagementCertSwitched,
+    Guid? FallbackFtpsCertificateId,
+    string? FallbackFtpsCertificateName,
+    Guid? FallbackManagementCertificateId,
+    string? FallbackManagementCertificateName,
+    string? Message,
+    IReadOnlyList<string> Reasons);
+
+/// <summary>
+/// [ActiveCertificateTrackingState] SQLite settings テーブルへ永続化するアクティブ証明書 ID トラッキング情報です。
+/// </summary>
+internal sealed record ActiveCertificateTrackingState(
+    Guid? FtpsCertificateId,
+    Guid? ManagementCertificateId);
+
+/// <summary>
 /// [AcmeCertificateOrchestrator] 証明書の ACME 取得（4方式）・再取得・失効・適用・一覧整形を担う統合オーケストレーターです。
 /// </summary>
 public sealed class AcmeCertificateOrchestrator
 {
+    /// <summary>DB 上のアクティブ証明書 ID を追跡するための設定キーです。</summary>
+    public const string ActiveCertificateTrackingSettingsKey = "tls.active_certificates";
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -83,6 +106,7 @@ public sealed class AcmeCertificateOrchestrator
     private readonly TimeSpan? _pollTimeout;
     private readonly TimeSpan? _pollInterval;
     private readonly AcmeVerificationProgressService? _progressService;
+    private readonly SemaphoreSlim _reconcileLock = new(1, 1);
 
     /// <summary>
     /// [AcmeCertificateOrchestrator] 必要なクライアント・保護サービス・ランタイム反映サービスを受け取って初期化します。
@@ -158,6 +182,161 @@ public sealed class AcmeCertificateOrchestrator
             : _runtimeService.GetFallbackRuntimeCertificateInfo("ManagementHttps", now);
 
         return new CertificatesOverviewResponse(ftpsCard, mgmtCard, items);
+    }
+
+    /// <summary>
+    /// [BuildOverviewWithReconcileAsync] アクティブ証明書の整合性チェックと必要時の自動フォールバック・TLS 動的リロードを実行したうえで SCR-041 概要 DTO を構築します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="audit">監査ログサービス。</param>
+    /// <param name="actorId">実行主体 ID。</param>
+    /// <param name="sourceIp">接続元 IP アドレス。</param>
+    /// <param name="trigger">呼び出し契機識別子（"list" / "overview" / "reconcile" 等）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>フォールバック結果メタデータを含む <see cref="CertificatesOverviewResponse"/>。</returns>
+    public async Task<CertificatesOverviewResponse> BuildOverviewWithReconcileAsync(
+        VirtualFtpDbContext db,
+        IAuditLogService audit,
+        string actorId,
+        string sourceIp,
+        string trigger,
+        CancellationToken ct = default)
+    {
+        CertificateReconcileResult reconcile = await ReconcileActiveCertificatesAsync(
+            db,
+            audit,
+            actorId,
+            sourceIp,
+            trigger,
+            ct);
+        CertificatesOverviewResponse overview = await BuildOverviewAsync(db, ct);
+        return overview with
+        {
+            FallbackTriggered = reconcile.FallbackTriggered,
+            ManagementCertSwitched = reconcile.ManagementCertSwitched,
+            FallbackFtpsCertificateId = reconcile.FallbackFtpsCertificateId,
+            FallbackFtpsCertificateName = reconcile.FallbackFtpsCertificateName,
+            FallbackManagementCertificateId = reconcile.FallbackManagementCertificateId,
+            FallbackManagementCertificateName = reconcile.FallbackManagementCertificateName,
+            FallbackMessage = reconcile.Message,
+        };
+    }
+
+    /// <summary>
+    /// [ReconcileActiveCertificatesAsync] FTPS 用および管理画面 HTTPS 用のアクティブ証明書設定と実ファイルの整合性を検証し、
+    /// 削除済み・Revoked・PendingChallenge・破損等の無効状態検知時に自動フォールバックおよび TLS 動的リロードを実行します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="audit">監査ログサービス。</param>
+    /// <param name="actorId">実行主体 ID。</param>
+    /// <param name="sourceIp">接続元 IP アドレス。</param>
+    /// <param name="trigger">呼び出し契機識別子（"startup" / "overview" / "list" / "reconcile" 等）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns><see cref="CertificateReconcileResult"/>。</returns>
+    public async Task<CertificateReconcileResult> ReconcileActiveCertificatesAsync(
+        VirtualFtpDbContext db,
+        IAuditLogService audit,
+        string actorId,
+        string sourceIp,
+        string trigger,
+        CancellationToken ct = default)
+    {
+        await _reconcileLock.WaitAsync(ct);
+        try
+        {
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            List<CertificateEntity> allCerts = await db.Certificates.ToListAsync(ct);
+            ActiveCertificateTrackingState? tracked = await LoadActiveTrackingStateAsync(db, ct);
+
+            bool dbModified = false;
+            var reasons = new List<string>();
+            bool needFtpsFallback = false;
+            bool needMgmtFallback = false;
+            bool managementCertSwitchedFromResync = false;
+
+            (bool ftpsFallback, bool _, string? ftpsReason, bool ftpsDirty) =
+                await EvaluateSlotIntegrityAsync(db, allCerts, tracked?.FtpsCertificateId, "Ftps", now, ct);
+            if (ftpsDirty) dbModified = true;
+            if (ftpsFallback)
+            {
+                needFtpsFallback = true;
+                if (!string.IsNullOrWhiteSpace(ftpsReason)) reasons.Add(ftpsReason);
+            }
+
+            (bool mgmtFallback, bool mgmtResynced, string? mgmtReason, bool mgmtDirty) =
+                await EvaluateSlotIntegrityAsync(db, allCerts, tracked?.ManagementCertificateId, "ManagementHttps", now, ct);
+            if (mgmtDirty) dbModified = true;
+            if (mgmtResynced) managementCertSwitchedFromResync = true;
+            if (mgmtFallback)
+            {
+                needMgmtFallback = true;
+                if (!string.IsNullOrWhiteSpace(mgmtReason)) reasons.Add(mgmtReason);
+            }
+
+            if (dbModified)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
+            if (!needFtpsFallback && !needMgmtFallback)
+            {
+                return new CertificateReconcileResult(
+                    FallbackTriggered: false,
+                    ManagementCertSwitched: managementCertSwitchedFromResync,
+                    FallbackFtpsCertificateId: null,
+                    FallbackFtpsCertificateName: null,
+                    FallbackManagementCertificateId: null,
+                    FallbackManagementCertificateName: null,
+                    Message: null,
+                    Reasons: reasons);
+            }
+
+            SlotFallbackOutcome fallback = await ApplyFallbackForSlotsAsync(
+                db,
+                needFtpsFallback,
+                needMgmtFallback,
+                excludeCertId: null,
+                now,
+                ct);
+
+            string summaryMessage = $"無効なアクティブ証明書（{string.Join(", ", reasons)}）を検出し自動フォールバックしました: {string.Join(" / ", fallback.SummaryParts)}";
+
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    "Admin",
+                    actorId,
+                    sourceIp,
+                    "CERT_RECONCILE_FALLBACK",
+                    "cert:active",
+                    "Success",
+                    JsonSerializer.Serialize(new
+                    {
+                        trigger,
+                        reasons,
+                        fallbackFtpsId = fallback.FallbackFtpsId,
+                        fallbackFtpsName = fallback.FallbackFtpsName,
+                        fallbackMgmtId = fallback.FallbackMgmtId,
+                        fallbackMgmtName = fallback.FallbackMgmtName,
+                        managementCertSwitched = fallback.ManagementCertSwitched,
+                    })),
+                ct);
+
+            _telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "TLS", summaryMessage);
+
+            return new CertificateReconcileResult(
+                FallbackTriggered: fallback.FallbackApplied,
+                ManagementCertSwitched: fallback.ManagementCertSwitched || managementCertSwitchedFromResync,
+                FallbackFtpsCertificateId: fallback.FallbackFtpsId,
+                FallbackFtpsCertificateName: fallback.FallbackFtpsName,
+                FallbackManagementCertificateId: fallback.FallbackMgmtId,
+                FallbackManagementCertificateName: fallback.FallbackMgmtName,
+                Message: summaryMessage,
+                Reasons: reasons);
+        }
+        finally
+        {
+            _reconcileLock.Release();
+        }
     }
 
     /// <summary>
@@ -1169,82 +1348,20 @@ public sealed class AcmeCertificateOrchestrator
 
             if (wasActiveFtps || wasActiveMgmt)
             {
-                List<CertificateEntity> candidates = await db.Certificates
-                    .Where(c => c.Id != entity.Id)
-                    .ToListAsync(ct);
-
-                (CertificateEntity Entity, string PrivateKeyPem)? ftpsCandidate = wasActiveFtps
-                    ? SelectFallbackCandidate(candidates, "Ftps", now)
-                    : null;
-                (CertificateEntity Entity, string PrivateKeyPem)? mgmtCandidate = wasActiveMgmt
-                    ? SelectFallbackCandidate(candidates, "ManagementHttps", now)
-                    : null;
-
-                if (wasActiveFtps && wasActiveMgmt &&
-                    ftpsCandidate is { } fc &&
-                    mgmtCandidate is { } mc &&
-                    fc.Entity.Id == mc.Entity.Id)
-                {
-                    await SetActiveFlagsExclusiveAsync(db, fc.Entity, "Both", fc.PrivateKeyPem, ct);
-                    fallbackApplied = true;
-                    fallbackFtpsId = fc.Entity.Id;
-                    fallbackFtpsName = fc.Entity.Name;
-                    fallbackMgmtId = fc.Entity.Id;
-                    fallbackMgmtName = fc.Entity.Name;
-                    managementCertSwitched = true;
-                    fallbackSummaryParts.Add($"FTPS/管理画面 HTTPS を '{fc.Entity.Name}' へ切り替えました");
-                }
-                else if (wasActiveFtps && wasActiveMgmt && ftpsCandidate is null && mgmtCandidate is null)
-                {
-                    await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("Both", ct);
-                    fallbackApplied = true;
-                    fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
-                    fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
-                    managementCertSwitched = true;
-                    fallbackSummaryParts.Add($"FTPS/管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
-                }
-                else
-                {
-                    if (wasActiveFtps)
-                    {
-                        if (ftpsCandidate is { } ftpsChosen)
-                        {
-                            await SetActiveFlagsExclusiveAsync(db, ftpsChosen.Entity, "Ftps", ftpsChosen.PrivateKeyPem, ct);
-                            fallbackApplied = true;
-                            fallbackFtpsId = ftpsChosen.Entity.Id;
-                            fallbackFtpsName = ftpsChosen.Entity.Name;
-                            fallbackSummaryParts.Add($"FTPS を '{ftpsChosen.Entity.Name}' へ切り替えました");
-                        }
-                        else
-                        {
-                            await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("Ftps", ct);
-                            fallbackApplied = true;
-                            fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
-                            fallbackSummaryParts.Add($"FTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
-                        }
-                    }
-
-                    if (wasActiveMgmt)
-                    {
-                        if (mgmtCandidate is { } mgmtChosen)
-                        {
-                            await SetActiveFlagsExclusiveAsync(db, mgmtChosen.Entity, "ManagementHttps", mgmtChosen.PrivateKeyPem, ct);
-                            fallbackApplied = true;
-                            fallbackMgmtId = mgmtChosen.Entity.Id;
-                            fallbackMgmtName = mgmtChosen.Entity.Name;
-                            managementCertSwitched = true;
-                            fallbackSummaryParts.Add($"管理画面 HTTPS を '{mgmtChosen.Entity.Name}' へ切り替えました");
-                        }
-                        else
-                        {
-                            await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("ManagementHttps", ct);
-                            fallbackApplied = true;
-                            fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
-                            managementCertSwitched = true;
-                            fallbackSummaryParts.Add($"管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
-                        }
-                    }
-                }
+                SlotFallbackOutcome fb = await ApplyFallbackForSlotsAsync(
+                    db,
+                    wasActiveFtps,
+                    wasActiveMgmt,
+                    excludeCertId: entity.Id,
+                    now,
+                    ct);
+                fallbackApplied = fb.FallbackApplied;
+                fallbackFtpsId = fb.FallbackFtpsId;
+                fallbackFtpsName = fb.FallbackFtpsName;
+                fallbackMgmtId = fb.FallbackMgmtId;
+                fallbackMgmtName = fb.FallbackMgmtName;
+                managementCertSwitched = fb.ManagementCertSwitched;
+                fallbackSummaryParts.AddRange(fb.SummaryParts);
 
                 await audit.RecordAsync(
                     new AuditLogEntryInput(
@@ -1596,10 +1713,401 @@ public sealed class AcmeCertificateOrchestrator
         target.IsActive = target.IsActiveForFtps || target.IsActiveForManagement;
         target.Status = "Active";
         target.UpdatedAtUtc = _timeProvider.GetUtcNow();
+
+        Guid? trackedFtpsId = target.IsActiveForFtps
+            ? target.Id
+            : all.FirstOrDefault(c => c.Id != target.Id && c.IsActiveForFtps)?.Id;
+        Guid? trackedMgmtId = target.IsActiveForManagement
+            ? target.Id
+            : all.FirstOrDefault(c => c.Id != target.Id && c.IsActiveForManagement)?.Id;
+        await SaveActiveTrackingStateAsync(db, trackedFtpsId, trackedMgmtId, ct);
         await db.SaveChangesAsync(ct);
 
         await _runtimeService.ApplyToRuntimeAsync(target, targetUsage, decryptedPrivateKeyPem, ct);
     }
+
+    /// <summary>
+    /// [EvaluateSlotIntegrityAsync] 指定用途（Ftps / ManagementHttps）のアクティブ証明書とランタイム状態の整合性を検証します。
+    /// </summary>
+    private async Task<(bool NeedsFallback, bool ResyncedMgmtRuntime, string? Reason, bool DbModified)> EvaluateSlotIntegrityAsync(
+        VirtualFtpDbContext db,
+        List<CertificateEntity> allCerts,
+        Guid? trackedId,
+        string slotUsage,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        bool isFtps = string.Equals(slotUsage, "Ftps", StringComparison.OrdinalIgnoreCase);
+        bool dbModified = false;
+
+        List<CertificateEntity> activeRows = allCerts
+            .Where(c => isFtps
+                ? (c.IsActiveForFtps || (c.IsActive && c.Usage is "Ftps" or "Both"))
+                : (c.IsActiveForManagement || (c.IsActive && c.Usage is "ManagementHttps" or "Both")))
+            .ToList();
+
+        RuntimeCertificateInspection runtime = _runtimeService.InspectRuntimeCertificate(slotUsage);
+
+        // 1) トラッキング対象 ID が DB から削除済みの場合
+        if (trackedId is { } tid && !allCerts.Any(c => c.Id == tid))
+        {
+            foreach (CertificateEntity row in activeRows)
+            {
+                ClearSlotFlagOnEntity(row, isFtps, now);
+                dbModified = true;
+            }
+            return (true, false, $"{slotUsage}:DeletedFromDb({tid})", dbModified);
+        }
+
+        // 2) DB 上にアクティブ設定またはトラッキング対象レコードが存在する場合
+        if (trackedId is not null || activeRows.Count > 0)
+        {
+            var inspectedSet = new List<CertificateEntity>(activeRows);
+            if (trackedId is { } tid2 && allCerts.FirstOrDefault(c => c.Id == tid2) is { } trackedRow && !inspectedSet.Contains(trackedRow))
+            {
+                inspectedSet.Insert(0, trackedRow);
+            }
+
+            CertificateEntity? validEntity = null;
+            string? validKeyPem = null;
+            string? firstInvalidReason = null;
+
+            foreach (CertificateEntity candidate in inspectedSet)
+            {
+                string? invalidReason = null;
+                if (validEntity is null && ValidateActiveEntity(candidate, out string? keyPem, out invalidReason))
+                {
+                    validEntity = candidate;
+                    validKeyPem = keyPem;
+                    continue;
+                }
+
+                // 無効または重複したアクティブフラグを解除
+                firstInvalidReason ??= invalidReason ?? "InvalidState";
+                if (ClearSlotFlagOnEntity(candidate, isFtps, now))
+                {
+                    dbModified = true;
+                }
+            }
+
+            if (validEntity is null || string.IsNullOrWhiteSpace(validKeyPem))
+            {
+                return (true, false, $"{slotUsage}:{firstInvalidReason ?? "MissingActiveRecord"}", dbModified);
+            }
+
+            // 有効なアクティブ証明書が存在するが、ランタイム実ファイルが不整合・欠損・破損している場合は再適用で復旧
+            bool thumbprintMismatch = !string.IsNullOrWhiteSpace(validEntity.Thumbprint) &&
+                (!runtime.Exists || runtime.IsCorrupted ||
+                 !string.Equals(runtime.Thumbprint, validEntity.Thumbprint, StringComparison.OrdinalIgnoreCase));
+            if (thumbprintMismatch)
+            {
+                await _runtimeService.ApplyToRuntimeAsync(validEntity, slotUsage, validKeyPem, ct);
+                bool mgmtSwitched = !isFtps && runtime.Exists;
+                return (false, mgmtSwitched, null, dbModified);
+            }
+
+            return (false, false, null, dbModified);
+        }
+
+        // 3) DB 上にアクティブ行もトラッキング ID も存在しない（初期状態または既定自己署名フォールバック状態）
+        if (runtime.IsCorrupted)
+        {
+            return (true, false, $"{slotUsage}:RuntimeCertificateCorrupted", dbModified);
+        }
+
+        if (runtime.Exists && !runtime.IsDefaultSystemSelfSigned)
+        {
+            return (true, false, $"{slotUsage}:OrphanedRuntimeCertificateNotInDb", dbModified);
+        }
+
+        if (runtime.Exists &&
+            !string.IsNullOrWhiteSpace(runtime.Thumbprint) &&
+            allCerts.Any(c =>
+                string.Equals(c.Status, "Revoked", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(c.Thumbprint, runtime.Thumbprint, StringComparison.OrdinalIgnoreCase)))
+        {
+            return (true, false, $"{slotUsage}:RuntimeMatchesRevokedCertificate", dbModified);
+        }
+
+        return (false, false, null, dbModified);
+    }
+
+    /// <summary>
+    /// [ApplyFallbackForSlotsAsync] 指定スロット（FTPS / 管理画面 HTTPS）に対して優先順位（他の有効登録済み証明書 → システム既定自己署名証明書）で自動フォールバックおよび動的リロードを実行します。
+    /// </summary>
+    private async Task<SlotFallbackOutcome> ApplyFallbackForSlotsAsync(
+        VirtualFtpDbContext db,
+        bool fallbackFtps,
+        bool fallbackMgmt,
+        Guid? excludeCertId,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        List<CertificateEntity> candidates = await db.Certificates
+            .Where(c => !excludeCertId.HasValue || c.Id != excludeCertId.Value)
+            .ToListAsync(ct);
+
+        (CertificateEntity Entity, string PrivateKeyPem)? ftpsCandidate = fallbackFtps
+            ? SelectFallbackCandidate(candidates, "Ftps", now)
+            : null;
+        (CertificateEntity Entity, string PrivateKeyPem)? mgmtCandidate = fallbackMgmt
+            ? SelectFallbackCandidate(candidates, "ManagementHttps", now)
+            : null;
+
+        bool fallbackApplied = false;
+        Guid? fallbackFtpsId = null;
+        string? fallbackFtpsName = null;
+        Guid? fallbackMgmtId = null;
+        string? fallbackMgmtName = null;
+        bool managementCertSwitched = false;
+        var summaryParts = new List<string>();
+
+        if (fallbackFtps && fallbackMgmt &&
+            ftpsCandidate is { } fc &&
+            mgmtCandidate is { } mc &&
+            fc.Entity.Id == mc.Entity.Id)
+        {
+            await SetActiveFlagsExclusiveAsync(db, fc.Entity, "Both", fc.PrivateKeyPem, ct);
+            fallbackApplied = true;
+            fallbackFtpsId = fc.Entity.Id;
+            fallbackFtpsName = fc.Entity.Name;
+            fallbackMgmtId = fc.Entity.Id;
+            fallbackMgmtName = fc.Entity.Name;
+            managementCertSwitched = true;
+            summaryParts.Add($"FTPS/管理画面 HTTPS を '{fc.Entity.Name}' へ切り替えました");
+        }
+        else if (fallbackFtps && fallbackMgmt && ftpsCandidate is null && mgmtCandidate is null)
+        {
+            await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("Both", ct);
+            await UpdateTrackedSlotsForDefaultAsync(db, clearFtps: true, clearMgmt: true, ct);
+            fallbackApplied = true;
+            fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+            fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+            managementCertSwitched = true;
+            summaryParts.Add($"FTPS/管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+        }
+        else
+        {
+            if (fallbackFtps)
+            {
+                if (ftpsCandidate is { } ftpsChosen)
+                {
+                    await SetActiveFlagsExclusiveAsync(db, ftpsChosen.Entity, "Ftps", ftpsChosen.PrivateKeyPem, ct);
+                    fallbackApplied = true;
+                    fallbackFtpsId = ftpsChosen.Entity.Id;
+                    fallbackFtpsName = ftpsChosen.Entity.Name;
+                    summaryParts.Add($"FTPS を '{ftpsChosen.Entity.Name}' へ切り替えました");
+                }
+                else
+                {
+                    await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("Ftps", ct);
+                    await UpdateTrackedSlotsForDefaultAsync(db, clearFtps: true, clearMgmt: false, ct);
+                    fallbackApplied = true;
+                    fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+                    summaryParts.Add($"FTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                }
+            }
+
+            if (fallbackMgmt)
+            {
+                if (mgmtCandidate is { } mgmtChosen)
+                {
+                    await SetActiveFlagsExclusiveAsync(db, mgmtChosen.Entity, "ManagementHttps", mgmtChosen.PrivateKeyPem, ct);
+                    fallbackApplied = true;
+                    fallbackMgmtId = mgmtChosen.Entity.Id;
+                    fallbackMgmtName = mgmtChosen.Entity.Name;
+                    managementCertSwitched = true;
+                    summaryParts.Add($"管理画面 HTTPS を '{mgmtChosen.Entity.Name}' へ切り替えました");
+                }
+                else
+                {
+                    await _runtimeService.ApplyDefaultSelfSignedFallbackAsync("ManagementHttps", ct);
+                    await UpdateTrackedSlotsForDefaultAsync(db, clearFtps: false, clearMgmt: true, ct);
+                    fallbackApplied = true;
+                    fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
+                    managementCertSwitched = true;
+                    summaryParts.Add($"管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                }
+            }
+        }
+
+        return new SlotFallbackOutcome(
+            fallbackApplied,
+            fallbackFtpsId,
+            fallbackFtpsName,
+            fallbackMgmtId,
+            fallbackMgmtName,
+            managementCertSwitched,
+            summaryParts);
+    }
+
+    /// <summary>
+    /// [ValidateActiveEntity] アクティブ証明書エンティティが Revoked / PendingChallenge でなく、有効な証明書 PEM および整合秘密鍵を保持しているか検証します。
+    /// </summary>
+    private bool ValidateActiveEntity(
+        CertificateEntity entity,
+        out string? decryptedKeyPem,
+        out string? invalidReason)
+    {
+        decryptedKeyPem = null;
+        if (string.Equals(entity.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+        {
+            invalidReason = $"StatusRevoked({entity.Id})";
+            return false;
+        }
+
+        if (string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase))
+        {
+            invalidReason = $"StatusPendingChallenge({entity.Id})";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(entity.CertPem) || string.IsNullOrWhiteSpace(entity.PrivateKeyEnc))
+        {
+            invalidReason = $"CertificateOrKeyMissing({entity.Id})";
+            return false;
+        }
+
+        try
+        {
+            string decrypted = _protector.Unprotect(entity.PrivateKeyEnc);
+            if (string.IsNullOrWhiteSpace(decrypted))
+            {
+                invalidReason = $"PrivateKeyMissing({entity.Id})";
+                return false;
+            }
+
+            (bool pairOk, _, _) = TlsCertificateHelper.VerifyCertificateAndKeyMatch(entity.CertPem, decrypted);
+            if (!pairOk)
+            {
+                invalidReason = $"CertificateOrKeyCorrupted({entity.Id})";
+                return false;
+            }
+
+            decryptedKeyPem = decrypted;
+            invalidReason = null;
+            return true;
+        }
+        catch
+        {
+            invalidReason = $"PrivateKeyDecryptFailed({entity.Id})";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// [ClearSlotFlagOnEntity] 指定エンティティ上の対象スロット（FTPS または管理画面 HTTPS）アクティブフラグを安全に解除します。
+    /// </summary>
+    private static bool ClearSlotFlagOnEntity(CertificateEntity row, bool isFtps, DateTimeOffset now)
+    {
+        bool changed = false;
+        if (isFtps && row.IsActiveForFtps)
+        {
+            row.IsActiveForFtps = false;
+            changed = true;
+        }
+        else if (!isFtps && row.IsActiveForManagement)
+        {
+            row.IsActiveForManagement = false;
+            changed = true;
+        }
+
+        bool stillActive = row.IsActiveForFtps || row.IsActiveForManagement;
+        if (row.IsActive != stillActive)
+        {
+            row.IsActive = stillActive;
+            changed = true;
+        }
+
+        if (!stillActive && string.Equals(row.Status, "Active", StringComparison.OrdinalIgnoreCase))
+        {
+            row.Status = "Inactive";
+            changed = true;
+        }
+
+        if (changed)
+        {
+            row.UpdatedAtUtc = now;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// [LoadActiveTrackingStateAsync] DB settings テーブルから最後に適用されたアクティブ証明書 ID トラッキング状態を読み込みます。
+    /// </summary>
+    private static async Task<ActiveCertificateTrackingState?> LoadActiveTrackingStateAsync(
+        VirtualFtpDbContext db,
+        CancellationToken ct)
+    {
+        SettingEntity? row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ActiveCertificateTrackingSettingsKey, ct);
+        if (row is null || string.IsNullOrWhiteSpace(row.Value))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ActiveCertificateTrackingState>(row.Value, JsonOpts);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// [SaveActiveTrackingStateAsync] DB settings テーブルへアクティブ証明書 ID トラッキング状態を保存・更新します。
+    /// </summary>
+    private static async Task SaveActiveTrackingStateAsync(
+        VirtualFtpDbContext db,
+        Guid? ftpsCertId,
+        Guid? mgmtCertId,
+        CancellationToken ct)
+    {
+        string json = JsonSerializer.Serialize(new ActiveCertificateTrackingState(ftpsCertId, mgmtCertId));
+        SettingEntity? existing = await db.Settings.FirstOrDefaultAsync(s => s.Key == ActiveCertificateTrackingSettingsKey, ct);
+        if (existing is null)
+        {
+            db.Settings.Add(new SettingEntity
+            {
+                Key = ActiveCertificateTrackingSettingsKey,
+                Value = json,
+                Generation = 1,
+                RequiresRestart = false,
+            });
+        }
+        else
+        {
+            existing.Value = json;
+            existing.Generation++;
+        }
+    }
+
+    /// <summary>
+    /// [UpdateTrackedSlotsForDefaultAsync] 既定自己署名証明書へフォールバックしたスロットのトラッキング ID を <see langword="null"/> へ更新します。
+    /// </summary>
+    private static async Task UpdateTrackedSlotsForDefaultAsync(
+        VirtualFtpDbContext db,
+        bool clearFtps,
+        bool clearMgmt,
+        CancellationToken ct)
+    {
+        ActiveCertificateTrackingState? cur = await LoadActiveTrackingStateAsync(db, ct);
+        Guid? nextFtps = clearFtps ? null : cur?.FtpsCertificateId;
+        Guid? nextMgmt = clearMgmt ? null : cur?.ManagementCertificateId;
+        await SaveActiveTrackingStateAsync(db, nextFtps, nextMgmt, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private sealed record SlotFallbackOutcome(
+        bool FallbackApplied,
+        Guid? FallbackFtpsId,
+        string? FallbackFtpsName,
+        Guid? FallbackMgmtId,
+        string? FallbackMgmtName,
+        bool ManagementCertSwitched,
+        List<string> SummaryParts);
 
     /// <summary>
     /// [SelectFallbackCandidate] 失効時にフォールバック可能な他の有効証明書（非失効・非待機・未期限切れ・秘密鍵復号可能・用途一致）を選出します。
@@ -1635,7 +2143,11 @@ public sealed class AcmeCertificateOrchestrator
                 string decryptedKey = _protector.Unprotect(candidate.PrivateKeyEnc);
                 if (!string.IsNullOrWhiteSpace(decryptedKey))
                 {
-                    return (candidate, decryptedKey);
+                    (bool pairOk, _, _) = TlsCertificateHelper.VerifyCertificateAndKeyMatch(candidate.CertPem, decryptedKey);
+                    if (pairOk)
+                    {
+                        return (candidate, decryptedKey);
+                    }
                 }
             }
             catch

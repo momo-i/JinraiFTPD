@@ -6804,10 +6804,10 @@
     }
 
     /**
-     * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
+     * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 の整合性チェック・ステータスカードおよび一覧を更新します。
      * @param {{skipDraftLoad?: boolean, skipProgressLoad?: boolean, manualRefresh?: boolean, keepProgressSelection?: boolean}} [options] - ドラフトや進捗パネル制御オプション
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note 初期表示・手動再読込・画面遷移直後はサーバー上の進捗データを消さずにパネルとラジオ選択を非表示へリセットします。
+     * @note 初期表示・手動再読込・画面遷移直後はサーバー上の進捗データを消さずにパネルとラジオ選択を非表示へリセットし、フォールバック発生時は切替通知を表示します。
      */
     async function loadCerts(options = {}) {
       if (options.manualRefresh && certReloadInFlight) return;
@@ -6861,7 +6861,26 @@
           items: Array.isArray(payload.items) ? payload.items : []
         };
         renderCertificatesView();
-        if (options.manualRefresh) {
+
+        if (payload.managementCertSwitched) {
+          const mgmtName = payload.fallbackManagementCertificateName
+            ? `（切替先: ${payload.fallbackManagementCertificateName}）`
+            : '';
+          const noticeMsg = `管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました${mgmtName}。新しい証明書で再接続するため、ページを再読み込みしてください。`;
+          showManagementTlsReloadNotice(noticeMsg);
+          showCertFeedback(payload.fallbackMessage || noticeMsg, false);
+          if (options.manualRefresh) {
+            showCertReloadInlineMessage(noticeMsg, false, 7000);
+          }
+        } else if (payload.fallbackTriggered) {
+          const ftpsTarget = payload.fallbackFtpsCertificateName || 'システム既定自己署名証明書';
+          const fallbackMsg = payload.fallbackMessage
+            || `無効な FTPS 証明書を検出し、フォールバック証明書（${ftpsTarget}）へ切り替えました。`;
+          showCertFeedback(fallbackMsg, false);
+          if (options.manualRefresh) {
+            showCertReloadInlineMessage(fallbackMsg, false, 7000);
+          }
+        } else if (options.manualRefresh) {
           const updatedTimeStr = formatDisplayDateTime(new Date().toISOString(), 'time-sec');
           showCertReloadInlineMessage(`証明書一覧を更新しました（${updatedTimeStr}）`, false, 4500);
         }

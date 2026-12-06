@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -1037,6 +1037,7 @@ public static class ManagementResourceEndpoints
             HttpContext http,
             VirtualFtpDbContext db,
             AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
             CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
@@ -1044,7 +1045,13 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
+                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewWithReconcileAsync(
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "list",
+                    ct);
                 return Results.Ok(overview.Items);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1061,6 +1068,7 @@ public static class ManagementResourceEndpoints
             HttpContext http,
             VirtualFtpDbContext db,
             AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
             CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
@@ -1068,7 +1076,13 @@ public static class ManagementResourceEndpoints
 
             try
             {
-                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
+                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewWithReconcileAsync(
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "overview",
+                    ct);
                 return Results.Ok(overview);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1076,6 +1090,37 @@ public static class ManagementResourceEndpoints
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
                     $"証明書概要情報の取得に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
+        });
+
+        group.MapPost("/certificates/reconcile", async (
+            HttpContext http,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            try
+            {
+                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewWithReconcileAsync(
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "reconcile",
+                    ct);
+                return Results.Ok(overview);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"証明書の整合性チェックに失敗しました: {ex.Message}",
                     null,
                     ex);
             }

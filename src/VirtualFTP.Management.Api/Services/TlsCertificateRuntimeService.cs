@@ -3,7 +3,7 @@
 // 機能概要   : 管理画面 HTTPS 証明書および FTPS 証明書のファイル反映・Kestrel 動的切替・初回フォールバック参照を担うサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
@@ -16,6 +16,19 @@ using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Models;
 
 namespace VirtualFTP.Management.Api.Services;
+
+/// <summary>
+/// [RuntimeCertificateInspection] ランタイムに配置された FTPS / 管理画面 HTTPS TLS 証明書の存在・整合性・サムプリント検証結果を表します。
+/// </summary>
+/// <param name="Exists">証明書または秘密鍵ファイル（またはメモリ保持証明書）が存在する場合は <see langword="true"/>。</param>
+/// <param name="IsCorrupted">ファイル欠損・形式破損・秘密鍵不一致がある場合は <see langword="true"/>。</param>
+/// <param name="Thumbprint">正常読み込み時の証明書サムプリント（破損・未存在時は <see langword="null"/>）。</param>
+/// <param name="IsDefaultSystemSelfSigned">システム既定自己署名証明書（CN=JinraiFTPD 系）である場合は <see langword="true"/>。</param>
+public sealed record RuntimeCertificateInspection(
+    bool Exists,
+    bool IsCorrupted,
+    string? Thumbprint,
+    bool IsDefaultSystemSelfSigned);
 
 /// <summary>
 /// [ManagementCertificateHolder] Kestrel 管理 HTTPS リスナーが現在使用する証明書をスレッドセーフに保持し動的更新可能にするホルダーです。
@@ -241,6 +254,121 @@ public sealed class TlsCertificateRuntimeService
             await _settingsNotifier.NotifySettingsUpdatedAsync(current with { Generation = current.Generation + 1 }, ct);
         }
     }
+
+    /// <summary>
+    /// [InspectRuntimeCertificate] データディレクトリまたは管理画面動的ホルダーに保持中の TLS 証明書および秘密鍵ファイルの存在・破損有無を検証します。
+    /// </summary>
+    /// <param name="usage">検査対象用途（"Ftps" または "ManagementHttps"）。</param>
+    /// <returns><see cref="RuntimeCertificateInspection"/>。</returns>
+    public RuntimeCertificateInspection InspectRuntimeCertificate(string usage)
+    {
+        if (string.Equals(usage, "Ftps", StringComparison.OrdinalIgnoreCase))
+        {
+            string certDerPath = Path.Combine(_dataDirectory, "ftps-cert.der");
+            string keyDerPath = Path.Combine(_dataDirectory, "ftps-key.der");
+            bool hasCert = File.Exists(certDerPath);
+            bool hasKey = File.Exists(keyDerPath);
+            if (!hasCert && !hasKey)
+            {
+                return new RuntimeCertificateInspection(false, false, null, false);
+            }
+
+            if (!hasCert || !hasKey)
+            {
+                return new RuntimeCertificateInspection(true, true, null, false);
+            }
+
+            try
+            {
+                using X509Certificate2 cert = X509CertificateLoader.LoadCertificateFromFile(certDerPath);
+                byte[] keyDer = File.ReadAllBytes(keyDerPath);
+                bool keyMatched = false;
+                try
+                {
+                    using var rsa = RSA.Create();
+                    rsa.ImportPkcs8PrivateKey(keyDer, out _);
+                    using X509Certificate2 paired = cert.CopyWithPrivateKey(rsa);
+                    keyMatched = paired.HasPrivateKey;
+                }
+                catch
+                {
+                    try
+                    {
+                        using var ecdsa = ECDsa.Create();
+                        ecdsa.ImportPkcs8PrivateKey(keyDer, out _);
+                        using X509Certificate2 paired = cert.CopyWithPrivateKey(ecdsa);
+                        keyMatched = paired.HasPrivateKey;
+                    }
+                    catch
+                    {
+                        keyMatched = false;
+                    }
+                }
+
+                return keyMatched
+                    ? new RuntimeCertificateInspection(true, false, cert.Thumbprint, IsDefaultSystemSelfSigned(cert))
+                    : new RuntimeCertificateInspection(true, true, null, false);
+            }
+            catch
+            {
+                return new RuntimeCertificateInspection(true, true, null, false);
+            }
+        }
+
+        if (string.Equals(usage, "ManagementHttps", StringComparison.OrdinalIgnoreCase))
+        {
+            string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
+            bool hasPfx = File.Exists(pfxPath);
+            X509Certificate2? holderCert = _mgmtHolder?.GetCertificate();
+
+            if (hasPfx)
+            {
+                try
+                {
+                    using X509Certificate2 diskCert = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, password: null);
+                    if (!diskCert.HasPrivateKey)
+                    {
+                        return new RuntimeCertificateInspection(true, true, null, false);
+                    }
+
+                    X509Certificate2 activeCert = holderCert ?? diskCert;
+                    if (!activeCert.HasPrivateKey)
+                    {
+                        return new RuntimeCertificateInspection(true, true, null, false);
+                    }
+
+                    return new RuntimeCertificateInspection(
+                        true,
+                        false,
+                        activeCert.Thumbprint,
+                        IsDefaultSystemSelfSigned(activeCert));
+                }
+                catch
+                {
+                    return new RuntimeCertificateInspection(true, true, null, false);
+                }
+            }
+
+            if (holderCert is not null)
+            {
+                return holderCert.HasPrivateKey
+                    ? new RuntimeCertificateInspection(true, false, holderCert.Thumbprint, IsDefaultSystemSelfSigned(holderCert))
+                    : new RuntimeCertificateInspection(true, true, null, false);
+            }
+
+            return new RuntimeCertificateInspection(false, false, null, false);
+        }
+
+        return new RuntimeCertificateInspection(false, false, null, false);
+    }
+
+    /// <summary>
+    /// [IsDefaultSystemSelfSigned] 指定証明書がシステム既定の自動生成自己署名証明書（CN=JinraiFTPD 系）であるか判定します。
+    /// </summary>
+    private static bool IsDefaultSystemSelfSigned(X509Certificate2 cert)
+        => !string.IsNullOrWhiteSpace(cert.Subject) &&
+           string.Equals(cert.Subject.Trim(), cert.Issuer.Trim(), StringComparison.OrdinalIgnoreCase) &&
+           cert.Subject.Contains("CN=JinraiFTPD", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// [GetFallbackRuntimeCertificateInfo] DB 上に明示的アクティブ証明書が存在しない場合、起動時の自己署名証明書ファイル等からステータスカード情報を構築します。
