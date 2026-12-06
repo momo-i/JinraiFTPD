@@ -1264,6 +1264,33 @@ public static class ManagementResourceEndpoints
                 : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
         });
 
+        group.MapPost("/certificates/zerossl/eab", async (
+            ZeroSslEabFetchRequest req,
+            ZeroSslEabService zeroSslEab,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            ZeroSslEabFetchResult result = await zeroSslEab.FetchEabAsync(req, ct);
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "CERT_ZEROSSL_EAB_FETCH",
+                    "zerossl:eab",
+                    result.IsSuccess ? "Success" : "Failure",
+                    JsonSerializer.Serialize(new { mode = result.NormalizedMode, statusCode = result.StatusCode })),
+                ct);
+
+            return result.IsSuccess && result.Data is not null
+                ? Results.Ok(result.Data)
+                : Results.Json(new { error = result.ErrorMessage }, statusCode: result.StatusCode);
+        });
+
         group.MapPost("/certificates/{id:guid}/acme/complete", async (
             Guid id,
             AcmeCompleteDnsRequest? req,

@@ -976,3 +976,23 @@ public sealed record FilesystemBrowseResponse(
     string? ParentPath,
     IReadOnlyList<FilesystemBrowseEntry> Entries);
 
+/// <summary>
+/// [ZeroSslEabFetchRequest] ZeroSSL EAB 認証情報自動取得エンドポイント（<c>POST /api/v1/certificates/zerossl/eab</c>）のリクエスト DTO です。
+/// </summary>
+/// <param name="Mode">取得方式（"email" または "apiKey"）。</param>
+/// <param name="Email">Mode が "email" の場合に必須の連絡先メールアドレス。</param>
+/// <param name="ApiKey">Mode が "apiKey" の場合に必須の ZeroSSL API アクセスキー。</param>
+public sealed record ZeroSslEabFetchRequest(
+    string Mode,
+    string? Email = null,
+    string? ApiKey = null);
+
+/// <summary>
+/// [ZeroSslEabFetchResponse] ZeroSSL EAB 認証情報自動取得エンドポイントの応答 DTO です。
+/// </summary>
+/// <param name="EabKid">取得された ZeroSSL EAB Key Identifier。</param>
+/// <param name="EabHmacKey">取得された ZeroSSL EAB HMAC Key（Base64Url）。</param>
+public sealed record ZeroSslEabFetchResponse(
+    string EabKid,
+    string EabHmacKey);
+

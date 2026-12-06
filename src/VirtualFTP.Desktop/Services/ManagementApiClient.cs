@@ -421,6 +421,13 @@ public sealed record DesktopCertificateRevokeResult(
     string Message);
 
 /// <summary>
+/// ZeroSSL EAB 自動取得 API（POST /api/v1/certificates/zerossl/eab）の応答レコードです。
+/// </summary>
+public sealed record DesktopZeroSslEabResult(
+    string EabKid,
+    string EabHmacKey);
+
+/// <summary>
 /// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
 /// </summary>
 public sealed record DesktopAdminUser(
@@ -1979,6 +1986,37 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [FetchZeroSslEabAsync] ZeroSSL EAB 自動取得 API（POST /api/v1/certificates/zerossl/eab）を呼び出します。
+    /// </summary>
+    /// <param name="mode">取得モード（"email" または "apiKey"）。</param>
+    /// <param name="email">メールアドレス（mode == "email" 時）。</param>
+    /// <param name="apiKey">ZeroSSL API キー（mode == "apiKey" 時）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>取得した EAB 認証情報。失敗時は <see langword="null"/>。</returns>
+    public async Task<DesktopZeroSslEabResult?> FetchZeroSslEabAsync(
+        string mode,
+        string? email,
+        string? apiKey,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/certificates/zerossl/eab",
+                new { mode, email, apiKey },
+                ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopZeroSslEabResult>(cancellationToken: ct);
     }
 
     /// <summary>

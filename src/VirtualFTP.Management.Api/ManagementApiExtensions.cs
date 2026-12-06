@@ -46,6 +46,7 @@ public static class ManagementApiExtensions
         services.AddSingleton<AcmeChallengeStore>();
         services.TryAddSingleton<ManagementCertificateHolder>();
         services.AddSingleton<TlsCertificateRuntimeService>();
+        services.AddSingleton<ZeroSslEabService>();
         services.AddSingleton<AcmeV2Client>();
         services.AddSingleton<AcmeCertificateOrchestrator>();
         services.AddHostedService<AcmeAutoRenewalHostedService>();

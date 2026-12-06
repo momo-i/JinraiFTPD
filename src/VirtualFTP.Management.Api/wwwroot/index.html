@@ -1200,13 +1200,49 @@
                       <input id="acme-custom-url" placeholder="https://ca.example.com/acme/directory" style="width:95%;" />
                     </label><br />
                   </div>
-                  <div id="acme-eab-row" class="hidden">
+                  <div id="acme-eab-row" class="hidden" style="margin:6px 0 8px 0;padding:10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
                     <label>ZeroSSL EAB KID:<br />
                       <input id="acme-eab-kid" placeholder="EAB Key Identifier" style="width:95%;" />
                     </label><br />
                     <label>ZeroSSL EAB HMAC Key (Base64Url):<br />
                       <input id="acme-eab-hmac" type="password" placeholder="EAB HMAC Key" style="width:95%;" />
-                    </label><br />
+                    </label>
+
+                    <!-- ZeroSSL EAB 自動取得パネル -->
+                    <div style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#0f172a;">
+                      <div style="font-weight:600;font-size:12px;color:#7dd3fc;margin-bottom:6px;">ZeroSSL EAB 認証情報の自動取得</div>
+                      <label style="display:block;font-size:12px;margin-bottom:4px;">
+                        <input type="radio" name="acme-zssl-mode" id="acme-zssl-mode-email" value="email" checked onchange="onZeroSslEabModeChanged()" />
+                        メールアドレスで自動取得（アカウント不要・推奨）
+                      </label>
+                      <label style="display:block;font-size:12px;margin-bottom:6px;">
+                        <input type="radio" name="acme-zssl-mode" id="acme-zssl-mode-apikey" value="apiKey" onchange="onZeroSslEabModeChanged()" />
+                        ZeroSSL API キーで自動取得（アカウント紐付け）
+                      </label>
+                      <div id="acme-zssl-apikey-row" class="hidden" style="margin-bottom:6px;">
+                        <label style="font-size:12px;">ZeroSSL API キー:<br />
+                          <input id="acme-zssl-apikey" type="password" placeholder="ZeroSSL Developer API Key" style="width:95%;" />
+                        </label>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <button type="button" id="btn-acme-zssl-fetch" class="primary" style="padding:5px 12px;font-size:12px;" onclick="fetchZeroSslEab()">EAB を自動取得</button>
+                      </div>
+                      <div id="acme-zssl-feedback" class="hidden" style="margin-top:6px;padding:6px 8px;border-radius:4px;font-size:12px;"></div>
+                      <div class="muted" style="margin-top:6px;line-height:1.5;">
+                        取得した EAB 認証情報は再利用できます。ZeroSSL 側で 1 日あたりの新規発行回数に制限があるため、取得済みの値をそのままお使いいただけます。
+                      </div>
+                    </div>
+
+                    <!-- 手動取得手順ガイド（初期閉じ） -->
+                    <details style="margin-top:8px;border:1px solid var(--border);border-radius:6px;padding:6px 10px;background:#0f172a;">
+                      <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#cbd5e1;">ZeroSSL 管理画面から手動で EAB を取得する手順</summary>
+                      <ol style="margin:8px 0 4px 18px;padding:0;font-size:12px;line-height:1.6;color:var(--muted);">
+                        <li>ZeroSSL 管理画面（<code>https://app.zerossl.com/</code>）へログインします。</li>
+                        <li>左側メニューの <strong>「Developer」</strong> を開きます。</li>
+                        <li>ページ下部の <strong>「EAB Credentials for ACME Clients」</strong> セクションにある <strong>「Generate」</strong> ボタンをクリックします。</li>
+                        <li>生成された <strong>EAB KID</strong> と <strong>EAB HMAC Key</strong> をコピーし、上の入力欄へ貼り付けます。</li>
+                      </ol>
+                    </details>
                   </div>
                   <label>適用用途:<br />
                     <select id="acme-usage" style="width:95%;">
@@ -5599,6 +5635,9 @@
       const provider = v('acme-provider');
       document.getElementById('acme-custom-url-row')?.classList.toggle('hidden', provider !== 'Custom');
       document.getElementById('acme-eab-row')?.classList.toggle('hidden', provider !== 'ZeroSSL');
+      if (provider === 'ZeroSSL') {
+        onZeroSslEabModeChanged(false);
+      }
 
       const ct = v('acme-challenge-type');
       document.getElementById('acme-cfg-http-builtin')?.classList.toggle('hidden', ct !== 'Http01BuiltIn');
@@ -5635,6 +5674,91 @@
       const hidden = document.getElementById('acme-challenge-type');
       if (hidden) hidden.value = challengeType;
       onAcmeProviderOrChallengeChanged();
+    }
+
+    /**
+     * [onZeroSslEabModeChanged] ZeroSSL EAB 自動取得方式（email / apiKey）の切替に応じて入力欄を更新します。
+     * @param {boolean} [clearFeedback=true] - 既存の通知メッセージを消去する場合は true
+     * @returns {void} なし
+     */
+    function onZeroSslEabModeChanged(clearFeedback = true) {
+      const apiMode = !!document.getElementById('acme-zssl-mode-apikey')?.checked;
+      document.getElementById('acme-zssl-apikey-row')?.classList.toggle('hidden', !apiMode);
+      if (clearFeedback) {
+        showZeroSslEabFeedback('', false);
+      }
+    }
+
+    /**
+     * [showZeroSslEabFeedback] ZeroSSL EAB 自動取得パネル内のインライン結果・エラーメッセージを表示します。
+     * @param {string} message - 表示メッセージ（空文字で非表示）
+     * @param {boolean} isError - エラー表示時は true
+     * @returns {void} なし
+     */
+    function showZeroSslEabFeedback(message, isError) {
+      const el = document.getElementById('acme-zssl-feedback');
+      if (!el) return;
+      if (!message) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.style.border = isError ? '1px solid #ef4444' : '1px solid #22c55e';
+      el.style.background = isError ? 'rgba(127,29,29,0.28)' : 'rgba(6,78,59,0.28)';
+      el.style.color = isError ? '#fecaca' : '#86efac';
+      el.textContent = message;
+    }
+
+    /**
+     * [fetchZeroSslEab] 管理 API (POST /api/v1/certificates/zerossl/eab) を呼び出して EAB KID / HMAC Key を自動取得します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function fetchZeroSslEab() {
+      const isApiKeyMode = !!document.getElementById('acme-zssl-mode-apikey')?.checked;
+      const mode = isApiKeyMode ? 'apiKey' : 'email';
+      const email = v('acme-email').trim();
+      const apiKey = v('acme-zssl-apikey').trim();
+
+      if (mode === 'email') {
+        if (!email || !email.includes('@') || !email.includes('.')) {
+          showZeroSslEabFeedback('Step 1 右側の「連絡先メールアドレス」欄へ有効なメールアドレスを入力してから実行してください。', true);
+          return;
+        }
+      } else if (!apiKey) {
+        showZeroSslEabFeedback('ZeroSSL API キーを入力してから実行してください。', true);
+        return;
+      }
+
+      const btn = document.getElementById('btn-acme-zssl-fetch');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '取得中...';
+      }
+      showZeroSslEabFeedback('ZeroSSL から EAB 認証情報を取得しています...', false);
+
+      try {
+        const r = await api('/api/v1/certificates/zerossl/eab', 'POST', {
+          mode,
+          email: mode === 'email' ? email : null,
+          apiKey: mode === 'apiKey' ? apiKey : null
+        });
+        if (!r.ok || !r.data) {
+          const errMsg = extractApiError(r) || 'EAB の自動取得に失敗しました。';
+          showZeroSslEabFeedback(`${errMsg} 下部の「ZeroSSL 管理画面から手動で EAB を取得する手順」もご確認ください。`, true);
+          return;
+        }
+        const kidEl = document.getElementById('acme-eab-kid');
+        const hmacEl = document.getElementById('acme-eab-hmac');
+        if (kidEl) kidEl.value = r.data.eabKid || '';
+        if (hmacEl) hmacEl.value = r.data.eabHmacKey || '';
+        showZeroSslEabFeedback('ZeroSSL EAB 認証情報を自動取得し、上の EAB KID / HMAC Key 欄へセットしました。', false);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'EAB を自動取得';
+        }
+      }
     }
 
     /**

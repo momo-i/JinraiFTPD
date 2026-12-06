@@ -1580,11 +1580,60 @@
                         <TextBlock Text="カスタム ACME Directory URL:" FontSize="12" Foreground="#94A3B8" />
                         <TextBox Watermark="https://ca.example.com/acme/directory" Text="{Binding AcmeCustomDirectoryUrl}" />
                       </StackPanel>
-                      <StackPanel Spacing="4" IsVisible="{Binding IsAcmeZeroSsl}">
-                        <TextBlock Text="ZeroSSL EAB KID / HMAC Key:" FontSize="12" Foreground="#94A3B8" />
-                        <TextBox Watermark="EAB Key Identifier" Text="{Binding AcmeEabKid}" />
-                        <TextBox Watermark="EAB HMAC Key (Base64Url)" PasswordChar="*" Text="{Binding AcmeEabHmacKey}" />
-                      </StackPanel>
+                      <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsAcmeZeroSsl}">
+                        <StackPanel Spacing="6">
+                          <TextBlock Text="ZeroSSL EAB KID / HMAC Key:" FontSize="12" Foreground="#94A3B8" />
+                          <TextBox Watermark="EAB Key Identifier" Text="{Binding AcmeEabKid}" />
+                          <TextBox Watermark="EAB HMAC Key (Base64Url)" PasswordChar="*" Text="{Binding AcmeEabHmacKey}" />
+
+                          <!-- ZeroSSL EAB 自動取得パネル -->
+                          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+                            <StackPanel Spacing="6">
+                              <TextBlock Text="ZeroSSL EAB 認証情報の自動取得" FontWeight="SemiBold" FontSize="12" Foreground="#7DD3FC" />
+                              <RadioButton GroupName="DesktopZeroSslEabMode"
+                                           IsChecked="{Binding IsZeroSslEabEmailMode, Mode=OneWay}"
+                                           Command="{Binding SelectZeroSslEabFetchModeCommand}"
+                                           CommandParameter="email"
+                                           Content="メールアドレスで自動取得（アカウント不要・推奨）"
+                                           FontSize="12" />
+                              <RadioButton GroupName="DesktopZeroSslEabMode"
+                                           IsChecked="{Binding IsZeroSslEabApiKeyMode, Mode=OneWay}"
+                                           Command="{Binding SelectZeroSslEabFetchModeCommand}"
+                                           CommandParameter="apiKey"
+                                           Content="ZeroSSL API キーで自動取得（アカウント紐付け）"
+                                           FontSize="12" />
+                              <TextBox Watermark="ZeroSSL API キー (Developer Key)"
+                                       PasswordChar="*"
+                                       Text="{Binding ZeroSslApiKey}"
+                                       IsVisible="{Binding IsZeroSslEabApiKeyMode}" />
+                              <Button Content="{Binding ZeroSslEabFetchButtonText}"
+                                      Command="{Binding FetchZeroSslEabCommand}"
+                                      IsEnabled="{Binding CanFetchZeroSslEab}"
+                                      HorizontalAlignment="Left" />
+                              <Border Background="{Binding ZeroSslEabFetchMessageBackground}"
+                                      BorderBrush="{Binding ZeroSslEabFetchMessageBorder}"
+                                      BorderThickness="1"
+                                      CornerRadius="4"
+                                      Padding="8,4"
+                                      IsVisible="{Binding HasZeroSslEabFetchMessage}">
+                                <TextBlock Text="{Binding ZeroSslEabFetchMessage}" Foreground="{Binding ZeroSslEabFetchMessageForeground}" FontSize="11" TextWrapping="Wrap" />
+                              </Border>
+                              <TextBlock Text="取得した EAB 認証情報は再利用できます。ZeroSSL 側で 1 日あたりの新規発行回数に制限があるため、取得済みの値をそのままお使いいただけます。"
+                                         Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                            </StackPanel>
+                          </Border>
+
+                          <!-- 手動取得手順ガイド（デフォルト閉） -->
+                          <Expander Header="ZeroSSL 管理画面から手動で EAB を取得する手順" IsExpanded="False" Padding="6">
+                            <StackPanel Spacing="4">
+                              <TextBlock Text="1. ZeroSSL 管理画面（https://app.zerossl.com/）へログインします。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                              <TextBlock Text="2. 左側メニューの「Developer」を開きます。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                              <TextBlock Text="3. ページ下部の「EAB Credentials for ACME Clients」セクションにある「Generate」ボタンをクリックします。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                              <TextBlock Text="4. 生成された EAB KID と EAB HMAC Key をコピーし、上の入力欄へ貼り付けます。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                            </StackPanel>
+                          </Expander>
+                        </StackPanel>
+                      </Border>
                       <TextBlock Text="適用用途:" FontSize="12" Foreground="#94A3B8" />
                       <ComboBox ItemsSource="{Binding CertUsageOptions}" SelectedItem="{Binding AcmeUsage}" HorizontalAlignment="Stretch" />
                     </StackPanel>

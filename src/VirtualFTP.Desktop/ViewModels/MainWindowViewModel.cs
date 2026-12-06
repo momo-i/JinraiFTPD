@@ -1456,6 +1456,43 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _acmeCustomDirectoryUrl = string.Empty;
     [ObservableProperty] private string _acmeEabKid = string.Empty;
     [ObservableProperty] private string _acmeEabHmacKey = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsZeroSslEabEmailMode))]
+    [NotifyPropertyChangedFor(nameof(IsZeroSslEabApiKeyMode))]
+    private string _zeroSslEabFetchMode = "email";
+
+    public bool IsZeroSslEabEmailMode => string.Equals(ZeroSslEabFetchMode, "email", StringComparison.OrdinalIgnoreCase);
+    public bool IsZeroSslEabApiKeyMode => string.Equals(ZeroSslEabFetchMode, "apiKey", StringComparison.OrdinalIgnoreCase);
+
+    [ObservableProperty] private string _zeroSslApiKey = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanFetchZeroSslEab))]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchButtonText))]
+    private bool _isFetchingZeroSslEab;
+
+    public bool CanFetchZeroSslEab => !IsFetchingZeroSslEab;
+    public string ZeroSslEabFetchButtonText => IsFetchingZeroSslEab ? "取得中..." : "EAB を自動取得";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasZeroSslEabFetchMessage))]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchMessageForeground))]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchMessageBackground))]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchMessageBorder))]
+    private string _zeroSslEabFetchMessage = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchMessageForeground))]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchMessageBackground))]
+    [NotifyPropertyChangedFor(nameof(ZeroSslEabFetchMessageBorder))]
+    private bool _isZeroSslEabFetchError;
+
+    public bool HasZeroSslEabFetchMessage => !string.IsNullOrWhiteSpace(ZeroSslEabFetchMessage);
+    public string ZeroSslEabFetchMessageForeground => IsZeroSslEabFetchError ? "#FECACA" : "#86EFAC";
+    public string ZeroSslEabFetchMessageBackground => IsZeroSslEabFetchError ? "#7F1D1D" : "#064E3B";
+    public string ZeroSslEabFetchMessageBorder => IsZeroSslEabFetchError ? "#EF4444" : "#22C55E";
+
     [ObservableProperty] private string _acmeCertName = string.Empty;
     [ObservableProperty] private string _acmeEmail = string.Empty;
     [ObservableProperty] private string _acmeDomainsText = string.Empty;
@@ -5980,6 +6017,81 @@ public sealed partial class MainWindowViewModel : ObservableObject
             RegenerateAcmeHookScripts();
         }
     }
+
+    /// <summary>
+    /// [SelectZeroSslEabFetchMode] ZeroSSL EAB 自動取得の方式（email / apiKey）を切り替えます。
+    /// </summary>
+    /// <param name="mode">取得モード（"email" または "apiKey"）。</param>
+    [RelayCommand]
+    public void SelectZeroSslEabFetchMode(string? mode)
+    {
+        if (string.IsNullOrWhiteSpace(mode)) return;
+        ZeroSslEabFetchMode = string.Equals(mode.Trim(), "apiKey", StringComparison.OrdinalIgnoreCase)
+            ? "apiKey"
+            : "email";
+        ZeroSslEabFetchMessage = string.Empty;
+        IsZeroSslEabFetchError = false;
+    }
+
+    /// <summary>
+    /// [FetchZeroSslEabAsync] バックエンド API 経由で ZeroSSL の EAB KID / HMAC Key を自動取得し入力欄へ反映します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task FetchZeroSslEabAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        string mode = IsZeroSslEabApiKeyMode ? "apiKey" : "email";
+        string email = AcmeEmail.Trim();
+        string apiKey = ZeroSslApiKey.Trim();
+
+        if (mode == "email")
+        {
+            if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || !email.Contains('.'))
+            {
+                IsZeroSslEabFetchError = true;
+                ZeroSslEabFetchMessage = "Step 1 右側の「連絡先メールアドレス」欄へ有効なメールアドレスを入力してから実行してください。";
+                return;
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            IsZeroSslEabFetchError = true;
+            ZeroSslEabFetchMessage = "ZeroSSL API キーを入力してから実行してください。";
+            return;
+        }
+
+        IsFetchingZeroSslEab = true;
+        IsZeroSslEabFetchError = false;
+        ZeroSslEabFetchMessage = "ZeroSSL から EAB 認証情報を取得しています...";
+        try
+        {
+            DesktopZeroSslEabResult? res = await _apiClient.FetchZeroSslEabAsync(
+                mode,
+                mode == "email" ? email : null,
+                mode == "apiKey" ? apiKey : null,
+                ct);
+
+            if (res is null)
+            {
+                string err = _apiClient.LastErrorMessage ?? "ZeroSSL EAB の自動取得に失敗しました。";
+                IsZeroSslEabFetchError = true;
+                ZeroSslEabFetchMessage = $"{err} 下部の「ZeroSSL 管理画面から手動で EAB を取得する手順」もご確認ください。";
+                OperationFeedback = ZeroSslEabFetchMessage;
+                return;
+            }
+
+            AcmeEabKid = res.EabKid;
+            AcmeEabHmacKey = res.EabHmacKey;
+            IsZeroSslEabFetchError = false;
+            ZeroSslEabFetchMessage = "ZeroSSL EAB 認証情報を自動取得し、上の EAB KID / HMAC Key 欄へセットしました。";
+            OperationFeedback = ZeroSslEabFetchMessage;
+        }
+        finally
+        {
+            IsFetchingZeroSslEab = false;
+        }
+    });
 
     /// <summary>
     /// [ApplyHookDeployPaths] 配置先フォルダから create / cleanup スクリプトパスを自動生成しフック設定欄へセットします。
