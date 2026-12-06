@@ -1586,6 +1586,137 @@
             <TextBox IsReadOnly="True" AcceptsReturn="True" Height="180" FontFamily="Consolas" FontSize="11" Text="{Binding AuditRawJsonText}" />
           </Expander>
         </StackPanel>
+
+        <!-- SCR-050 -->
+        <StackPanel Spacing="14" IsVisible="{Binding IsScr050}">
+          <!-- 1. バージョン & システム情報カード -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="バージョン ＆ システム情報" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="最新情報に更新" Command="{Binding LoadSystemInfoCommand}" />
+                <Button Grid.Column="2" Content="環境情報をコピー" Command="{Binding CopyEnvironmentInfoCommand}" />
+              </Grid>
+
+              <Border Background="#062E24" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HelpCopyFeedbackMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding HelpCopyFeedbackMessage}" Foreground="#86EFAC" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+                <Grid ColumnDefinitions="180,*,180,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="製品名:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SystemProductName}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="Desktop アプリバージョン:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding DesktopAppVersion}" FontFamily="Consolas" Foreground="#38BDF8" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="Host バージョン:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SystemHostVersion}" FontFamily="Consolas" Foreground="#E2E8F0" />
+                  <TextBlock Grid.Row="1" Grid.Column="2" Text="Rust Engine バージョン:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding SystemEngineVersion}" FontFamily="Consolas" Foreground="#E2E8F0" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text=".NET ランタイム:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SystemDotnetRuntime}" FontFamily="Consolas" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="2" Grid.Column="2" Text="OS / アーキテクチャ:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding SystemOsDescription}" FontFamily="Consolas" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="サーバー起動日時:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SystemServerStartedAtDisplay}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="3" Grid.Column="2" Text="データディレクトリ:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding SystemDataDirectory}" FontFamily="Consolas" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- 2. 各メニューの使い方（Tips） -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="各メニューの使い方（Tips）" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <ItemsControl ItemsSource="{Binding HelpTipItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+HelpTipItem">
+                    <Expander Header="{Binding Title}" Margin="0,0,0,6">
+                      <TextBlock Text="{Binding Details}" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" Margin="4,4,4,2" />
+                    </Expander>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- 3. CLI 保守・緊急復旧コマンド早見表 -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="CLI 保守・緊急復旧コマンド早見表（VirtualFTP.Host.exe）" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <TextBlock Text="全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、サーバーコンソールから以下を実行してください（実行時はサーバー本体は起動しません）。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">
+                    <Grid ColumnDefinitions="1.5*,1.6*,80" ColumnSpacing="10">
+                      <TextBlock Grid.Column="0" Text="コマンド" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="用途・説明" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                  </Border>
+                  <ItemsControl Grid.Row="1" ItemsSource="{Binding CliCommandItems}" Margin="4">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+CliCommandItem">
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                          <Grid ColumnDefinitions="1.5*,1.6*,80" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Text="{Binding Command}" FontFamily="Consolas" FontSize="11" Foreground="#7DD3FC" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Grid.Column="1" Text="{Binding Description}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Grid.Column="2" Content="コピー" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CopyCliCommandCommand}" CommandParameter="{Binding Command}" VerticalAlignment="Center" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- 4. 接続・セキュリティの注意点 -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="6">
+              <TextBlock Text="接続・セキュリティの注意点" FontSize="15" FontWeight="Bold" Foreground="#FDE68A" />
+              <TextBlock Text="• パスキー（WebAuthn / FIDO2）はブラウザ仕様上 IP アドレス直打ち不可（https://localhost:8443/ または有効なドメイン名でアクセスが必要）です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="• FTPS 接続時は制御ポート（21 / 990 等）だけでなく、パッシブポート範囲（既定 50000〜50100）のファイアウォール開放が必要です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="• 初回構築時はセキュリティ保護のため管理画面が 127.0.0.1 / ::1 限定バインドとなります。リモート管理時は自己署名証明書等のクライアント信頼設定と SCR-040 での待受・許可リスト構成を行ってください。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <!-- 5. OSS ライセンス ＆ 謝辞 -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="OSS ライセンス ＆ 謝辞" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">
+                    <Grid ColumnDefinitions="1.5*,0.8*,1.7*" ColumnSpacing="10">
+                      <TextBlock Grid.Column="0" Text="ライブラリ / プロジェクト" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="ライセンス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="主な用途" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                  </Border>
+                  <ItemsControl Grid.Row="1" ItemsSource="{Binding OssLicenseItems}" Margin="4">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+OssLicenseItem">
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                          <Grid ColumnDefinitions="1.5*,0.8*,1.7*" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Text="{Binding LibraryName}" FontWeight="SemiBold" FontSize="12" Foreground="#F8FAFC" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Grid.Column="1" Text="{Binding License}" FontFamily="Consolas" FontSize="12" Foreground="#38BDF8" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding Description}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>

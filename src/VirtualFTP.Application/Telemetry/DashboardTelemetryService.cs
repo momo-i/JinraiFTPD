@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-25
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -36,7 +36,8 @@ public sealed record EngineTelemetrySnapshot(
     long BytesReceivedTotal,
     double OutSpeedKbps,
     double InSpeedKbps,
-    long MemoryRssBytes);
+    long MemoryRssBytes,
+    string? EngineVersion = null);
 
 /// <summary>
 /// アクティブセッションごとの接続情報・転送速度・進捗を表すスナップショットレコード。
@@ -134,10 +135,11 @@ public interface IDashboardTelemetryService
     /// [RecordEngineConnected] FTP/FTPS エンジンが接続されたことを記録します。
     /// </summary>
     /// <param name="engineId">接続されたエンジンの識別子。</param>
+    /// <param name="engineVersion">登録時に通知されたエンジンバージョン（省略可）。</param>
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    void RecordEngineConnected(string engineId);
+    void RecordEngineConnected(string engineId, string? engineVersion = null);
 
     /// <summary>
     /// [RecordEngineDisconnected] FTP/FTPS エンジンが切断されたことを記録します。
@@ -301,6 +303,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     private double _outSpeedKbps;
     private double _inSpeedKbps;
     private long _memoryRssBytes;
+    private string? _engineVersion;
     private DateTimeOffset _lastStatusAtUtc = DateTimeOffset.MinValue;
 
     private readonly ConcurrentDictionary<string, MutableSessionTelemetry> _sessions = new(StringComparer.Ordinal);
@@ -455,14 +458,19 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// [RecordEngineConnected] FTP/FTPS エンジンの接続状態を接続済みに更新し、システムログへ記録します。
     /// </summary>
     /// <param name="engineId">接続されたエンジンの識別子。</param>
+    /// <param name="engineVersion">登録時に通知されたエンジンバージョン（省略可）。</param>
     /// <remarks>
     /// 注意点：スレッドセーフ。
     /// </remarks>
-    public void RecordEngineConnected(string engineId)
+    public void RecordEngineConnected(string engineId, string? engineVersion = null)
     {
         lock (_engineLock)
         {
             _engineConnected = true;
+            if (!string.IsNullOrWhiteSpace(engineVersion))
+            {
+                _engineVersion = engineVersion.Trim();
+            }
             _lastStatusAtUtc = _time.GetUtcNow();
         }
         AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"FTP/FTPS Engine '{engineId}' connected and ready.");
@@ -546,7 +554,8 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                 BytesReceivedTotal: _bytesReceivedTotal,
                 OutSpeedKbps: Math.Round(_outSpeedKbps, 2),
                 InSpeedKbps: Math.Round(_inSpeedKbps, 2),
-                MemoryRssBytes: _memoryRssBytes);
+                MemoryRssBytes: _memoryRssBytes,
+                EngineVersion: _engineVersion);
         }
     }
 

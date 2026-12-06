@@ -126,6 +126,9 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`VirtualFTP.
     - **整合性検証ステータスカード**：`POST /api/v1/audit-logs/verify-integrity` の詳細結果（`isValid`, `checkedCount`, `verifiedAtUtc`, `firstEntryHash`, `lastEntryHash`, 改ざん検出時の `mismatchRecordId` / `expectedPrevHash` / `actualPrevHash`）を緑/赤ステータスカードで視覚表示。
     - **カレンダー期間フィルタ（既定：当日のみ）＆ 絞り込みフィルタバー**：初期表示時に適用中 `displayTimeZone` における「当日（開始日＝本日・終了日＝本日）」を自動セットし、期間境界（開始日 `00:00:00.000` 〜 終了日 `23:59:59.999`）を UTC ISO 8601 へ変換して `fromUtc` / `toUtc` 送信。クイック切替（`当日` / `直近7日間` / `全期間（クリア）`）、開始日＞終了日のバリデーションブロック（API 送信防止）、カテゴリ・結果・キーワード検索・表示件数（`20` / `50`［既定］ / `100` / `200`）に対応し、期間や条件の変更時は自動的に 1 ページ目へリセットして再取得する。
     - **構造化テーブル・ページネーションバー・詳細パネル**：8 列構成テーブル（日時・カテゴリ色バッジ・アクション・結果色バッジ・操作者・接続元 IP・対象リソース・`entryHash` 先頭プレビュー；Web UI `.sticky-table-wrap thead th { position: sticky; top: 0; }` および Desktop 固定ヘッダ行 + ボディ縦スクロール分離により縦スクロール時も項目ヘッダを常時固定表示し、FTPユーザー一覧・ACL一覧・管理者一覧・セッション一覧・パスキー一覧にも同一固定ヘッダ様式を適用）、0 件時の案内表示（「指定された期間・条件に一致する監査ログはありません」）、テーブル下部のページネーションバー（`◀ 前へ` / `次へ ▶` 先頭末尾無効化＋`全 ○○ 件中 ○○〜○○ 件を表示（ページ ○ / ○）`）、行選択時の詳細メタデータ＋整形済み `detailJson` 表示、および折りたたみ Raw JSON（Web `<details>` / Desktop `Expander`）を提供する。
+  - `SCR-050` **ヘルプ / バージョン情報（Web UI / Desktop 両対応・全認証ロール表示可・サイドバー最下部常設）**：
+    - **システム・バージョン情報 API（`GET /api/v1/system/info`）**：`productName` (`"JinraiFTPD"`), `hostVersion`, `engineVersion`（`EngineIpcService` 接続時バージョンまたはフォールバック/`Disconnected`/`Unknown`）, `dotnetRuntime`, `osDescription`, `dataDirectory`, `serverStartedAtUtc` を返却し、UI 上で `displayTimeZone` 共通フォーマッタを適用して表示（Desktop 側は Desktop アプリバージョンも併記）。「環境情報をコピー」ボタンで調査・報告用整形テキストをクリップボードへコピー可能。
+    - **操作ガイド・CLI 復旧コマンド早見表・接続注意点・OSS ライセンス**：主要画面（`SCR-010`/`020・030`/`032`/`040`/`042`/`043`）の操作 Tips アコーディオン、全 6 種の `VirtualFTP.Host.exe` 保守コマンド（ワンクリック「コピー」ボタン付き）、WebAuthn/FTPS PASV/自己署名証明書・初回ローカルバインドの注意点、および主要 OSS ライセンス一覧（MIT / Apache-2.0 等）を提供する。
 
 ## 3. 横断入力バリデーション・API 互換規則
 - パスワード以外の全テキストは前後空白（Trim）を除去し、ASCII制御文字（`0x00..0x1F, 0x7F`）を拒否する。

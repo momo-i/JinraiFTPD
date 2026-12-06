@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Buffers;
@@ -143,7 +143,7 @@ public sealed class EngineIpcService(
             invalidatedHandles,
             revokedSessions);
 
-        telemetry?.RecordEngineConnected(request.EngineId);
+        telemetry?.RecordEngineConnected(request.EngineId, request.EngineVersion);
 
         return new RegisterEngineResponse
         {

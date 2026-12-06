@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Net;
@@ -28,7 +28,9 @@ using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Management.Api;
 using VirtualFTP.Management.Api.Endpoints;
+using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Services;
 using VirtualFTP.Vfs;
 
 HostCliParseResult cli = HostCli.Parse(args);
@@ -188,6 +190,12 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 
     builder.Services.AddSingleton(ipcOptions);
     builder.Services.AddSingleton(engineOptions);
+    builder.Services.AddSingleton(new ManagementHostRuntimeInfo(
+        ProductName: "JinraiFTPD",
+        HostVersion: SystemInfoService.ResolveAssemblyVersion(typeof(HostCli).Assembly),
+        DataDirectory: Path.GetFullPath(dataDir),
+        ServerStartedAtUtc: DateTimeOffset.UtcNow,
+        FallbackEngineVersion: HostCli.TryProbeRustEngineVersion(engineOptions.ExecutablePath)));
     builder.Services.AddSingleton<VfsPathNormalizer>();
     builder.Services.AddSingleton<AclEvaluator>();
     builder.Services.AddSingleton<VfsService>();

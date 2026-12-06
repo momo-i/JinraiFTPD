@@ -98,6 +98,7 @@
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
       <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者＆資格情報</button>
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ＆検証</button>
+      <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ / バージョン情報</button>
     </nav>
     <main>
       <section id="SCR-002" class="card screen hidden">
@@ -1273,6 +1274,154 @@
           <pre id="audit-out" style="margin-top:8px;max-height:240px;overflow:auto;"></pre>
         </details>
       </section>
+
+      <section id="SCR-050" class="screen hidden">
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">SCR-050 バージョン ＆ システム情報</h2>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="small" onclick="loadSystemInfo()">最新情報に更新</button>
+              <button type="button" class="primary" onclick="copySystemEnvironmentInfo()">環境情報をコピー</button>
+            </div>
+          </div>
+          <div id="sysinfo-copy-msg" class="hidden" style="margin-bottom:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;padding:12px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.45);font-size:13px;">
+            <div><span class="muted">製品名:</span> <strong id="sysinfo-product">JinraiFTPD</strong></div>
+            <div><span class="muted">Host バージョン:</span> <code id="sysinfo-host-ver">-</code></div>
+            <div><span class="muted">Rust Engine バージョン:</span> <code id="sysinfo-engine-ver">-</code></div>
+            <div><span class="muted">.NET ランタイム:</span> <code id="sysinfo-dotnet">-</code></div>
+            <div><span class="muted">OS / アーキテクチャ:</span> <code id="sysinfo-os">-</code></div>
+            <div><span class="muted">サーバー起動日時:</span> <strong id="sysinfo-started-at">-</strong></div>
+            <div style="grid-column:1 / -1;"><span class="muted">データディレクトリ (dataDir):</span> <code id="sysinfo-data-dir" style="word-break:break-all;">-</code></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">各メニューの使い方（Tips）</h3>
+          <details open style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">SCR-010 ダッシュボード（ライブ監視・システムログ・切断制御）</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              上部ペインで <code>INFO</code> 以上のシステムログをリアルタイム確認できます（<code>DEBUG/TRACE</code> はファイルログへ自動分離）。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、右クリックまたは操作ボタンから強制切断（Kick）できます。
+            </p>
+          </details>
+          <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント ＆ ACL</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。ユーザー／グループ単位の詳細権限（Read/List/Write/Delete/Rename/Mkdir）、3 日間一時アカウント、およびロック解除もここから操作できます。
+            </p>
+          </details>
+          <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">SCR-032 ストレージ Quota ＆ 一時ファイル手動 GC</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              対象ユーザー／グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット（<code>100 MB</code>〜<code>100 GB</code>）で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
+            </p>
+          </details>
+          <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">SCR-040 サーバー設定（待受設定・ACL・ロック・多重ログイン・表示タイムゾーン）</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です（起動時バインド失敗時は自動的に <code>127.0.0.1:8443</code> へフォールバック）。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御（<code>Allow</code> / 後勝ち / 先勝ち）、表示タイムゾーンは保存後即時に反映されます。
+            </p>
+          </details>
+          <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">SCR-042 管理者＆認証資格情報（TOTP・パスキー・アクティブセッション）</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              TOTP（認証アプリ＋バックアップコード）に加えて、Windows Hello や YubiKey 等のパスキー（FIDO2 / WebAuthn）を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
+            </p>
+          </details>
+          <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">SCR-043 監査ログビューア ＆ ハッシュチェーン検証</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り（既定 50 件）で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
+            </p>
+          </details>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <h3 style="margin:0;">CLI 保守・緊急復旧コマンド早見表（VirtualFTP.Host.exe）</h3>
+            <span id="cli-copy-msg" class="muted" style="color:var(--accent);"></span>
+          </div>
+          <p class="muted" style="margin-top:0;font-size:12px;">
+            全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、管理 API ではなくサーバーコンソールから以下を実行してください（実行時はサーバー本体は起動しません）。
+          </p>
+          <div class="sticky-table-wrap compact">
+            <table>
+              <thead>
+                <tr>
+                  <th>コマンド</th>
+                  <th>用途・説明</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>VirtualFTP.Host.exe help</code></td>
+                  <td>全サブコマンドとグローバルオプションのヘルプを表示します。</td>
+                  <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe help')">コピー</button></td>
+                </tr>
+                <tr>
+                  <td><code>VirtualFTP.Host.exe version</code></td>
+                  <td>Host / .NET / 同梱 Rust Engine のバージョン情報を表示します。</td>
+                  <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe version')">コピー</button></td>
+                </tr>
+                <tr>
+                  <td><code>VirtualFTP.Host.exe admin unlock --user &lt;管理者ID&gt;</code></td>
+                  <td>ロックされた管理者アカウントのロック状態と失敗回数を解除します。</td>
+                  <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe admin unlock --user <管理者ID>')">コピー</button></td>
+                </tr>
+                <tr>
+                  <td><code>VirtualFTP.Host.exe admin reset-password --user &lt;管理者ID&gt;</code></td>
+                  <td>対話マスク入力で管理者パスワードを再設定し、ロックを解除します。</td>
+                  <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe admin reset-password --user <管理者ID>')">コピー</button></td>
+                </tr>
+                <tr>
+                  <td><code>VirtualFTP.Host.exe admin reset-mfa --user &lt;管理者ID&gt;</code></td>
+                  <td>パスキー削除・TOTP シークレット再発行・ロック解除を実行し復旧用 QR 用 URI を表示します。</td>
+                  <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe admin reset-mfa --user <管理者ID>')">コピー</button></td>
+                </tr>
+                <tr>
+                  <td><code>VirtualFTP.Host.exe --data-dir &lt;パス&gt;</code></td>
+                  <td>指定したデータディレクトリ（DB・証明書・トークン格納先）でサーバーを起動します。</td>
+                  <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe --data-dir <パス>')">コピー</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">接続・セキュリティの注意点</h3>
+          <ul style="margin:6px 0 0 18px;padding:0;line-height:1.7;font-size:13px;">
+            <li><strong>パスキー（WebAuthn / FIDO2）のアクセス先制約:</strong> ブラウザ仕様上、IP アドレス直接指定（例: <code>https://127.0.0.1:8443/</code> や LAN IP）ではパスキーを利用できません。必ず <code>https://localhost:8443/</code> または有効なドメイン名（HTTPS）でアクセスしてください。</li>
+            <li><strong>FTPS パッシブモード（PASV）ポートの開放:</strong> ファイアウォール／ルーターでは制御ポート（Explicit <code>21</code> / Implicit <code>990</code> 等）だけでなく、設定された PASV ポート範囲（既定 <code>50000〜50100</code>）の開放が必要です。</li>
+            <li><strong>自己署名証明書と初期ローカルホスト限定バインド:</strong> 初回構築時の管理画面はセキュリティ保護のため <code>127.0.0.1</code> / <code>::1</code> のみ待ち受けます。リモート管理を行う場合は自己署名証明書または正式な証明書をクライアントへ信頼登録した上で、<code>SCR-040</code> で待受アドレスおよび IP/CIDR アクセス許可リストを構成してください。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">OSS ライセンス ＆ 謝辞</h3>
+          <div class="sticky-table-wrap compact">
+            <table>
+              <thead>
+                <tr>
+                  <th>ライブラリ / プロジェクト</th>
+                  <th>ライセンス</th>
+                  <th>主な用途</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>ASP.NET Core / .NET 10 Runtime</strong></td><td><code>MIT</code></td><td>管理 API / Web UI ホスティング・基盤ランタイム</td></tr>
+                <tr><td><strong>Avalonia UI</strong></td><td><code>MIT</code></td><td>クロスプラットフォーム デスクトップ管理コンソール UI</td></tr>
+                <tr><td><strong>CommunityToolkit.Mvvm</strong></td><td><code>MIT</code></td><td>デスクトップ UI の MVVM バインディング・コマンド基盤</td></tr>
+                <tr><td><strong>Entity Framework Core / Microsoft.Data.Sqlite / Npgsql</strong></td><td><code>MIT / PostgreSQL</code></td><td>SQLite WAL / PostgreSQL データ永続化層</td></tr>
+                <tr><td><strong>Fido2 / Fido2.AspNet (Fido2NetLib)</strong></td><td><code>MIT</code></td><td>WebAuthn / FIDO2 パスキーチャレンジ検証</td></tr>
+                <tr><td><strong>FluentValidation / QRCoder / BouncyCastle.Cryptography</strong></td><td><code>Apache-2.0 / MIT</code></td><td>設定検証・TOTP QR コード生成・X.509/TLS 暗号処理</td></tr>
+                <tr><td><strong>Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)</strong></td><td><code>MIT / Apache-2.0</code></td><td>高速非同期 FTP/FTPS データプレーンエンジン ＆ IPC</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
   <script>
@@ -1281,7 +1430,7 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-12-03
+     * @updated 2026-12-06
      */
     let accessToken = '';
     let isInitialized = false;
@@ -1350,7 +1499,7 @@
       if (scr === 'SCR-002' || scr === 'SCR-003') return false;
       if (currentRole === 'SuperAdmin') return true;
       if (currentRole === 'Operator') return scr !== 'SCR-041';
-      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043'].includes(scr);
+      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-050'].includes(scr);
     }
 
     /**
@@ -2601,6 +2750,9 @@
       }
       if (lastTempGcResult) {
         renderTempGcResult();
+      }
+      if (cachedSystemInfo) {
+        renderSystemInfoCard();
       }
       const scr043 = document.getElementById('SCR-043');
       if (isAuthenticated && scr043 && !scr043.classList.contains('hidden')) {
@@ -5254,6 +5406,131 @@
       updateSidebar();
       showScreen('SCR-003');
     });
+
+    let cachedSystemInfo = null;
+
+    /**
+     * [loadSystemInfo] サーバーシステム・バージョン情報 API（GET /api/v1/system/info）を取得して SCR-050 カードを更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadSystemInfo() {
+      const r = await api('/api/v1/system/info');
+      if (!r.ok || !r.data) {
+        const msgEl = document.getElementById('sysinfo-copy-msg');
+        if (msgEl) {
+          msgEl.textContent = extractApiError(r) || 'システム情報の取得に失敗しました。';
+          msgEl.style.borderColor = '#ef4444';
+          msgEl.style.background = 'rgba(127,29,29,0.28)';
+          msgEl.style.color = '#fecaca';
+          msgEl.classList.remove('hidden');
+        }
+        return;
+      }
+      cachedSystemInfo = r.data;
+      renderSystemInfoCard();
+    }
+
+    /**
+     * [renderSystemInfoCard] 取得済みのシステム情報を現在設定の表示タイムゾーンを用いて SCR-050 カードへ反映します。
+     * @returns {void} なし
+     */
+    function renderSystemInfoCard() {
+      const d = cachedSystemInfo;
+      if (!d) return;
+      document.getElementById('sysinfo-product').textContent = d.productName || 'JinraiFTPD';
+      document.getElementById('sysinfo-host-ver').textContent = d.hostVersion || '-';
+      document.getElementById('sysinfo-engine-ver').textContent = d.engineVersion || 'Unknown';
+      document.getElementById('sysinfo-dotnet').textContent = d.dotnetRuntime || '-';
+      document.getElementById('sysinfo-os').textContent = d.osDescription || '-';
+      document.getElementById('sysinfo-data-dir').textContent = d.dataDirectory || '-';
+      document.getElementById('sysinfo-started-at').textContent = d.serverStartedAtUtc
+        ? formatDisplayDateTime(d.serverStartedAtUtc, 'datetime-sec')
+        : '-';
+    }
+
+    /**
+     * [buildEnvironmentInfoText] 不具合報告や調査用に整形された環境情報テキストを生成します。
+     * @returns {string} 整形済み環境情報テキスト
+     */
+    function buildEnvironmentInfoText() {
+      const d = cachedSystemInfo || {};
+      const started = d.serverStartedAtUtc
+        ? formatDisplayDateTime(d.serverStartedAtUtc, 'datetime-sec')
+        : '-';
+      return [
+        `Product       : ${d.productName || 'JinraiFTPD'} (Web UI)`,
+        `Host Version  : ${d.hostVersion || '-'}`,
+        `Rust Engine   : ${d.engineVersion || 'Unknown'}`,
+        `.NET Runtime  : ${d.dotnetRuntime || '-'}`,
+        `OS            : ${d.osDescription || '-'}`,
+        `DataDir       : ${d.dataDirectory || '-'}`,
+        `StartedAt     : ${started} (TimeZone: ${resolveEffectiveTimeZone()})`,
+        `ManagementURL : ${window.location.origin}`
+      ].join('\n');
+    }
+
+    /**
+     * [copyTextWithFeedback] 指定テキストをクリップボードへコピーします（Clipboard API 非対応時は execCommand フォールバック使用）。
+     * @param {string} text - コピーする文字列
+     * @returns {Promise<boolean>} コピーに成功した場合は true
+     */
+    async function copyTextWithFeedback(text) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch {
+        // Fallback below
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return !!ok;
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * [copySystemEnvironmentInfo] 整形済みサーバー環境情報テキストをクリップボードへコピーして通知を表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function copySystemEnvironmentInfo() {
+      if (!cachedSystemInfo) {
+        await loadSystemInfo();
+      }
+      const msgEl = document.getElementById('sysinfo-copy-msg');
+      const ok = await copyTextWithFeedback(buildEnvironmentInfoText());
+      if (msgEl) {
+        msgEl.textContent = ok
+          ? '環境情報をクリップボードへコピーしました。'
+          : 'クリップボードへのコピーに失敗しました。ブラウザ権限をご確認ください。';
+        msgEl.style.borderColor = ok ? '#22c55e' : '#ef4444';
+        msgEl.style.background = ok ? 'rgba(6,78,59,0.28)' : 'rgba(127,29,29,0.28)';
+        msgEl.style.color = ok ? '#86efac' : '#fecaca';
+        msgEl.classList.remove('hidden');
+      }
+    }
+
+    /**
+     * [copyCliCommand] CLI 早見表のコマンド文字列をクリップボードへコピーして通知を表示します。
+     * @param {string} cmd - コピーする CLI コマンド文字列
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function copyCliCommand(cmd) {
+      const ok = await copyTextWithFeedback(cmd);
+      const msgEl = document.getElementById('cli-copy-msg');
+      if (msgEl) {
+        msgEl.textContent = ok ? `コピーしました: ${cmd}` : 'コマンドのコピーに失敗しました。';
+      }
+    }
   </script>
 </body>
 </html>

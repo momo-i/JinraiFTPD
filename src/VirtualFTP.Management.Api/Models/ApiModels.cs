@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Text.Json;
@@ -785,4 +785,26 @@ public sealed record SystemHealthResponse(
     string EngineStatus,
     bool IsEngineConnected,
     bool IsInitialized);
+
+/// <summary>
+/// [SystemInfoResponse] システム・バージョン情報エンドポイント（<c>GET /api/v1/system/info</c>）の応答 DTO です。
+/// </summary>
+public sealed record SystemInfoResponse(
+    string ProductName,
+    string HostVersion,
+    string EngineVersion,
+    string DotnetRuntime,
+    string OsDescription,
+    string DataDirectory,
+    DateTimeOffset ServerStartedAtUtc);
+
+/// <summary>
+/// [ManagementHostRuntimeInfo] Host プロセス起動時に構成された製品名・バージョン・データディレクトリ等のメタデータを保持する DI レコードです。
+/// </summary>
+public sealed record ManagementHostRuntimeInfo(
+    string ProductName,
+    string HostVersion,
+    string DataDirectory,
+    DateTimeOffset ServerStartedAtUtc,
+    string? FallbackEngineVersion = null);
 

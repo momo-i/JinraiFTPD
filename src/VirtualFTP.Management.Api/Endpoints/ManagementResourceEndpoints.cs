@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -67,6 +67,16 @@ public static class ManagementResourceEndpoints
                 ActiveTransfers: eng?.ActiveTransfers ?? 0,
                 MemoryBytes: eng is { MemoryRssBytes: > 0 } ? eng.MemoryRssBytes : GC.GetTotalMemory(false),
                 ConfigGeneration: genSetting?.Generation ?? 1));
+        });
+
+        group.MapGet("/system/info", (HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            ManagementHostRuntimeInfo? runtimeInfo = http.RequestServices.GetService<ManagementHostRuntimeInfo>();
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
         });
 
         group.MapGet("/dashboard/snapshot", async (long? sinceLogId, string? minLevel, HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>

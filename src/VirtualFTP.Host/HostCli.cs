@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP.Host.exe の CLI 引数パーサー・help/version 表示・--data-dir 解決・保守サブコマンド振り分け
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Diagnostics;
@@ -359,6 +359,17 @@ public static class HostCli
         sb.AppendLine($".NET Runtime    : {RuntimeInformation.FrameworkDescription} ({RuntimeInformation.OSDescription}; {RuntimeInformation.ProcessArchitecture})");
         sb.AppendLine($"Rust Engine     : {(string.IsNullOrWhiteSpace(engineVer) ? "unavailable (binary not found or unsupported)" : engineVer)}");
         return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// [TryProbeRustEngineVersion] 同梱 Rust エンジンバイナリからバージョン文字列を取得します（取得不可時は null）。
+    /// </summary>
+    /// <param name="configuredEngineExecutablePath">設定上の Rust エンジン実行ファイルパス。</param>
+    /// <returns>バージョン文字列（取得できない場合は null）。</returns>
+    internal static string? TryProbeRustEngineVersion(string configuredEngineExecutablePath = "virtualftp-engine")
+    {
+        string resolvedEngine = RustEngineSupervisorService.ResolveExecutablePath(configuredEngineExecutablePath);
+        return ProbeRustEngineVersion(resolvedEngine);
     }
 
     /// <summary>

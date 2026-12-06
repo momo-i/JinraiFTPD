@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -200,6 +200,18 @@ public sealed record DesktopTempGcResult(
     int DeletedTempFiles,
     long FreedBytes,
     DateTimeOffset ExecutedAtUtc);
+
+/// <summary>
+/// システム・バージョン情報 API（GET /api/v1/system/info）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopSystemInfo(
+    string ProductName,
+    string HostVersion,
+    string EngineVersion,
+    string DotnetRuntime,
+    string OsDescription,
+    string DataDirectory,
+    DateTimeOffset ServerStartedAtUtc);
 
 /// <summary>
 /// FTP/FTPS サーバーおよび管理 API の動作設定全体を表すレコードです。
@@ -2034,6 +2046,25 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     {
         HttpResponseMessage resp = await httpClient.PostAsync("/api/v1/audit-logs/verify-integrity", null, ct);
         return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<DesktopAuditIntegrity>(ct) : null;
+    }
+
+    /// <summary>
+    /// [GetSystemInfoAsync] 認証済み管理者向けにサーバー環境・バージョン情報（GET /api/v1/system/info）を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>システム情報。失敗時は null。</returns>
+    public async Task<DesktopSystemInfo?> GetSystemInfoAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/system/info", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopSystemInfo>(cancellationToken: ct);
     }
 
     /// <summary>
