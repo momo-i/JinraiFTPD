@@ -1646,6 +1646,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _isAcmeSubmitting;
 
     [ObservableProperty] private bool _hasPendingDnsChallenges;
+    [ObservableProperty] private string _pendingDnsBind9ZoneText = string.Empty;
+    [ObservableProperty] private string _pendingDnsDigVerifyCommand = string.Empty;
 
     // 失効確認モーダル状態
     [ObservableProperty] private bool _isCertRevokeModalOpen;
@@ -6516,6 +6518,40 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = CertStatusFeedback;
     }
 
+    /// <summary>
+    /// [CopyPendingDnsBind9Async] DNS-01 待機中 TXT レコードの BIND9 ゾーンファイル形式文字列をクリップボードへコピーします。
+    /// </summary>
+    [RelayCommand]
+    public async Task CopyPendingDnsBind9Async()
+    {
+        if (string.IsNullOrWhiteSpace(PendingDnsBind9ZoneText)) return;
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(PendingDnsBind9ZoneText);
+        }
+
+        CertStatusFeedback = "BIND9 ゾーンファイル形式の TXT レコードをコピーしました。";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+    }
+
+    /// <summary>
+    /// [CopyPendingDnsDigAsync] 反映確認用の dig コマンド例をクリップボードへコピーします。
+    /// </summary>
+    [RelayCommand]
+    public async Task CopyPendingDnsDigAsync()
+    {
+        if (string.IsNullOrWhiteSpace(PendingDnsDigVerifyCommand)) return;
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(PendingDnsDigVerifyCommand);
+        }
+
+        CertStatusFeedback = "反映確認用 dig コマンドをコピーしました。";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+    }
+
     private async Task CompleteDns01InternalAsync(Guid certId, CancellationToken ct)
     {
         DesktopAcmeOrderResult? res = await _apiClient.CompleteAcmeDns01Async(certId, AcmeApplyImmediately, ct);
@@ -6551,7 +6587,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await LoadCertificatesAsync(ct);
     });
 
-    private void UpdatePendingDnsChallenges(Guid? certId, IReadOnlyList<DesktopPendingDnsChallenge> list)
+    /// <summary>
+    /// [UpdatePendingDnsChallenges] 待機中の DNS-01 TXT レコード一覧および BIND9 ゾーン形式・dig 確認コマンド表示を更新します。
+    /// </summary>
+    /// <param name="certId">待機中証明書 ID（未存在時は <see langword="null"/>）。</param>
+    /// <param name="list">待機中の TXT チャレンジ項目一覧。</param>
+    public void UpdatePendingDnsChallenges(Guid? certId, IReadOnlyList<DesktopPendingDnsChallenge> list)
     {
         _activePendingDnsCertId = list.Count > 0 ? certId : null;
         PendingDnsChallengeItems.Clear();
@@ -6561,6 +6602,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         HasPendingDnsChallenges = PendingDnsChallengeItems.Count > 0;
+        PendingDnsBind9ZoneText = TlsCertificateHelper.FormatBind9TxtZoneBlock(
+            PendingDnsChallengeItems.Select(x => (x.RecordName, x.TxtValue)));
+        PendingDnsDigVerifyCommand = TlsCertificateHelper.FormatDigVerifyCommand(
+            PendingDnsChallengeItems.Select(x => x.RecordName));
     }
 
     /// <summary>

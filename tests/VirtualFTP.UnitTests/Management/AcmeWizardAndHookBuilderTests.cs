@@ -275,5 +275,71 @@ public sealed class AcmeWizardAndHookBuilderTests
             }
         }
     }
+
+    /// <summary>
+    /// [UT_ACME_WIZ_005_Bind9ZoneFormat_SingleAndMultiRecord_FormatsFqdnCorrectly] BIND9 ゾーンファイル形式変換（末尾ドット付与/重複防止・複数レコード・dig コマンド生成・Desktop ViewModel 反映）を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_WIZ_005_Bind9ZoneFormat_SingleAndMultiRecord_FormatsFqdnCorrectly()
+    {
+        // 1. 単一レコード: 末尾ドットなし -> 自動付与、末尾ドットあり -> 重複防止
+        TlsCertificateHelper.FormatBind9TxtRecordLine("_acme-challenge.example.com", "AbCdEf123456")
+            .Should().Be("_acme-challenge.example.com. 60 IN TXT \"AbCdEf123456\"");
+
+        TlsCertificateHelper.FormatBind9TxtRecordLine("  _acme-challenge.example.com.  ", "  TokenXYZ  ")
+            .Should().Be("_acme-challenge.example.com. 60 IN TXT \"TokenXYZ\"");
+
+        // 2. 複数レコード（ワイルドカード + ルートドメイン等）
+        string multiBlock = TlsCertificateHelper.FormatBind9TxtZoneBlock(
+        [
+            ("_acme-challenge.example.com", "val-root"),
+            ("_acme-challenge.example.com.", "val-wildcard"),
+            ("_acme-challenge.ftp.example.com", "val-ftp"),
+        ]);
+        multiBlock.Should().Be(
+            "_acme-challenge.example.com. 60 IN TXT \"val-root\"\n" +
+            "_acme-challenge.example.com. 60 IN TXT \"val-wildcard\"\n" +
+            "_acme-challenge.ftp.example.com. 60 IN TXT \"val-ftp\"");
+
+        // 3. dig 確認コマンド（重複レコード名は 1 回のみ出力）
+        string digCmd = TlsCertificateHelper.FormatDigVerifyCommand(
+        [
+            "_acme-challenge.example.com",
+            "_acme-challenge.example.com.",
+            "_acme-challenge.ftp.example.com",
+        ]);
+        digCmd.Should().Be(
+            "dig +short TXT _acme-challenge.example.com\n" +
+            "dig +short TXT _acme-challenge.ftp.example.com");
+
+        // 4. Desktop ViewModel の待機パネル更新および BIND9 コピーコマンド検証
+        var api = new ManagementApiClient(new HttpClient { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        string? copied = null;
+        var vm = new MainWindowViewModel(api)
+        {
+            CopyToClipboardAsync = text =>
+            {
+                copied = text;
+                return Task.CompletedTask;
+            },
+        };
+
+        vm.UpdatePendingDnsChallenges(
+            Guid.NewGuid(),
+            [
+                new DesktopPendingDnsChallenge("example.com", "_acme-challenge.example.com", "txt-1"),
+                new DesktopPendingDnsChallenge("*.example.com", "_acme-challenge.example.com.", "txt-2"),
+            ]);
+
+        vm.HasPendingDnsChallenges.Should().BeTrue();
+        vm.PendingDnsBind9ZoneText.Should().Be(
+            "_acme-challenge.example.com. 60 IN TXT \"txt-1\"\n" +
+            "_acme-challenge.example.com. 60 IN TXT \"txt-2\"");
+        vm.PendingDnsDigVerifyCommand.Should().Be("dig +short TXT _acme-challenge.example.com");
+
+        await vm.CopyPendingDnsBind9Async();
+        copied.Should().Be(vm.PendingDnsBind9ZoneText);
+        vm.CertStatusFeedback.Should().Contain("BIND9");
+    }
 }
 

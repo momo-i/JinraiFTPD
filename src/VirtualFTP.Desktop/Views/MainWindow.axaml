@@ -1926,6 +1926,30 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <!-- BIND9 ゾーンファイル形式（コピペ用） -->
+                    <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                      <StackPanel Spacing="6">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="BIND9 形式でコピー" Padding="8,3" FontSize="11" Background="#0284C7" Foreground="#FFFFFF" Command="{Binding CopyPendingDnsBind9Command}" />
+                          <TextBlock Text="BIND9 ゾーンファイル形式（コピペ用）" FontWeight="Bold" FontSize="12" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBox Text="{Binding PendingDnsBind9ZoneText, Mode=OneWay}"
+                                 IsReadOnly="True"
+                                 AcceptsReturn="True"
+                                 FontFamily="Consolas"
+                                 FontSize="12"
+                                 Foreground="#86EFAC"
+                                 Background="#0B1220" />
+                        <TextBlock Text="※ ゾーンファイルへ追記後、SOA シリアルを更新して rndc reload 等で反映してください。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="反映確認コマンド例:" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding PendingDnsDigVerifyCommand}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                          <Button Content="コピー" Padding="6,2" FontSize="11" Command="{Binding CopyPendingDnsDigCommand}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+
                     <Button Content="DNS 登録完了・検証を実行" Command="{Binding CompleteActivePendingDnsCommand}" IsEnabled="{Binding CanAdminister}" />
                   </StackPanel>
                 </Border>

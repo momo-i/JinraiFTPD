@@ -533,6 +533,83 @@ public static partial class TlsCertificateHelper
     }
 
     /// <summary>
+    /// [FormatBind9TxtRecordLine] 単一の DNS-01 TXT チャレンジ情報を BIND9 ゾーンファイル追記用の FQDN 形式 1 行へ整形します。
+    /// </summary>
+    /// <param name="recordName">TXT レコード名（末尾ドット有無を問わず正規化されます）。</param>
+    /// <param name="txtValue">TXT レコード値。</param>
+    /// <param name="ttlSeconds">TTL 秒数（既定: 60 秒）。</param>
+    /// <returns><c>_acme-challenge.example.com. 60 IN TXT "..."</c> 形式の文字列。</returns>
+    /// <remarks>
+    /// 注意点：<c>$ORIGIN</c> に依存しないよう末尾ドットを必ず 1 つ付与（重複除去）します。
+    /// </remarks>
+    public static string FormatBind9TxtRecordLine(string? recordName, string? txtValue, int ttlSeconds = 60)
+    {
+        string normalizedName = (recordName ?? string.Empty).Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(normalizedName))
+        {
+            return string.Empty;
+        }
+
+        int ttl = Math.Max(1, ttlSeconds);
+        string escapedValue = (txtValue ?? string.Empty)
+            .Trim()
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+
+        return $"{normalizedName}. {ttl} IN TXT \"{escapedValue}\"";
+    }
+
+    /// <summary>
+    /// [FormatBind9TxtZoneBlock] 複数の DNS-01 TXT チャレンジ情報を BIND9 ゾーンファイルコピペ用の複数行テキストへ整形します。
+    /// </summary>
+    /// <param name="records">レコード名と TXT 値のタプル列挙。</param>
+    /// <param name="ttlSeconds">TTL 秒数（既定: 60 秒）。</param>
+    /// <returns>改行区切りの BIND9 ゾーンレコード文字列。</returns>
+    public static string FormatBind9TxtZoneBlock(
+        IEnumerable<(string RecordName, string TxtValue)>? records,
+        int ttlSeconds = 60)
+    {
+        if (records is null)
+        {
+            return string.Empty;
+        }
+
+        List<string> lines = [];
+        foreach ((string recordName, string txtValue) in records)
+        {
+            string line = FormatBind9TxtRecordLine(recordName, txtValue, ttlSeconds);
+            if (!string.IsNullOrEmpty(line))
+            {
+                lines.Add(line);
+            }
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// [FormatDigVerifyCommand] 待機中の TXT レコード名一覧から反映確認用の <c>dig +short TXT</c> コマンド文字列を生成します。
+    /// </summary>
+    /// <param name="recordNames">TXT レコード名一覧。</param>
+    /// <returns>重複除去された <c>dig +short TXT &lt;recordName&gt;</c> コマンド群。</returns>
+    public static string FormatDigVerifyCommand(IEnumerable<string>? recordNames)
+    {
+        if (recordNames is null)
+        {
+            return string.Empty;
+        }
+
+        List<string> commands = recordNames
+            .Select(n => (n ?? string.Empty).Trim().TrimEnd('.'))
+            .Where(n => !string.IsNullOrEmpty(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(n => $"dig +short TXT {n}")
+            .ToList();
+
+        return string.Join("\n", commands);
+    }
+
+    /// <summary>
     /// [IsValidDomainPattern] ドメイン名またはワイルドカードドメイン（*.example.com）として妥当な書式かを検証します。
     /// </summary>
     /// <param name="domain">検証対象のドメイン文字列。</param>

@@ -1491,6 +1491,22 @@
               <h4 style="margin-top:0;color:#fde68a;">DNS-01 手動チャレンジ待機中（ステップ 2）</h4>
               <p class="muted" style="margin-top:0;">以下の TXT レコードを DNS サーバーへ登録し、反映後に「DNS 登録完了・検証を実行」を押してください。</p>
               <div id="acme-pending-dns-list"></div>
+
+              <!-- BIND9 ゾーンファイル形式（コピペ用） -->
+              <div style="margin-top:10px;border:1px solid var(--border);border-radius:6px;padding:10px;background:#0f172a;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                  <strong style="font-size:13px;color:#7dd3fc;">BIND9 ゾーンファイル形式（コピペ用）</strong>
+                  <button type="button" class="small" style="background:#0284c7;padding:4px 10px;" onclick="copyPendingDnsBind9Block()">BIND9 形式でコピー</button>
+                </div>
+                <pre id="acme-pending-dns-bind9-code" style="margin:0;white-space:pre;overflow-x:auto;font-size:12px;line-height:1.5;color:#86efac;"></pre>
+                <div class="muted" style="margin-top:6px;">※ ゾーンファイルへ追記後、SOA シリアルを更新して <code>rndc reload</code> 等で反映してください。</div>
+                <div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
+                  <span class="muted">反映確認コマンド例:</span>
+                  <code id="acme-pending-dns-dig-code" style="color:#cbd5e1;white-space:pre-wrap;"></code>
+                  <button type="button" class="small" onclick="copyPendingDnsDigCommand()">コマンドをコピー</button>
+                </div>
+              </div>
+
               <div style="margin-top:10px;">
                 <button type="button" class="primary" onclick="completeActivePendingDns()">DNS 登録完了・検証を実行</button>
               </div>
@@ -5567,8 +5583,77 @@
       }
     }
 
+    let activePendingBind9Text = '';
+    let activePendingDigCommand = '';
+
     /**
-     * [renderPendingDnsPanel] DNS-01 手動チャレンジで登録すべき TXT レコード一覧パネルを描画します。
+     * [formatBind9TxtRecordLine] 単一の DNS-01 チャレンジ情報を BIND9 ゾーンファイル追記用の FQDN 形式 1 行へ整形します。
+     * @param {string} recordName - TXT レコード名（末尾ドット有無を問わず FQDN 化）
+     * @param {string} txtValue - TXT レコード値
+     * @param {number} [ttlSeconds=60] - TTL 秒数
+     * @returns {string} BIND9 ゾーンレコード行
+     */
+    function formatBind9TxtRecordLine(recordName, txtValue, ttlSeconds = 60) {
+      const normalized = String(recordName ?? '').trim().replace(/\.+$/, '');
+      if (!normalized) return '';
+      const ttl = Math.max(1, Number(ttlSeconds) || 60);
+      const escapedVal = String(txtValue ?? '').trim().replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      return `${normalized}. ${ttl} IN TXT "${escapedVal}"`;
+    }
+
+    /**
+     * [formatBind9TxtZoneBlock] 複数の DNS-01 チャレンジ項目を改行区切りの BIND9 ゾーンレコード群へ整形します。
+     * @param {Array<object>} challenges - TXT レコード項目配列
+     * @returns {string} 改行区切りの BIND9 テキスト
+     */
+    function formatBind9TxtZoneBlock(challenges) {
+      if (!Array.isArray(challenges) || challenges.length === 0) return '';
+      return challenges
+        .map(ch => formatBind9TxtRecordLine(ch.recordName, ch.txtValue, 60))
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    /**
+     * [formatDigVerifyCommands] 待機中 TXT レコードの反映確認用 dig コマンド群を生成します。
+     * @param {Array<object>} challenges - TXT レコード項目配列
+     * @returns {string} dig コマンド文字列
+     */
+    function formatDigVerifyCommands(challenges) {
+      if (!Array.isArray(challenges) || challenges.length === 0) return '';
+      const seen = new Set();
+      const cmds = [];
+      challenges.forEach(ch => {
+        const name = String(ch.recordName ?? '').trim().replace(/\.+$/, '');
+        if (!name || seen.has(name.toLowerCase())) return;
+        seen.add(name.toLowerCase());
+        cmds.push(`dig +short TXT ${name}`);
+      });
+      return cmds.join('\n');
+    }
+
+    /**
+     * [copyPendingDnsBind9Block] BIND9 ゾーンファイル形式の全レコード行をクリップボードへコピーします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function copyPendingDnsBind9Block() {
+      if (!activePendingBind9Text) return;
+      await copyTextWithFeedback(activePendingBind9Text);
+      showCertFeedback('BIND9 ゾーンファイル形式の TXT レコードをコピーしました', false);
+    }
+
+    /**
+     * [copyPendingDnsDigCommand] 反映確認用 dig コマンド例をクリップボードへコピーします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function copyPendingDnsDigCommand() {
+      if (!activePendingDigCommand) return;
+      await copyTextWithFeedback(activePendingDigCommand);
+      showCertFeedback('反映確認用 dig コマンドをコピーしました', false);
+    }
+
+    /**
+     * [renderPendingDnsPanel] DNS-01 手動チャレンジで登録すべき TXT レコード一覧および BIND9 形式パネルを描画します。
      * @param {string} certId - 待機中証明書 ID
      * @param {Array<object>} challenges - TXT レコード項目配列
      * @returns {void} なし
@@ -5576,14 +5661,22 @@
     function renderPendingDnsPanel(certId, challenges) {
       const box = document.getElementById('acme-pending-dns-box');
       const list = document.getElementById('acme-pending-dns-list');
+      const bind9El = document.getElementById('acme-pending-dns-bind9-code');
+      const digEl = document.getElementById('acme-pending-dns-dig-code');
       if (!box || !list) return;
       if (!challenges || challenges.length === 0) {
         activePendingDnsCertId = null;
+        activePendingBind9Text = '';
+        activePendingDigCommand = '';
         box.classList.add('hidden');
         list.innerHTML = '';
+        if (bind9El) bind9El.textContent = '';
+        if (digEl) digEl.textContent = '';
         return;
       }
       activePendingDnsCertId = certId;
+      activePendingBind9Text = formatBind9TxtZoneBlock(challenges);
+      activePendingDigCommand = formatDigVerifyCommands(challenges);
       box.classList.remove('hidden');
       list.innerHTML = challenges.map(ch => `
         <div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:var(--bg);margin-bottom:6px;font-size:13px;">
@@ -5596,6 +5689,8 @@
           </div>
         </div>
       `).join('');
+      if (bind9El) bind9El.textContent = activePendingBind9Text;
+      if (digEl) digEl.textContent = activePendingDigCommand;
     }
 
     let acmeWizardStep = 1;
