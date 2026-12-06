@@ -465,7 +465,11 @@ public sealed class EngineIpcService(
             return new GetEntryResponse
             {
                 Status = OkStatus(),
-                Entry = ToProtoEntry(synthEntry, synthPath),
+                Entry = ToProtoEntry(
+                    synthEntry,
+                    synthPath,
+                    resolved.Value.Session,
+                    resolved.Value.EffectivePermissions),
             };
         }
 
@@ -485,7 +489,11 @@ public sealed class EngineIpcService(
         return new GetEntryResponse
         {
             Status = OkStatus(),
-            Entry = ToProtoEntry(entryResult.Value, resolved.Value.ResolvedMount.NormalizedVirtualPath.Value),
+            Entry = ToProtoEntry(
+                entryResult.Value,
+                resolved.Value.ResolvedMount.NormalizedVirtualPath.Value,
+                resolved.Value.Session,
+                resolved.Value.EffectivePermissions),
         };
     }
 
@@ -539,7 +547,11 @@ public sealed class EngineIpcService(
             {
                 seenNames.Add(item.Name);
                 string entryVirtualPath = string.Concat(baseVirtualDir, "/", item.Name);
-                batch.Add(ToProtoEntry(item, entryVirtualPath));
+                batch.Add(ToProtoEntry(
+                    item,
+                    entryVirtualPath,
+                    resolved.Value.Session,
+                    resolved.Value.EffectivePermissions));
 
                 if (batch.Count >= batchSize)
                 {
@@ -578,8 +590,12 @@ public sealed class EngineIpcService(
                 IsDirectory: true,
                 SizeBytes: 0,
                 ModifiedAtUtc: DateTimeOffset.UtcNow,
-                DisplayPermissions: 0x1ED);
-            batch.Add(ToProtoEntry(synthDir, entryVirtualPath));
+                DisplayPermissions: 0x16D);
+            batch.Add(ToProtoEntry(
+                synthDir,
+                entryVirtualPath,
+                resolved.Value.Session,
+                VfsPermission.Read | VfsPermission.List));
 
             if (batch.Count >= batchSize)
             {
@@ -1428,7 +1444,13 @@ public sealed class EngineIpcService(
 
                         var synthResolved = new ResolvedMountPath(norm, childMounts[0].MountId, string.Empty, IsMountReadOnly: true);
                         return VfsResult<ResolvedAccessContext>.Success(
-                            new ResolvedAccessContext(sessionRes.Value, childMounts[0], synthResolved, true, mounts));
+                            new ResolvedAccessContext(
+                                sessionRes.Value,
+                                childMounts[0],
+                                synthResolved,
+                                true,
+                                mounts,
+                                VfsPermission.Read | VfsPermission.List));
                     }
                 }
             }
@@ -1475,8 +1497,74 @@ public sealed class EngineIpcService(
             return VfsResult<ResolvedAccessContext>.Failure(CoreErrorCode.AccessDenied, "ACL denied operation.");
         }
 
+        VfsPermission effectivePerms = EvaluateEffectivePermissions(
+            sessionRes.Value,
+            resolveRes.Value.NormalizedVirtualPath,
+            targetMount,
+            aclRules);
+
         return VfsResult<ResolvedAccessContext>.Success(
-            new ResolvedAccessContext(sessionRes.Value, targetMount, resolveRes.Value, false, mounts));
+            new ResolvedAccessContext(sessionRes.Value, targetMount, resolveRes.Value, false, mounts, effectivePerms));
+    }
+
+    /// <summary>
+    /// [EvaluateEffectivePermissions] 指定セッションおよび仮想パスに対して VFS 上で実際に許可されている全権限フラグを算出します。
+    /// </summary>
+    /// <param name="session">認証済みセッション情報。</param>
+    /// <param name="normalizedVirtualPath">正規化済み仮想パス。</param>
+    /// <param name="targetMount">対象マウントコンテキスト。</param>
+    /// <param name="aclRules">評価対象の ACL ルール一覧。</param>
+    /// <returns>許可された権限を組み合わせた <see cref="VfsPermission"/> ビットフラグ。</returns>
+    /// <remarks>
+    /// 注意点：マウントが <c>IsReadOnly = true</c> の場合は書き込み・削除・リネーム・ディレクトリ作成権限を除外します。
+    /// </remarks>
+    private VfsPermission EvaluateEffectivePermissions(
+        ActiveSession session,
+        VirtualPath normalizedVirtualPath,
+        MountContext targetMount,
+        IReadOnlyList<AclEntryRule> aclRules)
+    {
+        VfsPermission result = VfsPermission.None;
+        VfsPermission[] candidates =
+        [
+            VfsPermission.Read,
+            VfsPermission.List,
+            VfsPermission.Write,
+            VfsPermission.Delete,
+            VfsPermission.Rename,
+            VfsPermission.CreateDir,
+        ];
+
+        foreach (VfsPermission flag in candidates)
+        {
+            if (targetMount.IsReadOnly && flag is VfsPermission.Write or VfsPermission.Delete or VfsPermission.Rename or VfsPermission.CreateDir)
+            {
+                continue;
+            }
+
+            VfsPermission evalFlag = flag;
+            if (targetMount.EnforceReadOnCwdAndList && flag == VfsPermission.List)
+            {
+                evalFlag |= VfsPermission.Read;
+            }
+
+            if (aclEvaluator.EvaluateWithOwnerFallback(
+                session.UserId,
+                session.GroupIds,
+                normalizedVirtualPath,
+                evalFlag,
+                aclRules,
+                targetMount.OwnerUserId,
+                targetMount.OwnerGroupId,
+                targetMount.OwnerPermissionsMask,
+                targetMount.GroupPermissionsMask,
+                targetMount.OtherPermissionsMask))
+            {
+                result |= flag;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -1545,25 +1633,79 @@ public sealed class EngineIpcService(
     };
 
     /// <summary>
-    /// [ToProtoEntry] ストレージエントリ情報と仮想パスを gRPC 契約用の VfsEntry メッセージへ変換します。
+    /// [ToProtoEntry] ストレージエントリ情報・セッション所有者情報・VFS 実効権限を gRPC 契約用の VfsEntry メッセージへ変換します。
     /// </summary>
     /// <param name="entry">変換元のストレージエントリ情報。</param>
     /// <param name="virtualPath">エントリの正規化済み仮想パス。</param>
+    /// <param name="session">ログイン中の FTP セッション情報（所有者/グループ補完に使用）。</param>
+    /// <param name="effectivePermissions">算出された実効 VFS 権限フラグ。</param>
     /// <returns>変換後の VfsEntry メッセージ。</returns>
     /// <remarks>
-    /// 注意点：特になし。
+    /// 注意点：DisplayPermissions の下位 12 ビットへ UNIX POSIX モード（0755/0555/0644/0444）、上位ビットへ実効 VFS 権限ビットマスク（フラグ付き）を格納します。
     /// </remarks>
-    private static VfsEntry ToProtoEntry(StorageEntryInfo entry, string virtualPath) => new()
+    private static VfsEntry ToProtoEntry(
+        StorageEntryInfo entry,
+        string virtualPath,
+        ActiveSession? session = null,
+        VfsPermission? effectivePermissions = null)
     {
-        Name = entry.Name,
-        VirtualPath = virtualPath,
-        IsDirectory = entry.IsDirectory,
-        SizeBytes = entry.SizeBytes,
-        ModifiedAt = Timestamp.FromDateTimeOffset(entry.ModifiedAtUtc),
-        DisplayPermissions = entry.DisplayPermissions,
-        OwnerName = entry.OwnerName,
-        GroupName = entry.GroupName,
-    };
+        uint displayPermissions = entry.DisplayPermissions;
+        if (effectivePermissions is { } perms)
+        {
+            bool writable = entry.IsDirectory
+                ? perms.HasFlag(VfsPermission.Write) || perms.HasFlag(VfsPermission.CreateDir) || perms.HasFlag(VfsPermission.Delete)
+                : perms.HasFlag(VfsPermission.Write) || perms.HasFlag(VfsPermission.Delete);
+            uint posixMode = entry.IsDirectory
+                ? (writable ? 0x1EDu : 0x16Du)
+                : (writable ? 0x1A4u : 0x124u);
+            displayPermissions = 0x8000_0000u | (((uint)perms & 0x3Fu) << 16) | posixMode;
+        }
+
+        string owner = !string.IsNullOrWhiteSpace(entry.OwnerName) && !string.Equals(entry.OwnerName, "ftp", StringComparison.Ordinal)
+            ? entry.OwnerName
+            : (!string.IsNullOrWhiteSpace(session?.Username) ? session.Username : "jinrai");
+
+        string? primaryGroup = session?.GroupNames?.FirstOrDefault(g => !string.IsNullOrWhiteSpace(g));
+        string group = !string.IsNullOrWhiteSpace(entry.GroupName) && !string.Equals(entry.GroupName, "ftp", StringComparison.Ordinal)
+            ? entry.GroupName
+            : (!string.IsNullOrWhiteSpace(primaryGroup) ? primaryGroup : "ftp");
+
+        return new VfsEntry
+        {
+            Name = entry.Name,
+            VirtualPath = virtualPath,
+            IsDirectory = entry.IsDirectory,
+            SizeBytes = entry.SizeBytes,
+            ModifiedAt = Timestamp.FromDateTimeOffset(entry.ModifiedAtUtc),
+            DisplayPermissions = displayPermissions,
+            OwnerName = SanitizeMetadataToken(owner, "jinrai"),
+            GroupName = SanitizeMetadataToken(group, "ftp"),
+        };
+    }
+
+    /// <summary>
+    /// [SanitizeMetadataToken] MLSD/LIST 出力で形式崩れを防ぐため所有者名・グループ名中の区切り文字を安全な文字へ置換します。
+    /// </summary>
+    /// <param name="value">元のトークン文字列。</param>
+    /// <param name="fallback">空文字時のフォールバック文字列。</param>
+    /// <returns>サニタイズ済み文字列。</returns>
+    /// <remarks>
+    /// 注意点：空白・セミコロン・CR/LF はアンダースコアへ置換します。
+    /// </remarks>
+    private static string SanitizeMetadataToken(string? value, string fallback)
+    {
+        string trimmed = (value ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return fallback;
+        }
+
+        return trimmed
+            .Replace(' ', '_')
+            .Replace(';', '_')
+            .Replace('\r', '_')
+            .Replace('\n', '_');
+    }
 
     /// <summary>
     /// [FromProto] gRPC 契約の WriteMode 列挙値をコア層の WriteMode 列挙値へ変換します。
@@ -1634,5 +1776,6 @@ public sealed class EngineIpcService(
         MountContext Mount,
         ResolvedMountPath ResolvedMount,
         bool IsSynthesizedVirtualDirectory,
-        IReadOnlyList<MountContext> AllMounts);
+        IReadOnlyList<MountContext> AllMounts,
+        VfsPermission EffectivePermissions = VfsPermission.Read | VfsPermission.List);
 }

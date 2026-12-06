@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSサーバーの制御接続受付・コマンド処理・データチャネル制御を担うコアサーバーモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-11-25
+//! 更新日     : 2026-12-06
 //! ============================================================================
 
 use rustls::ServerConfig;
@@ -13,7 +13,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
@@ -810,7 +810,7 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                 continue;
             }
             "FEAT" => {
-                let feat = "211-Features:\r\n UTF8\r\n MLST type*;size*;modify*;perm*;\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n AUTH TLS\r\n PBSZ\r\n PROT\r\n211 End\r\n";
+                let feat = build_feat_response();
                 let _ = writer.write_all(feat.as_bytes()).await;
             }
             "OPTS" => {
@@ -1042,12 +1042,15 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                                         .await;
                                     }
                                     "MDTM" => {
-                                        let ts = entry.modified_at.map(|t| t.seconds).unwrap_or(0);
-                                        let _ =
-                                            send_reply(&mut writer, 213, &format!("{ts}")).await;
+                                        let mdtm = format_rfc3659_modify(entry.modified_at.as_ref());
+                                        let _ = send_reply(&mut writer, 213, &mdtm).await;
                                     }
                                     _ => {
-                                        let fact = format_mlsx_entry(&entry);
+                                        let fact = format_mlsx_entry(
+                                            &entry,
+                                            machine.pending_username.as_deref(),
+                                            None,
+                                        );
                                         let msg = format!("250-Listing\r\n {fact}\r\n250 End\r\n");
                                         let _ = writer.write_all(msg.as_bytes()).await;
                                     }
@@ -1268,8 +1271,22 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                                         }
                                         let line = match cmd_opt.verb.as_str() {
                                             "NLST" => format!("{}\r\n", entry.name),
-                                            "MLSD" => format!("{}\r\n", format_mlsx_entry(&entry)),
-                                            _ => format!("{}\r\n", format_unix_list_entry(&entry)),
+                                            "MLSD" => format!(
+                                                "{}\r\n",
+                                                format_mlsx_entry(
+                                                    &entry,
+                                                    machine.pending_username.as_deref(),
+                                                    None,
+                                                )
+                                            ),
+                                            _ => format!(
+                                                "{}\r\n",
+                                                format_unix_list_entry(
+                                                    &entry,
+                                                    machine.pending_username.as_deref(),
+                                                    None,
+                                                )
+                                            ),
                                         };
                                         if data_stream.write_all(line.as_bytes()).await.is_err() {
                                             failed = true;
@@ -1798,31 +1815,312 @@ async fn send_reply(
     writer.flush().await
 }
 
-/// [format_unix_list_entry] VfsEntry を LIST コマンド向けの UNIX `ls -l` 形式1行文字列に整形します。
-///
-/// # 引数
-/// * `entry` - 整形対象の仮想ファイルシステムエントリ情報
+/// [build_feat_response] FTP FEAT コマンドに対するサポート機能および MLST ファクト一覧応答を生成します。
 ///
 /// # 戻り値
-/// UNIX 形式のファイル一覧行文字列（末尾改行なし）
+/// `211-Features:` で始まり `211 End\r\n` で終わる CRLF 区切り応答文字列を返します。
+///
+/// # 注意点
+/// `MLST` 行のファクト宣言は `format_mlsx_entry` が実際に出力するファクト群と厳密に一致させています。
+pub(crate) fn build_feat_response() -> &'static str {
+    "211-Features:\r\n UTF8\r\n MLST type*;size*;modify*;perm*;UNIX.mode*;UNIX.owner*;UNIX.group*;\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n AUTH TLS\r\n PBSZ\r\n PROT\r\n211 End\r\n"
+}
+
+/// [unix_seconds_to_utc_ymdhms] UNIX エポック秒（UTC）をグレゴリオ暦の (年, 月, 日, 時, 分, 秒) へ変換します。
+///
+/// # 引数
+/// * `seconds` - 1970-01-01T00:00:00Z からの経過秒数
+///
+/// # 戻り値
+/// 年が 1970〜9999 の範囲に収まる場合は `Some((year, month, day, hour, minute, second))`、範囲外は `None`。
+///
+/// # 注意点
+/// 外部クレートへ依存せず純粋な整数演算のみで変換を行います。
+fn unix_seconds_to_utc_ymdhms(seconds: i64) -> Option<(i32, u32, u32, u32, u32, u32)> {
+    if seconds < 0 {
+        return None;
+    }
+
+    let days = seconds.div_euclid(86_400);
+    let rem = seconds.rem_euclid(86_400) as u32;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let year = (y + if month <= 2 { 1 } else { 0 }) as i32;
+
+    if !(1970..=9999).contains(&year) {
+        return None;
+    }
+
+    Some((year, month, day, hour, minute, second))
+}
+
+/// [format_rfc3659_modify] Protobuf Timestamp を RFC 3659 準拠の 14 桁 UTC 文字列 (`YYYYMMDDHHMMSS`) へ変換します。
+///
+/// # 引数
+/// * `ts` - 変換元のタイムスタンプ（`None` または無効日時時はフォールバック使用）
+///
+/// # 戻り値
+/// 14 桁数値の UTC 時刻文字列（取得不能時は `"19700101000000"`）。
+///
+/// # 注意点
+/// RFC 3659 準拠のためハイフンやコロン等の区切り文字は一切含めません。
+pub(crate) fn format_rfc3659_modify(ts: Option<&prost_types::Timestamp>) -> String {
+    let Some(t) = ts else {
+        return String::from("19700101000000");
+    };
+    if t.seconds <= 0 {
+        return String::from("19700101000000");
+    }
+
+    match unix_seconds_to_utc_ymdhms(t.seconds) {
+        Some((y, m, d, hh, mm, ss)) => format!("{y:04}{m:02}{d:02}{hh:02}{mm:02}{ss:02}"),
+        None => String::from("19700101000000"),
+    }
+}
+
+/// [sanitize_fact_token] MLSD/LIST で区切り文字崩れを防ぐため所有者名・グループ名を安全な文字列へ整形します。
+///
+/// # 引数
+/// * `raw` - 元の文字列
+///
+/// # 戻り値
+/// トリムおよび禁止文字置換済みの文字列。空の場合は `None`。
+///
+/// # 注意点
+/// 空白・セミコロン・改行文字をアンダースコア `_` へ置換します。
+fn sanitize_fact_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let cleaned: String = trimmed
+        .chars()
+        .map(|c| match c {
+            ' ' | '\t' | ';' | '\r' | '\n' => '_',
+            other => other,
+        })
+        .collect();
+    Some(cleaned)
+}
+
+/// [resolve_owner_group] VfsEntry およびログインセッション情報から `UNIX.owner` / `UNIX.group` 表示名を解決します。
+///
+/// # 引数
+/// * `entry` - VFS エントリ情報
+/// * `fallback_owner` - エントリ所有者空時のフォールバックユーザー名
+/// * `fallback_group` - エントリグループ空時のフォールバックグループ名
+///
+/// # 戻り値
+/// `(owner, group)` のタプルを返します（最終フォールバックは `("jinrai", "ftp")`）。
 ///
 /// # 注意点
 /// 特になし。
-fn format_unix_list_entry(entry: &VfsEntry) -> String {
-    let kind = if entry.is_directory { 'd' } else { '-' };
-    let size = entry.size_bytes;
-    let owner = if entry.owner_name.is_empty() {
-        "ftp"
+fn resolve_owner_group(
+    entry: &VfsEntry,
+    fallback_owner: Option<&str>,
+    fallback_group: Option<&str>,
+) -> (String, String) {
+    let owner = sanitize_fact_token(&entry.owner_name)
+        .or_else(|| fallback_owner.and_then(sanitize_fact_token))
+        .unwrap_or_else(|| String::from("jinrai"));
+    let group = sanitize_fact_token(&entry.group_name)
+        .or_else(|| fallback_group.and_then(sanitize_fact_token))
+        .unwrap_or_else(|| String::from("ftp"));
+    (owner, group)
+}
+
+/// [resolve_entry_permissions] VfsEntry の権限情報から RFC 3659 `perm`・`UNIX.mode`・UNIX `ls -l` モード文字列を算出します。
+///
+/// # 引数
+/// * `entry` - VFS エントリ情報
+///
+/// # 戻り値
+/// `(perm_string, unix_mode_octal, ls_mode_string)` のタプルを返します。
+///
+/// # 注意点
+/// C# Host が上位ビット (`0x8000_0000`) へ実効 `VfsPermission` ビットマスクを付与している場合は個別操作権限文字を精密生成し、未付与時は下位 POSIX モードの書き込みビットから生成します。
+fn resolve_entry_permissions(entry: &VfsEntry) -> (String, &'static str, &'static str) {
+    let dp = entry.display_permissions;
+    if (dp & 0x8000_0000) != 0 {
+        let mask = (dp >> 16) & 0x3F;
+        let can_read = (mask & 1) != 0;
+        let can_list = (mask & 2) != 0;
+        let can_write = (mask & 4) != 0;
+        let can_delete = (mask & 8) != 0;
+        let can_rename = (mask & 16) != 0;
+        let can_create_dir = (mask & 32) != 0;
+
+        if entry.is_directory {
+            let mut perm = String::with_capacity(7);
+            if can_write {
+                perm.push('c');
+            }
+            if can_delete {
+                perm.push('d');
+            }
+            if can_list || can_read {
+                perm.push('e');
+            }
+            if can_rename {
+                perm.push('f');
+            }
+            if can_list {
+                perm.push('l');
+            }
+            if can_create_dir {
+                perm.push('m');
+            }
+            if can_delete {
+                perm.push('p');
+            }
+            if perm.is_empty() {
+                perm.push('e');
+            }
+            let writable = can_write || can_create_dir || can_delete;
+            let (octal, ls_mode) = if writable {
+                ("0755", "drwxr-xr-x")
+            } else {
+                ("0555", "dr-xr-xr-x")
+            };
+            (perm, octal, ls_mode)
+        } else {
+            let mut perm = String::with_capacity(5);
+            if can_write {
+                perm.push('a');
+            }
+            if can_delete {
+                perm.push('d');
+            }
+            if can_rename {
+                perm.push('f');
+            }
+            if can_read {
+                perm.push('r');
+            }
+            if can_write {
+                perm.push('w');
+            }
+            if perm.is_empty() {
+                perm.push('r');
+            }
+            let writable = can_write || can_delete;
+            let (octal, ls_mode) = if writable {
+                ("0644", "-rw-r--r--")
+            } else {
+                ("0444", "-r--r--r--")
+            };
+            (perm, octal, ls_mode)
+        }
     } else {
-        &entry.owner_name
-    };
-    let group = if entry.group_name.is_empty() {
-        "ftp"
+        let mode = dp & 0x0FFF;
+        let writable = (mode & 0o200) != 0;
+        if entry.is_directory {
+            if writable {
+                (String::from("cdeflmp"), "0755", "drwxr-xr-x")
+            } else {
+                (String::from("el"), "0555", "dr-xr-xr-x")
+            }
+        } else if writable {
+            (String::from("adfrw"), "0644", "-rw-r--r--")
+        } else {
+            (String::from("r"), "0444", "-r--r--r--")
+        }
+    }
+}
+
+/// [format_unix_list_entry] VfsEntry を現在 UTC 時刻基準の LIST コマンド向け UNIX `ls -l` 形式1行文字列に整形します。
+///
+/// # 引数
+/// * `entry` - 整形対象の仮想ファイルシステムエントリ情報
+/// * `fallback_owner` - エントリ所有者空時のフォールバックユーザー名
+/// * `fallback_group` - エントリグループ空時のフォールバックグループ名
+///
+/// # 戻り値
+/// UNIX `ls -l` 互換形式のファイル一覧行文字列（末尾改行なし）。
+///
+/// # 注意点
+/// システム時刻は `SystemTime::now()` を使用し、取得失敗時は 0 秒へフォールバックします。
+pub(crate) fn format_unix_list_entry(
+    entry: &VfsEntry,
+    fallback_owner: Option<&str>,
+    fallback_group: Option<&str>,
+) -> String {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    format_unix_list_entry_at(entry, fallback_owner, fallback_group, now_secs)
+}
+
+/// [format_unix_list_entry_at] 指定基準時刻（UTC 秒）を用いて VfsEntry を UNIX `ls -l` 形式文字列へ整形します。
+///
+/// # 引数
+/// * `entry` - 整形対象の仮想ファイルシステムエントリ情報
+/// * `fallback_owner` - エントリ所有者空時のフォールバックユーザー名
+/// * `fallback_group` - エントリグループ空時のフォールバックグループ名
+/// * `now_unix_secs` - 6 ヶ月判定の基準となる現在時刻（UTC エポック秒）
+///
+/// # 戻り値
+/// UNIX `ls -l` 互換形式の1行文字列（例：`-rw-r--r-- 1 alice ftp 329836349 Dec 06 05:30 sample.rar`）。
+///
+/// # 注意点
+/// 現在時刻から 6 ヶ月（180 日）以内は `MMM DD HH:MM`、6 ヶ月超は `MMM DD  YYYY` 形式で出力します。
+pub(crate) fn format_unix_list_entry_at(
+    entry: &VfsEntry,
+    fallback_owner: Option<&str>,
+    fallback_group: Option<&str>,
+    now_unix_secs: i64,
+) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    const SIX_MONTHS_SECS: i64 = 180 * 86_400;
+
+    let (_, _, ls_mode) = resolve_entry_permissions(entry);
+    let (owner, group) = resolve_owner_group(entry, fallback_owner, fallback_group);
+    let size = if entry.is_directory {
+        0
     } else {
-        &entry.group_name
+        entry.size_bytes.max(0)
     };
+
+    let ts_secs = entry.modified_at.as_ref().map(|t| t.seconds).unwrap_or(0);
+    let date_str = match if ts_secs > 0 {
+        unix_seconds_to_utc_ymdhms(ts_secs)
+    } else {
+        None
+    } {
+        Some((year, month, day, hour, minute, _)) => {
+            let month_name = MONTHS
+                .get((month.saturating_sub(1)) as usize)
+                .copied()
+                .unwrap_or("Jan");
+            let diff = now_unix_secs.saturating_sub(ts_secs);
+            if (0..=SIX_MONTHS_SECS).contains(&diff)
+                || (ts_secs > now_unix_secs && ts_secs.saturating_sub(now_unix_secs) <= 3_600)
+            {
+                format!("{month_name} {day:02} {hour:02}:{minute:02}")
+            } else {
+                format!("{month_name} {day:02}  {year:04}")
+            }
+        }
+        None => String::from("Jan 01  1970"),
+    };
+
     format!(
-        "{kind}rwxr-xr-x 1 {owner} {group} {size:>12} Jan 01 00:00 {}",
+        "{ls_mode} 1 {owner} {group} {size} {date_str} {}",
         entry.name
     )
 }
@@ -1831,13 +2129,218 @@ fn format_unix_list_entry(entry: &VfsEntry) -> String {
 ///
 /// # 引数
 /// * `entry` - 整形対象の仮想ファイルシステムエントリ情報
+/// * `fallback_owner` - エントリ所有者空時のフォールバックユーザー名
+/// * `fallback_group` - エントリグループ空時のフォールバックグループ名
 ///
 /// # 戻り値
-/// `type=...;size=...; <名前>` 形式のエントリ文字列（末尾改行なし）
+/// `type=...;modify=...;perm=...;UNIX.mode=...;UNIX.owner=...;UNIX.group=...; <名前>` 形式文字列（末尾改行なし）。
 ///
 /// # 注意点
-/// 特になし。
-fn format_mlsx_entry(entry: &VfsEntry) -> String {
-    let kind = if entry.is_directory { "dir" } else { "file" };
-    format!("type={kind};size={}; {}", entry.size_bytes, entry.name)
+/// ファイルエントリは `size` ファクトを含み、ディレクトリは `dir`（`.` は `cdir`、`..` は `pdir`）として出力します。
+pub(crate) fn format_mlsx_entry(
+    entry: &VfsEntry,
+    fallback_owner: Option<&str>,
+    fallback_group: Option<&str>,
+) -> String {
+    let kind = if entry.is_directory {
+        match entry.name.as_str() {
+            "." => "cdir",
+            ".." => "pdir",
+            _ => "dir",
+        }
+    } else {
+        "file"
+    };
+    let modify = format_rfc3659_modify(entry.modified_at.as_ref());
+    let (perm, unix_mode, _) = resolve_entry_permissions(entry);
+    let (owner, group) = resolve_owner_group(entry, fallback_owner, fallback_group);
+
+    if entry.is_directory {
+        format!(
+            "type={kind};modify={modify};perm={perm};UNIX.mode={unix_mode};UNIX.owner={owner};UNIX.group={group}; {}",
+            entry.name
+        )
+    } else {
+        let size = entry.size_bytes.max(0);
+        format!(
+            "type={kind};size={size};modify={modify};perm={perm};UNIX.mode={unix_mode};UNIX.owner={owner};UNIX.group={group}; {}",
+            entry.name
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [make_ts] テスト用に秒数指定の Prost Timestamp を生成します。
+    fn make_ts(seconds: i64) -> Option<prost_types::Timestamp> {
+        Some(prost_types::Timestamp { seconds, nanos: 0 })
+    }
+
+    /// [pack_effective_perms] C# Host と同一のビット形式で実効権限と POSIX モードをパックします。
+    fn pack_effective_perms(is_dir: bool, mask: u32) -> u32 {
+        let can_write = (mask & 4) != 0;
+        let can_del = (mask & 8) != 0;
+        let can_mkdir = (mask & 32) != 0;
+        let writable = if is_dir {
+            can_write || can_mkdir || can_del
+        } else {
+            can_write || can_del
+        };
+        let posix = if is_dir {
+            if writable { 0o755 } else { 0o555 }
+        } else if writable {
+            0o644
+        } else {
+            0o444
+        };
+        0x8000_0000 | ((mask & 0x3F) << 16) | posix
+    }
+
+    /// [test_mlsd_file_and_dir_writable_and_readonly] MLSD/MLST ファクト（type/size/modify/perm/UNIX.mode/owner/group）と権限差を検証します。
+    #[test]
+    fn test_mlsd_file_and_dir_writable_and_readonly() {
+        // 2026-12-06T05:30:15Z
+        let ts_2026_12_06 = 1_796_535_015;
+        let full_mask = 1 | 2 | 4 | 8 | 16 | 32;
+        let ro_mask = 1 | 2;
+
+        let file_entry = VfsEntry {
+            name: String::from("sample.rar"),
+            virtual_path: String::from("/sample.rar"),
+            is_directory: false,
+            size_bytes: 329_836_349,
+            modified_at: make_ts(ts_2026_12_06),
+            display_permissions: pack_effective_perms(false, full_mask),
+            owner_name: String::from("alice"),
+            group_name: String::from("ftp"),
+        };
+        assert_eq!(
+            format_mlsx_entry(&file_entry, None, None),
+            "type=file;size=329836349;modify=20261206053015;perm=adfrw;UNIX.mode=0644;UNIX.owner=alice;UNIX.group=ftp; sample.rar"
+        );
+
+        let dir_entry = VfsEntry {
+            name: String::from("incoming"),
+            virtual_path: String::from("/incoming"),
+            is_directory: true,
+            size_bytes: 0,
+            modified_at: make_ts(ts_2026_12_06),
+            display_permissions: pack_effective_perms(true, full_mask),
+            owner_name: String::from("alice"),
+            group_name: String::from("ftp"),
+        };
+        assert_eq!(
+            format_mlsx_entry(&dir_entry, None, None),
+            "type=dir;modify=20261206053015;perm=cdeflmp;UNIX.mode=0755;UNIX.owner=alice;UNIX.group=ftp; incoming"
+        );
+
+        // 読み取り専用 VFS (ファイル・ディレクトリ) とタイムスタンプ/所有者フォールバック検証
+        let ro_file = VfsEntry {
+            name: String::from("readme.txt"),
+            virtual_path: String::from("/readme.txt"),
+            is_directory: false,
+            size_bytes: 128,
+            modified_at: None,
+            display_permissions: pack_effective_perms(false, ro_mask),
+            owner_name: String::new(),
+            group_name: String::new(),
+        };
+        assert_eq!(
+            format_mlsx_entry(&ro_file, Some("bob"), Some("staff")),
+            "type=file;size=128;modify=19700101000000;perm=r;UNIX.mode=0444;UNIX.owner=bob;UNIX.group=staff; readme.txt"
+        );
+
+        let ro_dir = VfsEntry {
+            name: String::from("readonly"),
+            virtual_path: String::from("/readonly"),
+            is_directory: true,
+            size_bytes: 0,
+            modified_at: make_ts(ts_2026_12_06),
+            display_permissions: pack_effective_perms(true, ro_mask),
+            owner_name: String::new(),
+            group_name: String::new(),
+        };
+        assert_eq!(
+            format_mlsx_entry(&ro_dir, None, None),
+            "type=dir;modify=20261206053015;perm=el;UNIX.mode=0555;UNIX.owner=jinrai;UNIX.group=ftp; readonly"
+        );
+
+        let cur_dir = VfsEntry {
+            name: String::from("."),
+            virtual_path: String::from("/"),
+            is_directory: true,
+            size_bytes: 0,
+            modified_at: make_ts(ts_2026_12_06),
+            display_permissions: pack_effective_perms(true, ro_mask),
+            owner_name: String::from("alice"),
+            group_name: String::from("ftp"),
+        };
+        assert!(format_mlsx_entry(&cur_dir, None, None).starts_with("type=cdir;"));
+    }
+
+    /// [test_unix_list_format_recent_and_old_dates_and_modes] UNIX ls -l 互換出力の 6 ヶ月以内/超日付表記および権限文字列を検証します。
+    #[test]
+    fn test_unix_list_format_recent_and_old_dates_and_modes() {
+        let ts_2026_12_06 = 1_796_535_015; // 2026-12-06 05:30:15 UTC
+        let now_2026_12_06_later = ts_2026_12_06 + 3_600;
+        let full_mask = 1 | 2 | 4 | 8 | 16 | 32;
+        let ro_mask = 1 | 2;
+
+        let file_entry = VfsEntry {
+            name: String::from("sample.rar"),
+            virtual_path: String::from("/sample.rar"),
+            is_directory: false,
+            size_bytes: 329_836_349,
+            modified_at: make_ts(ts_2026_12_06),
+            display_permissions: pack_effective_perms(false, full_mask),
+            owner_name: String::from("alice"),
+            group_name: String::from("ftp"),
+        };
+        assert_eq!(
+            format_unix_list_entry_at(&file_entry, None, None, now_2026_12_06_later),
+            "-rw-r--r-- 1 alice ftp 329836349 Dec 06 05:30 sample.rar"
+        );
+
+        // 6 ヶ月以上前 (2024-12-06 05:30:15 UTC = 1733463015)
+        let ts_2024_12_06 = 1_733_463_015;
+        let old_dir = VfsEntry {
+            name: String::from("archive"),
+            virtual_path: String::from("/archive"),
+            is_directory: true,
+            size_bytes: 0,
+            modified_at: make_ts(ts_2024_12_06),
+            display_permissions: pack_effective_perms(true, ro_mask),
+            owner_name: String::from("alice"),
+            group_name: String::from("ftp"),
+        };
+        assert_eq!(
+            format_unix_list_entry_at(&old_dir, None, None, now_2026_12_06_later),
+            "dr-xr-xr-x 1 alice ftp 0 Dec 06  2024 archive"
+        );
+
+        let rw_dir = VfsEntry {
+            display_permissions: pack_effective_perms(true, full_mask),
+            modified_at: make_ts(ts_2026_12_06),
+            ..old_dir
+        };
+        assert!(format_unix_list_entry_at(&rw_dir, None, None, now_2026_12_06_later)
+            .starts_with("drwxr-xr-x 1 alice ftp 0 Dec 06 05:30 archive"));
+
+        let ro_file = VfsEntry {
+            display_permissions: pack_effective_perms(false, ro_mask),
+            ..file_entry
+        };
+        assert!(format_unix_list_entry_at(&ro_file, None, None, now_2026_12_06_later)
+            .starts_with("-r--r--r-- 1 alice ftp 329836349 Dec 06 05:30 sample.rar"));
+    }
+
+    /// [test_feat_response_declares_mlst_facts] FEAT 応答内の MLST ファクト宣言行が RFC 3659 出力仕様と一致することを検証します。
+    #[test]
+    fn test_feat_response_declares_mlst_facts() {
+        let feat = build_feat_response();
+        assert!(feat.contains(" MLST type*;size*;modify*;perm*;UNIX.mode*;UNIX.owner*;UNIX.group*;\r\n"));
+        assert!(feat.ends_with("211 End\r\n"));
+    }
 }
