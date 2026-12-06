@@ -1,0 +1,192 @@
+// ============================================================================
+// ファイル名 : AcmeWizardAndHookBuilderTests.cs
+// 機能概要   : SCR-041 無料証明書取得4ステップウィザードの段階検証および外部フックスクリプト生成ビルダーを検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-12-06
+// 更新日     : 2026-12-06
+// ============================================================================
+
+using FluentAssertions;
+using VirtualFTP.Core;
+using VirtualFTP.Desktop.Services;
+using VirtualFTP.Desktop.ViewModels;
+
+namespace VirtualFTP.UnitTests.Management;
+
+/// <summary>
+/// [AcmeWizardAndHookBuilderTests] SCR-041 ウィザード遷移バリデーションと外部フックサンプルスクリプト生成ビルダーを検証します。
+/// </summary>
+public sealed class AcmeWizardAndHookBuilderTests
+{
+    /// <summary>
+    /// [UT_ACME_WIZ_001_HookGenerator_GeneratesAllSixTemplatesProperly] 6種類すべてのサンプルスクリプトテンプレート（Tera Term 4ファイルおよびプレースホルダ出力含む）を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_ACME_WIZ_001_HookGenerator_GeneratesAllSixTemplatesProperly()
+    {
+        // 1. Windows DNS サーバー（PowerShell）
+        AcmeHookScriptResult winDns = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.WindowsDns,
+            new AcmeHookScriptOptions { DnsServer = "10.0.0.10", DnsZone = "example.jp" });
+        winDns.ChallengeType.Should().Be("dns-01");
+        winDns.Files.Select(f => f.FileName).Should().Equal("acme-create.ps1", "acme-cleanup.ps1");
+        winDns.Files[0].Content.Should().Contain("Add-DnsServerResourceRecord");
+        winDns.Files[0].Content.Should().Contain("JINRAI_ACME_DOMAIN");
+        winDns.Files[0].Content.Should().Contain("JINRAI_ACME_VALUE");
+        winDns.Files[1].Content.Should().Contain("Remove-DnsServerResourceRecord");
+
+        // 2. BIND / Linux DNS (nsupdate PowerShell)
+        AcmeHookScriptResult bind = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.BindNsupdate,
+            new AcmeHookScriptOptions { DnsServer = "192.168.10.2", DnsZone = "corp.local", TsigKeyPath = @"D:\keys\k.key" });
+        bind.ChallengeType.Should().Be("dns-01");
+        bind.Files.Should().HaveCount(2);
+        bind.Files[0].Content.Should().Contain("nsupdate").And.Contain("-k $TsigKeyPath").And.Contain("_acme-challenge.");
+        bind.Files[1].Content.Should().Contain("update delete");
+
+        // 3. HTTP-01 別 Web サーバ転送（SMB および scp 両方式）
+        AcmeHookScriptResult httpSmb = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.HttpRemoteTransfer,
+            new AcmeHookScriptOptions { HttpTransferMethod = "Smb", RemoteWebrootPath = @"\\web01\acme" });
+        httpSmb.ChallengeType.Should().Be("http-01");
+        httpSmb.Files.Should().HaveCount(2);
+        httpSmb.Files[0].Content.Should().Contain(@".well-known\acme-challenge").And.Contain("JINRAI_ACME_TOKEN").And.Contain("JINRAI_ACME_VALUE");
+
+        AcmeHookScriptResult httpScp = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.HttpRemoteTransfer,
+            new AcmeHookScriptOptions { HttpTransferMethod = "Scp", RemoteWebrootPath = "deploy@web01:/var/www/html", ScpSshKeyPath = @"D:\keys\id_ed25519" });
+        httpScp.ChallengeType.Should().Be("http-01");
+        httpScp.Files[0].Content.Should().Contain("scp -i").And.Contain("/.well-known/acme-challenge/");
+
+        // 4. HTTP-01 Tera Term マクロ（4ファイル構成・Password 認証時の生パスワード非埋め込み）
+        AcmeHookScriptResult ttHttpKey = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermHttp01,
+            new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile", TeraTermHost = "192.168.1.50", TeraTermRemoteWebrootPath = "/srv/www" });
+        ttHttpKey.ChallengeType.Should().Be("http-01");
+        ttHttpKey.Files.Select(f => f.FileName).Should().Equal("acme-create.ps1", "acme-cleanup.ps1", "acme-create.ttl", "acme-cleanup.ttl");
+        ttHttpKey.Files[0].Content.Should().Contain("ttpmacro.exe").And.Contain("'/V'").And.Contain("JINRAI_ACME_TOKEN");
+        ttHttpKey.Files[2].Content.Should().Contain("/auth=publickey").And.Contain("/srv/www/.well-known/acme-challenge");
+        ttHttpKey.Files[3].Content.Should().Contain("rm -f");
+
+        AcmeHookScriptResult ttHttpPass = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermHttp01,
+            new AcmeHookScriptOptions { TeraTermAuthMode = "Password", TeraTermHost = "192.168.1.50" });
+        ttHttpPass.Files[2].Content.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
+        ttHttpPass.SecurityNotice.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
+
+        // 5. DNS-01 Tera Term マクロ（4ファイル構成・Password 認証時の生パスワード非埋め込み）
+        AcmeHookScriptResult ttDnsPass = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermDns01,
+            new AcmeHookScriptOptions { TeraTermAuthMode = "Password", TeraTermHost = "dns01.local", TeraTermRemoteTsigKeyPath = "/etc/bind/tsig.key" });
+        ttDnsPass.ChallengeType.Should().Be("dns-01");
+        ttDnsPass.Files.Select(f => f.FileName).Should().Equal("acme-create.ps1", "acme-cleanup.ps1", "acme-create.ttl", "acme-cleanup.ttl");
+        ttDnsPass.Files[0].Content.Should().Contain("ttpmacro.exe").And.Contain("'/V'");
+        ttDnsPass.Files[2].Content.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder).And.Contain("nsupdate -k '/etc/bind/tsig.key'").And.Contain("_acme-challenge.");
+        ttDnsPass.Files[3].Content.Should().Contain("update delete _acme-challenge.");
+        ttDnsPass.SecurityNotice.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
+
+        // 6. 汎用カスタムテンプレート
+        AcmeHookScriptResult generic = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.GenericCustom,
+            new AcmeHookScriptOptions { GenericChallengeType = "http-01" });
+        generic.ChallengeType.Should().Be("http-01");
+        generic.Files.Should().HaveCount(2);
+        generic.Files[0].Content.Should().Contain("JINRAI_ACME_DOMAIN")
+            .And.Contain("JINRAI_ACME_TOKEN")
+            .And.Contain("JINRAI_ACME_VALUE")
+            .And.Contain("JINRAI_ACME_CHALLENGE_TYPE");
+    }
+
+    /// <summary>
+    /// [UT_ACME_WIZ_002_BuildDeployPaths_NormalizesWindowsAndPosixDirectories] 配置先フォルダパスからの create/cleanup パス正規化と種別自動決定を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_ACME_WIZ_002_BuildDeployPaths_NormalizesWindowsAndPosixDirectories()
+    {
+        AcmeHookDeployPaths win = AcmeHookScriptGenerator.BuildDeployPaths(@"  C:\JinraiFTPD\scripts\  ", AcmeHookTemplateKind.TeraTermHttp01);
+        win.CreateScriptPath.Should().Be(@"C:\JinraiFTPD\scripts\acme-create.ps1");
+        win.CleanupScriptPath.Should().Be(@"C:\JinraiFTPD\scripts\acme-cleanup.ps1");
+        win.ChallengeType.Should().Be("http-01");
+
+        AcmeHookDeployPaths posix = AcmeHookScriptGenerator.BuildDeployPaths("/opt/jinrai/hooks/", AcmeHookTemplateKind.TeraTermDns01);
+        posix.CreateScriptPath.Should().Be("/opt/jinrai/hooks/acme-create.ps1");
+        posix.CleanupScriptPath.Should().Be("/opt/jinrai/hooks/acme-cleanup.ps1");
+        posix.ChallengeType.Should().Be("dns-01");
+
+        AcmeHookDeployPaths fallback = AcmeHookScriptGenerator.BuildDeployPaths("   ", AcmeHookTemplateKind.WindowsDns);
+        fallback.CreateScriptPath.Should().Be(@"C:\JinraiFTPD\scripts\acme-create.ps1");
+        fallback.CleanupScriptPath.Should().Be(@"C:\JinraiFTPD\scripts\acme-cleanup.ps1");
+        fallback.ChallengeType.Should().Be("dns-01");
+    }
+
+    /// <summary>
+    /// [UT_ACME_WIZ_003_DesktopWizard_ValidatesStepTransitionsAndAppliesBuilderPaths] Desktop ViewModel のウィザードステップ検証・ワイルドカード制限・配置先自動セットを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_ACME_WIZ_003_DesktopWizard_ValidatesStepTransitionsAndAppliesBuilderPaths()
+    {
+        var api = new ManagementApiClient(new HttpClient { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(api);
+
+        // 初期状態は Step 1
+        vm.AcmeWizardStep.Should().Be(1);
+        vm.IsAcmeWizardStep1.Should().BeTrue();
+        vm.GeneratedAcmeHookFiles.Should().HaveCount(2);
+
+        // Step 1: メール・ドメイン未入力時は次へ進めないこと
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(1);
+        vm.HasAcmeWizardStepError.Should().BeTrue();
+
+        // ZeroSSL 選択時に EAB 未入力だと Step 1 でブロックされること
+        vm.AcmeProvider = "ZeroSSL";
+        vm.AcmeEmail = "admin@example.com";
+        vm.AcmeDomainsText = "*.example.com";
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(1);
+        vm.AcmeWizardStepError.Should().Contain("EAB");
+
+        // Let's Encrypt ステージング + 有効入力で Step 1 -> Step 2 へ遷移
+        vm.AcmeProvider = "LetsEncryptStaging";
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(2);
+        vm.HasAcmeWizardStepError.Should().BeFalse();
+
+        // Step 2: ワイルドカードドメイン + Http01BuiltIn はブロックされること
+        vm.SelectAcmeChallengeCommand.Execute("Http01BuiltIn");
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(2);
+        vm.AcmeWizardStepError.Should().Contain("ワイルドカード");
+
+        // ExternalHook を選択して Step 2 -> Step 3 へ遷移
+        vm.SelectAcmeChallengeCommand.Execute("ExternalHook");
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(3);
+        vm.IsAcmeWizardStep3.Should().BeTrue();
+
+        // Step 3: モード B（生成ビルダー）で Tera Term DNS-01（4ファイル）を選び、配置パスを自動セット
+        vm.SetAcmeHookModeCommand.Execute("Builder");
+        vm.IsAcmeHookBuilderMode.Should().BeTrue();
+        vm.AcmeHookSelectedTemplate = AcmeHookTemplateKind.TeraTermDns01;
+        vm.HookTeraTermAuthMode = "Password";
+        vm.GeneratedAcmeHookFiles.Should().HaveCount(4);
+        vm.AcmeHookSecurityNotice.Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder);
+
+        vm.AcmeHookDeployDirectory = @"D:\Scripts\Acme";
+        vm.ApplyHookDeployPathsCommand.Execute(null);
+        vm.AcmeHookCreateScriptPath.Should().Be(@"D:\Scripts\Acme\acme-create.ps1");
+        vm.AcmeHookCleanupScriptPath.Should().Be(@"D:\Scripts\Acme\acme-cleanup.ps1");
+        vm.AcmeHookChallengeType.Should().Be("dns-01");
+
+        // Step 3 -> Step 4 へ遷移し、サマリーが構築されていること
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(4);
+        vm.IsAcmeWizardStep4.Should().BeTrue();
+        vm.AcmeWizardSummaryText.Should().Contain("LetsEncryptStaging").And.Contain("*.example.com").And.Contain(@"D:\Scripts\Acme\acme-create.ps1");
+
+        // 「戻る」で Step 3 へ戻れること
+        vm.AcmeWizardPrevCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(3);
+    }
+}
+

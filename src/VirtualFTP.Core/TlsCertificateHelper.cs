@@ -541,7 +541,7 @@ public static partial class TlsCertificateHelper
     /// <remarks>
     /// 注意点：IDN（日本語ドメイン等）は Punycode（ASCII 互換表現）へ変換した上でラベル構文を検証します。
     /// </remarks>
-    private static bool IsValidDomainPattern(string domain, out bool isWildcard)
+    public static bool IsValidDomainPattern(string domain, out bool isWildcard)
     {
         isWildcard = false;
         if (string.IsNullOrWhiteSpace(domain) || domain.Length > 253 || HasControlCharacters(domain))

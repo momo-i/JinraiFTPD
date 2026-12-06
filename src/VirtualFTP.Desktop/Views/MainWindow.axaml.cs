@@ -60,6 +60,21 @@ public sealed partial class MainWindow : Window
                     using var reader = new StreamReader(stream);
                     return await reader.ReadToEndAsync();
                 };
+                vm.SaveTextFileAsync = async (suggestedFileName, content) =>
+                {
+                    if (!StorageProvider.CanSave) return false;
+                    IStorageFile? file = await StorageProvider.SaveFilePickerAsync(
+                        new FilePickerSaveOptions
+                        {
+                            Title = "生成されたスクリプトを保存",
+                            SuggestedFileName = suggestedFileName,
+                        });
+                    if (file is null) return false;
+                    await using Stream stream = await file.OpenWriteAsync();
+                    await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
+                    await writer.WriteAsync(content);
+                    return true;
+                };
             }
         };
     }

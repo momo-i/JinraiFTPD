@@ -65,6 +65,20 @@
     .cert-tab-bar { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 12px; padding-bottom: 0; }
     .cert-tab-btn { background: #0f172a; color: var(--muted); border: 1px solid var(--border); border-bottom: none; padding: 8px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600; font-size: 13px; }
     .cert-tab-btn.active { background: #0284c7; color: #ffffff; border-color: #38bdf8; }
+    .acme-wizard-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .acme-step-pill { background: #0f172a; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; padding: 8px 10px; font-size: 12px; font-weight: 600; text-align: left; }
+    .acme-step-pill.active { background: rgba(2,132,199,0.28); border-color: #38bdf8; color: #f8fafc; }
+    .acme-step-pill.done { background: rgba(6,78,59,0.30); border-color: #22c55e; color: #86efac; cursor: pointer; }
+    .acme-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+    .acme-choice-card { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg); cursor: pointer; transition: border-color .15s, background .15s; }
+    .acme-choice-card:hover { border-color: #64748b; }
+    .acme-choice-card.selected { border-color: #38bdf8; background: rgba(56,189,248,0.12); box-shadow: inset 0 0 0 1px #38bdf8; }
+    .acme-submode-tabs { display: flex; gap: 6px; margin: 8px 0 10px 0; }
+    .acme-submode-btn { background: #0f172a; color: var(--muted); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
+    .acme-submode-btn.active { background: #0284c7; color: #ffffff; border-color: #38bdf8; }
+    .acme-script-file-card { border: 1px solid var(--border); border-radius: 6px; background: #0f172a; padding: 10px; margin-bottom: 10px; }
+    pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; font-size: 11.5px; line-height: 1.5; white-space: pre; }
+    .acme-wiz-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
   </style>
 </head>
 <body>
@@ -1151,108 +1165,286 @@
             <button id="cert-tab-btn-manual" type="button" class="cert-tab-btn" onclick="switchCertTab('manual')">既存証明書を手動インポート</button>
           </div>
 
-          <!-- タブ 1: 無料証明書を取得 (ACME v2) -->
+          <!-- タブ 1: 無料証明書を取得 (ACME v2 4ステップ・ウィザード) -->
           <div id="cert-tab-acme">
-            <div style="border:1px solid #f59e0b;background:rgba(245,158,11,0.12);color:#fde68a;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
-              <strong>レート制限のご注意:</strong> 動作テスト時は「Let's Encrypt（ステージング）」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効（Revoke）しても本番環境のレート制限はリセットされません。
+            <input type="hidden" id="acme-challenge-type" value="Http01BuiltIn" />
+            <input type="hidden" id="acme-hook-mode" value="direct" />
+
+            <!-- 上部ステップインジケーター -->
+            <div class="acme-wizard-steps" aria-label="ACME 無料証明書取得ウィザード進行状況">
+              <div id="acme-step-pill-1" class="acme-step-pill active" onclick="jumpAcmeWizardStep(1)">1. CA ＆ 基本情報</div>
+              <div id="acme-step-pill-2" class="acme-step-pill" onclick="jumpAcmeWizardStep(2)">2. 認証方式の選択</div>
+              <div id="acme-step-pill-3" class="acme-step-pill" onclick="jumpAcmeWizardStep(3)">3. 方式別の詳細設定</div>
+              <div id="acme-step-pill-4" class="acme-step-pill" onclick="jumpAcmeWizardStep(4)">4. 更新設定 ＆ 確認・実行</div>
             </div>
-            <div class="grid-2">
-              <div>
-                <label>CA プロバイダ:<br />
-                  <select id="acme-provider" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
-                    <option value="LetsEncrypt">Let's Encrypt（本番: acme-v02）</option>
-                    <option value="LetsEncryptStaging">Let's Encrypt（ステージング / テスト用）</option>
-                    <option value="ZeroSSL">ZeroSSL（DV90 + EAB 必須）</option>
-                    <option value="Custom">カスタム ACME Directory URL</option>
-                  </select>
-                </label><br />
-                <div id="acme-custom-url-row" class="hidden">
-                  <label>カスタム ACME Directory URL:<br />
-                    <input id="acme-custom-url" placeholder="https://ca.example.com/acme/directory" style="width:95%;" />
+
+            <div id="acme-wiz-error" class="danger-box hidden" style="padding:8px 12px;font-size:13px;"></div>
+
+            <!-- Step 1: CA ＆ 基本情報 -->
+            <div id="acme-wiz-step-1">
+              <div style="border:1px solid #f59e0b;background:rgba(245,158,11,0.12);color:#fde68a;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
+                <strong>レート制限のご注意:</strong> 動作テスト時は「Let's Encrypt（ステージング）」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効（Revoke）しても本番環境のレート制限はリセットされません。
+              </div>
+              <div class="grid-2">
+                <div>
+                  <label>CA プロバイダ:<br />
+                    <select id="acme-provider" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
+                      <option value="LetsEncrypt">Let's Encrypt（本番: acme-v02）</option>
+                      <option value="LetsEncryptStaging">Let's Encrypt（ステージング / テスト用）</option>
+                      <option value="ZeroSSL">ZeroSSL（DV90 + EAB 必須）</option>
+                      <option value="Custom">カスタム ACME Directory URL</option>
+                    </select>
                   </label><br />
+                  <div id="acme-custom-url-row" class="hidden">
+                    <label>カスタム ACME Directory URL:<br />
+                      <input id="acme-custom-url" placeholder="https://ca.example.com/acme/directory" style="width:95%;" />
+                    </label><br />
+                  </div>
+                  <div id="acme-eab-row" class="hidden">
+                    <label>ZeroSSL EAB KID:<br />
+                      <input id="acme-eab-kid" placeholder="EAB Key Identifier" style="width:95%;" />
+                    </label><br />
+                    <label>ZeroSSL EAB HMAC Key (Base64Url):<br />
+                      <input id="acme-eab-hmac" type="password" placeholder="EAB HMAC Key" style="width:95%;" />
+                    </label><br />
+                  </div>
+                  <label>適用用途:<br />
+                    <select id="acme-usage" style="width:95%;">
+                      <option value="Ftps">FTPS サーバー用 (Ftps)</option>
+                      <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
+                      <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
+                    </select>
+                  </label>
                 </div>
-                <div id="acme-eab-row" class="hidden">
-                  <label>ZeroSSL EAB KID:<br />
-                    <input id="acme-eab-kid" placeholder="EAB Key Identifier" style="width:95%;" />
+                <div>
+                  <label>証明書表示名（空欄時は自動命名）:<br />
+                    <input id="acme-name" placeholder="例: Let's Encrypt 本番 FTPS" style="width:95%;" />
                   </label><br />
-                  <label>ZeroSSL EAB HMAC Key (Base64Url):<br />
-                    <input id="acme-eab-hmac" type="password" placeholder="EAB HMAC Key" style="width:95%;" />
+                  <label>連絡先メールアドレス（必須）:<br />
+                    <input id="acme-email" placeholder="admin@example.com" style="width:95%;" />
                   </label><br />
+                  <label>対象ドメイン名（必須・カンマ区切りで複数指定可）:<br />
+                    <input id="acme-domains" placeholder="ftp.example.com, files.example.com" style="width:95%;" />
+                  </label>
                 </div>
-                <label>証明書表示名（空欄時は自動命名）:<br />
-                  <input id="acme-name" placeholder="例: Let's Encrypt 本番 FTPS" style="width:95%;" />
-                </label><br />
-                <label>連絡先メールアドレス:<br />
-                  <input id="acme-email" placeholder="admin@example.com" style="width:95%;" />
-                </label><br />
-                <label>ドメイン名（カンマ区切りで複数指定可）:<br />
-                  <input id="acme-domains" placeholder="ftp.example.com, files.example.com" style="width:95%;" />
+              </div>
+            </div>
+
+            <!-- Step 2: 認証（チャレンジ）方式の選択 -->
+            <div id="acme-wiz-step-2" class="hidden">
+              <div class="muted" style="margin-bottom:6px;">サーバーのネットワーク構成に合わせて、ドメイン所有権の確認（チャレンジ）方式を選択してください。</div>
+              <div class="acme-choice-grid">
+                <label id="acme-card-Http01BuiltIn" class="acme-choice-card selected" onclick="selectAcmeChallenge('Http01BuiltIn')">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <input type="radio" name="acme-challenge-radio" id="acme-radio-Http01BuiltIn" value="Http01BuiltIn" checked onchange="selectAcmeChallenge('Http01BuiltIn')" />
+                    <strong>① HTTP-01（内蔵待受）</strong>
+                  </div>
+                  <div class="muted" style="margin-top:6px;line-height:1.5;">
+                    <strong>推奨環境: 自 PC でポート 80 を受けられる環境向け</strong><br />
+                    認証時のみ一時 HTTP リスナーを起動し <code>/.well-known/acme-challenge/{token}</code> へ自動応答します。
+                  </div>
+                </label>
+                <label id="acme-card-Http01Webroot" class="acme-choice-card" onclick="selectAcmeChallenge('Http01Webroot')">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <input type="radio" name="acme-challenge-radio" id="acme-radio-Http01Webroot" value="Http01Webroot" onchange="selectAcmeChallenge('Http01Webroot')" />
+                    <strong>② HTTP-01（Webroot / 共有フォルダ配置）</strong>
+                  </div>
+                  <div class="muted" style="margin-top:6px;line-height:1.5;">
+                    <strong>推奨環境: NAT 内の別 Web サーバ（共有フォルダ配置・リバースプロキシ転送）向け</strong><br />
+                    指定の Webroot（UNC 共有フォルダ可）へ検証ファイルを自動配置・削除、またはリバースプロキシ専用で応答します。
+                  </div>
+                </label>
+                <label id="acme-card-Dns01Manual" class="acme-choice-card" onclick="selectAcmeChallenge('Dns01Manual')">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <input type="radio" name="acme-challenge-radio" id="acme-radio-Dns01Manual" value="Dns01Manual" onchange="selectAcmeChallenge('Dns01Manual')" />
+                    <strong>③ DNS-01（手動 TXT レコード登録・2 ステップ）</strong>
+                  </div>
+                  <div class="muted" style="margin-top:6px;line-height:1.5;">
+                    <strong>推奨環境: ポート 80 開放不要・ワイルドカード可・手動 2 ステップ方式</strong><br />
+                    画面に表示される <code>_acme-challenge.&lt;domain&gt;</code> TXT レコードを DNS へ登録した後に検証を実行します（自動更新は非対応）。
+                  </div>
+                </label>
+                <label id="acme-card-ExternalHook" class="acme-choice-card" onclick="selectAcmeChallenge('ExternalHook')">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <input type="radio" name="acme-challenge-radio" id="acme-radio-ExternalHook" value="ExternalHook" onchange="selectAcmeChallenge('ExternalHook')" />
+                    <strong>④ 外部フックスクリプト（DNS-01 / HTTP-01 自動連携）</strong>
+                  </div>
+                  <div class="muted" style="margin-top:6px;line-height:1.5;">
+                    <strong>推奨環境: NAT 内の別 DNS / Web サーバへ自動反映したい環境向け</strong><br />
+                    PowerShell / バッチ / Tera Term マクロ等を呼び出して DNS TXT や Webroot を自動更新します（自動更新対応・ワイルドカード可）。
+                  </div>
                 </label>
               </div>
-              <div>
-                <label>適用用途:<br />
-                  <select id="acme-usage" style="width:95%;">
-                    <option value="Ftps">FTPS サーバー用 (Ftps)</option>
-                    <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
-                    <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
-                  </select>
-                </label><br />
-                <label>チャレンジ（ドメイン認証）方式:<br />
-                  <select id="acme-challenge-type" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
-                    <option value="Http01BuiltIn">① HTTP-01（内蔵待受）</option>
-                    <option value="Http01Webroot">② HTTP-01（リバースプロキシ / Webroot 配置）</option>
-                    <option value="Dns01Manual">③ DNS-01（手動 TXT レコード登録・2ステップ）</option>
-                    <option value="ExternalHook">④ 外部フックスクリプト（DNS-01 / HTTP-01 自動連携）</option>
-                  </select>
+            </div>
+
+            <!-- Step 3: 方式別の詳細設定 -->
+            <div id="acme-wiz-step-3" class="hidden">
+              <div id="acme-cfg-http-builtin" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">HTTP-01（内蔵待受）設定</h4>
+                <label>内蔵 HTTP-01 待受ポート (1〜65535):<br />
+                  <input id="acme-http-port" type="number" min="1" max="65535" value="80" style="width:120px;" />
                 </label>
+                <div class="muted" style="margin-top:6px;">認証時のみ一時リスナーを起動し、<code>/.well-known/acme-challenge/{token}</code> へ応答します。ファイアウォール／ルーターでポート 80 をこの PC へ転送してください。</div>
+              </div>
 
-                <div id="acme-cfg-http-builtin" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-                  <label>内蔵 HTTP-01 待受ポート: <input id="acme-http-port" type="number" min="1" max="65535" value="80" style="width:90px;" /></label>
-                  <div class="muted">認証時のみ一時リスナーを起動し、<code>/.well-known/acme-challenge/{token}</code> へ応答します。</div>
+              <div id="acme-cfg-http-webroot" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">HTTP-01（Webroot / 共有フォルダ配置）設定</h4>
+                <label>Webroot / 共有フォルダパス（例: <code>\\web-pc\webroot</code>）:</label>
+                <div class="path-input-row">
+                  <input id="acme-webroot-path" placeholder="例: C:\inetpub\wwwroot または \\web-pc\webroot" />
+                  <button type="button" class="primary" title="サーバー上のフォルダを参照して選択" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-webroot-path', 'cert-op-msg')">＋</button>
+                </div>
+                <label style="display:block;margin-top:8px;"><input type="checkbox" id="acme-reverse-proxy-only" /> リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する</label>
+                <div class="muted" style="margin-top:6px;">指定パス配下の <code>.well-known/acme-challenge/</code> へ検証ファイルを自動作成し完了後に削除します。</div>
+              </div>
+
+              <div id="acme-cfg-dns-manual" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">DNS-01（手動 TXT レコード登録・2 ステップ）について</h4>
+                <p class="muted" style="margin:0;line-height:1.6;">
+                  追加の事前設定はありません。Step 4 で「無料証明書を取得する」を実行すると、登録すべき <code>_acme-challenge.&lt;domain&gt;</code> TXT レコード名と値が表示されます。<br />
+                  ご利用の DNS 管理画面へ TXT レコードを登録したあと、「DNS 登録完了・検証を実行」ボタンを押下して発行を完了してください。（手動方式はバックグラウンド自動更新の対象外です）
+                </p>
+              </div>
+
+              <div id="acme-cfg-hook" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                <h4 style="margin:0 0 4px 0;color:#7dd3fc;">外部フックスクリプト詳細設定</h4>
+                <div class="acme-submode-tabs">
+                  <button id="acme-hook-mode-btn-direct" type="button" class="acme-submode-btn active" onclick="switchAcmeHookMode('direct')">モード A: 既存スクリプトパスを直接指定</button>
+                  <button id="acme-hook-mode-btn-builder" type="button" class="acme-submode-btn" onclick="switchAcmeHookMode('builder')">モード B: サンプルスクリプト生成ビルダー</button>
                 </div>
 
-                <div id="acme-cfg-http-webroot" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-                  <label>Webroot / 共有フォルダパス（例: <code>\\web-pc\webroot</code>）:</label>
-                  <div class="path-input-row">
-                    <input id="acme-webroot-path" placeholder="例: C:\inetpub\wwwroot または \\web-pc\webroot" />
-                    <button type="button" class="primary" title="サーバー上のフォルダを参照して選択" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-webroot-path', 'cert-op-msg')">＋</button>
-                  </div>
-                  <label><input type="checkbox" id="acme-reverse-proxy-only" /> リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する</label>
-                  <div class="muted">指定パス配下の <code>.well-known/acme-challenge/</code> へ検証ファイルを自動作成し完了後に削除します。</div>
-                </div>
-
-                <div id="acme-cfg-dns-manual" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-                  <div class="muted">ステップ 1 で表示される <code>_acme-challenge.&lt;domain&gt;</code> TXT レコードを DNS へ登録した後、ステップ 2「DNS 登録完了・検証を実行」を押下してください（手動 DNS-01 は自動更新無効）。</div>
-                </div>
-
-                <div id="acme-cfg-hook" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                <!-- モード A: 既存スクリプトパス直接指定 -->
+                <div id="acme-hook-panel-direct">
                   <label>チャレンジ種別:
                     <select id="acme-hook-ctype">
                       <option value="dns-01">dns-01</option>
                       <option value="http-01">http-01</option>
                     </select>
                   </label><br />
-                  <label>認証開始フック (create スクリプト / 実行ファイル):<br />
-                    <input id="acme-hook-create" placeholder="例: C:\scripts\acme-create.ps1" style="width:95%;" />
+                  <label>認証開始フック (create スクリプト / 実行ファイル・必須):<br />
+                    <input id="acme-hook-create" placeholder="例: C:\JinraiFTPD\scripts\acme-create.ps1" style="width:95%;" />
                   </label><br />
                   <label>クリーンアップフック (cleanup スクリプト・任意):<br />
-                    <input id="acme-hook-cleanup" placeholder="例: C:\scripts\acme-cleanup.ps1" style="width:95%;" />
+                    <input id="acme-hook-cleanup" placeholder="例: C:\JinraiFTPD\scripts\acme-cleanup.ps1" style="width:95%;" />
                   </label><br />
                   <label>追加引数テンプレート（任意）:<br />
                     <input id="acme-hook-args" placeholder="例: -Domain {domain} -Value {value}" style="width:95%;" />
                   </label>
-                  <div class="muted">実行時環境変数: <code>JINRAI_ACME_DOMAIN</code>, <code>JINRAI_ACME_TOKEN</code>, <code>JINRAI_ACME_VALUE</code>, <code>JINRAI_ACME_CHALLENGE_TYPE</code></div>
+                  <div class="muted" style="margin-top:4px;">実行時環境変数: <code>JINRAI_ACME_DOMAIN</code>, <code>JINRAI_ACME_TOKEN</code>, <code>JINRAI_ACME_VALUE</code>, <code>JINRAI_ACME_CHALLENGE_TYPE</code></div>
                 </div>
 
-                <div style="margin-top:8px;">
-                  <label><input type="checkbox" id="acme-auto-renew" checked /> 有効期限の</label>
-                  <input id="acme-renew-days" type="number" min="1" max="90" value="30" style="width:60px;" /> 日前にバックグラウンド自動更新する<br />
-                  <label><input type="checkbox" id="acme-apply-now" checked /> 取得完了後すぐに適用する</label>
+                <!-- モード B: サンプルスクリプト生成ビルダー -->
+                <div id="acme-hook-panel-builder" class="hidden">
+                  <label>サンプルテンプレート選択:<br />
+                    <select id="acme-hook-template" onchange="renderAcmeHookBuilder()" style="width:95%;">
+                      <option value="WindowsDns">1. DNS-01: Windows DNS サーバー（PowerShell）</option>
+                      <option value="BindNsupdate">2. DNS-01: BIND / Linux DNS（nsupdate 呼び出し PowerShell）</option>
+                      <option value="HttpRemoteTransfer">3. HTTP-01: 別 Web サーバへファイル転送（SMB 共有フォルダ / scp 経由 PowerShell）</option>
+                      <option value="TeraTermHttp01">4. HTTP-01: Tera Term マクロ（別 Linux Web サーバ向け SSH 自動配置・4ファイル）</option>
+                      <option value="TeraTermDns01">5. DNS-01: Tera Term マクロ（別 Linux DNS サーバ向け SSH nsupdate 実行・4ファイル）</option>
+                      <option value="GenericCustom">6. 汎用カスタムテンプレート（PowerShell）</option>
+                    </select>
+                  </label>
+
+                  <!-- テンプレート別パラメーター -->
+                  <div id="acme-hb-params-winbind" class="grid-2" style="margin-top:8px;">
+                    <label>DNS サーバー名 / IP:<br /><input id="acme-hb-dns-server" value="192.168.1.10" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                    <label>DNS ゾーン名:<br /><input id="acme-hb-dns-zone" value="example.com" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                    <label class="acme-hb-bind-only hidden">TSIG 秘密鍵ファイルパス:<br /><input id="acme-hb-tsig-key" value="C:\JinraiFTPD\keys\acme-tsig.key" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                    <label class="acme-hb-bind-only hidden">nsupdate 実行ファイルパス:<br /><input id="acme-hb-nsupdate" value="C:\Program Files\ISC BIND 9\bin\nsupdate.exe" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                  </div>
+
+                  <div id="acme-hb-params-http" class="hidden" style="margin-top:8px;">
+                    <div class="grid-2">
+                      <label>転送方式:<br />
+                        <select id="acme-hb-http-method" onchange="renderAcmeHookBuilder()" style="width:95%;">
+                          <option value="Smb">SMB 共有フォルダ経由 (\\web-pc\webroot)</option>
+                          <option value="Scp">scp / ssh 経由 (user@host:/var/www/html)</option>
+                        </select>
+                      </label>
+                      <label>転送先 Webroot パス:<br /><input id="acme-hb-remote-webroot" value="\\web-pc\webroot" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                    </div>
+                    <div id="acme-hb-scp-key-row" class="hidden" style="margin-top:4px;">
+                      <label>SSH 秘密鍵ファイルパス:<br /><input id="acme-hb-scp-key" value="C:\JinraiFTPD\keys\id_ed25519" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                    </div>
+                  </div>
+
+                  <div id="acme-hb-params-teraterm" class="hidden" style="margin-top:8px;">
+                    <div class="grid-2">
+                      <label>接続先ホスト名 / IP:<br /><input id="acme-hb-tt-host" value="192.168.1.20" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label>SSH ポート:<br /><input id="acme-hb-tt-port" type="number" min="1" max="65535" value="22" oninput="renderAcmeHookBuilder()" style="width:120px;" /></label>
+                      <label>SSH ユーザー名:<br /><input id="acme-hb-tt-user" value="acme" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label>SSH 認証方式:<br />
+                        <select id="acme-hb-tt-auth" onchange="renderAcmeHookBuilder()" style="width:95%;">
+                          <option value="KeyFile">秘密鍵認証（推奨）</option>
+                          <option value="Password">パスワード認証（手動プレースホルダ出力）</option>
+                        </select>
+                      </label>
+                      <label id="acme-hb-tt-key-row">秘密鍵ファイルパス:<br /><input id="acme-hb-tt-keyfile" value="C:\JinraiFTPD\keys\id_ed25519" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label>ttpmacro.exe パス:<br /><input id="acme-hb-tt-exe" value="C:\Program Files (x86)\teraterm\ttpmacro.exe" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label id="acme-hb-tt-webroot-row">リモート Webroot パス:<br /><input id="acme-hb-tt-webroot" value="/var/www/html" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label id="acme-hb-tt-tsig-row" class="hidden">リモート TSIG 鍵パス（任意）:<br /><input id="acme-hb-tt-tsig" value="/etc/bind/acme-tsig.key" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                    </div>
+                  </div>
+
+                  <div id="acme-hb-params-generic" class="hidden" style="margin-top:8px;">
+                    <label>想定チャレンジ種別:
+                      <select id="acme-hb-generic-ctype" onchange="renderAcmeHookBuilder()">
+                        <option value="dns-01">dns-01</option>
+                        <option value="http-01">http-01</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <!-- セキュリティ注意バナー -->
+                  <div id="acme-hb-security-notice" style="margin-top:10px;border:1px solid #f59e0b;background:rgba(245,158,11,0.12);color:#fde68a;border-radius:6px;padding:8px 10px;font-size:12px;"></div>
+
+                  <!-- 配置先フォルダ指定 ＆ フック設定へ自動セット -->
+                  <div style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:#0f172a;">
+                    <label><strong>サーバー側配置先フォルダ</strong>（各ファイルをダウンロード後に保存するサーバー上のパス）:</label>
+                    <div class="path-input-row">
+                      <input id="acme-hook-deploy-dir" value="C:\JinraiFTPD\scripts" placeholder="例: C:\JinraiFTPD\scripts" />
+                      <button type="button" class="primary" title="サーバー上のフォルダを参照" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-hook-deploy-dir', 'acme-hb-apply-msg')">＋</button>
+                      <button type="button" class="primary" style="margin:0;" onclick="applyHookDeployPaths()">配置先パスをフック設定へ自動セット</button>
+                    </div>
+                    <div id="acme-hb-apply-msg" class="muted" style="margin-top:4px;"></div>
+                  </div>
+
+                  <!-- 生成ファイル一覧プレビュー -->
+                  <div id="acme-hb-files-preview" style="margin-top:10px;"></div>
                 </div>
               </div>
             </div>
-            <div style="margin-top:10px;">
-              <button type="button" id="btn-acme-submit" class="primary" onclick="submitAcmeOrder()">無料証明書を取得する</button>
+
+            <!-- Step 4: 更新設定 ＆ 確認・実行 -->
+            <div id="acme-wiz-step-4" class="hidden">
+              <div style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);margin-bottom:12px;">
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">自動更新・適用オプション</h4>
+                <label><input type="checkbox" id="acme-auto-renew" checked /> 有効期限の</label>
+                <input id="acme-renew-days" type="number" min="1" max="90" value="30" style="width:65px;" /> 日前にバックグラウンド自動更新する
+                <span id="acme-auto-renew-note" class="muted hidden">（手動 DNS-01 は自動更新不可）</span><br />
+                <label style="display:inline-block;margin-top:6px;"><input type="checkbox" id="acme-apply-now" checked /> 取得完了後すぐに適用する</label>
+              </div>
+              <div style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);margin-bottom:12px;">
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">入力内容の確認サマリー</h4>
+                <table style="margin-top:0;">
+                  <tbody id="acme-wiz-summary-body"></tbody>
+                </table>
+              </div>
+              <div>
+                <button type="button" id="btn-acme-submit" class="primary" onclick="submitAcmeOrder()">無料証明書を取得する</button>
+              </div>
+            </div>
+
+            <!-- ウィザードナビゲーションフッター -->
+            <div class="acme-wiz-footer">
+              <div>
+                <button type="button" id="btn-acme-wiz-prev" class="small hidden" style="padding:7px 14px;font-size:13px;" onclick="acmeWizardPrev()">← 戻る</button>
+              </div>
+              <div class="muted" id="acme-wiz-step-label">ステップ 1 / 4</div>
+              <div>
+                <button type="button" id="btn-acme-wiz-next" class="primary" onclick="acmeWizardNext()">次へ →</button>
+              </div>
             </div>
 
             <!-- DNS-01 手動ステップ 2 待機パネル -->
@@ -4206,6 +4398,19 @@
       const inputEl = document.getElementById(folderBrowserState.targetInputId);
       if (!selected || !inputEl) return;
 
+      if (folderBrowserState.targetInputId === 'acme-webroot-path' || folderBrowserState.targetInputId === 'acme-hook-deploy-dir') {
+        inputEl.value = selected;
+        closeFolderBrowser();
+        if (folderBrowserState.feedbackElementId) {
+          const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
+          if (fbEl) {
+            fbEl.style.color = '#86efac';
+            fbEl.textContent = `フォルダパスを設定しました: ${selected}`;
+          }
+        }
+        return;
+      }
+
       const res = appendPhysicalPathValue(inputEl.value, selected);
       inputEl.value = res.value;
       closeFolderBrowser();
@@ -5354,11 +5559,16 @@
       `).join('');
     }
 
+    let acmeWizardStep = 1;
+    let lastGeneratedHookFiles = [];
+
     /**
      * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function loadCerts() {
+      setAcmeWizardStep(acmeWizardStep);
+      renderAcmeHookBuilder();
       const r = await api('/api/v1/certificates/overview');
       if (!r.ok) {
         showCertFeedback(extractApiError(r) || '証明書一覧の取得に失敗しました。', true);
@@ -5396,15 +5606,679 @@
       document.getElementById('acme-cfg-dns-manual')?.classList.toggle('hidden', ct !== 'Dns01Manual');
       document.getElementById('acme-cfg-hook')?.classList.toggle('hidden', ct !== 'ExternalHook');
 
+      ['Http01BuiltIn', 'Http01Webroot', 'Dns01Manual', 'ExternalHook'].forEach(key => {
+        document.getElementById(`acme-card-${key}`)?.classList.toggle('selected', ct === key);
+        const radio = document.getElementById(`acme-radio-${key}`);
+        if (radio) radio.checked = (ct === key);
+      });
+
       const autoRenewEl = document.getElementById('acme-auto-renew');
+      const autoRenewNote = document.getElementById('acme-auto-renew-note');
       if (autoRenewEl) {
         if (ct === 'Dns01Manual') {
           autoRenewEl.checked = false;
           autoRenewEl.disabled = true;
+          autoRenewNote?.classList.remove('hidden');
         } else {
           autoRenewEl.disabled = false;
+          autoRenewNote?.classList.add('hidden');
         }
       }
+    }
+
+    /**
+     * [selectAcmeChallenge] Step 2 のカード選択からチャレンジ方式を更新し関連表示を同期します。
+     * @param {string} challengeType - チャレンジ方式識別子
+     * @returns {void} なし
+     */
+    function selectAcmeChallenge(challengeType) {
+      const hidden = document.getElementById('acme-challenge-type');
+      if (hidden) hidden.value = challengeType;
+      onAcmeProviderOrChallengeChanged();
+    }
+
+    /**
+     * [showAcmeWizardError] ウィザード内インラインバリデーションエラーを表示または非表示にします。
+     * @param {string[]} errors - エラーメッセージ一覧
+     * @returns {void} なし
+     */
+    function showAcmeWizardError(errors) {
+      const box = document.getElementById('acme-wiz-error');
+      if (!box) return;
+      if (!errors || errors.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = errors.map(e => `<div>• ${esc(e)}</div>`).join('');
+      box.classList.remove('hidden');
+    }
+
+    /**
+     * [parseAcmeDomainsList] カンマまたは空白区切りのドメイン入力を正規化配列へ変換します。
+     * @returns {string[]} 重複除去・小文字化済みのドメイン配列
+     */
+    function parseAcmeDomainsList() {
+      const raw = v('acme-domains').split(/[,\s;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+      return Array.from(new Set(raw));
+    }
+
+    /**
+     * [isValidAcmeDomainPattern] ドメインまたはワイルドカード（*.example.com）の書式を簡易検証します。
+     * @param {string} domain - ドメイン文字列
+     * @returns {boolean} 妥当であれば true
+     */
+    function isValidAcmeDomainPattern(domain) {
+      if (!domain || domain.length > 253) return false;
+      let target = domain.trim().replace(/\.+$/, '');
+      if (target.startsWith('*.')) {
+        target = target.slice(2);
+      } else if (target.includes('*')) {
+        return false;
+      }
+      if (!target.includes('.')) return false;
+      return /^[a-z0-9\u0080-\uffff](?:[a-z0-9-\u0080-\uffff]{0,61}[a-z0-9\u0080-\uffff])?(?:\.[a-z0-9\u0080-\uffff](?:[a-z0-9-\u0080-\uffff]{0,61}[a-z0-9\u0080-\uffff])?)+$/i.test(target);
+    }
+
+    /**
+     * [validateAcmeWizardStep] 指定ステップの入力内容を検証してエラー一覧を返します。
+     * @param {number} step - 検証対象ステップ番号（1〜3）
+     * @returns {string[]} エラーメッセージ配列（正常時は空配列）
+     */
+    function validateAcmeWizardStep(step) {
+      const errors = [];
+      const domains = parseAcmeDomainsList();
+      if (step === 1) {
+        const provider = v('acme-provider');
+        if (provider === 'Custom') {
+          const url = v('acme-custom-url').trim();
+          if (!/^https:\/\/\S+/i.test(url)) {
+            errors.push('カスタム CA を選択した場合は https:// から始まる有効な ACME Directory URL を入力してください。');
+          }
+        }
+        if (provider === 'ZeroSSL') {
+          if (!v('acme-eab-kid').trim() || !v('acme-eab-hmac').trim()) {
+            errors.push('ZeroSSL を利用する場合は EAB KID および EAB HMAC Key の両方が必須です。');
+          }
+        }
+        const email = v('acme-email').trim();
+        if (!email || !email.includes('@') || !email.includes('.')) {
+          errors.push('有効な連絡先メールアドレスを入力してください。');
+        }
+        if (domains.length === 0) {
+          errors.push('証明書を取得するドメイン名を 1 つ以上入力してください。');
+        } else {
+          domains.forEach(d => {
+            if (!isValidAcmeDomainPattern(d)) {
+              errors.push(`不正なドメイン形式が含まれています: ${d}`);
+            }
+          });
+        }
+      } else if (step === 2) {
+        const ct = v('acme-challenge-type');
+        if (!['Http01BuiltIn', 'Http01Webroot', 'Dns01Manual', 'ExternalHook'].includes(ct)) {
+          errors.push('認証（チャレンジ）方式を選択してください。');
+        } else if (ct === 'Http01BuiltIn' || ct === 'Http01Webroot') {
+          const wildcards = domains.filter(d => d.startsWith('*.'));
+          if (wildcards.length > 0) {
+            errors.push(`ワイルドカードドメイン (${wildcards.join(', ')}) は HTTP-01 では取得できません。DNS-01 手動または外部フックスクリプトを選択してください。`);
+          }
+        }
+      } else if (step === 3) {
+        const ct = v('acme-challenge-type');
+        if (ct === 'Http01BuiltIn') {
+          const port = Number(v('acme-http-port'));
+          if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            errors.push('HTTP-01 内蔵待受ポートは 1 〜 65535 の整数で指定してください。');
+          }
+        } else if (ct === 'Http01Webroot') {
+          const proxyOnly = !!document.getElementById('acme-reverse-proxy-only')?.checked;
+          if (!proxyOnly && !v('acme-webroot-path').trim()) {
+            errors.push('HTTP-01（Webroot / 共有フォルダ）では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。');
+          }
+        } else if (ct === 'ExternalHook') {
+          const createPath = v('acme-hook-create').trim();
+          if (!createPath) {
+            errors.push('外部フックスクリプトの認証開始フック (create) パスを入力してください（モード B の「配置先パスをフック設定へ自動セット」も利用できます）。');
+          }
+          const hookCt = v('acme-hook-ctype');
+          if (hookCt === 'http-01' && domains.some(d => d.startsWith('*.'))) {
+            errors.push('ワイルドカードドメインを含む場合、外部フックのチャレンジ種別は dns-01 を選択してください。');
+          }
+        }
+      }
+      return errors;
+    }
+
+    /**
+     * [setAcmeWizardStep] ウィザードの表示ステップ・インジケーター・前後ボタン状態を更新します。
+     * @param {number} step - 表示するステップ番号（1〜4）
+     * @returns {void} なし
+     */
+    function setAcmeWizardStep(step) {
+      acmeWizardStep = Math.max(1, Math.min(4, step));
+      showAcmeWizardError([]);
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById(`acme-wiz-step-${i}`)?.classList.toggle('hidden', i !== acmeWizardStep);
+        const pill = document.getElementById(`acme-step-pill-${i}`);
+        if (pill) {
+          pill.classList.toggle('active', i === acmeWizardStep);
+          pill.classList.toggle('done', i < acmeWizardStep);
+        }
+      }
+      onAcmeProviderOrChallengeChanged();
+      if (acmeWizardStep === 4) {
+        renderAcmeWizardSummary();
+      }
+      document.getElementById('btn-acme-wiz-prev')?.classList.toggle('hidden', acmeWizardStep === 1);
+      document.getElementById('btn-acme-wiz-next')?.classList.toggle('hidden', acmeWizardStep === 4);
+      const label = document.getElementById('acme-wiz-step-label');
+      if (label) label.textContent = `ステップ ${acmeWizardStep} / 4`;
+    }
+
+    /**
+     * [acmeWizardPrev] ウィザードを前のステップへ戻します。
+     * @returns {void} なし
+     */
+    function acmeWizardPrev() {
+      if (acmeWizardStep > 1) {
+        setAcmeWizardStep(acmeWizardStep - 1);
+      }
+    }
+
+    /**
+     * [acmeWizardNext] 現在ステップの検証を通過した場合に次ステップへ進みます。
+     * @returns {void} なし
+     */
+    function acmeWizardNext() {
+      const errors = validateAcmeWizardStep(acmeWizardStep);
+      if (errors.length > 0) {
+        showAcmeWizardError(errors);
+        return;
+      }
+      if (acmeWizardStep < 4) {
+        setAcmeWizardStep(acmeWizardStep + 1);
+      }
+    }
+
+    /**
+     * [jumpAcmeWizardStep] 既に通過済みの前ステップへインジケータークリックで直接戻ります。
+     * @param {number} targetStep - 移動先ステップ番号
+     * @returns {void} なし
+     */
+    function jumpAcmeWizardStep(targetStep) {
+      if (targetStep < acmeWizardStep) {
+        setAcmeWizardStep(targetStep);
+      }
+    }
+
+    /**
+     * [renderAcmeWizardSummary] Step 4 の設定内容確認サマリーテーブルを描画します。
+     * @returns {void} なし
+     */
+    function renderAcmeWizardSummary() {
+      const tbody = document.getElementById('acme-wiz-summary-body');
+      if (!tbody) return;
+      const providerMap = {
+        LetsEncrypt: "Let's Encrypt（本番: acme-v02）",
+        LetsEncryptStaging: "Let's Encrypt（ステージング）",
+        ZeroSSL: 'ZeroSSL（DV90 + EAB）',
+        Custom: `カスタム (${v('acme-custom-url').trim()})`
+      };
+      const challengeMap = {
+        Http01BuiltIn: `HTTP-01（内蔵待受 / ポート ${v('acme-http-port') || 80}）`,
+        Http01Webroot: document.getElementById('acme-reverse-proxy-only')?.checked
+          ? 'HTTP-01（リバースプロキシ専用モード）'
+          : `HTTP-01（Webroot: ${v('acme-webroot-path').trim() || '-'}）`,
+        Dns01Manual: 'DNS-01（手動 TXT レコード登録・2 ステップ）',
+        ExternalHook: `外部フックスクリプト (${v('acme-hook-ctype')}: ${v('acme-hook-create').trim() || '-'})`
+      };
+      const rows = [
+        ['CA プロバイダ', providerMap[v('acme-provider')] || v('acme-provider')],
+        ['証明書表示名', v('acme-name').trim() || '（自動命名）'],
+        ['適用用途', v('acme-usage')],
+        ['連絡先メール', v('acme-email').trim()],
+        ['対象ドメイン', parseAcmeDomainsList().join(', ')],
+        ['認証方式・設定', challengeMap[v('acme-challenge-type')] || v('acme-challenge-type')]
+      ];
+      if (v('acme-challenge-type') === 'ExternalHook' && v('acme-hook-cleanup').trim()) {
+        rows.push(['クリーンアップフック', v('acme-hook-cleanup').trim()]);
+      }
+      tbody.innerHTML = rows.map(([k, val]) =>
+        `<tr><th style="width:180px;">${esc(k)}</th><td><code>${esc(val)}</code></td></tr>`
+      ).join('');
+    }
+
+    /**
+     * [switchAcmeHookMode] 外部フックスクリプト設定のモード A（既存パス直接指定）とモード B（生成ビルダー）を切り替えます。
+     * @param {'direct'|'builder'} mode - 切替先モード
+     * @returns {void} なし
+     */
+    function switchAcmeHookMode(mode) {
+      const isBuilder = mode === 'builder';
+      const hidden = document.getElementById('acme-hook-mode');
+      if (hidden) hidden.value = isBuilder ? 'builder' : 'direct';
+      document.getElementById('acme-hook-panel-direct')?.classList.toggle('hidden', isBuilder);
+      document.getElementById('acme-hook-panel-builder')?.classList.toggle('hidden', !isBuilder);
+      document.getElementById('acme-hook-mode-btn-direct')?.classList.toggle('active', !isBuilder);
+      document.getElementById('acme-hook-mode-btn-builder')?.classList.toggle('active', isBuilder);
+      if (isBuilder) {
+        renderAcmeHookBuilder();
+      }
+    }
+
+    /**
+     * [escapePsSingleQuote] PowerShell 単一引用符文字列向けにアポストロフィを二重化します。
+     * @param {string} val - 入力文字列
+     * @returns {string} エスケープ済み文字列
+     */
+    function escapePsSingleQuote(val) {
+      return String(val ?? '').replace(/'/g, "''");
+    }
+
+    /**
+     * [resolveHookTemplateChallengeType] 選択されたサンプルテンプレートに対応するチャレンジ種別を返します。
+     * @param {string} tpl - テンプレート識別子
+     * @returns {'dns-01'|'http-01'} チャレンジ種別
+     */
+    function resolveHookTemplateChallengeType(tpl) {
+      if (tpl === 'HttpRemoteTransfer' || tpl === 'TeraTermHttp01') return 'http-01';
+      if (tpl === 'GenericCustom') return v('acme-hb-generic-ctype') === 'http-01' ? 'http-01' : 'dns-01';
+      return 'dns-01';
+    }
+
+    /**
+     * [buildTeraTermWrapperPs1] Tera Term マクロ（.ttl）を呼び出して終了を待機する PowerShell ラッパーを生成します。
+     * @param {string} macroExe - ttpmacro.exe パス
+     * @param {string} ttlFileName - 呼び出す .ttl ファイル名
+     * @param {string} phaseLabel - コメント表示用フェーズ名
+     * @returns {string} PowerShell スクリプト本文
+     */
+    function buildTeraTermWrapperPs1(macroExe, ttlFileName, phaseLabel) {
+      return [
+        `# JinraiFTPD ACME External Hook Wrapper - ${phaseLabel} (Tera Term)`,
+        "$ErrorActionPreference = 'Stop'",
+        `$TtpMacro = '${escapePsSingleQuote(macroExe)}'`,
+        `$TtlPath  = Join-Path $PSScriptRoot '${escapePsSingleQuote(ttlFileName)}'`,
+        'if (-not (Test-Path -LiteralPath $TtpMacro)) { throw "ttpmacro.exe が見つかりません: $TtpMacro" }',
+        'if (-not (Test-Path -LiteralPath $TtlPath))  { throw "Tera Term マクロファイルが見つかりません: $TtlPath" }',
+        '$Domain = [string]$env:JINRAI_ACME_DOMAIN',
+        '$Token  = [string]$env:JINRAI_ACME_TOKEN',
+        '$Value  = [string]$env:JINRAI_ACME_VALUE',
+        "$proc = Start-Process -FilePath $TtpMacro -ArgumentList @('/V', $TtlPath, $Domain, $Token, $Value) -Wait -PassThru -NoNewWindow",
+        'if ($proc.ExitCode -ne 0) {',
+        '  throw "Tera Term マクロ ($TtlPath) が終了コード $($proc.ExitCode) で失敗しました。"',
+        '}',
+        ''
+      ].join('\n');
+    }
+
+    /**
+     * [buildTeraTermConnectLine] Tera Term マクロ用の SSH connect コマンド行を生成します（生パスワードは埋め込みません）。
+     * @returns {string} connect 文
+     */
+    function buildTeraTermConnectLine() {
+      const host = v('acme-hb-tt-host').trim() || '192.168.1.20';
+      const port = Math.max(1, Math.min(65535, Number(v('acme-hb-tt-port') || 22)));
+      const user = v('acme-hb-tt-user').trim() || 'acme';
+      const auth = v('acme-hb-tt-auth') || 'KeyFile';
+      if (auth === 'Password') {
+        return `connect '${escapePsSingleQuote(host)}:${port} /ssh /2 /auth=password /user=${escapePsSingleQuote(user)} /passwd=<REPLACE_WITH_PASSWORD>'`;
+      }
+      const keyFile = v('acme-hb-tt-keyfile').trim() || 'C:\\JinraiFTPD\\keys\\id_ed25519';
+      return `connect '${escapePsSingleQuote(host)}:${port} /ssh /2 /auth=publickey /user=${escapePsSingleQuote(user)} /keyfile="${escapePsSingleQuote(keyFile)}"'`;
+    }
+
+    /**
+     * [generateAcmeHookScripts] 現在選択中のテンプレートとパラメーターからサンプルスクリプト群を生成します。
+     * @returns {{challengeType: string, files: Array<{fileName: string, description: string, content: string}>, securityNotice: string}} 生成結果
+     */
+    function generateAcmeHookScripts() {
+      const tpl = v('acme-hook-template') || 'WindowsDns';
+      const challengeType = resolveHookTemplateChallengeType(tpl);
+      let files = [];
+      let securityNotice = 'セキュリティ注意: スクリプトおよび秘密鍵・TSIG 鍵ファイルはサービス実行アカウントのみ読み取り可能なフォルダへ配置し、不要なアカウントからの参照を禁止してください。';
+
+      if (tpl === 'WindowsDns') {
+        const dnsServer = v('acme-hb-dns-server').trim() || '192.168.1.10';
+        const dnsZone = (v('acme-hb-dns-zone').trim() || 'example.com').replace(/\.+$/, '');
+        const hdr = [
+          "$ErrorActionPreference = 'Stop'",
+          `$DnsServer = '${escapePsSingleQuote(dnsServer)}'`,
+          `$DnsZone   = '${escapePsSingleQuote(dnsZone)}'`,
+          '$Domain    = ($env:JINRAI_ACME_DOMAIN).Trim().TrimEnd(\'.\')',
+          '$Value     = $env:JINRAI_ACME_VALUE',
+          'if ([string]::IsNullOrWhiteSpace($Domain) -or [string]::IsNullOrWhiteSpace($Value)) {',
+          "  throw 'JINRAI_ACME_DOMAIN / JINRAI_ACME_VALUE 環境変数が設定されていません。'",
+          '}',
+          "$RecordName = '_acme-challenge'",
+          'if ($Domain.Length -gt $DnsZone.Length -and $Domain.EndsWith(".$DnsZone", [System.StringComparison]::OrdinalIgnoreCase)) {',
+          '  $SubPart = $Domain.Substring(0, $Domain.Length - $DnsZone.Length - 1)',
+          '  $RecordName = "_acme-challenge.$SubPart"',
+          '}'
+        ].join('\n');
+        files = [
+          {
+            fileName: 'acme-create.ps1',
+            description: 'Windows DNS TXT レコード作成スクリプト (PowerShell)',
+            content: `# JinraiFTPD ACME External Hook (Create) - Windows DNS Server\n${hdr}\nAdd-DnsServerResourceRecord -Txt -Name $RecordName -ZoneName $DnsZone -DescriptiveText $Value -ComputerName $DnsServer -TimeToLive ([TimeSpan]::FromSeconds(60))\nWrite-Output "[JinraiFTPD] Added TXT $RecordName.$DnsZone on $DnsServer"\n`
+          },
+          {
+            fileName: 'acme-cleanup.ps1',
+            description: 'Windows DNS TXT レコード削除スクリプト (PowerShell)',
+            content: `# JinraiFTPD ACME External Hook (Cleanup) - Windows DNS Server\n${hdr}\nRemove-DnsServerResourceRecord -ZoneName $DnsZone -RRType Txt -Name $RecordName -RecordData $Value -ComputerName $DnsServer -Force -ErrorAction SilentlyContinue\nWrite-Output "[JinraiFTPD] Removed TXT $RecordName.$DnsZone on $DnsServer"\n`
+          }
+        ];
+      } else if (tpl === 'BindNsupdate') {
+        const dnsServer = v('acme-hb-dns-server').trim() || '192.168.1.10';
+        const dnsZone = (v('acme-hb-dns-zone').trim() || 'example.com').replace(/\.+$/, '');
+        const tsigKey = v('acme-hb-tsig-key').trim() || 'C:\\JinraiFTPD\\keys\\acme-tsig.key';
+        const nsupdateExe = v('acme-hb-nsupdate').trim() || 'C:\\Program Files\\ISC BIND 9\\bin\\nsupdate.exe';
+        const common = [
+          "$ErrorActionPreference = 'Stop'",
+          `$DnsServer   = '${escapePsSingleQuote(dnsServer)}'`,
+          `$DnsZone     = '${escapePsSingleQuote(dnsZone)}'`,
+          `$TsigKeyPath = '${escapePsSingleQuote(tsigKey)}'`,
+          `$NsupdateExe = '${escapePsSingleQuote(nsupdateExe)}'`,
+          '$Domain      = ($env:JINRAI_ACME_DOMAIN).Trim().TrimEnd(\'.\')',
+          '$Value       = $env:JINRAI_ACME_VALUE',
+          '$RecordFqdn  = "_acme-challenge.$Domain."'
+        ].join('\n');
+        files = [
+          {
+            fileName: 'acme-create.ps1',
+            description: 'BIND / nsupdate TXT レコード追加スクリプト (PowerShell)',
+            content: `# JinraiFTPD ACME External Hook (Create) - BIND nsupdate\n${common}\n$commands = @"\nserver $DnsServer\nzone $DnsZone.\nupdate add $RecordFqdn 60 TXT "$Value"\nsend\n"@\n$commands | & $NsupdateExe -k $TsigKeyPath\nif ($LASTEXITCODE -ne 0) { throw "nsupdate failed with exit code $LASTEXITCODE" }\n`
+          },
+          {
+            fileName: 'acme-cleanup.ps1',
+            description: 'BIND / nsupdate TXT レコード削除スクリプト (PowerShell)',
+            content: `# JinraiFTPD ACME External Hook (Cleanup) - BIND nsupdate\n${common}\n$commands = @"\nserver $DnsServer\nzone $DnsZone.\nupdate delete $RecordFqdn TXT "$Value"\nsend\n"@\n$commands | & $NsupdateExe -k $TsigKeyPath\nif ($LASTEXITCODE -ne 0) { throw "nsupdate cleanup failed with exit code $LASTEXITCODE" }\n`
+          }
+        ];
+      } else if (tpl === 'HttpRemoteTransfer') {
+        const method = v('acme-hb-http-method') || 'Smb';
+        const remote = v('acme-hb-remote-webroot').trim() || (method === 'Scp' ? 'acme@192.168.1.20:/var/www/html' : '\\\\web-pc\\webroot');
+        if (method === 'Smb') {
+          files = [
+            {
+              fileName: 'acme-create.ps1',
+              description: 'HTTP-01 SMB 共有フォルダ検証ファイル配置スクリプト (PowerShell)',
+              content: `# JinraiFTPD ACME External Hook (Create) - HTTP-01 SMB 共有フォルダ配置\n$ErrorActionPreference = 'Stop'\n$Webroot = '${escapePsSingleQuote(remote)}'\n$Token   = $env:JINRAI_ACME_TOKEN\n$Value   = $env:JINRAI_ACME_VALUE\n$ChallengeDir = Join-Path $Webroot '.well-known\\acme-challenge'\nNew-Item -ItemType Directory -Path $ChallengeDir -Force | Out-Null\n$TargetFile = Join-Path $ChallengeDir $Token\n[System.IO.File]::WriteAllText($TargetFile, $Value, [System.Text.UTF8Encoding]::new($false))\n`
+            },
+            {
+              fileName: 'acme-cleanup.ps1',
+              description: 'HTTP-01 SMB 共有フォルダ検証ファイル削除スクリプト (PowerShell)',
+              content: `# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 SMB 共有フォルダ削除\n$ErrorActionPreference = 'Stop'\n$Webroot = '${escapePsSingleQuote(remote)}'\n$Token   = $env:JINRAI_ACME_TOKEN\n$TargetFile = Join-Path (Join-Path $Webroot '.well-known\\acme-challenge') $Token\nif (Test-Path -LiteralPath $TargetFile) { Remove-Item -LiteralPath $TargetFile -Force }\n`
+            }
+          ];
+        } else {
+          const sshKey = v('acme-hb-scp-key').trim() || 'C:\\JinraiFTPD\\keys\\id_ed25519';
+          const colonIdx = remote.indexOf(':');
+          const scpHost = (colonIdx > 1 && colonIdx + 1 < remote.length) ? remote.slice(0, colonIdx) : 'acme@192.168.1.20';
+          const scpPath = (colonIdx > 1 && colonIdx + 1 < remote.length) ? remote.slice(colonIdx + 1) : remote;
+          files = [
+            {
+              fileName: 'acme-create.ps1',
+              description: 'HTTP-01 scp ファイル転送スクリプト (PowerShell)',
+              content: `# JinraiFTPD ACME External Hook (Create) - HTTP-01 scp 転送\n$ErrorActionPreference = 'Stop'\n$RemoteHost    = '${escapePsSingleQuote(scpHost)}'\n$RemoteWebroot = '${escapePsSingleQuote(scpPath)}'\n$SshKeyPath    = '${escapePsSingleQuote(sshKey)}'\n$Token = $env:JINRAI_ACME_TOKEN\n$Value = $env:JINRAI_ACME_VALUE\n$TempFile = [System.IO.Path]::GetTempFileName()\ntry {\n  [System.IO.File]::WriteAllText($TempFile, $Value, [System.Text.UTF8Encoding]::new($false))\n  & ssh -i $SshKeyPath -o StrictHostKeyChecking=accept-new $RemoteHost "mkdir -p '$RemoteWebroot/.well-known/acme-challenge'"\n  if ($LASTEXITCODE -ne 0) { throw "ssh mkdir failed ($LASTEXITCODE)" }\n  & scp -i $SshKeyPath -o StrictHostKeyChecking=accept-new $TempFile "\${RemoteHost}:\${RemoteWebroot}/.well-known/acme-challenge/\${Token}"\n  if ($LASTEXITCODE -ne 0) { throw "scp upload failed ($LASTEXITCODE)" }\n} finally {\n  if (Test-Path -LiteralPath $TempFile) { Remove-Item -LiteralPath $TempFile -Force }\n}\n`
+            },
+            {
+              fileName: 'acme-cleanup.ps1',
+              description: 'HTTP-01 SSH ファイル削除スクリプト (PowerShell)',
+              content: `# JinraiFTPD ACME External Hook (Cleanup) - HTTP-01 scp 検証ファイル削除\n$ErrorActionPreference = 'Stop'\n$RemoteHost    = '${escapePsSingleQuote(scpHost)}'\n$RemoteWebroot = '${escapePsSingleQuote(scpPath)}'\n$SshKeyPath    = '${escapePsSingleQuote(sshKey)}'\n$Token = $env:JINRAI_ACME_TOKEN\n& ssh -i $SshKeyPath -o StrictHostKeyChecking=accept-new $RemoteHost "rm -f '$RemoteWebroot/.well-known/acme-challenge/$Token'"\nif ($LASTEXITCODE -ne 0) { throw "ssh cleanup failed ($LASTEXITCODE)" }\n`
+            }
+          ];
+        }
+      } else if (tpl === 'TeraTermHttp01') {
+        const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files (x86)\\teraterm\\ttpmacro.exe';
+        const remoteWebroot = (v('acme-hb-tt-webroot').trim() || '/var/www/html').replace(/\/+$/, '') || '/';
+        const conn = buildTeraTermConnectLine();
+        files = [
+          {
+            fileName: 'acme-create.ps1',
+            description: 'Tera Term マクロ呼び出しラッパー (Create / PowerShell)',
+            content: buildTeraTermWrapperPs1(macroExe, 'acme-create.ttl', 'Create (HTTP-01)')
+          },
+          {
+            fileName: 'acme-cleanup.ps1',
+            description: 'Tera Term マクロ呼び出しラッパー (Cleanup / PowerShell)',
+            content: buildTeraTermWrapperPs1(macroExe, 'acme-cleanup.ttl', 'Cleanup (HTTP-01)')
+          },
+          {
+            fileName: 'acme-create.ttl',
+            description: '別 Linux Web サーバ HTTP-01 配置用 Tera Term マクロ (.ttl)',
+            content: [
+              '; JinraiFTPD ACME HTTP-01 Create Macro (Tera Term)',
+              '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
+              conn,
+              "wait '$' '#'",
+              `challenge_dir = '${escapePsSingleQuote(remoteWebroot)}/.well-known/acme-challenge'`,
+              'sprintf2 cmd "mkdir -p \'%s\' && printf \'%%s\' \'%s\' > \'%s/%s\'" challenge_dir param4 challenge_dir param3',
+              'sendln cmd',
+              "wait '$' '#'",
+              "sendln 'exit'",
+              'closett',
+              'end',
+              ''
+            ].join('\n')
+          },
+          {
+            fileName: 'acme-cleanup.ttl',
+            description: '別 Linux Web サーバ HTTP-01 削除用 Tera Term マクロ (.ttl)',
+            content: [
+              '; JinraiFTPD ACME HTTP-01 Cleanup Macro (Tera Term)',
+              '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
+              conn,
+              "wait '$' '#'",
+              `challenge_dir = '${escapePsSingleQuote(remoteWebroot)}/.well-known/acme-challenge'`,
+              'sprintf2 cmd "rm -f \'%s/%s\'" challenge_dir param3',
+              'sendln cmd',
+              "wait '$' '#'",
+              "sendln 'exit'",
+              'closett',
+              'end',
+              ''
+            ].join('\n')
+          }
+        ];
+        if (v('acme-hb-tt-auth') === 'Password') {
+          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ（.ttl/.ps1）の NTFS/ACL 権限をサービス実行アカウントのみに限定してください（公開鍵認証を推奨します）。';
+        }
+      } else if (tpl === 'TeraTermDns01') {
+        const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files (x86)\\teraterm\\ttpmacro.exe';
+        const remoteTsig = v('acme-hb-tt-tsig').trim();
+        const nsPrefix = remoteTsig ? `nsupdate -k '${escapePsSingleQuote(remoteTsig)}'` : 'nsupdate';
+        const conn = buildTeraTermConnectLine();
+        files = [
+          {
+            fileName: 'acme-create.ps1',
+            description: 'Tera Term マクロ呼び出しラッパー (Create / PowerShell)',
+            content: buildTeraTermWrapperPs1(macroExe, 'acme-create.ttl', 'Create (DNS-01)')
+          },
+          {
+            fileName: 'acme-cleanup.ps1',
+            description: 'Tera Term マクロ呼び出しラッパー (Cleanup / PowerShell)',
+            content: buildTeraTermWrapperPs1(macroExe, 'acme-cleanup.ttl', 'Cleanup (DNS-01)')
+          },
+          {
+            fileName: 'acme-create.ttl',
+            description: '別 Linux DNS サーバ nsupdate 追加用 Tera Term マクロ (.ttl)',
+            content: [
+              '; JinraiFTPD ACME DNS-01 Create Macro (Tera Term + nsupdate)',
+              '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
+              conn,
+              "wait '$' '#'",
+              `sprintf2 cmd "printf 'update add _acme-challenge.%s. 60 TXT \\"%s\\"\\nsend\\n' | ${nsPrefix}" param2 param4`,
+              'sendln cmd',
+              "wait '$' '#'",
+              "sendln 'exit'",
+              'closett',
+              'end',
+              ''
+            ].join('\n')
+          },
+          {
+            fileName: 'acme-cleanup.ttl',
+            description: '別 Linux DNS サーバ nsupdate 削除用 Tera Term マクロ (.ttl)',
+            content: [
+              '; JinraiFTPD ACME DNS-01 Cleanup Macro (Tera Term + nsupdate)',
+              '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
+              conn,
+              "wait '$' '#'",
+              `sprintf2 cmd "printf 'update delete _acme-challenge.%s. TXT \\"%s\\"\\nsend\\n' | ${nsPrefix}" param2 param4`,
+              'sendln cmd',
+              "wait '$' '#'",
+              "sendln 'exit'",
+              'closett',
+              'end',
+              ''
+            ].join('\n')
+          }
+        ];
+        if (v('acme-hb-tt-auth') === 'Password') {
+          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ（.ttl/.ps1）の NTFS/ACL 権限をサービス実行アカウントのみに限定してください（公開鍵認証を推奨します）。';
+        }
+      } else {
+        const common = [
+          "$ErrorActionPreference = 'Stop'",
+          '$Domain        = $env:JINRAI_ACME_DOMAIN',
+          '$Token         = $env:JINRAI_ACME_TOKEN',
+          '$Value         = $env:JINRAI_ACME_VALUE',
+          '$ChallengeType = $env:JINRAI_ACME_CHALLENGE_TYPE',
+          `# 想定チャレンジ種別: ${challengeType}`
+        ].join('\n');
+        files = [
+          {
+            fileName: 'acme-create.ps1',
+            description: '汎用外部フック認証開始スクリプト (PowerShell)',
+            content: `# JinraiFTPD ACME External Hook (Create) - 汎用カスタムテンプレート\n${common}\nWrite-Output "[JinraiFTPD] Create hook: type=$ChallengeType domain=$Domain token=$Token"\n# TODO: ここに外部 DNS API / Web サーバーへの検証情報登録処理を実装してください。\n`
+          },
+          {
+            fileName: 'acme-cleanup.ps1',
+            description: '汎用外部フッククリーンアップスクリプト (PowerShell)',
+            content: `# JinraiFTPD ACME External Hook (Cleanup) - 汎用カスタムテンプレート\n${common}\nWrite-Output "[JinraiFTPD] Cleanup hook: type=$ChallengeType domain=$Domain token=$Token"\n# TODO: ここに検証用レコード・ファイルの削除処理を実装してください。\n`
+          }
+        ];
+      }
+
+      return { challengeType, files, securityNotice };
+    }
+
+    /**
+     * [renderAcmeHookBuilder] 外部フック生成ビルダーのテンプレート別入力欄およびプレビューを再描画します。
+     * @returns {void} なし
+     */
+    function renderAcmeHookBuilder() {
+      const tpl = v('acme-hook-template') || 'WindowsDns';
+      const isWinBind = tpl === 'WindowsDns' || tpl === 'BindNsupdate';
+      const isHttp = tpl === 'HttpRemoteTransfer';
+      const isTera = tpl === 'TeraTermHttp01' || tpl === 'TeraTermDns01';
+      const isGeneric = tpl === 'GenericCustom';
+
+      document.getElementById('acme-hb-params-winbind')?.classList.toggle('hidden', !isWinBind);
+      document.querySelectorAll('.acme-hb-bind-only').forEach(el => el.classList.toggle('hidden', tpl !== 'BindNsupdate'));
+      document.getElementById('acme-hb-params-http')?.classList.toggle('hidden', !isHttp);
+      document.getElementById('acme-hb-scp-key-row')?.classList.toggle('hidden', v('acme-hb-http-method') !== 'Scp');
+      document.getElementById('acme-hb-params-teraterm')?.classList.toggle('hidden', !isTera);
+      document.getElementById('acme-hb-tt-key-row')?.classList.toggle('hidden', v('acme-hb-tt-auth') !== 'KeyFile');
+      document.getElementById('acme-hb-tt-webroot-row')?.classList.toggle('hidden', tpl !== 'TeraTermHttp01');
+      document.getElementById('acme-hb-tt-tsig-row')?.classList.toggle('hidden', tpl !== 'TeraTermDns01');
+      document.getElementById('acme-hb-params-generic')?.classList.toggle('hidden', !isGeneric);
+
+      const generated = generateAcmeHookScripts();
+      lastGeneratedHookFiles = generated.files;
+
+      const secEl = document.getElementById('acme-hb-security-notice');
+      if (secEl) secEl.textContent = generated.securityNotice;
+
+      const previewEl = document.getElementById('acme-hb-files-preview');
+      if (!previewEl) return;
+      previewEl.innerHTML = generated.files.map((f, idx) => `
+        <div class="acme-script-file-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong style="color:#7dd3fc;"><code>${esc(f.fileName)}</code></strong>
+              <span class="muted" style="margin-left:8px;">${esc(f.description)}</span>
+            </div>
+            <div>
+              <button type="button" class="small" onclick="copyGeneratedHookFile(${idx})">コピー</button>
+              <button type="button" class="small" style="margin-left:4px;background:#0284c7;" onclick="downloadGeneratedHookFile(${idx})">ダウンロード</button>
+            </div>
+          </div>
+          <pre class="acme-script-code">${esc(f.content)}</pre>
+        </div>
+      `).join('');
+    }
+
+    /**
+     * [copyGeneratedHookFile] 生成されたフックスクリプトの指定ファイル本文をクリップボードへコピーします。
+     * @param {number} index - ファイルインデックス
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function copyGeneratedHookFile(index) {
+      const f = lastGeneratedHookFiles[index];
+      if (!f) return;
+      await copyTextWithFeedback(f.content);
+      const msgEl = document.getElementById('acme-hb-apply-msg');
+      if (msgEl) {
+        msgEl.style.color = '#86efac';
+        msgEl.textContent = `${f.fileName} の内容をクリップボードへコピーしました。`;
+      }
+    }
+
+    /**
+     * [downloadGeneratedHookFile] 生成されたフックスクリプトファイルをブラウザからダウンロード保存します。
+     * @param {number} index - ファイルインデックス
+     * @returns {void} なし
+     */
+    function downloadGeneratedHookFile(index) {
+      const f = lastGeneratedHookFiles[index];
+      if (!f) return;
+      const blob = new Blob([f.content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const msgEl = document.getElementById('acme-hb-apply-msg');
+      if (msgEl) {
+        msgEl.style.color = '#86efac';
+        msgEl.textContent = `${f.fileName} をダウンロードしました。`;
+      }
+    }
+
+    /**
+     * [applyHookDeployPaths] 配置先フォルダから create/cleanup スクリプトパスを自動生成しモード A のフック設定欄へ反映します。
+     * @returns {void} なし
+     */
+    function applyHookDeployPaths() {
+      const rawDir = v('acme-hook-deploy-dir').trim() || 'C:\\JinraiFTPD\\scripts';
+      const isPosix = rawDir.startsWith('/');
+      const sep = isPosix ? '/' : '\\';
+      const normalizedDir = isPosix
+        ? (rawDir === '/' ? '/' : rawDir.replace(/[\\/]+$/, ''))
+        : rawDir.replace(/[\\/]+$/, '');
+      const createPath = normalizedDir === '/' ? '/acme-create.ps1' : `${normalizedDir}${sep}acme-create.ps1`;
+      const cleanupPath = normalizedDir === '/' ? '/acme-cleanup.ps1' : `${normalizedDir}${sep}acme-cleanup.ps1`;
+      const ct = resolveHookTemplateChallengeType(v('acme-hook-template') || 'WindowsDns');
+
+      const createEl = document.getElementById('acme-hook-create');
+      const cleanupEl = document.getElementById('acme-hook-cleanup');
+      const ctypeEl = document.getElementById('acme-hook-ctype');
+      if (createEl) createEl.value = createPath;
+      if (cleanupEl) cleanupEl.value = cleanupPath;
+      if (ctypeEl) ctypeEl.value = ct;
+
+      const msgEl = document.getElementById('acme-hb-apply-msg');
+      if (msgEl) {
+        msgEl.style.color = '#86efac';
+        msgEl.textContent = `フック設定へ自動セットしました (${ct}): create=${createPath} / cleanup=${cleanupPath}`;
+      }
+      showCertFeedback(`外部フック設定へ配置パスを反映しました (${ct})`, false);
     }
 
     /**
@@ -5412,8 +6286,16 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function submitAcmeOrder() {
+      for (const s of [1, 2, 3]) {
+        const errs = validateAcmeWizardStep(s);
+        if (errs.length > 0) {
+          setAcmeWizardStep(s);
+          showAcmeWizardError(errs);
+          return;
+        }
+      }
       const btn = document.getElementById('btn-acme-submit');
-      const domains = v('acme-domains').split(/[,\s;]+/).map(s => s.trim()).filter(Boolean);
+      const domains = parseAcmeDomainsList();
       const challengeType = v('acme-challenge-type');
       const payload = {
         name: v('acme-name').trim() || null,
@@ -5425,7 +6307,7 @@
         challengeType,
         eabKid: v('acme-eab-kid').trim() || null,
         eabHmacKey: v('acme-eab-hmac').trim() || null,
-        autoRenewEnabled: !!document.getElementById('acme-auto-renew')?.checked,
+        autoRenewEnabled: challengeType !== 'Dns01Manual' && !!document.getElementById('acme-auto-renew')?.checked,
         renewBeforeDays: Number(v('acme-renew-days') || 30),
         applyImmediately: !!document.getElementById('acme-apply-now')?.checked,
         challengeConfig: {

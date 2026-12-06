@@ -136,6 +136,17 @@ public sealed record DesktopActiveSessionRow(
     bool CanForceLogout);
 
 /// <summary>
+/// [AcmeHookTemplateOption] SCR-041 外部フックサンプル生成ビルダーのテンプレート選択肢を表します。
+/// </summary>
+/// <param name="Key">テンプレート識別子（<see cref="AcmeHookTemplateKind"/>）。</param>
+/// <param name="DisplayName">画面表示名。</param>
+public sealed record AcmeHookTemplateOption(string Key, string DisplayName)
+{
+    /// <summary>選択肢の文字列表現として表示名を返します。</summary>
+    public override string ToString() => DisplayName;
+}
+
+/// <summary>
 /// [MainWindowViewModel] 管理デスクトップアプリの画面状態、認証セッション、および各管理機能のコマンドを提供するViewModelです。
 /// </summary>
 /// <remarks>
@@ -204,7 +215,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _selectedLogRetentionOption = LogRetentionOptions[0];
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
         _selectedConcurrentPolicyOption = ConcurrentPolicyOptions[0];
+        _selectedAcmeHookTemplateOption = AcmeHookTemplateOptions[0];
         InitializeDefaultAuditDateRange();
+        RegenerateAcmeHookScripts();
+        RebuildAcmeWizardSummary();
 
         if (_settingsStore is not null)
         {
@@ -250,6 +264,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// SCR-041 の PEM ファイル読み込みダイアログを起動しファイルテキストを取得する UI デリゲートです。
     /// </summary>
     public Func<string, Task<string?>>? PickTextFileAsync { get; set; }
+
+    /// <summary>
+    /// SCR-041 のスクリプト生成ビルダーから単一ファイルを保存ダイアログ経由で書き出す UI デリゲートです。
+    /// </summary>
+    public Func<string, string, Task<bool>>? SaveTextFileAsync { get; set; }
 
     [ObservableProperty]
     private bool _isServerConnected;
@@ -1448,13 +1467,134 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsAcmeDnsManual))]
     [NotifyPropertyChangedFor(nameof(IsAcmeExternalHook))]
     [NotifyPropertyChangedFor(nameof(CanToggleAcmeAutoRenew))]
+    [NotifyPropertyChangedFor(nameof(IsChallengeHttp01BuiltIn))]
+    [NotifyPropertyChangedFor(nameof(IsChallengeHttp01Webroot))]
+    [NotifyPropertyChangedFor(nameof(IsChallengeDns01Manual))]
+    [NotifyPropertyChangedFor(nameof(IsChallengeExternalHook))]
     private string _acmeChallengeType = "Http01BuiltIn";
 
     public bool IsAcmeHttpBuiltIn => AcmeChallengeType == "Http01BuiltIn";
     public bool IsAcmeHttpWebroot => AcmeChallengeType == "Http01Webroot";
     public bool IsAcmeDnsManual => AcmeChallengeType == "Dns01Manual";
     public bool IsAcmeExternalHook => AcmeChallengeType == "ExternalHook";
+    public bool IsChallengeHttp01BuiltIn => IsAcmeHttpBuiltIn;
+    public bool IsChallengeHttp01Webroot => IsAcmeHttpWebroot;
+    public bool IsChallengeDns01Manual => IsAcmeDnsManual;
+    public bool IsChallengeExternalHook => IsAcmeExternalHook;
     public bool CanToggleAcmeAutoRenew => AcmeChallengeType != "Dns01Manual";
+
+    // ACME 4ステップウィザード状態
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardStep1))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardStep2))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardStep3))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardStep4))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardDone1))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardDone2))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeWizardDone3))]
+    [NotifyPropertyChangedFor(nameof(CanAcmeWizardGoBack))]
+    [NotifyPropertyChangedFor(nameof(CanAcmeWizardGoNext))]
+    [NotifyPropertyChangedFor(nameof(AcmeWizardStepLabel))]
+    private int _acmeWizardStep = 1;
+
+    public bool IsAcmeWizardStep1 => AcmeWizardStep == 1;
+    public bool IsAcmeWizardStep2 => AcmeWizardStep == 2;
+    public bool IsAcmeWizardStep3 => AcmeWizardStep == 3;
+    public bool IsAcmeWizardStep4 => AcmeWizardStep == 4;
+    public bool IsAcmeWizardDone1 => AcmeWizardStep > 1;
+    public bool IsAcmeWizardDone2 => AcmeWizardStep > 2;
+    public bool IsAcmeWizardDone3 => AcmeWizardStep > 3;
+    public bool CanAcmeWizardGoBack => AcmeWizardStep > 1;
+    public bool CanAcmeWizardGoNext => AcmeWizardStep < 4;
+    public string AcmeWizardStepLabel => $"ステップ {AcmeWizardStep} / 4";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAcmeWizardStepError))]
+    private string _acmeWizardStepError = string.Empty;
+
+    public bool HasAcmeWizardStepError => !string.IsNullOrWhiteSpace(AcmeWizardStepError);
+
+    [ObservableProperty] private string _acmeWizardSummaryText = string.Empty;
+
+    // 外部フック モード A / モード B（生成ビルダー）状態
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAcmeHookDirectMode))]
+    private bool _isAcmeHookBuilderMode;
+
+    public bool IsAcmeHookDirectMode => !IsAcmeHookBuilderMode;
+
+    /// <summary>外部フック生成ビルダー用テンプレート選択肢一覧です。</summary>
+    public ObservableCollection<AcmeHookTemplateOption> AcmeHookTemplateOptions { get; } =
+    [
+        new(AcmeHookTemplateKind.WindowsDns, "1. DNS-01: Windows DNS サーバー（PowerShell）"),
+        new(AcmeHookTemplateKind.BindNsupdate, "2. DNS-01: BIND / Linux DNS（nsupdate PowerShell）"),
+        new(AcmeHookTemplateKind.HttpRemoteTransfer, "3. HTTP-01: 別 Web サーバへ転送（SMB / scp PowerShell）"),
+        new(AcmeHookTemplateKind.TeraTermHttp01, "4. HTTP-01: Tera Term マクロ（別 Linux Web サーバ SSH 自動配置・4ファイル）"),
+        new(AcmeHookTemplateKind.TeraTermDns01, "5. DNS-01: Tera Term マクロ（別 Linux DNS サーバ SSH nsupdate・4ファイル）"),
+        new(AcmeHookTemplateKind.GenericCustom, "6. 汎用カスタムテンプレート（PowerShell）"),
+    ];
+
+    /// <summary>HTTP-01 リモート転送方式の選択肢一覧です。</summary>
+    public ObservableCollection<string> HookHttpTransferMethodOptions { get; } = ["Smb", "Scp"];
+
+    /// <summary>Tera Term SSH 認証方式の選択肢一覧です。</summary>
+    public ObservableCollection<string> HookTeraTermAuthModeOptions { get; } = ["KeyFile", "Password"];
+
+    [ObservableProperty]
+    private AcmeHookTemplateOption _selectedAcmeHookTemplateOption;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHookTplWinOrBind))]
+    [NotifyPropertyChangedFor(nameof(IsHookTplBindNsupdate))]
+    [NotifyPropertyChangedFor(nameof(IsHookTplHttpRemoteTransfer))]
+    [NotifyPropertyChangedFor(nameof(IsHookTplTeraTermHttp01))]
+    [NotifyPropertyChangedFor(nameof(IsHookTplTeraTermDns01))]
+    [NotifyPropertyChangedFor(nameof(IsHookTplAnyTeraTerm))]
+    [NotifyPropertyChangedFor(nameof(IsHookTplGenericCustom))]
+    private string _acmeHookSelectedTemplate = AcmeHookTemplateKind.WindowsDns;
+
+    public bool IsHookTplWinOrBind => AcmeHookSelectedTemplate is AcmeHookTemplateKind.WindowsDns or AcmeHookTemplateKind.BindNsupdate;
+    public bool IsHookTplBindNsupdate => AcmeHookSelectedTemplate == AcmeHookTemplateKind.BindNsupdate;
+    public bool IsHookTplHttpRemoteTransfer => AcmeHookSelectedTemplate == AcmeHookTemplateKind.HttpRemoteTransfer;
+    public bool IsHookTplTeraTermHttp01 => AcmeHookSelectedTemplate == AcmeHookTemplateKind.TeraTermHttp01;
+    public bool IsHookTplTeraTermDns01 => AcmeHookSelectedTemplate == AcmeHookTemplateKind.TeraTermDns01;
+    public bool IsHookTplAnyTeraTerm => AcmeHookSelectedTemplate is AcmeHookTemplateKind.TeraTermHttp01 or AcmeHookTemplateKind.TeraTermDns01;
+    public bool IsHookTplGenericCustom => AcmeHookSelectedTemplate == AcmeHookTemplateKind.GenericCustom;
+
+    [ObservableProperty] private string _hookDnsServer = "192.168.1.10";
+    [ObservableProperty] private string _hookDnsZone = "example.com";
+    [ObservableProperty] private string _hookTsigKeyPath = @"C:\JinraiFTPD\keys\acme-tsig.key";
+    [ObservableProperty] private string _hookNsupdatePath = @"C:\Program Files\ISC BIND 9\bin\nsupdate.exe";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHookHttpScp))]
+    private string _hookHttpTransferMethod = "Smb";
+
+    public bool IsHookHttpScp => string.Equals(HookHttpTransferMethod, "Scp", StringComparison.OrdinalIgnoreCase);
+
+    [ObservableProperty] private string _hookRemoteWebrootPath = @"\\web-pc\webroot";
+    [ObservableProperty] private string _hookScpSshKeyPath = @"C:\JinraiFTPD\keys\id_ed25519";
+    [ObservableProperty] private string _hookTeraTermHost = "192.168.1.20";
+    [ObservableProperty] private int _hookTeraTermPort = 22;
+    [ObservableProperty] private string _hookTeraTermUsername = "acme";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHookTeraTermKeyFile))]
+    private string _hookTeraTermAuthMode = "KeyFile";
+
+    public bool IsHookTeraTermKeyFile => !string.Equals(HookTeraTermAuthMode, "Password", StringComparison.OrdinalIgnoreCase);
+
+    [ObservableProperty] private string _hookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519";
+    [ObservableProperty] private string _hookTeraTermMacroExePath = @"C:\Program Files (x86)\teraterm\ttpmacro.exe";
+    [ObservableProperty] private string _hookTeraTermRemoteWebrootPath = "/var/www/html";
+    [ObservableProperty] private string _hookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key";
+    [ObservableProperty] private string _hookGenericChallengeType = "dns-01";
+    [ObservableProperty] private string _acmeHookDeployDirectory = AcmeHookScriptGenerator.DefaultDeployDirectory;
+    [ObservableProperty] private string _acmeHookSecurityNotice = string.Empty;
+    [ObservableProperty] private string _acmeHookBuilderFeedback = string.Empty;
+
+    /// <summary>スクリプト生成ビルダーが生成したファイル一覧です。</summary>
+    public ObservableCollection<AcmeHookGeneratedFile> GeneratedAcmeHookFiles { get; } = [];
 
     [ObservableProperty] private int _acmeHttpPort = 80;
     [ObservableProperty] private string _acmeWebrootPath = string.Empty;
@@ -5759,6 +5899,278 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     /// <summary>
+    /// [SelectAcmeChallenge] SCR-041 ウィザード Step 2 のカード選択からチャレンジ方式を更新します。
+    /// </summary>
+    /// <param name="challengeType">選択するチャレンジ方式識別子。</param>
+    [RelayCommand]
+    public void SelectAcmeChallenge(string? challengeType)
+    {
+        if (string.IsNullOrWhiteSpace(challengeType)) return;
+        AcmeChallengeType = challengeType.Trim();
+        AcmeWizardStepError = string.Empty;
+        if (AcmeChallengeType == "Dns01Manual")
+        {
+            AcmeAutoRenewEnabled = false;
+        }
+    }
+
+    /// <summary>
+    /// [AcmeWizardPrev] SCR-041 ウィザードを前のステップへ戻します。
+    /// </summary>
+    [RelayCommand]
+    public void AcmeWizardPrev()
+    {
+        AcmeWizardStepError = string.Empty;
+        if (AcmeWizardStep > 1)
+        {
+            AcmeWizardStep--;
+        }
+    }
+
+    /// <summary>
+    /// [AcmeWizardNext] 現在ステップの入力内容を検証し、問題がなければ次のステップへ進みます。
+    /// </summary>
+    [RelayCommand]
+    public void AcmeWizardNext()
+    {
+        AcmeValidationResult check = ValidateCurrentAcmeWizardStep(AcmeWizardStep);
+        if (!check.IsValid)
+        {
+            AcmeWizardStepError = string.Join("\n", check.Errors);
+            return;
+        }
+
+        AcmeWizardStepError = string.Empty;
+        if (AcmeWizardStep < 4)
+        {
+            AcmeWizardStep++;
+            if (AcmeWizardStep == 4)
+            {
+                RebuildAcmeWizardSummary();
+            }
+        }
+    }
+
+    /// <summary>
+    /// [GoToAcmeWizardStep] 既に通過済みのステップへ戻る際にウィザードステップを切り替えます。
+    /// </summary>
+    /// <param name="stepText">移動先のステップ番号文字列（1〜4）。</param>
+    [RelayCommand]
+    public void GoToAcmeWizardStep(string? stepText)
+    {
+        if (!int.TryParse(stepText, out int targetStep) || targetStep < 1 || targetStep >= AcmeWizardStep)
+        {
+            return;
+        }
+
+        AcmeWizardStepError = string.Empty;
+        AcmeWizardStep = targetStep;
+    }
+
+    /// <summary>
+    /// [SetAcmeHookMode] 外部フックスクリプト設定のモード A（直接パス指定）とモード B（生成ビルダー）を切り替えます。
+    /// </summary>
+    /// <param name="mode">"Builder" または "Direct"。</param>
+    [RelayCommand]
+    public void SetAcmeHookMode(string? mode)
+    {
+        IsAcmeHookBuilderMode = string.Equals(mode, "Builder", StringComparison.OrdinalIgnoreCase);
+        if (IsAcmeHookBuilderMode)
+        {
+            RegenerateAcmeHookScripts();
+        }
+    }
+
+    /// <summary>
+    /// [ApplyHookDeployPaths] 配置先フォルダから create / cleanup スクリプトパスを自動生成しフック設定欄へセットします。
+    /// </summary>
+    [RelayCommand]
+    public void ApplyHookDeployPaths()
+    {
+        AcmeHookDeployPaths paths = AcmeHookScriptGenerator.BuildDeployPaths(
+            AcmeHookDeployDirectory,
+            AcmeHookSelectedTemplate,
+            HookGenericChallengeType);
+        AcmeHookCreateScriptPath = paths.CreateScriptPath;
+        AcmeHookCleanupScriptPath = paths.CleanupScriptPath;
+        AcmeHookChallengeType = paths.ChallengeType;
+        AcmeHookBuilderFeedback = $"フック設定へ自動セットしました ({paths.ChallengeType}): create={paths.CreateScriptPath} / cleanup={paths.CleanupScriptPath}";
+        CertStatusFeedback = $"外部フック設定へ配置パスを反映しました ({paths.ChallengeType})";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+    }
+
+    /// <summary>
+    /// [CopyGeneratedHookFileAsync] 生成されたサンプルスクリプトの指定ファイル内容をクリップボードへコピーします。
+    /// </summary>
+    /// <param name="file">コピー対象の生成ファイル。</param>
+    [RelayCommand]
+    public async Task CopyGeneratedHookFileAsync(AcmeHookGeneratedFile? file)
+    {
+        if (file is null) return;
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(file.Content);
+        }
+
+        AcmeHookBuilderFeedback = $"{file.FileName} の内容をクリップボードへコピーしました。";
+        OperationFeedback = AcmeHookBuilderFeedback;
+    }
+
+    /// <summary>
+    /// [SaveGeneratedHookFileAsync] 生成されたサンプルスクリプトの指定ファイルを保存ダイアログ経由で保存します。
+    /// </summary>
+    /// <param name="file">保存対象の生成ファイル。</param>
+    [RelayCommand]
+    public async Task SaveGeneratedHookFileAsync(AcmeHookGeneratedFile? file)
+    {
+        if (file is null) return;
+        if (SaveTextFileAsync is null)
+        {
+            AcmeHookBuilderFeedback = "ファイル保存ダイアログは現在の環境では利用できません。";
+            return;
+        }
+
+        bool saved = await SaveTextFileAsync(file.FileName, file.Content);
+        if (saved)
+        {
+            AcmeHookBuilderFeedback = $"{file.FileName} を保存しました。";
+            OperationFeedback = AcmeHookBuilderFeedback;
+        }
+    }
+
+    /// <summary>
+    /// [ValidateCurrentAcmeWizardStep] 指定されたウィザードステップ番号の入力を検証します。
+    /// </summary>
+    private AcmeValidationResult ValidateCurrentAcmeWizardStep(int step)
+    {
+        IReadOnlyList<string> domains = TlsCertificateHelper.ParseCommaSeparatedDomains(AcmeDomainsText);
+        return step switch
+        {
+            1 => AcmeHookScriptGenerator.ValidateWizardStep1(
+                AcmeProvider,
+                AcmeCustomDirectoryUrl,
+                AcmeEmail,
+                AcmeEabKid,
+                AcmeEabHmacKey,
+                domains,
+                AcmeUsage),
+            2 => AcmeHookScriptGenerator.ValidateWizardStep2(AcmeChallengeType, domains),
+            3 => AcmeHookScriptGenerator.ValidateWizardStep3(
+                AcmeChallengeType,
+                new AcmeChallengeConfigModel(
+                    HttpPort: AcmeHttpPort,
+                    WebrootPath: AcmeWebrootPath,
+                    UseReverseProxyOnly: AcmeUseReverseProxyOnly,
+                    CreateScriptPath: AcmeHookCreateScriptPath,
+                    CleanupScriptPath: AcmeHookCleanupScriptPath,
+                    HookArguments: AcmeHookArguments,
+                    HookChallengeType: AcmeHookChallengeType),
+                domains),
+            _ => new AcmeValidationResult(true, []),
+        };
+    }
+
+    /// <summary>
+    /// [RebuildAcmeWizardSummary] Step 4 に表示する設定内容確認サマリー文字列を再構築します。
+    /// </summary>
+    private void RebuildAcmeWizardSummary()
+    {
+        IReadOnlyList<string> domains = TlsCertificateHelper.ParseCommaSeparatedDomains(AcmeDomainsText);
+        string caSummary = AcmeProvider == "Custom" ? $"Custom ({AcmeCustomDirectoryUrl.Trim()})" : AcmeProvider;
+        string challengeSummary = AcmeChallengeType switch
+        {
+            "Http01BuiltIn" => $"HTTP-01 内蔵待受 (ポート: {AcmeHttpPort})",
+            "Http01Webroot" => AcmeUseReverseProxyOnly ? "HTTP-01 リバースプロキシ専用" : $"HTTP-01 Webroot ({AcmeWebrootPath.Trim()})",
+            "Dns01Manual" => "DNS-01 手動 TXT レコード登録（2ステップ）",
+            "ExternalHook" => $"外部フックスクリプト ({AcmeHookChallengeType}: {AcmeHookCreateScriptPath.Trim()})",
+            _ => AcmeChallengeType,
+        };
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"CA プロバイダ : {caSummary}");
+        sb.AppendLine($"証明書表示名  : {(string.IsNullOrWhiteSpace(AcmeCertName) ? "（自動命名）" : AcmeCertName.Trim())}");
+        sb.AppendLine($"適用用途      : {AcmeUsage}");
+        sb.AppendLine($"連絡先メール  : {AcmeEmail.Trim()}");
+        sb.AppendLine($"対象ドメイン  : {(domains.Count > 0 ? string.Join(", ", domains) : "-")}");
+        sb.Append($"認証方式・詳細: {challengeSummary}");
+        if (AcmeChallengeType == "ExternalHook" && !string.IsNullOrWhiteSpace(AcmeHookCleanupScriptPath))
+        {
+            sb.Append($"\nCleanupフック : {AcmeHookCleanupScriptPath.Trim()}");
+        }
+        AcmeWizardSummaryText = sb.ToString();
+    }
+
+    /// <summary>
+    /// [RegenerateAcmeHookScripts] 現在のビルダー設定からサンプルスクリプト群を再生成してプレビューを更新します。
+    /// </summary>
+    public void RegenerateAcmeHookScripts()
+    {
+        var opts = new AcmeHookScriptOptions
+        {
+            DnsServer = HookDnsServer,
+            DnsZone = HookDnsZone,
+            TsigKeyPath = HookTsigKeyPath,
+            NsupdatePath = HookNsupdatePath,
+            HttpTransferMethod = HookHttpTransferMethod,
+            RemoteWebrootPath = HookRemoteWebrootPath,
+            ScpSshKeyPath = HookScpSshKeyPath,
+            TeraTermHost = HookTeraTermHost,
+            TeraTermPort = HookTeraTermPort,
+            TeraTermUsername = HookTeraTermUsername,
+            TeraTermAuthMode = HookTeraTermAuthMode,
+            TeraTermKeyFilePath = HookTeraTermKeyFilePath,
+            TeraTermMacroExePath = HookTeraTermMacroExePath,
+            TeraTermRemoteWebrootPath = HookTeraTermRemoteWebrootPath,
+            TeraTermRemoteTsigKeyPath = HookTeraTermRemoteTsigKeyPath,
+            GenericChallengeType = HookGenericChallengeType,
+        };
+
+        AcmeHookScriptResult res = AcmeHookScriptGenerator.Generate(AcmeHookSelectedTemplate, opts);
+        AcmeHookSecurityNotice = res.SecurityNotice;
+        GeneratedAcmeHookFiles.Clear();
+        foreach (AcmeHookGeneratedFile f in res.Files)
+        {
+            GeneratedAcmeHookFiles.Add(f);
+        }
+    }
+
+    partial void OnSelectedAcmeHookTemplateOptionChanged(AcmeHookTemplateOption value)
+    {
+        if (value is not null && !string.Equals(AcmeHookSelectedTemplate, value.Key, StringComparison.Ordinal))
+        {
+            AcmeHookSelectedTemplate = value.Key;
+        }
+    }
+
+    partial void OnAcmeHookSelectedTemplateChanged(string value)
+    {
+        AcmeHookTemplateOption? matched = AcmeHookTemplateOptions.FirstOrDefault(o => string.Equals(o.Key, value, StringComparison.Ordinal));
+        if (matched is not null && !Equals(SelectedAcmeHookTemplateOption, matched))
+        {
+            SelectedAcmeHookTemplateOption = matched;
+        }
+        RegenerateAcmeHookScripts();
+    }
+
+    partial void OnHookDnsServerChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookDnsZoneChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTsigKeyPathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookNsupdatePathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookHttpTransferMethodChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookRemoteWebrootPathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookScpSshKeyPathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermHostChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermPortChanged(int value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermUsernameChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermAuthModeChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermKeyFilePathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermMacroExePathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermRemoteWebrootPathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookTeraTermRemoteTsigKeyPathChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnHookGenericChallengeTypeChanged(string value) => RegenerateAcmeHookScripts();
+
+    /// <summary>
     /// [SubmitAcmeOrderAsync] ACME v2 無料証明書取得オーダーを送信し、結果に応じて発行反映または DNS-01 待機パネルを表示します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
@@ -5766,6 +6178,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task SubmitAcmeOrderAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        foreach (int step in new[] { 1, 2, 3 })
+        {
+            AcmeValidationResult check = ValidateCurrentAcmeWizardStep(step);
+            if (!check.IsValid)
+            {
+                AcmeWizardStep = step;
+                AcmeWizardStepError = string.Join("\n", check.Errors);
+                return;
+            }
+        }
+        AcmeWizardStepError = string.Empty;
         IsAcmeSubmitting = true;
         try
         {
@@ -7415,6 +7838,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             "SetupStep4" => SetupMountPhysicalPaths,
             "MountWizard" => MountWizardPhysicalPaths,
             "AcmeWebroot" => AcmeWebrootPath,
+            "AcmeHookDeploy" => AcmeHookDeployDirectory,
             _ => VfsPhysicalPathsText,
         };
 
@@ -7423,6 +7847,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
             AcmeWebrootPath = FolderBrowserSelectedPath.Trim();
             IsFolderBrowserOpen = false;
             OperationFeedback = $"Webroot パスを設定しました: {AcmeWebrootPath}";
+            return;
+        }
+
+        if (FolderBrowserTargetKey == "AcmeHookDeploy")
+        {
+            AcmeHookDeployDirectory = FolderBrowserSelectedPath.Trim();
+            IsFolderBrowserOpen = false;
+            OperationFeedback = $"配置先フォルダを設定しました: {AcmeHookDeployDirectory}";
             return;
         }
 

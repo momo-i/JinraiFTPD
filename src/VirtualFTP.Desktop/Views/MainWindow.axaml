@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="using:VirtualFTP.Core"
         xmlns:vm="using:VirtualFTP.Desktop.ViewModels"
         xmlns:svc="using:VirtualFTP.Desktop.Services"
         x:Class="VirtualFTP.Desktop.Views.MainWindow"
@@ -1522,76 +1523,335 @@
                 <Button Content="既存証明書を手動インポート" Command="{Binding SelectCertTabCommand}" CommandParameter="manual" />
               </StackPanel>
 
-              <!-- タブ 1: ACME v2 無料証明書取得 -->
-              <StackPanel Spacing="8" IsVisible="{Binding IsCertTabAcme}">
-                <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6">
-                  <TextBlock Text="注意: 動作テスト時は「LetsEncryptStaging」をご利用ください。本番環境にはレート制限があり、Revoke しても制限はリセットされません。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
-                </Border>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
-                  <StackPanel Grid.Column="0" Spacing="6">
-                    <TextBlock Text="CA プロバイダ:" FontSize="12" Foreground="#94A3B8" />
-                    <ComboBox ItemsSource="{Binding AcmeProviderOptions}" SelectedItem="{Binding AcmeProvider}" HorizontalAlignment="Stretch" />
-                    <StackPanel Spacing="4" IsVisible="{Binding IsAcmeCustomCa}">
-                      <TextBlock Text="カスタム ACME Directory URL:" FontSize="12" Foreground="#94A3B8" />
-                      <TextBox Watermark="https://ca.example.com/acme/directory" Text="{Binding AcmeCustomDirectoryUrl}" />
-                    </StackPanel>
-                    <StackPanel Spacing="4" IsVisible="{Binding IsAcmeZeroSsl}">
-                      <TextBlock Text="ZeroSSL EAB KID / HMAC Key:" FontSize="12" Foreground="#94A3B8" />
-                      <TextBox Watermark="EAB Key Identifier" Text="{Binding AcmeEabKid}" />
-                      <TextBox Watermark="EAB HMAC Key (Base64Url)" PasswordChar="*" Text="{Binding AcmeEabHmacKey}" />
-                    </StackPanel>
-                    <TextBox Watermark="証明書表示名（空欄時は自動命名）" Text="{Binding AcmeCertName}" />
-                    <TextBox Watermark="連絡先メールアドレス (例: admin@example.com)" Text="{Binding AcmeEmail}" />
-                    <TextBox Watermark="ドメイン名（カンマ区切り 例: ftp.example.com, files.example.com）" Text="{Binding AcmeDomainsText}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="1" Spacing="6">
-                    <TextBlock Text="適用用途:" FontSize="12" Foreground="#94A3B8" />
-                    <ComboBox ItemsSource="{Binding CertUsageOptions}" SelectedItem="{Binding AcmeUsage}" HorizontalAlignment="Stretch" />
-                    <TextBlock Text="チャレンジ（ドメイン認証）方式:" FontSize="12" Foreground="#94A3B8" />
-                    <ComboBox ItemsSource="{Binding AcmeChallengeTypeOptions}" SelectedItem="{Binding AcmeChallengeType}" HorizontalAlignment="Stretch" />
+              <!-- タブ 1: ACME v2 無料証明書取得 4ステップウィザード -->
+              <StackPanel Spacing="10" IsVisible="{Binding IsCertTabAcme}">
+                <!-- 上部ステップインジケーター -->
+                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+                  <Button Grid.Column="0" HorizontalAlignment="Stretch" Padding="8,6"
+                          Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="1"
+                          Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold"
+                          IsVisible="{Binding IsAcmeWizardStep1}" Content="1. CA ＆ 基本情報" />
+                  <Button Grid.Column="0" HorizontalAlignment="Stretch" Padding="8,6"
+                          Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="1"
+                          Background="#064E3B" Foreground="#86EFAC"
+                          IsVisible="{Binding !IsAcmeWizardStep1}" Content="1. CA ＆ 基本情報" />
 
-                    <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsAcmeHttpBuiltIn}">
-                      <StackPanel Spacing="4">
-                        <TextBlock Text="HTTP-01（内蔵待受）待受ポート:" FontSize="12" Foreground="#94A3B8" />
-                        <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding AcmeHttpPort}" Width="140" HorizontalAlignment="Left" />
-                        <TextBlock Text="認証時のみ一時リスナーを起動し /.well-known/acme-challenge/{token} へ応答します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
-                      </StackPanel>
-                    </Border>
+                  <Button Grid.Column="1" HorizontalAlignment="Stretch" Padding="8,6"
+                          Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="2"
+                          Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold"
+                          IsVisible="{Binding IsAcmeWizardStep2}" Content="2. 認証方式の選択" />
+                  <Button Grid.Column="1" HorizontalAlignment="Stretch" Padding="8,6"
+                          Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="2"
+                          Background="#0F172A" Foreground="#CBD5E1"
+                          IsVisible="{Binding !IsAcmeWizardStep2}" Content="2. 認証方式の選択" />
 
-                    <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsAcmeHttpWebroot}">
-                      <StackPanel Spacing="6">
-                        <TextBlock Text="Webroot / 共有フォルダパス (例: \\web-pc\webroot):" FontSize="12" Foreground="#94A3B8" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                          <TextBox Grid.Column="0" Watermark="C:\inetpub\wwwroot または \\web-pc\webroot" Text="{Binding AcmeWebrootPath}" />
-                          <Button Grid.Column="1" Content="＋" Padding="10,4" FontWeight="Bold" ToolTip.Tip="サーバー上のフォルダを参照して追加" Command="{Binding OpenFolderBrowserCommand}" CommandParameter="AcmeWebroot" />
-                        </Grid>
-                        <CheckBox Content="リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する" IsChecked="{Binding AcmeUseReverseProxyOnly}" />
-                      </StackPanel>
-                    </Border>
+                  <Button Grid.Column="2" HorizontalAlignment="Stretch" Padding="8,6"
+                          Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="3"
+                          Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold"
+                          IsVisible="{Binding IsAcmeWizardStep3}" Content="3. 方式別の詳細設定" />
+                  <Button Grid.Column="2" HorizontalAlignment="Stretch" Padding="8,6"
+                          Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="3"
+                          Background="#0F172A" Foreground="#CBD5E1"
+                          IsVisible="{Binding !IsAcmeWizardStep3}" Content="3. 方式別の詳細設定" />
 
-                    <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsAcmeDnsManual}">
-                      <TextBlock Text="DNS-01 手動 2 ステップ: まず取得ボタンを押下して表示された _acme-challenge.&lt;domain&gt; TXT レコードを DNS へ登録し、その後「DNS 登録完了・検証を実行」を押してください。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
-                    </Border>
-
-                    <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsAcmeExternalHook}">
-                      <StackPanel Spacing="6">
-                        <ComboBox ItemsSource="{Binding HookChallengeTypeOptions}" SelectedItem="{Binding AcmeHookChallengeType}" Width="140" />
-                        <TextBox Watermark="認証開始フック (create スクリプト / 実行ファイルパス)" Text="{Binding AcmeHookCreateScriptPath}" />
-                        <TextBox Watermark="クリーンアップフック (cleanup パス・任意)" Text="{Binding AcmeHookCleanupScriptPath}" />
-                        <TextBox Watermark="追加引数テンプレート（任意）" Text="{Binding AcmeHookArguments}" />
-                        <TextBlock Text="環境変数: JINRAI_ACME_DOMAIN / JINRAI_ACME_TOKEN / JINRAI_ACME_VALUE / JINRAI_ACME_CHALLENGE_TYPE" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
-                      </StackPanel>
-                    </Border>
-
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <CheckBox Content="自動更新を有効にする（更新残日数:）" IsChecked="{Binding AcmeAutoRenewEnabled}" IsEnabled="{Binding CanToggleAcmeAutoRenew}" />
-                      <NumericUpDown Minimum="1" Maximum="90" Value="{Binding AcmeRenewBeforeDays}" Width="100" />
-                    </StackPanel>
-                    <CheckBox Content="取得完了後すぐに適用する" IsChecked="{Binding AcmeApplyImmediately}" />
-                  </StackPanel>
+                  <Button Grid.Column="3" HorizontalAlignment="Stretch" Padding="8,6"
+                          Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold"
+                          IsVisible="{Binding IsAcmeWizardStep4}" Content="4. 更新設定 ＆ 確認・実行" />
+                  <Button Grid.Column="3" HorizontalAlignment="Stretch" Padding="8,6"
+                          Background="#0F172A" Foreground="#CBD5E1"
+                          IsVisible="{Binding !IsAcmeWizardStep4}" Content="4. 更新設定 ＆ 確認・実行" />
                 </Grid>
 
-                <Button Content="無料証明書を取得する" Command="{Binding SubmitAcmeOrderCommand}" IsEnabled="{Binding CanAdminister}" />
+                <!-- ウィザード内インライン検証エラー -->
+                <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasAcmeWizardStepError}">
+                  <TextBlock Text="{Binding AcmeWizardStepError}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Step 1: CA ＆ 基本情報 -->
+                <StackPanel Spacing="8" IsVisible="{Binding IsAcmeWizardStep1}">
+                  <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                    <TextBlock Text="レート制限のご注意: 動作テスト時は「LetsEncryptStaging」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効 (Revoke) しても本番レート制限はリセットされません。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                    <StackPanel Grid.Column="0" Spacing="6">
+                      <TextBlock Text="CA プロバイダ:" FontSize="12" Foreground="#94A3B8" />
+                      <ComboBox ItemsSource="{Binding AcmeProviderOptions}" SelectedItem="{Binding AcmeProvider}" HorizontalAlignment="Stretch" />
+                      <StackPanel Spacing="4" IsVisible="{Binding IsAcmeCustomCa}">
+                        <TextBlock Text="カスタム ACME Directory URL:" FontSize="12" Foreground="#94A3B8" />
+                        <TextBox Watermark="https://ca.example.com/acme/directory" Text="{Binding AcmeCustomDirectoryUrl}" />
+                      </StackPanel>
+                      <StackPanel Spacing="4" IsVisible="{Binding IsAcmeZeroSsl}">
+                        <TextBlock Text="ZeroSSL EAB KID / HMAC Key:" FontSize="12" Foreground="#94A3B8" />
+                        <TextBox Watermark="EAB Key Identifier" Text="{Binding AcmeEabKid}" />
+                        <TextBox Watermark="EAB HMAC Key (Base64Url)" PasswordChar="*" Text="{Binding AcmeEabHmacKey}" />
+                      </StackPanel>
+                      <TextBlock Text="適用用途:" FontSize="12" Foreground="#94A3B8" />
+                      <ComboBox ItemsSource="{Binding CertUsageOptions}" SelectedItem="{Binding AcmeUsage}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                      <TextBlock Text="証明書表示名（空欄時は自動命名）:" FontSize="12" Foreground="#94A3B8" />
+                      <TextBox Watermark="例: Let's Encrypt 本番 FTPS" Text="{Binding AcmeCertName}" />
+                      <TextBlock Text="連絡先メールアドレス（必須）:" FontSize="12" Foreground="#94A3B8" />
+                      <TextBox Watermark="admin@example.com" Text="{Binding AcmeEmail}" />
+                      <TextBlock Text="対象ドメイン名（必須・カンマ区切りで複数指定可）:" FontSize="12" Foreground="#94A3B8" />
+                      <TextBox Watermark="ftp.example.com, files.example.com" Text="{Binding AcmeDomainsText}" />
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+
+                <!-- Step 2: 認証（チャレンジ）方式の選択 -->
+                <StackPanel Spacing="8" IsVisible="{Binding IsAcmeWizardStep2}">
+                  <TextBlock Text="サーバーのネットワーク構成に合わせて、ドメイン所有権の確認（チャレンジ）方式を選択してください。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                    <Border Grid.Row="0" Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                      <StackPanel Spacing="4">
+                        <RadioButton GroupName="DesktopAcmeChallenge"
+                                     IsChecked="{Binding IsChallengeHttp01BuiltIn, Mode=OneWay}"
+                                     Command="{Binding SelectAcmeChallengeCommand}"
+                                     CommandParameter="Http01BuiltIn"
+                                     Content="① HTTP-01（内蔵待受）"
+                                     FontWeight="Bold" />
+                        <TextBlock Text="推奨環境: 自 PC でポート 80 を受けられる環境向け。認証時のみ一時リスナーを起動し /.well-known/acme-challenge/{token} へ応答します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                    <Border Grid.Row="0" Grid.Column="1" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                      <StackPanel Spacing="4">
+                        <RadioButton GroupName="DesktopAcmeChallenge"
+                                     IsChecked="{Binding IsChallengeHttp01Webroot, Mode=OneWay}"
+                                     Command="{Binding SelectAcmeChallengeCommand}"
+                                     CommandParameter="Http01Webroot"
+                                     Content="② HTTP-01（Webroot / 共有フォルダ配置）"
+                                     FontWeight="Bold" />
+                        <TextBlock Text="推奨環境: NAT 内の別 Web サーバ（共有フォルダ配置・リバースプロキシ転送）向け。検証ファイルを自動配置・削除します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                      <StackPanel Spacing="4">
+                        <RadioButton GroupName="DesktopAcmeChallenge"
+                                     IsChecked="{Binding IsChallengeDns01Manual, Mode=OneWay}"
+                                     Command="{Binding SelectAcmeChallengeCommand}"
+                                     CommandParameter="Dns01Manual"
+                                     Content="③ DNS-01（手動 TXT レコード登録・2ステップ）"
+                                     FontWeight="Bold" />
+                        <TextBlock Text="推奨環境: ポート 80 開放不要・ワイルドカード可・手動 2 ステップ方式。表示される TXT 値を DNS へ登録後、検証を実行します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Grid.Column="1" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                      <StackPanel Spacing="4">
+                        <RadioButton GroupName="DesktopAcmeChallenge"
+                                     IsChecked="{Binding IsChallengeExternalHook, Mode=OneWay}"
+                                     Command="{Binding SelectAcmeChallengeCommand}"
+                                     CommandParameter="ExternalHook"
+                                     Content="④ 外部フックスクリプト（DNS-01 / HTTP-01 自動連携）"
+                                     FontWeight="Bold" />
+                        <TextBlock Text="推奨環境: NAT 内の別 DNS / Web サーバへ自動反映したい環境向け。PowerShell や Tera Term マクロ等で自動連携します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </StackPanel>
+
+                <!-- Step 3: 方式別の詳細設定 -->
+                <StackPanel Spacing="8" IsVisible="{Binding IsAcmeWizardStep3}">
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeHttpBuiltIn}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="HTTP-01（内蔵待受）設定" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="待受ポート (1〜65535):" FontSize="12" Foreground="#94A3B8" />
+                      <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding AcmeHttpPort}" Width="140" HorizontalAlignment="Left" />
+                      <TextBlock Text="認証時のみ一時リスナーを起動し /.well-known/acme-challenge/{token} へ応答します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeHttpWebroot}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="HTTP-01（Webroot / 共有フォルダ配置）設定" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="Webroot / 共有フォルダパス (例: \\web-pc\webroot):" FontSize="12" Foreground="#94A3B8" />
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Watermark="C:\inetpub\wwwroot または \\web-pc\webroot" Text="{Binding AcmeWebrootPath}" />
+                        <Button Grid.Column="1" Content="＋" Padding="10,4" FontWeight="Bold" ToolTip.Tip="サーバー上のフォルダを参照して追加" Command="{Binding OpenFolderBrowserCommand}" CommandParameter="AcmeWebroot" />
+                      </Grid>
+                      <CheckBox Content="リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する" IsChecked="{Binding AcmeUseReverseProxyOnly}" />
+                    </StackPanel>
+                  </Border>
+
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeDnsManual}">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="DNS-01（手動 TXT レコード登録・2 ステップ）" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="追加の事前設定はありません。Step 4 で実行すると表示される _acme-challenge.&lt;domain&gt; TXT レコードを DNS へ登録し、その後「DNS 登録完了・検証を実行」を押してください。" FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeExternalHook}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="外部フックスクリプト詳細設定" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="モード A: 既存スクリプトパスを直接指定" Command="{Binding SetAcmeHookModeCommand}" CommandParameter="Direct" />
+                        <Button Content="モード B: サンプルスクリプト生成ビルダー" Command="{Binding SetAcmeHookModeCommand}" CommandParameter="Builder" />
+                      </StackPanel>
+
+                      <!-- モード A: 直接パス指定 -->
+                      <StackPanel Spacing="6" IsVisible="{Binding IsAcmeHookDirectMode}">
+                        <TextBlock Text="チャレンジ種別:" FontSize="12" Foreground="#94A3B8" />
+                        <ComboBox ItemsSource="{Binding HookChallengeTypeOptions}" SelectedItem="{Binding AcmeHookChallengeType}" Width="140" />
+                        <TextBlock Text="認証開始フック (create スクリプト / 実行ファイル・必須):" FontSize="12" Foreground="#94A3B8" />
+                        <TextBox Watermark="例: C:\JinraiFTPD\scripts\acme-create.ps1" Text="{Binding AcmeHookCreateScriptPath}" />
+                        <TextBlock Text="クリーンアップフック (cleanup パス・任意):" FontSize="12" Foreground="#94A3B8" />
+                        <TextBox Watermark="例: C:\JinraiFTPD\scripts\acme-cleanup.ps1" Text="{Binding AcmeHookCleanupScriptPath}" />
+                        <TextBlock Text="追加引数テンプレート（任意）:" FontSize="12" Foreground="#94A3B8" />
+                        <TextBox Watermark="例: -Domain {domain} -Value {value}" Text="{Binding AcmeHookArguments}" />
+                        <TextBlock Text="実行時環境変数: JINRAI_ACME_DOMAIN / JINRAI_ACME_TOKEN / JINRAI_ACME_VALUE / JINRAI_ACME_CHALLENGE_TYPE" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      </StackPanel>
+
+                      <!-- モード B: サンプルスクリプト生成ビルダー -->
+                      <StackPanel Spacing="8" IsVisible="{Binding IsAcmeHookBuilderMode}">
+                        <TextBlock Text="サンプルテンプレート選択:" FontSize="12" Foreground="#94A3B8" />
+                        <ComboBox ItemsSource="{Binding AcmeHookTemplateOptions}" SelectedItem="{Binding SelectedAcmeHookTemplateOption}" HorizontalAlignment="Stretch">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AcmeHookTemplateOption">
+                              <TextBlock Text="{Binding DisplayName}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <!-- Windows DNS / BIND パラメーター -->
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding IsHookTplWinOrBind}">
+                          <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="DNS サーバー名 / IP:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookDnsServer}" />
+                            <TextBlock Text="TSIG 秘密鍵パス:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplBindNsupdate}" />
+                            <TextBox Text="{Binding HookTsigKeyPath}" IsVisible="{Binding IsHookTplBindNsupdate}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="DNS ゾーン名:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookDnsZone}" />
+                            <TextBlock Text="nsupdate 実行ファイルパス:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplBindNsupdate}" />
+                            <TextBox Text="{Binding HookNsupdatePath}" IsVisible="{Binding IsHookTplBindNsupdate}" />
+                          </StackPanel>
+                        </Grid>
+
+                        <!-- HTTP-01 別 Web サーバ転送パラメーター -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsHookTplHttpRemoteTransfer}">
+                          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="4">
+                              <TextBlock Text="転送方式 (Smb / Scp):" FontSize="12" Foreground="#94A3B8" />
+                              <ComboBox ItemsSource="{Binding HookHttpTransferMethodOptions}" SelectedItem="{Binding HookHttpTransferMethod}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                              <TextBlock Text="転送先 Webroot パス (例: \\web-pc\webroot):" FontSize="12" Foreground="#94A3B8" />
+                              <TextBox Text="{Binding HookRemoteWebrootPath}" />
+                            </StackPanel>
+                          </Grid>
+                          <StackPanel Spacing="4" IsVisible="{Binding IsHookHttpScp}">
+                            <TextBlock Text="SSH 秘密鍵ファイルパス:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookScpSshKeyPath}" />
+                          </StackPanel>
+                        </StackPanel>
+
+                        <!-- Tera Term マクロ パラメーター -->
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding IsHookTplAnyTeraTerm}">
+                          <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="接続先 SSH ホスト名 / IP:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookTeraTermHost}" />
+                            <TextBlock Text="SSH ユーザー名:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookTeraTermUsername}" />
+                            <TextBlock Text="秘密鍵ファイルパス:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTeraTermKeyFile}" />
+                            <TextBox Text="{Binding HookTeraTermKeyFilePath}" IsVisible="{Binding IsHookTeraTermKeyFile}" />
+                            <TextBlock Text="リモート Webroot パス:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplTeraTermHttp01}" />
+                            <TextBox Text="{Binding HookTeraTermRemoteWebrootPath}" IsVisible="{Binding IsHookTplTeraTermHttp01}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="SSH ポート:" FontSize="12" Foreground="#94A3B8" />
+                            <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding HookTeraTermPort}" Width="120" HorizontalAlignment="Left" />
+                            <TextBlock Text="SSH 認証方式 (KeyFile 推奨 / Password):" FontSize="12" Foreground="#94A3B8" />
+                            <ComboBox ItemsSource="{Binding HookTeraTermAuthModeOptions}" SelectedItem="{Binding HookTeraTermAuthMode}" HorizontalAlignment="Stretch" />
+                            <TextBlock Text="ttpmacro.exe パス:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookTeraTermMacroExePath}" />
+                            <TextBlock Text="リモート TSIG 鍵パス（任意）:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplTeraTermDns01}" />
+                            <TextBox Text="{Binding HookTeraTermRemoteTsigKeyPath}" IsVisible="{Binding IsHookTplTeraTermDns01}" />
+                          </StackPanel>
+                        </Grid>
+
+                        <!-- 汎用カスタム パラメーター -->
+                        <StackPanel Spacing="4" IsVisible="{Binding IsHookTplGenericCustom}">
+                          <TextBlock Text="想定チャレンジ種別:" FontSize="12" Foreground="#94A3B8" />
+                          <ComboBox ItemsSource="{Binding HookChallengeTypeOptions}" SelectedItem="{Binding HookGenericChallengeType}" Width="140" />
+                        </StackPanel>
+
+                        <!-- セキュリティ注意バナー -->
+                        <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                          <TextBlock Text="{Binding AcmeHookSecurityNotice}" Foreground="#FDE68A" FontSize="11" TextWrapping="Wrap" />
+                        </Border>
+
+                        <!-- 配置先フォルダ指定＆自動セット -->
+                        <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+                          <StackPanel Spacing="6">
+                            <TextBlock Text="サーバー側配置先フォルダ（保存先パスから create / cleanup パスを自動セット）:" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                              <TextBox Grid.Column="0" Text="{Binding AcmeHookDeployDirectory}" Watermark="C:\JinraiFTPD\scripts" />
+                              <Button Grid.Column="1" Content="＋" Padding="10,4" FontWeight="Bold" ToolTip.Tip="サーバー上のフォルダを参照" Command="{Binding OpenFolderBrowserCommand}" CommandParameter="AcmeHookDeploy" />
+                              <Button Grid.Column="2" Content="配置先パスをフック設定へ自動セット" Command="{Binding ApplyHookDeployPathsCommand}" />
+                            </Grid>
+                            <TextBlock Text="{Binding AcmeHookBuilderFeedback}" Foreground="#86EFAC" FontSize="11" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Border>
+
+                        <!-- 生成ファイル一覧プレビュー -->
+                        <ItemsControl ItemsSource="{Binding GeneratedAcmeHookFiles}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="core:AcmeHookGeneratedFile">
+                              <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8">
+                                <StackPanel Spacing="6">
+                                  <DockPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" DockPanel.Dock="Right">
+                                      <Button Content="コピー" Padding="8,3" FontSize="11"
+                                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CopyGeneratedHookFileCommand}"
+                                              CommandParameter="{Binding}" />
+                                      <Button Content="保存" Padding="8,3" FontSize="11"
+                                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SaveGeneratedHookFileCommand}"
+                                              CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                    <StackPanel Spacing="2">
+                                      <TextBlock Text="{Binding FileName}" FontFamily="Consolas" FontWeight="Bold" Foreground="#7DD3FC" FontSize="12" />
+                                      <TextBlock Text="{Binding Description}" Foreground="#94A3B8" FontSize="11" />
+                                    </StackPanel>
+                                  </DockPanel>
+                                  <TextBox Text="{Binding Content, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="11" MaxHeight="160" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+
+                <!-- Step 4: 更新設定 ＆ 確認・実行 -->
+                <StackPanel Spacing="10" IsVisible="{Binding IsAcmeWizardStep4}">
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="自動更新・適用オプション" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <CheckBox Content="自動更新を有効にする（更新残日数:）" IsChecked="{Binding AcmeAutoRenewEnabled}" IsEnabled="{Binding CanToggleAcmeAutoRenew}" />
+                        <NumericUpDown Minimum="1" Maximum="90" Value="{Binding AcmeRenewBeforeDays}" Width="100" />
+                      </StackPanel>
+                      <CheckBox Content="取得完了後すぐに適用する" IsChecked="{Binding AcmeApplyImmediately}" />
+                    </StackPanel>
+                  </Border>
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="入力内容の確認サマリー" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="{Binding AcmeWizardSummaryText}" FontFamily="Consolas" FontSize="12" Foreground="#E2E8F0" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                  <Button Content="無料証明書を取得する" Command="{Binding SubmitAcmeOrderCommand}" IsEnabled="{Binding CanAdminister}" HorizontalAlignment="Left" />
+                </StackPanel>
+
+                <!-- ウィザードフッター -->
+                <DockPanel>
+                  <Button DockPanel.Dock="Left" Content="← 戻る" Command="{Binding AcmeWizardPrevCommand}" IsVisible="{Binding CanAcmeWizardGoBack}" />
+                  <Button DockPanel.Dock="Right" Content="次へ →" Command="{Binding AcmeWizardNextCommand}" IsVisible="{Binding CanAcmeWizardGoNext}" />
+                  <TextBlock Text="{Binding AcmeWizardStepLabel}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                </DockPanel>
 
                 <!-- DNS-01 手動待機パネル -->
                 <Border Background="#0F172A" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasPendingDnsChallenges}">
