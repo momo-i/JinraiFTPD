@@ -428,6 +428,69 @@ public sealed record DesktopZeroSslEabResult(
     string EabHmacKey);
 
 /// <summary>
+/// ACME ウィザードの入力内容・外部フックビルダー設定を保持する DTO レコードです。
+/// </summary>
+public sealed record DesktopAcmeWizardPayload(
+    string AcmeProvider = "LetsEncrypt",
+    string CustomDirectoryUrl = "",
+    string Usage = "Ftps",
+    string CertName = "",
+    string Email = "",
+    string DomainsText = "",
+    string ChallengeType = "Http01BuiltIn",
+    int HttpPort = 80,
+    string WebrootPath = "",
+    bool UseReverseProxyOnly = false,
+    bool IsHookBuilderMode = false,
+    string HookChallengeType = "dns-01",
+    string HookCreateScriptPath = "",
+    string HookCleanupScriptPath = "",
+    string HookArguments = "",
+    string HookSelectedTemplate = "WindowsDns",
+    string HookDnsServer = "192.168.1.10",
+    string HookDnsZone = "example.com",
+    string HookTsigKeyPath = @"C:\JinraiFTPD\keys\acme-tsig.key",
+    string HookNsupdatePath = @"C:\Program Files\ISC BIND 9\bin\nsupdate.exe",
+    string HookHttpTransferMethod = "Smb",
+    string HookRemoteWebrootPath = @"\\web-pc\webroot",
+    string HookScpSshKeyPath = @"C:\JinraiFTPD\keys\id_ed25519",
+    string HookTeraTermHost = "192.168.1.20",
+    int HookTeraTermPort = 22,
+    string HookTeraTermUsername = "acme",
+    string HookTeraTermAuthMode = "KeyFile",
+    string HookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519",
+    string HookTeraTermMacroExePath = @"C:\Program Files\teraterm5\ttpmacro.exe",
+    string HookTeraTermRemoteWebrootPath = "/var/www/html",
+    string HookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key",
+    string HookGenericChallengeType = "dns-01",
+    string HookDeployDirectory = @"C:\JinraiFTPD\scripts",
+    bool AutoRenewEnabled = true,
+    int RenewBeforeDays = 30,
+    bool ApplyImmediately = true);
+
+/// <summary>
+/// ACME ウィザードドラフト取得 API（GET /api/v1/certificates/acme/wizard-draft）の応答レコードです。
+/// </summary>
+public sealed record DesktopAcmeWizardDraftResponse(
+    bool HasDraft,
+    int CurrentStep,
+    DesktopAcmeWizardPayload? Payload,
+    string? EabKid,
+    string? EabHmacKey,
+    Guid? PendingCertificateId,
+    IReadOnlyList<DesktopPendingDnsChallenge> PendingDnsChallenges,
+    DateTimeOffset? UpdatedAtUtc,
+    bool HasSavedZeroSslEab = false,
+    string? SavedZeroSslEabKid = null,
+    string? SavedZeroSslEabHmacKey = null);
+
+/// <summary>
+/// ACME ウィザードドラフト保存 API（PUT /api/v1/certificates/acme/wizard-draft）の応答レコードです。
+/// </summary>
+public sealed record DesktopAcmeWizardDraftSaveResponse(
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
 /// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
 /// </summary>
 public sealed record DesktopAdminUser(
@@ -2017,6 +2080,71 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopZeroSslEabResult>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [GetAcmeWizardDraftAsync] 保存済み ACME ウィザードドラフトおよび再利用可能 ZeroSSL EAB を取得します。
+    /// </summary>
+    public async Task<DesktopAcmeWizardDraftResponse?> GetAcmeWizardDraftAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.GetAsync("/api/v1/certificates/acme/wizard-draft", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAcmeWizardDraftResponse>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [SaveAcmeWizardDraftAsync] 現在の ACME ウィザードドラフトをサーバーへ保存（Upsert）します。
+    /// </summary>
+    public async Task<DesktopAcmeWizardDraftSaveResponse?> SaveAcmeWizardDraftAsync(
+        int currentStep,
+        DesktopAcmeWizardPayload payload,
+        string? eabKid,
+        string? eabHmacKey,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PutAsJsonAsync(
+                "/api/v1/certificates/acme/wizard-draft",
+                new { currentStep, payload, eabKid, eabHmacKey },
+                ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAcmeWizardDraftSaveResponse>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [DeleteAcmeWizardDraftAsync] 保存済み ACME ウィザードドラフトおよび待機中の DNS-01 チャレンジを中止・削除します。
+    /// </summary>
+    public async Task<bool> DeleteAcmeWizardDraftAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.DeleteAsync("/api/v1/certificates/acme/wizard-draft", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>

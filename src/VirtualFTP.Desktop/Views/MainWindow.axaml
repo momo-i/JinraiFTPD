@@ -1525,6 +1525,28 @@
 
               <!-- タブ 1: ACME v2 無料証明書取得 4ステップウィザード -->
               <StackPanel Spacing="10" IsVisible="{Binding IsCertTabAcme}">
+                <!-- ドラフト再開バナー ＆ 自動保存／中止ツールバー -->
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding AcmeWizardAutoSaveStatusText}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" />
+                    <Button Content="ウィザードを中止" Padding="10,4" FontSize="11" Background="#991B1B" Foreground="#FFFFFF" Command="{Binding RequestAbortAcmeWizardCommand}" />
+                  </StackPanel>
+                  <Border Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,8,0" IsVisible="{Binding HasAcmeWizardResumeBanner}">
+                    <TextBlock Text="{Binding AcmeWizardResumeBannerText}" Foreground="#BAE6FD" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                </DockPanel>
+
+                <!-- ウィザード中止確認パネル -->
+                <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeWizardAbortConfirmOpen}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="入力中のウィザード情報および待機中の DNS-01 チャレンジを破棄して最初からやり直しますか？" Foreground="#FECACA" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="破棄して最初からやり直す" Background="#DC2626" Foreground="#FFFFFF" Command="{Binding ConfirmAbortAcmeWizardCommand}" />
+                      <Button Content="キャンセル" Command="{Binding CancelAbortAcmeWizardCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+
                 <!-- 上部ステップインジケーター -->
                 <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
                   <Button Grid.Column="0" HorizontalAlignment="Stretch" Padding="8,6"
@@ -1606,10 +1628,14 @@
                                        PasswordChar="*"
                                        Text="{Binding ZeroSslApiKey}"
                                        IsVisible="{Binding IsZeroSslEabApiKeyMode}" />
-                              <Button Content="{Binding ZeroSslEabFetchButtonText}"
-                                      Command="{Binding FetchZeroSslEabCommand}"
-                                      IsEnabled="{Binding CanFetchZeroSslEab}"
-                                      HorizontalAlignment="Left" />
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="{Binding ZeroSslEabFetchButtonText}"
+                                        Command="{Binding FetchZeroSslEabCommand}"
+                                        IsEnabled="{Binding CanFetchZeroSslEab}" />
+                                <Button Content="前回の EAB を再利用"
+                                        Command="{Binding ReuseSavedZeroSslEabCommand}"
+                                        IsVisible="{Binding HasSavedZeroSslEab}" />
+                              </StackPanel>
                               <Border Background="{Binding ZeroSslEabFetchMessageBackground}"
                                       BorderBrush="{Binding ZeroSslEabFetchMessageBorder}"
                                       BorderThickness="1"

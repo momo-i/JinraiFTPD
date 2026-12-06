@@ -31,6 +31,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
     public DbSet<AdminCredentialEntity> AdminCredentials => Set<AdminCredentialEntity>();
     public DbSet<AdminWebAuthnCredentialEntity> AdminWebAuthnCredentials => Set<AdminWebAuthnCredentialEntity>();
     public DbSet<CertificateEntity> Certificates => Set<CertificateEntity>();
+    public DbSet<AcmeWizardDraftEntity> AcmeWizardDrafts => Set<AcmeWizardDraftEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
 
@@ -53,6 +54,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         ConfigureAdminCredentials(modelBuilder);
         ConfigureAdminWebAuthnCredentials(modelBuilder);
         ConfigureCertificates(modelBuilder);
+        ConfigureAcmeWizardDrafts(modelBuilder);
         ConfigureSettings(modelBuilder);
         ConfigureAuditLogs(modelBuilder);
 
@@ -181,6 +183,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             """,
             ct);
 
+        // ExecuteSqlRawAsync が string.Format を通すため SQL リテラルの {} は {{}} でエスケープする
         await Database.ExecuteSqlRawAsync(
             """
             CREATE TABLE IF NOT EXISTS "admin_webauthn_credentials" (
@@ -198,6 +201,16 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             );
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_admin_webauthn_credentials_credential_id" ON "admin_webauthn_credentials" ("credential_id");
             CREATE INDEX IF NOT EXISTS "IX_admin_webauthn_credentials_admin_user_id" ON "admin_webauthn_credentials" ("admin_user_id");
+            CREATE TABLE IF NOT EXISTS "acme_wizard_drafts" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_acme_wizard_drafts" PRIMARY KEY,
+                "current_step" INTEGER NOT NULL DEFAULT 1,
+                "wizard_payload_json" TEXT NOT NULL DEFAULT '{{}}',
+                "protected_eab_kid" TEXT NULL,
+                "protected_eab_hmac_key" TEXT NULL,
+                "pending_certificate_id" TEXT NULL,
+                "pending_challenge_json" TEXT NULL,
+                "updated_at_utc" TEXT NOT NULL
+            );
             """,
             ct);
     }
@@ -552,6 +565,27 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             b.Property(x => x.IsActiveForFtps).HasColumnName("is_active_for_ftps").HasDefaultValue(false);
             b.Property(x => x.IsActiveForManagement).HasColumnName("is_active_for_management").HasDefaultValue(false);
             b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureAcmeWizardDrafts] <see cref="AcmeWizardDraftEntity"/> のテーブルおよびカラム構成を定義します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureAcmeWizardDrafts(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AcmeWizardDraftEntity>(b =>
+        {
+            b.ToTable("acme_wizard_drafts");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").HasMaxLength(64);
+            b.Property(x => x.CurrentStep).HasColumnName("current_step");
+            b.Property(x => x.WizardPayloadJson).HasColumnName("wizard_payload_json").IsRequired();
+            b.Property(x => x.ProtectedEabKid).HasColumnName("protected_eab_kid");
+            b.Property(x => x.ProtectedEabHmacKey).HasColumnName("protected_eab_hmac_key");
+            b.Property(x => x.PendingCertificateId).HasColumnName("pending_certificate_id");
+            b.Property(x => x.PendingChallengeJson).HasColumnName("pending_challenge_json");
             b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
         });
     }

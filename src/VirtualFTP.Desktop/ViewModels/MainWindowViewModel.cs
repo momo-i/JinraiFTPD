@@ -1649,6 +1649,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _pendingDnsBind9ZoneText = string.Empty;
     [ObservableProperty] private string _pendingDnsDigVerifyCommand = string.Empty;
 
+    // ACME ウィザード ドラフト自動保存・再開・中止・再利用 EAB 状態
+    private bool _suppressAcmeDraftAutoSave;
+    private CancellationTokenSource? _acmeDraftDebounceCts;
+    private DateTimeOffset? _acmeWizardResumedAtUtc;
+    private DateTimeOffset? _acmeWizardLastSavedAtUtc;
+    private string? _savedZeroSslEabKid;
+    private string? _savedZeroSslEabHmacKey;
+
+    /// <summary>自動保存デバウンス待機時間（規定: 900ms、単体テストで短縮可能）。</summary>
+    public TimeSpan AcmeDraftAutoSaveDebounceDelay { get; set; } = TimeSpan.FromMilliseconds(900);
+
+    [ObservableProperty] private bool _hasAcmeWizardResumeBanner;
+    [ObservableProperty] private string _acmeWizardResumeBannerText = string.Empty;
+    [ObservableProperty] private string _acmeWizardAutoSaveStatusText = string.Empty;
+    [ObservableProperty] private bool _isAcmeWizardAbortConfirmOpen;
+    [ObservableProperty] private bool _hasSavedZeroSslEab;
+
     // 失効確認モーダル状態
     [ObservableProperty] private bool _isCertRevokeModalOpen;
     [ObservableProperty] private Guid? _revokeTargetCertificateId;
@@ -5813,8 +5830,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     [RelayCommand]
-    public Task LoadCertificatesAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    public Task LoadCertificatesAsync(CancellationToken ct = default) => RunSafeAsync(() =>
+        LoadCertificatesCoreAsync(loadDraft: true, ct));
+
+    private async Task LoadCertificatesCoreAsync(bool loadDraft, CancellationToken ct)
     {
+        if (loadDraft && CanAdminister)
+        {
+            await LoadAcmeWizardDraftAsync(ct);
+        }
+
         DesktopCertificatesOverview? overview = await _apiClient.GetCertificatesOverviewAsync(ct);
         if (overview is null)
         {
@@ -5826,7 +5851,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         _lastCertOverview = overview;
         RebuildCertificateDisplays();
-    });
+    }
 
     /// <summary>
     /// [SelectCertTab] SCR-041 下段タブ（acme / manual）を切り替えます。
@@ -5934,8 +5959,347 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CertStatusFeedback = $"証明書 '{CertName}' をインポートしました。";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;
-        await LoadCertificatesAsync(ct);
+        await LoadCertificatesCoreAsync(loadDraft: false, ct);
     });
+
+    /// <summary>
+    /// [LoadAcmeWizardDraftAsync] サーバーへ永続化された ACME ウィザードドラフト・DNS-01 待機状態・再利用 EAB を復元します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task LoadAcmeWizardDraftAsync(CancellationToken ct = default)
+    {
+        DesktopAcmeWizardDraftResponse? draft = await _apiClient.GetAcmeWizardDraftAsync(ct);
+        if (draft is null)
+        {
+            return;
+        }
+
+        _savedZeroSslEabKid = draft.SavedZeroSslEabKid;
+        _savedZeroSslEabHmacKey = draft.SavedZeroSslEabHmacKey;
+        HasSavedZeroSslEab = draft.HasSavedZeroSslEab
+            && !string.IsNullOrWhiteSpace(_savedZeroSslEabKid)
+            && !string.IsNullOrWhiteSpace(_savedZeroSslEabHmacKey);
+
+        if (!draft.HasDraft || draft.Payload is null)
+        {
+            _acmeWizardResumedAtUtc = null;
+            RefreshAcmeWizardTimestampTexts();
+            return;
+        }
+
+        _suppressAcmeDraftAutoSave = true;
+        try
+        {
+            DesktopAcmeWizardPayload p = draft.Payload;
+            AcmeProvider = string.IsNullOrWhiteSpace(p.AcmeProvider) ? "LetsEncrypt" : p.AcmeProvider;
+            AcmeCustomDirectoryUrl = p.CustomDirectoryUrl ?? string.Empty;
+            AcmeEabKid = draft.EabKid ?? string.Empty;
+            AcmeEabHmacKey = draft.EabHmacKey ?? string.Empty;
+            AcmeUsage = string.IsNullOrWhiteSpace(p.Usage) ? "Ftps" : p.Usage;
+            AcmeCertName = p.CertName ?? string.Empty;
+            AcmeEmail = p.Email ?? string.Empty;
+            AcmeDomainsText = p.DomainsText ?? string.Empty;
+            AcmeChallengeType = string.IsNullOrWhiteSpace(p.ChallengeType) ? "Http01BuiltIn" : p.ChallengeType;
+            AcmeHttpPort = p.HttpPort > 0 ? p.HttpPort : 80;
+            AcmeWebrootPath = p.WebrootPath ?? string.Empty;
+            AcmeUseReverseProxyOnly = p.UseReverseProxyOnly;
+            IsAcmeHookBuilderMode = p.IsHookBuilderMode;
+            AcmeHookChallengeType = string.IsNullOrWhiteSpace(p.HookChallengeType) ? "dns-01" : p.HookChallengeType;
+            AcmeHookCreateScriptPath = p.HookCreateScriptPath ?? string.Empty;
+            AcmeHookCleanupScriptPath = p.HookCleanupScriptPath ?? string.Empty;
+            AcmeHookArguments = p.HookArguments ?? string.Empty;
+            AcmeHookSelectedTemplate = string.IsNullOrWhiteSpace(p.HookSelectedTemplate) ? AcmeHookTemplateKind.WindowsDns : p.HookSelectedTemplate;
+            HookDnsServer = p.HookDnsServer ?? "192.168.1.10";
+            HookDnsZone = p.HookDnsZone ?? "example.com";
+            HookTsigKeyPath = p.HookTsigKeyPath ?? @"C:\JinraiFTPD\keys\acme-tsig.key";
+            HookNsupdatePath = p.HookNsupdatePath ?? @"C:\Program Files\ISC BIND 9\bin\nsupdate.exe";
+            HookHttpTransferMethod = string.IsNullOrWhiteSpace(p.HookHttpTransferMethod) ? "Smb" : p.HookHttpTransferMethod;
+            HookRemoteWebrootPath = p.HookRemoteWebrootPath ?? @"\\web-pc\webroot";
+            HookScpSshKeyPath = p.HookScpSshKeyPath ?? @"C:\JinraiFTPD\keys\id_ed25519";
+            HookTeraTermHost = p.HookTeraTermHost ?? "192.168.1.20";
+            HookTeraTermPort = p.HookTeraTermPort > 0 ? p.HookTeraTermPort : 22;
+            HookTeraTermUsername = p.HookTeraTermUsername ?? "acme";
+            HookTeraTermAuthMode = string.IsNullOrWhiteSpace(p.HookTeraTermAuthMode) ? "KeyFile" : p.HookTeraTermAuthMode;
+            HookTeraTermKeyFilePath = p.HookTeraTermKeyFilePath ?? @"C:\JinraiFTPD\keys\id_ed25519";
+            HookTeraTermMacroExePath = p.HookTeraTermMacroExePath ?? AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
+            HookTeraTermRemoteWebrootPath = p.HookTeraTermRemoteWebrootPath ?? "/var/www/html";
+            HookTeraTermRemoteTsigKeyPath = p.HookTeraTermRemoteTsigKeyPath ?? "/etc/bind/acme-tsig.key";
+            HookGenericChallengeType = string.IsNullOrWhiteSpace(p.HookGenericChallengeType) ? "dns-01" : p.HookGenericChallengeType;
+            AcmeHookDeployDirectory = p.HookDeployDirectory ?? AcmeHookScriptGenerator.DefaultDeployDirectory;
+            AcmeAutoRenewEnabled = p.AutoRenewEnabled;
+            AcmeRenewBeforeDays = p.RenewBeforeDays > 0 ? p.RenewBeforeDays : 30;
+            AcmeApplyImmediately = p.ApplyImmediately;
+
+            AcmeWizardStep = Math.Clamp(draft.CurrentStep, 1, 4);
+            if (AcmeWizardStep == 4)
+            {
+                RebuildAcmeWizardSummary();
+            }
+
+            if (draft.PendingCertificateId is { } pendingId && draft.PendingDnsChallenges.Count > 0)
+            {
+                UpdatePendingDnsChallenges(pendingId, draft.PendingDnsChallenges);
+            }
+
+            _acmeWizardResumedAtUtc = draft.UpdatedAtUtc;
+            _acmeWizardLastSavedAtUtc = draft.UpdatedAtUtc;
+            RefreshAcmeWizardTimestampTexts();
+        }
+        finally
+        {
+            _suppressAcmeDraftAutoSave = false;
+        }
+    }
+
+    /// <summary>
+    /// [SaveAcmeWizardDraftNowAsync] 現在のウィザード入力内容をサーバーの SQLite ドラフトへ即座に保存します（ZeroSSL API キーは送信しません）。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task SaveAcmeWizardDraftNowAsync(CancellationToken ct = default)
+    {
+        if (_suppressAcmeDraftAutoSave)
+        {
+            return;
+        }
+
+        _acmeDraftDebounceCts?.Cancel();
+        DesktopAcmeWizardDraftSaveResponse? saved = await _apiClient.SaveAcmeWizardDraftAsync(
+            AcmeWizardStep,
+            BuildCurrentAcmeWizardPayload(),
+            string.IsNullOrWhiteSpace(AcmeEabKid) ? null : AcmeEabKid.Trim(),
+            string.IsNullOrWhiteSpace(AcmeEabHmacKey) ? null : AcmeEabHmacKey.Trim(),
+            ct);
+
+        if (saved is not null)
+        {
+            _acmeWizardLastSavedAtUtc = saved.UpdatedAtUtc;
+            await InvokeOnUiThreadAsync(RefreshAcmeWizardTimestampTexts);
+        }
+    }
+
+    /// <summary>
+    /// [RequestAbortAcmeWizard] 「ウィザードを中止」確認ダイアログを表示します。
+    /// </summary>
+    [RelayCommand]
+    public void RequestAbortAcmeWizard()
+    {
+        IsAcmeWizardAbortConfirmOpen = true;
+    }
+
+    /// <summary>
+    /// [CancelAbortAcmeWizard] ウィザード中止確認ダイアログを閉じます。
+    /// </summary>
+    [RelayCommand]
+    public void CancelAbortAcmeWizard()
+    {
+        IsAcmeWizardAbortConfirmOpen = false;
+    }
+
+    /// <summary>
+    /// [ConfirmAbortAcmeWizardAsync] DELETE /api/v1/certificates/acme/wizard-draft を実行し、入力内容および DNS-01 待機状態を完全初期化します。
+    /// </summary>
+    [RelayCommand]
+    public Task ConfirmAbortAcmeWizardAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IsAcmeWizardAbortConfirmOpen = false;
+        bool ok = await _apiClient.DeleteAcmeWizardDraftAsync(ct);
+        if (!ok)
+        {
+            CertStatusFeedback = _apiClient.LastErrorMessage ?? "ウィザードの中止処理に失敗しました。";
+            IsCertFeedbackError = true;
+            OperationFeedback = CertStatusFeedback;
+            return;
+        }
+
+        ResetAcmeWizardToInitialState();
+        CertStatusFeedback = "ウィザードを中止し、入力内容および待機中の DNS-01 チャレンジをリセットしました。";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+        await LoadCertificatesCoreAsync(loadDraft: false, ct);
+    });
+
+    /// <summary>
+    /// [ReuseSavedZeroSslEab] 保持されている直近の ZeroSSL EAB 認証情報を入力欄へ補完します。
+    /// </summary>
+    [RelayCommand]
+    public void ReuseSavedZeroSslEab()
+    {
+        if (!HasSavedZeroSslEab || string.IsNullOrWhiteSpace(_savedZeroSslEabKid) || string.IsNullOrWhiteSpace(_savedZeroSslEabHmacKey))
+        {
+            return;
+        }
+
+        _suppressAcmeDraftAutoSave = true;
+        try
+        {
+            AcmeEabKid = _savedZeroSslEabKid;
+            AcmeEabHmacKey = _savedZeroSslEabHmacKey;
+        }
+        finally
+        {
+            _suppressAcmeDraftAutoSave = false;
+        }
+
+        IsZeroSslEabFetchError = false;
+        ZeroSslEabFetchMessage = "前回取得した ZeroSSL EAB 認証情報を入力欄へセットしました。";
+        _ = SaveAcmeWizardDraftNowAsync();
+    }
+
+    private DesktopAcmeWizardPayload BuildCurrentAcmeWizardPayload() => new(
+        AcmeProvider: AcmeProvider,
+        CustomDirectoryUrl: AcmeCustomDirectoryUrl,
+        Usage: AcmeUsage,
+        CertName: AcmeCertName,
+        Email: AcmeEmail,
+        DomainsText: AcmeDomainsText,
+        ChallengeType: AcmeChallengeType,
+        HttpPort: AcmeHttpPort,
+        WebrootPath: AcmeWebrootPath,
+        UseReverseProxyOnly: AcmeUseReverseProxyOnly,
+        IsHookBuilderMode: IsAcmeHookBuilderMode,
+        HookChallengeType: AcmeHookChallengeType,
+        HookCreateScriptPath: AcmeHookCreateScriptPath,
+        HookCleanupScriptPath: AcmeHookCleanupScriptPath,
+        HookArguments: AcmeHookArguments,
+        HookSelectedTemplate: AcmeHookSelectedTemplate,
+        HookDnsServer: HookDnsServer,
+        HookDnsZone: HookDnsZone,
+        HookTsigKeyPath: HookTsigKeyPath,
+        HookNsupdatePath: HookNsupdatePath,
+        HookHttpTransferMethod: HookHttpTransferMethod,
+        HookRemoteWebrootPath: HookRemoteWebrootPath,
+        HookScpSshKeyPath: HookScpSshKeyPath,
+        HookTeraTermHost: HookTeraTermHost,
+        HookTeraTermPort: HookTeraTermPort,
+        HookTeraTermUsername: HookTeraTermUsername,
+        HookTeraTermAuthMode: HookTeraTermAuthMode,
+        HookTeraTermKeyFilePath: HookTeraTermKeyFilePath,
+        HookTeraTermMacroExePath: HookTeraTermMacroExePath,
+        HookTeraTermRemoteWebrootPath: HookTeraTermRemoteWebrootPath,
+        HookTeraTermRemoteTsigKeyPath: HookTeraTermRemoteTsigKeyPath,
+        HookGenericChallengeType: HookGenericChallengeType,
+        HookDeployDirectory: AcmeHookDeployDirectory,
+        AutoRenewEnabled: AcmeAutoRenewEnabled,
+        RenewBeforeDays: AcmeRenewBeforeDays,
+        ApplyImmediately: AcmeApplyImmediately);
+
+    private void ResetAcmeWizardToInitialState()
+    {
+        _suppressAcmeDraftAutoSave = true;
+        try
+        {
+            _acmeDraftDebounceCts?.Cancel();
+            AcmeProvider = "LetsEncrypt";
+            AcmeCustomDirectoryUrl = string.Empty;
+            AcmeEabKid = string.Empty;
+            AcmeEabHmacKey = string.Empty;
+            ZeroSslApiKey = string.Empty;
+            ZeroSslEabFetchMessage = string.Empty;
+            IsZeroSslEabFetchError = false;
+            AcmeCertName = string.Empty;
+            AcmeEmail = string.Empty;
+            AcmeDomainsText = string.Empty;
+            AcmeUsage = "Ftps";
+            AcmeChallengeType = "Http01BuiltIn";
+            AcmeHttpPort = 80;
+            AcmeWebrootPath = string.Empty;
+            AcmeUseReverseProxyOnly = false;
+            IsAcmeHookBuilderMode = false;
+            AcmeHookChallengeType = "dns-01";
+            AcmeHookCreateScriptPath = string.Empty;
+            AcmeHookCleanupScriptPath = string.Empty;
+            AcmeHookArguments = string.Empty;
+            AcmeHookSelectedTemplate = AcmeHookTemplateKind.WindowsDns;
+            HookDnsServer = "192.168.1.10";
+            HookDnsZone = "example.com";
+            HookTsigKeyPath = @"C:\JinraiFTPD\keys\acme-tsig.key";
+            HookNsupdatePath = @"C:\Program Files\ISC BIND 9\bin\nsupdate.exe";
+            HookHttpTransferMethod = "Smb";
+            HookRemoteWebrootPath = @"\\web-pc\webroot";
+            HookScpSshKeyPath = @"C:\JinraiFTPD\keys\id_ed25519";
+            HookTeraTermHost = "192.168.1.20";
+            HookTeraTermPort = 22;
+            HookTeraTermUsername = "acme";
+            HookTeraTermAuthMode = "KeyFile";
+            HookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519";
+            HookTeraTermMacroExePath = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
+            HookTeraTermRemoteWebrootPath = "/var/www/html";
+            HookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key";
+            HookGenericChallengeType = "dns-01";
+            AcmeHookDeployDirectory = AcmeHookScriptGenerator.DefaultDeployDirectory;
+            AcmeHookBuilderFeedback = string.Empty;
+            AcmeAutoRenewEnabled = true;
+            AcmeRenewBeforeDays = 30;
+            AcmeApplyImmediately = true;
+            AcmeWizardStepError = string.Empty;
+            AcmeWizardStep = 1;
+            IsAcmeWizardAbortConfirmOpen = false;
+            UpdatePendingDnsChallenges(null, []);
+            _acmeWizardResumedAtUtc = null;
+            _acmeWizardLastSavedAtUtc = null;
+            RefreshAcmeWizardTimestampTexts();
+            RebuildAcmeWizardSummary();
+        }
+        finally
+        {
+            _suppressAcmeDraftAutoSave = false;
+        }
+    }
+
+    private void RefreshAcmeWizardTimestampTexts()
+    {
+        if (_acmeWizardResumedAtUtc is { } resumed)
+        {
+            HasAcmeWizardResumeBanner = true;
+            AcmeWizardResumeBannerText = $"前回の作業途中から再開しています（最終保存: {FormatUiDateTime(resumed, "yyyy/MM/dd HH:mm:ss")}）";
+        }
+        else
+        {
+            HasAcmeWizardResumeBanner = false;
+            AcmeWizardResumeBannerText = string.Empty;
+        }
+
+        AcmeWizardAutoSaveStatusText = _acmeWizardLastSavedAtUtc is { } saved
+            ? $"自動保存済み {FormatUiDateTime(saved, "HH:mm:ss")}"
+            : string.Empty;
+    }
+
+    private void ScheduleAcmeDraftAutoSave()
+    {
+        if (_suppressAcmeDraftAutoSave)
+        {
+            return;
+        }
+
+        _acmeDraftDebounceCts?.Cancel();
+        _acmeDraftDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _acmeDraftDebounceCts = cts;
+        CancellationToken token = cts.Token;
+        TimeSpan delay = AcmeDraftAutoSaveDebounceDelay;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, token);
+                if (!token.IsCancellationRequested)
+                {
+                    await SaveAcmeWizardDraftNowAsync(token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Debounced out
+            }
+            catch
+            {
+                // Background auto-save errors are non-fatal
+            }
+        }, CancellationToken.None);
+    }
 
     /// <summary>
     /// [SelectAcmeChallenge] SCR-041 ウィザード Step 2 のカード選択からチャレンジ方式を更新します。
@@ -5951,6 +6315,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             AcmeAutoRenewEnabled = false;
         }
+        ScheduleAcmeDraftAutoSave();
     }
 
     /// <summary>
@@ -5963,6 +6328,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (AcmeWizardStep > 1)
         {
             AcmeWizardStep--;
+            _ = SaveAcmeWizardDraftNowAsync();
         }
     }
 
@@ -5987,6 +6353,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             {
                 RebuildAcmeWizardSummary();
             }
+            _ = SaveAcmeWizardDraftNowAsync();
         }
     }
 
@@ -6004,6 +6371,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         AcmeWizardStepError = string.Empty;
         AcmeWizardStep = targetStep;
+        _ = SaveAcmeWizardDraftNowAsync();
     }
 
     /// <summary>
@@ -6018,6 +6386,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             RegenerateAcmeHookScripts();
         }
+        ScheduleAcmeDraftAutoSave();
     }
 
     /// <summary>
@@ -6085,9 +6454,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
             AcmeEabKid = res.EabKid;
             AcmeEabHmacKey = res.EabHmacKey;
+            _savedZeroSslEabKid = res.EabKid;
+            _savedZeroSslEabHmacKey = res.EabHmacKey;
+            HasSavedZeroSslEab = true;
             IsZeroSslEabFetchError = false;
             ZeroSslEabFetchMessage = "ZeroSSL EAB 認証情報を自動取得し、上の EAB KID / HMAC Key 欄へセットしました。";
             OperationFeedback = ZeroSslEabFetchMessage;
+            await SaveAcmeWizardDraftNowAsync(ct);
         }
         finally
         {
@@ -6112,6 +6485,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CertStatusFeedback = $"外部フック設定へ配置パスを反映しました ({paths.ChallengeType})";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;
+        _ = SaveAcmeWizardDraftNowAsync();
     }
 
     /// <summary>
@@ -6265,24 +6639,45 @@ public sealed partial class MainWindowViewModel : ObservableObject
             SelectedAcmeHookTemplateOption = matched;
         }
         RegenerateAcmeHookScripts();
+        ScheduleAcmeDraftAutoSave();
     }
 
-    partial void OnHookDnsServerChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookDnsZoneChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTsigKeyPathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookNsupdatePathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookHttpTransferMethodChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookRemoteWebrootPathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookScpSshKeyPathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermHostChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermPortChanged(int value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermUsernameChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermAuthModeChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermKeyFilePathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermMacroExePathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermRemoteWebrootPathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookTeraTermRemoteTsigKeyPathChanged(string value) => RegenerateAcmeHookScripts();
-    partial void OnHookGenericChallengeTypeChanged(string value) => RegenerateAcmeHookScripts();
+    partial void OnAcmeProviderChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeCustomDirectoryUrlChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeEabKidChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeEabHmacKeyChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeCertNameChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeEmailChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeDomainsTextChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeUsageChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeHttpPortChanged(int value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeWebrootPathChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeUseReverseProxyOnlyChanged(bool value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeHookChallengeTypeChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeHookCreateScriptPathChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeHookCleanupScriptPathChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeHookArgumentsChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeHookDeployDirectoryChanged(string value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeAutoRenewEnabledChanged(bool value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeRenewBeforeDaysChanged(int value) => ScheduleAcmeDraftAutoSave();
+    partial void OnAcmeApplyImmediatelyChanged(bool value) => ScheduleAcmeDraftAutoSave();
+
+    partial void OnHookDnsServerChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookDnsZoneChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTsigKeyPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookNsupdatePathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookHttpTransferMethodChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookRemoteWebrootPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookScpSshKeyPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermHostChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermPortChanged(int value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermUsernameChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermAuthModeChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermKeyFilePathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermMacroExePathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermRemoteWebrootPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermRemoteTsigKeyPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookGenericChallengeTypeChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
 
     /// <summary>
     /// [SubmitAcmeOrderAsync] ACME v2 無料証明書取得オーダーを送信し、結果に応じて発行反映または DNS-01 待機パネルを表示します。
@@ -6343,10 +6738,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
 
             UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
+            if (res.PendingDnsChallenges.Count > 0)
+            {
+                await SaveAcmeWizardDraftNowAsync(ct);
+            }
+            else
+            {
+                ResetAcmeWizardToInitialState();
+            }
             CertStatusFeedback = res.Message;
             IsCertFeedbackError = false;
             OperationFeedback = res.Message;
-            await LoadCertificatesAsync(ct);
+            await LoadCertificatesCoreAsync(loadDraft: false, ct);
         }
         finally
         {
@@ -6406,7 +6809,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 CertStatusFeedback = res.Message;
                 IsCertFeedbackError = false;
                 OperationFeedback = res.Message;
-                await LoadCertificatesAsync(ct);
+                await LoadCertificatesCoreAsync(loadDraft: false, ct);
             });
 
     /// <summary>
@@ -6473,7 +6876,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             CertStatusFeedback = res.Message;
             IsCertFeedbackError = false;
             OperationFeedback = res.Message;
-            await LoadCertificatesAsync(ct);
+            await LoadCertificatesCoreAsync(loadDraft: false, ct);
         });
     }
 
@@ -6498,7 +6901,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 CertStatusFeedback = $"証明書 '{row.Name}' を削除しました。";
                 IsCertFeedbackError = false;
                 OperationFeedback = CertStatusFeedback;
-                await LoadCertificatesAsync(ct);
+                await LoadCertificatesCoreAsync(loadDraft: false, ct);
             });
 
     /// <summary>
@@ -6564,10 +6967,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         UpdatePendingDnsChallenges(null, []);
+        ResetAcmeWizardToInitialState();
         CertStatusFeedback = res.Message;
         IsCertFeedbackError = false;
         OperationFeedback = res.Message;
-        await LoadCertificatesAsync(ct);
+        await LoadCertificatesCoreAsync(loadDraft: false, ct);
     }
 
     private Task ApplyCertificateInternalAsync(Guid certId, string usage, CancellationToken ct) => RunSafeAsync(async () =>
@@ -6584,7 +6988,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CertStatusFeedback = $"証明書を {usage} へ適用しました。";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;
-        await LoadCertificatesAsync(ct);
+        await LoadCertificatesCoreAsync(loadDraft: false, ct);
     });
 
     /// <summary>
@@ -7491,6 +7895,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             RebuildCertificateDisplays();
         }
+        RefreshAcmeWizardTimestampTexts();
     }
 
     /// <summary>

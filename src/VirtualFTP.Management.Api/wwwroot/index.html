@@ -1170,6 +1170,15 @@
             <input type="hidden" id="acme-challenge-type" value="Http01BuiltIn" />
             <input type="hidden" id="acme-hook-mode" value="direct" />
 
+            <!-- ドラフト再開バナー ＆ 自動保存／中止ツールバー -->
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <div id="acme-wiz-resume-banner" class="hidden" style="flex:1;min-width:260px;padding:6px 10px;border:1px solid #38bdf8;border-radius:6px;background:rgba(2,132,199,0.16);color:#bae6fd;font-size:12px;"></div>
+              <div style="display:flex;align-items:center;gap:10px;margin-left:auto;">
+                <span id="acme-wiz-autosave-status" class="muted" style="font-size:12px;"></span>
+                <button type="button" id="btn-acme-wiz-abort" class="danger" style="padding:4px 10px;font-size:12px;" onclick="openAcmeWizardAbortModal()">ウィザードを中止</button>
+              </div>
+            </div>
+
             <!-- 上部ステップインジケーター -->
             <div class="acme-wizard-steps" aria-label="ACME 無料証明書取得ウィザード進行状況">
               <div id="acme-step-pill-1" class="acme-step-pill active" onclick="jumpAcmeWizardStep(1)">1. CA ＆ 基本情報</div>
@@ -1226,6 +1235,7 @@
                       </div>
                       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <button type="button" id="btn-acme-zssl-fetch" class="primary" style="padding:5px 12px;font-size:12px;" onclick="fetchZeroSslEab()">EAB を自動取得</button>
+                        <button type="button" id="btn-acme-zssl-reuse" class="small hidden" style="padding:5px 10px;" onclick="reuseSavedZeroSslEab()">前回の EAB を再利用</button>
                       </div>
                       <div id="acme-zssl-feedback" class="hidden" style="margin-top:6px;padding:6px 8px;border-radius:4px;font-size:12px;"></div>
                       <div class="muted" style="margin-top:6px;line-height:1.5;">
@@ -1934,6 +1944,18 @@
       <div class="modal-footer">
         <button type="button" class="small" style="padding:6px 14px;" onclick="closeRevokeCertModal()">キャンセル</button>
         <button type="button" class="danger" onclick="confirmRevokeCertificate()">失効 (Revoke) を実行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACME Wizard Abort Confirmation Modal -->
+  <div id="acme-wiz-abort-modal" class="modal-backdrop hidden" style="z-index:166;" role="dialog" aria-modal="true" aria-labelledby="acme-abort-modal-title">
+    <div class="modal-box" style="width:480px;">
+      <h3 id="acme-abort-modal-title" style="margin-top:0;color:#fecaca;">ウィザードを中止してリセット</h3>
+      <p style="font-size:13px;line-height:1.6;">入力中のウィザード情報および待機中の DNS-01 チャレンジを破棄して最初からやり直しますか？</p>
+      <div class="modal-footer">
+        <button type="button" class="small" style="padding:6px 14px;" onclick="closeAcmeWizardAbortModal()">キャンセル</button>
+        <button type="button" class="danger" onclick="confirmAbortAcmeWizard()">破棄して最初からやり直す</button>
       </div>
     </div>
   </div>
@@ -3270,6 +3292,7 @@
       if (cachedCertOverview) {
         renderCertificatesView();
       }
+      renderAcmeWizardTimestampIndicators();
       const scr043 = document.getElementById('SCR-043');
       if (isAuthenticated && scr043 && !scr043.classList.contains('hidden')) {
         loadAudits(auditCurrentPage);
@@ -5695,14 +5718,373 @@
 
     let acmeWizardStep = 1;
     let lastGeneratedHookFiles = [];
+    let acmeDraftListenersBound = false;
+    let acmeDraftAutoSaveTimer = null;
+    let suppressAcmeDraftAutoSave = false;
+    let acmeWizardLastSavedUtc = null;
+    let acmeWizardResumedUtc = null;
+    let savedReusableZeroSslEab = null;
+
+    /**
+     * [renderAcmeWizardTimestampIndicators] 再開バナーおよび自動保存インジケーターを表示タイムゾーンで描画します。
+     * @returns {void} なし
+     */
+    function renderAcmeWizardTimestampIndicators() {
+      const resumeEl = document.getElementById('acme-wiz-resume-banner');
+      if (resumeEl) {
+        if (acmeWizardResumedUtc) {
+          resumeEl.textContent = `前回の作業途中から再開しています（最終保存: ${formatDisplayDateTime(acmeWizardResumedUtc, 'datetime-sec')}）`;
+          resumeEl.classList.remove('hidden');
+        } else {
+          resumeEl.textContent = '';
+          resumeEl.classList.add('hidden');
+        }
+      }
+      const autoEl = document.getElementById('acme-wiz-autosave-status');
+      if (autoEl) {
+        autoEl.textContent = acmeWizardLastSavedUtc
+          ? `自動保存済み ${formatDisplayDateTime(acmeWizardLastSavedUtc, 'time-sec')}`
+          : '';
+      }
+    }
+
+    /**
+     * [updateReusableZeroSslButton] 保存済みの再利用 ZeroSSL EAB ボタンの表示状態を更新します。
+     * @returns {void} なし
+     */
+    function updateReusableZeroSslButton() {
+      const btn = document.getElementById('btn-acme-zssl-reuse');
+      if (!btn) return;
+      const available = !!(savedReusableZeroSslEab && savedReusableZeroSslEab.eabKid && savedReusableZeroSslEab.eabHmacKey);
+      btn.classList.toggle('hidden', !available);
+    }
+
+    /**
+     * [collectAcmeWizardDraftRequest] 現在のウィザード状態および全入力値をドラフト保存 DTO として収集します（ZeroSSL API キーは除外）。
+     * @returns {object} PUT /api/v1/certificates/acme/wizard-draft 用ペイロード
+     */
+    function collectAcmeWizardDraftRequest() {
+      return {
+        currentStep: acmeWizardStep,
+        eabKid: v('acme-eab-kid').trim() || null,
+        eabHmacKey: v('acme-eab-hmac').trim() || null,
+        payload: {
+          acmeProvider: v('acme-provider') || 'LetsEncrypt',
+          customDirectoryUrl: v('acme-custom-url').trim(),
+          usage: v('acme-usage') || 'Ftps',
+          certName: v('acme-name').trim(),
+          email: v('acme-email').trim(),
+          domainsText: v('acme-domains').trim(),
+          challengeType: v('acme-challenge-type') || 'Http01BuiltIn',
+          httpPort: Number(v('acme-http-port') || 80),
+          webrootPath: v('acme-webroot-path').trim(),
+          useReverseProxyOnly: !!document.getElementById('acme-reverse-proxy-only')?.checked,
+          isHookBuilderMode: v('acme-hook-mode') === 'builder',
+          hookChallengeType: v('acme-hook-ctype') || 'dns-01',
+          hookCreateScriptPath: v('acme-hook-create').trim(),
+          hookCleanupScriptPath: v('acme-hook-cleanup').trim(),
+          hookArguments: v('acme-hook-args').trim(),
+          hookSelectedTemplate: v('acme-hook-template') || 'WindowsDns',
+          hookDnsServer: v('acme-hb-dns-server'),
+          hookDnsZone: v('acme-hb-dns-zone'),
+          hookTsigKeyPath: v('acme-hb-tsig-key'),
+          hookNsupdatePath: v('acme-hb-nsupdate'),
+          hookHttpTransferMethod: v('acme-hb-http-method') || 'Smb',
+          hookRemoteWebrootPath: v('acme-hb-remote-webroot'),
+          hookScpSshKeyPath: v('acme-hb-scp-key'),
+          hookTeraTermHost: v('acme-hb-tt-host'),
+          hookTeraTermPort: Number(v('acme-hb-tt-port') || 22),
+          hookTeraTermUsername: v('acme-hb-tt-user'),
+          hookTeraTermAuthMode: v('acme-hb-tt-auth') || 'KeyFile',
+          hookTeraTermKeyFilePath: v('acme-hb-tt-keyfile'),
+          hookTeraTermMacroExePath: v('acme-hb-tt-exe'),
+          hookTeraTermRemoteWebrootPath: v('acme-hb-tt-webroot'),
+          hookTeraTermRemoteTsigKeyPath: v('acme-hb-tt-tsig'),
+          hookGenericChallengeType: v('acme-hb-generic-ctype') || 'dns-01',
+          hookDeployDirectory: v('acme-hook-deploy-dir'),
+          autoRenewEnabled: !!document.getElementById('acme-auto-renew')?.checked,
+          renewBeforeDays: Number(v('acme-renew-days') || 30),
+          applyImmediately: !!document.getElementById('acme-apply-now')?.checked
+        }
+      };
+    }
+
+    /**
+     * [setInputVal] 指定要素が存在する場合に値を設定します。
+     * @param {string} id - 要素 ID
+     * @param {string|number} val - 設定値
+     * @returns {void} なし
+     */
+    function setInputVal(id, val) {
+      const el = document.getElementById(id);
+      if (el) el.value = val ?? '';
+    }
+
+    /**
+     * [applyAcmeWizardDraft] サーバーから取得したドラフト情報でウィザード全入力欄・ステップ・待機パネルを復元します。
+     * @param {object} draft - GET /api/v1/certificates/acme/wizard-draft の応答
+     * @returns {void} なし
+     */
+    function applyAcmeWizardDraft(draft) {
+      if (!draft) return;
+      if (draft.hasSavedZeroSslEab && draft.savedZeroSslEabKid && draft.savedZeroSslEabHmacKey) {
+        savedReusableZeroSslEab = { eabKid: draft.savedZeroSslEabKid, eabHmacKey: draft.savedZeroSslEabHmacKey };
+      } else {
+        savedReusableZeroSslEab = null;
+      }
+      updateReusableZeroSslButton();
+
+      if (!draft.hasDraft || !draft.payload) {
+        acmeWizardResumedUtc = null;
+        renderAcmeWizardTimestampIndicators();
+        return;
+      }
+
+      suppressAcmeDraftAutoSave = true;
+      try {
+        const p = draft.payload;
+        setInputVal('acme-provider', p.acmeProvider || 'LetsEncrypt');
+        setInputVal('acme-custom-url', p.customDirectoryUrl || '');
+        setInputVal('acme-eab-kid', draft.eabKid || '');
+        setInputVal('acme-eab-hmac', draft.eabHmacKey || '');
+        setInputVal('acme-usage', p.usage || 'Ftps');
+        setInputVal('acme-name', p.certName || '');
+        setInputVal('acme-email', p.email || '');
+        setInputVal('acme-domains', p.domainsText || '');
+        setInputVal('acme-challenge-type', p.challengeType || 'Http01BuiltIn');
+        setInputVal('acme-http-port', p.httpPort || 80);
+        setInputVal('acme-webroot-path', p.webrootPath || '');
+        const rp = document.getElementById('acme-reverse-proxy-only');
+        if (rp) rp.checked = !!p.useReverseProxyOnly;
+        setInputVal('acme-hook-ctype', p.hookChallengeType || 'dns-01');
+        setInputVal('acme-hook-create', p.hookCreateScriptPath || '');
+        setInputVal('acme-hook-cleanup', p.hookCleanupScriptPath || '');
+        setInputVal('acme-hook-args', p.hookArguments || '');
+        setInputVal('acme-hook-template', p.hookSelectedTemplate || 'WindowsDns');
+        setInputVal('acme-hb-dns-server', p.hookDnsServer ?? '192.168.1.10');
+        setInputVal('acme-hb-dns-zone', p.hookDnsZone ?? 'example.com');
+        setInputVal('acme-hb-tsig-key', p.hookTsigKeyPath ?? 'C:\\JinraiFTPD\\keys\\acme-tsig.key');
+        setInputVal('acme-hb-nsupdate', p.hookNsupdatePath ?? 'C:\\Program Files\\ISC BIND 9\\bin\\nsupdate.exe');
+        setInputVal('acme-hb-http-method', p.hookHttpTransferMethod || 'Smb');
+        setInputVal('acme-hb-remote-webroot', p.hookRemoteWebrootPath ?? '\\\\web-pc\\webroot');
+        setInputVal('acme-hb-scp-key', p.hookScpSshKeyPath ?? 'C:\\JinraiFTPD\\keys\\id_ed25519');
+        setInputVal('acme-hb-tt-host', p.hookTeraTermHost ?? '192.168.1.20');
+        setInputVal('acme-hb-tt-port', p.hookTeraTermPort || 22);
+        setInputVal('acme-hb-tt-user', p.hookTeraTermUsername ?? 'acme');
+        setInputVal('acme-hb-tt-auth', p.hookTeraTermAuthMode || 'KeyFile');
+        setInputVal('acme-hb-tt-keyfile', p.hookTeraTermKeyFilePath ?? 'C:\\JinraiFTPD\\keys\\id_ed25519');
+        setInputVal('acme-hb-tt-exe', p.hookTeraTermMacroExePath ?? 'C:\\Program Files\\teraterm5\\ttpmacro.exe');
+        setInputVal('acme-hb-tt-webroot', p.hookTeraTermRemoteWebrootPath ?? '/var/www/html');
+        setInputVal('acme-hb-tt-tsig', p.hookTeraTermRemoteTsigKeyPath ?? '/etc/bind/acme-tsig.key');
+        setInputVal('acme-hb-generic-ctype', p.hookGenericChallengeType || 'dns-01');
+        setInputVal('acme-hook-deploy-dir', p.hookDeployDirectory ?? 'C:\\JinraiFTPD\\scripts');
+
+        const ar = document.getElementById('acme-auto-renew');
+        if (ar) ar.checked = p.autoRenewEnabled !== false;
+        setInputVal('acme-renew-days', p.renewBeforeDays || 30);
+        const ap = document.getElementById('acme-apply-now');
+        if (ap) ap.checked = p.applyImmediately !== false;
+
+        switchAcmeHookMode(p.isHookBuilderMode ? 'builder' : 'direct');
+        setAcmeWizardStep(draft.currentStep || 1);
+
+        if (draft.pendingCertificateId && Array.isArray(draft.pendingDnsChallenges) && draft.pendingDnsChallenges.length > 0) {
+          renderPendingDnsPanel(draft.pendingCertificateId, draft.pendingDnsChallenges);
+        }
+
+        acmeWizardResumedUtc = draft.updatedAtUtc || null;
+        acmeWizardLastSavedUtc = draft.updatedAtUtc || null;
+        renderAcmeWizardTimestampIndicators();
+      } finally {
+        suppressAcmeDraftAutoSave = false;
+      }
+    }
+
+    /**
+     * [resetAcmeWizardToInitialState] ウィザード全入力項目とステップ状態を Step 1 の既定値へ初期化します。
+     * @returns {void} なし
+     */
+    function resetAcmeWizardToInitialState() {
+      suppressAcmeDraftAutoSave = true;
+      try {
+        if (acmeDraftAutoSaveTimer) {
+          clearTimeout(acmeDraftAutoSaveTimer);
+          acmeDraftAutoSaveTimer = null;
+        }
+        setInputVal('acme-provider', 'LetsEncrypt');
+        setInputVal('acme-custom-url', '');
+        setInputVal('acme-eab-kid', '');
+        setInputVal('acme-eab-hmac', '');
+        setInputVal('acme-zssl-apikey', '');
+        setInputVal('acme-usage', 'Ftps');
+        setInputVal('acme-name', '');
+        setInputVal('acme-email', '');
+        setInputVal('acme-domains', '');
+        setInputVal('acme-challenge-type', 'Http01BuiltIn');
+        setInputVal('acme-http-port', 80);
+        setInputVal('acme-webroot-path', '');
+        const rp = document.getElementById('acme-reverse-proxy-only');
+        if (rp) rp.checked = false;
+        setInputVal('acme-hook-ctype', 'dns-01');
+        setInputVal('acme-hook-create', '');
+        setInputVal('acme-hook-cleanup', '');
+        setInputVal('acme-hook-args', '');
+        setInputVal('acme-hook-template', 'WindowsDns');
+        setInputVal('acme-hb-dns-server', '192.168.1.10');
+        setInputVal('acme-hb-dns-zone', 'example.com');
+        setInputVal('acme-hb-tsig-key', 'C:\\JinraiFTPD\\keys\\acme-tsig.key');
+        setInputVal('acme-hb-nsupdate', 'C:\\Program Files\\ISC BIND 9\\bin\\nsupdate.exe');
+        setInputVal('acme-hb-http-method', 'Smb');
+        setInputVal('acme-hb-remote-webroot', '\\\\web-pc\\webroot');
+        setInputVal('acme-hb-scp-key', 'C:\\JinraiFTPD\\keys\\id_ed25519');
+        setInputVal('acme-hb-tt-host', '192.168.1.20');
+        setInputVal('acme-hb-tt-port', 22);
+        setInputVal('acme-hb-tt-user', 'acme');
+        setInputVal('acme-hb-tt-auth', 'KeyFile');
+        setInputVal('acme-hb-tt-keyfile', 'C:\\JinraiFTPD\\keys\\id_ed25519');
+        setInputVal('acme-hb-tt-exe', 'C:\\Program Files\\teraterm5\\ttpmacro.exe');
+        setInputVal('acme-hb-tt-webroot', '/var/www/html');
+        setInputVal('acme-hb-tt-tsig', '/etc/bind/acme-tsig.key');
+        setInputVal('acme-hb-generic-ctype', 'dns-01');
+        setInputVal('acme-hook-deploy-dir', 'C:\\JinraiFTPD\\scripts');
+        const ar = document.getElementById('acme-auto-renew');
+        if (ar) ar.checked = true;
+        setInputVal('acme-renew-days', 30);
+        const ap = document.getElementById('acme-apply-now');
+        if (ap) ap.checked = true;
+        showZeroSslEabFeedback('', false);
+        switchAcmeHookMode('direct');
+        setAcmeWizardStep(1);
+        renderPendingDnsPanel(null, []);
+        acmeWizardResumedUtc = null;
+        acmeWizardLastSavedUtc = null;
+        renderAcmeWizardTimestampIndicators();
+      } finally {
+        suppressAcmeDraftAutoSave = false;
+      }
+    }
+
+    /**
+     * [saveAcmeWizardDraftNow] 現在のウィザード状態をサーバーへ即座に保存し、保存インジケーターを更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function saveAcmeWizardDraftNow() {
+      if (suppressAcmeDraftAutoSave || currentRole !== 'SuperAdmin') return;
+      if (acmeDraftAutoSaveTimer) {
+        clearTimeout(acmeDraftAutoSaveTimer);
+        acmeDraftAutoSaveTimer = null;
+      }
+      const r = await api('/api/v1/certificates/acme/wizard-draft', 'PUT', collectAcmeWizardDraftRequest());
+      if (r.ok && r.data?.updatedAtUtc) {
+        acmeWizardLastSavedUtc = r.data.updatedAtUtc;
+        renderAcmeWizardTimestampIndicators();
+      }
+    }
+
+    /**
+     * [scheduleAcmeDraftAutoSave] 入力変更後に 900ms デバウンスしてウィザード状態を自動保存します。
+     * @returns {void} なし
+     */
+    function scheduleAcmeDraftAutoSave() {
+      if (suppressAcmeDraftAutoSave || currentRole !== 'SuperAdmin') return;
+      if (acmeDraftAutoSaveTimer) {
+        clearTimeout(acmeDraftAutoSaveTimer);
+      }
+      acmeDraftAutoSaveTimer = setTimeout(() => {
+        acmeDraftAutoSaveTimer = null;
+        void saveAcmeWizardDraftNow();
+      }, 900);
+    }
+
+    /**
+     * [bindAcmeDraftAutoSaveListeners] #cert-tab-acme 内の入力要素へ自動保存リスナー（API キー欄を除く）を 1 回だけ登録します。
+     * @returns {void} なし
+     */
+    function bindAcmeDraftAutoSaveListeners() {
+      if (acmeDraftListenersBound) return;
+      const root = document.getElementById('cert-tab-acme');
+      if (!root) return;
+      acmeDraftListenersBound = true;
+      root.addEventListener('input', ev => {
+        const id = ev?.target?.id;
+        if (id === 'acme-zssl-apikey') return;
+        scheduleAcmeDraftAutoSave();
+      });
+      root.addEventListener('change', ev => {
+        const id = ev?.target?.id;
+        if (id === 'acme-zssl-apikey' || ev?.target?.name === 'acme-zssl-mode') return;
+        scheduleAcmeDraftAutoSave();
+      });
+    }
+
+    /**
+     * [loadAcmeWizardDraft] 保存済みウィザードドラフトおよび再利用可能 EAB 情報をサーバーから取得して反映します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadAcmeWizardDraft() {
+      if (currentRole !== 'SuperAdmin') return;
+      const r = await api('/api/v1/certificates/acme/wizard-draft');
+      if (r.ok && r.data) {
+        applyAcmeWizardDraft(r.data);
+      }
+    }
+
+    /**
+     * [reuseSavedZeroSslEab] サーバーへ保持されている前回の ZeroSSL EAB 認証情報を入力欄へ復元します。
+     * @returns {void} なし
+     */
+    function reuseSavedZeroSslEab() {
+      if (!savedReusableZeroSslEab) return;
+      setInputVal('acme-eab-kid', savedReusableZeroSslEab.eabKid || '');
+      setInputVal('acme-eab-hmac', savedReusableZeroSslEab.eabHmacKey || '');
+      showZeroSslEabFeedback('前回取得した ZeroSSL EAB 認証情報を入力欄へセットしました。', false);
+      void saveAcmeWizardDraftNow();
+    }
+
+    /**
+     * [openAcmeWizardAbortModal] ウィザード中止確認ダイアログを開きます。
+     * @returns {void} なし
+     */
+    function openAcmeWizardAbortModal() {
+      document.getElementById('acme-wiz-abort-modal')?.classList.remove('hidden');
+    }
+
+    /**
+     * [closeAcmeWizardAbortModal] ウィザード中止確認ダイアログを閉じます。
+     * @returns {void} なし
+     */
+    function closeAcmeWizardAbortModal() {
+      document.getElementById('acme-wiz-abort-modal')?.classList.add('hidden');
+    }
+
+    /**
+     * [confirmAbortAcmeWizard] DELETE /api/v1/certificates/acme/wizard-draft を実行しウィザードと DNS-01 待機状態を完全初期化します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmAbortAcmeWizard() {
+      closeAcmeWizardAbortModal();
+      const r = await api('/api/v1/certificates/acme/wizard-draft', 'DELETE');
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r) || 'ウィザードの中止処理に失敗しました。', true);
+        return;
+      }
+      resetAcmeWizardToInitialState();
+      showCertFeedback('ウィザードを中止し、入力内容および待機中の DNS-01 チャレンジをリセットしました。', false);
+      await loadCerts({ skipDraftLoad: true });
+    }
 
     /**
      * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
+     * @param {{skipDraftLoad?: boolean}} [options] - ドラフト再読込をスキップする場合は skipDraftLoad: true
      * @returns {Promise<void>} 完了時に解決する Promise
      */
-    async function loadCerts() {
+    async function loadCerts(options = {}) {
+      bindAcmeDraftAutoSaveListeners();
       setAcmeWizardStep(acmeWizardStep);
       renderAcmeHookBuilder();
+      if (!options.skipDraftLoad) {
+        await loadAcmeWizardDraft();
+      }
       const r = await api('/api/v1/certificates/overview');
       if (!r.ok) {
         showCertFeedback(extractApiError(r) || '証明書一覧の取得に失敗しました。', true);
@@ -5850,7 +6232,10 @@
         const hmacEl = document.getElementById('acme-eab-hmac');
         if (kidEl) kidEl.value = r.data.eabKid || '';
         if (hmacEl) hmacEl.value = r.data.eabHmacKey || '';
+        savedReusableZeroSslEab = { eabKid: r.data.eabKid || '', eabHmacKey: r.data.eabHmacKey || '' };
+        updateReusableZeroSslButton();
         showZeroSslEabFeedback('ZeroSSL EAB 認証情報を自動取得し、上の EAB KID / HMAC Key 欄へセットしました。', false);
+        await saveAcmeWizardDraftNow();
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -6005,6 +6390,7 @@
     function acmeWizardPrev() {
       if (acmeWizardStep > 1) {
         setAcmeWizardStep(acmeWizardStep - 1);
+        void saveAcmeWizardDraftNow();
       }
     }
 
@@ -6020,6 +6406,7 @@
       }
       if (acmeWizardStep < 4) {
         setAcmeWizardStep(acmeWizardStep + 1);
+        void saveAcmeWizardDraftNow();
       }
     }
 
@@ -6031,6 +6418,7 @@
     function jumpAcmeWizardStep(targetStep) {
       if (targetStep < acmeWizardStep) {
         setAcmeWizardStep(targetStep);
+        void saveAcmeWizardDraftNow();
       }
     }
 
@@ -6514,6 +6902,7 @@
         msgEl.textContent = `フック設定へ自動セットしました (${ct}): create=${createPath} / cleanup=${cleanupPath}`;
       }
       showCertFeedback(`外部フック設定へ配置パスを反映しました (${ct})`, false);
+      void saveAcmeWizardDraftNow();
     }
 
     /**
@@ -6567,10 +6956,12 @@
         showCertFeedback(r.data?.message || 'ACME 処理が完了しました。', false);
         if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
           renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
+          await saveAcmeWizardDraftNow();
         } else {
           renderPendingDnsPanel(null, []);
+          resetAcmeWizardToInitialState();
         }
-        await loadCerts();
+        await loadCerts({ skipDraftLoad: true });
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -6600,8 +6991,9 @@
         return;
       }
       renderPendingDnsPanel(null, []);
+      resetAcmeWizardToInitialState();
       showCertFeedback(r.data?.message || 'DNS-01 証明書の発行が完了しました。', false);
-      await loadCerts();
+      await loadCerts({ skipDraftLoad: true });
     }
 
     /**

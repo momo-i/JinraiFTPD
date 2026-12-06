@@ -1266,7 +1266,9 @@ public static class ManagementResourceEndpoints
 
         group.MapPost("/certificates/zerossl/eab", async (
             ZeroSslEabFetchRequest req,
+            VirtualFtpDbContext db,
             ZeroSslEabService zeroSslEab,
+            AcmeWizardDraftService draftService,
             IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
@@ -1275,6 +1277,11 @@ public static class ManagementResourceEndpoints
                 return err;
 
             ZeroSslEabFetchResult result = await zeroSslEab.FetchEabAsync(req, ct);
+            if (result.IsSuccess && result.Data is not null)
+            {
+                await draftService.SaveReusableZeroSslEabAsync(db, result.Data.EabKid, result.Data.EabHmacKey, ct);
+            }
+
             await audit.RecordAsync(
                 new AuditLogEntryInput(
                     "Admin",
@@ -1288,7 +1295,56 @@ public static class ManagementResourceEndpoints
 
             return result.IsSuccess && result.Data is not null
                 ? Results.Ok(result.Data)
-                : Results.Json(new { error = result.ErrorMessage }, statusCode: result.StatusCode);
+                : Results.Json(new { error = outcomeSafeError(result.ErrorMessage) }, statusCode: result.StatusCode);
+
+            static string outcomeSafeError(string? msg) => msg ?? "ZeroSSL EAB の取得に失敗しました。";
+        });
+
+        group.MapGet("/certificates/acme/wizard-draft", async (
+            VirtualFtpDbContext db,
+            AcmeWizardDraftService draftService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeWizardDraftResponse draft = await draftService.GetDraftAsync(db, ct);
+            return Results.Ok(draft);
+        });
+
+        group.MapPut("/certificates/acme/wizard-draft", async (
+            AcmeWizardDraftUpsertRequest req,
+            VirtualFtpDbContext db,
+            AcmeWizardDraftService draftService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeWizardDraftSaveResponse saved = await draftService.UpsertDraftAsync(db, req, ct);
+            return Results.Ok(saved);
+        });
+
+        group.MapDelete("/certificates/acme/wizard-draft", async (
+            VirtualFtpDbContext db,
+            AcmeWizardDraftService draftService,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            bool cleared = await draftService.AbortDraftAsync(
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return Results.Ok(new { aborted = true, cleared });
         });
 
         group.MapPost("/certificates/{id:guid}/acme/complete", async (

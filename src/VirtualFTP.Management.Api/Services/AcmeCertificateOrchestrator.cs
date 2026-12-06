@@ -74,6 +74,7 @@ public sealed class AcmeCertificateOrchestrator
     private readonly TlsCertificateRuntimeService _runtimeService;
     private readonly TimeProvider _timeProvider;
     private readonly IDashboardTelemetryService? _telemetry;
+    private readonly AcmeWizardDraftService? _draftService;
 
     /// <summary>
     /// [AcmeCertificateOrchestrator] 必要なクライアント・保護サービス・ランタイム反映サービスを受け取って初期化します。
@@ -84,7 +85,8 @@ public sealed class AcmeCertificateOrchestrator
         CertificateSecretProtector protector,
         TlsCertificateRuntimeService runtimeService,
         TimeProvider timeProvider,
-        IDashboardTelemetryService? telemetry = null)
+        IDashboardTelemetryService? telemetry = null,
+        AcmeWizardDraftService? draftService = null)
     {
         _acmeClient = acmeClient;
         _challengeStore = challengeStore;
@@ -92,6 +94,7 @@ public sealed class AcmeCertificateOrchestrator
         _runtimeService = runtimeService;
         _timeProvider = timeProvider;
         _telemetry = telemetry;
+        _draftService = draftService;
     }
 
     /// <summary>
@@ -290,6 +293,15 @@ public sealed class AcmeCertificateOrchestrator
                 db.Certificates.Add(pendingEntity);
                 await db.SaveChangesAsync(ct);
 
+                if (_draftService is not null)
+                {
+                    await _draftService.SavePendingDnsToDraftAsync(
+                        db,
+                        pendingEntity,
+                        pendingEntity.PendingOrderJson ?? string.Empty,
+                        ct);
+                }
+
                 await audit.RecordAsync(
                     new AuditLogEntryInput(
                         "Admin",
@@ -378,6 +390,11 @@ public sealed class AcmeCertificateOrchestrator
                 VirtualFtpLogLevel.Notice,
                 "TLS",
                 $"ACME 証明書を取得しました（CA={provider}, Domains={string.Join(",", domains)}）。");
+
+            if (_draftService is not null)
+            {
+                await _draftService.ClearActiveDraftOnCompletionAsync(db, req.EabKid, req.EabHmacKey, ct);
+            }
 
             CertificateDetailDto issuedDto = ToDetailDto(entity, _timeProvider.GetUtcNow());
             return AcmeOperationOutcome<AcmeOrderResponse>.Ok(
@@ -487,6 +504,14 @@ public sealed class AcmeCertificateOrchestrator
                     "Success",
                     JsonSerializer.Serialize(new { domains, applyImmediately })),
                 ct);
+
+            if (_draftService is not null)
+            {
+                string? eabHmacPlain = string.IsNullOrWhiteSpace(entity.AcmeEabHmacKey)
+                    ? null
+                    : _protector.Unprotect(entity.AcmeEabHmacKey);
+                await _draftService.ClearActiveDraftOnCompletionAsync(db, entity.AcmeEabKid, eabHmacPlain, ct);
+            }
 
             CertificateDetailDto dto = ToDetailDto(entity, _timeProvider.GetUtcNow());
             return AcmeOperationOutcome<AcmeOrderResponse>.Ok(

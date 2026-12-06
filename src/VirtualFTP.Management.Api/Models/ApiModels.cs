@@ -996,3 +996,80 @@ public sealed record ZeroSslEabFetchResponse(
     string EabKid,
     string EabHmacKey);
 
+/// <summary>
+/// [AcmeWizardPayloadDto] SCR-041 無料証明書取得ウィザードの入力内容・外部フックビルダー設定を表す DTO です（API キー・秘密値は含みません）。
+/// </summary>
+public sealed record AcmeWizardPayloadDto(
+    string AcmeProvider = "LetsEncrypt",
+    string CustomDirectoryUrl = "",
+    string Usage = "Ftps",
+    string CertName = "",
+    string Email = "",
+    string DomainsText = "",
+    string ChallengeType = "Http01BuiltIn",
+    int HttpPort = 80,
+    string WebrootPath = "",
+    bool UseReverseProxyOnly = false,
+    bool IsHookBuilderMode = false,
+    string HookChallengeType = "dns-01",
+    string HookCreateScriptPath = "",
+    string HookCleanupScriptPath = "",
+    string HookArguments = "",
+    string HookSelectedTemplate = "WindowsDns",
+    string HookDnsServer = "192.168.1.10",
+    string HookDnsZone = "example.com",
+    string HookTsigKeyPath = @"C:\JinraiFTPD\keys\acme-tsig.key",
+    string HookNsupdatePath = @"C:\Program Files\ISC BIND 9\bin\nsupdate.exe",
+    string HookHttpTransferMethod = "Smb",
+    string HookRemoteWebrootPath = @"\\web-pc\webroot",
+    string HookScpSshKeyPath = @"C:\JinraiFTPD\keys\id_ed25519",
+    string HookTeraTermHost = "192.168.1.20",
+    int HookTeraTermPort = 22,
+    string HookTeraTermUsername = "acme",
+    string HookTeraTermAuthMode = "KeyFile",
+    string HookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519",
+    string HookTeraTermMacroExePath = @"C:\Program Files\teraterm5\ttpmacro.exe",
+    string HookTeraTermRemoteWebrootPath = "/var/www/html",
+    string HookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key",
+    string HookGenericChallengeType = "dns-01",
+    string HookDeployDirectory = @"C:\JinraiFTPD\scripts",
+    bool AutoRenewEnabled = true,
+    int RenewBeforeDays = 30,
+    bool ApplyImmediately = true);
+
+/// <summary>
+/// [AcmeWizardDraftUpsertRequest] ウィザードドラフト保存 API（<c>PUT /api/v1/certificates/acme/wizard-draft</c>）のリクエスト DTO です。
+/// </summary>
+/// <param name="CurrentStep">現在のステップ番号（1〜4）。</param>
+/// <param name="Payload">入力内容およびビルダー設定。</param>
+/// <param name="EabKid">ZeroSSL EAB KID（サーバー側で AES-256-GCM 保護保存）。</param>
+/// <param name="EabHmacKey">ZeroSSL EAB HMAC Key（サーバー側で AES-256-GCM 保護保存）。</param>
+public sealed record AcmeWizardDraftUpsertRequest(
+    int CurrentStep,
+    AcmeWizardPayloadDto? Payload,
+    string? EabKid = null,
+    string? EabHmacKey = null);
+
+/// <summary>
+/// [AcmeWizardDraftSaveResponse] ウィザードドラフト保存 API の応答 DTO です。
+/// </summary>
+/// <param name="UpdatedAtUtc">サーバー側で記録された最終保存日時（UTC）。</param>
+public sealed record AcmeWizardDraftSaveResponse(
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// [AcmeWizardDraftResponse] ウィザードドラフト取得 API（<c>GET /api/v1/certificates/acme/wizard-draft</c>）の応答 DTO です。
+/// </summary>
+public sealed record AcmeWizardDraftResponse(
+    bool HasDraft,
+    int CurrentStep,
+    AcmeWizardPayloadDto? Payload,
+    string? EabKid,
+    string? EabHmacKey,
+    Guid? PendingCertificateId,
+    IReadOnlyList<PendingDnsChallengeDto> PendingDnsChallenges,
+    DateTimeOffset? UpdatedAtUtc,
+    bool HasSavedZeroSslEab = false,
+    string? SavedZeroSslEabKid = null,
+    string? SavedZeroSslEabHmacKey = null);
+
