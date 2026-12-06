@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Net;
@@ -300,7 +300,7 @@ public sealed class CertificateUploadValidator : AbstractValidator<CertificateUp
 
         RuleFor(x => x.Usage)
             .NotEmpty()
-            .Must(v => v.Trim() is "Ftps" or "ManagementHttps");
+            .Must(v => v.Trim() is "Ftps" or "ManagementHttps" or "Both");
 
         RuleFor(x => x.CertPem)
             .NotEmpty()

@@ -3,7 +3,7 @@
 // 機能概要   : 管理用 Web UI / API へのアクセス元を認証や静的配信より前に IP/CIDR/ホスト名 ACL で検証するミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using System.Net;
@@ -13,6 +13,7 @@ using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
 using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Services;
 
 namespace VirtualFTP.Management.Api.Auth;
 
@@ -32,7 +33,7 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
     /// </remarks>
     public async Task InvokeAsync(HttpContext context, ManagementAccessControlService accessControl)
     {
-        if (IsInternalIpcRequest(context))
+        if (IsInternalIpcRequest(context) || IsPendingAcmeHttpChallengeRequest(context))
         {
             await next(context);
             return;
@@ -97,5 +98,37 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
         && context.Connection.LocalIpAddress is null
         && (context.Request.Path.StartsWithSegments("/virtualftp.ipc.v1", StringComparison.OrdinalIgnoreCase)
             || (context.Request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) ?? false));
+
+    /// <summary>
+    /// [IsPendingAcmeHttpChallengeRequest] 検証待機中の有効トークンに一致する ACME HTTP-01 リクエストかを判定します。
+    /// </summary>
+    /// <param name="context">現在の HTTP コンテキスト。</param>
+    /// <returns>登録済みチャレンジトークンへの GET リクエストであれば <see langword="true"/>。</returns>
+    /// <remarks>
+    /// 注意点：未登録トークンや GET 以外のメソッドは ACL バイパスを許可しません。
+    /// </remarks>
+    private static bool IsPendingAcmeHttpChallengeRequest(HttpContext context)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method))
+        {
+            return false;
+        }
+
+        const string Prefix = "/.well-known/acme-challenge/";
+        string pathValue = context.Request.Path.Value ?? string.Empty;
+        if (!pathValue.StartsWith(Prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string token = pathValue[Prefix.Length..];
+        if (string.IsNullOrWhiteSpace(token) || token.Contains('/'))
+        {
+            return false;
+        }
+
+        AcmeChallengeStore? store = context.RequestServices.GetService<AcmeChallengeStore>();
+        return store is not null && store.TryGet(token, out _);
+    }
 }
 

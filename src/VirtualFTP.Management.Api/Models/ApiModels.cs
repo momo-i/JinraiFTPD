@@ -8,6 +8,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using VirtualFTP.Core;
 
 namespace VirtualFTP.Management.Api.Models;
 
@@ -618,7 +619,7 @@ public sealed record RevokeSessionResponse(bool Revoked, string SessionId);
 public sealed record RevokeOtherSessionsResponse(int RevokedCount);
 
 /// <summary>
-/// [CertificateDto] 登録済み TLS 証明書のメタデータを表す DTO レコードです。
+/// [CertificateDto] 登録済み TLS 証明書の基本メタデータを表す DTO レコードです。
 /// </summary>
 public sealed record CertificateDto(
     Guid Id,
@@ -626,6 +627,156 @@ public sealed record CertificateDto(
     string Usage,
     DateTimeOffset NotAfterUtc,
     bool IsActive);
+
+/// <summary>
+/// [PendingDnsChallengeDto] DNS-01 手動チャレンジ待機中に DNS へ登録すべき TXT レコード情報を表します。
+/// </summary>
+public sealed record PendingDnsChallengeDto(
+    string Domain,
+    string RecordName,
+    string TxtValue);
+
+/// <summary>
+/// [ActiveCertificateCardDto] SCR-041 上段の「FTPS サーバー用」「管理画面用」ステータスカード表示 DTO です。
+/// </summary>
+public sealed record ActiveCertificateCardDto(
+    Guid? CertificateId,
+    string Name,
+    string Usage,
+    string SourceType,
+    string Subject,
+    string Issuer,
+    IReadOnlyList<string> Domains,
+    DateTimeOffset? NotBeforeUtc,
+    DateTimeOffset? NotAfterUtc,
+    int RemainingDays,
+    string Status,
+    string Thumbprint,
+    bool IsFallbackSelfSigned);
+
+/// <summary>
+/// [CertificateDetailDto] 登録済み TLS 証明書の詳細メタデータ一覧 DTO です（秘密鍵や機密シークレットは含みません）。
+/// </summary>
+public sealed record CertificateDetailDto(
+    Guid Id,
+    string Name,
+    string Usage,
+    string SourceType,
+    string? AcmeProvider,
+    string? AcmeDirectoryUrl,
+    string? AcmeAccountEmail,
+    IReadOnlyList<string> Domains,
+    string? ChallengeType,
+    string? ChallengeConfigJson,
+    bool AutoRenewEnabled,
+    int RenewBeforeDays,
+    string Status,
+    string Issuer,
+    string Subject,
+    string Thumbprint,
+    DateTimeOffset? NotBeforeUtc,
+    DateTimeOffset NotAfterUtc,
+    int RemainingDays,
+    bool IsActive,
+    bool IsActiveForFtps,
+    bool IsActiveForManagement,
+    DateTimeOffset? RevokedAtUtc,
+    string? RevokeReason,
+    bool HasEabCredentials,
+    IReadOnlyList<PendingDnsChallengeDto> PendingDnsChallenges,
+    DateTimeOffset? CreatedAtUtc,
+    DateTimeOffset? UpdatedAtUtc);
+
+/// <summary>
+/// [CertificatesOverviewResponse] SCR-041 画面用の現在適用中カード 2 件および証明書一覧応答 DTO です。
+/// </summary>
+public sealed record CertificatesOverviewResponse(
+    ActiveCertificateCardDto? ActiveFtps,
+    ActiveCertificateCardDto? ActiveManagement,
+    IReadOnlyList<CertificateDetailDto> Items);
+
+/// <summary>
+/// [CertificatePreviewRequest] PEM 形式証明書のメタデータプレビュー要求 DTO です。
+/// </summary>
+public sealed record CertificatePreviewRequest(
+    string CertPem,
+    string? PrivateKeyPem = null);
+
+/// <summary>
+/// [CertificatePreviewResponse] PEM 証明書解析結果のプレビュー応答 DTO です。
+/// </summary>
+public sealed record CertificatePreviewResponse(
+    bool IsValid,
+    string? ErrorMessage,
+    string Subject,
+    string Issuer,
+    IReadOnlyList<string> Domains,
+    DateTimeOffset? NotBeforeUtc,
+    DateTimeOffset? NotAfterUtc,
+    int RemainingDays,
+    string Thumbprint,
+    bool? KeyMatched);
+
+/// <summary>
+/// [AcmeOrderRequest] ACME v2 による無料証明書取得オーダー開始・発行リクエスト DTO です。
+/// </summary>
+public sealed record AcmeOrderRequest(
+    string? Name,
+    string Usage,
+    string AcmeProvider,
+    string? CustomDirectoryUrl,
+    string Email,
+    IReadOnlyList<string> Domains,
+    string ChallengeType,
+    AcmeChallengeConfigModel? ChallengeConfig = null,
+    string? EabKid = null,
+    string? EabHmacKey = null,
+    bool AutoRenewEnabled = true,
+    int RenewBeforeDays = 30,
+    bool ApplyImmediately = true);
+
+/// <summary>
+/// [AcmeCompleteDnsRequest] DNS-01 手動チャレンジ検証完了（ステップ 2）リクエスト DTO です。
+/// </summary>
+public sealed record AcmeCompleteDnsRequest(
+    bool ApplyImmediately = true);
+
+/// <summary>
+/// [AcmeOrderResponse] ACME オーダー開始・発行完了・再取得応答 DTO です。
+/// </summary>
+public sealed record AcmeOrderResponse(
+    CertificateDetailDto Certificate,
+    IReadOnlyList<PendingDnsChallengeDto> PendingDnsChallenges,
+    string Message);
+
+/// <summary>
+/// [CertificateApplyRequest] 登録済み証明書の用途別適用切替リクエスト DTO です。
+/// </summary>
+public sealed record CertificateApplyRequest(
+    string Usage);
+
+/// <summary>
+/// [CertificateRevokeRequest] ACME 証明書の失効（Revoke）および任意再取得リクエスト DTO です。
+/// </summary>
+public sealed record CertificateRevokeRequest(
+    string Reason = "Unspecified",
+    bool ReissueAfterRevoke = false,
+    bool ApplyAfterReissue = true);
+
+/// <summary>
+/// [CertificateRevokeResponse] ACME 証明書失効結果（再取得結果含む）応答 DTO です。
+/// </summary>
+public sealed record CertificateRevokeResponse(
+    CertificateDetailDto RevokedCertificate,
+    CertificateDetailDto? ReissuedCertificate,
+    IReadOnlyList<PendingDnsChallengeDto> PendingDnsChallenges,
+    string Message);
+
+/// <summary>
+/// [CertificateReissueRequest] 既存 ACME 証明書の更新・再取得リクエスト DTO です。
+/// </summary>
+public sealed record CertificateReissueRequest(
+    bool ApplyAfterReissue = true);
 
 /// <summary>
 /// [CertificateUploadRequest] PEM または PFX 形式の TLS 証明書アップロードリクエストレコードです。

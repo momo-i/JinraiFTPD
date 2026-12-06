@@ -8,6 +8,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using VirtualFTP.Desktop.ViewModels;
 
@@ -45,6 +46,20 @@ public sealed partial class MainWindow : Window
                 vm.FocusPasskeyMfaButton = () => Dispatcher.UIThread.Post(
                     () => PasskeyMfaButton?.Focus(),
                     DispatcherPriority.Loaded);
+                vm.PickTextFileAsync = async title =>
+                {
+                    if (!StorageProvider.CanOpen) return null;
+                    IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(
+                        new FilePickerOpenOptions
+                        {
+                            Title = title,
+                            AllowMultiple = false,
+                        });
+                    if (files.Count == 0) return null;
+                    await using Stream stream = await files[0].OpenReadAsync();
+                    using var reader = new StreamReader(stream);
+                    return await reader.ReadToEndAsync();
+                };
             }
         };
     }

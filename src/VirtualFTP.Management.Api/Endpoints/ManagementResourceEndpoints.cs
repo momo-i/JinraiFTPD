@@ -1033,19 +1033,87 @@ public static class ManagementResourceEndpoints
         });
 
         // Certificates (Private key is never returned)
-        group.MapGet("/certificates", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        group.MapGet("/certificates", async (
+            HttpContext http,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            List<CertificateEntity> certs = await db.Certificates.AsNoTracking().ToListAsync(ct);
-            return Results.Ok(certs.Select(c => new CertificateDto(c.Id, c.Name, c.Usage, c.NotAfter, c.IsActive)));
+            CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
+            return Results.Ok(overview.Items);
+        });
+
+        group.MapGet("/certificates/overview", async (
+            HttpContext http,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
+            return Results.Ok(overview);
+        });
+
+        group.MapPost("/certificates/preview", (
+            CertificatePreviewRequest req,
+            HttpContext http,
+            TimeProvider timeProvider) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            CertificateMetadataPreview? meta = TlsCertificateHelper.ParseCertificatePem(req.CertPem);
+            if (meta is null)
+            {
+                return Results.Ok(new CertificatePreviewResponse(
+                    IsValid: false,
+                    ErrorMessage: "有効な PEM 形式の証明書として読み込めませんでした。",
+                    Subject: string.Empty,
+                    Issuer: string.Empty,
+                    Domains: [],
+                    NotBeforeUtc: null,
+                    NotAfterUtc: null,
+                    RemainingDays: 0,
+                    Thumbprint: string.Empty,
+                    KeyMatched: null));
+            }
+
+            bool? keyMatched = null;
+            string? keyError = null;
+            if (!string.IsNullOrWhiteSpace(req.PrivateKeyPem))
+            {
+                (bool matched, string? errMsg, _) = TlsCertificateHelper.VerifyCertificateAndKeyMatch(req.CertPem, req.PrivateKeyPem);
+                keyMatched = matched;
+                keyError = errMsg;
+            }
+
+            int remaining = TlsCertificateHelper.CalculateRemainingDays(meta.NotAfterUtc, timeProvider.GetUtcNow());
+            return Results.Ok(new CertificatePreviewResponse(
+                IsValid: true,
+                ErrorMessage: keyError,
+                Subject: meta.Subject,
+                Issuer: meta.Issuer,
+                Domains: meta.Domains,
+                NotBeforeUtc: meta.NotBeforeUtc,
+                NotAfterUtc: meta.NotAfterUtc,
+                RemainingDays: remaining,
+                Thumbprint: meta.Thumbprint,
+                KeyMatched: keyMatched));
         });
 
         group.MapPost("/certificates", async (
             CertificateUploadRequest req,
             IValidator<CertificateUploadRequest> validator,
             VirtualFtpDbContext db,
+            CertificateSecretProtector protector,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            TimeProvider timeProvider,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -1061,7 +1129,6 @@ public static class ManagementResourceEndpoints
 
             string certPem = req.CertPem?.Trim() ?? string.Empty;
             string keyPem = req.PrivateKeyPem?.Trim() ?? string.Empty;
-            DateTimeOffset notAfter = DateTimeOffset.UtcNow.AddYears(1);
 
             if (!string.IsNullOrWhiteSpace(req.PfxBase64))
             {
@@ -1075,16 +1142,15 @@ public static class ManagementResourceEndpoints
                             System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
 
                     certPem = cert.ExportCertificatePem();
-                    using System.Security.Cryptography.AsymmetricAlgorithm? rsa =
+                    using System.Security.Cryptography.AsymmetricAlgorithm? asym =
                         (System.Security.Cryptography.AsymmetricAlgorithm?)
                         System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPrivateKey(cert)
                         ?? System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions.GetECDsaPrivateKey(cert);
-                    if (rsa is null)
+                    if (asym is null)
                     {
                         return Results.BadRequest(new { error = "PFX に秘密鍵が含まれていません。" });
                     }
-                    keyPem = rsa.ExportPkcs8PrivateKeyPem();
-                    notAfter = cert.NotAfter.ToUniversalTime();
+                    keyPem = asym.ExportPkcs8PrivateKeyPem();
                 }
                 catch (Exception)
                 {
@@ -1092,22 +1158,224 @@ public static class ManagementResourceEndpoints
                 }
             }
 
+            (bool pairOk, string? pairErr, CertificateMetadataPreview? meta) =
+                TlsCertificateHelper.VerifyCertificateAndKeyMatch(certPem, keyPem);
+            if (!pairOk || meta is null)
+            {
+                return Results.BadRequest(new { error = pairErr ?? "証明書または秘密鍵の形式が不正です。" });
+            }
+
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            string usage = InputSanitizer.TrimText(req.Usage);
             var entity = new CertificateEntity
             {
                 Id = Guid.CreateVersion7(),
                 Name = InputSanitizer.TrimText(req.Name),
-                Usage = InputSanitizer.TrimText(req.Usage),
+                Usage = usage,
                 CertPem = certPem,
-                PrivateKeyEnc = keyPem,
-                NotAfter = notAfter,
+                PrivateKeyEnc = protector.Protect(keyPem),
+                NotBeforeUtc = meta.NotBeforeUtc,
+                NotAfter = meta.NotAfterUtc,
+                Issuer = meta.Issuer,
+                Subject = meta.Subject,
+                Thumbprint = meta.Thumbprint,
+                DomainsJson = JsonSerializer.Serialize(meta.Domains),
+                SourceType = "Manual",
+                AutoRenewEnabled = false,
+                RenewBeforeDays = 30,
                 IsActive = req.IsActive,
+                Status = req.IsActive ? "Active" : (meta.NotAfterUtc <= now ? "Expired" : "Inactive"),
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
             };
-            db.Certificates.Add(entity);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/certificates/{entity.Id}", new CertificateDto(entity.Id, entity.Name, entity.Usage, entity.NotAfter, entity.IsActive));
+
+            if (req.IsActive)
+            {
+                await orchestrator.SetActiveFlagsExclusiveAsync(db, entity, usage, keyPem, ct);
+            }
+            else
+            {
+                db.Certificates.Add(entity);
+                await db.SaveChangesAsync(ct);
+            }
+
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "CERT_IMPORT",
+                    $"cert:{entity.Id}",
+                    "Success",
+                    JsonSerializer.Serialize(new { entity.Name, usage, domains = meta.Domains, req.IsActive })),
+                ct);
+
+            CertificateDetailDto dto = AcmeCertificateOrchestrator.ToDetailDto(entity, now);
+            return Results.Created($"/api/v1/certificates/{entity.Id}", dto);
         });
 
-        group.MapDelete("/certificates/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        group.MapPost("/certificates/{id:guid}/apply", async (
+            Guid id,
+            CertificateApplyRequest req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeOperationOutcome<CertificateDetailDto> outcome = await orchestrator.ApplyCertificateAsync(
+                id,
+                req.Usage,
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return outcome.IsSuccess
+                ? Results.Ok(outcome.Data)
+                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+        });
+
+        group.MapPost("/certificates/acme/order", async (
+            AcmeOrderRequest req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.OrderOrIssueAsync(
+                req,
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return outcome.IsSuccess && outcome.Data is not null
+                ? Results.Json(outcome.Data, statusCode: outcome.StatusCode)
+                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+        });
+
+        group.MapPost("/certificates/{id:guid}/acme/complete", async (
+            Guid id,
+            AcmeCompleteDnsRequest? req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.CompleteDns01Async(
+                id,
+                req?.ApplyImmediately ?? true,
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return outcome.IsSuccess
+                ? Results.Ok(outcome.Data)
+                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+        });
+
+        group.MapPost("/certificates/{id:guid}/revoke", async (
+            Guid id,
+            CertificateRevokeRequest? req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeOperationOutcome<CertificateRevokeResponse> outcome = await orchestrator.RevokeAsync(
+                id,
+                req ?? new CertificateRevokeRequest(),
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return outcome.IsSuccess
+                ? Results.Ok(outcome.Data)
+                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+        });
+
+        group.MapPost("/certificates/{id:guid}/reissue", async (
+            Guid id,
+            CertificateReissueRequest? req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
+                id,
+                req?.ApplyAfterReissue ?? true,
+                isAutoRenew: false,
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return outcome.IsSuccess
+                ? Results.Ok(outcome.Data)
+                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+        });
+
+        group.MapPost("/certificates/{id:guid}/renew", async (
+            Guid id,
+            CertificateReissueRequest? req,
+            VirtualFtpDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
+                id,
+                req?.ApplyAfterReissue ?? true,
+                isAutoRenew: false,
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return outcome.IsSuccess
+                ? Results.Ok(outcome.Data)
+                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+        });
+
+        group.MapDelete("/certificates/{id:guid}", async (
+            Guid id,
+            VirtualFtpDbContext db,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
@@ -1116,8 +1384,26 @@ public static class ManagementResourceEndpoints
             if (entity is null)
                 return Results.NotFound();
 
+            if ((entity.IsActive || entity.IsActiveForFtps || entity.IsActiveForManagement) &&
+                !string.Equals(entity.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.BadRequest(new { error = "現在適用中の証明書は削除できません。先に別の証明書へ切り替えるか、失効（Revoke）を実行してください。" });
+            }
+
             db.Certificates.Remove(entity);
             await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "CERT_DELETE",
+                    $"cert:{id}",
+                    "Success",
+                    JsonSerializer.Serialize(new { entity.Name, entity.Usage })),
+                ct);
+
             return Results.NoContent();
         });
 

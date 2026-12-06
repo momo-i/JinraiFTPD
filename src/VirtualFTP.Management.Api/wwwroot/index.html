@@ -62,6 +62,9 @@
     .fb-row.selected { background: rgba(56,189,248,0.24); }
     .fb-crumb { background: #0f172a; color: #7dd3fc; border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
     .fb-crumb:hover { border-color: var(--accent); }
+    .cert-tab-bar { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 12px; padding-bottom: 0; }
+    .cert-tab-btn { background: #0f172a; color: var(--muted); border: 1px solid var(--border); border-bottom: none; padding: 8px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600; font-size: 13px; }
+    .cert-tab-btn.active { background: #0284c7; color: #ffffff; border-color: #38bdf8; }
   </style>
 </head>
 <body>
@@ -1099,14 +1102,209 @@
       </section>
 
       <section id="SCR-041" class="card screen hidden">
-        <h2>SCR-041 TLS証明書管理 (SuperAdmin)</h2>
-        <input id="c-name" placeholder="証明書表示名" />
-        <select id="c-usage"><option value="Ftps">Ftps</option><option value="ManagementHttps">ManagementHttps</option></select><br />
-        <textarea id="c-cert" rows="3" cols="60" placeholder="-----BEGIN CERTIFICATE-----"></textarea><br />
-        <textarea id="c-key" rows="3" cols="60" placeholder="-----BEGIN PRIVATE KEY-----"></textarea><br />
-        <button class="primary" onclick="uploadCert()">証明書インポート</button>
-        <button class="primary" onclick="loadCerts()">再読込</button>
-        <pre id="certs-out"></pre>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <h2 style="margin:0;">SCR-041 TLS証明書管理 (SuperAdmin)</h2>
+          <button type="button" class="primary" onclick="loadCerts()">再読込</button>
+        </div>
+        <div id="cert-op-msg" class="card hidden" style="margin-bottom:12px;padding:10px 12px;"></div>
+
+        <!-- 上段: 現在適用中の証明書ステータス (2カード横並び) -->
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="card" style="margin-bottom:0;background:#0f172a;" id="cert-card-ftps">
+            <h3 style="margin-top:0;color:#38bdf8;">FTPS サーバー用証明書</h3>
+            <div class="muted">読み込み中...</div>
+          </div>
+          <div class="card" style="margin-bottom:0;background:#0f172a;" id="cert-card-mgmt">
+            <h3 style="margin-top:0;color:#38bdf8;">管理画面（Web UI / API）用証明書</h3>
+            <div class="muted">読み込み中...</div>
+          </div>
+        </div>
+
+        <!-- 中段: 登録済み証明書一覧テーブル (スティッキーヘッダ対応) -->
+        <div class="card" style="background:#0f172a;">
+          <h3 style="margin-top:0;">登録済み TLS 証明書一覧</h3>
+          <div class="sticky-table-wrap compact">
+            <table>
+              <thead>
+                <tr>
+                  <th>表示名</th>
+                  <th>用途</th>
+                  <th>ドメイン (CN / SAN)</th>
+                  <th>発行者</th>
+                  <th>取得方式</th>
+                  <th>有効期限（残り日数）</th>
+                  <th>状態</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="cert-tbody">
+                <tr><td colspan="8" class="muted">読み込み中...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 下段: 証明書の追加・取得 (タブ切替) -->
+        <div class="card" style="margin-bottom:0;background:#0f172a;">
+          <div class="cert-tab-bar">
+            <button id="cert-tab-btn-acme" type="button" class="cert-tab-btn active" onclick="switchCertTab('acme')">無料証明書を取得（Let's Encrypt / ZeroSSL）</button>
+            <button id="cert-tab-btn-manual" type="button" class="cert-tab-btn" onclick="switchCertTab('manual')">既存証明書を手動インポート</button>
+          </div>
+
+          <!-- タブ 1: 無料証明書を取得 (ACME v2) -->
+          <div id="cert-tab-acme">
+            <div style="border:1px solid #f59e0b;background:rgba(245,158,11,0.12);color:#fde68a;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
+              <strong>レート制限のご注意:</strong> 動作テスト時は「Let's Encrypt（ステージング）」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効（Revoke）しても本番環境のレート制限はリセットされません。
+            </div>
+            <div class="grid-2">
+              <div>
+                <label>CA プロバイダ:<br />
+                  <select id="acme-provider" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
+                    <option value="LetsEncrypt">Let's Encrypt（本番: acme-v02）</option>
+                    <option value="LetsEncryptStaging">Let's Encrypt（ステージング / テスト用）</option>
+                    <option value="ZeroSSL">ZeroSSL（DV90 + EAB 必須）</option>
+                    <option value="Custom">カスタム ACME Directory URL</option>
+                  </select>
+                </label><br />
+                <div id="acme-custom-url-row" class="hidden">
+                  <label>カスタム ACME Directory URL:<br />
+                    <input id="acme-custom-url" placeholder="https://ca.example.com/acme/directory" style="width:95%;" />
+                  </label><br />
+                </div>
+                <div id="acme-eab-row" class="hidden">
+                  <label>ZeroSSL EAB KID:<br />
+                    <input id="acme-eab-kid" placeholder="EAB Key Identifier" style="width:95%;" />
+                  </label><br />
+                  <label>ZeroSSL EAB HMAC Key (Base64Url):<br />
+                    <input id="acme-eab-hmac" type="password" placeholder="EAB HMAC Key" style="width:95%;" />
+                  </label><br />
+                </div>
+                <label>証明書表示名（空欄時は自動命名）:<br />
+                  <input id="acme-name" placeholder="例: Let's Encrypt 本番 FTPS" style="width:95%;" />
+                </label><br />
+                <label>連絡先メールアドレス:<br />
+                  <input id="acme-email" placeholder="admin@example.com" style="width:95%;" />
+                </label><br />
+                <label>ドメイン名（カンマ区切りで複数指定可）:<br />
+                  <input id="acme-domains" placeholder="ftp.example.com, files.example.com" style="width:95%;" />
+                </label>
+              </div>
+              <div>
+                <label>適用用途:<br />
+                  <select id="acme-usage" style="width:95%;">
+                    <option value="Ftps">FTPS サーバー用 (Ftps)</option>
+                    <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
+                    <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
+                  </select>
+                </label><br />
+                <label>チャレンジ（ドメイン認証）方式:<br />
+                  <select id="acme-challenge-type" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
+                    <option value="Http01BuiltIn">① HTTP-01（内蔵待受）</option>
+                    <option value="Http01Webroot">② HTTP-01（リバースプロキシ / Webroot 配置）</option>
+                    <option value="Dns01Manual">③ DNS-01（手動 TXT レコード登録・2ステップ）</option>
+                    <option value="ExternalHook">④ 外部フックスクリプト（DNS-01 / HTTP-01 自動連携）</option>
+                  </select>
+                </label>
+
+                <div id="acme-cfg-http-builtin" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                  <label>内蔵 HTTP-01 待受ポート: <input id="acme-http-port" type="number" min="1" max="65535" value="80" style="width:90px;" /></label>
+                  <div class="muted">認証時のみ一時リスナーを起動し、<code>/.well-known/acme-challenge/{token}</code> へ応答します。</div>
+                </div>
+
+                <div id="acme-cfg-http-webroot" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                  <label>Webroot / 共有フォルダパス（例: <code>\\web-pc\webroot</code>）:</label>
+                  <div class="path-input-row">
+                    <input id="acme-webroot-path" placeholder="例: C:\inetpub\wwwroot または \\web-pc\webroot" />
+                    <button type="button" class="primary" title="サーバー上のフォルダを参照して選択" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-webroot-path', 'cert-op-msg')">＋</button>
+                  </div>
+                  <label><input type="checkbox" id="acme-reverse-proxy-only" /> リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する</label>
+                  <div class="muted">指定パス配下の <code>.well-known/acme-challenge/</code> へ検証ファイルを自動作成し完了後に削除します。</div>
+                </div>
+
+                <div id="acme-cfg-dns-manual" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                  <div class="muted">ステップ 1 で表示される <code>_acme-challenge.&lt;domain&gt;</code> TXT レコードを DNS へ登録した後、ステップ 2「DNS 登録完了・検証を実行」を押下してください（手動 DNS-01 は自動更新無効）。</div>
+                </div>
+
+                <div id="acme-cfg-hook" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                  <label>チャレンジ種別:
+                    <select id="acme-hook-ctype">
+                      <option value="dns-01">dns-01</option>
+                      <option value="http-01">http-01</option>
+                    </select>
+                  </label><br />
+                  <label>認証開始フック (create スクリプト / 実行ファイル):<br />
+                    <input id="acme-hook-create" placeholder="例: C:\scripts\acme-create.ps1" style="width:95%;" />
+                  </label><br />
+                  <label>クリーンアップフック (cleanup スクリプト・任意):<br />
+                    <input id="acme-hook-cleanup" placeholder="例: C:\scripts\acme-cleanup.ps1" style="width:95%;" />
+                  </label><br />
+                  <label>追加引数テンプレート（任意）:<br />
+                    <input id="acme-hook-args" placeholder="例: -Domain {domain} -Value {value}" style="width:95%;" />
+                  </label>
+                  <div class="muted">実行時環境変数: <code>JINRAI_ACME_DOMAIN</code>, <code>JINRAI_ACME_TOKEN</code>, <code>JINRAI_ACME_VALUE</code>, <code>JINRAI_ACME_CHALLENGE_TYPE</code></div>
+                </div>
+
+                <div style="margin-top:8px;">
+                  <label><input type="checkbox" id="acme-auto-renew" checked /> 有効期限の</label>
+                  <input id="acme-renew-days" type="number" min="1" max="90" value="30" style="width:60px;" /> 日前にバックグラウンド自動更新する<br />
+                  <label><input type="checkbox" id="acme-apply-now" checked /> 取得完了後すぐに適用する</label>
+                </div>
+              </div>
+            </div>
+            <div style="margin-top:10px;">
+              <button type="button" id="btn-acme-submit" class="primary" onclick="submitAcmeOrder()">無料証明書を取得する</button>
+            </div>
+
+            <!-- DNS-01 手動ステップ 2 待機パネル -->
+            <div id="acme-pending-dns-box" class="card hidden" style="margin-top:12px;border-color:#f59e0b;background:rgba(245,158,11,0.08);">
+              <h4 style="margin-top:0;color:#fde68a;">DNS-01 手動チャレンジ待機中（ステップ 2）</h4>
+              <p class="muted" style="margin-top:0;">以下の TXT レコードを DNS サーバーへ登録し、反映後に「DNS 登録完了・検証を実行」を押してください。</p>
+              <div id="acme-pending-dns-list"></div>
+              <div style="margin-top:10px;">
+                <button type="button" class="primary" onclick="completeActivePendingDns()">DNS 登録完了・検証を実行</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- タブ 2: 既存証明書を手動インポート -->
+          <div id="cert-tab-manual" class="hidden">
+            <div class="grid-2">
+              <div>
+                <label>証明書表示名:<br /><input id="c-name" placeholder="例: 社内ワイルドカード証明書" style="width:95%;" /></label><br />
+                <label>用途:<br />
+                  <select id="c-usage" style="width:95%;">
+                    <option value="Ftps">FTPS サーバー用 (Ftps)</option>
+                    <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
+                    <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
+                  </select>
+                </label><br />
+                <label><input type="checkbox" id="c-apply" checked /> 登録後すぐに適用する</label><br />
+                <div style="margin-top:6px;">
+                  <strong>PEM 証明書:</strong>
+                  <input id="c-cert-file" type="file" accept=".pem,.crt,.cer,.txt" class="hidden" onchange="loadPemFromFileInput(this, 'c-cert', true)" />
+                  <button type="button" class="small" style="margin-left:8px;" onclick="document.getElementById('c-cert-file').click()">ファイルから読み込み (.pem / .crt)</button><br />
+                  <textarea id="c-cert" rows="5" style="width:95%;" placeholder="-----BEGIN CERTIFICATE-----" onblur="previewManualCert()"></textarea>
+                </div>
+                <div style="margin-top:6px;">
+                  <strong>PEM 秘密鍵:</strong>
+                  <input id="c-key-file" type="file" accept=".key,.pem,.txt" class="hidden" onchange="loadPemFromFileInput(this, 'c-key', true)" />
+                  <button type="button" class="small" style="margin-left:8px;" onclick="document.getElementById('c-key-file').click()">ファイルから読み込み (.key / .pem)</button><br />
+                  <textarea id="c-key" rows="5" style="width:95%;" placeholder="-----BEGIN PRIVATE KEY-----" onblur="previewManualCert()"></textarea>
+                </div>
+                <div style="margin-top:8px;">
+                  <button type="button" class="small" style="padding:6px 12px;" onclick="previewManualCert()">証明書内容をプレビュー</button>
+                  <button type="button" class="primary" onclick="uploadCert()">証明書インポート</button>
+                </div>
+              </div>
+              <div>
+                <div class="card" style="background:var(--bg);margin-bottom:0;">
+                  <h4 style="margin-top:0;">インポート証明書プレビュー</h4>
+                  <div id="cert-manual-preview" class="muted">PEM 証明書を読み込むか貼り付けると、ドメイン名（CN / SAN）・発行者・有効期限・秘密鍵整合性をここに表示します。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="SCR-042" class="card screen hidden">
@@ -1464,6 +1662,31 @@
       <div class="modal-footer">
         <button type="button" class="small" style="padding:6px 14px;" onclick="closeFolderBrowser()">キャンセル</button>
         <button id="fb-btn-ok" type="button" class="primary" onclick="confirmFolderBrowser()" disabled>OK（追加）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Certificate Revoke Confirmation Modal -->
+  <div id="cert-revoke-modal" class="modal-backdrop hidden" style="z-index:165;" role="dialog" aria-modal="true" aria-labelledby="revoke-modal-title">
+    <div class="modal-box" style="width:520px;">
+      <h3 id="revoke-modal-title" style="margin-top:0;color:#fecaca;">ACME 証明書の失効（Revoke）</h3>
+      <p id="revoke-modal-desc" style="font-size:13px;line-height:1.6;">対象証明書を CA へ失効通知します。失効後は元に戻せず、新しい証明書に切り替えるまで TLS 接続に使用できなくなります。</p>
+      <div style="margin-bottom:10px;">
+        <label>失効理由 (RFC 5280):<br />
+          <select id="revoke-reason" style="width:100%;">
+            <option value="Unspecified">0: Unspecified（理由指定なし）</option>
+            <option value="KeyCompromise">1: KeyCompromise（秘密鍵の漏洩・侵害）</option>
+            <option value="Superseded">4: Superseded（新しい証明書へ置換済み）</option>
+            <option value="CessationOfOperation">5: CessationOfOperation（運用停止・廃止）</option>
+          </select>
+        </label>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label><input type="checkbox" id="revoke-reissue-after" /> 失効後にそのまま同じ設定で再取得する</label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="small" style="padding:6px 14px;" onclick="closeRevokeCertModal()">キャンセル</button>
+        <button type="button" class="danger" onclick="confirmRevokeCertificate()">失効 (Revoke) を実行</button>
       </div>
     </div>
   </div>
@@ -2796,6 +3019,9 @@
       }
       if (cachedSystemInfo) {
         renderSystemInfoCard();
+      }
+      if (cachedCertOverview) {
+        renderCertificatesView();
       }
       const scr043 = document.getElementById('SCR-043');
       if (isAuthenticated && scr043 && !scr043.classList.contains('hidden')) {
@@ -4937,21 +5163,504 @@
           : `ConfigGeneration: ${r.data.generation} (適用済み)`;
       }
     }
+    let cachedCertOverview = null;
+    let activePendingDnsCertId = null;
+    let pendingRevokeCertId = null;
+
     /**
-     * [loadCerts] 登録済み TLS 証明書一覧 API を呼び出し、結果を certs-out 要素へ出力します。
-     * @returns {Promise<void>} 完了時に解決する Promise
-     * @note certs-out 要素の存在を前提とします
+     * [showCertFeedback] SCR-041 の結果通知バナーへメッセージを表示します。
+     * @param {string} msg - 表示するメッセージ
+     * @param {boolean} isError - エラー通知の場合は true
+     * @returns {void} なし
      */
-    async function loadCerts() { out('certs-out', (await api('/api/v1/certificates')).data); }
+    function showCertFeedback(msg, isError = false) {
+      const el = document.getElementById('cert-op-msg');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.style.borderColor = isError ? '#ef4444' : '#22c55e';
+      el.style.background = isError ? 'rgba(127,29,29,0.28)' : 'rgba(6,78,59,0.28)';
+      el.style.color = isError ? '#fecaca' : '#86efac';
+      el.textContent = msg;
+    }
+
     /**
-     * [uploadCert] PEM 形式の証明書と秘密鍵をアップロードしてアクティブ証明書として登録します。
+     * [formatRemainingDaysBadgeHtml] 有効期限の残日数に応じた色分けバッジ HTML を生成します。
+     * @param {number} days - 残り日数
+     * @param {string} status - 証明書状態文字列
+     * @returns {string} HTML バッジ文字列
+     */
+    function formatRemainingDaysBadgeHtml(days, status) {
+      if (status === 'Revoked') {
+        return '<span class="health-badge health-error">失効済 (Revoked)</span>';
+      }
+      if (status === 'PendingChallenge') {
+        return '<span class="health-badge health-warn">認証待機中</span>';
+      }
+      if (days <= 0 || status === 'Expired') {
+        return `<span class="health-badge health-error">期限切れ (${days}日)</span>`;
+      }
+      if (days < 30) {
+        return `<span class="health-badge health-warn">残り ${days} 日（更新推奨）</span>`;
+      }
+      return `<span class="health-badge health-ok">残り ${days} 日</span>`;
+    }
+
+    /**
+     * [formatCertStatusBadgeHtml] 証明書ステータスに対応する状態バッジ HTML を返します。
+     * @param {string} status - 状態文字列
+     * @returns {string} HTML バッジ文字列
+     */
+    function formatCertStatusBadgeHtml(status) {
+      switch (status) {
+        case 'Active': return '<span class="health-badge health-ok">適用中</span>';
+        case 'PendingChallenge': return '<span class="health-badge health-warn">待機中</span>';
+        case 'Revoked': return '<span class="health-badge health-error">失効済</span>';
+        case 'Expired': return '<span class="health-badge health-error">期限切れ</span>';
+        default: return '<span class="health-badge" style="border:1px solid var(--border);color:var(--muted);">待機 / 非適用</span>';
+      }
+    }
+
+    /**
+     * [renderActiveCertCard] 上段の FTPS 用／管理画面用アクティブ証明書カードを描画します。
+     * @param {string} elementId - 描画先カード要素 ID
+     * @param {string} title - カード見出し
+     * @param {object|null} card - ActiveCertificateCardDto オブジェクト
+     * @returns {void} なし
+     */
+    function renderActiveCertCard(elementId, title, card) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      if (!card) {
+        el.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">${esc(title)}</h3><div class="muted">適用中の証明書情報が見つかりません。</div>`;
+        return;
+      }
+      const domainsText = (card.domains && card.domains.length > 0) ? card.domains.join(', ') : (card.subject || '-');
+      const expText = card.notAfterUtc ? formatDisplayDateTime(card.notAfterUtc, 'datetime-sec') : '-';
+      const srcBadge = card.isFallbackSelfSigned
+        ? '<span class="health-badge health-warn">自己署名 (規定)</span>'
+        : `<span class="health-badge" style="border:1px solid #38bdf8;color:#7dd3fc;">${esc(card.sourceType === 'Acme' ? 'ACME' : '手動')}</span>`;
+      el.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <h3 style="margin:0;color:#38bdf8;">${esc(title)}</h3>
+          ${srcBadge}
+        </div>
+        <div style="font-size:13px;line-height:1.7;">
+          <div><span class="muted">表示名:</span> <strong>${esc(card.name || '-')}</strong></div>
+          <div><span class="muted">対象ドメイン (CN/SAN):</span> <code>${esc(domainsText)}</code></div>
+          <div><span class="muted">発行者:</span> ${esc(card.issuer || '-')}</div>
+          <div><span class="muted">有効期限 (${esc(getDisplayTimeZoneLabel())}):</span> <strong>${esc(expText)}</strong> ${formatRemainingDaysBadgeHtml(card.remainingDays ?? 0, card.status)}</div>
+        </div>
+      `;
+    }
+
+    /**
+     * [renderCertificatesView] cachedCertOverview の内容をもとに SCR-041 の上段カードおよび中段一覧テーブルを描画します。
+     * @returns {void} なし
+     */
+    function renderCertificatesView() {
+      const ov = cachedCertOverview;
+      if (!ov) return;
+      renderActiveCertCard('cert-card-ftps', 'FTPS サーバー用アクティブ証明書', ov.activeFtps);
+      renderActiveCertCard('cert-card-mgmt', '管理画面（Web UI / API）用アクティブ証明書', ov.activeManagement);
+
+      const tbody = document.getElementById('cert-tbody');
+      if (!tbody) return;
+      const items = Array.isArray(ov.items) ? ov.items : [];
+      if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="muted">登録済みの証明書はありません（上段の規定自己署名証明書で稼働中）</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = items.map(c => {
+        const usageTags = [];
+        if (c.isActiveForFtps) usageTags.push('FTPS適用中');
+        if (c.isActiveForManagement) usageTags.push('管理画面適用中');
+        const usageLabel = usageTags.length > 0 ? usageTags.join(' / ') : (c.usage || '-');
+        const domains = (c.domains && c.domains.length > 0) ? c.domains.join(', ') : (c.subject || '-');
+        const method = c.sourceType === 'Acme'
+          ? `ACME (${c.acmeProvider || '-'} / ${c.challengeType || '-'})`
+          : '手動インポート';
+        const expStr = c.notAfterUtc ? formatDisplayDateTime(c.notAfterUtc, 'datetime-sec') : '-';
+        const remHtml = formatRemainingDaysBadgeHtml(c.remainingDays ?? 0, c.status);
+
+        const actions = [];
+        if (c.status !== 'Revoked' && c.status !== 'PendingChallenge') {
+          actions.push(`<button type="button" class="small" onclick="applyCertificate('${esc(c.id)}', 'Ftps')">FTPSへ適用</button>`);
+          actions.push(`<button type="button" class="small" onclick="applyCertificate('${esc(c.id)}', 'ManagementHttps')">管理画面へ適用</button>`);
+        }
+        if (c.sourceType === 'Acme' && c.status === 'PendingChallenge') {
+          actions.push(`<button type="button" class="primary" style="padding:3px 8px;font-size:11px;" onclick="completeAcmeDns01('${esc(c.id)}')">DNS検証完了</button>`);
+        } else if (c.sourceType === 'Acme') {
+          actions.push(`<button type="button" class="small" onclick="reissueCertificate('${esc(c.id)}')">今すぐ更新/再取得</button>`);
+        }
+        if (c.sourceType === 'Acme' && c.status !== 'Revoked') {
+          actions.push(`<button type="button" class="danger" style="padding:3px 8px;font-size:11px;" onclick="openRevokeCertModal('${esc(c.id)}')">失効 (Revoke)</button>`);
+        }
+        if (!(c.isActiveForFtps || c.isActiveForManagement) || c.status === 'Revoked') {
+          actions.push(`<button type="button" class="small" onclick="deleteCertificate('${esc(c.id)}')">削除</button>`);
+        }
+
+        return `<tr>
+          <td><strong>${esc(c.name)}</strong></td>
+          <td>${esc(usageLabel)}</td>
+          <td><code>${esc(domains)}</code></td>
+          <td>${esc(c.issuer || '-')}</td>
+          <td>${esc(method)}</td>
+          <td>${esc(expStr)}<br />${remHtml}</td>
+          <td>${formatCertStatusBadgeHtml(c.status)}</td>
+          <td style="white-space:nowrap;"><div style="display:flex;flex-wrap:wrap;gap:4px;">${actions.join('')}</div></td>
+        </tr>`;
+      }).join('');
+
+      const pendingCert = items.find(i => i.status === 'PendingChallenge' && i.pendingDnsChallenges && i.pendingDnsChallenges.length > 0);
+      if (pendingCert) {
+        renderPendingDnsPanel(pendingCert.id, pendingCert.pendingDnsChallenges);
+      }
+    }
+
+    /**
+     * [renderPendingDnsPanel] DNS-01 手動チャレンジで登録すべき TXT レコード一覧パネルを描画します。
+     * @param {string} certId - 待機中証明書 ID
+     * @param {Array<object>} challenges - TXT レコード項目配列
+     * @returns {void} なし
+     */
+    function renderPendingDnsPanel(certId, challenges) {
+      const box = document.getElementById('acme-pending-dns-box');
+      const list = document.getElementById('acme-pending-dns-list');
+      if (!box || !list) return;
+      if (!challenges || challenges.length === 0) {
+        activePendingDnsCertId = null;
+        box.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+      activePendingDnsCertId = certId;
+      box.classList.remove('hidden');
+      list.innerHTML = challenges.map(ch => `
+        <div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:var(--bg);margin-bottom:6px;font-size:13px;">
+          <div><strong>対象ドメイン:</strong> <code>${esc(ch.domain)}</code></div>
+          <div style="margin-top:4px;"><strong>TXT レコード名:</strong> <code>${esc(ch.recordName)}</code>
+            <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback('${esc(ch.recordName)}'); showCertFeedback('レコード名をコピーしました');">コピー</button>
+          </div>
+          <div style="margin-top:4px;"><strong>TXT レコード値:</strong> <code>${esc(ch.txtValue)}</code>
+            <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback('${esc(ch.txtValue)}'); showCertFeedback('TXT 値をコピーしました');">コピー</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    /**
+     * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note c-name・c-usage・c-cert・c-key・certs-out 要素の存在を前提とします
+     */
+    async function loadCerts() {
+      const r = await api('/api/v1/certificates/overview');
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r) || '証明書一覧の取得に失敗しました。', true);
+        return;
+      }
+      cachedCertOverview = r.data;
+      renderCertificatesView();
+    }
+
+    /**
+     * [switchCertTab] SCR-041 下段の証明書追加タブ（ACME / 手動インポート）を切り替えます。
+     * @param {'acme'|'manual'} tab - 表示するタブ識別子
+     * @returns {void} なし
+     */
+    function switchCertTab(tab) {
+      const isAcme = tab !== 'manual';
+      document.getElementById('cert-tab-acme')?.classList.toggle('hidden', !isAcme);
+      document.getElementById('cert-tab-manual')?.classList.toggle('hidden', isAcme);
+      document.getElementById('cert-tab-btn-acme')?.classList.toggle('active', isAcme);
+      document.getElementById('cert-tab-btn-manual')?.classList.toggle('active', !isAcme);
+    }
+
+    /**
+     * [onAcmeProviderOrChallengeChanged] CA プロバイダおよびチャレンジ方式選択に応じて設定入力欄の表示を切り替えます。
+     * @returns {void} なし
+     */
+    function onAcmeProviderOrChallengeChanged() {
+      const provider = v('acme-provider');
+      document.getElementById('acme-custom-url-row')?.classList.toggle('hidden', provider !== 'Custom');
+      document.getElementById('acme-eab-row')?.classList.toggle('hidden', provider !== 'ZeroSSL');
+
+      const ct = v('acme-challenge-type');
+      document.getElementById('acme-cfg-http-builtin')?.classList.toggle('hidden', ct !== 'Http01BuiltIn');
+      document.getElementById('acme-cfg-http-webroot')?.classList.toggle('hidden', ct !== 'Http01Webroot');
+      document.getElementById('acme-cfg-dns-manual')?.classList.toggle('hidden', ct !== 'Dns01Manual');
+      document.getElementById('acme-cfg-hook')?.classList.toggle('hidden', ct !== 'ExternalHook');
+
+      const autoRenewEl = document.getElementById('acme-auto-renew');
+      if (autoRenewEl) {
+        if (ct === 'Dns01Manual') {
+          autoRenewEl.checked = false;
+          autoRenewEl.disabled = true;
+        } else {
+          autoRenewEl.disabled = false;
+        }
+      }
+    }
+
+    /**
+     * [submitAcmeOrder] ACME v2 証明書取得オーダーを実行し、結果に応じて適用・更新または DNS-01 待機表示を行います。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function submitAcmeOrder() {
+      const btn = document.getElementById('btn-acme-submit');
+      const domains = v('acme-domains').split(/[,\s;]+/).map(s => s.trim()).filter(Boolean);
+      const challengeType = v('acme-challenge-type');
+      const payload = {
+        name: v('acme-name').trim() || null,
+        usage: v('acme-usage'),
+        acmeProvider: v('acme-provider'),
+        customDirectoryUrl: v('acme-custom-url').trim() || null,
+        email: v('acme-email').trim(),
+        domains,
+        challengeType,
+        eabKid: v('acme-eab-kid').trim() || null,
+        eabHmacKey: v('acme-eab-hmac').trim() || null,
+        autoRenewEnabled: !!document.getElementById('acme-auto-renew')?.checked,
+        renewBeforeDays: Number(v('acme-renew-days') || 30),
+        applyImmediately: !!document.getElementById('acme-apply-now')?.checked,
+        challengeConfig: {
+          httpPort: Number(v('acme-http-port') || 80),
+          webrootPath: v('acme-webroot-path').trim() || null,
+          useReverseProxyOnly: !!document.getElementById('acme-reverse-proxy-only')?.checked,
+          createScriptPath: v('acme-hook-create').trim() || null,
+          cleanupScriptPath: v('acme-hook-cleanup').trim() || null,
+          hookArguments: v('acme-hook-args').trim() || null,
+          hookChallengeType: v('acme-hook-ctype') || 'dns-01'
+        }
+      };
+
+      if (btn) btn.disabled = true;
+      showCertFeedback('ACME サーバーと通信して証明書取得を実行中です...', false);
+      try {
+        const r = await api('/api/v1/certificates/acme/order', 'POST', payload);
+        if (!r.ok) {
+          showCertFeedback(extractApiError(r), true);
+          return;
+        }
+        showCertFeedback(r.data?.message || 'ACME 処理が完了しました。', false);
+        if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
+          renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
+        } else {
+          renderPendingDnsPanel(null, []);
+        }
+        await loadCerts();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [completeActivePendingDns] 待機パネル上の DNS-01 証明書に対して検証・発行完了を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function completeActivePendingDns() {
+      if (!activePendingDnsCertId) return;
+      await completeAcmeDns01(activePendingDnsCertId);
+    }
+
+    /**
+     * [completeAcmeDns01] 指定された DNS-01 待機中証明書の検証・発行完了（ステップ 2）API を呼び出します。
+     * @param {string} certId - 証明書 ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function completeAcmeDns01(certId) {
+      showCertFeedback('DNS TXT レコード検証および証明書発行を実行中です...', false);
+      const r = await api(`/api/v1/certificates/${certId}/acme/complete`, 'POST', {
+        applyImmediately: !!document.getElementById('acme-apply-now')?.checked
+      });
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r), true);
+        return;
+      }
+      renderPendingDnsPanel(null, []);
+      showCertFeedback(r.data?.message || 'DNS-01 証明書の発行が完了しました。', false);
+      await loadCerts();
+    }
+
+    /**
+     * [applyCertificate] 指定証明書を指定用途（Ftps / ManagementHttps）へ適用します。
+     * @param {string} certId - 証明書 ID
+     * @param {string} usage - 適用用途
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function applyCertificate(certId, usage) {
+      const r = await api(`/api/v1/certificates/${certId}/apply`, 'POST', { usage });
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r), true);
+        return;
+      }
+      showCertFeedback(`証明書を ${usage} へ適用しました。`, false);
+      await loadCerts();
+    }
+
+    /**
+     * [reissueCertificate] 指定された ACME 証明書を新しい秘密鍵で今すぐ更新／再取得します。
+     * @param {string} certId - 証明書 ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function reissueCertificate(certId) {
+      showCertFeedback('ACME 証明書の更新・再取得を実行中です...', false);
+      const r = await api(`/api/v1/certificates/${certId}/reissue`, 'POST', { applyAfterReissue: true });
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r), true);
+        return;
+      }
+      if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
+        renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
+      }
+      showCertFeedback(r.data?.message || '証明書を再取得しました。', false);
+      await loadCerts();
+    }
+
+    /**
+     * [openRevokeCertModal] 失効確認モーダルを開きます。
+     * @param {string} certId - 失効対象の証明書 ID
+     * @returns {void} なし
+     */
+    function openRevokeCertModal(certId) {
+      pendingRevokeCertId = certId;
+      document.getElementById('revoke-reason').value = 'Unspecified';
+      document.getElementById('revoke-reissue-after').checked = false;
+      document.getElementById('cert-revoke-modal').classList.remove('hidden');
+    }
+
+    /**
+     * [closeRevokeCertModal] 失効確認モーダルを閉じます。
+     * @returns {void} なし
+     */
+    function closeRevokeCertModal() {
+      pendingRevokeCertId = null;
+      document.getElementById('cert-revoke-modal').classList.add('hidden');
+    }
+
+    /**
+     * [confirmRevokeCertificate] 失効確認モーダルで選択した理由・再取得オプションで Revoke API を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmRevokeCertificate() {
+      if (!pendingRevokeCertId) return;
+      const certId = pendingRevokeCertId;
+      const reason = v('revoke-reason') || 'Unspecified';
+      const reissueAfterRevoke = !!document.getElementById('revoke-reissue-after')?.checked;
+      closeRevokeCertModal();
+      showCertFeedback('CA へ証明書失効 (Revoke) を要求中です...', false);
+      const r = await api(`/api/v1/certificates/${certId}/revoke`, 'POST', {
+        reason,
+        reissueAfterRevoke,
+        applyAfterReissue: true
+      });
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r), true);
+        return;
+      }
+      if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0 && r.data?.reissuedCertificate) {
+        renderPendingDnsPanel(r.data.reissuedCertificate.id, r.data.pendingDnsChallenges);
+      }
+      showCertFeedback(r.data?.message || '証明書を失効しました。', false);
+      await loadCerts();
+    }
+
+    /**
+     * [deleteCertificate] 適用中でない証明書または失効済み証明書を削除します。
+     * @param {string} certId - 証明書 ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function deleteCertificate(certId) {
+      const r = await api(`/api/v1/certificates/${certId}`, 'DELETE');
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r), true);
+        return;
+      }
+      showCertFeedback('証明書を削除しました。', false);
+      await loadCerts();
+    }
+
+    /**
+     * [loadPemFromFileInput] ローカルファイル選択（.pem / .crt / .key）の内容をテキストエリアへ読み込みプレビューを更新します。
+     * @param {HTMLInputElement} fileInput - ファイル入力要素
+     * @param {string} targetTextareaId - 読み込み先テキストエリア ID
+     * @param {boolean} triggerPreview - 読み込み後にプレビューを実行するかどうか
+     * @returns {Promise<void>} 読み込み完了時に解決する Promise
+     */
+    async function loadPemFromFileInput(fileInput, targetTextareaId, triggerPreview) {
+      const file = fileInput?.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const target = document.getElementById(targetTextareaId);
+      if (target) target.value = text;
+      fileInput.value = '';
+      if (triggerPreview) {
+        await previewManualCert();
+      }
+    }
+
+    /**
+     * [previewManualCert] 手動インポート欄の PEM 証明書・秘密鍵をサーバーで解析し、ドメイン・有効期限・鍵整合性をプレビュー表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function previewManualCert() {
+      const previewEl = document.getElementById('cert-manual-preview');
+      if (!previewEl) return;
+      const certPem = v('c-cert').trim();
+      if (!certPem) {
+        previewEl.innerHTML = '<span class="muted">PEM 証明書を入力するとメタデータをプレビューできます。</span>';
+        return;
+      }
+      const r = await api('/api/v1/certificates/preview', 'POST', {
+        certPem,
+        privateKeyPem: v('c-key').trim() || null
+      });
+      if (!r.ok || !r.data) {
+        previewEl.innerHTML = `<span style="color:#fecaca;">${esc(extractApiError(r) || 'プレビューに失敗しました。')}</span>`;
+        return;
+      }
+      const d = r.data;
+      if (!d.isValid) {
+        previewEl.innerHTML = `<span style="color:#fecaca;">${esc(d.errorMessage || '無効な PEM 証明書です。')}</span>`;
+        return;
+      }
+      const keyStatus = d.keyMatched === null
+        ? '<span class="muted">秘密鍵未入力</span>'
+        : (d.keyMatched ? '<span style="color:#86efac;">一致 (OK)</span>' : `<span style="color:#fecaca;">不一致: ${esc(d.errorMessage || '')}</span>`);
+      previewEl.innerHTML = `
+        <div style="font-size:13px;line-height:1.7;">
+          <div><strong>Subject:</strong> <code>${esc(d.subject)}</code></div>
+          <div><strong>対象ドメイン:</strong> <code>${esc((d.domains || []).join(', ') || '-')}</code></div>
+          <div><strong>発行者:</strong> ${esc(d.issuer || '-')}</div>
+          <div><strong>有効期限 (${esc(getDisplayTimeZoneLabel())}):</strong> ${esc(formatDisplayDateTime(d.notAfterUtc, 'datetime-sec'))} ${formatRemainingDaysBadgeHtml(d.remainingDays ?? 0, d.remainingDays <= 0 ? 'Expired' : 'Active')}</div>
+          <div><strong>秘密鍵チェック:</strong> ${keyStatus}</div>
+        </div>
+      `;
+    }
+
+    /**
+     * [uploadCert] 手動インポートタブの PEM 証明書と秘密鍵を API へアップロードして登録します。
+     * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function uploadCert() {
-      out('certs-out', (await api('/api/v1/certificates', 'POST', {
-        name: v('c-name'), usage: v('c-usage'), certPem: v('c-cert'), privateKeyPem: v('c-key'), isActive: true
-      })).data);
+      const r = await api('/api/v1/certificates', 'POST', {
+        name: v('c-name'),
+        usage: v('c-usage'),
+        certPem: v('c-cert'),
+        privateKeyPem: v('c-key'),
+        isActive: !!document.getElementById('c-apply')?.checked
+      });
+      if (!r.ok) {
+        showCertFeedback(extractApiError(r), true);
+        return;
+      }
+      showCertFeedback(`証明書 '${r.data?.name || ''}' をインポートしました。`, false);
+      await loadCerts();
     }
     /**
      * [loadAdmins] 管理ユーザー一覧 API を呼び出し、結果を admins-out 要素へ出力します。

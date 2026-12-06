@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using FluentValidation;
@@ -14,6 +14,7 @@ using VirtualFTP.Management.Api.Auth;
 using VirtualFTP.Management.Api.Endpoints;
 using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Services;
 using VirtualFTP.Management.Api.Validation;
 
 namespace VirtualFTP.Management.Api;
@@ -41,6 +42,13 @@ public static class ManagementApiExtensions
         services.AddSingleton<ManagementAccessControlService>();
         services.AddSingleton<AccountLockoutPolicyService>();
         services.AddSingleton<ManagementSessionService>();
+        services.AddSingleton<CertificateSecretProtector>();
+        services.AddSingleton<AcmeChallengeStore>();
+        services.TryAddSingleton<ManagementCertificateHolder>();
+        services.AddSingleton<TlsCertificateRuntimeService>();
+        services.AddSingleton<AcmeV2Client>();
+        services.AddSingleton<AcmeCertificateOrchestrator>();
+        services.AddHostedService<AcmeAutoRenewalHostedService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
@@ -63,6 +71,12 @@ public static class ManagementApiExtensions
     public static WebApplication UseVirtualFtpManagementApi(this WebApplication app)
     {
         app.UseMiddleware<ManagementAccessControlMiddleware>();
+        app.MapGet("/.well-known/acme-challenge/{token}", (string token, AcmeChallengeStore store) =>
+        {
+            return store.TryGet(token, out string keyAuth)
+                ? Results.Text(keyAuth, "text/plain")
+                : Results.NotFound();
+        });
         app.UseWebSockets();
         app.UseDefaultFiles();
         app.UseStaticFiles();

@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-06
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -137,6 +137,48 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
                 ("upload_speed_limit_kbps", "INTEGER NOT NULL DEFAULT 0"),
                 ("enforce_read_on_cwd_and_list", "INTEGER NOT NULL DEFAULT 0"),
             ],
+            ct);
+
+        await EnsureTableColumnsAsync(
+            "certificates",
+            [
+                ("source_type", "TEXT NOT NULL DEFAULT 'Manual'"),
+                ("acme_provider", "TEXT NULL"),
+                ("acme_directory_url", "TEXT NULL"),
+                ("acme_account_email", "TEXT NULL"),
+                ("acme_account_key_pem", "TEXT NULL"),
+                ("acme_account_url", "TEXT NULL"),
+                ("acme_eab_kid", "TEXT NULL"),
+                ("acme_eab_hmac_key", "TEXT NULL"),
+                ("domains_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("challenge_type", "TEXT NULL"),
+                ("challenge_config_json", "TEXT NULL"),
+                ("pending_order_json", "TEXT NULL"),
+                ("auto_renew_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("renew_before_days", "INTEGER NOT NULL DEFAULT 30"),
+                ("status", "TEXT NOT NULL DEFAULT 'Inactive'"),
+                ("revoked_at_utc", "TEXT NULL"),
+                ("revoke_reason", "TEXT NULL"),
+                ("issuer", "TEXT NOT NULL DEFAULT ''"),
+                ("subject", "TEXT NOT NULL DEFAULT ''"),
+                ("not_before_utc", "TEXT NULL"),
+                ("thumbprint", "TEXT NOT NULL DEFAULT ''"),
+                ("is_active_for_ftps", "INTEGER NOT NULL DEFAULT 0"),
+                ("is_active_for_management", "INTEGER NOT NULL DEFAULT 0"),
+                ("created_at_utc", "TEXT NULL"),
+                ("updated_at_utc", "TEXT NULL"),
+            ],
+            ct);
+
+        await Database.ExecuteSqlRawAsync(
+            """
+            UPDATE "certificates" SET "is_active_for_ftps" = 1
+            WHERE "is_active" = 1 AND "is_active_for_ftps" = 0 AND "usage" IN ('Ftps', 'Both');
+            UPDATE "certificates" SET "is_active_for_management" = 1
+            WHERE "is_active" = 1 AND "is_active_for_management" = 0 AND "usage" IN ('ManagementHttps', 'Both');
+            UPDATE "certificates" SET "status" = 'Active'
+            WHERE ("is_active_for_ftps" = 1 OR "is_active_for_management" = 1) AND "status" = 'Inactive';
+            """,
             ct);
 
         await Database.ExecuteSqlRawAsync(
@@ -486,6 +528,31 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             b.Property(x => x.PrivateKeyEnc).HasColumnName("private_key_enc").IsRequired();
             b.Property(x => x.NotAfter).HasColumnName("not_after");
             b.Property(x => x.IsActive).HasColumnName("is_active");
+            b.Property(x => x.SourceType).HasColumnName("source_type").HasMaxLength(32).HasDefaultValue("Manual");
+            b.Property(x => x.AcmeProvider).HasColumnName("acme_provider").HasMaxLength(64);
+            b.Property(x => x.AcmeDirectoryUrl).HasColumnName("acme_directory_url").HasMaxLength(512);
+            b.Property(x => x.AcmeAccountEmail).HasColumnName("acme_account_email").HasMaxLength(256);
+            b.Property(x => x.AcmeAccountKeyPem).HasColumnName("acme_account_key_pem");
+            b.Property(x => x.AcmeAccountUrl).HasColumnName("acme_account_url").HasMaxLength(512);
+            b.Property(x => x.AcmeEabKid).HasColumnName("acme_eab_kid").HasMaxLength(256);
+            b.Property(x => x.AcmeEabHmacKey).HasColumnName("acme_eab_hmac_key");
+            b.Property(x => x.DomainsJson).HasColumnName("domains_json").HasDefaultValue("[]");
+            b.Property(x => x.ChallengeType).HasColumnName("challenge_type").HasMaxLength(64);
+            b.Property(x => x.ChallengeConfigJson).HasColumnName("challenge_config_json");
+            b.Property(x => x.PendingOrderJson).HasColumnName("pending_order_json");
+            b.Property(x => x.AutoRenewEnabled).HasColumnName("auto_renew_enabled").HasDefaultValue(false);
+            b.Property(x => x.RenewBeforeDays).HasColumnName("renew_before_days").HasDefaultValue(30);
+            b.Property(x => x.Status).HasColumnName("status").HasMaxLength(32).HasDefaultValue("Inactive");
+            b.Property(x => x.RevokedAtUtc).HasColumnName("revoked_at_utc");
+            b.Property(x => x.RevokeReason).HasColumnName("revoke_reason").HasMaxLength(64);
+            b.Property(x => x.Issuer).HasColumnName("issuer").HasMaxLength(512).HasDefaultValue(string.Empty);
+            b.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(512).HasDefaultValue(string.Empty);
+            b.Property(x => x.NotBeforeUtc).HasColumnName("not_before_utc");
+            b.Property(x => x.Thumbprint).HasColumnName("thumbprint").HasMaxLength(128).HasDefaultValue(string.Empty);
+            b.Property(x => x.IsActiveForFtps).HasColumnName("is_active_for_ftps").HasDefaultValue(false);
+            b.Property(x => x.IsActiveForManagement).HasColumnName("is_active_for_management").HasDefaultValue(false);
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
         });
     }
 

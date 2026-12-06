@@ -1,0 +1,238 @@
+// ============================================================================
+// ファイル名 : TlsCertificateRuntimeService.cs
+// 機能概要   : 管理画面 HTTPS 証明書および FTPS 証明書のファイル反映・Kestrel 動的切替・初回フォールバック参照を担うサービス
+// 作成者     : momo-i
+// 作成日     : 2026-12-06
+// 更新日     : 2026-12-06
+// ============================================================================
+
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using VirtualFTP.Application.Settings;
+using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core;
+using VirtualFTP.Infrastructure.Persistence.Entities;
+using VirtualFTP.Management.Api.Models;
+
+namespace VirtualFTP.Management.Api.Services;
+
+/// <summary>
+/// [ManagementCertificateHolder] Kestrel 管理 HTTPS リスナーが現在使用する証明書をスレッドセーフに保持し動的更新可能にするホルダーです。
+/// </summary>
+public sealed class ManagementCertificateHolder
+{
+    private readonly Lock _sync = new();
+    private X509Certificate2? _currentCertificate;
+
+    /// <summary>
+    /// [ManagementCertificateHolder] 初期証明書を指定してホルダーを初期化します。
+    /// </summary>
+    /// <param name="initialCertificate">起動時に読み込まれた初期管理用 HTTPS 証明書（任意）。</param>
+    public ManagementCertificateHolder(X509Certificate2? initialCertificate = null)
+    {
+        _currentCertificate = initialCertificate;
+    }
+
+    /// <summary>
+    /// [GetCertificate] 現在有効な管理 HTTPS 用 <see cref="X509Certificate2"/> を取得します。
+    /// </summary>
+    /// <returns>保持されている証明書インスタンス（未設定時は <see langword="null"/>）。</returns>
+    public X509Certificate2? GetCertificate()
+    {
+        lock (_sync)
+        {
+            return _currentCertificate;
+        }
+    }
+
+    /// <summary>
+    /// [UpdateCertificate] Kestrel が新規 TLS ハンドシェイクで返す管理 HTTPS 証明書を即時差し替えます。
+    /// </summary>
+    /// <param name="newCertificate">新しく適用する <see cref="X509Certificate2"/>。</param>
+    public void UpdateCertificate(X509Certificate2 newCertificate)
+    {
+        ArgumentNullException.ThrowIfNull(newCertificate);
+        lock (_sync)
+        {
+            _currentCertificate = newCertificate;
+        }
+    }
+}
+
+/// <summary>
+/// [TlsCertificateRuntimeService] DB 上で有効化された証明書を FTPS/管理画面ファイルおよび稼働中リスナーへ反映するサービスです。
+/// </summary>
+public sealed class TlsCertificateRuntimeService
+{
+    private readonly string _dataDirectory;
+    private readonly ManagementCertificateHolder? _mgmtHolder;
+    private readonly IServerSettingsRuntimeNotifier? _settingsNotifier;
+    private readonly IDashboardTelemetryService? _telemetry;
+
+    /// <summary>
+    /// [TlsCertificateRuntimeService] 依存サービスを受け取ってインスタンスを初期化します。
+    /// </summary>
+    /// <param name="runtimeInfo">Host データディレクトリ情報。</param>
+    /// <param name="mgmtHolder">管理 HTTPS 動的証明書ホルダー。</param>
+    /// <param name="settingsNotifier">エンジン設定世代通知サービス。</param>
+    /// <param name="telemetry">ダッシュボードテレメトリサービス。</param>
+    public TlsCertificateRuntimeService(
+        ManagementHostRuntimeInfo? runtimeInfo = null,
+        ManagementCertificateHolder? mgmtHolder = null,
+        IServerSettingsRuntimeNotifier? settingsNotifier = null,
+        IDashboardTelemetryService? telemetry = null)
+    {
+        _dataDirectory = !string.IsNullOrWhiteSpace(runtimeInfo?.DataDirectory)
+            ? runtimeInfo.DataDirectory
+            : Path.Combine(AppContext.BaseDirectory, "data");
+        _mgmtHolder = mgmtHolder;
+        _settingsNotifier = settingsNotifier;
+        _telemetry = telemetry;
+    }
+
+    /// <summary>
+    /// [ApplyToRuntimeAsync] 適用対象に指定された証明書と秘密鍵を FTPS 用 DER / 管理 HTTPS 用 PFX へ反映します。
+    /// </summary>
+    /// <param name="entity">適用対象の証明書エンティティ。</param>
+    /// <param name="targetUsage">適用用途（"Ftps" / "ManagementHttps" / "Both"）。</param>
+    /// <param name="decryptedPrivateKeyPem">復号済みの PEM 秘密鍵文字列。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：秘密鍵内容はログ出力しません。管理 HTTPS は次回の新規 TLS 接続から即時新証明書が利用されます。
+    /// </remarks>
+    public async Task ApplyToRuntimeAsync(
+        CertificateEntity entity,
+        string targetUsage,
+        string decryptedPrivateKeyPem,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        bool applyFtps = targetUsage is "Ftps" or "Both";
+        bool applyMgmt = targetUsage is "ManagementHttps" or "Both";
+
+        if (!applyFtps && !applyMgmt)
+        {
+            return;
+        }
+
+        if (!Directory.Exists(_dataDirectory))
+        {
+            Directory.CreateDirectory(_dataDirectory);
+        }
+
+        using X509Certificate2 certWithKey = X509Certificate2.CreateFromPem(entity.CertPem.Trim(), decryptedPrivateKeyPem.Trim());
+        using AsymmetricAlgorithm? asymKey = (AsymmetricAlgorithm?)certWithKey.GetRSAPrivateKey()
+            ?? certWithKey.GetECDsaPrivateKey();
+        if (asymKey is null)
+        {
+            throw new InvalidOperationException("証明書に対応する秘密鍵を抽出できませんでした。");
+        }
+
+        if (applyFtps)
+        {
+            string certDerPath = Path.Combine(_dataDirectory, "ftps-cert.der");
+            string keyDerPath = Path.Combine(_dataDirectory, "ftps-key.der");
+            File.WriteAllBytes(certDerPath, certWithKey.Export(X509ContentType.Cert));
+            File.WriteAllBytes(keyDerPath, asymKey.ExportPkcs8PrivateKey());
+            _telemetry?.AppendLog(
+                VirtualFtpLogLevel.Notice,
+                "TLS",
+                $"FTPS 用 TLS 証明書をファイルへ反映しました（証明書='{entity.Name}'）。");
+        }
+
+        if (applyMgmt)
+        {
+            byte[] pfxBytes = certWithKey.Export(X509ContentType.Pfx);
+            string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
+            File.WriteAllBytes(pfxPath, pfxBytes);
+            X509Certificate2 reloaded = X509CertificateLoader.LoadPkcs12(pfxBytes, password: null);
+            _mgmtHolder?.UpdateCertificate(reloaded);
+            _telemetry?.AppendLog(
+                VirtualFtpLogLevel.Notice,
+                "TLS",
+                $"管理画面 HTTPS 用 TLS 証明書を更新しました（証明書='{entity.Name}'）。");
+        }
+
+        if (_settingsNotifier is not null && _settingsNotifier.GetCurrentSnapshot() is { } current)
+        {
+            await _settingsNotifier.NotifySettingsUpdatedAsync(current with { Generation = current.Generation + 1 }, ct);
+        }
+    }
+
+    /// <summary>
+    /// [GetFallbackRuntimeCertificateInfo] DB 上に明示的アクティブ証明書が存在しない場合、起動時の自己署名証明書ファイル等からステータスカード情報を構築します。
+    /// </summary>
+    /// <param name="usage">取得対象用途（"Ftps" または "ManagementHttps"）。</param>
+    /// <param name="nowUtc">現在時刻（UTC）。</param>
+    /// <returns>構築された <see cref="ActiveCertificateCardDto"/>。該当ファイルが存在しない場合は <see langword="null"/>。</returns>
+    public ActiveCertificateCardDto? GetFallbackRuntimeCertificateInfo(string usage, DateTimeOffset nowUtc)
+    {
+        try
+        {
+            if (string.Equals(usage, "ManagementHttps", StringComparison.OrdinalIgnoreCase))
+            {
+                X509Certificate2? loaded = _mgmtHolder?.GetCertificate();
+                if (loaded is not null)
+                {
+                    return ToFallbackCard(loaded, usage, nowUtc);
+                }
+
+                string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
+                if (File.Exists(pfxPath))
+                {
+                    using X509Certificate2 fromDisk = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, password: null);
+                    return ToFallbackCard(fromDisk, usage, nowUtc);
+                }
+
+                return null;
+            }
+
+            if (string.Equals(usage, "Ftps", StringComparison.OrdinalIgnoreCase))
+            {
+                string derPath = Path.Combine(_dataDirectory, "ftps-cert.der");
+                if (File.Exists(derPath))
+                {
+                    using X509Certificate2 fromDisk = X509CertificateLoader.LoadCertificateFromFile(derPath);
+                    return ToFallbackCard(fromDisk, usage, nowUtc);
+                }
+            }
+        }
+        catch
+        {
+            // フォールバック読み取り失敗時は null とし UI 表示を継続
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// [ToFallbackCard] <see cref="X509Certificate2"/> から初回自己署名カード用 DTO を生成します。
+    /// </summary>
+    /// <param name="cert">読み込まれた X.509 証明書。</param>
+    /// <param name="usage">用途文字列。</param>
+    /// <param name="nowUtc">現在時刻（UTC）。</param>
+    /// <returns><see cref="ActiveCertificateCardDto"/>。</returns>
+    private static ActiveCertificateCardDto ToFallbackCard(X509Certificate2 cert, string usage, DateTimeOffset nowUtc)
+    {
+        CertificateMetadataPreview meta = TlsCertificateHelper.ExtractMetadata(cert);
+        int remaining = TlsCertificateHelper.CalculateRemainingDays(meta.NotAfterUtc, nowUtc);
+        string status = meta.NotAfterUtc <= nowUtc ? "Expired" : "Active";
+        return new ActiveCertificateCardDto(
+            CertificateId: null,
+            Name: "システム既定自己署名証明書",
+            Usage: usage,
+            SourceType: "SelfSignedDefault",
+            Subject: meta.Subject,
+            Issuer: meta.Issuer,
+            Domains: meta.Domains,
+            NotBeforeUtc: meta.NotBeforeUtc,
+            NotAfterUtc: meta.NotAfterUtc,
+            RemainingDays: remaining,
+            Status: status,
+            Thumbprint: meta.Thumbprint,
+            IsFallbackSelfSigned: true);
+    }
+}
+

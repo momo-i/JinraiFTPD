@@ -325,6 +325,102 @@ public sealed record DesktopSessionStatus(
 public sealed record DesktopCertificate(Guid Id, string Name, string Usage, DateTimeOffset NotAfterUtc, bool IsActive);
 
 /// <summary>
+/// DNS-01 手動チャレンジ待機中に DNS へ登録する TXT レコード情報を表すレコードです。
+/// </summary>
+public sealed record DesktopPendingDnsChallenge(string Domain, string RecordName, string TxtValue);
+
+/// <summary>
+/// SCR-041 上段のアクティブ証明書ステータスカード表示用のレコードです。
+/// </summary>
+public sealed record DesktopActiveCertificateCard(
+    Guid? CertificateId,
+    string Name,
+    string Usage,
+    string SourceType,
+    string Subject,
+    string Issuer,
+    IReadOnlyList<string> Domains,
+    DateTimeOffset? NotBeforeUtc,
+    DateTimeOffset? NotAfterUtc,
+    int RemainingDays,
+    string Status,
+    string Thumbprint,
+    bool IsFallbackSelfSigned);
+
+/// <summary>
+/// SCR-041 一覧テーブル用の詳細証明書メタデータレコードです。
+/// </summary>
+public sealed record DesktopCertificateDetail(
+    Guid Id,
+    string Name,
+    string Usage,
+    string SourceType,
+    string? AcmeProvider,
+    string? AcmeDirectoryUrl,
+    string? AcmeAccountEmail,
+    IReadOnlyList<string> Domains,
+    string? ChallengeType,
+    string? ChallengeConfigJson,
+    bool AutoRenewEnabled,
+    int RenewBeforeDays,
+    string Status,
+    string Issuer,
+    string Subject,
+    string Thumbprint,
+    DateTimeOffset? NotBeforeUtc,
+    DateTimeOffset NotAfterUtc,
+    int RemainingDays,
+    bool IsActive,
+    bool IsActiveForFtps,
+    bool IsActiveForManagement,
+    DateTimeOffset? RevokedAtUtc,
+    string? RevokeReason,
+    bool HasEabCredentials,
+    IReadOnlyList<DesktopPendingDnsChallenge> PendingDnsChallenges,
+    DateTimeOffset? CreatedAtUtc,
+    DateTimeOffset? UpdatedAtUtc);
+
+/// <summary>
+/// SCR-041 概要 API（GET /api/v1/certificates/overview）の応答レコードです。
+/// </summary>
+public sealed record DesktopCertificatesOverview(
+    DesktopActiveCertificateCard? ActiveFtps,
+    DesktopActiveCertificateCard? ActiveManagement,
+    IReadOnlyList<DesktopCertificateDetail> Items);
+
+/// <summary>
+/// PEM 証明書プレビュー API（POST /api/v1/certificates/preview）の応答レコードです。
+/// </summary>
+public sealed record DesktopCertificatePreview(
+    bool IsValid,
+    string? ErrorMessage,
+    string Subject,
+    string Issuer,
+    IReadOnlyList<string> Domains,
+    DateTimeOffset? NotBeforeUtc,
+    DateTimeOffset? NotAfterUtc,
+    int RemainingDays,
+    string Thumbprint,
+    bool? KeyMatched);
+
+/// <summary>
+/// ACME 証明書取得・完了・再取得 API の応答レコードです。
+/// </summary>
+public sealed record DesktopAcmeOrderResult(
+    DesktopCertificateDetail Certificate,
+    IReadOnlyList<DesktopPendingDnsChallenge> PendingDnsChallenges,
+    string Message);
+
+/// <summary>
+/// ACME 証明書失効 API（POST /api/v1/certificates/{id}/revoke）の応答レコードです。
+/// </summary>
+public sealed record DesktopCertificateRevokeResult(
+    DesktopCertificateDetail RevokedCertificate,
+    DesktopCertificateDetail? ReissuedCertificate,
+    IReadOnlyList<DesktopPendingDnsChallenge> PendingDnsChallenges,
+    string Message);
+
+/// <summary>
 /// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
 /// </summary>
 public sealed record DesktopAdminUser(
@@ -1786,24 +1882,188 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         string privateKeyPem,
         CancellationToken ct = default,
         string? pfxBase64 = null,
-        string? pfxPassword = null)
+        string? pfxPassword = null,
+        bool isActive = true)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await httpClient.PostAsJsonAsync("/api/v1/certificates", new
-        {
-            name,
-            usage,
-            certPem,
-            privateKeyPem,
-            isActive = true,
-            pfxBase64,
-            pfxPassword,
-        }, ct);
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync("/api/v1/certificates", new
+            {
+                name,
+                usage,
+                certPem,
+                privateKeyPem,
+                isActive,
+                pfxBase64,
+                pfxPassword,
+            }, ct),
+            ct);
         if (!resp.IsSuccessStatusCode)
         {
+            CheckUnauthorized(resp);
             LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
             return false;
         }
+        return true;
+    }
+
+    /// <summary>
+    /// [GetCertificatesOverviewAsync] SCR-041 向けの現在適用中ステータスカードおよび登録済み証明書一覧を取得します。
+    /// </summary>
+    public async Task<DesktopCertificatesOverview?> GetCertificatesOverviewAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/certificates/overview", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopCertificatesOverview>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [PreviewCertificatePemAsync] PEM 形式の証明書および秘密鍵をサーバーで解析しプレビュー情報を取得します。
+    /// </summary>
+    public async Task<DesktopCertificatePreview?> PreviewCertificatePemAsync(string certPem, string? privateKeyPem, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync("/api/v1/certificates/preview", new { certPem, privateKeyPem }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopCertificatePreview>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [ApplyCertificateAsync] 指定証明書を指定用途（Ftps / ManagementHttps / Both）のアクティブ証明書へ切り替えます。
+    /// </summary>
+    public async Task<bool> ApplyCertificateAsync(Guid certificateId, string usage, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/apply", new { usage }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [OrderAcmeCertificateAsync] ACME v2 無料証明書取得オーダーを送信します。
+    /// </summary>
+    public async Task<DesktopAcmeOrderResult?> OrderAcmeCertificateAsync(object payload, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync("/api/v1/certificates/acme/order", payload, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [CompleteAcmeDns01Async] PendingChallenge 状態の DNS-01 手動証明書について検証および発行完了を実行します。
+    /// </summary>
+    public async Task<DesktopAcmeOrderResult?> CompleteAcmeDns01Async(Guid certificateId, bool applyImmediately, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/acme/complete", new { applyImmediately }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [RevokeCertificateAsync] ACME 証明書の失効（Revoke）および任意での再取得を実行します。
+    /// </summary>
+    public async Task<DesktopCertificateRevokeResult?> RevokeCertificateAsync(
+        Guid certificateId,
+        string reason,
+        bool reissueAfterRevoke,
+        bool applyAfterReissue,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/revoke", new
+            {
+                reason,
+                reissueAfterRevoke,
+                applyAfterReissue,
+            }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopCertificateRevokeResult>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [ReissueCertificateAsync] 既存 ACME 証明書を新しい秘密鍵で再取得（更新）します。
+    /// </summary>
+    public async Task<DesktopAcmeOrderResult?> ReissueCertificateAsync(Guid certificateId, bool applyAfterReissue, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/reissue", new { applyAfterReissue }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// [DeleteCertificateAsync] 指定された登録済み証明書を削除します。
+    /// </summary>
+    public async Task<bool> DeleteCertificateAsync(Guid certificateId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.DeleteAsync($"/api/v1/certificates/{certificateId}", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            return false;
+        }
+
         return true;
     }
 

@@ -197,6 +197,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     public Action? FocusPasskeyMfaButton { get; set; }
 
+    /// <summary>
+    /// SCR-041 の PEM ファイル読み込みダイアログを起動しファイルテキストを取得する UI デリゲートです。
+    /// </summary>
+    public Func<string, Task<string?>>? PickTextFileAsync { get; set; }
+
     [ObservableProperty]
     private bool _isServerConnected;
 
@@ -1283,14 +1288,145 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private int _settingMaxLogFileSizeMb = 50;
     [ObservableProperty] private LogRetentionOption? _selectedLogRetentionOption;
 
+    /// <summary>
+    /// [CertificateRowItem] SCR-041 登録済み証明書一覧テーブルの 1 行表示用レコードです。
+    /// </summary>
+    public sealed record CertificateRowItem(
+        Guid Id,
+        string Name,
+        string UsageDisplay,
+        string DomainsDisplay,
+        string IssuerDisplay,
+        string MethodDisplay,
+        string ExpirationDisplay,
+        string RemainingBadgeText,
+        string RemainingBadgeColor,
+        string RemainingBadgeBackground,
+        string StatusLabel,
+        string StatusBadgeColor,
+        string StatusBadgeBackground,
+        bool CanApply,
+        bool CanCompleteDns01,
+        bool CanReissue,
+        bool CanRevoke,
+        bool CanDelete,
+        DesktopCertificateDetail Raw);
+
+    /// <summary>
+    /// [CertChoiceOption] SCR-041 ドロップダウン選択肢（CA・用途・チャレンジ方式・失効理由等）を表すレコードです。
+    /// </summary>
+    public sealed record CertChoiceOption(string Value, string Label);
+
+    private DesktopCertificatesOverview? _lastCertOverview;
+    private Guid? _activePendingDnsCertId;
+
+    [ObservableProperty] private string _certName = string.Empty;
+    [ObservableProperty] private string _certPem = string.Empty;
+    [ObservableProperty] private string _certPrivateKeyPem = string.Empty;
+    [ObservableProperty] private string _manualCertUsage = "Ftps";
+    [ObservableProperty] private bool _manualCertApplyImmediately = true;
+    [ObservableProperty] private string _manualCertPreviewSummary = "PEM 証明書を読み込むか貼り付けるとドメイン・有効期限・鍵整合性を表示します。";
+    [ObservableProperty] private string _manualCertPreviewColor = "#94A3B8";
+
+    [ObservableProperty] private string _certStatusFeedback = string.Empty;
+    [ObservableProperty] private bool _isCertFeedbackError;
+
+    // 上段アクティブカード表示
+    [ObservableProperty] private string _ftpsActiveCertName = "読み込み中...";
+    [ObservableProperty] private string _ftpsActiveCertDomains = "-";
+    [ObservableProperty] private string _ftpsActiveCertIssuer = "-";
+    [ObservableProperty] private string _ftpsActiveCertExpiry = "-";
+    [ObservableProperty] private string _ftpsActiveCertRemainingText = "-";
+    [ObservableProperty] private string _ftpsActiveCertRemainingColor = "#94A3B8";
+    [ObservableProperty] private string _ftpsActiveCertSourceLabel = "-";
+
+    [ObservableProperty] private string _mgmtActiveCertName = "読み込み中...";
+    [ObservableProperty] private string _mgmtActiveCertDomains = "-";
+    [ObservableProperty] private string _mgmtActiveCertIssuer = "-";
+    [ObservableProperty] private string _mgmtActiveCertExpiry = "-";
+    [ObservableProperty] private string _mgmtActiveCertRemainingText = "-";
+    [ObservableProperty] private string _mgmtActiveCertRemainingColor = "#94A3B8";
+    [ObservableProperty] private string _mgmtActiveCertSourceLabel = "-";
+
+    // 下段タブ制御
     [ObservableProperty]
-    private string _certName = string.Empty;
+    [NotifyPropertyChangedFor(nameof(IsCertTabManual))]
+    private bool _isCertTabAcme = true;
+
+    public bool IsCertTabManual => !IsCertTabAcme;
+
+    // ACME フォーム項目
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAcmeZeroSsl))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeCustomCa))]
+    private string _acmeProvider = "LetsEncrypt";
+
+    public bool IsAcmeZeroSsl => string.Equals(AcmeProvider, "ZeroSSL", StringComparison.Ordinal);
+    public bool IsAcmeCustomCa => string.Equals(AcmeProvider, "Custom", StringComparison.Ordinal);
+
+    [ObservableProperty] private string _acmeCustomDirectoryUrl = string.Empty;
+    [ObservableProperty] private string _acmeEabKid = string.Empty;
+    [ObservableProperty] private string _acmeEabHmacKey = string.Empty;
+    [ObservableProperty] private string _acmeCertName = string.Empty;
+    [ObservableProperty] private string _acmeEmail = string.Empty;
+    [ObservableProperty] private string _acmeDomainsText = string.Empty;
+    [ObservableProperty] private string _acmeUsage = "Ftps";
 
     [ObservableProperty]
-    private string _certPem = string.Empty;
+    [NotifyPropertyChangedFor(nameof(IsAcmeHttpBuiltIn))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeHttpWebroot))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeDnsManual))]
+    [NotifyPropertyChangedFor(nameof(IsAcmeExternalHook))]
+    [NotifyPropertyChangedFor(nameof(CanToggleAcmeAutoRenew))]
+    private string _acmeChallengeType = "Http01BuiltIn";
 
-    [ObservableProperty]
-    private string _certPrivateKeyPem = string.Empty;
+    public bool IsAcmeHttpBuiltIn => AcmeChallengeType == "Http01BuiltIn";
+    public bool IsAcmeHttpWebroot => AcmeChallengeType == "Http01Webroot";
+    public bool IsAcmeDnsManual => AcmeChallengeType == "Dns01Manual";
+    public bool IsAcmeExternalHook => AcmeChallengeType == "ExternalHook";
+    public bool CanToggleAcmeAutoRenew => AcmeChallengeType != "Dns01Manual";
+
+    [ObservableProperty] private int _acmeHttpPort = 80;
+    [ObservableProperty] private string _acmeWebrootPath = string.Empty;
+    [ObservableProperty] private bool _acmeUseReverseProxyOnly;
+    [ObservableProperty] private string _acmeHookChallengeType = "dns-01";
+    [ObservableProperty] private string _acmeHookCreateScriptPath = string.Empty;
+    [ObservableProperty] private string _acmeHookCleanupScriptPath = string.Empty;
+    [ObservableProperty] private string _acmeHookArguments = string.Empty;
+    [ObservableProperty] private bool _acmeAutoRenewEnabled = true;
+    [ObservableProperty] private int _acmeRenewBeforeDays = 30;
+    [ObservableProperty] private bool _acmeApplyImmediately = true;
+    [ObservableProperty] private bool _isAcmeSubmitting;
+
+    [ObservableProperty] private bool _hasPendingDnsChallenges;
+
+    // 失効確認モーダル状態
+    [ObservableProperty] private bool _isCertRevokeModalOpen;
+    [ObservableProperty] private Guid? _revokeTargetCertificateId;
+    [ObservableProperty] private string _revokeTargetCertificateName = string.Empty;
+    [ObservableProperty] private string _revokeSelectedReason = "Unspecified";
+    [ObservableProperty] private bool _revokeReissueAfter;
+
+    /// <summary>登録済み証明書一覧の表示行コレクションです。</summary>
+    public ObservableCollection<CertificateRowItem> CertificateRows { get; } = [];
+
+    /// <summary>DNS-01 手動チャレンジ待機中 TXT レコード一覧コレクションです。</summary>
+    public ObservableCollection<DesktopPendingDnsChallenge> PendingDnsChallengeItems { get; } = [];
+
+    /// <summary>CA プロバイダ選択肢一覧です。</summary>
+    public ObservableCollection<string> AcmeProviderOptions { get; } = ["LetsEncrypt", "LetsEncryptStaging", "ZeroSSL", "Custom"];
+
+    /// <summary>証明書用途選択肢一覧です。</summary>
+    public ObservableCollection<string> CertUsageOptions { get; } = ["Ftps", "ManagementHttps", "Both"];
+
+    /// <summary>ACME チャレンジ方式選択肢一覧です。</summary>
+    public ObservableCollection<string> AcmeChallengeTypeOptions { get; } = ["Http01BuiltIn", "Http01Webroot", "Dns01Manual", "ExternalHook"];
+
+    /// <summary>外部フック用チャレンジ種別選択肢一覧です。</summary>
+    public ObservableCollection<string> HookChallengeTypeOptions { get; } = ["dns-01", "http-01"];
+
+    /// <summary>RFC 5280 失効理由選択肢一覧です。</summary>
+    public ObservableCollection<string> RevokeReasonOptions { get; } = ["Unspecified", "KeyCompromise", "Superseded", "CessationOfOperation"];
 
     [ObservableProperty]
     private string _newAdminUsername = string.Empty;
@@ -2225,6 +2361,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-040")
         {
             _ = LoadSettingsAsync();
+        }
+        else if (item.ScreenId == "SCR-041")
+        {
+            _ = LoadCertificatesAsync();
         }
         else if (item.ScreenId == "SCR-042")
         {
@@ -5211,19 +5351,517 @@ public sealed partial class MainWindowViewModel : ObservableObject
             .ToArray();
 
     /// <summary>
-    /// [UploadCertificateAsync] PEM形式のFTPSサーバー証明書および秘密鍵を管理APIへアップロードします。
+    /// [LoadCertificatesAsync] SCR-041 の現在適用中証明書カードおよび登録済み証明書一覧を取得・描画します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    /// <remarks>
-    /// 注意点：特になし。
-    /// </remarks>
+    [RelayCommand]
+    public Task LoadCertificatesAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        DesktopCertificatesOverview? overview = await _apiClient.GetCertificatesOverviewAsync(ct);
+        if (overview is null)
+        {
+            CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書一覧の取得に失敗しました。";
+            IsCertFeedbackError = true;
+            OperationFeedback = CertStatusFeedback;
+            return;
+        }
+
+        _lastCertOverview = overview;
+        RebuildCertificateDisplays();
+    });
+
+    /// <summary>
+    /// [SelectCertTab] SCR-041 下段タブ（acme / manual）を切り替えます。
+    /// </summary>
+    /// <param name="tabKey">タブ識別子（"acme" または "manual"）。</param>
+    [RelayCommand]
+    public void SelectCertTab(string? tabKey)
+    {
+        IsCertTabAcme = !string.Equals(tabKey, "manual", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// [LoadCertPemFromFileAsync] ローカルの .pem / .crt ファイルから公開証明書を読み込みプレビューを更新します。
+    /// </summary>
+    [RelayCommand]
+    public async Task LoadCertPemFromFileAsync()
+    {
+        if (PickTextFileAsync is null) return;
+        string? text = await PickTextFileAsync("PEM 証明書ファイルを選択 (.pem / .crt)");
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            CertPem = text;
+            PreviewManualCertificate();
+        }
+    }
+
+    /// <summary>
+    /// [LoadPrivateKeyPemFromFileAsync] ローカルの .key / .pem ファイルから秘密鍵を読み込みプレビューを更新します。
+    /// </summary>
+    [RelayCommand]
+    public async Task LoadPrivateKeyPemFromFileAsync()
+    {
+        if (PickTextFileAsync is null) return;
+        string? text = await PickTextFileAsync("PEM 秘密鍵ファイルを選択 (.key / .pem)");
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            CertPrivateKeyPem = text;
+            PreviewManualCertificate();
+        }
+    }
+
+    /// <summary>
+    /// [PreviewManualCertificate] 入力中の PEM 証明書および秘密鍵をローカル解析し、ドメイン・有効期限・鍵整合性プレビューを更新します。
+    /// </summary>
+    [RelayCommand]
+    public void PreviewManualCertificate()
+    {
+        if (string.IsNullOrWhiteSpace(CertPem))
+        {
+            ManualCertPreviewSummary = "PEM 証明書を読み込むか貼り付けるとドメイン・有効期限・鍵整合性を表示します。";
+            ManualCertPreviewColor = "#94A3B8";
+            return;
+        }
+
+        CertificateMetadataPreview? meta = TlsCertificateHelper.ParseCertificatePem(CertPem);
+        if (meta is null)
+        {
+            ManualCertPreviewSummary = "有効な PEM 証明書として解析できませんでした。形式をご確認ください。";
+            ManualCertPreviewColor = "#FECACA";
+            return;
+        }
+
+        string keyStatus = "秘密鍵未入力";
+        bool keyError = false;
+        if (!string.IsNullOrWhiteSpace(CertPrivateKeyPem))
+        {
+            (bool matched, string? errMsg, _) = TlsCertificateHelper.VerifyCertificateAndKeyMatch(CertPem, CertPrivateKeyPem);
+            keyStatus = matched ? "一致 (OK)" : $"不一致 ({errMsg})";
+            keyError = !matched;
+        }
+
+        int rem = TlsCertificateHelper.CalculateRemainingDays(meta.NotAfterUtc, DateTimeOffset.UtcNow);
+        string expStr = FormatUiDateTime(meta.NotAfterUtc, "yyyy/MM/dd HH:mm:ss");
+        ManualCertPreviewSummary =
+            $"ドメイン: {string.Join(", ", meta.Domains)}\n" +
+            $"発行者: {meta.Issuer}\n" +
+            $"有効期限: {expStr}（残り {rem} 日）\n" +
+            $"秘密鍵チェック: {keyStatus}";
+        ManualCertPreviewColor = keyError || rem <= 0 ? "#FECACA" : (rem < 30 ? "#FDE68A" : "#86EFAC");
+    }
+
+    /// <summary>
+    /// [UploadCertificateAsync] PEM 形式の手動インポート証明書および秘密鍵を管理 API へ登録します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
     [RelayCommand]
     public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        bool ok = await _apiClient.UploadCertificateAsync(CertName, "Ftps", CertPem, CertPrivateKeyPem, ct);
-        OperationFeedback = ok ? "Certificate imported." : "Failed to import certificate.";
+        bool ok = await _apiClient.UploadCertificateAsync(
+            CertName,
+            ManualCertUsage,
+            CertPem,
+            CertPrivateKeyPem,
+            ct,
+            isActive: ManualCertApplyImmediately);
+        if (!ok)
+        {
+            CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。";
+            IsCertFeedbackError = true;
+            OperationFeedback = CertStatusFeedback;
+            return;
+        }
+
+        CertStatusFeedback = $"証明書 '{CertName}' をインポートしました。";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+        await LoadCertificatesAsync(ct);
     });
+
+    /// <summary>
+    /// [SubmitAcmeOrderAsync] ACME v2 無料証明書取得オーダーを送信し、結果に応じて発行反映または DNS-01 待機パネルを表示します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task SubmitAcmeOrderAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        IsAcmeSubmitting = true;
+        try
+        {
+            IReadOnlyList<string> domains = TlsCertificateHelper.ParseCommaSeparatedDomains(AcmeDomainsText);
+            var payload = new
+            {
+                name = string.IsNullOrWhiteSpace(AcmeCertName) ? null : AcmeCertName.Trim(),
+                usage = AcmeUsage,
+                acmeProvider = AcmeProvider,
+                customDirectoryUrl = string.IsNullOrWhiteSpace(AcmeCustomDirectoryUrl) ? null : AcmeCustomDirectoryUrl.Trim(),
+                email = AcmeEmail.Trim(),
+                domains,
+                challengeType = AcmeChallengeType,
+                eabKid = string.IsNullOrWhiteSpace(AcmeEabKid) ? null : AcmeEabKid.Trim(),
+                eabHmacKey = string.IsNullOrWhiteSpace(AcmeEabHmacKey) ? null : AcmeEabHmacKey.Trim(),
+                autoRenewEnabled = AcmeChallengeType != "Dns01Manual" && AcmeAutoRenewEnabled,
+                renewBeforeDays = Math.Clamp(AcmeRenewBeforeDays, 1, 90),
+                applyImmediately = AcmeApplyImmediately,
+                challengeConfig = new
+                {
+                    httpPort = AcmeHttpPort,
+                    webrootPath = string.IsNullOrWhiteSpace(AcmeWebrootPath) ? null : AcmeWebrootPath.Trim(),
+                    useReverseProxyOnly = AcmeUseReverseProxyOnly,
+                    createScriptPath = string.IsNullOrWhiteSpace(AcmeHookCreateScriptPath) ? null : AcmeHookCreateScriptPath.Trim(),
+                    cleanupScriptPath = string.IsNullOrWhiteSpace(AcmeHookCleanupScriptPath) ? null : AcmeHookCleanupScriptPath.Trim(),
+                    hookArguments = string.IsNullOrWhiteSpace(AcmeHookArguments) ? null : AcmeHookArguments.Trim(),
+                    hookChallengeType = AcmeHookChallengeType,
+                },
+            };
+
+            DesktopAcmeOrderResult? res = await _apiClient.OrderAcmeCertificateAsync(payload, ct);
+            if (res is null)
+            {
+                CertStatusFeedback = _apiClient.LastErrorMessage ?? "ACME 証明書の取得に失敗しました。";
+                IsCertFeedbackError = true;
+                OperationFeedback = CertStatusFeedback;
+                return;
+            }
+
+            UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
+            CertStatusFeedback = res.Message;
+            IsCertFeedbackError = false;
+            OperationFeedback = res.Message;
+            await LoadCertificatesAsync(ct);
+        }
+        finally
+        {
+            IsAcmeSubmitting = false;
+        }
+    });
+
+    /// <summary>
+    /// [CompleteActivePendingDnsAsync] 待機パネルで表示中の DNS-01 証明書に対して検証および発行完了を実行します。
+    /// </summary>
+    [RelayCommand]
+    public Task CompleteActivePendingDnsAsync(CancellationToken ct = default)
+        => _activePendingDnsCertId is { } certId
+            ? RunSafeAsync(async () => await CompleteDns01InternalAsync(certId, ct))
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// [CompleteAcmeDns01RowAsync] 一覧行から選択された DNS-01 待機中証明書の検証・発行完了を実行します。
+    /// </summary>
+    [RelayCommand]
+    public Task CompleteAcmeDns01RowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null ? Task.CompletedTask : RunSafeAsync(async () => await CompleteDns01InternalAsync(row.Id, ct));
+
+    /// <summary>
+    /// [ApplyCertificateToFtpsRowAsync] 指定行の証明書を FTPS サーバー用として即時適用します。
+    /// </summary>
+    [RelayCommand]
+    public Task ApplyCertificateToFtpsRowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null ? Task.CompletedTask : ApplyCertificateInternalAsync(row.Id, "Ftps", ct);
+
+    /// <summary>
+    /// [ApplyCertificateToMgmtRowAsync] 指定行の証明書を管理画面 HTTPS 用として即時適用します。
+    /// </summary>
+    [RelayCommand]
+    public Task ApplyCertificateToMgmtRowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null ? Task.CompletedTask : ApplyCertificateInternalAsync(row.Id, "ManagementHttps", ct);
+
+    /// <summary>
+    /// [ReissueCertificateRowAsync] 指定行の ACME 証明書を新しい秘密鍵で今すぐ更新／再取得します。
+    /// </summary>
+    [RelayCommand]
+    public Task ReissueCertificateRowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null
+            ? Task.CompletedTask
+            : RunSafeAsync(async () =>
+            {
+                DesktopAcmeOrderResult? res = await _apiClient.ReissueCertificateAsync(row.Id, applyAfterReissue: true, ct);
+                if (res is null)
+                {
+                    CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の再取得に失敗しました。";
+                    IsCertFeedbackError = true;
+                    OperationFeedback = CertStatusFeedback;
+                    return;
+                }
+
+                UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
+                CertStatusFeedback = res.Message;
+                IsCertFeedbackError = false;
+                OperationFeedback = res.Message;
+                await LoadCertificatesAsync(ct);
+            });
+
+    /// <summary>
+    /// [OpenRevokeCertModal] 指定行の ACME 証明書を失効させる確認モーダルを開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenRevokeCertModal(CertificateRowItem? row)
+    {
+        if (row is null) return;
+        RevokeTargetCertificateId = row.Id;
+        RevokeTargetCertificateName = $"{row.Name} ({row.DomainsDisplay})";
+        RevokeSelectedReason = "Unspecified";
+        RevokeReissueAfter = false;
+        IsCertRevokeModalOpen = true;
+    }
+
+    /// <summary>
+    /// [CancelRevokeCertModal] 証明書失効確認モーダルを閉じます。
+    /// </summary>
+    [RelayCommand]
+    public void CancelRevokeCertModal()
+    {
+        IsCertRevokeModalOpen = false;
+        RevokeTargetCertificateId = null;
+    }
+
+    /// <summary>
+    /// [ConfirmRevokeCertModalAsync] 失効理由・再取得設定で CA への証明書失効 (Revoke) を実行します。
+    /// </summary>
+    [RelayCommand]
+    public Task ConfirmRevokeCertModalAsync(CancellationToken ct = default)
+    {
+        if (RevokeTargetCertificateId is not { } targetId)
+        {
+            return Task.CompletedTask;
+        }
+
+        string reason = RevokeSelectedReason;
+        bool reissueAfter = RevokeReissueAfter;
+        IsCertRevokeModalOpen = false;
+        RevokeTargetCertificateId = null;
+
+        return RunSafeAsync(async () =>
+        {
+            DesktopCertificateRevokeResult? res = await _apiClient.RevokeCertificateAsync(
+                targetId,
+                reason,
+                reissueAfter,
+                applyAfterReissue: true,
+                ct);
+            if (res is null)
+            {
+                CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の失効 (Revoke) に失敗しました。";
+                IsCertFeedbackError = true;
+                OperationFeedback = CertStatusFeedback;
+                return;
+            }
+
+            if (res.ReissuedCertificate is not null && res.PendingDnsChallenges.Count > 0)
+            {
+                UpdatePendingDnsChallenges(res.ReissuedCertificate.Id, res.PendingDnsChallenges);
+            }
+
+            CertStatusFeedback = res.Message;
+            IsCertFeedbackError = false;
+            OperationFeedback = res.Message;
+            await LoadCertificatesAsync(ct);
+        });
+    }
+
+    /// <summary>
+    /// [DeleteCertificateRowAsync] 指定行の非アクティブまたは失効済み証明書を削除します。
+    /// </summary>
+    [RelayCommand]
+    public Task DeleteCertificateRowAsync(CertificateRowItem? row, CancellationToken ct = default)
+        => row is null
+            ? Task.CompletedTask
+            : RunSafeAsync(async () =>
+            {
+                bool ok = await _apiClient.DeleteCertificateAsync(row.Id, ct);
+                if (!ok)
+                {
+                    CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の削除に失敗しました。";
+                    IsCertFeedbackError = true;
+                    OperationFeedback = CertStatusFeedback;
+                    return;
+                }
+
+                CertStatusFeedback = $"証明書 '{row.Name}' を削除しました。";
+                IsCertFeedbackError = false;
+                OperationFeedback = CertStatusFeedback;
+                await LoadCertificatesAsync(ct);
+            });
+
+    /// <summary>
+    /// [CopyDnsTextAsync] DNS-01 待機パネルのレコード名または TXT 値をクリップボードへコピーします。
+    /// </summary>
+    [RelayCommand]
+    public async Task CopyDnsTextAsync(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(value);
+        }
+
+        CertStatusFeedback = $"コピーしました: {value}";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+    }
+
+    private async Task CompleteDns01InternalAsync(Guid certId, CancellationToken ct)
+    {
+        DesktopAcmeOrderResult? res = await _apiClient.CompleteAcmeDns01Async(certId, AcmeApplyImmediately, ct);
+        if (res is null)
+        {
+            CertStatusFeedback = _apiClient.LastErrorMessage ?? "DNS-01 検証完了処理に失敗しました。";
+            IsCertFeedbackError = true;
+            OperationFeedback = CertStatusFeedback;
+            return;
+        }
+
+        UpdatePendingDnsChallenges(null, []);
+        CertStatusFeedback = res.Message;
+        IsCertFeedbackError = false;
+        OperationFeedback = res.Message;
+        await LoadCertificatesAsync(ct);
+    }
+
+    private Task ApplyCertificateInternalAsync(Guid certId, string usage, CancellationToken ct) => RunSafeAsync(async () =>
+    {
+        bool ok = await _apiClient.ApplyCertificateAsync(certId, usage, ct);
+        if (!ok)
+        {
+            CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の適用に失敗しました。";
+            IsCertFeedbackError = true;
+            OperationFeedback = CertStatusFeedback;
+            return;
+        }
+
+        CertStatusFeedback = $"証明書を {usage} へ適用しました。";
+        IsCertFeedbackError = false;
+        OperationFeedback = CertStatusFeedback;
+        await LoadCertificatesAsync(ct);
+    });
+
+    private void UpdatePendingDnsChallenges(Guid? certId, IReadOnlyList<DesktopPendingDnsChallenge> list)
+    {
+        _activePendingDnsCertId = list.Count > 0 ? certId : null;
+        PendingDnsChallengeItems.Clear();
+        foreach (DesktopPendingDnsChallenge item in list)
+        {
+            PendingDnsChallengeItems.Add(item);
+        }
+
+        HasPendingDnsChallenges = PendingDnsChallengeItems.Count > 0;
+    }
+
+    /// <summary>
+    /// [RebuildCertificateDisplays] 保持中の証明書概要データへ現在の displayTimeZone を適用し上段カードと一覧を再構築します。
+    /// </summary>
+    private void RebuildCertificateDisplays()
+    {
+        if (_lastCertOverview is null) return;
+
+        ApplyActiveCard(_lastCertOverview.ActiveFtps, isFtps: true);
+        ApplyActiveCard(_lastCertOverview.ActiveManagement, isFtps: false);
+
+        CertificateRows.Clear();
+        foreach (DesktopCertificateDetail c in _lastCertOverview.Items)
+        {
+            var usageTags = new List<string>();
+            if (c.IsActiveForFtps) usageTags.Add("FTPS適用中");
+            if (c.IsActiveForManagement) usageTags.Add("管理画面適用中");
+            string usageDisplay = usageTags.Count > 0 ? string.Join(" / ", usageTags) : c.Usage;
+            string domains = c.Domains.Count > 0 ? string.Join(", ", c.Domains) : (string.IsNullOrWhiteSpace(c.Subject) ? "-" : c.Subject);
+            string method = string.Equals(c.SourceType, "Acme", StringComparison.OrdinalIgnoreCase)
+                ? $"ACME ({c.AcmeProvider ?? "-"} / {c.ChallengeType ?? "-"})"
+                : "手動インポート";
+            string exp = FormatUiDateTime(c.NotAfterUtc, "yyyy/MM/dd HH:mm:ss");
+            (string remText, string remFg, string remBg) = FormatRemainingDaysBadge(c.RemainingDays, c.Status);
+            (string stLabel, string stFg, string stBg) = FormatCertStatusBadge(c.Status);
+            bool canApply = c.Status is not ("Revoked" or "PendingChallenge");
+            bool isAcme = string.Equals(c.SourceType, "Acme", StringComparison.OrdinalIgnoreCase);
+
+            CertificateRows.Add(new CertificateRowItem(
+                Id: c.Id,
+                Name: c.Name,
+                UsageDisplay: usageDisplay,
+                DomainsDisplay: domains,
+                IssuerDisplay: string.IsNullOrWhiteSpace(c.Issuer) ? "-" : c.Issuer,
+                MethodDisplay: method,
+                ExpirationDisplay: exp,
+                RemainingBadgeText: remText,
+                RemainingBadgeColor: remFg,
+                RemainingBadgeBackground: remBg,
+                StatusLabel: stLabel,
+                StatusBadgeColor: stFg,
+                StatusBadgeBackground: stBg,
+                CanApply: canApply,
+                CanCompleteDns01: isAcme && c.Status == "PendingChallenge",
+                CanReissue: isAcme && c.Status != "PendingChallenge",
+                CanRevoke: isAcme && c.Status != "Revoked",
+                CanDelete: (!(c.IsActiveForFtps || c.IsActiveForManagement)) || c.Status == "Revoked",
+                Raw: c));
+        }
+
+        DesktopCertificateDetail? pending = _lastCertOverview.Items.FirstOrDefault(i => i.Status == "PendingChallenge" && i.PendingDnsChallenges.Count > 0);
+        if (pending is not null)
+        {
+            UpdatePendingDnsChallenges(pending.Id, pending.PendingDnsChallenges);
+        }
+    }
+
+    private void ApplyActiveCard(DesktopActiveCertificateCard? card, bool isFtps)
+    {
+        string name = card?.Name ?? "未設定";
+        string domains = card is not null
+            ? (card.Domains.Count > 0 ? string.Join(", ", card.Domains) : (string.IsNullOrWhiteSpace(card.Subject) ? "-" : card.Subject))
+            : "-";
+        string issuer = card?.Issuer ?? "-";
+        string expiry = card?.NotAfterUtc is { } dt ? FormatUiDateTime(dt, "yyyy/MM/dd HH:mm:ss") : "-";
+        (string remText, string remColor, _) = card is not null
+            ? FormatRemainingDaysBadge(card.RemainingDays, card.Status)
+            : ("-", "#94A3B8", "#1E293B");
+        string sourceLabel = card is null
+            ? "-"
+            : card.IsFallbackSelfSigned
+                ? "自己署名 (規定)"
+                : card.SourceType == "Acme" ? "ACME" : "手動";
+
+        if (isFtps)
+        {
+            FtpsActiveCertName = name;
+            FtpsActiveCertDomains = domains;
+            FtpsActiveCertIssuer = issuer;
+            FtpsActiveCertExpiry = expiry;
+            FtpsActiveCertRemainingText = remText;
+            FtpsActiveCertRemainingColor = remColor;
+            FtpsActiveCertSourceLabel = sourceLabel;
+        }
+        else
+        {
+            MgmtActiveCertName = name;
+            MgmtActiveCertDomains = domains;
+            MgmtActiveCertIssuer = issuer;
+            MgmtActiveCertExpiry = expiry;
+            MgmtActiveCertRemainingText = remText;
+            MgmtActiveCertRemainingColor = remColor;
+            MgmtActiveCertSourceLabel = sourceLabel;
+        }
+    }
+
+    private static (string Text, string Foreground, string Background) FormatRemainingDaysBadge(int days, string status)
+    {
+        if (status == "Revoked") return ("失効済", "#FECACA", "#7F1D1D");
+        if (status == "PendingChallenge") return ("認証待機中", "#FDE68A", "#78350F");
+        if (days <= 0 || status == "Expired") return ($"期限切れ ({days}日)", "#FECACA", "#7F1D1D");
+        if (days < 30) return ($"残り {days} 日 (更新推奨)", "#FDE68A", "#78350F");
+        return ($"残り {days} 日", "#86EFAC", "#064E3B");
+    }
+
+    private static (string Label, string Foreground, string Background) FormatCertStatusBadge(string status) => status switch
+    {
+        "Active" => ("適用中", "#86EFAC", "#064E3B"),
+        "PendingChallenge" => ("待機中", "#FDE68A", "#78350F"),
+        "Revoked" => ("失効済", "#FECACA", "#7F1D1D"),
+        "Expired" => ("期限切れ", "#FECACA", "#7F1D1D"),
+        _ => ("待機 / 非適用", "#CBD5E1", "#1E293B"),
+    };
 
     /// <summary>
     /// [CreateAdminUserAsync] 指定されたユーザー名・パスワード・ロールで新規管理者ユーザーを作成します。
@@ -5991,6 +6629,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             SystemServerStartedAtDisplay = FormatUiDateTime(_lastSystemInfo.ServerStartedAtUtc, "yyyy/MM/dd HH:mm:ss");
         }
+        if (_lastCertOverview is not null)
+        {
+            RebuildCertificateDisplays();
+        }
     }
 
     /// <summary>
@@ -6494,8 +7136,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             "SetupStep4" => SetupMountPhysicalPaths,
             "MountWizard" => MountWizardPhysicalPaths,
+            "AcmeWebroot" => AcmeWebrootPath,
             _ => VfsPhysicalPathsText,
         };
+
+        if (FolderBrowserTargetKey == "AcmeWebroot")
+        {
+            AcmeWebrootPath = FolderBrowserSelectedPath.Trim();
+            IsFolderBrowserOpen = false;
+            OperationFeedback = $"Webroot パスを設定しました: {AcmeWebrootPath}";
+            return;
+        }
 
         PhysicalPathAppendResult result = PhysicalPathHelper.AppendPath(currentValue, FolderBrowserSelectedPath);
         switch (FolderBrowserTargetKey)
