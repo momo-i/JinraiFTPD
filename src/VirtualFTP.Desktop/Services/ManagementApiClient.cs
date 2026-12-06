@@ -491,6 +491,20 @@ public sealed record DesktopAcmeWizardDraftSaveResponse(
     DateTimeOffset UpdatedAtUtc);
 
 /// <summary>
+/// ACME 操作および DNS-01 検証失敗時の構造化エラー詳細・診断ログを表すレコードです。
+/// </summary>
+public sealed record DesktopAcmeOperationError(
+    string Message,
+    string? Error = null,
+    string? AcmeErrorType = null,
+    string? AcmeErrorDetail = null,
+    string? AcmeStatus = null,
+    string? TargetDomain = null,
+    string? ExpectedTxtRecordName = null,
+    string? ExpectedTxtValue = null,
+    IReadOnlyList<string>? DiagnosticLogs = null);
+
+/// <summary>
 /// 管理コンソールの管理者ユーザーアカウント情報を表すレコードです。
 /// </summary>
 public sealed record DesktopAdminUser(
@@ -619,6 +633,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 
     /// <summary>直近の API 呼び出しで発生したエラーメッセージを取得します。</summary>
     public string? LastErrorMessage { get; private set; }
+    /// <summary>直近の ACME 操作で取得された構造化エラー詳細（CA エラー・診断ログ等）を取得します。</summary>
+    public DesktopAcmeOperationError? LastAcmeError { get; private set; }
     /// <summary>認証済み状態で 401 Unauthorized 応答を受信した際に呼び出されるコールバックを取得または設定します。</summary>
     public Action? OnUnauthorized { get; set; }
     /// <summary>サーバーとの通信断または 502/503/504 エラーを検知した際に呼び出されるコールバックを取得または設定します。</summary>
@@ -635,20 +651,14 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             or System.Net.HttpStatusCode.GatewayTimeout;
 
     /// <summary>
-    /// [CheckUnauthorized] HTTP 応答が 502/503/504 の場合は切断通知、401 Unauthorized かつトークン設定済みの場合は未認証コールバックを起動します。
+    /// [CheckUnauthorized] 401 Unauthorized かつトークン設定済みの場合は未認証コールバックを起動します。
     /// </summary>
     /// <param name="resp">検査対象の HTTP レスポンス。</param>
     /// <remarks>
-    /// 注意点：トークン未設定時の 401 応答では OnUnauthorized は呼び出されません。
+    /// 注意点：通常業務 API の 4xx/5xx 応答ではサーバー切断イベントを発火せず、HTTP エラーとして呼び出し元へ返却します。
     /// </remarks>
     private void CheckUnauthorized(HttpResponseMessage resp)
     {
-        if (IsDisconnectStatusCode(resp.StatusCode))
-        {
-            OnDisconnected?.Invoke($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim());
-            return;
-        }
-
         if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && !string.IsNullOrEmpty(_bearerToken))
         {
             OnUnauthorized?.Invoke();
@@ -656,29 +666,47 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// [SendCheckedAsync] HttpClient 呼び出しを共通ラップし、通信例外・タイムアウト・502/503/504 応答を検知した際に <see cref="OnDisconnected"/> を通知します。
+    /// [SendCheckedAsync] HttpClient 呼び出しを共通ラップし、ネットワークレベルの接続断またはタイムアウトを検知します。
     /// </summary>
     /// <param name="sendAsync">HTTP リクエスト送信デリゲート。</param>
     /// <param name="ct">呼び出し元のキャンセルトークン。</param>
     /// <returns>取得された HTTP レスポンス。</returns>
-    private async Task<HttpResponseMessage> SendCheckedAsync(Func<Task<HttpResponseMessage>> sendAsync, CancellationToken ct)
+    private Task<HttpResponseMessage> SendCheckedAsync(Func<Task<HttpResponseMessage>> sendAsync, CancellationToken ct)
+        => SendCheckedAsync(_ => sendAsync(), ct, timeout: null, suppressDisconnectOnTimeout: false);
+
+    /// <summary>
+    /// [SendCheckedAsync] 呼び出しごとのタイムアウトおよび切断検知制御を指定して HTTP リクエストを送信します。
+    /// </summary>
+    /// <param name="sendAsync">リンクトークンを受け取る HTTP リクエスト送信デリゲート。</param>
+    /// <param name="ct">呼び出し元のキャンセルトークン。</param>
+    /// <param name="timeout">個別タイムアウト（省略時は 20 秒）。</param>
+    /// <param name="suppressDisconnectOnTimeout">タイムアウト時にサーバー切断イベントを抑止する場合は true。</param>
+    /// <returns>取得された HTTP レスポンス。</returns>
+    private async Task<HttpResponseMessage> SendCheckedAsync(
+        Func<CancellationToken, Task<HttpResponseMessage>> sendAsync,
+        CancellationToken ct,
+        TimeSpan? timeout,
+        bool suppressDisconnectOnTimeout)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout ?? TimeSpan.FromSeconds(20));
         try
         {
-            HttpResponseMessage resp = await sendAsync();
-            if (IsDisconnectStatusCode(resp.StatusCode))
-            {
-                OnDisconnected?.Invoke($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim());
-            }
-
-            return resp;
+            return await sendAsync(timeoutCts.Token);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
+            if (suppressDisconnectOnTimeout)
+            {
+                throw new TimeoutException(
+                    "ACME 検証処理がタイムアウトしました。サーバーは稼働中です。DNS の反映状態を確認して再試行してください。",
+                    ex);
+            }
+
             OnDisconnected?.Invoke($"通信タイムアウト: {ex.Message}");
             throw;
         }
-        catch (HttpRequestException ex) when (ex.StatusCode is null || IsDisconnectStatusCode(ex.StatusCode.Value))
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
             OnDisconnected?.Invoke(ex.Message);
             throw;
@@ -697,25 +725,63 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     private async Task<string> ReadErrorMessageAsync(HttpResponseMessage resp, CancellationToken ct)
     {
         string body = await resp.Content.ReadAsStringAsync(ct);
+        return ExtractErrorMessageFromBody(body, resp);
+    }
+
+    /// <summary>
+    /// [ReadAcmeErrorAsync] ACME 関連エンドポイントのエラー応答から構造化 <see cref="DesktopAcmeOperationError"/> を抽出します。
+    /// </summary>
+    /// <param name="resp">エラー応答を含む HttpResponseMessage。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>構造化エラーレコード。</returns>
+    private async Task<DesktopAcmeOperationError> ReadAcmeErrorAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        string fallback = ExtractErrorMessageFromBody(body, resp);
         if (!string.IsNullOrWhiteSpace(body))
         {
             try
             {
-                using var doc = System.Text.Json.JsonDocument.Parse(body);
-                if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                DesktopAcmeOperationError? parsed = JsonSerializer.Deserialize<DesktopAcmeOperationError>(body, s_jsonOpts);
+                if (parsed is not null && (!string.IsNullOrWhiteSpace(parsed.Message) || !string.IsNullOrWhiteSpace(parsed.Error)))
                 {
-                    foreach (string key in new[] { "detail", "error", "title" })
+                    string msg = !string.IsNullOrWhiteSpace(parsed.Message) ? parsed.Message : parsed.Error!;
+                    return parsed with { Message = msg, Error = parsed.Error ?? msg };
+                }
+            }
+            catch
+            {
+                // JSON 形式でない場合はフォールバック
+            }
+        }
+
+        return new DesktopAcmeOperationError(fallback, fallback);
+    }
+
+    /// <summary>
+    /// [ExtractErrorMessageFromBody] JSON またはテキスト応答本文からエラーメッセージ文字列を抽出します。
+    /// </summary>
+    private static string ExtractErrorMessageFromBody(string body, HttpResponseMessage resp)
+    {
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (string key in new[] { "message", "detail", "error", "title" })
                     {
-                        if (doc.RootElement.TryGetProperty(key, out System.Text.Json.JsonElement el) &&
-                            el.ValueKind == System.Text.Json.JsonValueKind.String &&
+                        if (doc.RootElement.TryGetProperty(key, out JsonElement el) &&
+                            el.ValueKind == JsonValueKind.String &&
                             !string.IsNullOrWhiteSpace(el.GetString()))
                         {
                             return el.GetString()!;
                         }
                     }
 
-                    if (doc.RootElement.TryGetProperty("errors", out System.Text.Json.JsonElement errs) &&
-                        errs.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    if (doc.RootElement.TryGetProperty("errors", out JsonElement errs) &&
+                        errs.ValueKind == JsonValueKind.Array)
                     {
                         string[] items = errs.EnumerateArray()
                             .Select(x => x.GetString())
@@ -737,6 +803,11 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         return $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim();
     }
 
+    private static readonly JsonSerializerOptions s_jsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
     /// <summary>
     /// [Create] 指定されたベース URL と証明書検証設定で新しい ManagementApiClient インスタンスを生成します。
     /// </summary>
@@ -755,7 +826,11 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
         }
 
-        var http = new HttpClient(handler) { BaseAddress = new Uri(baseUrl.TrimEnd('/')) };
+        var http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri(baseUrl.TrimEnd('/')),
+            Timeout = TimeSpan.FromSeconds(150),
+        };
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "JinraiFTPD");
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Jinrai-Client", "Desktop");
         http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.1.0");
@@ -2038,17 +2113,35 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public async Task<DesktopAcmeOrderResult?> OrderAcmeCertificateAsync(object payload, CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await SendCheckedAsync(
-            () => httpClient.PostAsJsonAsync("/api/v1/certificates/acme/order", payload, ct),
-            ct);
-        if (!resp.IsSuccessStatusCode)
+        LastAcmeError = null;
+        try
         {
-            CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            HttpResponseMessage resp = await SendCheckedAsync(
+                linkedCt => httpClient.PostAsJsonAsync("/api/v1/certificates/acme/order", payload, linkedCt),
+                ct,
+                timeout: TimeSpan.FromSeconds(120),
+                suppressDisconnectOnTimeout: true);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CheckUnauthorized(resp);
+                LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
+                LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+        }
+        catch (TimeoutException ex)
+        {
+            LastAcmeError = new DesktopAcmeOperationError(
+                ex.Message,
+                ex.Message,
+                AcmeErrorType: "local:client-timeout",
+                AcmeErrorDetail: ex.Message,
+                DiagnosticLogs: ["[Desktop] POST /api/v1/certificates/acme/order が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+            LastErrorMessage = ex.Message;
             return null;
         }
-
-        return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
     }
 
     /// <summary>
@@ -2153,17 +2246,35 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public async Task<DesktopAcmeOrderResult?> CompleteAcmeDns01Async(Guid certificateId, bool applyImmediately, CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await SendCheckedAsync(
-            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/acme/complete", new { applyImmediately }, ct),
-            ct);
-        if (!resp.IsSuccessStatusCode)
+        LastAcmeError = null;
+        try
         {
-            CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            HttpResponseMessage resp = await SendCheckedAsync(
+                linkedCt => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/acme/complete", new { applyImmediately }, linkedCt),
+                ct,
+                timeout: TimeSpan.FromSeconds(120),
+                suppressDisconnectOnTimeout: true);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CheckUnauthorized(resp);
+                LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
+                LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+        }
+        catch (TimeoutException ex)
+        {
+            LastAcmeError = new DesktopAcmeOperationError(
+                ex.Message,
+                ex.Message,
+                AcmeErrorType: "local:client-timeout",
+                AcmeErrorDetail: ex.Message,
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/acme/complete が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+            LastErrorMessage = ex.Message;
             return null;
         }
-
-        return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
     }
 
     /// <summary>
@@ -2177,22 +2288,40 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await SendCheckedAsync(
-            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/revoke", new
-            {
-                reason,
-                reissueAfterRevoke,
-                applyAfterReissue,
-            }, ct),
-            ct);
-        if (!resp.IsSuccessStatusCode)
+        LastAcmeError = null;
+        try
         {
-            CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            HttpResponseMessage resp = await SendCheckedAsync(
+                linkedCt => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/revoke", new
+                {
+                    reason,
+                    reissueAfterRevoke,
+                    applyAfterReissue,
+                }, linkedCt),
+                ct,
+                timeout: TimeSpan.FromSeconds(120),
+                suppressDisconnectOnTimeout: true);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CheckUnauthorized(resp);
+                LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
+                LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            return await resp.Content.ReadFromJsonAsync<DesktopCertificateRevokeResult>(cancellationToken: ct);
+        }
+        catch (TimeoutException ex)
+        {
+            LastAcmeError = new DesktopAcmeOperationError(
+                ex.Message,
+                ex.Message,
+                AcmeErrorType: "local:client-timeout",
+                AcmeErrorDetail: ex.Message,
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/revoke が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+            LastErrorMessage = ex.Message;
             return null;
         }
-
-        return await resp.Content.ReadFromJsonAsync<DesktopCertificateRevokeResult>(cancellationToken: ct);
     }
 
     /// <summary>
@@ -2201,17 +2330,35 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public async Task<DesktopAcmeOrderResult?> ReissueCertificateAsync(Guid certificateId, bool applyAfterReissue, CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await SendCheckedAsync(
-            () => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/reissue", new { applyAfterReissue }, ct),
-            ct);
-        if (!resp.IsSuccessStatusCode)
+        LastAcmeError = null;
+        try
         {
-            CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            HttpResponseMessage resp = await SendCheckedAsync(
+                linkedCt => httpClient.PostAsJsonAsync($"/api/v1/certificates/{certificateId}/reissue", new { applyAfterReissue }, linkedCt),
+                ct,
+                timeout: TimeSpan.FromSeconds(120),
+                suppressDisconnectOnTimeout: true);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CheckUnauthorized(resp);
+                LastAcmeError = await ReadAcmeErrorAsync(resp, ct);
+                LastErrorMessage = LastAcmeError.Message;
+                return null;
+            }
+
+            return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
+        }
+        catch (TimeoutException ex)
+        {
+            LastAcmeError = new DesktopAcmeOperationError(
+                ex.Message,
+                ex.Message,
+                AcmeErrorType: "local:client-timeout",
+                AcmeErrorDetail: ex.Message,
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/reissue が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+            LastErrorMessage = ex.Message;
             return null;
         }
-
-        return await resp.Content.ReadFromJsonAsync<DesktopAcmeOrderResult>(cancellationToken: ct);
     }
 
     /// <summary>

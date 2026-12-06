@@ -295,6 +295,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanAdminister))]
     [NotifyPropertyChangedFor(nameof(CanRunTempGc))]
+    [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     private string _currentRole = "Guest";
 
     [ObservableProperty]
@@ -1418,7 +1419,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _manualCertPreviewColor = "#94A3B8";
 
     [ObservableProperty] private string _certStatusFeedback = string.Empty;
-    [ObservableProperty] private bool _isCertFeedbackError;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CertFeedbackBorderBrush))]
+    [NotifyPropertyChangedFor(nameof(CertFeedbackBackground))]
+    [NotifyPropertyChangedFor(nameof(CertFeedbackForeground))]
+    private bool _isCertFeedbackError;
+
+    [ObservableProperty] private bool _isCertificatesLoading;
+    [ObservableProperty] private bool _hasNoCertificates;
+    [ObservableProperty] private string _certificatesEmptyMessage = "登録済み証明書はありません";
+    [ObservableProperty] private bool _hasCertErrorDetails;
+    [ObservableProperty] private string _certErrorDetailsText = string.Empty;
+    [ObservableProperty] private bool _isCertErrorDetailsExpanded;
+
+    /// <summary>結果フィードバック枠の境界色を取得します。</summary>
+    public string CertFeedbackBorderBrush => IsCertFeedbackError ? "#EF4444" : "#22C55E";
+    /// <summary>結果フィードバック枠の背景色を取得します。</summary>
+    public string CertFeedbackBackground => IsCertFeedbackError ? "#450A0A" : "#064E3B";
+    /// <summary>結果フィードバック枠の文字色を取得します。</summary>
+    public string CertFeedbackForeground => IsCertFeedbackError ? "#FECACA" : "#86EFAC";
 
     // 上段アクティブカード表示
     [ObservableProperty] private string _ftpsActiveCertName = "読み込み中...";
@@ -1643,7 +1662,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _acmeAutoRenewEnabled = true;
     [ObservableProperty] private int _acmeRenewBeforeDays = 30;
     [ObservableProperty] private bool _acmeApplyImmediately = true;
-    [ObservableProperty] private bool _isAcmeSubmitting;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
+    private bool _isAcmeSubmitting;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
+    private bool _isAcmeVerifying;
+
+    [ObservableProperty] private string _acmeBusyMessage = string.Empty;
+
+    /// <summary>DNS-01 検証完了ボタンを実行可能か（SuperAdmin かつ検証非実行中）を取得します。</summary>
+    public bool CanExecutePendingDnsVerify => CanAdminister && !IsAcmeSubmitting && !IsAcmeVerifying;
 
     [ObservableProperty] private bool _hasPendingDnsChallenges;
     [ObservableProperty] private string _pendingDnsBind9ZoneText = string.Empty;
@@ -5833,24 +5863,87 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task LoadCertificatesAsync(CancellationToken ct = default) => RunSafeAsync(() =>
         LoadCertificatesCoreAsync(loadDraft: true, ct));
 
+    /// <summary>
+    /// [LoadCertificatesCoreAsync] ドラフト復元・証明書概要取得・表示更新を安全に実行し、「読み込み中...」状態を確実に解除します。
+    /// </summary>
+    /// <param name="loadDraft">ウィザードドラフトを読み込む場合は true。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
     private async Task LoadCertificatesCoreAsync(bool loadDraft, CancellationToken ct)
     {
-        if (loadDraft && CanAdminister)
+        IsCertificatesLoading = true;
+        string? loadError = null;
+        try
         {
-            await LoadAcmeWizardDraftAsync(ct);
-        }
+            if (loadDraft && CanAdminister)
+            {
+                try
+                {
+                    await LoadAcmeWizardDraftAsync(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception draftEx)
+                {
+                    // ドラフト復元失敗で証明書一覧の初期化を止めない
+                    OperationFeedback = $"ウィザードドラフトの復元に失敗しました: {draftEx.Message}";
+                }
+            }
 
-        DesktopCertificatesOverview? overview = await _apiClient.GetCertificatesOverviewAsync(ct);
-        if (overview is null)
+            DesktopCertificatesOverview? overview = await _apiClient.GetCertificatesOverviewAsync(ct);
+            if (overview is null)
+            {
+                loadError = _apiClient.LastErrorMessage ?? "証明書一覧の取得に失敗しました。";
+                ApplyCertificateLoadErrorState(loadError);
+                return;
+            }
+
+            _lastCertOverview = overview;
+            RebuildCertificateDisplays();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
-            CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書一覧の取得に失敗しました。";
-            IsCertFeedbackError = true;
-            OperationFeedback = CertStatusFeedback;
-            return;
+            loadError = $"サーバーへの接続が切断されました: {ex.Message}";
+            ApplyCertificateLoadErrorState(loadError);
+            throw;
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            loadError = $"証明書一覧の読み込みに失敗しました: {ex.Message}";
+            ApplyCertificateLoadErrorState(loadError);
+        }
+        finally
+        {
+            IsCertificatesLoading = false;
+            if (string.Equals(FtpsActiveCertName, "読み込み中...", StringComparison.Ordinal))
+            {
+                FtpsActiveCertName = loadError is null ? "未設定" : "取得失敗";
+            }
+            if (string.Equals(MgmtActiveCertName, "読み込み中...", StringComparison.Ordinal))
+            {
+                MgmtActiveCertName = loadError is null ? "未設定" : "取得失敗";
+            }
+        }
+    }
 
-        _lastCertOverview = overview;
-        RebuildCertificateDisplays();
+    /// <summary>
+    /// [ApplyCertificateLoadErrorState] SCR-041 の初期ロードまたは再読込が失敗した際に各表示領域から「読み込み中...」を解除しエラーを提示します。
+    /// </summary>
+    /// <param name="errorMessage">表示するエラーメッセージ。</param>
+    private void ApplyCertificateLoadErrorState(string errorMessage)
+    {
+        CertStatusFeedback = errorMessage;
+        IsCertFeedbackError = true;
+        OperationFeedback = errorMessage;
+        FtpsActiveCertName = "取得失敗";
+        MgmtActiveCertName = "取得失敗";
+        HasNoCertificates = CertificateRows.Count == 0;
+        if (HasNoCertificates)
+        {
+            CertificatesEmptyMessage = $"証明書一覧を取得できませんでした: {errorMessage}";
+        }
     }
 
     /// <summary>
@@ -6698,7 +6791,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
         }
         AcmeWizardStepError = string.Empty;
+        ClearCertErrorDetails();
         IsAcmeSubmitting = true;
+        IsAcmeVerifying = true;
+        AcmeBusyMessage = "ACME サーバーと通信して証明書取得を実行中...（最大 90〜120 秒かかる場合があります）";
+        CertStatusFeedback = AcmeBusyMessage;
+        IsCertFeedbackError = false;
         try
         {
             IReadOnlyList<string> domains = TlsCertificateHelper.ParseCommaSeparatedDomains(AcmeDomainsText);
@@ -6731,12 +6829,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             DesktopAcmeOrderResult? res = await _apiClient.OrderAcmeCertificateAsync(payload, ct);
             if (res is null)
             {
-                CertStatusFeedback = _apiClient.LastErrorMessage ?? "ACME 証明書の取得に失敗しました。";
-                IsCertFeedbackError = true;
-                OperationFeedback = CertStatusFeedback;
+                ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "ACME 証明書の取得に失敗しました。", _apiClient.LastAcmeError);
                 return;
             }
 
+            ClearCertErrorDetails();
             UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
             if (res.PendingDnsChallenges.Count > 0)
             {
@@ -6754,6 +6851,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         finally
         {
             IsAcmeSubmitting = false;
+            IsAcmeVerifying = false;
+            AcmeBusyMessage = string.Empty;
         }
     });
 
@@ -6796,20 +6895,32 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ? Task.CompletedTask
             : RunSafeAsync(async () =>
             {
-                DesktopAcmeOrderResult? res = await _apiClient.ReissueCertificateAsync(row.Id, applyAfterReissue: true, ct);
-                if (res is null)
-                {
-                    CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の再取得に失敗しました。";
-                    IsCertFeedbackError = true;
-                    OperationFeedback = CertStatusFeedback;
-                    return;
-                }
-
-                UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
-                CertStatusFeedback = res.Message;
+                ClearCertErrorDetails();
+                IsAcmeVerifying = true;
+                AcmeBusyMessage = "ACME 証明書の更新・再取得を実行中...（最大 90〜120 秒かかる場合があります）";
+                CertStatusFeedback = AcmeBusyMessage;
                 IsCertFeedbackError = false;
-                OperationFeedback = res.Message;
-                await LoadCertificatesCoreAsync(loadDraft: false, ct);
+                try
+                {
+                    DesktopAcmeOrderResult? res = await _apiClient.ReissueCertificateAsync(row.Id, applyAfterReissue: true, ct);
+                    if (res is null)
+                    {
+                        ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "証明書の再取得に失敗しました。", _apiClient.LastAcmeError);
+                        return;
+                    }
+
+                    ClearCertErrorDetails();
+                    UpdatePendingDnsChallenges(res.Certificate.Id, res.PendingDnsChallenges);
+                    CertStatusFeedback = res.Message;
+                    IsCertFeedbackError = false;
+                    OperationFeedback = res.Message;
+                    await LoadCertificatesCoreAsync(loadDraft: false, ct);
+                }
+                finally
+                {
+                    IsAcmeVerifying = false;
+                    AcmeBusyMessage = string.Empty;
+                }
             });
 
     /// <summary>
@@ -6854,6 +6965,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         return RunSafeAsync(async () =>
         {
+            ClearCertErrorDetails();
             DesktopCertificateRevokeResult? res = await _apiClient.RevokeCertificateAsync(
                 targetId,
                 reason,
@@ -6862,12 +6974,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 ct);
             if (res is null)
             {
-                CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書の失効 (Revoke) に失敗しました。";
-                IsCertFeedbackError = true;
-                OperationFeedback = CertStatusFeedback;
+                ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "証明書の失効 (Revoke) に失敗しました。", _apiClient.LastAcmeError);
                 return;
             }
 
+            ClearCertErrorDetails();
             if (res.ReissuedCertificate is not null && res.PendingDnsChallenges.Count > 0)
             {
                 UpdatePendingDnsChallenges(res.ReissuedCertificate.Id, res.PendingDnsChallenges);
@@ -6955,23 +7066,109 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OperationFeedback = CertStatusFeedback;
     }
 
-    private async Task CompleteDns01InternalAsync(Guid certId, CancellationToken ct)
+    /// <summary>
+    /// [CopyCertErrorDetailsAsync] 表示中の ACME 検証エラー詳細ログをクリップボードへコピーします。
+    /// </summary>
+    [RelayCommand]
+    public async Task CopyCertErrorDetailsAsync()
     {
-        DesktopAcmeOrderResult? res = await _apiClient.CompleteAcmeDns01Async(certId, AcmeApplyImmediately, ct);
-        if (res is null)
+        if (string.IsNullOrWhiteSpace(CertErrorDetailsText)) return;
+        if (CopyToClipboardAsync is not null)
         {
-            CertStatusFeedback = _apiClient.LastErrorMessage ?? "DNS-01 検証完了処理に失敗しました。";
-            IsCertFeedbackError = true;
-            OperationFeedback = CertStatusFeedback;
+            await CopyToClipboardAsync(CertErrorDetailsText);
+        }
+
+        OperationFeedback = "検証エラー詳細ログをクリップボードへコピーしました。";
+    }
+
+    /// <summary>
+    /// [ClearCertErrorDetails] ACME 詳細エラーログ表示をリセットして非表示にします。
+    /// </summary>
+    private void ClearCertErrorDetails()
+    {
+        HasCertErrorDetails = false;
+        CertErrorDetailsText = string.Empty;
+        IsCertErrorDetailsExpanded = false;
+    }
+
+    /// <summary>
+    /// [ApplyAcmeFailureFeedback] ACME 操作失敗時の要約赤バナーおよび詳細診断ログ表示を更新します。
+    /// </summary>
+    /// <param name="fallbackMessage">フォールバック用エラーメッセージ。</param>
+    /// <param name="err">サーバーまたはクライアントが保持する構造化エラー情報。</param>
+    private void ApplyAcmeFailureFeedback(string fallbackMessage, DesktopAcmeOperationError? err)
+    {
+        string summary = !string.IsNullOrWhiteSpace(err?.Message) ? err.Message : fallbackMessage;
+        CertStatusFeedback = summary;
+        IsCertFeedbackError = true;
+        OperationFeedback = summary;
+
+        if (err is null)
+        {
+            ClearCertErrorDetails();
             return;
         }
 
-        UpdatePendingDnsChallenges(null, []);
-        ResetAcmeWizardToInitialState();
-        CertStatusFeedback = res.Message;
+        var sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(err.TargetDomain))
+            sb.AppendLine($"対象ドメイン      : {err.TargetDomain}");
+        if (!string.IsNullOrWhiteSpace(err.ExpectedTxtRecordName))
+            sb.AppendLine($"期待 TXT レコード : {err.ExpectedTxtRecordName}");
+        if (!string.IsNullOrWhiteSpace(err.ExpectedTxtValue))
+            sb.AppendLine($"期待 TXT 値       : {err.ExpectedTxtValue}");
+        if (!string.IsNullOrWhiteSpace(err.AcmeStatus))
+            sb.AppendLine($"ACME ステータス   : {err.AcmeStatus}");
+        if (!string.IsNullOrWhiteSpace(err.AcmeErrorType))
+            sb.AppendLine($"CA エラー種別     : {err.AcmeErrorType}");
+        if (!string.IsNullOrWhiteSpace(err.AcmeErrorDetail))
+            sb.AppendLine($"CA エラー詳細     : {err.AcmeErrorDetail}");
+        if (err.DiagnosticLogs is { Count: > 0 })
+        {
+            if (sb.Length > 0) sb.AppendLine();
+            sb.AppendLine("--- 時系列診断ログ ---");
+            foreach (string line in err.DiagnosticLogs)
+            {
+                sb.AppendLine(line);
+            }
+        }
+
+        string formatted = sb.ToString().TrimEnd();
+        CertErrorDetailsText = formatted;
+        HasCertErrorDetails = !string.IsNullOrWhiteSpace(formatted);
+    }
+
+    /// <summary>
+    /// [CompleteDns01InternalAsync] DNS-01 手動チャレンジの検証・発行完了を専用ローディング付きで実行し、失敗時は待機状態を保持したまま詳細エラーログを提示します。
+    /// </summary>
+    private async Task CompleteDns01InternalAsync(Guid certId, CancellationToken ct)
+    {
+        ClearCertErrorDetails();
+        IsAcmeVerifying = true;
+        AcmeBusyMessage = "DNS 反映と ACME 検証を実行中...（CA 応答待機のため最大 90〜120 秒かかる場合があります）";
+        CertStatusFeedback = AcmeBusyMessage;
         IsCertFeedbackError = false;
-        OperationFeedback = res.Message;
-        await LoadCertificatesCoreAsync(loadDraft: false, ct);
+        try
+        {
+            DesktopAcmeOrderResult? res = await _apiClient.CompleteAcmeDns01Async(certId, AcmeApplyImmediately, ct);
+            if (res is null)
+            {
+                ApplyAcmeFailureFeedback(_apiClient.LastErrorMessage ?? "ACME サーバーによる DNS-01 検証に失敗しました。", _apiClient.LastAcmeError);
+                return;
+            }
+
+            ClearCertErrorDetails();
+            UpdatePendingDnsChallenges(null, []);
+            ResetAcmeWizardToInitialState();
+            CertStatusFeedback = res.Message;
+            IsCertFeedbackError = false;
+            OperationFeedback = res.Message;
+            await LoadCertificatesCoreAsync(loadDraft: false, ct);
+        }
+        finally
+        {
+            IsAcmeVerifying = false;
+            AcmeBusyMessage = string.Empty;
+        }
     }
 
     private Task ApplyCertificateInternalAsync(Guid certId, string usage, CancellationToken ct) => RunSafeAsync(async () =>
@@ -7066,6 +7263,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             UpdatePendingDnsChallenges(pending.Id, pending.PendingDnsChallenges);
         }
+
+        HasNoCertificates = CertificateRows.Count == 0;
+        CertificatesEmptyMessage = HasNoCertificates
+            ? "登録済み証明書はありません（上段の規定自己署名証明書で稼働中）"
+            : string.Empty;
     }
 
     private void ApplyActiveCard(DesktopActiveCertificateCard? card, bool isFtps)
@@ -8122,14 +8324,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             HandleSessionExpired();
         }
-        catch (HttpRequestException ex) when (ex.StatusCode is null
-            || ManagementApiClient.IsDisconnectStatusCode(ex.StatusCode.Value))
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
             HandleServerDisconnected(ex.Message);
         }
+        catch (HttpRequestException ex)
+        {
+            OperationFeedback = $"管理 API エラー (HTTP {(int)ex.StatusCode!}): {ex.Message}";
+        }
         catch (OperationCanceledException) when (!IsConnectionLost)
         {
-            HandleServerDisconnected("通信タイムアウト");
+            OperationFeedback = "リクエストがタイムアウトまたはキャンセルされました。サーバーは稼働中ですので再試行してください。";
+        }
+        catch (TimeoutException ex)
+        {
+            OperationFeedback = ex.Message;
         }
         catch (Exception ex)
         {

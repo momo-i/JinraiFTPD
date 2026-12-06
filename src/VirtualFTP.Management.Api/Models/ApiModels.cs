@@ -1073,3 +1073,29 @@ public sealed record AcmeWizardDraftResponse(
     string? SavedZeroSslEabKid = null,
     string? SavedZeroSslEabHmacKey = null);
 
+/// <summary>
+/// [AcmeOperationErrorResponse] ACME 操作および DNS-01 検証失敗時の構造化エラー詳細（CA エラー・対象 TXT 情報・診断ログ）を返す DTO です。
+/// </summary>
+/// <param name="Message">日本語の要約エラーメッセージ。</param>
+/// <param name="Error">既存クライアント互換用のエラー文字列。</param>
+/// <param name="AcmeErrorType">CA（Let's Encrypt / ZeroSSL）から返却されたエラー種別（URN 等）。</param>
+/// <param name="AcmeErrorDetail">CA から返却されたエラー詳細文。</param>
+/// <param name="AcmeStatus">CA の Authorization / Order ステータス（例：<c>invalid</c>）。</param>
+/// <param name="TargetDomain">検証対象ドメイン名。</param>
+/// <param name="ExpectedTxtRecordName">登録が期待される DNS TXT レコード名。</param>
+/// <param name="ExpectedTxtValue">登録が期待される DNS TXT レコード値。</param>
+/// <param name="DiagnosticLogs">実行ステップごとの時系列診断ログ一覧。</param>
+/// <remarks>
+/// 注意点：秘密鍵・アカウント鍵・EAB HMAC キー・ZeroSSL API キー等の機密情報は絶対に含めません。
+/// </remarks>
+public sealed record AcmeOperationErrorResponse(
+    string Message,
+    string? Error = null,
+    string? AcmeErrorType = null,
+    string? AcmeErrorDetail = null,
+    string? AcmeStatus = null,
+    string? TargetDomain = null,
+    string? ExpectedTxtRecordName = null,
+    string? ExpectedTxtValue = null,
+    IReadOnlyList<string>? DiagnosticLogs = null);
+

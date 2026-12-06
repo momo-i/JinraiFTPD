@@ -1042,8 +1042,19 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
-            return Results.Ok(overview.Items);
+            try
+            {
+                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
+                return Results.Ok(overview.Items);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"証明書一覧の取得に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapGet("/certificates/overview", async (
@@ -1055,8 +1066,19 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
-            return Results.Ok(overview);
+            try
+            {
+                CertificatesOverviewResponse overview = await orchestrator.BuildOverviewAsync(db, ct);
+                return Results.Ok(overview);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"証明書概要情報の取得に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/preview", (
@@ -1226,18 +1248,29 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeOperationOutcome<CertificateDetailDto> outcome = await orchestrator.ApplyCertificateAsync(
-                id,
-                req.Usage,
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                AcmeOperationOutcome<CertificateDetailDto> outcome = await orchestrator.ApplyCertificateAsync(
+                    id,
+                    req.Usage,
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return outcome.IsSuccess
-                ? Results.Ok(outcome.Data)
-                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+                return outcome.IsSuccess
+                    ? Results.Ok(outcome.Data)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"証明書の適用処理に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/acme/order", async (
@@ -1251,17 +1284,28 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.OrderOrIssueAsync(
-                req,
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.OrderOrIssueAsync(
+                    req,
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return outcome.IsSuccess && outcome.Data is not null
-                ? Results.Json(outcome.Data, statusCode: outcome.StatusCode)
-                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+                return outcome.IsSuccess && outcome.Data is not null
+                    ? Results.Json(outcome.Data, statusCode: outcome.StatusCode)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"ACME 証明書取得処理中にエラーが発生しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/zerossl/eab", async (
@@ -1276,28 +1320,37 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            ZeroSslEabFetchResult result = await zeroSslEab.FetchEabAsync(req, ct);
-            if (result.IsSuccess && result.Data is not null)
+            try
             {
-                await draftService.SaveReusableZeroSslEabAsync(db, result.Data.EabKid, result.Data.EabHmacKey, ct);
+                ZeroSslEabFetchResult result = await zeroSslEab.FetchEabAsync(req, ct);
+                if (result.IsSuccess && result.Data is not null)
+                {
+                    await draftService.SaveReusableZeroSslEabAsync(db, result.Data.EabKid, result.Data.EabHmacKey, ct);
+                }
+
+                await audit.RecordAsync(
+                    new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "CERT_ZEROSSL_EAB_FETCH",
+                        "zerossl:eab",
+                        result.IsSuccess ? "Success" : "Failure",
+                        JsonSerializer.Serialize(new { mode = result.NormalizedMode, statusCode = result.StatusCode })),
+                    ct);
+
+                return result.IsSuccess && result.Data is not null
+                    ? Results.Ok(result.Data)
+                    : ToAcmeErrorResult(result.StatusCode, result.ErrorMessage ?? "ZeroSSL EAB の取得に失敗しました。", null);
             }
-
-            await audit.RecordAsync(
-                new AuditLogEntryInput(
-                    "Admin",
-                    GetActorId(http),
-                    AuthEndpoints.GetClientIp(http),
-                    "CERT_ZEROSSL_EAB_FETCH",
-                    "zerossl:eab",
-                    result.IsSuccess ? "Success" : "Failure",
-                    JsonSerializer.Serialize(new { mode = result.NormalizedMode, statusCode = result.StatusCode })),
-                ct);
-
-            return result.IsSuccess && result.Data is not null
-                ? Results.Ok(result.Data)
-                : Results.Json(new { error = outcomeSafeError(result.ErrorMessage) }, statusCode: result.StatusCode);
-
-            static string outcomeSafeError(string? msg) => msg ?? "ZeroSSL EAB の取得に失敗しました。";
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"ZeroSSL EAB の自動取得中にエラーが発生しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapGet("/certificates/acme/wizard-draft", async (
@@ -1309,8 +1362,19 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeWizardDraftResponse draft = await draftService.GetDraftAsync(db, ct);
-            return Results.Ok(draft);
+            try
+            {
+                AcmeWizardDraftResponse draft = await draftService.GetDraftAsync(db, ct);
+                return Results.Ok(draft);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"ウィザードドラフトの取得に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPut("/certificates/acme/wizard-draft", async (
@@ -1323,8 +1387,19 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeWizardDraftSaveResponse saved = await draftService.UpsertDraftAsync(db, req, ct);
-            return Results.Ok(saved);
+            try
+            {
+                AcmeWizardDraftSaveResponse saved = await draftService.UpsertDraftAsync(db, req, ct);
+                return Results.Ok(saved);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"ウィザードドラフトの保存に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapDelete("/certificates/acme/wizard-draft", async (
@@ -1337,14 +1412,25 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            bool cleared = await draftService.AbortDraftAsync(
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                bool cleared = await draftService.AbortDraftAsync(
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return Results.Ok(new { aborted = true, cleared });
+                return Results.Ok(new { aborted = true, cleared });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    $"ウィザードの中止処理に失敗しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/{id:guid}/acme/complete", async (
@@ -1359,18 +1445,29 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.CompleteDns01Async(
-                id,
-                req?.ApplyImmediately ?? true,
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.CompleteDns01Async(
+                    id,
+                    req?.ApplyImmediately ?? true,
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return outcome.IsSuccess
-                ? Results.Ok(outcome.Data)
-                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+                return outcome.IsSuccess
+                    ? Results.Ok(outcome.Data)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"DNS-01 検証完了処理中にエラーが発生しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/{id:guid}/revoke", async (
@@ -1385,18 +1482,29 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeOperationOutcome<CertificateRevokeResponse> outcome = await orchestrator.RevokeAsync(
-                id,
-                req ?? new CertificateRevokeRequest(),
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                AcmeOperationOutcome<CertificateRevokeResponse> outcome = await orchestrator.RevokeAsync(
+                    id,
+                    req ?? new CertificateRevokeRequest(),
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return outcome.IsSuccess
-                ? Results.Ok(outcome.Data)
-                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+                return outcome.IsSuccess
+                    ? Results.Ok(outcome.Data)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"証明書の失効処理中にエラーが発生しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/{id:guid}/reissue", async (
@@ -1411,19 +1519,30 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
-                id,
-                req?.ApplyAfterReissue ?? true,
-                isAutoRenew: false,
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
+                    id,
+                    req?.ApplyAfterReissue ?? true,
+                    isAutoRenew: false,
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return outcome.IsSuccess
-                ? Results.Ok(outcome.Data)
-                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+                return outcome.IsSuccess
+                    ? Results.Ok(outcome.Data)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"証明書の再取得処理中にエラーが発生しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/{id:guid}/renew", async (
@@ -1438,19 +1557,30 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
-                id,
-                req?.ApplyAfterReissue ?? true,
-                isAutoRenew: false,
-                db,
-                audit,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
-                ct);
+            try
+            {
+                AcmeOperationOutcome<AcmeOrderResponse> outcome = await orchestrator.ReissueAsync(
+                    id,
+                    req?.ApplyAfterReissue ?? true,
+                    isAutoRenew: false,
+                    db,
+                    audit,
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    ct);
 
-            return outcome.IsSuccess
-                ? Results.Ok(outcome.Data)
-                : Results.Json(new { error = outcome.ErrorMessage }, statusCode: outcome.StatusCode);
+                return outcome.IsSuccess
+                    ? Results.Ok(outcome.Data)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status502BadGateway,
+                    $"証明書の更新処理中にエラーが発生しました: {ex.Message}",
+                    null,
+                    ex);
+            }
         });
 
         group.MapDelete("/certificates/{id:guid}", async (
@@ -2472,6 +2602,34 @@ public static class ManagementResourceEndpoints
         return ts.TotalHours >= 1
             ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
             : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    /// <summary>
+    /// [ToAcmeErrorResult] ACME / 証明書管理エンドポイントの失敗結果を構造化 <see cref="AcmeOperationErrorResponse"/> JSON 応答へ変換します。
+    /// </summary>
+    /// <param name="statusCode">HTTP ステータスコード。</param>
+    /// <param name="fallbackMessage">既定のエラーメッセージ。</param>
+    /// <param name="details">構造化エラー詳細（存在する場合）。</param>
+    /// <param name="exception">キャッチされた未処理例外（任意）。</param>
+    /// <returns>JSON 形式の HTTP 応答結果。</returns>
+    private static IResult ToAcmeErrorResult(
+        int statusCode,
+        string? fallbackMessage,
+        AcmeOperationErrorResponse? details,
+        Exception? exception = null)
+    {
+        string msg = !string.IsNullOrWhiteSpace(details?.Message)
+            ? details.Message
+            : (!string.IsNullOrWhiteSpace(fallbackMessage) ? fallbackMessage : "証明書管理操作に失敗しました。");
+
+        AcmeOperationErrorResponse payload = details ?? new AcmeOperationErrorResponse(
+            Message: msg,
+            Error: msg,
+            AcmeErrorType: exception is not null ? $"local:{exception.GetType().Name}" : null,
+            AcmeErrorDetail: exception?.Message,
+            DiagnosticLogs: exception is not null ? [$"[API] 例外発生: {exception.GetType().Name}: {exception.Message}"] : null);
+
+        return Results.Json(payload, statusCode: statusCode);
     }
 }
 

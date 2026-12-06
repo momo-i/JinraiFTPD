@@ -1372,14 +1372,42 @@
             <Button DockPanel.Dock="Right" Content="再読込" Command="{Binding LoadCertificatesCommand}" HorizontalAlignment="Right" />
           </DockPanel>
 
-          <Border Background="#0F172A"
-                  BorderBrush="#38BDF8"
+          <Border Background="{Binding CertFeedbackBackground}"
+                  BorderBrush="{Binding CertFeedbackBorderBrush}"
                   BorderThickness="1"
                   CornerRadius="6"
                   Padding="10,6"
                   IsVisible="{Binding CertStatusFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-            <TextBlock Text="{Binding CertStatusFeedback}" Foreground="#F8FAFC" TextWrapping="Wrap" FontSize="12" />
+            <TextBlock Text="{Binding CertStatusFeedback}" Foreground="{Binding CertFeedbackForeground}" TextWrapping="Wrap" FontSize="12" />
           </Border>
+
+          <Expander Header="検証エラー詳細ログを表示"
+                    IsVisible="{Binding HasCertErrorDetails}"
+                    IsExpanded="{Binding IsCertErrorDetailsExpanded}"
+                    Background="#1F0B0E"
+                    BorderBrush="#EF4444"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="8">
+            <StackPanel Spacing="6" Margin="0,6,0,0">
+              <DockPanel>
+                <Button DockPanel.Dock="Right"
+                        Content="ログをコピー"
+                        Command="{Binding CopyCertErrorDetailsCommand}"
+                        Padding="8,3"
+                        FontSize="11" />
+                <TextBlock Text="ACME / CA 検証診断ログ" Foreground="#FECACA" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBox Text="{Binding CertErrorDetailsText, Mode=OneWay}"
+                       IsReadOnly="True"
+                       AcceptsReturn="True"
+                       FontFamily="Consolas"
+                       FontSize="11"
+                       MaxHeight="220"
+                       Foreground="#FECACA"
+                       Background="#0B1220" />
+            </StackPanel>
+          </Expander>
 
           <!-- 上段: 現在適用中の証明書ステータス (2 カード横並び) -->
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
@@ -1435,7 +1463,19 @@
                     </Grid>
                   </Border>
                   <ScrollViewer Grid.Row="1" MaxHeight="240" VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding CertificateRows}" Margin="4">
+                    <StackPanel Spacing="4" Margin="4">
+                      <TextBlock Text="証明書一覧を読み込み中..."
+                                 IsVisible="{Binding IsCertificatesLoading}"
+                                 Foreground="#94A3B8"
+                                 FontSize="12"
+                                 Margin="6,6" />
+                      <TextBlock Text="{Binding CertificatesEmptyMessage}"
+                                 IsVisible="{Binding HasNoCertificates}"
+                                 Foreground="#94A3B8"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 Margin="6,6" />
+                      <ItemsControl ItemsSource="{Binding CertificateRows}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:MainWindowViewModel+CertificateRowItem">
                           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
@@ -1476,7 +1516,7 @@
                                         Margin="0,0,4,4"
                                         FontSize="11"
                                         IsVisible="{Binding CanCompleteDns01}"
-                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanExecutePendingDnsVerify}"
                                         Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CompleteAcmeDns01RowCommand}"
                                         CommandParameter="{Binding}" />
                                 <Button Content="更新/再取得"
@@ -1508,7 +1548,8 @@
                           </Border>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                      </ItemsControl>
+                    </StackPanel>
                   </ScrollViewer>
                 </Grid>
               </Border>
@@ -1976,7 +2017,15 @@
                       </StackPanel>
                     </Border>
 
-                    <Button Content="DNS 登録完了・検証を実行" Command="{Binding CompleteActivePendingDnsCommand}" IsEnabled="{Binding CanAdminister}" />
+                    <Border Background="#0C2D48"
+                            BorderBrush="#38BDF8"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8"
+                            IsVisible="{Binding IsAcmeVerifying}">
+                      <TextBlock Text="{Binding AcmeBusyMessage}" Foreground="#BAE6FD" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                    <Button Content="DNS 登録完了・検証を実行" Command="{Binding CompleteActivePendingDnsCommand}" IsEnabled="{Binding CanExecutePendingDnsVerify}" />
                   </StackPanel>
                 </Border>
               </StackPanel>

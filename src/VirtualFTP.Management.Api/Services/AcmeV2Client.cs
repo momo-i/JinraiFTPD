@@ -54,6 +54,54 @@ public sealed record AcmeOrderDescriptor(
     IReadOnlyList<string> AuthorizationUrls);
 
 /// <summary>
+/// [AcmeProblemException] ACME v2 サーバーからの RFC 8555 Problem Details エラーまたは invalid 検証状態を構造化保持する例外です。
+/// </summary>
+public sealed class AcmeProblemException : Exception
+{
+    /// <summary>HTTP 応答ステータスコード（取得できた場合）。</summary>
+    public HttpStatusCode? HttpStatusCode { get; }
+
+    /// <summary>CA が返却したエラー種別（RFC 8555 <c>type</c> フィールド）。</summary>
+    public string? AcmeErrorType { get; }
+
+    /// <summary>CA が返却した詳細エラーメッセージ（RFC 8555 <c>detail</c> フィールド）。</summary>
+    public string? AcmeErrorDetail { get; }
+
+    /// <summary>Authorization または Order のステータス（例：<c>invalid</c>）。</summary>
+    public string? AcmeStatus { get; }
+
+    /// <summary>検証失敗が発生した対象ドメイン名（判明している場合）。</summary>
+    public string? TargetDomain { get; }
+
+    /// <summary>
+    /// [AcmeProblemException] 詳細フィールドを指定して例外インスタンスを生成します。
+    /// </summary>
+    /// <param name="message">日本語要約メッセージ。</param>
+    /// <param name="httpStatusCode">HTTP ステータスコード。</param>
+    /// <param name="acmeErrorType">ACME エラー種別。</param>
+    /// <param name="acmeErrorDetail">ACME エラー詳細文。</param>
+    /// <param name="acmeStatus">ACME リソースステータス。</param>
+    /// <param name="targetDomain">対象ドメイン名。</param>
+    /// <param name="innerException">内部例外。</param>
+    public AcmeProblemException(
+        string message,
+        HttpStatusCode? httpStatusCode = null,
+        string? acmeErrorType = null,
+        string? acmeErrorDetail = null,
+        string? acmeStatus = null,
+        string? targetDomain = null,
+        Exception? innerException = null)
+        : base(message, innerException)
+    {
+        HttpStatusCode = httpStatusCode;
+        AcmeErrorType = acmeErrorType;
+        AcmeErrorDetail = acmeErrorDetail;
+        AcmeStatus = acmeStatus;
+        TargetDomain = targetDomain;
+    }
+}
+
+/// <summary>
 /// [AcmeV2Client] Let's Encrypt / ZeroSSL / カスタム CA と RFC 8555 プロトコルで通信するクライアント実装です。
 /// </summary>
 public sealed class AcmeV2Client
@@ -129,16 +177,29 @@ public sealed class AcmeV2Client
     /// </summary>
     /// <param name="directoryUrl">ACME Directory URL。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
     /// <returns><see cref="AcmeDirectoryInfo"/>。</returns>
-    public async Task<AcmeDirectoryInfo> GetDirectoryAsync(string directoryUrl, CancellationToken ct = default)
+    public async Task<AcmeDirectoryInfo> GetDirectoryAsync(
+        string directoryUrl,
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
     {
+        diagnosticLog?.Invoke($"ACME Directory 取得を開始します: {directoryUrl}");
         using HttpResponseMessage resp = await _http.GetAsync(directoryUrl, ct);
         string body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
         {
-            throw new InvalidOperationException($"ACME Directory の取得に失敗しました ({(int)resp.StatusCode}): {ExtractAcmeError(body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(body);
+            diagnosticLog?.Invoke($"ACME Directory 取得に失敗しました: HTTP {(int)resp.StatusCode} type={errType ?? "-"} detail={errDetail ?? ExtractAcmeError(body)}");
+            throw new AcmeProblemException(
+                $"ACME Directory の取得に失敗しました ({(int)resp.StatusCode}): {ExtractAcmeError(body)}",
+                resp.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(body),
+                acmeStatus: null);
         }
 
+        diagnosticLog?.Invoke($"ACME Directory 取得成功 (HTTP {(int)resp.StatusCode})");
         using JsonDocument doc = JsonDocument.Parse(body);
         JsonElement root = doc.RootElement;
         string newNonce = root.GetProperty("newNonce").GetString() ?? throw new InvalidOperationException("ACME Directory に newNonce がありません。");
@@ -157,6 +218,7 @@ public sealed class AcmeV2Client
     /// <param name="eabKid">EAB Key Identifier（ZeroSSL 等使用時）。</param>
     /// <param name="eabHmacKey">EAB Base64Url エンコード済み HMAC キー（ZeroSSL 等使用時）。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
     /// <returns>登録・確定済み <see cref="AcmeAccountState"/>。</returns>
     public async Task<AcmeAccountState> EnsureAccountAsync(
         AcmeDirectoryInfo directory,
@@ -164,8 +226,10 @@ public sealed class AcmeV2Client
         string? existingKeyPem = null,
         string? eabKid = null,
         string? eabHmacKey = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
     {
+        diagnosticLog?.Invoke($"ACME アカウント登録/確認を実行します (EAB={(string.IsNullOrWhiteSpace(eabKid) ? "なし" : "あり")})");
         string keyPem = string.IsNullOrWhiteSpace(existingKeyPem) ? GenerateAccountKeyPem() : existingKeyPem.Trim();
         using ECDsa accountKey = ImportAccountKey(keyPem);
         string thumbprint = ComputeJwkThumbprint(keyPem);
@@ -195,10 +259,17 @@ public sealed class AcmeV2Client
 
         if (!res.IsSuccess)
         {
-            throw new InvalidOperationException($"ACME アカウント登録に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"ACME アカウント登録失敗: HTTP {(int)res.StatusCode} type={errType ?? "-"} detail={errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME アカウント登録に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
         }
 
         string accountUrl = res.Location ?? throw new InvalidOperationException("ACME サーバーがアカウント Location URL を返却しませんでした。");
+        diagnosticLog?.Invoke($"ACME アカウント確認完了 (HTTP {(int)res.StatusCode})");
         return new AcmeAccountState(keyPem, accountUrl, thumbprint);
     }
 
@@ -209,13 +280,16 @@ public sealed class AcmeV2Client
     /// <param name="account">アカウント状態。</param>
     /// <param name="domains">取得対象ドメイン一覧。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
     /// <returns><see cref="AcmeOrderDescriptor"/>。</returns>
     public async Task<AcmeOrderDescriptor> CreateOrderAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
         IReadOnlyList<string> domains,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
     {
+        diagnosticLog?.Invoke($"ACME 新規オーダーを作成します (対象: {string.Join(", ", domains)})");
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
         var payload = new
         {
@@ -232,7 +306,13 @@ public sealed class AcmeV2Client
 
         if (!res.IsSuccess)
         {
-            throw new InvalidOperationException($"ACME オーダー作成に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"ACME オーダー作成失敗: HTTP {(int)res.StatusCode} type={errType ?? "-"} detail={errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME オーダー作成に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
         }
 
         using JsonDocument doc = JsonDocument.Parse(res.Body);
@@ -252,6 +332,7 @@ public sealed class AcmeV2Client
             }
         }
 
+        diagnosticLog?.Invoke($"ACME オーダー作成完了 (status={status}, authzCount={authzUrls.Count})");
         return new AcmeOrderDescriptor(orderUrl, status, finalizeUrl, authzUrls);
     }
 
@@ -262,18 +343,26 @@ public sealed class AcmeV2Client
     /// <param name="account">アカウント状態。</param>
     /// <param name="authzUrl">Authorization URL。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
     /// <returns>(Domain, AuthzStatus, Challenges) タプル。</returns>
     public async Task<(string Domain, string Status, IReadOnlyList<AcmeChallengeDescriptor> Challenges)> GetAuthorizationChallengesAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
         string authzUrl,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
     {
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
         AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct);
         if (!res.IsSuccess)
         {
-            throw new InvalidOperationException($"ACME Authorization 取得に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"Authorization 取得失敗 ({authzUrl}): HTTP {(int)res.StatusCode} {errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME Authorization 取得に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
         }
 
         using JsonDocument doc = JsonDocument.Parse(res.Body);
@@ -296,6 +385,7 @@ public sealed class AcmeV2Client
             }
         }
 
+        diagnosticLog?.Invoke($"Authorization 取得完了: domain={displayDomain}, status={authzStatus}, challenges={list.Count}");
         return (displayDomain, authzStatus, list);
     }
 
@@ -306,50 +396,80 @@ public sealed class AcmeV2Client
     /// <param name="account">アカウント状態。</param>
     /// <param name="challengeUrl">対象チャレンジ URL。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
     public async Task TriggerChallengeAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
         string challengeUrl,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
     {
+        diagnosticLog?.Invoke($"ACME チャレンジ検証通知を送信します: {challengeUrl}");
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
         AcmeHttpResult res = await SendSignedAsync(directory, challengeUrl, new { }, accountKey, account.AccountUrl, ct);
         if (!res.IsSuccess)
         {
-            throw new InvalidOperationException($"ACME チャレンジ開始要求に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"チャレンジ検証通知エラー ({challengeUrl}): HTTP {(int)res.StatusCode} type={errType ?? "-"} detail={errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME チャレンジ開始要求に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
         }
+
+        diagnosticLog?.Invoke($"チャレンジ検証通知を受理しました (HTTP {(int)res.StatusCode})");
     }
 
     /// <summary>
-    /// [WaitForAuthorizationsValidAsync] すべての Authorization が <c>valid</c> になるまでポーリング待機します。
+    /// [WaitForAuthorizationsValidAsync] すべての Authorization が <c>valid</c> になるまで非同期でポーリング待機します。
     /// </summary>
     /// <param name="directory">ACME ディレクトリ情報。</param>
     /// <param name="account">アカウント状態。</param>
     /// <param name="authzUrls">待機対象の Authorization URL 一覧。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
+    /// <param name="pollTimeout">最大ポーリング待機時間（省略時は 60 秒）。</param>
+    /// <param name="pollInterval">ポーリング間隔（省略時は 2 秒）。</param>
     public async Task WaitForAuthorizationsValidAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
         IReadOnlyList<string> authzUrls,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null,
+        TimeSpan? pollTimeout = null,
+        TimeSpan? pollInterval = null)
     {
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(90);
+        TimeSpan effectiveTimeout = pollTimeout ?? TimeSpan.FromSeconds(60);
+        TimeSpan effectiveInterval = pollInterval ?? TimeSpan.FromSeconds(2);
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.Add(effectiveTimeout);
 
         foreach (string authzUrl in authzUrls)
         {
+            int attempt = 0;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
+                attempt++;
                 AcmeHttpResult res = await SendSignedAsync(directory, authzUrl, payload: null, accountKey, account.AccountUrl, ct);
                 if (!res.IsSuccess)
                 {
-                    throw new InvalidOperationException($"ACME 検証状態のポーリングに失敗しました: {ExtractAcmeError(res.Body)}");
+                    (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+                    diagnosticLog?.Invoke($"Authorization ポーリング試行 #{attempt} で HTTP エラー: HTTP {(int)res.StatusCode} {errDetail ?? ExtractAcmeError(res.Body)}");
+                    throw new AcmeProblemException(
+                        $"ACME 検証状態のポーリングに失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                        res.StatusCode,
+                        errType,
+                        errDetail ?? ExtractAcmeError(res.Body));
                 }
 
                 using JsonDocument doc = JsonDocument.Parse(res.Body);
                 JsonElement root = doc.RootElement;
                 string status = root.TryGetProperty("status", out JsonElement st) ? st.GetString() ?? string.Empty : string.Empty;
+                string? authzDomain = ExtractAuthorizationDomain(root);
+                diagnosticLog?.Invoke($"Authorization ポーリング試行 #{attempt}: domain={authzDomain ?? "-"}, status={status}");
+
                 if (string.Equals(status, "valid", StringComparison.OrdinalIgnoreCase))
                 {
                     break;
@@ -357,16 +477,24 @@ public sealed class AcmeV2Client
 
                 if (string.Equals(status, "invalid", StringComparison.OrdinalIgnoreCase))
                 {
-                    string reason = ExtractAuthorizationFailureDetail(root);
-                    throw new InvalidOperationException($"ACME ドメイン所有権の検証に失敗しました: {reason}");
+                    (string? errType, string errDetail) = ExtractAuthorizationFailureInfo(root);
+                    diagnosticLog?.Invoke($"CA がドメイン検証を invalid と判定: domain={authzDomain ?? "-"}, type={errType ?? "-"}, detail={errDetail}");
+                    throw new AcmeProblemException(
+                        $"ACME ドメイン所有権の検証に失敗しました: {errDetail}",
+                        HttpStatusCode.UnprocessableEntity,
+                        errType,
+                        errDetail,
+                        acmeStatus: status,
+                        targetDomain: authzDomain);
                 }
 
                 if (DateTimeOffset.UtcNow >= deadline)
                 {
-                    throw new TimeoutException("ACME ドメイン所有権の検証待機がタイムアウトしました。");
+                    diagnosticLog?.Invoke($"Authorization 検証ポーリングが {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました (domain={authzDomain ?? "-"}, lastStatus={status})");
+                    throw new TimeoutException($"ACME ドメイン所有権の検証待機がタイムアウトしました（最終ステータス: {status}）。");
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                await Task.Delay(effectiveInterval, ct);
             }
         }
     }
@@ -379,14 +507,21 @@ public sealed class AcmeV2Client
     /// <param name="order">対象の ACME オーダー。</param>
     /// <param name="domains">CSR の SAN に含めるドメイン一覧。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
+    /// <param name="pollTimeout">最大オーダー待機時間（省略時は 45 秒）。</param>
+    /// <param name="pollInterval">ポーリング間隔（省略時は 2 秒）。</param>
     /// <returns>発行された証明書 PEM チェーンと PKCS#8 秘密鍵 PEM のタプル。</returns>
     public async Task<(string CertPem, string PrivateKeyPem)> FinalizeAndDownloadCertificateAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
         AcmeOrderDescriptor order,
         IReadOnlyList<string> domains,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null,
+        TimeSpan? pollTimeout = null,
+        TimeSpan? pollInterval = null)
     {
+        diagnosticLog?.Invoke($"RSA-2048 CSR を生成し Finalize 要求を送信します (対象: {string.Join(", ", domains)})");
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
         using var certKey = RSA.Create(2048);
         string cn = domains[0].Trim();
@@ -419,19 +554,30 @@ public sealed class AcmeV2Client
 
         if (!finRes.IsSuccess)
         {
-            throw new InvalidOperationException($"ACME 証明書 Finalize に失敗しました ({(int)finRes.StatusCode}): {ExtractAcmeError(finRes.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(finRes.Body);
+            diagnosticLog?.Invoke($"Finalize 要求失敗: HTTP {(int)finRes.StatusCode} type={errType ?? "-"} detail={errDetail ?? ExtractAcmeError(finRes.Body)}");
+            throw new AcmeProblemException(
+                $"ACME 証明書 Finalize に失敗しました ({(int)finRes.StatusCode}): {ExtractAcmeError(finRes.Body)}",
+                finRes.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(finRes.Body));
         }
 
         string? certificateUrl = null;
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(90);
+        TimeSpan effectiveTimeout = pollTimeout ?? TimeSpan.FromSeconds(45);
+        TimeSpan effectiveInterval = pollInterval ?? TimeSpan.FromSeconds(2);
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.Add(effectiveTimeout);
         string currentOrderJson = finRes.Body;
+        int orderAttempt = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
+            orderAttempt++;
             using (JsonDocument doc = JsonDocument.Parse(currentOrderJson))
             {
                 JsonElement root = doc.RootElement;
                 string status = root.TryGetProperty("status", out JsonElement st) ? st.GetString() ?? string.Empty : string.Empty;
+                diagnosticLog?.Invoke($"Order 状態確認 #{orderAttempt}: status={status}");
                 if (string.Equals(status, "valid", StringComparison.OrdinalIgnoreCase) &&
                     root.TryGetProperty("certificate", out JsonElement certEl) &&
                     certEl.GetString() is { } certUrl &&
@@ -443,24 +589,39 @@ public sealed class AcmeV2Client
 
                 if (string.Equals(status, "invalid", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidOperationException($"ACME 証明書発行オーダーが無効化されました: {ExtractAcmeError(currentOrderJson)}");
+                    (string? errType, string? errDetail) = ParseOrderError(root, currentOrderJson);
+                    diagnosticLog?.Invoke($"ACME オーダーが無効化されました: type={errType ?? "-"}, detail={errDetail ?? "-"}");
+                    throw new AcmeProblemException(
+                        $"ACME 証明書発行オーダーが無効化されました: {errDetail ?? ExtractAcmeError(currentOrderJson)}",
+                        HttpStatusCode.UnprocessableEntity,
+                        errType,
+                        errDetail ?? ExtractAcmeError(currentOrderJson),
+                        acmeStatus: status);
                 }
             }
 
             if (DateTimeOffset.UtcNow >= deadline)
             {
+                diagnosticLog?.Invoke($"Order 完了待機が {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました");
                 throw new TimeoutException("ACME 証明書ダウンロード URL の発行待機がタイムアウトしました。");
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            await Task.Delay(effectiveInterval, ct);
             AcmeHttpResult pollRes = await SendSignedAsync(directory, order.OrderUrl, payload: null, accountKey, account.AccountUrl, ct);
             if (!pollRes.IsSuccess)
             {
-                throw new InvalidOperationException($"ACME オーダー状態の確認に失敗しました: {ExtractAcmeError(pollRes.Body)}");
+                (string? errType, string? errDetail) = ParseAcmeProblem(pollRes.Body);
+                diagnosticLog?.Invoke($"Order 状態確認失敗: HTTP {(int)pollRes.StatusCode} {errDetail ?? ExtractAcmeError(pollRes.Body)}");
+                throw new AcmeProblemException(
+                    $"ACME オーダー状態の確認に失敗しました ({(int)pollRes.StatusCode}): {ExtractAcmeError(pollRes.Body)}",
+                    pollRes.StatusCode,
+                    errType,
+                    errDetail ?? ExtractAcmeError(pollRes.Body));
             }
             currentOrderJson = pollRes.Body;
         }
 
+        diagnosticLog?.Invoke("発行済み証明書チェーンをダウンロードします");
         AcmeHttpResult dlRes = await SendSignedAsync(
             directory,
             certificateUrl,
@@ -472,9 +633,16 @@ public sealed class AcmeV2Client
 
         if (!dlRes.IsSuccess || !dlRes.Body.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"発行済み証明書のダウンロードに失敗しました ({(int)dlRes.StatusCode}): {ExtractAcmeError(dlRes.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(dlRes.Body);
+            diagnosticLog?.Invoke($"証明書ダウンロード失敗: HTTP {(int)dlRes.StatusCode}");
+            throw new AcmeProblemException(
+                $"発行済み証明書のダウンロードに失敗しました ({(int)dlRes.StatusCode}): {ExtractAcmeError(dlRes.Body)}",
+                dlRes.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(dlRes.Body));
         }
 
+        diagnosticLog?.Invoke("証明書チェーン PEM のダウンロードが完了しました");
         return (dlRes.Body.Trim(), privateKeyPem);
     }
 
@@ -486,13 +654,16 @@ public sealed class AcmeV2Client
     /// <param name="certPem">失効対象の PEM 証明書文字列。</param>
     /// <param name="reasonCode">RFC 5280 CRLReason コード（0, 1, 4, 5）。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="diagnosticLog">ステップ単位の診断ログ出力コールバック（任意）。</param>
     public async Task RevokeCertificateAsync(
         AcmeDirectoryInfo directory,
         AcmeAccountState account,
         string certPem,
         int reasonCode,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? diagnosticLog = null)
     {
+        diagnosticLog?.Invoke($"ACME revokeCert 要求を送信します (reason={reasonCode})");
         using ECDsa accountKey = ImportAccountKey(account.AccountKeyPem);
         using X509Certificate2 leaf = X509Certificate2.CreateFromPem(certPem.Trim());
         string certBase64Url = Base64UrlEncode(leaf.RawData);
@@ -513,8 +684,16 @@ public sealed class AcmeV2Client
 
         if (!res.IsSuccess)
         {
-            throw new InvalidOperationException($"ACME 証明書失効 (Revoke) に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}");
+            (string? errType, string? errDetail) = ParseAcmeProblem(res.Body);
+            diagnosticLog?.Invoke($"revokeCert 失敗: HTTP {(int)res.StatusCode} {errDetail ?? ExtractAcmeError(res.Body)}");
+            throw new AcmeProblemException(
+                $"ACME 証明書失効 (Revoke) に失敗しました ({(int)res.StatusCode}): {ExtractAcmeError(res.Body)}",
+                res.StatusCode,
+                errType,
+                errDetail ?? ExtractAcmeError(res.Body));
         }
+
+        diagnosticLog?.Invoke($"revokeCert 成功 (HTTP {(int)res.StatusCode})");
     }
 
     /// <summary>
@@ -770,6 +949,67 @@ public sealed class AcmeV2Client
     }
 
     /// <summary>
+    /// [ParseAcmeProblem] RFC 8555 Problem Details JSON から type と detail を抽出します。
+    /// </summary>
+    private static (string? Type, string? Detail) ParseAcmeProblem(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(body);
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return (null, null);
+            }
+
+            string? type = root.TryGetProperty("type", out JsonElement t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            string? detail = root.TryGetProperty("detail", out JsonElement d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+            return (type, detail);
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    /// <summary>
+    /// [ParseOrderError] Order JSON の error オブジェクトから type と detail を抽出します。
+    /// </summary>
+    private static (string? Type, string? Detail) ParseOrderError(JsonElement orderRoot, string rawBody)
+    {
+        if (orderRoot.TryGetProperty("error", out JsonElement errEl) && errEl.ValueKind == JsonValueKind.Object)
+        {
+            string? type = errEl.TryGetProperty("type", out JsonElement t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            string? detail = errEl.TryGetProperty("detail", out JsonElement d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+            return (type, detail);
+        }
+
+        return ParseAcmeProblem(rawBody);
+    }
+
+    /// <summary>
+    /// [ExtractAuthorizationDomain] Authorization JSON から表示用ドメイン名を抽出します。
+    /// </summary>
+    private static string? ExtractAuthorizationDomain(JsonElement authzRoot)
+    {
+        if (authzRoot.TryGetProperty("identifier", out JsonElement idEl) &&
+            idEl.TryGetProperty("value", out JsonElement valEl) &&
+            valEl.GetString() is { } val &&
+            !string.IsNullOrWhiteSpace(val))
+        {
+            bool isWildcard = authzRoot.TryGetProperty("wildcard", out JsonElement wc) && wc.ValueKind == JsonValueKind.True;
+            return isWildcard ? $"*.{val}" : val;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// [ExtractAcmeError] ACME Problem Details JSON から詳細エラー文言を抽出します。
     /// </summary>
     private static string ExtractAcmeError(string body)
@@ -796,25 +1036,51 @@ public sealed class AcmeV2Client
     }
 
     /// <summary>
-    /// [ExtractAuthorizationFailureDetail] invalid 状態となった Authorization からチャレンジ失敗理由を抽出します。
+    /// [ExtractAuthorizationFailureInfo] invalid 状態となった Authorization からチャレンジ失敗のエラー種別と詳細理由を抽出します。
     /// </summary>
-    private static string ExtractAuthorizationFailureDetail(JsonElement authzRoot)
+    private static (string? ErrorType, string Detail) ExtractAuthorizationFailureInfo(JsonElement authzRoot)
     {
         if (authzRoot.TryGetProperty("challenges", out JsonElement arr) && arr.ValueKind == JsonValueKind.Array)
         {
             foreach (JsonElement ch in arr.EnumerateArray())
             {
-                if (ch.TryGetProperty("error", out JsonElement err) &&
-                    err.TryGetProperty("detail", out JsonElement detailEl) &&
-                    detailEl.GetString() is { } msg &&
-                    !string.IsNullOrWhiteSpace(msg))
+                if (ch.TryGetProperty("error", out JsonElement err) && err.ValueKind == JsonValueKind.Object)
                 {
-                    return msg;
+                    string? errType = err.TryGetProperty("type", out JsonElement t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+                    string? errDetail = err.TryGetProperty("detail", out JsonElement detailEl) && detailEl.ValueKind == JsonValueKind.String ? detailEl.GetString() : null;
+
+                    if (err.TryGetProperty("subproblems", out JsonElement subs) && subs.ValueKind == JsonValueKind.Array)
+                    {
+                        var subDetails = new List<string>();
+                        foreach (JsonElement sub in subs.EnumerateArray())
+                        {
+                            string? sd = sub.TryGetProperty("detail", out JsonElement sde) && sde.ValueKind == JsonValueKind.String ? sde.GetString() : null;
+                            string? st = sub.TryGetProperty("type", out JsonElement ste) && ste.ValueKind == JsonValueKind.String ? ste.GetString() : null;
+                            if (string.IsNullOrWhiteSpace(errType) && !string.IsNullOrWhiteSpace(st))
+                            {
+                                errType = st;
+                            }
+                            if (!string.IsNullOrWhiteSpace(sd))
+                            {
+                                subDetails.Add(sd);
+                            }
+                        }
+
+                        if (string.IsNullOrWhiteSpace(errDetail) && subDetails.Count > 0)
+                        {
+                            errDetail = string.Join(" / ", subDetails);
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(errDetail))
+                    {
+                        return (errType, errDetail);
+                    }
                 }
             }
         }
 
-        return "CA によるチャレンジ検証に失敗しました。DNS/ファイアウォール設定をご確認ください。";
+        return (null, "CA によるチャレンジ検証に失敗しました。DNS/ファイアウォール設定をご確認ください。");
     }
 
     private sealed record AcmeHttpResult(bool IsSuccess, HttpStatusCode StatusCode, string? Location, string Body);

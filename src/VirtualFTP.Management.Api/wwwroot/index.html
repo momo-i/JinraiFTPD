@@ -1121,6 +1121,13 @@
           <button type="button" class="primary" onclick="loadCerts()">再読込</button>
         </div>
         <div id="cert-op-msg" class="card hidden" style="margin-bottom:12px;padding:10px 12px;"></div>
+        <details id="cert-error-details-wrap" class="card hidden" style="margin-bottom:12px;padding:10px 12px;border-color:#ef4444;background:rgba(127,29,29,0.18);">
+          <summary style="cursor:pointer;font-weight:600;color:#fecaca;">検証エラー詳細ログを表示</summary>
+          <div style="margin-top:8px;display:flex;justify-content:flex-end;">
+            <button type="button" class="small" onclick="copyCertErrorDiagnosticLogs()">ログをコピー</button>
+          </div>
+          <pre id="cert-error-details-pre" style="margin-top:8px;max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px;color:#fecaca;"></pre>
+        </details>
 
         <!-- 上段: 現在適用中の証明書ステータス (2カード横並び) -->
         <div class="grid-2" style="margin-bottom:16px;">
@@ -1517,8 +1524,11 @@
                 </div>
               </div>
 
+              <div id="acme-dns-verifying-box" class="hidden" style="margin-top:10px;padding:8px 12px;border:1px solid #38bdf8;border-radius:6px;background:rgba(2,132,199,0.16);color:#bae6fd;font-size:13px;">
+                DNS 反映と ACME 検証を実行中...（CA 応答待機のため最大 90〜120 秒かかる場合があります）
+              </div>
               <div style="margin-top:10px;">
-                <button type="button" class="primary" onclick="completeActivePendingDns()">DNS 登録完了・検証を実行</button>
+                <button type="button" id="btn-acme-complete-dns" class="primary" onclick="completeActivePendingDns()">DNS 登録完了・検証を実行</button>
               </div>
             </div>
           </div>
@@ -2310,16 +2320,19 @@
      * @param {string} path - リクエスト先 API パス
      * @param {string} [method='GET'] - HTTP メソッド
      * @param {unknown} [body=null] - JSON シリアライズして送信するリクエストボディ
-     * @returns {Promise<{ok: boolean, status: number, statusText: string, data: unknown}>} レスポンス結果オブジェクト
-     * @note 認証済み状態で 401 を受信した場合（/api/v1/auth/ 系を除く）は handleSessionExpired を呼び出します
+     * @param {{timeoutMs?: number, suppressDisconnectOnTimeout?: boolean}} [options={}] - タイムアウトおよび切断検知制御オプション
+     * @returns {Promise<{ok: boolean, status: number, statusText: string, data: unknown, networkError?: boolean, timedOut?: boolean}>} レスポンス結果オブジェクト
+     * @note ネットワーク断と HTTP 4xx/5xx 応答を明確に分離し、HTTP 502 等をサーバー切断と誤認しません。
      */
-    async function api(path, method = 'GET', body = null) {
+    async function api(path, method = 'GET', body = null, options = {}) {
       const headers = { 'X-Requested-With': 'JinraiFTPD' };
       if (accessToken) headers['Authorization'] = 'Bearer ' + accessToken;
       if (body !== null) headers['Content-Type'] = 'application/json';
 
+      const timeoutMs = Math.max(1000, Number(options?.timeoutMs) || 15000);
+      const suppressDisconnectOnTimeout = !!options?.suppressDisconnectOnTimeout;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
       let res;
       try {
         res = await fetch(path, {
@@ -2329,17 +2342,33 @@
           body: body !== null ? JSON.stringify(body) : null,
           signal: controller.signal
         });
-      } catch {
+      } catch (err) {
         clearTimeout(timeoutId);
+        if (err && err.name === 'AbortError') {
+          if (!suppressDisconnectOnTimeout) {
+            void runHealthCheck();
+          }
+          const timeoutMsg = suppressDisconnectOnTimeout
+            ? 'ACME 検証処理がタイムアウトしました。サーバーは稼働中です。DNS の反映状態を確認して再試行してください。'
+            : 'API リクエストがタイムアウトしました。しばらく待ってから再試行してください。';
+          return {
+            ok: false,
+            status: 408,
+            statusText: 'Request Timeout',
+            data: { message: timeoutMsg, error: timeoutMsg },
+            timedOut: true
+          };
+        }
         markServerDisconnected();
-        return { ok: false, status: 0, statusText: 'Disconnected', data: 'サーバーとの接続が切断されました。', networkError: true };
+        return {
+          ok: false,
+          status: 0,
+          statusText: 'Disconnected',
+          data: { message: 'サーバーとの接続が切断されました。', error: 'サーバーとの接続が切断されました。' },
+          networkError: true
+        };
       }
       clearTimeout(timeoutId);
-
-      if (res.status === 502 || res.status === 503 || res.status === 504) {
-        markServerDisconnected();
-        return { ok: false, status: res.status, statusText: res.statusText || 'Gateway Error', data: 'サーバーとの接続が切断されました。', networkError: true };
-      }
 
       const text = await res.text();
       let parsed;
@@ -2365,11 +2394,12 @@
      * [extractApiError] API レスポンスからユーザー表示用のエラーメッセージを抽出します。
      * @param {{status?: number, statusText?: string, data?: unknown}} r - api() が返したレスポンスオブジェクト
      * @returns {string} 抽出されたエラーメッセージ
-     * @note ProblemDetails 形式（detail/errors/title）および文字列レスポンスに対応します
+     * @note 構造化エラー（message/detail/error/errors/title）および文字列レスポンスに対応します
      */
     function extractApiError(r) {
       const d = r?.data;
       if (d && typeof d === 'object') {
+        if (typeof d.message === 'string' && d.message.trim()) return d.message.trim();
         if (typeof d.detail === 'string' && d.detail.trim()) return d.detail.trim();
         if (typeof d.error === 'string' && d.error.trim()) return d.error.trim();
         if (Array.isArray(d.errors) && d.errors.length > 0) return d.errors.join(' / ');
@@ -5457,6 +5487,15 @@
      * @returns {void} なし
      */
     function showCertFeedback(msg, isError = false) {
+    let lastCertDiagnosticLogText = '';
+
+    /**
+     * [showCertFeedback] SCR-041 の結果通知バナーへメッセージを表示します。
+     * @param {string} msg - 表示メッセージ（空文字で非表示）
+     * @param {boolean} isError - エラー時は true
+     * @returns {void} なし
+     */
+    function showCertFeedback(msg, isError) {
       const el = document.getElementById('cert-op-msg');
       if (!el) return;
       if (!msg) {
@@ -5469,6 +5508,74 @@
       el.style.background = isError ? 'rgba(127,29,29,0.28)' : 'rgba(6,78,59,0.28)';
       el.style.color = isError ? '#fecaca' : '#86efac';
       el.textContent = msg;
+    }
+
+    /**
+     * [clearCertErrorDetails] SCR-041 の検証エラー詳細ログ表示枠を非表示へ戻します。
+     * @returns {void} なし
+     */
+    function clearCertErrorDetails() {
+      lastCertDiagnosticLogText = '';
+      const wrap = document.getElementById('cert-error-details-wrap');
+      const pre = document.getElementById('cert-error-details-pre');
+      if (pre) pre.textContent = '';
+      if (wrap) {
+        wrap.open = false;
+        wrap.classList.add('hidden');
+      }
+    }
+
+    /**
+     * [formatCertErrorDetailsText] バックエンドが返却した構造化エラーと診断ログをモノスペース表示文字列へ整形します。
+     * @param {unknown} data - API レスポンスデータオブジェクト
+     * @returns {string} 整形済み詳細ログ文字列（該当フィールドがない場合は空文字）
+     */
+    function formatCertErrorDetailsText(data) {
+      if (!data || typeof data !== 'object') return '';
+      const lines = [];
+      if (data.targetDomain) lines.push(`対象ドメイン      : ${data.targetDomain}`);
+      if (data.expectedTxtRecordName) lines.push(`期待 TXT レコード : ${data.expectedTxtRecordName}`);
+      if (data.expectedTxtValue) lines.push(`期待 TXT 値       : ${data.expectedTxtValue}`);
+      if (data.acmeStatus) lines.push(`ACME ステータス   : ${data.acmeStatus}`);
+      if (data.acmeErrorType) lines.push(`CA エラー種別     : ${data.acmeErrorType}`);
+      if (data.acmeErrorDetail) lines.push(`CA エラー詳細     : ${data.acmeErrorDetail}`);
+      if (Array.isArray(data.diagnosticLogs) && data.diagnosticLogs.length > 0) {
+        if (lines.length > 0) lines.push('');
+        lines.push('--- 時系列診断ログ ---');
+        data.diagnosticLogs.forEach(item => lines.push(String(item)));
+      }
+      return lines.join('\n');
+    }
+
+    /**
+     * [renderCertErrorDetails] ACME 検証・取得失敗時に詳細エラーログパネルを描画します。
+     * @param {unknown} data - 構造化エラーレスポンスデータ
+     * @returns {void} なし
+     */
+    function renderCertErrorDetails(data) {
+      const text = formatCertErrorDetailsText(data);
+      if (!text) {
+        clearCertErrorDetails();
+        return;
+      }
+      lastCertDiagnosticLogText = text;
+      const wrap = document.getElementById('cert-error-details-wrap');
+      const pre = document.getElementById('cert-error-details-pre');
+      if (pre) pre.textContent = text;
+      if (wrap) {
+        wrap.classList.remove('hidden');
+        wrap.open = false;
+      }
+    }
+
+    /**
+     * [copyCertErrorDiagnosticLogs] 表示中の検証エラー詳細ログをクリップボードへコピーします。
+     * @returns {void} なし
+     */
+    function copyCertErrorDiagnosticLogs() {
+      if (!lastCertDiagnosticLogText) return;
+      copyTextWithFeedback(lastCertDiagnosticLogText);
+      showCertFeedback('検証エラー詳細ログをコピーしました。', false);
     }
 
     /**
@@ -5519,7 +5626,7 @@
       const el = document.getElementById(elementId);
       if (!el) return;
       if (!card) {
-        el.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">${esc(title)}</h3><div class="muted">適用中の証明書情報が見つかりません。</div>`;
+        el.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">${esc(title)}</h3><div class="muted">未設定（適用中の証明書はありません）</div>`;
         return;
       }
       const domainsText = (card.domains && card.domains.length > 0) ? card.domains.join(', ') : (card.subject || '-');
@@ -6077,21 +6184,90 @@
      * [loadCerts] GET /api/v1/certificates/overview を呼び出して SCR-041 のステータスカードと一覧を更新します。
      * @param {{skipDraftLoad?: boolean}} [options] - ドラフト再読込をスキップする場合は skipDraftLoad: true
      * @returns {Promise<void>} 完了時に解決する Promise
+     * @note try / catch / finally により成功・空配列・失敗のいずれでも「読み込み中...」を確実に解除します。
      */
     async function loadCerts(options = {}) {
-      bindAcmeDraftAutoSaveListeners();
-      setAcmeWizardStep(acmeWizardStep);
-      renderAcmeHookBuilder();
-      if (!options.skipDraftLoad) {
-        await loadAcmeWizardDraft();
+      let loadErrorMsg = '';
+      try {
+        bindAcmeDraftAutoSaveListeners();
+        setAcmeWizardStep(acmeWizardStep);
+        renderAcmeHookBuilder();
+        if (!options.skipDraftLoad) {
+          try {
+            await loadAcmeWizardDraft();
+          } catch (draftErr) {
+            console.warn('ACME wizard draft load warning:', draftErr);
+          }
+        }
+
+        const r = await api('/api/v1/certificates/overview');
+        if (!r.ok) {
+          loadErrorMsg = extractApiError(r) || '証明書一覧の取得に失敗しました。';
+          showCertFeedback(loadErrorMsg, true);
+          renderCertErrorDetails(r.data);
+          renderCertificatesLoadError(loadErrorMsg);
+          return;
+        }
+
+        const payload = r.data && typeof r.data === 'object'
+          ? r.data
+          : { activeFtps: null, activeManagement: null, items: [] };
+        cachedCertOverview = {
+          activeFtps: payload.activeFtps || null,
+          activeManagement: payload.activeManagement || null,
+          items: Array.isArray(payload.items) ? payload.items : []
+        };
+        renderCertificatesView();
+      } catch (err) {
+        loadErrorMsg = err?.message || '証明書画面の初期化中に予期しないエラーが発生しました。';
+        showCertFeedback(loadErrorMsg, true);
+        renderCertificatesLoadError(loadErrorMsg);
+      } finally {
+        clearStaleCertLoadingPlaceholders(loadErrorMsg);
       }
-      const r = await api('/api/v1/certificates/overview');
-      if (!r.ok) {
-        showCertFeedback(extractApiError(r) || '証明書一覧の取得に失敗しました。', true);
-        return;
+    }
+
+    /**
+     * [renderCertificatesLoadError] 証明書概要取得失敗時に上段カード・一覧テーブルへ明示的なエラー状態を描画します。
+     * @param {string} errMsg - エラーメッセージ
+     * @returns {void} なし
+     */
+    function renderCertificatesLoadError(errMsg) {
+      const safeErr = esc(errMsg || '証明書情報の取得に失敗しました。');
+      const ftpsEl = document.getElementById('cert-card-ftps');
+      if (ftpsEl) {
+        ftpsEl.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">FTPS サーバー用アクティブ証明書</h3><div style="color:#fecaca;">読み込み失敗: ${safeErr}</div>`;
       }
-      cachedCertOverview = r.data;
-      renderCertificatesView();
+      const mgmtEl = document.getElementById('cert-card-mgmt');
+      if (mgmtEl) {
+        mgmtEl.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">管理画面（Web UI / API）用アクティブ証明書</h3><div style="color:#fecaca;">読み込み失敗: ${safeErr}</div>`;
+      }
+      const tbody = document.getElementById('cert-tbody');
+      if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${safeErr}（「再読込」ボタンでお試しください）</td></tr>`;
+      }
+    }
+
+    /**
+     * [clearStaleCertLoadingPlaceholders] 予期しない経路で「読み込み中...」が残存した場合にフォールバック表示へ置き換えます。
+     * @param {string} errMsg - 直近のエラーメッセージ（正常時は空文字）
+     * @returns {void} なし
+     */
+    function clearStaleCertLoadingPlaceholders(errMsg) {
+      const ftpsEl = document.getElementById('cert-card-ftps');
+      if (ftpsEl && ftpsEl.textContent && ftpsEl.textContent.includes('読み込み中...')) {
+        renderActiveCertCard('cert-card-ftps', 'FTPS サーバー用アクティブ証明書', null);
+      }
+      const mgmtEl = document.getElementById('cert-card-mgmt');
+      if (mgmtEl && mgmtEl.textContent && mgmtEl.textContent.includes('読み込み中...')) {
+        renderActiveCertCard('cert-card-mgmt', '管理画面（Web UI / API）用アクティブ証明書', null);
+      }
+      const tbody = document.getElementById('cert-tbody');
+      if (tbody && tbody.textContent && tbody.textContent.includes('読み込み中...')) {
+        tbody.innerHTML = errMsg
+          ? `<tr><td colspan="8" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${esc(errMsg)}</td></tr>`
+          : '<tr><td colspan="8" class="muted">登録済みの証明書はありません（上段の規定自己署名証明書で稼働中）</td></tr>';
+      }
     }
 
     /**
@@ -6946,13 +7122,19 @@
       };
 
       if (btn) btn.disabled = true;
-      showCertFeedback('ACME サーバーと通信して証明書取得を実行中です...', false);
+      clearCertErrorDetails();
+      showCertFeedback('ACME サーバーと通信して証明書取得を実行中です（最大 90〜120 秒かかる場合があります）...', false);
       try {
-        const r = await api('/api/v1/certificates/acme/order', 'POST', payload);
+        const r = await api('/api/v1/certificates/acme/order', 'POST', payload, {
+          timeoutMs: 120000,
+          suppressDisconnectOnTimeout: true
+        });
         if (!r.ok) {
           showCertFeedback(extractApiError(r), true);
+          renderCertErrorDetails(r.data);
           return;
         }
+        clearCertErrorDetails();
         showCertFeedback(r.data?.message || 'ACME 処理が完了しました。', false);
         if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
           renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
@@ -6962,6 +7144,8 @@
           resetAcmeWizardToInitialState();
         }
         await loadCerts({ skipDraftLoad: true });
+      } catch (err) {
+        showCertFeedback(err?.message || 'ACME 証明書取得処理で予期しないエラーが発生しました。', true);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -6980,20 +7164,38 @@
      * [completeAcmeDns01] 指定された DNS-01 待機中証明書の検証・発行完了（ステップ 2）API を呼び出します。
      * @param {string} certId - 証明書 ID
      * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 検証失敗時は待機パネルを破棄せず、構造化エラーログを表示して再試行可能に保ちます。
      */
     async function completeAcmeDns01(certId) {
-      showCertFeedback('DNS TXT レコード検証および証明書発行を実行中です...', false);
-      const r = await api(`/api/v1/certificates/${certId}/acme/complete`, 'POST', {
-        applyImmediately: !!document.getElementById('acme-apply-now')?.checked
-      });
-      if (!r.ok) {
-        showCertFeedback(extractApiError(r), true);
-        return;
+      const btn = document.getElementById('btn-acme-complete-dns');
+      const verifyingBox = document.getElementById('acme-dns-verifying-box');
+      if (btn) btn.disabled = true;
+      if (verifyingBox) verifyingBox.classList.remove('hidden');
+      clearCertErrorDetails();
+      showCertFeedback('DNS 反映と ACME 検証を実行中...（CA 応答待機のため最大 90〜120 秒かかる場合があります）', false);
+      try {
+        const r = await api(`/api/v1/certificates/${certId}/acme/complete`, 'POST', {
+          applyImmediately: !!document.getElementById('acme-apply-now')?.checked
+        }, {
+          timeoutMs: 120000,
+          suppressDisconnectOnTimeout: true
+        });
+        if (!r.ok) {
+          showCertFeedback(extractApiError(r) || 'ACME サーバーによる DNS-01 検証に失敗しました。', true);
+          renderCertErrorDetails(r.data);
+          return;
+        }
+        clearCertErrorDetails();
+        renderPendingDnsPanel(null, []);
+        resetAcmeWizardToInitialState();
+        showCertFeedback(r.data?.message || 'DNS-01 証明書の発行が完了しました。', false);
+        await loadCerts({ skipDraftLoad: true });
+      } catch (err) {
+        showCertFeedback(err?.message || 'DNS-01 検証完了処理中にエラーが発生しました。', true);
+      } finally {
+        if (btn) btn.disabled = false;
+        if (verifyingBox) verifyingBox.classList.add('hidden');
       }
-      renderPendingDnsPanel(null, []);
-      resetAcmeWizardToInitialState();
-      showCertFeedback(r.data?.message || 'DNS-01 証明書の発行が完了しました。', false);
-      await loadCerts({ skipDraftLoad: true });
     }
 
     /**
@@ -7006,8 +7208,10 @@
       const r = await api(`/api/v1/certificates/${certId}/apply`, 'POST', { usage });
       if (!r.ok) {
         showCertFeedback(extractApiError(r), true);
+        renderCertErrorDetails(r.data);
         return;
       }
+      clearCertErrorDetails();
       showCertFeedback(`証明書を ${usage} へ適用しました。`, false);
       await loadCerts();
     }
@@ -7018,12 +7222,18 @@
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function reissueCertificate(certId) {
-      showCertFeedback('ACME 証明書の更新・再取得を実行中です...', false);
-      const r = await api(`/api/v1/certificates/${certId}/reissue`, 'POST', { applyAfterReissue: true });
+      clearCertErrorDetails();
+      showCertFeedback('ACME 証明書の更新・再取得を実行中です（最大 90〜120 秒かかる場合があります）...', false);
+      const r = await api(`/api/v1/certificates/${certId}/reissue`, 'POST', { applyAfterReissue: true }, {
+        timeoutMs: 120000,
+        suppressDisconnectOnTimeout: true
+      });
       if (!r.ok) {
         showCertFeedback(extractApiError(r), true);
+        renderCertErrorDetails(r.data);
         return;
       }
+      clearCertErrorDetails();
       if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) {
         renderPendingDnsPanel(r.data.certificate.id, r.data.pendingDnsChallenges);
       }
@@ -7062,16 +7272,22 @@
       const reason = v('revoke-reason') || 'Unspecified';
       const reissueAfterRevoke = !!document.getElementById('revoke-reissue-after')?.checked;
       closeRevokeCertModal();
+      clearCertErrorDetails();
       showCertFeedback('CA へ証明書失効 (Revoke) を要求中です...', false);
       const r = await api(`/api/v1/certificates/${certId}/revoke`, 'POST', {
         reason,
         reissueAfterRevoke,
         applyAfterReissue: true
+      }, {
+        timeoutMs: 120000,
+        suppressDisconnectOnTimeout: true
       });
       if (!r.ok) {
         showCertFeedback(extractApiError(r), true);
+        renderCertErrorDetails(r.data);
         return;
       }
+      clearCertErrorDetails();
       if (r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0 && r.data?.reissuedCertificate) {
         renderPendingDnsPanel(r.data.reissuedCertificate.id, r.data.pendingDnsChallenges);
       }
