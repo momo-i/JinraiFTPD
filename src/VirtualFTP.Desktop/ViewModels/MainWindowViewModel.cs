@@ -287,6 +287,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _isInitialized;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderUserStatusText))]
     private bool _isAuthenticated;
 
     [ObservableProperty]
@@ -299,7 +300,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _allowSelfSignedSsl = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderUserStatusText))]
     private string _currentUsername = "未ログイン";
+
+    /// <summary>画面右上ヘッダに表示する認証状態テキスト（未ログイン時は「未ログイン」、ログイン後は「ID: ユーザー名」）。</summary>
+    public string HeaderUserStatusText =>
+        IsAuthenticated
+        && !string.IsNullOrWhiteSpace(CurrentUsername)
+        && !string.Equals(CurrentUsername, "未ログイン", StringComparison.Ordinal)
+            ? $"ID: {CurrentUsername}"
+            : "未ログイン";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanOperate))]
@@ -328,7 +338,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>管理画面用 TLS 証明書切替直後に表示する再接続案内メッセージの既定文言です。</summary>
     public const string DefaultManagementTlsSwitchMessage =
-        "管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続してください（ステージングや自己署名証明書の場合は『自己署名 TLS 証明書を許可』設定を確認してください）。";
+        "管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続してください。ステージングや自己署名証明書の場合は『自己署名 TLS 証明書を許可』設定を確認してください。";
 
     private static readonly TimeSpan ManagementTlsSwitchGraceWindow = TimeSpan.FromMinutes(3);
     private bool _isManagementTlsSwitchPending;
@@ -990,7 +1000,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>一覧が 0 件のときに表示する案内メッセージを取得します。</summary>
     public string FolderBrowserEmptyHint => string.IsNullOrWhiteSpace(FolderBrowserCurrentPath)
         ? "利用可能なドライブが見つかりませんでした。"
-        : "サブフォルダがありません（現在のフォルダを追加する場合は「OK（追加）」を押してください）。";
+        : "サブフォルダがありません。現在のフォルダを追加する場合は「OK(追加)」を押してください。";
 
     /// <summary>フォルダ参照モーダルに表示するドライブ・サブディレクトリ一覧です。</summary>
     public ObservableCollection<FolderBrowserEntryItem> FolderBrowserEntries { get; } = [];
@@ -1851,7 +1861,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>ウィザード Step 4 に表示する管理画面用証明書切替の事前注記テキストを返します。</summary>
     public string AcmeStep4ManagementSwitchNote => string.Equals(AcmeProvider, "LetsEncryptStaging", StringComparison.Ordinal)
-        ? "※ 管理画面の証明書が切り替わるため、取得完了後に再接続や『自己署名 TLS 証明書を許可』の確認が必要になる場合があります（Let's Encrypt ステージング証明書のため信頼エラーが発生します）。"
+        ? "※ 管理画面の証明書が切り替わるため、取得完了後に再接続や『自己署名 TLS 証明書を許可』の確認が必要になる場合があります。Let's Encrypt ステージング証明書のため信頼エラーが発生します。"
         : "※ 管理画面の証明書が切り替わるため、取得完了後に再接続や TLS 証明書の確認が必要になる場合があります。";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
@@ -2240,7 +2250,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [
         new(
             "SCR-010 ダッシュボード（ライブ監視・システムログ・切断制御）",
-            "上部ペインで INFO 以上のシステムログをリアルタイム確認できます（DEBUG/TRACE はファイルログへ自動分離）。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、強制切断（Kick）も実行できます。"),
+            "上部ペインで INFO 以上のシステムログをリアルタイム確認でき、DEBUG/TRACE はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、強制切断(Kick)も実行できます。"),
         new(
             "SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント ＆ ACL",
             "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限（Read/List/Write/Delete/Rename/Mkdir）、3日間一時アカウント、ロック解除もここから操作します。"),
@@ -2249,7 +2259,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             "対象ユーザー／グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット（100 MB〜100 GB）で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
         new(
             "SCR-040 サーバー設定（待受設定・ACL・ロック・多重ログイン・表示タイムゾーン）",
-            "管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です（バインド失敗時は自動的に 127.0.0.1:8443 へフォールバック）。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御（Allow / 後勝ち / 先勝ち）、表示タイムゾーンは保存後即時に反映されます。"),
+            "管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。バインド失敗時は自動的に 127.0.0.1:8443 へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(Allow / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。"),
         new(
             "SCR-042 管理者＆認証資格情報（TOTP・パスキー・アクティブセッション）",
             "TOTP（認証アプリ＋バックアップコード）に加えて、Windows Hello や YubiKey 等のパスキー（FIDO2 / WebAuthn）を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。"),
@@ -2522,7 +2532,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
         LoginNoticeMessage = string.IsNullOrWhiteSpace(reason)
-            ? "セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。"
+            ? "セッションが終了しました。タイムアウト、強制ログアウト、またはサーバー再起動が発生した可能性があります。"
             : reason;
         UpdateDashboardPollingLoop();
         RefreshNavigationItems();
@@ -2702,7 +2712,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ApplyHealthDisplay(false, false);
         OperationFeedback = string.IsNullOrWhiteSpace(reason)
             ? "サーバーとの接続が切断されました。再接続を待機しています…"
-            : $"サーバーとの接続が切断されました（{reason}）。再接続を待機しています…";
+            : $"サーバーとの接続が切断されました。原因: {reason}。再接続を待機しています…";
         UpdateDashboardPollingLoop();
         if (!wasLost)
         {
@@ -2792,7 +2802,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     RefreshNavigationItems();
                     TryPresetLocalBootstrapToken();
                     NavigateToScreenId("SCR-002");
-                    OperationFeedback = "サーバーへ再接続しました（未初期化のため初回設定へ移動します）。";
+                    OperationFeedback = "サーバーへ再接続しました。未初期化のため初回設定へ移動します。";
                     UpdateDashboardPollingLoop();
                     UpdateHealthPollingLoop();
                 });
@@ -3577,7 +3587,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         BootstrapPasskeyDeviceName = string.Empty;
         await LoadBootstrapPasskeysInternalAsync(ct);
-        BootstrapPasskeyStatus = $"✓ パスキー「{saved.DeviceName}」を登録しました（予備キーの追加登録も可能です）。";
+        BootstrapPasskeyStatus = $"✓ パスキー「{saved.DeviceName}」を登録しました。予備キーの追加登録も可能です。";
         OperationFeedback = BootstrapPasskeyStatus;
     });
 
@@ -5662,7 +5672,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         RebuildQuotaPrincipalOptions(prevPrincipalId);
         RebuildQuotaRows();
-        OperationFeedback = $"Quota 設定を読み込みました ({QuotaRows.Count} 件)。";
+        OperationFeedback = $"Quota 設定を {QuotaRows.Count} 件読み込みました。";
     });
 
     /// <summary>
@@ -6144,7 +6154,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         SettingGenerationText = $"ConfigGeneration: {d.Generation}";
-        OperationFeedback = $"サーバー設定を読み込みました (Generation={d.Generation})。";
+        OperationFeedback = $"Generation={d.Generation} のサーバー設定を読み込みました。";
     });
 
     /// <summary>
@@ -6281,8 +6291,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ? $"ConfigGeneration: {saved.Generation} (要再起動)"
             : $"ConfigGeneration: {saved.Generation} (即時適用済み)";
         OperationFeedback = needsRestart
-            ? $"サーバー設定を保存しました (ConfigGeneration={saved.Generation})。管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。"
-            : $"サーバー設定を保存・適用しました (ConfigGeneration={saved.Generation})。";
+            ? $"ConfigGeneration={saved.Generation} でサーバー設定を保存しました。管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
+            : $"ConfigGeneration={saved.Generation} でサーバー設定を保存・適用しました。";
     });
 
     /// <summary>
@@ -8684,7 +8694,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task LoadAdminUsersAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         await LoadAdminUsersInternalAsync(ct);
-        OperationFeedback = $"管理者一覧を更新しました ({AdminUserRows.Count} 件)。";
+        OperationFeedback = $"管理者一覧を {AdminUserRows.Count} 件更新しました。";
     });
 
     /// <summary>
@@ -8718,7 +8728,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task LoadActiveSessionsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         await LoadActiveSessionsInternalAsync(ct);
-        OperationFeedback = $"アクティブセッションを更新しました ({ActiveSessionRows.Count} 件)。";
+        OperationFeedback = $"アクティブセッションを {ActiveSessionRows.Count} 件更新しました。";
     });
 
     /// <summary>
@@ -8995,7 +9005,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             CanManageDesktopPasskey = false;
             CanUseDesktopPasskey = false;
-            PasskeyNoticeMessage = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます（IP アドレス直接接続では利用不可）。";
+            PasskeyNoticeMessage = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます。IP アドレス直接接続では利用できません。";
             return;
         }
 
@@ -9161,7 +9171,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AuditRawJsonText = JsonSerializer.Serialize(result, PrettyJsonOptions);
         OperationFeedback = AuditTotalCount == 0
             ? "指定された期間・条件に一致する監査ログはありません"
-            : $"監査ログを読み込みました ({AuditPaginationSummaryText})。";
+            : $"監査ログを読み込みました。{AuditPaginationSummaryText}です。";
     });
 
     /// <summary>
@@ -9543,7 +9553,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             AuditIntegrityStatusTitle = $"✓ ハッシュチェーン整合性: 正常（全 {res.CheckedCount} 件の改ざんなし）";
             AuditIntegrityDetailText = res.CheckedCount > 0
                 ? $"先頭ハッシュ: {res.FirstEntryHash ?? "-"}\n末尾ハッシュ: {res.LastEntryHash ?? "-"}"
-                : "監査ログレコードは 0 件です（ジェネシス状態）。";
+                : "監査ログレコードは 0 件です。ジェネシス状態で正常です。";
             AuditIntegrityCardBackground = "#062E24";
             AuditIntegrityCardBorderBrush = "#22C55E";
             AuditIntegrityStatusForeground = "#86EFAC";

@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
@@ -330,7 +330,7 @@ public sealed class DesktopViewModelTests
         vm.SetupStep.Should().Be(1);
         vm.IsStep1Authenticated.Should().BeTrue();
         vm.BootstrapRegisteredPasskeys.Should().ContainSingle(p => p.DeviceName == "管理者PC (Windows Hello)");
-        vm.SetupStep1NextButtonText.Should().Be("次へ（Step 2: FTP 初期グループ作成） >");
+        vm.SetupStep1NextButtonText.Should().Be("次へ(Step 2: FTP 初期グループ作成) >");
     }
 
     /// <summary>
@@ -555,6 +555,47 @@ public sealed class DesktopViewModelTests
         vm.IsConnectionLost.Should().BeFalse();
         vm.IsServerConnected.Should().BeFalse();
         vm.ActiveScreenId.Should().Be("SCR-001");
+    }
+
+    /// <summary>
+    /// [UI012_HeaderUserStatusText_DisplaysUnauthenticatedAndFormattedUserId]
+    /// 画面右上の認証ステータス表示が未ログイン時は「未ログイン」、ログイン後は「ID: ユーザーID」となり、ログアウト・セッション失効・切断時に「未ログイン」へ戻ることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI012_HeaderUserStatusText_DisplaysUnauthenticatedAndFormattedUserId()
+    {
+        var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, new { ok = true }));
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+
+        vm.IsAuthenticated.Should().BeFalse();
+        vm.HeaderUserStatusText.Should().Be("未ログイン");
+
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.IsAuthenticated.Should().BeTrue();
+        vm.HeaderUserStatusText.Should().Be("ID: admin");
+
+        vm.HandleSessionExpired();
+        vm.IsAuthenticated.Should().BeFalse();
+        vm.HeaderUserStatusText.Should().Be("未ログイン");
+
+        vm.ApplyAuthenticatedSession("operator1", "Operator");
+        vm.HeaderUserStatusText.Should().Be("ID: operator1");
+
+        await vm.LogoutCommand.ExecuteAsync(null);
+        vm.IsAuthenticated.Should().BeFalse();
+        vm.HeaderUserStatusText.Should().Be("未ログイン");
+
+        vm.ApplyAuthenticatedSession("auditor1", "Auditor");
+        vm.HeaderUserStatusText.Should().Be("ID: auditor1");
+
+        await vm.DisconnectServerCommand.ExecuteAsync(null);
+        vm.IsAuthenticated.Should().BeFalse();
+        vm.HeaderUserStatusText.Should().Be("未ログイン");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

@@ -21,19 +21,7 @@
           <TextBlock Text="{Binding ConnectedServerUrl}" Foreground="#38BDF8" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="16" DockPanel.Dock="Right" HorizontalAlignment="Right">
-          <TextBlock Text="{Binding CurrentUsername}" Foreground="#F8FAFC" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding CurrentRole}" Foreground="#94A3B8" VerticalAlignment="Center" />
-          <Border Background="{Binding HostEngineStatusBadgeBackground}"
-                  BorderBrush="{Binding HostEngineStatusColor}"
-                  BorderThickness="1"
-                  CornerRadius="10"
-                  Padding="8,2"
-                  VerticalAlignment="Center">
-            <TextBlock Text="{Binding HostEngineStatus}"
-                       Foreground="{Binding HostEngineStatusColor}"
-                       FontSize="12"
-                       FontWeight="SemiBold" />
-          </Border>
+          <TextBlock Text="{Binding HeaderUserStatusText}" Foreground="#F8FAFC" FontWeight="SemiBold" VerticalAlignment="Center" />
           <Button Content="ログアウト" Command="{Binding LogoutCommand}" IsVisible="{Binding IsAuthenticated}" IsEnabled="{Binding IsInteractionEnabled}" Padding="10,4" />
           <Button Content="サーバー切断" Command="{Binding DisconnectServerCommand}" IsVisible="{Binding IsServerConnected}" Padding="10,4" />
         </StackPanel>
@@ -218,7 +206,7 @@
                   <Border Background="#0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12">
                     <StackPanel Spacing="8">
                       <TextBlock Text="パスキーを今すぐ登録する（任意：Windows Hello / セキュリティキー）" FontWeight="SemiBold" Foreground="#38BDF8" />
-                      <TextBlock Text="Windows Hello や物理セキュリティキー（YubiKey 等）を登録すると、次回からワンクリックで MFA 認証できます（複数キーの追加登録も可能です）。" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      <TextBlock Text="Windows Hello や物理セキュリティキー(YubiKey 等)を登録すると、次回からワンクリックで MFA 認証できます。複数キーの追加登録も可能です。" Foreground="#94A3B8" TextWrapping="Wrap" />
                       <Border Background="#292010" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding BootstrapPasskeyNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Text="{Binding BootstrapPasskeyNotice}" Foreground="#FDE68A" TextWrapping="Wrap" />
                       </Border>
@@ -1309,7 +1297,7 @@
                     <TextBlock Text="ローテーション上限 (MB):" Width="170" VerticalAlignment="Center" />
                     <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingMaxLogFileSizeMb}" Width="120" />
                   </StackPanel>
-                  <TextBlock Text="※ INFO〜FATAL は logs/jinraiftpd-YYYYMMDD.log、DEBUG/TRACE は logs/jinraiftpd-debug-YYYYMMDD.log へ日次自動切替で分離出力されます（サイズ超過時は .1.log 連番退避）。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock Text="※ INFO〜FATAL は logs/jinraiftpd-YYYYMMDD.log、DEBUG/TRACE は logs/jinraiftpd-debug-YYYYMMDD.log へ日次自動切替で分離出力されます。サイズ超過時は .1.log 連番で退避されます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
             </StackPanel>
@@ -1341,7 +1329,7 @@
               <TextBlock Text="{Binding SettingCurrentClientIp, StringFormat='現在の接続元: {0}'}" Foreground="#94A3B8" />
               <CheckBox Content="ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）" IsChecked="{Binding SettingManagementAlwaysAllowLocalhost}" />
               <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="8" IsVisible="{Binding HasWildcardManagementAcl}">
-                <TextBlock Text="警告: すべてのネットワークからの管理画面アクセスが許可されます（0.0.0.0/0 または ::/0 を含みます）。" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="警告: 0.0.0.0/0 または ::/0 が含まれているため、すべてのネットワークからの管理画面アクセスが許可されます。" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
               </Border>
               <TextBox AcceptsReturn="True" Height="96" Text="{Binding SettingManagementAllowedClientsText}" Watermark="1行に1エントリ（例: 192.168.1.0/24 / 192.168.1.50 / admin-pc.local）" FontFamily="Consolas" />
             </StackPanel>
@@ -1844,7 +1832,7 @@
                     <TextBlock Text="レート制限のご注意: 動作テスト時は「LetsEncryptStaging」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効 (Revoke) しても本番レート制限はリセットされません。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
                   </Border>
                   <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding ShowZeroSslExperimentalWarning}">
-                    <TextBlock Text="ZeroSSL に関するご注意: ZeroSSL は現在実験的サポートであり、正常に動作する保証がありません（無料枠ではワイルドカード証明書が発行できない等の制限もあります）。本番運用・動作確認には「Let's Encrypt」のご利用を推奨します。" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="ZeroSSL に関するご注意: ZeroSSL は現在実験的サポートであり、正常に動作する保証がありません。無料枠ではワイルドカード証明書が発行できない等の制限もあります。本番運用・動作確認には「Let's Encrypt」のご利用を推奨します。" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
                   </Border>
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
                     <StackPanel Grid.Column="0" Spacing="6">
@@ -2639,7 +2627,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="8">
               <TextBlock Text="CLI 保守・緊急復旧コマンド早見表（VirtualFTP.Host.exe）" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
-              <TextBlock Text="全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、サーバーコンソールから以下を実行してください（実行時はサーバー本体は起動しません）。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、サーバーコンソールから以下を実行してください。実行時はサーバー本体は起動しません。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
                 <Grid RowDefinitions="Auto,*">
                   <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">

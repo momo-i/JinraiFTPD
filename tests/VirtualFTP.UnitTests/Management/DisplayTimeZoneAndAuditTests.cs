@@ -3,7 +3,7 @@
 // 機能概要   : DisplayTimeZoneHelper・設定バリデーション・監査ログ詳細整合性検証の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
@@ -446,14 +446,14 @@ public sealed class DisplayTimeZoneAndAuditTests
         DateTimeOffset.Parse(q1["toUtc"]!).ToUniversalTime().Should().Be(new DateTimeOffset(2026, 12, 3, 14, 59, 59, 999, TimeSpan.Zero));
         vm.AuditHasPreviousPage.Should().BeFalse();
         vm.AuditHasNextPage.Should().BeTrue();
-        vm.AuditPaginationSummaryText.Should().Be("全 65 件中 1〜50 件を表示（ページ 1 / 2）");
+        vm.AuditPaginationSummaryText.Should().Be("全 65 件中 1〜50 件を表示(ページ 1 / 2)");
 
         // 次ページへ移動
         await vm.AuditNextPageCommand.ExecuteAsync(null);
         vm.AuditCurrentPage.Should().Be(2);
         vm.AuditHasPreviousPage.Should().BeTrue();
         vm.AuditHasNextPage.Should().BeFalse();
-        vm.AuditPaginationSummaryText.Should().Be("全 65 件中 51〜65 件を表示（ページ 2 / 2）");
+        vm.AuditPaginationSummaryText.Should().Be("全 65 件中 51〜65 件を表示(ページ 2 / 2)");
 
         // カテゴリ変更時は 1 ページ目へ自動リセットされること
         vm.SelectedAuditCategoryFilter = "AUTH";

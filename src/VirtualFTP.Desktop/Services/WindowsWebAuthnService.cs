@@ -3,7 +3,7 @@
 // 機能概要   : Windows ネイティブ webauthn.dll P/Invoke を用いた Windows Hello / FIDO2 パスキー呼び出しサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Buffers.Text;
@@ -567,7 +567,7 @@ public static class WindowsWebAuthnService
         Exception? ex = Marshal.GetExceptionForHR(hresult);
         return ex is not null
             ? $"{actionName}に失敗しました (0x{hresult:X8}): {ex.Message}"
-            : $"{actionName}に失敗しました (HRESULT: 0x{hresult:X8})。";
+            : $"{actionName}に失敗しました。エラーコードは HRESULT: 0x{hresult:X8} です。";
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

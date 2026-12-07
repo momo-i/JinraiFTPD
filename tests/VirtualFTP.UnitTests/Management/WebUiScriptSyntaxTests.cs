@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Diagnostics;
@@ -71,6 +71,11 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function closeAcmeProgressPanel(");
         combined.Should().Contain("async function recheckAcmeCertificate(");
         combined.Should().Contain("async function recheckActivePendingDns(");
+        combined.Should().Contain("function updateHeaderUserStatus(");
+        html.Should().NotContain("id=\"status-role\"");
+        html.Should().NotContain("id=\"status-health\"");
+        html.Should().Contain("<span id=\"status-user\">未ログイン</span>");
+        combined.Should().Contain("`ID: ${resolved}`");
     }
 
     /// <summary>

@@ -96,9 +96,7 @@
       <span id="status-screen" class="muted">SCR-003</span>
     </div>
     <div>
-      <span id="status-user">未ログイン</span> |
-      <span id="status-role">Guest</span> |
-      <span id="status-health" class="health-badge health-ok">Host: Running / Engine: Connected</span>
+      <span id="status-user">未ログイン</span>
       <button id="btn-logout" class="small hidden" style="margin-left:10px;" onclick="doLogout()">ログアウト</button>
     </div>
   </header>
@@ -112,7 +110,7 @@
   <div id="server-disconnected-overlay" class="disconnect-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-overlay-title">
     <div class="disconnect-card">
       <h3 id="disconnect-overlay-title" style="margin-top:0;color:#fecaca;">サーバーとの接続が切断されました</h3>
-      <p id="disconnect-overlay-msg" style="color:#f8fafc;line-height:1.6;">サーバーとの接続が切断されました。再接続を待機しています…（3秒ごとに自動再試行）</p>
+      <p id="disconnect-overlay-msg" style="color:#f8fafc;line-height:1.6;">サーバーとの接続が切断されました。再接続を待機しています…(3秒ごとに自動再試行)</p>
       <div style="margin-top:14px;">
         <button id="btn-retry-health" class="primary" type="button" onclick="retryHealthCheckNow()">今すぐ再試行</button>
       </div>
@@ -135,8 +133,8 @@
       <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 Quota &amp; 手動GC</button>
       <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
-      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者＆資格情報</button>
-      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ＆検証</button>
+      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者&amp;資格情報</button>
+      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ&amp;検証</button>
       <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ / バージョン情報</button>
     </nav>
     <main>
@@ -161,7 +159,7 @@
             <button class="primary" onclick="doBootstrap()">初期管理者を作成して MFA 設定へ進む</button>
           </div>
           <div id="bs-step2" class="hidden" style="margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:6px;">
-            <p><strong>Step 1/6: Authenticator 登録 ＆ 6桁コード疎通確認</strong></p>
+            <p><strong>Step 1/6: Authenticator 登録 &amp; 6桁コード疎通確認</strong></p>
             <p style="color:var(--muted);">認証アプリで QR コードを読み取るか、シークレットキーを手動登録してください。</p>
             <div style="background:#ffffff;padding:12px;display:inline-block;border-radius:6px;margin-bottom:10px;">
               <img id="bs-qr-img" alt="TOTP QR Code" style="display:block;width:220px;height:220px;image-rendering:pixelated;" />
@@ -176,7 +174,7 @@
               <code id="bs-otpauth-text" style="word-break:break-all;"></code>
             </div>
             <div style="margin-bottom:12px;">
-              <strong>バックアップコード（リカバリーコード）:</strong><br />
+              <strong>バックアップコード(リカバリーコード):</strong><br />
               <textarea id="bs-recovery-text" readonly rows="5" cols="44" style="font-family:ui-monospace,Consolas,monospace;"></textarea><br />
               <button class="primary" onclick="copyValue('bs-recovery-text', true, 'バックアップコードをすべてコピーしました')">バックアップコードをすべてコピー</button>
               <span id="bs-copy-msg" style="color:var(--accent);margin-left:8px;"></span>
@@ -186,16 +184,16 @@
               <strong>認証アプリに表示された 6 桁の TOTP コード:</strong><br />
               <input id="bs-verify-totp" placeholder="6 桁の TOTP コード" size="22" />
               <button class="primary" onclick="verifyBootstrapMfa()">MFA を確認</button>
-              <a href="#" onclick="proceedToLogin(); return false;" style="color:var(--accent);margin-left:10px;font-size:13px;">検証をスキップしてログイン画面（SCR-003）へ移動</a>
+              <a href="#" onclick="proceedToLogin(); return false;" style="color:var(--accent);margin-left:10px;font-size:13px;">検証をスキップしてログイン画面(SCR-003)へ移動</a>
             </div>
             <div id="bs-step1-post-mfa" class="hidden" style="margin-top:12px;">
               <div style="padding:10px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(34,197,94,0.12);color:#86efac;font-weight:600;margin-bottom:12px;">
                 ✓ TOTP 認証の設定が完了しました
               </div>
               <div style="padding:12px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.08);margin-bottom:12px;">
-                <div style="font-weight:600;margin-bottom:8px;">パスキーを今すぐ登録する（任意：Windows Hello / セキュリティキー）</div>
+                <div style="font-weight:600;margin-bottom:8px;">パスキーを今すぐ登録する(任意:Windows Hello / セキュリティキー)</div>
                 <p style="margin:0 0 8px 0;color:var(--muted);font-size:13px;">
-                  Windows Hello や物理セキュリティキー（YubiKey 等）を登録すると、次回からワンクリックで MFA 認証できます（複数キーの追加登録も可能です）。
+                  Windows Hello や物理セキュリティキー(YubiKey 等)を登録すると、次回からワンクリックで MFA 認証できます。複数キーの追加登録も可能です。
                 </p>
                 <div id="bs-passkey-ip-notice" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;"></div>
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
@@ -206,7 +204,7 @@
                 <ul id="bs-passkey-list" style="margin:8px 0 0 18px;padding:0;font-size:13px;"></ul>
               </div>
               <div>
-                <button id="btn-s1-next" class="primary" onclick="goSetupStep(2)">スキップして次へ（Step 2: FTP 初期グループ作成） &gt;</button>
+                <button id="btn-s1-next" class="primary" onclick="goSetupStep(2)">スキップして次へ(Step 2: FTP 初期グループ作成) &gt;</button>
               </div>
             </div>
           </div>
@@ -214,7 +212,7 @@
 
         <!-- Step 2: FTP Initial Groups -->
         <div id="setup-step-2" class="hidden">
-          <p><strong>Step 2/6 (必須): FTP 初期グループ作成（管理グループ ＆ 一般グループ）</strong></p>
+          <p><strong>Step 2/6 (必須): FTP 初期グループ作成(管理グループ &amp; 一般グループ)</strong></p>
           <label>FTP管理グループ名:<br /><input id="s2-admin-grp" value="ftp-admins" size="30" /></label><br />
           <label>FTP一般グループ名:<br /><input id="s2-user-grp" value="ftp-users" size="30" /></label><br />
           <div style="margin-top:10px;">
@@ -225,7 +223,7 @@
 
         <!-- Step 3: Initial FTP Admin User -->
         <div id="setup-step-3" class="hidden">
-          <p><strong>Step 3/6 (必須): FTP 管理ユーザー作成（FTPS 接続用）</strong></p>
+          <p><strong>Step 3/6 (必須): FTP 管理ユーザー作成(FTPS 接続用)</strong></p>
           <label>FTPユーザー名:<br /><input id="s3-ftp-user" value="ftpadmin" size="30" /></label><br />
           <label>パスワード:<br /><input id="s3-ftp-pass" type="text" placeholder="8文字以上" size="30" /></label>
           <button class="small" onclick="autoGenStep3Pass()">自動</button><br />
@@ -248,12 +246,12 @@
 
         <!-- Step 4: Virtual Root '/' & Physical Path -->
         <div id="setup-step-4" class="hidden">
-          <p><strong>Step 4/6 (必須): 仮想FTPルート（/）＆ 物理パス設定</strong></p>
+          <p><strong>Step 4/6 (必須): 仮想FTPルート(/)&amp; 物理パス設定</strong></p>
           <label>仮想パス:<br /><input id="s4-vpath" value="/" size="24" /></label><br />
-          <label>物理パス（<code>;</code> 区切りで複数指定可）:</label>
+          <label>物理パス(<code>;</code> 区切りで複数指定可):</label>
           <div class="path-input-row" style="max-width:560px;">
             <input id="s4-phys" value="D:\ftproot" />
-            <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('s4-phys', 's4-path-msg')">＋</button>
+            <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('s4-phys', 's4-path-msg')">+</button>
           </div>
           <div id="s4-path-msg" class="muted" style="margin-bottom:4px;"></div>
           <label><input type="checkbox" id="s4-mkdir" checked /> 物理フォルダが存在しない場合は自動作成する</label><br />
@@ -294,12 +292,12 @@
         <!-- Step 5: FTPS Certificate (Optional) -->
         <div id="setup-step-5" class="hidden">
           <p><strong>Step 5/6 (任意): FTPS サーバー証明書設定</strong></p>
-          <label><input type="radio" name="s5-cert-mode" value="auto" checked onchange="toggleStep5CertMode()" /> 自動生成された自己署名 TLS 証明書を使用する（規定）</label><br />
-          <label><input type="radio" name="s5-cert-mode" value="custom" onchange="toggleStep5CertMode()" /> 独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする</label>
+          <label><input type="radio" name="s5-cert-mode" value="auto" checked onchange="toggleStep5CertMode()" /> 自動生成された自己署名 TLS 証明書を使用する(規定)</label><br />
+          <label><input type="radio" name="s5-cert-mode" value="custom" onchange="toggleStep5CertMode()" /> 独自の TLS 証明書(PFX または PEM 証明書+秘密鍵)をインポートする</label>
           <div id="s5-custom-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px;">
             <input id="s5-cert-name" value="Custom FTPS Cert" placeholder="証明書表示名" size="30" /><br />
-            <label>PFX Base64 (任意・PEMと排他):<br /><textarea id="s5-pfx-b64" rows="2" cols="60" placeholder="PFX ファイルの Base64（または下欄に PEM を貼付）"></textarea></label><br />
-            <input id="s5-pfx-pass" type="password" placeholder="PFX パスワード（任意）" size="30" /><br />
+            <label>PFX Base64 (任意・PEMと排他):<br /><textarea id="s5-pfx-b64" rows="2" cols="60" placeholder="PFX ファイルの Base64(または下欄に PEM を貼付)"></textarea></label><br />
+            <input id="s5-pfx-pass" type="password" placeholder="PFX パスワード(任意)" size="30" /><br />
             <label>PEM 証明書:<br /><textarea id="s5-cert-pem" rows="3" cols="60" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><br />
             <label>PEM 秘密鍵:<br /><textarea id="s5-key-pem" rows="3" cols="60" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
           </div>
@@ -312,10 +310,10 @@
 
         <!-- Step 6: Network & Security Settings (Optional) -->
         <div id="setup-step-6" class="hidden">
-          <p><strong>Step 6/6 (任意): ネットワーク・セキュリティ基本設定 ＆ 完了</strong></p>
+          <p><strong>Step 6/6 (任意): ネットワーク・セキュリティ基本設定 &amp; 完了</strong></p>
           Explicit FTPS 待受ポート: <input id="s6-ftp-port" type="number" value="21" style="width:90px;" /><br />
           PASV ポート範囲: <input id="s6-pmin" type="number" value="50000" style="width:90px;" /> 〜 <input id="s6-pmax" type="number" value="50100" style="width:90px;" /><br />
-          PASV 外部公開 IP アドレス（任意・空欄時は自動判定）: <input id="s6-ext-ip" placeholder="例: 203.0.113.10" size="24" /><br />
+          PASV 外部公開 IP アドレス(任意・空欄時は自動判定): <input id="s6-ext-ip" placeholder="例: 203.0.113.10" size="24" /><br />
           最大同時接続数: <input id="s6-maxc" type="number" value="100" style="width:90px;" />
           アイドルタイムアウト秒数: <input id="s6-idle" type="number" value="300" style="width:90px;" /><br />
           <div style="margin-top:12px;">
@@ -339,13 +337,13 @@
         </form>
         <input id="login-mfa-token" type="hidden" />
         <div id="mfa-passkey-box" class="hidden" style="margin-top:10px;padding:12px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.08);">
-          <div style="font-weight:600;margin-bottom:8px;">二要素認証（MFA）：パスキー（Windows Hello / セキュリティキー）</div>
-          <button id="btn-passkey-mfa" type="button" class="primary" onclick="doPasskeyMfaLogin()">パスキーで認証（Windows Hello / セキュリティキー）</button>
+          <div style="font-weight:600;margin-bottom:8px;">二要素認証(MFA):パスキー(Windows Hello / セキュリティキー)</div>
+          <button id="btn-passkey-mfa" type="button" class="primary" onclick="doPasskeyMfaLogin()">パスキーで認証(Windows Hello / セキュリティキー)</button>
           <a href="#" onclick="showTotpFallback(true); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">TOTP アプリの 6 桁コードで認証する</a>
         </div>
         <div id="mfa-box" class="hidden" style="margin-top:10px;">
           <div id="mfa-box-ip-note" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
-            パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます（現在は TOTP / リカバリーコードで認証してください）。
+            パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。現在は TOTP / リカバリーコードで認証してください。
           </div>
           <form id="totp-form" onsubmit="event.preventDefault(); doTotp();">
             <input id="login-totp" placeholder="6桁 TOTP または リカバリーコード" autocomplete="one-time-code" />
@@ -358,7 +356,7 @@
 
       <section id="SCR-010" class="card screen hidden">
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-          <h2 style="margin:0;">SCR-010 ダッシュボード（3ペイン監視コンソール）</h2>
+          <h2 style="margin:0;">SCR-010 ダッシュボード(3ペイン監視コンソール)</h2>
           <div id="dash-speed-badge" style="background:#0f172a; border:1px solid var(--border); padding:5px 10px; border-radius:6px; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
             Out: 0.00 KB/s | In: 0.00 KB/s | 総送信: 0.00 KB | 総受信: 0.00 KB
           </div>
@@ -388,7 +386,7 @@
 
         <!-- 上部ペイン: SYSTEM LOG -->
         <div style="margin-bottom:12px;">
-          <div style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">SYSTEM LOG（直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示）</div>
+          <div style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)</div>
           <div id="dash-live-log" style="height:220px; overflow-y:auto; background:#0b1220; border:1px solid var(--border); border-radius:6px; padding:8px; font-family:ui-monospace,Consolas,monospace; font-size:12px; line-height:1.5;"></div>
         </div>
 
@@ -402,7 +400,7 @@
             </div>
             <div id="dash-tree" style="min-height:280px; max-height:360px; overflow-y:auto; font-size:13px;"></div>
             <div id="dash-context-menu" class="hidden" style="position:fixed; background:#1e293b; border:1px solid var(--accent); border-radius:6px; padding:4px; z-index:300; box-shadow:0 4px 12px rgba(0,0,0,0.4);">
-              <button class="danger" type="button" style="width:100%; font-size:12px;" onclick="kickContextSession()">セッション強制切断（Kick）</button>
+              <button class="danger" type="button" style="width:100%; font-size:12px;" onclick="kickContextSession()">セッション強制切断(Kick)</button>
             </div>
           </div>
 
@@ -411,7 +409,7 @@
             <div id="dash-inspector-title" style="font-size:13px; font-weight:600; margin-bottom:6px; color:var(--accent);">サーバー詳細ステータス</div>
             <table style="margin-top:0;">
               <thead>
-                <tr><th style="width:42%;">設定</th><th>数（値）</th></tr>
+                <tr><th style="width:42%;">設定</th><th>数(値)</th></tr>
               </thead>
               <tbody id="dash-inspector-body"></tbody>
             </table>
@@ -420,7 +418,7 @@
       </section>
 
       <section id="SCR-020" class="card screen hidden">
-        <h2>SCR-020 FTPユーザー管理（全ユーザー簡易リスト）</h2>
+        <h2>SCR-020 FTPユーザー管理(全ユーザー簡易リスト)</h2>
         <div class="sticky-table-wrap">
           <table>
             <thead>
@@ -462,18 +460,18 @@
               <label>グループ:<br />
                 <select id="wiz-group-select"></select>
               </label>
-              <input id="wiz-new-group" placeholder="新規グループ名（任意）" size="24" />
+              <input id="wiz-new-group" placeholder="新規グループ名(任意)" size="24" />
             </div>
             <div id="wiz-step-2" class="hidden">
               <p><strong>Step 2: ユーザーレベル選択</strong></p>
-              <label><input type="radio" name="wiz-lvl" value="Root" /> Root - 制限無し：サーバー管理者向け</label><br />
-              <label><input type="radio" name="wiz-lvl" value="Super" /> Super - 最小制限付き：グループ管理者向け</label><br />
-              <label><input type="radio" name="wiz-lvl" value="Normal" checked /> Normal - 中程度の制限付き：通常ユーザー向け（既定）</label><br />
+              <label><input type="radio" name="wiz-lvl" value="Root" /> Root - 制限無し:サーバー管理者向け</label><br />
+              <label><input type="radio" name="wiz-lvl" value="Super" /> Super - 最小制限付き:グループ管理者向け</label><br />
+              <label><input type="radio" name="wiz-lvl" value="Normal" checked /> Normal - 中程度の制限付き:通常ユーザー向け(既定)</label><br />
               <label><input type="radio" name="wiz-lvl" value="Guest" /> Guest - 最大制限付き</label>
             </div>
             <div id="wiz-step-3" class="hidden">
               <p><strong>Step 3: 使用するファイルシステム</strong></p>
-              <label><input type="radio" name="wiz-fs" value="default" checked onchange="toggleWizFs()" /> サーバーVFSの設定を使用（既定：ホームパス / ）</label><br />
+              <label><input type="radio" name="wiz-fs" value="default" checked onchange="toggleWizFs()" /> サーバーVFSの設定を使用(既定:ホームパス / )</label><br />
               <label><input type="radio" name="wiz-fs" value="custom" onchange="toggleWizFs()" /> ユーザー別の設定を使用</label><br />
               <label>ユーザーのホームディレクトリ:<br />
                 <input id="wiz-home" value="/" disabled size="36" />
@@ -483,9 +481,9 @@
               <p><strong>Step 4: その他のオプション</strong></p>
               <label><input type="checkbox" id="wiz-ignore-ip" /> IP チェックを使わない</label><br />
               <label><input type="checkbox" id="wiz-ignore-max" /> 最大ユーザー数制限を無視する</label><br />
-              <label><input type="checkbox" id="wiz-bw-enable" onchange="document.getElementById('wiz-bw-kbps').disabled = !this.checked" /> 帯域制限（KB/s）:</label>
+              <label><input type="checkbox" id="wiz-bw-enable" onchange="document.getElementById('wiz-bw-kbps').disabled = !this.checked" /> 帯域制限(KB/s):</label>
               <input id="wiz-bw-kbps" type="number" value="0" min="0" disabled style="width:100px;" /><br />
-              <label><input type="checkbox" id="wiz-temp-account" /> 一時的なアカウント（3日後に自動的に消去）</label>
+              <label><input type="checkbox" id="wiz-temp-account" /> 一時的なアカウント(3日後に自動的に消去)</label>
             </div>
             <div id="wiz-err" style="color:var(--danger);margin-top:8px;"></div>
             <div class="modal-footer">
@@ -532,7 +530,7 @@
                   <select id="det-user-switch" onchange="switchDetailUser(this.value)"></select>
                   <span class="muted" style="margin-left:8px;">Last logon: <strong id="det-last-online">never</strong></span>
                 </div>
-                <label>パスワード（空欄なら変更なし）:<br /><input id="det-pass" type="password" placeholder="変更する場合のみ入力" size="30" /></label><br />
+                <label>パスワード(空欄なら変更なし):<br /><input id="det-pass" type="password" placeholder="変更する場合のみ入力" size="30" /></label><br />
                 <label>グループ:<br />
                   <select id="det-group-select"></select>
                 </label>
@@ -559,7 +557,7 @@
                   <button class="small" onclick="resetDetailTransferStats()" style="margin-left:8px;">リセット</button>
                 </div>
                 <div>
-                  <strong>IP 許可 / 拒否リスト</strong>（<code>!IP</code> で拒否）:<br />
+                  <strong>IP 許可 / 拒否リスト</strong>(<code>!IP</code> で拒否):<br />
                   <input id="det-ip-input" placeholder="例: 192.168.1.* または !192.168.1.50" size="30" />
                   <button class="small" onclick="addDetailIpPattern()">追加</button>
                   <ul id="det-ip-list" style="margin:6px 0;padding-left:18px;"></ul>
@@ -567,27 +565,27 @@
               </div>
               <div>
                 <p><strong>使用するファイルシステム</strong></p>
-                <label><input type="radio" name="det-fs" value="default" onchange="toggleDetFs()" /> サーバーVFSの設定を使用（ホームパス / ）</label><br />
+                <label><input type="radio" name="det-fs" value="default" onchange="toggleDetFs()" /> サーバーVFSの設定を使用(ホームパス / )</label><br />
                 <label><input type="radio" name="det-fs" value="custom" onchange="toggleDetFs()" /> ユーザー別の設定を使用</label><br />
                 <label>ホーム仮想パス:<br /><input id="det-home" size="34" /></label>
                 <div style="margin-top:12px;">
                   <strong>仮想マウント・ACL 確認</strong>
                   <pre id="det-vfs-summary" style="max-height:180px;"></pre>
-                  <button class="primary" onclick="jumpToAclFromDetail()">ACLマトリクス（SCR-031）へ移動</button>
+                  <button class="primary" onclick="jumpToAclFromDetail()">ACLマトリクス(SCR-031)へ移動</button>
                 </div>
               </div>
             </div>
             <div id="det-err" style="color:var(--danger);margin-top:8px;"></div>
             <div class="modal-footer">
               <button class="small" onclick="closeDetailModal()">キャンセル</button>
-              <button class="primary" onclick="saveDetailModal()">OK（保存）</button>
+              <button class="primary" onclick="saveDetailModal()">OK(保存)</button>
             </div>
           </div>
         </div>
       </section>
 
       <section id="SCR-030" class="card screen hidden">
-        <h2>SCR-030 VFS &amp; マウント管理（RaidenFTPD VFS エディタ）</h2>
+        <h2>SCR-030 VFS &amp; マウント管理(RaidenFTPD VFS エディタ)</h2>
         <div style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
           <!-- Left Pane: Registered Virtual Paths -->
           <div class="card" style="margin-bottom:0;">
@@ -604,10 +602,10 @@
           <div class="card" style="margin-bottom:0;">
             <strong>選択中の仮想パス詳細設定</strong>
             <div style="margin-top:8px;">
-              <label>物理的なパス（<code>;</code> 区切りで複数指定可）:</label>
+              <label>物理的なパス(<code>;</code> 区切りで複数指定可):</label>
               <div class="path-input-row">
                 <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
-                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-op-msg')">＋</button>
+                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-op-msg')">+</button>
               </div>
               <label>仮想的なパス:<br />
                 <input id="vfs-vpath" placeholder="/document" style="width:50%;" />
@@ -623,7 +621,7 @@
             </div>
 
             <div style="margin-top:10px;">
-              <strong>基本アクセス権（個別 ACL 未設定時に適用）</strong>
+              <strong>基本アクセス権(個別 ACL 未設定時に適用)</strong>
               <table>
                 <thead><tr><th>区分</th><th>読み取り</th><th>書き込み</th><th>削除</th><th>リスト</th></tr></thead>
                 <tbody>
@@ -661,7 +659,7 @@
 
             <div style="margin-top:10px;">
               <button class="primary" onclick="testVfsMount()">接続テスト</button>
-              <button class="primary" onclick="saveSelectedMount()">保存（適用）</button>
+              <button class="primary" onclick="saveSelectedMount()">保存(適用)</button>
               <span id="vfs-op-msg" class="muted" style="margin-left:8px;"></span>
             </div>
           </div>
@@ -669,7 +667,7 @@
 
         <!-- Collapsible / Bottom Individual Detailed ACL Section -->
         <details id="vfs-acl-details" open style="margin-top:14px;">
-          <summary style="cursor:pointer;font-weight:bold;">個別ユーザー・グループ詳細 ACL 設定（基本アクセス権より優先）</summary>
+          <summary style="cursor:pointer;font-weight:bold;">個別ユーザー・グループ詳細 ACL 設定(基本アクセス権より優先)</summary>
           <div class="grid-2" style="margin-top:10px;">
             <div class="card">
               <strong>ACL 追加</strong><br />
@@ -706,10 +704,10 @@
             <h3>仮想パス追加ウィザード (<span id="mwiz-step-label">Step 1 / 2</span>)</h3>
             <div id="mwiz-step-1">
               <p><strong>Step 1: 物理的なパスと仮想的なパスの指定</strong></p>
-              <label>物理的なパス（<code>;</code> 区切りで複数パス統合可）:</label>
+              <label>物理的なパス(<code>;</code> 区切りで複数パス統合可):</label>
               <div class="path-input-row">
                 <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
-                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('mwiz-phys', 'mwiz-path-msg')">＋</button>
+                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('mwiz-phys', 'mwiz-path-msg')">+</button>
               </div>
               <div id="mwiz-path-msg" class="muted" style="margin-bottom:6px;"></div>
               <label>仮想的なパス:<br />
@@ -761,7 +759,7 @@
       <section id="SCR-032" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-032 ストレージ Quota（容量制限）管理</h2>
+            <h2 style="margin:0;">SCR-032 ストレージ Quota(容量制限)管理</h2>
             <button type="button" class="primary" onclick="loadQuotas()">一覧更新</button>
           </div>
           <div id="quota-feedback" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:6px;font-size:13px;"></div>
@@ -769,8 +767,8 @@
             <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;">
               <label style="font-size:13px;">対象種別:
                 <select id="q-ptype" onchange="onQuotaPrincipalTypeChanged()">
-                  <option value="User">User（FTP ユーザー）</option>
-                  <option value="Group">Group（FTP グループ）</option>
+                  <option value="User">User(FTP ユーザー)</option>
+                  <option value="Group">Group(FTP グループ)</option>
                 </select>
               </label>
               <label style="font-size:13px;">対象選択:
@@ -820,7 +818,7 @@
 
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-            <h2 style="margin:0;">一時ファイル手動 GC（ガベージコレクション）</h2>
+            <h2 style="margin:0;">一時ファイル手動 GC(ガベージコレクション)</h2>
             <button id="btn-run-temp-gc" type="button" class="primary" onclick="runTempGc()">手動 GC を実行</button>
           </div>
           <p class="muted" style="margin-top:0;margin-bottom:10px;font-size:13px;">
@@ -837,7 +835,7 @@
             </div>
             <div id="gc-error-msg" class="hidden" style="color:#fecaca;font-size:12px;margin-bottom:8px;"></div>
             <details>
-              <summary style="cursor:pointer;color:var(--muted);font-size:12px;">詳細（Raw JSON）を表示</summary>
+              <summary style="cursor:pointer;color:var(--muted);font-size:12px;">詳細(Raw JSON)を表示</summary>
               <pre id="gc-raw-json" style="margin-top:6px;max-height:180px;overflow:auto;"></pre>
             </details>
           </div>
@@ -858,7 +856,7 @@
               <div style="border:1px solid #334155;border-radius:6px;padding:10px;margin-bottom:10px;background:#0b1220;">
                 <label style="font-weight:600;">サーバー待受プロトコル (<code>bindIpFamily</code>):</label>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 10px 0;font-size:13px;">
-                  <label><input type="radio" name="s-bind-family" value="Both" checked onchange="onDualStackBindChanged()" /> IPv4 &amp; IPv6 両方（デフォルト）</label>
+                  <label><input type="radio" name="s-bind-family" value="Both" checked onchange="onDualStackBindChanged()" /> IPv4 &amp; IPv6 両方(デフォルト)</label>
                   <label><input type="radio" name="s-bind-family" value="IPv4" onchange="onDualStackBindChanged()" /> IPv4 のみ</label>
                   <label><input type="radio" name="s-bind-family" value="IPv6" onchange="onDualStackBindChanged()" /> IPv6 のみ</label>
                 </div>
@@ -932,7 +930,7 @@
               </div>
               <div style="margin-top:8px;">
                 <strong>IP チェックセキュリティ:</strong><br />
-                <label><input type="radio" name="s-ipcheck" value="Strict" checked /> 接続中（厳格）</label>
+                <label><input type="radio" name="s-ipcheck" value="Strict" checked /> 接続中(厳格)</label>
                 <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="AfterLogin" /> ログイン後</label>
                 <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="None" /> チェックしない</label>
               </div>
@@ -979,14 +977,14 @@
               <div><label><input type="checkbox" id="s-no-noop" /> NOOP コマンドを無効化</label></div>
               <div><label><input type="checkbox" id="s-crc32" /> アップロードの CRC32 / ハッシュ整合性チェック</label></div>
               <div><label><input type="checkbox" id="s-unauth-files" /> 読み取り許可の無いファイルも一覧表示する</label></div>
-              <div class="muted" style="margin-top:6px;">※ 匿名ユーザー（Anonymous）許可はセキュリティ不変条件に基づき無効固定です。</div>
+              <div class="muted" style="margin-top:6px;">※ 匿名ユーザー(Anonymous)許可はセキュリティ不変条件に基づき無効固定です。</div>
             </div>
           </div>
         </div>
 
         <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">3. 転送量クォータ制御 ＆ マルチ IP 管理</h3>
+          <h3 style="margin-top:0;">3. 転送量クォータ制御 &amp; マルチ IP 管理</h3>
           <div class="grid-2">
             <div>
               <div>
@@ -1022,13 +1020,13 @@
 
         <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定（<code>jinraiftpd-YYYYMMDD.log</code> / <code>jinraiftpd-debug-YYYYMMDD.log</code>）</h3>
+          <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定(<code>jinraiftpd-YYYYMMDD.log</code> / <code>jinraiftpd-debug-YYYYMMDD.log</code>)</h3>
           <div class="grid-2">
             <div>
               <div><label><input type="checkbox" id="s-log-enabled" checked /> ファイルログ出力を有効にする (<code>enableFileLogging</code>)</label></div>
               <div>出力先ディレクトリ (<code>logDirectory</code>): <input id="s-log-dir" value="logs" style="width:200px;" /></div>
               <div>
-                ログ保持期間（古いログの自動削除） (<code>logRetentionDays</code>):
+                ログ保持期間(古いログの自動削除) (<code>logRetentionDays</code>):
                 <select id="s-log-retention">
                   <option value="0" selected>無効 (削除しない)</option>
                   <option value="7">1週間 (7日)</option>
@@ -1051,20 +1049,20 @@
                 </select>
               </div>
               <div>ローテーション上限 (MB, 既定 50): <input id="s-log-maxmb" type="number" value="50" style="width:100px;" /></div>
-              <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>jinraiftpd-YYYYMMDD.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次自動切替で分離出力されます（同日中の上限超過時は <code>.1.log</code> 連番退避）。</div>
+              <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>jinraiftpd-YYYYMMDD.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次自動切替で分離出力されます。同日中の上限超過時は <code>.1.log</code> 連番で退避されます。</div>
             </div>
           </div>
         </div>
 
         <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">5. 管理画面（Web UI / API）待受設定</h3>
+          <h3 style="margin-top:0;">5. 管理画面(Web UI / API)待受設定</h3>
           <div class="grid-2">
             <div>
               <div style="margin-bottom:6px;"><strong>待受 IP アドレスモード (<code>managementBindAddresses</code>):</strong></div>
-              <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="localhost" checked onchange="toggleMgmtBindCustom()" /> ローカルホストのみ（<code>127.0.0.1</code>, <code>::1</code>）【既定・推奨】</label>
-              <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="all" onchange="toggleMgmtBindCustom()" /> すべてのアドレス（<code>0.0.0.0</code>）</label>
-              <label style="display:block;margin-bottom:6px;"><input type="radio" name="s-mgmt-bind-mode" value="custom" onchange="toggleMgmtBindCustom()" /> カスタム指定（複数 IP アドレスをカンマまたは改行区切りで入力）</label>
+              <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="localhost" checked onchange="toggleMgmtBindCustom()" /> ローカルホストのみ(<code>127.0.0.1</code>, <code>::1</code>)【既定・推奨】</label>
+              <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="all" onchange="toggleMgmtBindCustom()" /> すべてのアドレス(<code>0.0.0.0</code>)</label>
+              <label style="display:block;margin-bottom:6px;"><input type="radio" name="s-mgmt-bind-mode" value="custom" onchange="toggleMgmtBindCustom()" /> カスタム指定(複数 IP アドレスをカンマまたは改行区切りで入力)</label>
               <div id="s-mgmt-bind-custom-wrap" class="hidden" style="margin-top:4px;">
                 <textarea id="s-mgmt-bind-custom" rows="3" placeholder="例: 127.0.0.1, 192.168.1.10" style="width:94%;font-family:ui-monospace,Consolas,monospace;"></textarea>
               </div>
@@ -1078,22 +1076,22 @@
                 ※ 設定された待受アドレスまたはポートで起動時バインドに失敗した場合は、ロックアウト防止のため自動的に <code>127.0.0.1:8443</code> へフォールバックします。
               </div>
               <div id="settings-restart-notice" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.14);color:#fde68a;font-weight:600;font-size:13px;">
-                管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。
+                管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。
               </div>
             </div>
           </div>
           <hr style="border-color:var(--border);margin:14px 0;" />
           <div>
-            <h4 style="margin:0 0 8px 0;">管理画面アクセス許可リスト（IP / CIDR / ホスト名）</h4>
+            <h4 style="margin:0 0 8px 0;">管理画面アクセス許可リスト(IP / CIDR / ホスト名)</h4>
             <div style="margin-bottom:8px;font-size:13px;">
               現在の接続元: <code id="s-current-client-ip">-</code>
             </div>
             <label style="display:block;margin-bottom:8px;">
               <input type="checkbox" id="s-mgmt-allow-localhost" checked />
-              ローカルホスト（<code>127.0.0.1</code> / <code>::1</code>）を常に許可する（ロックアウト防止・推奨）
+              ローカルホスト(<code>127.0.0.1</code> / <code>::1</code>)を常に許可する(ロックアウト防止・推奨)
             </label>
             <div id="s-mgmt-acl-wildcard-warn" class="danger-box hidden" style="margin-bottom:8px;">
-              警告: すべてのネットワークからの管理画面アクセスが許可されます（<code>0.0.0.0/0</code> または <code>::/0</code> を含みます）。
+              警告: <code>0.0.0.0/0</code> または <code>::/0</code> が含まれているため、すべてのネットワークからの管理画面アクセスが許可されます。
             </div>
             <textarea id="s-mgmt-allowed-clients" rows="4" oninput="updateMgmtAclWildcardWarning()" placeholder="1行に1エントリを入力&#10;例:&#10;192.168.1.0/24&#10;192.168.1.50&#10;admin-pc.local" style="width:97%;font-family:ui-monospace,Consolas,monospace;"></textarea>
           </div>
@@ -1101,7 +1099,7 @@
 
         <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">6. アカウントロック ＆ 管理画面多重ログイン設定</h3>
+          <h3 style="margin-top:0;">6. アカウントロック &amp; 管理画面多重ログイン設定</h3>
           <div class="grid-2">
             <div>
               <div style="font-weight:600;margin-bottom:6px;">管理画面アカウントロック設定</div>
@@ -1120,9 +1118,9 @@
           <div>
             <div style="font-weight:600;margin-bottom:6px;">管理画面の多重ログイン制御 (<code>adminConcurrentSessionPolicy</code>)</div>
             <select id="s-admin-concurrent-policy" onchange="updateConcurrentPolicyWarning()" style="min-width:340px;">
-              <option value="Allow">許可（複数端末・Web/Desktop 同時ログイン可）【既定】</option>
-              <option value="SingleLatestWins">単一セッション（後勝ち：新しいログイン時に古いセッションを自動切断）</option>
-              <option value="SingleFirstWins">単一セッション（先勝ち：ログイン中は他端末からの新規ログインを拒否）</option>
+              <option value="Allow">許可(複数端末・Web/Desktop 同時ログイン可)【既定】</option>
+              <option value="SingleLatestWins">単一セッション(後勝ち:新しいログイン時に古いセッションを自動切断)</option>
+              <option value="SingleFirstWins">単一セッション(先勝ち:ログイン中は他端末からの新規ログインを拒否)</option>
             </select>
             <div id="s-concurrent-timeout-warn" class="danger-box hidden" style="margin-top:8px;">
               注意: タイムアウトが無限の場合、ブラウザを閉じると再ログインできなくなる可能性があります。
@@ -1131,9 +1129,9 @@
         </div>
 
         <div style="margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(15,23,42,0.45);">
-          <h3 style="margin-top:0;">7. 表示タイムゾーン設定（Display TimeZone）</h3>
+          <h3 style="margin-top:0;">7. 表示タイムゾーン設定(Display TimeZone)</h3>
           <p class="muted" style="margin-top:0;font-size:13px;">
-            DB 内の保存形式（UTC ISO 8601）および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。
+            DB 内の保存形式(UTC ISO 8601)および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。
           </p>
           <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
             <label>表示タイムゾーン:
@@ -1155,8 +1153,8 @@
 
         <div class="action-bar" style="justify-content:flex-end;">
           <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
-          <button class="small" type="button" onclick="loadSettings()">キャンセル（再読み込み）</button>
-          <button id="btn-save-settings" class="primary" type="button" onclick="saveSettings()">OK（保存して即時適用）</button>
+          <button class="small" type="button" onclick="loadSettings()">キャンセル(再読み込み)</button>
+          <button id="btn-save-settings" class="primary" type="button" onclick="saveSettings()">OK(保存して即時適用)</button>
         </div>
         <pre id="settings-out"></pre>
       </section>
@@ -1186,7 +1184,7 @@
               <span id="acme-prog-badge" class="health-badge health-warn">検証実行中...</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="btn-acme-prog-close" class="small" style="padding:5px 10px;" onclick="closeAcmeProgressPanel()">パネルを閉じる（非表示）</button>
+              <button type="button" id="btn-acme-prog-close" class="small" style="padding:5px 10px;" onclick="closeAcmeProgressPanel()">パネルを閉じる(非表示)</button>
               <button type="button" id="btn-acme-prog-clear" class="primary hidden" style="margin:0;padding:5px 12px;font-size:12px;" onclick="clearAcmeVerificationProgress()">ログをクリア</button>
             </div>
           </div>
@@ -1194,7 +1192,7 @@
             この証明書の検証進捗ログはありません
           </div>
           <div id="acme-prog-success-box" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:12px;line-height:1.5;">
-            証明書の発行が完了しました。内容を確認したら「完了ログを閉じる（クリア）」または「ログをクリア」ボタンで削除できます（再読込時は自動的に非表示になります）。
+            証明書の発行が完了しました。内容を確認したら「完了ログを閉じる(クリア)」または「ログをクリア」ボタンで削除できます。再読込時は自動的に非表示になります。
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 12px;font-size:12px;margin-bottom:8px;">
             <div><span class="muted">対象ドメイン:</span> <code id="acme-prog-domain">-</code></div>
@@ -1212,7 +1210,7 @@
           </div>
           <pre id="acme-prog-logs-pre" style="margin:0;max-height:200px;overflow:auto;white-space:pre-wrap;font-size:11px;line-height:1.45;background:#020617;border:1px solid #334155;border-radius:6px;padding:8px;color:#e2e8f0;"></pre>
           <div id="acme-prog-footer-actions" class="acme-prog-footer-actions hidden">
-            <button type="button" id="btn-acme-prog-close-bottom" class="small" style="padding:6px 12px;" onclick="closeAcmeProgressPanel()">パネルを閉じる（非表示）</button>
+            <button type="button" id="btn-acme-prog-close-bottom" class="small" style="padding:6px 12px;" onclick="closeAcmeProgressPanel()">パネルを閉じる(非表示)</button>
             <button type="button" id="btn-acme-prog-clear-bottom" class="primary" style="margin:0;padding:6px 14px;font-size:12px;" onclick="clearAcmeVerificationProgress()">ログをクリア</button>
           </div>
         </div>
@@ -1224,7 +1222,7 @@
             <div class="muted">読み込み中...</div>
           </div>
           <div class="card" style="margin-bottom:0;background:#0f172a;" id="cert-card-mgmt">
-            <h3 style="margin-top:0;color:#38bdf8;">管理画面（Web UI / API）用証明書</h3>
+            <h3 style="margin-top:0;color:#38bdf8;">管理画面(Web UI / API)用証明書</h3>
             <div class="muted">読み込み中...</div>
           </div>
         </div>
@@ -1242,7 +1240,7 @@
                   <th>ドメイン (CN / SAN)</th>
                   <th>発行者</th>
                   <th>取得方式</th>
-                  <th>有効期限（残り日数）</th>
+                  <th>有効期限(残り日数)</th>
                   <th>状態</th>
                   <th>操作</th>
                 </tr>
@@ -1257,7 +1255,7 @@
         <!-- 下段: 証明書の追加・取得 (タブ切替) -->
         <div class="card" style="margin-bottom:0;background:#0f172a;">
           <div class="cert-tab-bar">
-            <button id="cert-tab-btn-acme" type="button" class="cert-tab-btn active" onclick="switchCertTab('acme')">無料証明書を取得（Let's Encrypt / ZeroSSL）</button>
+            <button id="cert-tab-btn-acme" type="button" class="cert-tab-btn active" onclick="switchCertTab('acme')">無料証明書を取得(Let's Encrypt / ZeroSSL)</button>
             <button id="cert-tab-btn-manual" type="button" class="cert-tab-btn" onclick="switchCertTab('manual')">既存証明書を手動インポート</button>
           </div>
 
@@ -1277,10 +1275,10 @@
 
             <!-- 上部ステップインジケーター -->
             <div class="acme-wizard-steps" aria-label="ACME 無料証明書取得ウィザード進行状況">
-              <div id="acme-step-pill-1" class="acme-step-pill active" onclick="jumpAcmeWizardStep(1)">1. CA ＆ 基本情報</div>
+              <div id="acme-step-pill-1" class="acme-step-pill active" onclick="jumpAcmeWizardStep(1)">1. CA &amp; 基本情報</div>
               <div id="acme-step-pill-2" class="acme-step-pill" onclick="jumpAcmeWizardStep(2)">2. 認証方式の選択</div>
               <div id="acme-step-pill-3" class="acme-step-pill" onclick="jumpAcmeWizardStep(3)">3. 方式別の詳細設定</div>
-              <div id="acme-step-pill-4" class="acme-step-pill" onclick="jumpAcmeWizardStep(4)">4. 更新設定 ＆ 確認・実行</div>
+              <div id="acme-step-pill-4" class="acme-step-pill" onclick="jumpAcmeWizardStep(4)">4. 更新設定 &amp; 確認・実行</div>
             </div>
 
             <div id="acme-wiz-error" class="danger-box hidden" style="padding:8px 12px;font-size:13px;"></div>
@@ -1288,18 +1286,18 @@
             <!-- Step 1: CA ＆ 基本情報 -->
             <div id="acme-wiz-step-1">
               <div style="border:1px solid #f59e0b;background:rgba(245,158,11,0.12);color:#fde68a;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
-                <strong>レート制限のご注意:</strong> 動作テスト時は「Let's Encrypt（ステージング）」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効（Revoke）しても本番環境のレート制限はリセットされません。
+                <strong>レート制限のご注意:</strong> 動作テスト時は「Let's Encrypt(ステージング)」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効(Revoke)しても本番環境のレート制限はリセットされません。
               </div>
               <div id="acme-zerossl-warning" class="hidden" role="alert" style="border:1px solid #ef4444;background:rgba(239,68,68,0.14);color:#fecaca;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
-                <strong>ZeroSSL に関するご注意:</strong> ZeroSSL は現在実験的サポートであり、正常に動作する保証がありません（無料枠ではワイルドカード証明書が発行できない等の制限もあります）。本番運用・動作確認には「Let's Encrypt」のご利用を推奨します。
+                <strong>ZeroSSL に関するご注意:</strong> ZeroSSL は現在実験的サポートであり、正常に動作する保証がありません。無料枠ではワイルドカード証明書が発行できない等の制限もあります。本番運用・動作確認には「Let's Encrypt」のご利用を推奨します。
               </div>
               <div class="grid-2">
                 <div>
                   <label>CA プロバイダ:<br />
                     <select id="acme-provider" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
-                      <option value="LetsEncrypt">Let's Encrypt（本番: acme-v02）</option>
-                      <option value="LetsEncryptStaging">Let's Encrypt（ステージング / テスト用）</option>
-                      <option value="ZeroSSL">ZeroSSL（DV90 + EAB 必須 / 実験的・動作保証なし）</option>
+                      <option value="LetsEncrypt">Let's Encrypt(本番: acme-v02)</option>
+                      <option value="LetsEncryptStaging">Let's Encrypt(ステージング / テスト用)</option>
+                      <option value="ZeroSSL">ZeroSSL(DV90 + EAB 必須 / 実験的・動作保証なし)</option>
                       <option value="Custom">カスタム ACME Directory URL</option>
                     </select>
                   </label><br />
@@ -1321,11 +1319,11 @@
                       <div style="font-weight:600;font-size:12px;color:#7dd3fc;margin-bottom:6px;">ZeroSSL EAB 認証情報の自動取得</div>
                       <label style="display:block;font-size:12px;margin-bottom:4px;">
                         <input type="radio" name="acme-zssl-mode" id="acme-zssl-mode-email" value="email" checked onchange="onZeroSslEabModeChanged()" />
-                        メールアドレスで自動取得（アカウント不要・推奨）
+                        メールアドレスで自動取得(アカウント不要・推奨)
                       </label>
                       <label style="display:block;font-size:12px;margin-bottom:6px;">
                         <input type="radio" name="acme-zssl-mode" id="acme-zssl-mode-apikey" value="apiKey" onchange="onZeroSslEabModeChanged()" />
-                        ZeroSSL API キーで自動取得（アカウント紐付け）
+                        ZeroSSL API キーで自動取得(アカウント紐付け)
                       </label>
                       <div id="acme-zssl-apikey-row" class="hidden" style="margin-bottom:6px;">
                         <label style="font-size:12px;">ZeroSSL API キー:<br />
@@ -1346,7 +1344,7 @@
                     <details style="margin-top:8px;border:1px solid var(--border);border-radius:6px;padding:6px 10px;background:#0f172a;">
                       <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#cbd5e1;">ZeroSSL 管理画面から手動で EAB を取得する手順</summary>
                       <ol style="margin:8px 0 4px 18px;padding:0;font-size:12px;line-height:1.6;color:var(--muted);">
-                        <li>ZeroSSL 管理画面（<code>https://app.zerossl.com/</code>）へログインします。</li>
+                        <li>ZeroSSL 管理画面(<code>https://app.zerossl.com/</code>)へログインします。</li>
                         <li>左側メニューの <strong>「Developer」</strong> を開きます。</li>
                         <li>ページ下部の <strong>「EAB Credentials for ACME Clients」</strong> セクションにある <strong>「Generate」</strong> ボタンをクリックします。</li>
                         <li>生成された <strong>EAB KID</strong> と <strong>EAB HMAC Key</strong> をコピーし、上の入力欄へ貼り付けます。</li>
@@ -1357,18 +1355,18 @@
                     <select id="acme-usage" style="width:95%;" onchange="updateAcmeStep4ManagementNotice()">
                       <option value="Ftps">FTPS サーバー用 (Ftps)</option>
                       <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
-                      <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
+                      <option value="Both">FTPS &amp; 管理画面 両方 (Both)</option>
                     </select>
                   </label>
                 </div>
                 <div>
-                  <label>証明書表示名（空欄時は自動命名）:<br />
+                  <label>証明書表示名(空欄時は自動命名):<br />
                     <input id="acme-name" placeholder="例: Let's Encrypt 本番 FTPS" style="width:95%;" />
                   </label><br />
-                  <label>連絡先メールアドレス（必須）:<br />
+                  <label>連絡先メールアドレス(必須):<br />
                     <input id="acme-email" placeholder="admin@example.com" style="width:95%;" />
                   </label><br />
-                  <label>対象ドメイン名（必須・カンマ区切りで複数指定可）:<br />
+                  <label>対象ドメイン名(必須・カンマ区切りで複数指定可):<br />
                     <input id="acme-domains" placeholder="ftp.example.com, files.example.com" style="width:95%;" />
                   </label>
                 </div>
@@ -1377,12 +1375,12 @@
 
             <!-- Step 2: 認証（チャレンジ）方式の選択 -->
             <div id="acme-wiz-step-2" class="hidden">
-              <div class="muted" style="margin-bottom:6px;">サーバーのネットワーク構成に合わせて、ドメイン所有権の確認（チャレンジ）方式を選択してください。</div>
+              <div class="muted" style="margin-bottom:6px;">サーバーのネットワーク構成に合わせて、ドメイン所有権の確認(チャレンジ)方式を選択してください。</div>
               <div class="acme-choice-grid">
                 <label id="acme-card-Http01BuiltIn" class="acme-choice-card selected" onclick="selectAcmeChallenge('Http01BuiltIn')">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <input type="radio" name="acme-challenge-radio" id="acme-radio-Http01BuiltIn" value="Http01BuiltIn" checked onchange="selectAcmeChallenge('Http01BuiltIn')" />
-                    <strong>① HTTP-01（内蔵待受）</strong>
+                    <strong>① HTTP-01(内蔵待受)</strong>
                   </div>
                   <div class="muted" style="margin-top:6px;line-height:1.5;">
                     <strong>推奨環境: 自 PC でポート 80 を受けられる環境向け</strong><br />
@@ -1392,31 +1390,31 @@
                 <label id="acme-card-Http01Webroot" class="acme-choice-card" onclick="selectAcmeChallenge('Http01Webroot')">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <input type="radio" name="acme-challenge-radio" id="acme-radio-Http01Webroot" value="Http01Webroot" onchange="selectAcmeChallenge('Http01Webroot')" />
-                    <strong>② HTTP-01（Webroot / 共有フォルダ配置）</strong>
+                    <strong>② HTTP-01(Webroot / 共有フォルダ配置)</strong>
                   </div>
                   <div class="muted" style="margin-top:6px;line-height:1.5;">
-                    <strong>推奨環境: NAT 内の別 Web サーバ（共有フォルダ配置・リバースプロキシ転送）向け</strong><br />
-                    指定の Webroot（UNC 共有フォルダ可）へ検証ファイルを自動配置・削除、またはリバースプロキシ専用で応答します。
+                    <strong>推奨環境: NAT 内の別 Web サーバ(共有フォルダ配置・リバースプロキシ転送)向け</strong><br />
+                    指定の Webroot(UNC 共有フォルダ可)へ検証ファイルを自動配置・削除、またはリバースプロキシ専用で応答します。
                   </div>
                 </label>
                 <label id="acme-card-Dns01Manual" class="acme-choice-card" onclick="selectAcmeChallenge('Dns01Manual')">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <input type="radio" name="acme-challenge-radio" id="acme-radio-Dns01Manual" value="Dns01Manual" onchange="selectAcmeChallenge('Dns01Manual')" />
-                    <strong>③ DNS-01（手動 TXT レコード登録・2 ステップ）</strong>
+                    <strong>③ DNS-01(手動 TXT レコード登録・2 ステップ)</strong>
                   </div>
                   <div class="muted" style="margin-top:6px;line-height:1.5;">
                     <strong>推奨環境: ポート 80 開放不要・ワイルドカード可・手動 2 ステップ方式</strong><br />
-                    画面に表示される <code>_acme-challenge.&lt;domain&gt;</code> TXT レコードを DNS へ登録した後に検証を実行します（自動更新は非対応）。
+                    画面に表示される <code>_acme-challenge.&lt;domain&gt;</code> TXT レコードを DNS へ登録した後に検証を実行します。自動更新には非対応です。
                   </div>
                 </label>
                 <label id="acme-card-ExternalHook" class="acme-choice-card" onclick="selectAcmeChallenge('ExternalHook')">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <input type="radio" name="acme-challenge-radio" id="acme-radio-ExternalHook" value="ExternalHook" onchange="selectAcmeChallenge('ExternalHook')" />
-                    <strong>④ 外部フックスクリプト（DNS-01 / HTTP-01 自動連携）</strong>
+                    <strong>④ 外部フックスクリプト(DNS-01 / HTTP-01 自動連携)</strong>
                   </div>
                   <div class="muted" style="margin-top:6px;line-height:1.5;">
                     <strong>推奨環境: NAT 内の別 DNS / Web サーバへ自動反映したい環境向け</strong><br />
-                    PowerShell / バッチ / Tera Term マクロ等を呼び出して DNS TXT や Webroot を自動更新します（自動更新対応・ワイルドカード可）。
+                    PowerShell / バッチ / Tera Term マクロ等を呼び出して DNS TXT や Webroot を自動更新します。自動更新対応でワイルドカード証明書も利用できます。
                   </div>
                 </label>
               </div>
@@ -1425,29 +1423,29 @@
             <!-- Step 3: 方式別の詳細設定 -->
             <div id="acme-wiz-step-3" class="hidden">
               <div id="acme-cfg-http-builtin" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">HTTP-01（内蔵待受）設定</h4>
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">HTTP-01(内蔵待受)設定</h4>
                 <label>内蔵 HTTP-01 待受ポート (1〜65535):<br />
                   <input id="acme-http-port" type="number" min="1" max="65535" value="80" style="width:120px;" />
                 </label>
-                <div class="muted" style="margin-top:6px;">認証時のみ一時リスナーを起動し、<code>/.well-known/acme-challenge/{token}</code> へ応答します。ファイアウォール／ルーターでポート 80 をこの PC へ転送してください。</div>
+                <div class="muted" style="margin-top:6px;">認証時のみ一時リスナーを起動し、<code>/.well-known/acme-challenge/{token}</code> へ応答します。ファイアウォール/ルーターでポート 80 をこの PC へ転送してください。</div>
               </div>
 
               <div id="acme-cfg-http-webroot" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">HTTP-01（Webroot / 共有フォルダ配置）設定</h4>
-                <label>Webroot / 共有フォルダパス（例: <code>\\web-pc\webroot</code>）:</label>
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">HTTP-01(Webroot / 共有フォルダ配置)設定</h4>
+                <label>Webroot / 共有フォルダパス(例: <code>\\web-pc\webroot</code>):</label>
                 <div class="path-input-row">
                   <input id="acme-webroot-path" placeholder="例: C:\inetpub\wwwroot または \\web-pc\webroot" />
-                  <button type="button" class="primary" title="サーバー上のフォルダを参照して選択" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-webroot-path', 'cert-op-msg')">＋</button>
+                  <button type="button" class="primary" title="サーバー上のフォルダを参照して選択" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-webroot-path', 'cert-op-msg')">+</button>
                 </div>
-                <label style="display:block;margin-top:8px;"><input type="checkbox" id="acme-reverse-proxy-only" /> リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する</label>
+                <label style="display:block;margin-top:8px;"><input type="checkbox" id="acme-reverse-proxy-only" /> リバースプロキシ転送(Kestrel 内蔵応答)のみを使用する</label>
                 <div class="muted" style="margin-top:6px;">指定パス配下の <code>.well-known/acme-challenge/</code> へ検証ファイルを自動作成し完了後に削除します。</div>
               </div>
 
               <div id="acme-cfg-dns-manual" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">DNS-01（手動 TXT レコード登録・2 ステップ）について</h4>
+                <h4 style="margin:0 0 8px 0;color:#7dd3fc;">DNS-01(手動 TXT レコード登録・2 ステップ)について</h4>
                 <p class="muted" style="margin:0;line-height:1.6;">
                   追加の事前設定はありません。Step 4 で「無料証明書を取得する」を実行すると、登録すべき <code>_acme-challenge.&lt;domain&gt;</code> TXT レコード名と値が表示されます。<br />
-                  ご利用の DNS 管理画面へ TXT レコードを登録したあと、「DNS 登録完了・検証を実行」ボタンを押下して発行を完了してください。（手動方式はバックグラウンド自動更新の対象外です）
+                  ご利用の DNS 管理画面へ TXT レコードを登録したあと、「DNS 登録完了・検証を実行」ボタンを押下して発行を完了してください。(手動方式はバックグラウンド自動更新の対象外です)
                 </p>
               </div>
 
@@ -1472,7 +1470,7 @@
                   <label>クリーンアップフック (cleanup スクリプト・任意):<br />
                     <input id="acme-hook-cleanup" placeholder="例: C:\JinraiFTPD\scripts\acme-cleanup.ps1" style="width:95%;" />
                   </label><br />
-                  <label>追加引数テンプレート（任意）:<br />
+                  <label>追加引数テンプレート(任意):<br />
                     <input id="acme-hook-args" placeholder="例: -Domain {domain} -Value {value}" style="width:95%;" />
                   </label>
                   <div class="muted" style="margin-top:4px;">実行時環境変数: <code>JINRAI_ACME_DOMAIN</code>, <code>JINRAI_ACME_TOKEN</code>, <code>JINRAI_ACME_VALUE</code>, <code>JINRAI_ACME_CHALLENGE_TYPE</code></div>
@@ -1482,12 +1480,12 @@
                 <div id="acme-hook-panel-builder" class="hidden">
                   <label>サンプルテンプレート選択:<br />
                     <select id="acme-hook-template" onchange="renderAcmeHookBuilder()" style="width:95%;">
-                      <option value="WindowsDns">1. DNS-01: Windows DNS サーバー（PowerShell）</option>
-                      <option value="BindNsupdate">2. DNS-01: BIND / Linux DNS（nsupdate 呼び出し PowerShell）</option>
-                      <option value="HttpRemoteTransfer">3. HTTP-01: 別 Web サーバへファイル転送（SMB 共有フォルダ / scp 経由 PowerShell）</option>
-                      <option value="TeraTermHttp01">4. HTTP-01: Tera Term マクロ（別 Linux Web サーバ向け SSH 自動配置・4ファイル）</option>
-                      <option value="TeraTermDns01">5. DNS-01: Tera Term マクロ（別 Linux DNS サーバ向け SSH nsupdate 実行・4ファイル）</option>
-                      <option value="GenericCustom">6. 汎用カスタムテンプレート（PowerShell）</option>
+                      <option value="WindowsDns">1. DNS-01: Windows DNS サーバー(PowerShell)</option>
+                      <option value="BindNsupdate">2. DNS-01: BIND / Linux DNS(nsupdate 呼び出し PowerShell)</option>
+                      <option value="HttpRemoteTransfer">3. HTTP-01: 別 Web サーバへファイル転送(SMB 共有フォルダ / scp 経由 PowerShell)</option>
+                      <option value="TeraTermHttp01">4. HTTP-01: Tera Term マクロ(別 Linux Web サーバ向け SSH 自動配置・4ファイル)</option>
+                      <option value="TeraTermDns01">5. DNS-01: Tera Term マクロ(別 Linux DNS サーバ向け SSH nsupdate 実行・4ファイル)</option>
+                      <option value="GenericCustom">6. 汎用カスタムテンプレート(PowerShell)</option>
                     </select>
                   </label>
 
@@ -1521,17 +1519,17 @@
                       <label>SSH ユーザー名:<br /><input id="acme-hb-tt-user" value="acme" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
                       <label>SSH 認証方式:<br />
                         <select id="acme-hb-tt-auth" onchange="renderAcmeHookBuilder()" style="width:95%;">
-                          <option value="KeyFile">秘密鍵認証（推奨）</option>
-                          <option value="Password">パスワード認証（手動プレースホルダ出力）</option>
+                          <option value="KeyFile">秘密鍵認証(推奨)</option>
+                          <option value="Password">パスワード認証(手動プレースホルダ出力)</option>
                         </select>
                       </label>
                       <label id="acme-hb-tt-key-row">秘密鍵ファイルパス:<br /><input id="acme-hb-tt-keyfile" value="C:\JinraiFTPD\keys\id_ed25519" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
-                      <label>ttpmacro.exe パス（Tera Term 5 既定）:<br />
+                      <label>ttpmacro.exe パス(Tera Term 5 既定):<br />
                         <input id="acme-hb-tt-exe" value="C:\Program Files\teraterm5\ttpmacro.exe" placeholder="例: C:\Program Files\teraterm5\ttpmacro.exe" oninput="renderAcmeHookBuilder()" style="width:95%;" />
-                        <div class="muted">旧版例: <code>C:\Program Files (x86)\teraterm\ttpmacro.exe</code>（実行時は既定候補を自動フォールバック探索します）</div>
+                        <div class="muted">旧版例: <code>C:\Program Files (x86)\teraterm\ttpmacro.exe</code>(実行時は既定候補を自動フォールバック探索します)</div>
                       </label>
                       <label id="acme-hb-tt-webroot-row">リモート Webroot パス:<br /><input id="acme-hb-tt-webroot" value="/var/www/html" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
-                      <label id="acme-hb-tt-tsig-row" class="hidden">リモート TSIG 鍵パス（任意）:<br /><input id="acme-hb-tt-tsig" value="/etc/bind/acme-tsig.key" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label id="acme-hb-tt-tsig-row" class="hidden">リモート TSIG 鍵パス(任意):<br /><input id="acme-hb-tt-tsig" value="/etc/bind/acme-tsig.key" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
                     </div>
                   </div>
 
@@ -1549,10 +1547,10 @@
 
                   <!-- 配置先フォルダ指定 ＆ フック設定へ自動セット -->
                   <div style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px;background:#0f172a;">
-                    <label><strong>サーバー側配置先フォルダ</strong>（各ファイルをダウンロード後に保存するサーバー上のパス）:</label>
+                    <label><strong>サーバー側配置先フォルダ</strong>(各ファイルをダウンロード後に保存するサーバー上のパス):</label>
                     <div class="path-input-row">
                       <input id="acme-hook-deploy-dir" value="C:\JinraiFTPD\scripts" placeholder="例: C:\JinraiFTPD\scripts" />
-                      <button type="button" class="primary" title="サーバー上のフォルダを参照" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-hook-deploy-dir', 'acme-hb-apply-msg')">＋</button>
+                      <button type="button" class="primary" title="サーバー上のフォルダを参照" style="margin:0;padding:5px 10px;" onclick="openFolderBrowser('acme-hook-deploy-dir', 'acme-hb-apply-msg')">+</button>
                       <button type="button" class="primary" style="margin:0;" onclick="applyHookDeployPaths()">配置先パスをフック設定へ自動セット</button>
                     </div>
                     <div id="acme-hb-apply-msg" class="muted" style="margin-top:4px;"></div>
@@ -1570,7 +1568,7 @@
                 <h4 style="margin:0 0 8px 0;color:#7dd3fc;">自動更新・適用オプション</h4>
                 <label><input type="checkbox" id="acme-auto-renew" checked /> 有効期限の</label>
                 <input id="acme-renew-days" type="number" min="1" max="90" value="30" style="width:65px;" /> 日前にバックグラウンド自動更新する
-                <span id="acme-auto-renew-note" class="muted hidden">（手動 DNS-01 は自動更新不可）</span><br />
+                <span id="acme-auto-renew-note" class="muted hidden">(手動 DNS-01 は自動更新不可)</span><br />
                 <label style="display:inline-block;margin-top:6px;"><input type="checkbox" id="acme-apply-now" checked onchange="updateAcmeStep4ManagementNotice()" /> 取得完了後すぐに適用する</label>
               </div>
               <div style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);margin-bottom:12px;">
@@ -1598,14 +1596,14 @@
 
             <!-- DNS-01 手動ステップ 2 待機パネル -->
             <div id="acme-pending-dns-box" class="card hidden" style="margin-top:12px;border-color:#f59e0b;background:rgba(245,158,11,0.08);">
-              <h4 style="margin-top:0;color:#fde68a;">DNS-01 手動チャレンジ待機中（ステップ 2）</h4>
+              <h4 style="margin-top:0;color:#fde68a;">DNS-01 手動チャレンジ待機中(ステップ 2)</h4>
               <p class="muted" style="margin-top:0;">以下の TXT レコードを DNS サーバーへ登録し、反映後に「DNS 登録完了・検証を実行」を押してください。</p>
               <div id="acme-pending-dns-list"></div>
 
               <!-- BIND9 ゾーンファイル形式（コピペ用） -->
               <div style="margin-top:10px;border:1px solid var(--border);border-radius:6px;padding:10px;background:#0f172a;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-                  <strong style="font-size:13px;color:#7dd3fc;">BIND9 ゾーンファイル形式（コピペ用）</strong>
+                  <strong style="font-size:13px;color:#7dd3fc;">BIND9 ゾーンファイル形式(コピペ用)</strong>
                   <button type="button" class="small" style="background:#0284c7;padding:4px 10px;" onclick="copyPendingDnsBind9Block()">BIND9 形式でコピー</button>
                 </div>
                 <pre id="acme-pending-dns-bind9-code" style="margin:0;white-space:pre;overflow-x:auto;font-size:12px;line-height:1.5;color:#86efac;"></pre>
@@ -1618,7 +1616,7 @@
               </div>
 
               <div id="acme-dns-verifying-box" class="hidden" style="margin-top:10px;padding:8px 12px;border:1px solid #38bdf8;border-radius:6px;background:rgba(2,132,199,0.16);color:#bae6fd;font-size:13px;">
-                DNS 反映と ACME 検証を実行中...（CA 応答待機のため最大 90〜120 秒かかる場合があります）
+                DNS 反映と ACME 検証を実行中...(CA 応答待機のため最大 90〜120 秒かかる場合があります)
               </div>
               <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <button type="button" id="btn-acme-complete-dns" class="primary" onclick="completeActivePendingDns()">DNS 登録完了・検証を実行</button>
@@ -1636,7 +1634,7 @@
                   <select id="c-usage" style="width:95%;">
                     <option value="Ftps">FTPS サーバー用 (Ftps)</option>
                     <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
-                    <option value="Both">FTPS ＆ 管理画面 両方 (Both)</option>
+                    <option value="Both">FTPS &amp; 管理画面 両方 (Both)</option>
                   </select>
                 </label><br />
                 <label><input type="checkbox" id="c-apply" checked /> 登録後すぐに適用する</label><br />
@@ -1660,7 +1658,7 @@
               <div>
                 <div class="card" style="background:var(--bg);margin-bottom:0;">
                   <h4 style="margin-top:0;">インポート証明書プレビュー</h4>
-                  <div id="cert-manual-preview" class="muted">PEM 証明書を読み込むか貼り付けると、ドメイン名（CN / SAN）・発行者・有効期限・秘密鍵整合性をここに表示します。</div>
+                  <div id="cert-manual-preview" class="muted">PEM 証明書を読み込むか貼り付けると、ドメイン名(CN / SAN)・発行者・有効期限・秘密鍵整合性をここに表示します。</div>
                 </div>
               </div>
             </div>
@@ -1718,7 +1716,7 @@
           </table>
         </div>
         <hr style="border-color:var(--border);margin:16px 0;" />
-        <h3>パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）</h3>
+        <h3>パスキー管理(WebAuthn / FIDO2:Windows Hello・物理セキュリティキー)</h3>
         <div id="passkeys-ip-notice" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
           パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。
         </div>
@@ -1756,7 +1754,7 @@
 
         <div id="audit-verify-card" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;background:rgba(15,23,42,0.55);">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
-            <strong id="audit-verify-status">整合性検証: 未実行（上の「ハッシュチェーン整合性検証を実行」を押してください）</strong>
+            <strong id="audit-verify-status">整合性検証: 未実行(上の「ハッシュチェーン整合性検証を実行」を押してください)</strong>
             <span id="audit-verify-meta" class="muted" style="font-size:12px;"></span>
           </div>
           <div id="audit-verify-detail" class="muted" style="margin-top:6px;font-size:12px;word-break:break-all;"></div>
@@ -1775,18 +1773,18 @@
             </label>
             <button type="button" class="small" onclick="setAuditQuickRange('today')">当日</button>
             <button type="button" class="small" onclick="setAuditQuickRange('7d')">直近7日間</button>
-            <button type="button" class="small" onclick="setAuditQuickRange('all')">全期間（クリア）</button>
+            <button type="button" class="small" onclick="setAuditQuickRange('all')">全期間(クリア)</button>
             <span id="audit-count-label" class="muted" style="margin-left:auto;font-size:12px;">0 件</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             <label style="font-size:12px;">カテゴリ:
               <select id="audit-filter-category" onchange="onAuditFilterChanged()">
                 <option value="ALL">すべて</option>
-                <option value="AUTH">AUTH（認証・MFA・セッション）</option>
-                <option value="SETTINGS">SETTINGS（サーバー設定・TLS・ACL）</option>
-                <option value="USER">USER（ユーザー・グループ）</option>
-                <option value="VFS">VFS（マウント・権限・クォータ・GC）</option>
-                <option value="OTHER">OTHER（その他）</option>
+                <option value="AUTH">AUTH(認証・MFA・セッション)</option>
+                <option value="SETTINGS">SETTINGS(サーバー設定・TLS・ACL)</option>
+                <option value="USER">USER(ユーザー・グループ)</option>
+                <option value="VFS">VFS(マウント・権限・クォータ・GC)</option>
+                <option value="OTHER">OTHER(その他)</option>
               </select>
             </label>
             <label style="font-size:12px;">結果:
@@ -1833,7 +1831,7 @@
 
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;">
           <button id="btn-audit-prev" type="button" class="small" onclick="changeAuditPage(-1)" disabled>◀ 前へ</button>
-          <span id="audit-pagination-info" class="muted" style="font-size:12px;">全 0 件（ページ 0 / 0）</span>
+          <span id="audit-pagination-info" class="muted" style="font-size:12px;">全 0 件(ページ 0 / 0)</span>
           <button id="btn-audit-next" type="button" class="small" onclick="changeAuditPage(1)" disabled>次へ ▶</button>
         </div>
 
@@ -1853,7 +1851,7 @@
       <section id="SCR-050" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-050 バージョン ＆ システム情報</h2>
+            <h2 style="margin:0;">SCR-050 バージョン &amp; システム情報</h2>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="small" onclick="loadSystemInfo()">最新情報に更新</button>
               <button type="button" class="primary" onclick="copySystemEnvironmentInfo()">環境情報をコピー</button>
@@ -1872,52 +1870,52 @@
         </div>
 
         <div class="card">
-          <h3 style="margin-top:0;">各メニューの使い方（Tips）</h3>
+          <h3 style="margin-top:0;">各メニューの使い方(Tips)</h3>
           <details open style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-010 ダッシュボード（ライブ監視・システムログ・切断制御）</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-010 ダッシュボード(ライブ監視・システムログ・切断制御)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              上部ペインで <code>INFO</code> 以上のシステムログをリアルタイム確認できます（<code>DEBUG/TRACE</code> はファイルログへ自動分離）。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、右クリックまたは操作ボタンから強制切断（Kick）できます。
+              上部ペインで <code>INFO</code> 以上のシステムログをリアルタイム確認でき、<code>DEBUG/TRACE</code> はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、右クリックまたは操作ボタンから強制切断(Kick)できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント ＆ ACL</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント &amp; ACL</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。ユーザー／グループ単位の詳細権限（Read/List/Write/Delete/Rename/Mkdir）、3 日間一時アカウント、およびロック解除もここから操作できます。
+              マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3 日間一時アカウント、およびロック解除もここから操作できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-032 ストレージ Quota ＆ 一時ファイル手動 GC</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-032 ストレージ Quota &amp; 一時ファイル手動 GC</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              対象ユーザー／グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット（<code>100 MB</code>〜<code>100 GB</code>）で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
+              対象ユーザー/グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット(<code>100 MB</code>〜<code>100 GB</code>)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-040 サーバー設定（待受設定・ACL・ロック・多重ログイン・表示タイムゾーン）</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-040 サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です（起動時バインド失敗時は自動的に <code>127.0.0.1:8443</code> へフォールバック）。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御（<code>Allow</code> / 後勝ち / 先勝ち）、表示タイムゾーンは保存後即時に反映されます。
+              管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。起動時バインド失敗時は自動的に <code>127.0.0.1:8443</code> へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(<code>Allow</code> / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-042 管理者＆認証資格情報（TOTP・パスキー・アクティブセッション）</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-042 管理者&amp;認証資格情報(TOTP・パスキー・アクティブセッション)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              TOTP（認証アプリ＋バックアップコード）に加えて、Windows Hello や YubiKey 等のパスキー（FIDO2 / WebAuthn）を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
+              TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
             </p>
           </details>
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-043 監査ログビューア ＆ ハッシュチェーン検証</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-043 監査ログビューア &amp; ハッシュチェーン検証</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り（既定 50 件）で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
+              初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
             </p>
           </details>
         </div>
 
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-            <h3 style="margin:0;">CLI 保守・緊急復旧コマンド早見表（VirtualFTP.Host.exe）</h3>
+            <h3 style="margin:0;">CLI 保守・緊急復旧コマンド早見表(VirtualFTP.Host.exe)</h3>
             <span id="cli-copy-msg" class="muted" style="color:var(--accent);"></span>
           </div>
           <p class="muted" style="margin-top:0;font-size:12px;">
-            全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、管理 API ではなくサーバーコンソールから以下を実行してください（実行時はサーバー本体は起動しません）。
+            全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、管理 API ではなくサーバーコンソールから以下を実行してください。実行時はサーバー本体は起動しません。
           </p>
           <div class="sticky-table-wrap compact">
             <table>
@@ -1956,7 +1954,7 @@
                 </tr>
                 <tr>
                   <td><code>VirtualFTP.Host.exe --data-dir &lt;パス&gt;</code></td>
-                  <td>指定したデータディレクトリ（DB・証明書・トークン格納先）でサーバーを起動します。</td>
+                  <td>指定したデータディレクトリ(DB・証明書・トークン格納先)でサーバーを起動します。</td>
                   <td><button type="button" class="small" onclick="copyCliCommand('VirtualFTP.Host.exe --data-dir <パス>')">コピー</button></td>
                 </tr>
               </tbody>
@@ -1967,14 +1965,14 @@
         <div class="card">
           <h3 style="margin-top:0;">接続・セキュリティの注意点</h3>
           <ul style="margin:6px 0 0 18px;padding:0;line-height:1.7;font-size:13px;">
-            <li><strong>パスキー（WebAuthn / FIDO2）のアクセス先制約:</strong> ブラウザ仕様上、IP アドレス直接指定（例: <code>https://127.0.0.1:8443/</code> や LAN IP）ではパスキーを利用できません。必ず <code>https://localhost:8443/</code> または有効なドメイン名（HTTPS）でアクセスしてください。</li>
-            <li><strong>FTPS パッシブモード（PASV）ポートの開放:</strong> ファイアウォール／ルーターでは制御ポート（Explicit <code>21</code> / Implicit <code>990</code> 等）だけでなく、設定された PASV ポート範囲（既定 <code>50000〜50100</code>）の開放が必要です。</li>
+            <li><strong>パスキー(WebAuthn / FIDO2)のアクセス先制約:</strong> ブラウザ仕様上、IP アドレス直接指定(例: <code>https://127.0.0.1:8443/</code> や LAN IP)ではパスキーを利用できません。必ず <code>https://localhost:8443/</code> または有効なドメイン名(HTTPS)でアクセスしてください。</li>
+            <li><strong>FTPS パッシブモード(PASV)ポートの開放:</strong> ファイアウォール/ルーターでは制御ポート(Explicit <code>21</code> / Implicit <code>990</code> 等)だけでなく、設定された PASV ポート範囲(既定 <code>50000〜50100</code>)の開放が必要です。</li>
             <li><strong>自己署名証明書と初期ローカルホスト限定バインド:</strong> 初回構築時の管理画面はセキュリティ保護のため <code>127.0.0.1</code> / <code>::1</code> のみ待ち受けます。リモート管理を行う場合は自己署名証明書または正式な証明書をクライアントへ信頼登録した上で、<code>SCR-040</code> で待受アドレスおよび IP/CIDR アクセス許可リストを構成してください。</li>
           </ul>
         </div>
 
         <div class="card">
-          <h3 style="margin-top:0;">OSS ライセンス ＆ 謝辞</h3>
+          <h3 style="margin-top:0;">OSS ライセンス &amp; 謝辞</h3>
           <div class="sticky-table-wrap compact">
             <table>
               <thead>
@@ -1991,7 +1989,7 @@
                 <tr><td><strong>Entity Framework Core / Microsoft.Data.Sqlite / Npgsql</strong></td><td><code>MIT / PostgreSQL</code></td><td>SQLite WAL / PostgreSQL データ永続化層</td></tr>
                 <tr><td><strong>Fido2 / Fido2.AspNet (Fido2NetLib)</strong></td><td><code>MIT</code></td><td>WebAuthn / FIDO2 パスキーチャレンジ検証</td></tr>
                 <tr><td><strong>FluentValidation / QRCoder / BouncyCastle.Cryptography</strong></td><td><code>Apache-2.0 / MIT</code></td><td>設定検証・TOTP QR コード生成・X.509/TLS 暗号処理</td></tr>
-                <tr><td><strong>Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)</strong></td><td><code>MIT / Apache-2.0</code></td><td>高速非同期 FTP/FTPS データプレーンエンジン ＆ IPC</td></tr>
+                <tr><td><strong>Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)</strong></td><td><code>MIT / Apache-2.0</code></td><td>高速非同期 FTP/FTPS データプレーンエンジン &amp; IPC</td></tr>
               </tbody>
             </table>
           </div>
@@ -2018,11 +2016,11 @@
       <div id="fb-list" style="border:1px solid var(--border);border-radius:6px;background:var(--bg);max-height:44vh;min-height:220px;overflow-y:auto;"></div>
       <div style="margin-top:10px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#0f172a;font-size:13px;">
         <span class="muted">選択中のパス: </span>
-        <code id="fb-selected-path" style="color:#86efac;">（未選択）</code>
+        <code id="fb-selected-path" style="color:#86efac;">(未選択)</code>
       </div>
       <div class="modal-footer">
         <button type="button" class="small" style="padding:6px 14px;" onclick="closeFolderBrowser()">キャンセル</button>
-        <button id="fb-btn-ok" type="button" class="primary" onclick="confirmFolderBrowser()" disabled>OK（追加）</button>
+        <button id="fb-btn-ok" type="button" class="primary" onclick="confirmFolderBrowser()" disabled>OK(追加)</button>
       </div>
     </div>
   </div>
@@ -2030,15 +2028,15 @@
   <!-- Certificate Revoke Confirmation Modal -->
   <div id="cert-revoke-modal" class="modal-backdrop hidden" style="z-index:165;" role="dialog" aria-modal="true" aria-labelledby="revoke-modal-title">
     <div class="modal-box" style="width:520px;">
-      <h3 id="revoke-modal-title" style="margin-top:0;color:#fecaca;">ACME 証明書の失効（Revoke）</h3>
+      <h3 id="revoke-modal-title" style="margin-top:0;color:#fecaca;">ACME 証明書の失効(Revoke)</h3>
       <p id="revoke-modal-desc" style="font-size:13px;line-height:1.6;">対象証明書を CA へ失効通知します。失効後は元に戻せず、新しい証明書に切り替えるまで TLS 接続に使用できなくなります。</p>
       <div style="margin-bottom:10px;">
         <label>失効理由 (RFC 5280):<br />
           <select id="revoke-reason" style="width:100%;">
-            <option value="Unspecified">0: Unspecified（理由指定なし）</option>
-            <option value="KeyCompromise">1: KeyCompromise（秘密鍵の漏洩・侵害）</option>
-            <option value="Superseded">4: Superseded（新しい証明書へ置換済み）</option>
-            <option value="CessationOfOperation">5: CessationOfOperation（運用停止・廃止）</option>
+            <option value="Unspecified">0: Unspecified(理由指定なし)</option>
+            <option value="KeyCompromise">1: KeyCompromise(秘密鍵の漏洩・侵害)</option>
+            <option value="Superseded">4: Superseded(新しい証明書へ置換済み)</option>
+            <option value="CessationOfOperation">5: CessationOfOperation(運用停止・廃止)</option>
           </select>
         </label>
       </div>
@@ -2069,7 +2067,7 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-12-06
+     * @updated 2026-12-07
      */
     let accessToken = '';
     let isInitialized = false;
@@ -2081,9 +2079,24 @@
     let certReloadToastTimer = null;
     let healthTimer = null;
     let healthCheckInFlight = false;
+    let currentUsername = '';
     let currentRole = 'Guest';
     let principalNameMap = {};
     let currentLoginHasPasskeys = false;
+
+    /**
+     * [updateHeaderUserStatus] 画面右上の認証状態表示を更新します（未ログイン時は「未ログイン」、ログイン後は「ID: ユーザーID」）。
+     * @param {string} [usernameOverride] - ブートストラップ途中など一時的に表示するユーザー名
+     * @returns {void} なし
+     */
+    function updateHeaderUserStatus(usernameOverride) {
+      const el = document.getElementById('status-user');
+      if (!el) return;
+      const resolved = typeof usernameOverride === 'string'
+        ? usernameOverride.trim()
+        : (isAuthenticated ? (currentUsername || '').trim() : '');
+      el.textContent = resolved ? `ID: ${resolved}` : '未ログイン';
+    }
     /**
      * [v] 指定した ID の DOM 入力要素から value プロパティを取得します。
      * @param {string} id - 対象の要素 ID
@@ -2229,7 +2242,7 @@
       if (healthEl) {
         healthEl.classList.remove('health-ok', 'health-error');
         healthEl.classList.add('health-warn');
-        healthEl.textContent = 'Host: TLS切替完了（再読込推奨）';
+        healthEl.textContent = 'Host: TLS切替完了(再読込推奨)';
       }
     }
 
@@ -2265,7 +2278,7 @@
       }
       const isStaging = v('acme-provider') === 'LetsEncryptStaging';
       noteEl.textContent = isStaging
-        ? "※ 管理画面の証明書が切り替わるため、取得完了後にページの再読み込みやブラウザでのステージング証明書確認が必要になる場合があります（Let's Encrypt ステージング環境のためブラウザでは警告が表示されます）。"
+        ? "※ 管理画面の証明書が切り替わるため、取得完了後にページの再読み込みやブラウザでのステージング証明書確認が必要になる場合があります。Let's Encrypt ステージング環境のため、ブラウザでは警告が表示されます。"
         : '※ 管理画面の証明書が切り替わるため、取得完了後にページの再読み込みやブラウザの証明書確認が必要になる場合があります。';
       noteEl.classList.remove('hidden');
     }
@@ -2348,9 +2361,9 @@
         accessToken = '';
         isInitialized = false;
         isAuthenticated = false;
+        currentUsername = '';
         currentRole = 'Guest';
-        document.getElementById('status-user').textContent = '未ログイン';
-        document.getElementById('status-role').textContent = 'Guest';
+        updateHeaderUserStatus();
         updateSidebar();
         showScreen('SCR-002');
         scheduleHealthCheck();
@@ -2441,7 +2454,7 @@
       if (msgEl) msgEl.textContent = 'サーバーへの再接続を確認しています…';
       await runHealthCheck();
       if (!isServerConnected && msgEl) {
-        msgEl.textContent = 'サーバーとの接続が切断されました。再接続を待機しています…（3秒ごとに自動再試行）';
+        msgEl.textContent = 'サーバーとの接続が切断されました。再接続を待機しています…(3秒ごとに自動再試行)';
       }
     }
 
@@ -2498,13 +2511,13 @@
      * @returns {void} なし
      * @note 自動更新タイマーを停止し、パスワードと TOTP 入力欄をクリアします
      */
-    function handleSessionExpired(reason = 'セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。') {
+    function handleSessionExpired(reason = 'セッションが終了しました。タイムアウト、強制ログアウト、またはサーバー再起動が発生した可能性があります。') {
       accessToken = '';
       isAuthenticated = false;
       isInitialized = true;
+      currentUsername = '';
       currentRole = 'Guest';
-      document.getElementById('status-user').textContent = '未ログイン';
-      document.getElementById('status-role').textContent = 'Guest';
+      updateHeaderUserStatus();
       resetMfaUiState();
       document.getElementById('login-pass').value = '';
       toggleDashboardAuto();
@@ -2527,9 +2540,9 @@
       accessToken = '';
       isAuthenticated = false;
       isInitialized = true;
+      currentUsername = '';
       currentRole = 'Guest';
-      document.getElementById('status-user').textContent = '未ログイン';
-      document.getElementById('status-role').textContent = 'Guest';
+      updateHeaderUserStatus();
       resetMfaUiState();
       document.getElementById('login-pass').value = '';
       document.getElementById('login-out').textContent = '';
@@ -2619,7 +2632,7 @@
         || path.startsWith('/api/v1/auth/passkey/')
         || path.startsWith('/api/v1/auth/pubkey/');
       if (res.status === 401 && isAuthenticated && !isPublicAuthPath) {
-        handleSessionExpired('セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。');
+        handleSessionExpired('セッションが終了しました。タイムアウト、強制ログアウト、またはサーバー再起動が発生した可能性があります。');
       }
 
       return { ok: res.ok, status: res.status, statusText: res.statusText, data: parsed };
@@ -2744,8 +2757,8 @@
       const nextBtn = document.getElementById('btn-s1-next');
       if (nextBtn) {
         nextBtn.textContent = setupRegisteredPasskeys.length > 0
-          ? '次へ（Step 2: FTP 初期グループ作成） >'
-          : 'スキップして次へ（Step 2: FTP 初期グループ作成） >';
+          ? '次へ(Step 2: FTP 初期グループ作成) >'
+          : 'スキップして次へ(Step 2: FTP 初期グループ作成) >';
       }
       if (!notice || !regBtn) return false;
       if (isIpAccessHost()) {
@@ -2755,7 +2768,7 @@
         return false;
       }
       if (!window.PublicKeyCredential) {
-        notice.textContent = '現在の環境ではブラウザ WebAuthn API を利用できません。HTTPS（localhost またはドメイン名）でアクセスするか、スキップして次へ進んでください。';
+        notice.textContent = '現在の環境ではブラウザ WebAuthn API を利用できません。HTTPS(localhost またはドメイン名)でアクセスするか、スキップして次へ進んでください。';
         notice.classList.remove('hidden');
         regBtn.disabled = true;
         return false;
@@ -2819,7 +2832,7 @@
           }));
         }
 
-        if (msgEl) msgEl.textContent = '認証器（Windows Hello / セキュリティキー）での承認をお待ちしています...';
+        if (msgEl) msgEl.textContent = '認証器(Windows Hello / セキュリティキー)での承認をお待ちしています...';
         const credential = await navigator.credentials.create({ publicKey });
         if (!credential) {
           if (msgEl) msgEl.textContent = 'パスキー登録がキャンセルされました。';
@@ -2851,7 +2864,7 @@
         }
         document.getElementById('bs-passkey-device-name').value = '';
         await loadBootstrapPasskeys();
-        if (msgEl) msgEl.textContent = `✓ パスキー「${deviceName}」を登録しました（続けて予備キーを追加するか Step 2 へ進めます）。`;
+        if (msgEl) msgEl.textContent = `✓ パスキー「${deviceName}」を登録しました。続けて予備キーを追加するか、Step 2 へ進めます。`;
       } catch (err) {
         if (msgEl) msgEl.textContent = 'パスキー登録がキャンセルされたか失敗しました: ' + (err && err.message ? err.message : String(err));
       }
@@ -2886,9 +2899,9 @@
         setupStep1Authenticated = true;
         document.getElementById('bs-pass').value = '';
         document.getElementById('bs-verify-totp').value = '';
-        document.getElementById('status-user').textContent = authData.username;
-        document.getElementById('status-role').textContent = authData.role || 'SuperAdmin';
+        currentUsername = (authData.username || '').trim();
         currentRole = authData.role || 'SuperAdmin';
+        updateHeaderUserStatus(currentUsername);
         document.getElementById('bs-totp-verify-box').classList.add('hidden');
         document.getElementById('bs-step1-post-mfa').classList.remove('hidden');
         updateBootstrapPasskeyUi();
@@ -3100,9 +3113,9 @@
         if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
       }
       const banner = document.getElementById('setup-summary-banner');
-      banner.innerHTML = `<strong>初期セットアップ完了サマリー</strong>：接続先ポート <code>${esc(ftpPort)}</code> / FTP管理ユーザー <code>${esc(setupFtpUsername)}</code> / 仮想ルート <code>/</code> 物理パス <code>${esc(setupRootPhysPath)}</code>`;
+      banner.innerHTML = `<strong>初期セットアップ完了サマリー</strong>:接続先ポート <code>${esc(ftpPort)}</code> / FTP管理ユーザー <code>${esc(setupFtpUsername)}</code> / 仮想ルート <code>/</code> 物理パス <code>${esc(setupRootPhysPath)}</code>`;
       banner.classList.remove('hidden');
-      setAuth(document.getElementById('status-user').textContent || 'superadmin', currentRole || 'SuperAdmin');
+      setAuth(currentUsername || 'superadmin', currentRole || 'SuperAdmin');
     }
 
     /**
@@ -3311,10 +3324,10 @@
     function setAuth(u, r) {
       isInitialized = true;
       isAuthenticated = true;
+      currentUsername = (u || '').trim();
       currentRole = r || 'Auditor';
       showLoginNotice('');
-      document.getElementById('status-user').textContent = u;
-      document.getElementById('status-role').textContent = currentRole;
+      updateHeaderUserStatus();
       updateSidebar();
       showScreen('SCR-010');
       loadDisplayTimeZonePreference().finally(() => {
@@ -3833,14 +3846,14 @@
      */
     function formatLockBadgeHtml(isLocked, lockedUntilUtc) {
       if (!isLocked) return '<span class="muted">正常</span>';
-      let label = 'ロック中（無期限）';
+      let label = 'ロック中(無期限)';
       if (lockedUntilUtc) {
         const ms = new Date(lockedUntilUtc).getTime() - Date.now();
         if (ms <= 0) return '<span class="muted">正常</span>';
         const totalMin = Math.max(1, Math.ceil(ms / 60000));
         const hrs = Math.floor(totalMin / 60);
         const mins = totalMin % 60;
-        label = `ロック中（残り ${hrs}時間${mins}分）`;
+        label = `ロック中(残り ${hrs}時間${mins}分)`;
       }
       return `<span style="display:inline-block;background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:2px 6px;font-size:11px;font-weight:600;">${esc(label)}</span>`;
     }
@@ -4686,7 +4699,7 @@
       const entries = folderBrowserState.entries || [];
       if (entries.length === 0) {
         const emptyMsg = folderBrowserState.currentPath
-          ? 'サブフォルダがありません（現在のフォルダを追加する場合は「OK（追加）」を押してください）'
+          ? 'サブフォルダがありません(現在のフォルダを追加する場合は「OK(追加)」を押してください)'
           : '利用可能なドライブが見つかりませんでした';
         listEl.innerHTML = `<div class="muted" style="padding:14px;">${esc(emptyMsg)}</div>`;
         return;
@@ -4746,7 +4759,7 @@
         pathEl.textContent = sp;
         okBtn.disabled = false;
       } else {
-        pathEl.textContent = '（未選択）';
+        pathEl.textContent = '(未選択)';
         okBtn.disabled = true;
       }
     }
@@ -5299,7 +5312,7 @@
         return;
       }
       const name = resolveQuotaPrincipalName(principalType, principalId);
-      showQuotaFeedback(`「${name}」の Quota 上限（${formatStorageBytes(maxBytes, true)}）を保存しました。`, false);
+      showQuotaFeedback(`「${name}」の Quota 上限(${formatStorageBytes(maxBytes, true)})を保存しました。`, false);
       await loadQuotas();
     }
 
@@ -6003,7 +6016,7 @@
         return `<span class="health-badge health-error">期限切れ (${days}日)</span>`;
       }
       if (days < 30) {
-        return `<span class="health-badge health-warn">残り ${days} 日（更新推奨）</span>`;
+        return `<span class="health-badge health-warn">残り ${days} 日(更新推奨)</span>`;
       }
       return `<span class="health-badge health-ok">残り ${days} 日</span>`;
     }
@@ -6034,7 +6047,7 @@
       const el = document.getElementById(elementId);
       if (!el) return;
       if (!card) {
-        el.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">${esc(title)}</h3><div class="muted">未設定（適用中の証明書はありません）</div>`;
+        el.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">${esc(title)}</h3><div class="muted">未設定(適用中の証明書はありません)</div>`;
         return;
       }
       const domainsText = (card.domains && card.domains.length > 0) ? card.domains.join(', ') : (card.subject || '-');
@@ -6083,13 +6096,13 @@
       const ov = cachedCertOverview;
       if (!ov) return;
       renderActiveCertCard('cert-card-ftps', 'FTPS サーバー用アクティブ証明書', ov.activeFtps);
-      renderActiveCertCard('cert-card-mgmt', '管理画面（Web UI / API）用アクティブ証明書', ov.activeManagement);
+      renderActiveCertCard('cert-card-mgmt', '管理画面(Web UI / API)用アクティブ証明書', ov.activeManagement);
 
       const tbody = document.getElementById('cert-tbody');
       if (!tbody) return;
       const items = Array.isArray(ov.items) ? ov.items : [];
       if (items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="muted">登録済みの証明書はありません（上段の規定自己署名証明書で稼働中）</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の規定自己署名証明書で稼働中)</td></tr>';
         return;
       }
 
@@ -6283,7 +6296,7 @@
       const resumeEl = document.getElementById('acme-wiz-resume-banner');
       if (resumeEl) {
         if (acmeWizardResumedUtc) {
-          resumeEl.textContent = `前回の作業途中から再開しています（最終保存: ${formatDisplayDateTime(acmeWizardResumedUtc, 'datetime-sec')}）`;
+          resumeEl.textContent = `前回の作業途中から再開しています(最終保存: ${formatDisplayDateTime(acmeWizardResumedUtc, 'datetime-sec')})`;
           resumeEl.classList.remove('hidden');
         } else {
           resumeEl.textContent = '';
@@ -6811,7 +6824,7 @@
               : '検証実行中...';
       }
 
-      const clearLabel = status === 'Succeeded' ? '完了ログを閉じる（クリア）' : 'ログをクリア';
+      const clearLabel = status === 'Succeeded' ? '完了ログを閉じる(クリア)' : 'ログをクリア';
       const clearBtn = document.getElementById('btn-acme-prog-clear');
       if (clearBtn) {
         clearBtn.disabled = isRunning;
@@ -6829,7 +6842,7 @@
       if (footerEl) footerEl.classList.toggle('hidden', isRunning);
       if (bottomClearBtn) {
         bottomClearBtn.disabled = isRunning;
-        bottomClearBtn.textContent = status === 'Succeeded' ? '完了ログを閉じる（クリア）' : 'エラーログを閉じる（クリア）';
+        bottomClearBtn.textContent = status === 'Succeeded' ? '完了ログを閉じる(クリア)' : 'エラーログを閉じる(クリア)';
         bottomClearBtn.className = status === 'Succeeded' ? 'primary' : 'danger';
         bottomClearBtn.style.margin = '0';
         bottomClearBtn.style.padding = '6px 14px';
@@ -7059,7 +7072,7 @@
 
         if (payload.managementCertSwitched) {
           const mgmtName = payload.fallbackManagementCertificateName
-            ? `（切替先: ${payload.fallbackManagementCertificateName}）`
+            ? `(切替先: ${payload.fallbackManagementCertificateName})`
             : '';
           const noticeMsg = `管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました${mgmtName}。新しい証明書で再接続するため、ページを再読み込みしてください。`;
           showManagementTlsReloadNotice(noticeMsg);
@@ -7070,14 +7083,14 @@
         } else if (payload.fallbackTriggered) {
           const ftpsTarget = payload.fallbackFtpsCertificateName || 'システム既定自己署名証明書';
           const fallbackMsg = payload.fallbackMessage
-            || `無効な FTPS 証明書を検出し、フォールバック証明書（${ftpsTarget}）へ切り替えました。`;
+            || `無効な FTPS 証明書を検出し、フォールバック証明書(${ftpsTarget})へ切り替えました。`;
           showCertFeedback(fallbackMsg, false);
           if (options.manualRefresh) {
             showCertReloadInlineMessage(fallbackMsg, false, 7000);
           }
         } else if (options.manualRefresh) {
           const updatedTimeStr = formatDisplayDateTime(new Date().toISOString(), 'time-sec');
-          showCertReloadInlineMessage(`証明書一覧を更新しました（${updatedTimeStr}）`, false, 4500);
+          showCertReloadInlineMessage(`証明書一覧を更新しました(${updatedTimeStr})`, false, 4500);
         }
       } catch (err) {
         loadErrorMsg = err?.message || '証明書画面の初期化中に予期しないエラーが発生しました。';
@@ -7106,11 +7119,11 @@
       }
       const mgmtEl = document.getElementById('cert-card-mgmt');
       if (mgmtEl) {
-        mgmtEl.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">管理画面（Web UI / API）用アクティブ証明書</h3><div style="color:#fecaca;">読み込み失敗: ${safeErr}</div>`;
+        mgmtEl.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">管理画面(Web UI / API)用アクティブ証明書</h3><div style="color:#fecaca;">読み込み失敗: ${safeErr}</div>`;
       }
       const tbody = document.getElementById('cert-tbody');
       if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${safeErr}（「再読込」ボタンでお試しください）</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${safeErr}(「再読込」ボタンでお試しください)</td></tr>`;
       }
     }
 
@@ -7126,13 +7139,13 @@
       }
       const mgmtEl = document.getElementById('cert-card-mgmt');
       if (mgmtEl && mgmtEl.textContent && mgmtEl.textContent.includes('読み込み中...')) {
-        renderActiveCertCard('cert-card-mgmt', '管理画面（Web UI / API）用アクティブ証明書', null);
+        renderActiveCertCard('cert-card-mgmt', '管理画面(Web UI / API)用アクティブ証明書', null);
       }
       const tbody = document.getElementById('cert-tbody');
       if (tbody && tbody.textContent && tbody.textContent.includes('読み込み中...')) {
         tbody.innerHTML = errMsg
           ? `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${esc(errMsg)}</td></tr>`
-          : '<tr><td colspan="9" class="muted">登録済みの証明書はありません（上段の規定自己署名証明書で稼働中）</td></tr>';
+          : '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の規定自己署名証明書で稼働中)</td></tr>';
       }
     }
 
@@ -7368,7 +7381,7 @@
       } else if (step === 2) {
         const ct = v('acme-challenge-type');
         if (!['Http01BuiltIn', 'Http01Webroot', 'Dns01Manual', 'ExternalHook'].includes(ct)) {
-          errors.push('認証（チャレンジ）方式を選択してください。');
+          errors.push('認証(チャレンジ)方式を選択してください。');
         } else if (ct === 'Http01BuiltIn' || ct === 'Http01Webroot') {
           const wildcards = domains.filter(d => d.startsWith('*.'));
           if (wildcards.length > 0) {
@@ -7385,12 +7398,12 @@
         } else if (ct === 'Http01Webroot') {
           const proxyOnly = !!document.getElementById('acme-reverse-proxy-only')?.checked;
           if (!proxyOnly && !v('acme-webroot-path').trim()) {
-            errors.push('HTTP-01（Webroot / 共有フォルダ）では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。');
+            errors.push('HTTP-01(Webroot / 共有フォルダ)では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。');
           }
         } else if (ct === 'ExternalHook') {
           const createPath = v('acme-hook-create').trim();
           if (!createPath) {
-            errors.push('外部フックスクリプトの認証開始フック (create) パスを入力してください（モード B の「配置先パスをフック設定へ自動セット」も利用できます）。');
+            errors.push('外部フックスクリプトの認証開始フック (create) パスを入力してください。モード B の「配置先パスをフック設定へ自動セット」も利用できます。');
           }
           const hookCt = v('acme-hook-ctype');
           if (hookCt === 'http-01' && domains.some(d => d.startsWith('*.'))) {
@@ -7474,22 +7487,22 @@
       const tbody = document.getElementById('acme-wiz-summary-body');
       if (!tbody) return;
       const providerMap = {
-        LetsEncrypt: "Let's Encrypt（本番: acme-v02）",
-        LetsEncryptStaging: "Let's Encrypt（ステージング）",
-        ZeroSSL: 'ZeroSSL（DV90 + EAB）',
+        LetsEncrypt: "Let's Encrypt(本番: acme-v02)",
+        LetsEncryptStaging: "Let's Encrypt(ステージング)",
+        ZeroSSL: 'ZeroSSL(DV90 + EAB)',
         Custom: `カスタム (${v('acme-custom-url').trim()})`
       };
       const challengeMap = {
-        Http01BuiltIn: `HTTP-01（内蔵待受 / ポート ${v('acme-http-port') || 80}）`,
+        Http01BuiltIn: `HTTP-01(内蔵待受 / ポート ${v('acme-http-port') || 80})`,
         Http01Webroot: document.getElementById('acme-reverse-proxy-only')?.checked
-          ? 'HTTP-01（リバースプロキシ専用モード）'
-          : `HTTP-01（Webroot: ${v('acme-webroot-path').trim() || '-'}）`,
-        Dns01Manual: 'DNS-01（手動 TXT レコード登録・2 ステップ）',
+          ? 'HTTP-01(リバースプロキシ専用モード)'
+          : `HTTP-01(Webroot: ${v('acme-webroot-path').trim() || '-'})`,
+        Dns01Manual: 'DNS-01(手動 TXT レコード登録・2 ステップ)',
         ExternalHook: `外部フックスクリプト (${v('acme-hook-ctype')}: ${v('acme-hook-create').trim() || '-'})`
       };
       const rows = [
         ['CA プロバイダ', providerMap[v('acme-provider')] || v('acme-provider')],
-        ['証明書表示名', v('acme-name').trim() || '（自動命名）'],
+        ['証明書表示名', v('acme-name').trim() || '(自動命名)'],
         ['適用用途', v('acme-usage')],
         ['連絡先メール', v('acme-email').trim()],
         ['対象ドメイン', parseAcmeDomainsList().join(', ')],
@@ -7747,7 +7760,7 @@
           }
         ];
         if (v('acme-hb-tt-auth') === 'Password') {
-          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ（.ttl/.ps1）の NTFS/ACL 権限をサービス実行アカウントのみに限定してください（公開鍵認証を推奨します）。';
+          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
         }
       } else if (tpl === 'TeraTermDns01') {
         const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files\\teraterm5\\ttpmacro.exe';
@@ -7803,7 +7816,7 @@
           }
         ];
         if (v('acme-hb-tt-auth') === 'Password') {
-          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ（.ttl/.ps1）の NTFS/ACL 権限をサービス実行アカウントのみに限定してください（公開鍵認証を推奨します）。';
+          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
         }
       } else {
         const common = [
@@ -8350,7 +8363,7 @@
       const mgmtSwitched = !!r.data?.managementCertSwitched;
       if (mgmtSwitched) {
         const fallbackMgmtName = r.data?.fallbackManagementCertificateName
-          ? `（切替先: ${r.data.fallbackManagementCertificateName}）`
+          ? `(切替先: ${r.data.fallbackManagementCertificateName})`
           : '';
         const noticeMsg = `管理画面の TLS 証明書がフォールバック証明書へ切り替わりました${fallbackMgmtName}。新しい証明書で再接続するため、ページを再読み込みしてください。`;
         showManagementTlsReloadNotice(noticeMsg);
@@ -8361,7 +8374,7 @@
         }
         let feedbackMsg = r.data?.message || '証明書を失効しました。';
         if (r.data?.fallbackApplied && r.data?.fallbackFtpsCertificateName && !feedbackMsg.includes(r.data.fallbackFtpsCertificateName)) {
-          feedbackMsg += `（FTPS フォールバック先: ${r.data.fallbackFtpsCertificateName}）`;
+          feedbackMsg += `(FTPS フォールバック先: ${r.data.fallbackFtpsCertificateName})`;
         }
         showCertFeedback(feedbackMsg, false);
       }
@@ -8637,7 +8650,7 @@
         return false;
       }
       if (!window.PublicKeyCredential) {
-        notice.textContent = '現在お使いのブラウザまたは非セキュアコンテキスト（HTTP）では WebAuthn パスキーを利用できません。HTTPS（localhost またはドメイン）でアクセスしてください。';
+        notice.textContent = '現在お使いのブラウザまたは非セキュアコンテキスト(HTTP)では WebAuthn パスキーを利用できません。HTTPS(localhost またはドメイン)でアクセスしてください。';
         notice.classList.remove('hidden');
         btn.disabled = true;
         return false;
@@ -8703,7 +8716,7 @@
           }));
         }
 
-        if (msg) msg.textContent = '認証器（Windows Hello / セキュリティキー）での承認をお待ちしています...';
+        if (msg) msg.textContent = '認証器(Windows Hello / セキュリティキー)での承認をお待ちしています...';
         const credential = await navigator.credentials.create({ publicKey });
         if (!credential) {
           if (msg) msg.textContent = 'パスキー登録がキャンセルされました。';
@@ -9052,12 +9065,12 @@
       const nextBtn = document.getElementById('btn-audit-next');
 
       if (auditTotalCount === 0 || cachedAudits.length === 0) {
-        if (infoEl) infoEl.textContent = '全 0 件（ページ 0 / 0）';
+        if (infoEl) infoEl.textContent = '全 0 件(ページ 0 / 0)';
         if (countEl) countEl.textContent = '0 件';
       } else {
         const start = (auditCurrentPage - 1) * auditPageSize + 1;
         const end = start + cachedAudits.length - 1;
-        const summary = `全 ${auditTotalCount} 件中 ${start}〜${end} 件を表示（ページ ${auditCurrentPage} / ${auditTotalPages}）`;
+        const summary = `全 ${auditTotalCount} 件中 ${start}〜${end} 件を表示(ページ ${auditCurrentPage} / ${auditTotalPages})`;
         if (infoEl) infoEl.textContent = summary;
         if (countEl) countEl.textContent = summary;
       }
@@ -9212,15 +9225,15 @@
       if (d.isValid) {
         card.style.borderColor = '#22c55e';
         card.style.background = 'rgba(6,78,59,0.28)';
-        statusEl.textContent = `✓ ハッシュチェーン整合性: 正常（全 ${d.checkedCount ?? 0} 件の改ざんなし）`;
+        statusEl.textContent = `✓ ハッシュチェーン整合性: 正常(全 ${d.checkedCount ?? 0} 件の改ざんなし)`;
         statusEl.style.color = '#86efac';
         detailEl.innerHTML = d.checkedCount > 0
           ? `先頭ハッシュ: <code>${esc(d.firstEntryHash || '-')}</code><br />末尾ハッシュ: <code>${esc(d.lastEntryHash || '-')}</code>`
-          : '監査ログレコードはまだ 0 件です（ジェネシス状態で正常）。';
+          : '監査ログレコードはまだ 0 件です。ジェネシス状態で正常です。';
       } else {
         card.style.borderColor = '#ef4444';
         card.style.background = 'rgba(127,29,29,0.32)';
-        statusEl.textContent = '⚠ ハッシュチェーン不整合（改ざんの可能性）を検出しました';
+        statusEl.textContent = '⚠ ハッシュチェーン不整合(改ざんの可能性)を検出しました';
         statusEl.style.color = '#fecaca';
         detailEl.innerHTML = `不整合レコード ID: <code>${esc(d.mismatchRecordId || '-')}</code><br />期待された直前ハッシュ: <code>${esc(d.expectedPrevHash || '-')}</code><br />記録されていた直前ハッシュ: <code>${esc(d.actualPrevHash || '-')}</code>`;
       }

@@ -3,7 +3,7 @@
 // 機能概要   : ACME バックグラウンド検証進捗サービス（180 秒上限・状態遷移・重複防止・クリア/キャンセル）と Desktop 遷移復帰・クリアを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
@@ -642,15 +642,15 @@ public sealed class AcmeVerificationProgressTests
         vm.HasAcmeProgress.Should().BeFalse();
         vm.HasCertReloadFeedback.Should().BeTrue();
         vm.IsCertReloadFeedbackError.Should().BeFalse();
-        vm.CertReloadFeedback.Should().Be("証明書一覧を更新しました（13:30:15）");
+        vm.CertReloadFeedback.Should().Be("証明書一覧を更新しました(13:30:15)");
 
         // 2) 証明書選択で完了済み進捗パネルを復元、ボタン文言と案内表示・クリア後の非表示＋一覧再読込
         await vm.SelectCertificateProgressAsync(certId);
         vm.HasAcmeProgress.Should().BeTrue();
         vm.IsAcmeProgressSucceeded.Should().BeTrue();
         vm.ShowAcmeProgressClearButton.Should().BeTrue();
-        vm.AcmeProgressClearButtonText.Should().Be("完了ログを閉じる（クリア）");
-        vm.AcmeProgressSuccessNotice.Should().Contain("完了ログを閉じる（クリア）");
+        vm.AcmeProgressClearButtonText.Should().Be("完了ログを閉じる(クリア)");
+        vm.AcmeProgressSuccessNotice.Should().Contain("完了ログを閉じる(クリア)");
 
         await vm.ClearAcmeVerificationProgressCommand.ExecuteAsync(null);
         deleteProgressCalls.Should().Be(1);

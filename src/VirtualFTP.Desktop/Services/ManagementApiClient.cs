@@ -2302,7 +2302,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 ex.Message,
                 AcmeErrorType: "local:client-timeout",
                 AcmeErrorDetail: ex.Message,
-                DiagnosticLogs: ["[Desktop] POST /api/v1/certificates/acme/order が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+                DiagnosticLogs: ["[Desktop] POST /api/v1/certificates/acme/order が 120 秒でタイムアウトしました。サーバーは稼働中です。"]);
             LastErrorMessage = ex.Message;
             return null;
         }
@@ -2493,7 +2493,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 ex.Message,
                 AcmeErrorType: "local:client-timeout",
                 AcmeErrorDetail: ex.Message,
-                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/acme/recheck が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/acme/recheck が 120 秒でタイムアウトしました。サーバーは稼働中です。"]);
             LastErrorMessage = ex.Message;
             return null;
         }
@@ -2537,7 +2537,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 ex.Message,
                 AcmeErrorType: "local:client-timeout",
                 AcmeErrorDetail: ex.Message,
-                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/acme/complete が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/acme/complete が 120 秒でタイムアウトしました。サーバーは稼働中です。"]);
             LastErrorMessage = ex.Message;
             return null;
         }
@@ -2584,7 +2584,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 ex.Message,
                 AcmeErrorType: "local:client-timeout",
                 AcmeErrorDetail: ex.Message,
-                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/revoke が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/revoke が 120 秒でタイムアウトしました。サーバーは稼働中です。"]);
             LastErrorMessage = ex.Message;
             return null;
         }
@@ -2628,7 +2628,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 ex.Message,
                 AcmeErrorType: "local:client-timeout",
                 AcmeErrorDetail: ex.Message,
-                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/reissue が 120 秒でタイムアウトしました（サーバーは稼働中）"]);
+                DiagnosticLogs: [$"[Desktop] POST /api/v1/certificates/{certificateId}/reissue が 120 秒でタイムアウトしました。サーバーは稼働中です。"]);
             LastErrorMessage = ex.Message;
             return null;
         }
