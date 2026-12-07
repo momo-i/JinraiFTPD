@@ -572,6 +572,14 @@ public sealed record DesktopAdminUser(
     DateTimeOffset? LastFailedLoginAtUtc = null);
 
 /// <summary>
+/// 管理者パスワード変更 API（PUT /api/v1/admin-users/{id}/password）の結果レコードです。
+/// </summary>
+public sealed record DesktopAdminPasswordChangeResult(
+    Guid Id,
+    string Username,
+    int RevokedSessionsCount);
+
+/// <summary>
 /// 監査ログの 1 エントリを表すレコードです。
 /// </summary>
 public sealed record DesktopAuditLog(
@@ -2748,17 +2756,91 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>作成が成功した場合は true、それ以外は false。</returns>
     /// <remarks>
-    /// 注意点：Ed25519 公開鍵および鍵識別子は null として作成されます。
+    /// 注意点：失敗時は LastErrorMessage および LastErrorMessages に詳細が設定されます。
     /// </remarks>
-    public async Task<bool> CreateAdminUserAsync(string username, string password, string role, CancellationToken ct = default) =>
-        (await httpClient.PostAsJsonAsync("/api/v1/admin-users", new
+    public async Task<bool> CreateAdminUserAsync(string username, string password, string role, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync("/api/v1/admin-users", new
+            {
+                username,
+                password,
+                role,
+                ed25519PublicKeyBase64 = (string?)null,
+                keyIdentifier = (string?)null,
+            }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
         {
-            username,
-            password,
-            role,
-            ed25519PublicKeyBase64 = (string?)null,
-            keyIdentifier = (string?)null,
-        }, ct)).IsSuccessStatusCode;
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [ChangeAdminPasswordAsync] 指定された管理者アカウントのパスワードを変更します（SuperAdmin 専用）。
+    /// </summary>
+    /// <param name="adminId">対象管理者の GUID。</param>
+    /// <param name="newPassword">新しいパスワード。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功時は変更結果、失敗時は null（LastErrorMessage / LastErrorMessages を設定）。</returns>
+    public async Task<DesktopAdminPasswordChangeResult?> ChangeAdminPasswordAsync(
+        Guid adminId,
+        string newPassword,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PutAsJsonAsync($"/api/v1/admin-users/{adminId}/password", new
+            {
+                newPassword,
+                revokeExistingSessions = true,
+            }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopAdminPasswordChangeResult>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [DeleteAdminUserAsync] 指定された管理者アカウントを削除します（SuperAdmin 専用）。
+    /// </summary>
+    /// <param name="adminId">削除対象管理者の GUID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除成功時は true、失敗時は false。</returns>
+    public async Task<bool> DeleteAdminUserAsync(Guid adminId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.DeleteAsync($"/api/v1/admin-users/{adminId}", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [UnlockAdminUserAsync] 指定された管理者アカウントのロックを解除します（SuperAdmin 専用）。
@@ -2769,11 +2851,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public async Task<bool> UnlockAdminUserAsync(Guid adminId, CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await httpClient.PostAsync($"/api/v1/admin/users/{adminId}/unlock", null, ct);
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsync($"/api/v1/admin/users/{adminId}/unlock", null, ct),
+            ct);
         if (!resp.IsSuccessStatusCode)
         {
             CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return false;
         }
 

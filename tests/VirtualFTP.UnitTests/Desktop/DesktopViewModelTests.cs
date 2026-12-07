@@ -696,6 +696,149 @@ public sealed class DesktopViewModelTests
         vm.CertStatusFeedback.Should().Contain("corp-wildcard");
     }
 
+    /// <summary>
+    /// [UI014_AdminAccountManagement_RoleLabelsPasswordPolicyDuplicateErrorAndDeleteGuards]
+    /// SCR-042 管理者アカウント管理で日本語ロール表示、脆弱パスワード拒否、同名作成 409 インラインエラー、パスワード変更一致検証・成功時クリア、自分自身・最後の最高管理者削除ガードを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI014_AdminAccountManagement_RoleLabelsPasswordPolicyDuplicateErrorAndDeleteGuards()
+    {
+        Guid selfSuperId = Guid.NewGuid();
+        Guid secondOpId = Guid.NewGuid();
+        var admins = new List<DesktopAdminUser>
+        {
+            new(selfSuperId, "mainadmin", "SuperAdmin", false),
+            new(secondOpId, "opuser", "Operator", false),
+            new(Guid.NewGuid(), "audituser", "Auditor", false),
+        };
+        int createRequests = 0;
+        int changePwRequests = 0;
+        int deleteRequests = 0;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/admin-users" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, admins);
+            }
+
+            if (path == "/api/v1/admin-users" && req.Method == HttpMethod.Post)
+            {
+                createRequests++;
+                if (createRequests == 1)
+                {
+                    return JsonResponse(HttpStatusCode.Conflict, new
+                    {
+                        error = "ユーザー名 'opuser' はすでに登録されています。別のユーザー名を指定してください。",
+                        errors = new[] { "ユーザー名 'opuser' はすでに登録されています。別のユーザー名を指定してください。" },
+                    });
+                }
+
+                var created = new DesktopAdminUser(Guid.NewGuid(), "newop", "Operator", false);
+                admins.Add(created);
+                return JsonResponse(HttpStatusCode.Created, created);
+            }
+
+            if (path == $"/api/v1/admin-users/{secondOpId}/password" && req.Method == HttpMethod.Put)
+            {
+                changePwRequests++;
+                return JsonResponse(HttpStatusCode.OK, new { id = secondOpId, username = "opuser", revokedSessionsCount = 1 });
+            }
+
+            if (path == $"/api/v1/admin-users/{secondOpId}" && req.Method == HttpMethod.Delete)
+            {
+                deleteRequests++;
+                admins.RemoveAll(a => a.Id == secondOpId);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            if (path == "/api/v1/auth/sessions")
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("mainadmin", "SuperAdmin");
+
+        // 1) 一覧読込後の日本語ロール表記と削除ボタン制御（自分自身 / 最後の最高管理者は無効、他行は有効）
+        await vm.LoadAdminUsersCommand.ExecuteAsync(null);
+        vm.AdminUserRows.Should().HaveCount(3);
+        vm.AdminUserRows[0].RoleDisplay.Should().Be("最高管理者");
+        vm.AdminUserRows[0].CanDelete.Should().BeFalse();
+        vm.AdminUserRows[1].RoleDisplay.Should().Be("運用管理者");
+        vm.AdminUserRows[1].CanDelete.Should().BeTrue();
+        vm.AdminUserRows[2].RoleDisplay.Should().Be("監査閲覧者");
+        vm.AdminUserRows[2].CanDelete.Should().BeTrue();
+
+        // 2) 脆弱パスワード "test" では API を呼ばずインライン赤枠エラーを表示
+        vm.NewAdminUsername = "weakuser";
+        vm.NewAdminPassword = "test";
+        vm.NewAdminRole = "Operator";
+        await vm.CreateAdminUserCommand.ExecuteAsync(null);
+
+        createRequests.Should().Be(0);
+        vm.HasAdminUsersError.Should().BeTrue();
+        vm.AdminUsersErrorMessage.Should().Contain("12 文字以上");
+
+        // 3) 同名ユーザー登録時の 409 Conflict がセクション内赤枠へ表示されること
+        vm.NewAdminUsername = "opuser";
+        vm.NewAdminPassword = "StrongPassword!123";
+        await vm.CreateAdminUserCommand.ExecuteAsync(null);
+
+        createRequests.Should().Be(1);
+        vm.HasAdminUsersError.Should().BeTrue();
+        vm.AdminUsersErrorMessage.Should().Contain("すでに登録されています");
+
+        // 4) 正常作成時はエラーがクリアされること
+        vm.NewAdminUsername = "newop";
+        vm.NewAdminPassword = "StrongPassword!456";
+        await vm.CreateAdminUserCommand.ExecuteAsync(null);
+
+        createRequests.Should().Be(2);
+        vm.HasAdminUsersError.Should().BeFalse();
+        vm.HasAdminUsersFeedback.Should().BeTrue();
+        vm.AdminUserRows.Should().Contain(r => r.Username == "newop");
+
+        // 5) パスワード変更ダイアログの一致チェックおよび正常送信
+        DesktopAdminUserRow opRow = vm.AdminUserRows.First(r => r.Id == secondOpId);
+        vm.OpenAdminPasswordDialogCommand.Execute(opRow);
+        vm.IsAdminPasswordDialogOpen.Should().BeTrue();
+        vm.AdminChangePasswordNew = "ValidStrong#Pass123";
+        vm.AdminChangePasswordConfirm = "MismatchStrong#Pass123";
+        await vm.ConfirmAdminPasswordChangeCommand.ExecuteAsync(null);
+
+        changePwRequests.Should().Be(0);
+        vm.HasAdminPasswordDialogError.Should().BeTrue();
+        vm.AdminPasswordDialogError.Should().Contain("一致しません");
+
+        vm.AdminChangePasswordConfirm = "ValidStrong#Pass123";
+        await vm.ConfirmAdminPasswordChangeCommand.ExecuteAsync(null);
+
+        changePwRequests.Should().Be(1);
+        vm.IsAdminPasswordDialogOpen.Should().BeFalse();
+        vm.HasAdminUsersError.Should().BeFalse();
+
+        // 6) 削除確認 -> 削除実行で対象行が削除されエラーもクリアされること
+        vm.RequestDeleteAdminUserCommand.Execute(opRow);
+        vm.IsAdminDeleteConfirmVisible.Should().BeTrue();
+        vm.AdminDeleteConfirmMessage.Should().Contain("opuser");
+
+        await vm.ConfirmDeleteAdminUserCommand.ExecuteAsync(null);
+        deleteRequests.Should().Be(1);
+        vm.IsAdminDeleteConfirmVisible.Should().BeFalse();
+        vm.HasAdminUsersError.Should().BeFalse();
+        vm.AdminUserRows.Should().NotContain(r => r.Id == secondOpId);
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

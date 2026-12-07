@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Text.Json;
@@ -844,6 +844,21 @@ public sealed record AdminUserCreateRequest(
     string Role,
     string? Ed25519PublicKeyBase64,
     string? KeyIdentifier);
+
+/// <summary>
+/// [AdminUserChangePasswordRequest] 管理者ユーザーパスワード変更リクエストレコードです。
+/// </summary>
+public sealed record AdminUserChangePasswordRequest(
+    string NewPassword,
+    bool RevokeExistingSessions = true);
+
+/// <summary>
+/// [AdminUserChangePasswordResponse] 管理者ユーザーパスワード変更結果レスポンスレコードです。
+/// </summary>
+public sealed record AdminUserChangePasswordResponse(
+    Guid Id,
+    string Username,
+    int RevokedSessionsCount);
 
 /// <summary>
 /// [ApiTokenIssueResponse] 管理者用 API トークン発行レスポンスレコードです。

@@ -115,6 +115,17 @@ public sealed record DesktopUserGridRow(
     string LockStatusText = "正常");
 
 /// <summary>
+/// [AdminRoleOption] SCR-042 管理者ロール選択ドロップダウンの選択肢を表します。
+/// </summary>
+/// <param name="Value">API 内部で使用するロール識別子。</param>
+/// <param name="DisplayName">画面表示用の日本語ロール名。</param>
+public sealed record AdminRoleOption(string Value, string DisplayName)
+{
+    /// <inheritdoc/>
+    public override string ToString() => DisplayName;
+}
+
+/// <summary>
 /// [DesktopAdminUserRow] 管理者一覧グリッドの1行分の表示項目を表します。
 /// </summary>
 public sealed record DesktopAdminUserRow(
@@ -125,7 +136,10 @@ public sealed record DesktopAdminUserRow(
     int FailedLoginCount,
     bool IsLocked,
     string LockStatusText,
-    bool CanUnlock);
+    bool CanUnlock,
+    string RoleDisplay = "",
+    bool CanDelete = false,
+    string DeleteDisabledReason = "");
 
 /// <summary>
 /// [DesktopActiveSessionRow] SCR-042 アクティブセッション一覧の1行分の表示項目を表します。
@@ -141,7 +155,8 @@ public sealed record DesktopActiveSessionRow(
     string CreatedAtDisplay,
     string LastAccessedAtDisplay,
     bool IsCurrentSession,
-    bool CanForceLogout);
+    bool CanForceLogout,
+    string RoleDisplay = "");
 
 /// <summary>
 /// [AcmeHookTemplateOption] SCR-041 外部フックサンプル生成ビルダーのテンプレート選択肢を表します。
@@ -2034,6 +2049,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>RFC 5280 失効理由選択肢一覧です。</summary>
     public ObservableCollection<string> RevokeReasonOptions { get; } = ["Unspecified", "KeyCompromise", "Superseded", "CessationOfOperation"];
 
+    private static readonly AdminRoleOption DefaultAdminRoleOption = new("Operator", "運用管理者");
+
+    /// <summary>SCR-042 管理者ロール選択肢一覧（内部値と日本語表示名の対応）です。</summary>
+    public ObservableCollection<AdminRoleOption> AdminRoleOptions { get; } =
+    [
+        DefaultAdminRoleOption,
+        new("Auditor", "監査閲覧者"),
+        new("SuperAdmin", "最高管理者"),
+    ];
+
+    /// <summary>SCR-042 の管理者作成・パスワード変更で表示するパスワード要件案内文言です。</summary>
+    public string AdminPasswordPolicyHint => AdminPasswordPolicy.PolicySummaryText;
+
     [ObservableProperty]
     private string _newAdminUsername = string.Empty;
 
@@ -2042,6 +2070,57 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private string _newAdminRole = "Operator";
+
+    [ObservableProperty]
+    private AdminRoleOption _selectedNewAdminRoleOption = DefaultAdminRoleOption;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAdminUsersError))]
+    private string _adminUsersErrorMessage = string.Empty;
+
+    /// <summary>SCR-042 管理者アカウント管理の赤枠エラー表示有無を取得します。</summary>
+    public bool HasAdminUsersError => !string.IsNullOrWhiteSpace(AdminUsersErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAdminUsersFeedback))]
+    private string _adminUsersFeedbackMessage = string.Empty;
+
+    /// <summary>SCR-042 管理者アカウント管理の成功通知表示有無を取得します。</summary>
+    public bool HasAdminUsersFeedback => !string.IsNullOrWhiteSpace(AdminUsersFeedbackMessage);
+
+    [ObservableProperty]
+    private bool _isAdminPasswordDialogOpen;
+
+    [ObservableProperty]
+    private Guid _adminPasswordTargetId;
+
+    [ObservableProperty]
+    private string _adminPasswordTargetUsername = string.Empty;
+
+    [ObservableProperty]
+    private string _adminChangePasswordNew = string.Empty;
+
+    [ObservableProperty]
+    private string _adminChangePasswordConfirm = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAdminPasswordDialogError))]
+    private string _adminPasswordDialogError = string.Empty;
+
+    /// <summary>SCR-042 管理者パスワード変更パネル内のエラー表示有無を取得します。</summary>
+    public bool HasAdminPasswordDialogError => !string.IsNullOrWhiteSpace(AdminPasswordDialogError);
+
+    [ObservableProperty]
+    private bool _isAdminDeleteConfirmVisible;
+
+    [ObservableProperty]
+    private Guid _adminDeleteTargetId;
+
+    [ObservableProperty]
+    private string _adminDeleteTargetUsername = string.Empty;
+
+    [ObservableProperty]
+    private string _adminDeleteConfirmMessage = string.Empty;
 
     [ObservableProperty]
     private string _auditIntegritySummary = "未検証";
@@ -8795,23 +8874,119 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _ => ("待機 / 非適用", "#CBD5E1", "#1E293B"),
     };
 
+    partial void OnSelectedNewAdminRoleOptionChanged(AdminRoleOption value)
+    {
+        if (value is not null && !string.Equals(NewAdminRole, value.Value, StringComparison.Ordinal))
+        {
+            NewAdminRole = value.Value;
+        }
+    }
+
+    partial void OnNewAdminRoleChanged(string value)
+    {
+        AdminRoleOption? matched = AdminRoleOptions.FirstOrDefault(o =>
+            string.Equals(o.Value, (value ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase));
+        if (matched is not null && !Equals(SelectedNewAdminRoleOption, matched))
+        {
+            SelectedNewAdminRoleOption = matched;
+        }
+    }
+
+    private void ClearAdminUsersError() => AdminUsersErrorMessage = string.Empty;
+
+    private void SetAdminUsersErrors(IEnumerable<string> errors)
+    {
+        string[] lines = errors
+            .Select(e => (e ?? string.Empty).Trim().TrimStart('・', '•').Trim())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.Ordinal)
+            .Select(e => $"・{e}")
+            .ToArray();
+        AdminUsersErrorMessage = lines.Length == 0 ? string.Empty : string.Join("\n", lines);
+    }
+
+    private void SetAdminPasswordDialogErrors(IEnumerable<string> errors)
+    {
+        string[] lines = errors
+            .Select(e => (e ?? string.Empty).Trim().TrimStart('・', '•').Trim())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.Ordinal)
+            .Select(e => $"・{e}")
+            .ToArray();
+        AdminPasswordDialogError = lines.Length == 0 ? string.Empty : string.Join("\n", lines);
+    }
+
     /// <summary>
     /// [CreateAdminUserAsync] 指定されたユーザー名・パスワード・ロールで新規管理者ユーザーを作成します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：SuperAdmin 権限での実行を前提とします。
+    /// 注意点：SuperAdmin 権限での実行を前提とします。事前検証および API 失敗時はセクション内赤枠へエラー表示します。
     /// </remarks>
     [RelayCommand]
     public Task CreateAdminUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        bool ok = await _apiClient.CreateAdminUserAsync(NewAdminUsername, NewAdminPassword, NewAdminRole, ct);
-        OperationFeedback = ok ? "Admin user created." : "Failed to create admin user.";
-        if (ok)
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = string.Empty;
+
+        string username = (NewAdminUsername ?? string.Empty).Trim();
+        string role = string.IsNullOrWhiteSpace(NewAdminRole)
+            ? SelectedNewAdminRoleOption?.Value ?? "Operator"
+            : NewAdminRole.Trim();
+
+        var errors = new List<string>();
+        if (string.IsNullOrEmpty(username))
         {
-            await LoadAdminUsersInternalAsync(ct);
+            errors.Add("ユーザー名を入力してください。");
         }
+        else
+        {
+            if (username.Any(c => (c >= '\x00' && c <= '\x1F') || c == '\x7F'))
+            {
+                errors.Add("ユーザー名に使用できない制御文字が含まれています。");
+            }
+
+            if (username.Length > 128)
+            {
+                errors.Add("ユーザー名は 128 文字以内で入力してください。");
+            }
+
+            if (!System.Text.RegularExpressions.Regex.IsMatch(username, @"^[a-zA-Z0-9._@-]+$"))
+            {
+                errors.Add("ユーザー名は半角英数字および記号 (._@-) のみ使用できます。");
+            }
+        }
+
+        if (!AdminRoleHelper.IsValidRole(role))
+        {
+            errors.Add("ロールは 最高管理者・運用管理者・監査閲覧者 のいずれかを選択してください。");
+        }
+
+        errors.AddRange(AdminPasswordPolicy.Validate(NewAdminPassword, username));
+        if (errors.Count > 0)
+        {
+            SetAdminUsersErrors(errors);
+            return;
+        }
+
+        bool ok = await _apiClient.CreateAdminUserAsync(username, NewAdminPassword, role, ct);
+        if (!ok)
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "管理者アカウントの作成に失敗しました。"];
+            SetAdminUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
+        }
+
+        NewAdminUsername = string.Empty;
+        NewAdminPassword = string.Empty;
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = $"管理者アカウント '{username}' ({AdminRoleHelper.ToDisplayName(role)}) を作成しました。";
+        OperationFeedback = AdminUsersFeedbackMessage;
+        await LoadAdminUsersInternalAsync(ct);
     });
 
     /// <summary>
@@ -8835,15 +9010,182 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = string.Empty;
         bool ok = await _apiClient.UnlockAdminUserAsync(row.Id, ct);
         if (!ok)
         {
-            OperationFeedback = _apiClient.LastErrorMessage ?? "管理者アカウントのロック解除に失敗しました。";
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "管理者アカウントのロック解除に失敗しました。"];
+            SetAdminUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
             return;
         }
 
         await LoadAdminUsersInternalAsync(ct);
-        OperationFeedback = $"管理者 '{row.Username}' のロックを解除しました。";
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = $"管理者 '{row.Username}' のロックを解除しました。";
+        OperationFeedback = AdminUsersFeedbackMessage;
+    });
+
+    /// <summary>
+    /// [OpenAdminPasswordDialog] 指定された管理者のパスワード変更インラインパネルを開きます。
+    /// </summary>
+    /// <param name="row">対象管理者行。</param>
+    [RelayCommand]
+    public void OpenAdminPasswordDialog(DesktopAdminUserRow? row)
+    {
+        if (row is null || !CanAdminister)
+        {
+            return;
+        }
+
+        IsAdminDeleteConfirmVisible = false;
+        AdminPasswordTargetId = row.Id;
+        AdminPasswordTargetUsername = row.Username;
+        AdminChangePasswordNew = string.Empty;
+        AdminChangePasswordConfirm = string.Empty;
+        AdminPasswordDialogError = string.Empty;
+        IsAdminPasswordDialogOpen = true;
+    }
+
+    /// <summary>
+    /// [CancelAdminPasswordDialog] 管理者パスワード変更パネルを閉じ入力値をクリアします。
+    /// </summary>
+    [RelayCommand]
+    public void CancelAdminPasswordDialog()
+    {
+        IsAdminPasswordDialogOpen = false;
+        AdminPasswordTargetId = Guid.Empty;
+        AdminPasswordTargetUsername = string.Empty;
+        AdminChangePasswordNew = string.Empty;
+        AdminChangePasswordConfirm = string.Empty;
+        AdminPasswordDialogError = string.Empty;
+    }
+
+    /// <summary>
+    /// [ConfirmAdminPasswordChangeAsync] 入力された新パスワードと確認用パスワードを検証し、パスワード変更 API を実行します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task ConfirmAdminPasswordChangeAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (!IsAdminPasswordDialogOpen || AdminPasswordTargetId == Guid.Empty)
+        {
+            return;
+        }
+
+        AdminPasswordDialogError = string.Empty;
+        var errors = new List<string>(AdminPasswordPolicy.Validate(AdminChangePasswordNew, AdminPasswordTargetUsername));
+        if (string.IsNullOrEmpty(AdminChangePasswordConfirm))
+        {
+            errors.Add("確認用パスワードを入力してください。");
+        }
+        else if (!string.IsNullOrEmpty(AdminChangePasswordNew) &&
+                 !string.Equals(AdminChangePasswordNew, AdminChangePasswordConfirm, StringComparison.Ordinal))
+        {
+            errors.Add("新しいパスワードと確認用パスワードが一致しません。");
+        }
+
+        if (errors.Count > 0)
+        {
+            SetAdminPasswordDialogErrors(errors);
+            return;
+        }
+
+        string targetName = AdminPasswordTargetUsername;
+        DesktopAdminPasswordChangeResult? res = await _apiClient.ChangeAdminPasswordAsync(
+            AdminPasswordTargetId,
+            AdminChangePasswordNew,
+            ct);
+        if (res is null)
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "パスワードの変更に失敗しました。"];
+            SetAdminPasswordDialogErrors(apiErrors);
+            return;
+        }
+
+        CancelAdminPasswordDialog();
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = res.RevokedSessionsCount > 0
+            ? $"管理者 '{targetName}' のパスワードを変更し、既存セッション {res.RevokedSessionsCount} 件を無効化しました。"
+            : $"管理者 '{targetName}' のパスワードを変更しました。";
+        OperationFeedback = AdminUsersFeedbackMessage;
+        await LoadAdminUsersInternalAsync(ct);
+        await LoadActiveSessionsInternalAsync(ct);
+    });
+
+    /// <summary>
+    /// [RequestDeleteAdminUser] 指定された管理者の削除確認パネルを表示します。
+    /// </summary>
+    /// <param name="row">削除対象の管理者行。</param>
+    [RelayCommand]
+    public void RequestDeleteAdminUser(DesktopAdminUserRow? row)
+    {
+        if (row is null || !row.CanDelete)
+        {
+            return;
+        }
+
+        CancelAdminPasswordDialog();
+        ClearAdminUsersError();
+        AdminDeleteTargetId = row.Id;
+        AdminDeleteTargetUsername = row.Username;
+        AdminDeleteConfirmMessage = $"管理者アカウント '{row.Username}' を削除しますか？この操作は取り消せません。";
+        IsAdminDeleteConfirmVisible = true;
+    }
+
+    /// <summary>
+    /// [CancelDeleteAdminUser] 管理者削除の確認パネルを閉じます。
+    /// </summary>
+    [RelayCommand]
+    public void CancelDeleteAdminUser()
+    {
+        IsAdminDeleteConfirmVisible = false;
+        AdminDeleteTargetId = Guid.Empty;
+        AdminDeleteTargetUsername = string.Empty;
+        AdminDeleteConfirmMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// [ConfirmDeleteAdminUserAsync] 確認後に管理者アカウント削除 API を実行し、一覧とセッション一覧を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task ConfirmDeleteAdminUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        Guid targetId = AdminDeleteTargetId;
+        string targetName = AdminDeleteTargetUsername;
+        IsAdminDeleteConfirmVisible = false;
+        if (targetId == Guid.Empty)
+        {
+            return;
+        }
+
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = string.Empty;
+        bool ok = await _apiClient.DeleteAdminUserAsync(targetId, ct);
+        if (!ok)
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "管理者アカウントの削除に失敗しました。"];
+            SetAdminUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
+        }
+
+        CancelDeleteAdminUser();
+        ClearAdminUsersError();
+        AdminUsersFeedbackMessage = $"管理者アカウント '{targetName}' を削除しました。";
+        OperationFeedback = AdminUsersFeedbackMessage;
+        await LoadAdminUsersInternalAsync(ct);
+        await LoadActiveSessionsInternalAsync(ct);
     });
 
     /// <summary>
@@ -8959,7 +9301,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 FormatUiDateTime(s.CreatedAtUtc, "yyyy/MM/dd HH:mm:ss"),
                 FormatUiDateTime(s.LastAccessedAtUtc, "yyyy/MM/dd HH:mm:ss"),
                 s.IsCurrentSession,
-                !s.IsCurrentSession));
+                !s.IsCurrentSession,
+                AdminRoleHelper.ToDisplayName(s.Role)));
         }
 
         ActiveSessionsStatusMessage = _apiClient.LastErrorMessage is { Length: > 0 } err
@@ -8972,9 +9315,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IReadOnlyList<DesktopAdminUser> admins = await _apiClient.GetAdminUsersAsync(ct);
         AdminUsers.Clear();
         AdminUserRows.Clear();
+        int superCount = admins.Count(a => string.Equals(a.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase));
+        string currentUserTrimmed = (CurrentUsername ?? string.Empty).Trim();
         foreach (DesktopAdminUser a in admins)
         {
             AdminUsers.Add(a);
+            bool isSelf = !string.IsNullOrWhiteSpace(currentUserTrimmed)
+                && string.Equals(a.Username.Trim(), currentUserTrimmed, StringComparison.OrdinalIgnoreCase);
+            bool isLastSuper = string.Equals(a.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) && superCount <= 1;
+            bool canDelete = CanAdminister && !isSelf && !isLastSuper;
+            string deleteDisabledReason = isSelf
+                ? "現在ログイン中の自分自身のアカウントは削除できません。"
+                : (isLastSuper ? "最高管理者が 1 名のみのため削除できません。" : string.Empty);
+
             AdminUserRows.Add(new DesktopAdminUserRow(
                 a.Id,
                 a.Username,
@@ -8983,7 +9336,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 a.FailedLoginCount,
                 a.IsLocked,
                 FormatLockStatusText(a.IsLocked, a.LockedUntilUtc),
-                CanAdminister && a.IsLocked));
+                CanAdminister && a.IsLocked,
+                AdminRoleHelper.ToDisplayName(a.Role),
+                canDelete,
+                deleteDisabledReason));
         }
     }
 

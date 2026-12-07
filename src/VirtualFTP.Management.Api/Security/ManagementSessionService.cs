@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API のセッション・MFA/Passkey チャレンジ・ブートストラップトークン管理サービス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Buffers.Text;
@@ -577,6 +577,45 @@ public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
                 }
 
                 if (!isSuperAdmin && entry.AdminUserId != requesterAdminId)
+                {
+                    continue;
+                }
+
+                if (_sessions.TryRemove(entry.Token, out _))
+                {
+                    revoked.Add(ToSummary(entry, isCurrentSession: false));
+                }
+            }
+
+            return revoked;
+        }
+    }
+
+    /// <summary>
+    /// [RevokeSessionsByAdminUserId] 指定した管理者ユーザーに紐づくアクティブセッションを強制失効させます。
+    /// </summary>
+    /// <param name="adminUserId">セッションを失効させる対象管理者ユーザー ID。</param>
+    /// <param name="preserveSessionToken">維持する現在リクエストのセッショントークン（省略時は全セッションを失効）。</param>
+    /// <returns>失効されたセッション情報一覧。</returns>
+    public IReadOnlyList<ActiveAdminSessionSummary> RevokeSessionsByAdminUserId(
+        Guid adminUserId,
+        string? preserveSessionToken = null)
+    {
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        lock (_sessionPolicyLock)
+        {
+            CleanupExpiredSessionsLocked(now);
+
+            var revoked = new List<ActiveAdminSessionSummary>();
+            foreach (SessionEntry entry in _sessions.Values.ToArray())
+            {
+                if (entry.AdminUserId != adminUserId)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(preserveSessionToken)
+                    && string.Equals(entry.Token, preserveSessionToken, StringComparison.Ordinal))
                 {
                     continue;
                 }

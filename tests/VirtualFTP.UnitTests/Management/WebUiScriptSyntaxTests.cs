@@ -115,6 +115,19 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function extractApiErrorList(");
         combined.Should().Contain("function showManualCertError(");
         combined.Should().Contain("function validateManualCertInput(");
+
+        // SCR-042 管理者パスワード変更・削除・日本語ロール表記・パスワードポリシー・インラインエラー表示
+        html.Should().Contain("<option value=\"Operator\">運用管理者</option>");
+        html.Should().Contain("<option value=\"Auditor\">監査閲覧者</option>");
+        html.Should().Contain("<option value=\"SuperAdmin\">最高管理者</option>");
+        html.Should().Contain("id=\"admin-users-error\"");
+        html.Should().Contain("id=\"admin-password-modal\"");
+        combined.Should().Contain("function formatAdminRoleLabel(");
+        combined.Should().Contain("function validateAdminPasswordPolicy(");
+        combined.Should().Contain("function showAdminUsersError(");
+        combined.Should().Contain("function openAdminPasswordModal(");
+        combined.Should().Contain("function submitAdminPasswordChange(");
+        combined.Should().Contain("function deleteAdminUser(");
     }
 
     /// <summary>

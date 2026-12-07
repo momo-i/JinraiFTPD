@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -2015,63 +2015,71 @@ public static class ManagementResourceEndpoints
 
         group.MapPost("/admin-users", async (
             AdminUserCreateRequest req,
-            PasswordHasher hasher,
-            VirtualFtpDbContext db,
+            AdminUserManagementService adminMgmt,
             HttpContext http,
             CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            string username = InputSanitizer.TrimText(req.Username);
-            if (string.IsNullOrEmpty(username) || InputSanitizer.ContainsControlCharacters(username))
-                return Results.BadRequest(new { error = "Invalid username." });
-
-            var admin = new AdminUserEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Username = username,
-                PasswordHash = string.IsNullOrEmpty(req.Password) ? null : hasher.HashPassword(req.Password),
-                Role = InputSanitizer.TrimText(req.Role),
-                TotpEnabled = false,
-            };
-
-            if (!string.IsNullOrWhiteSpace(req.Ed25519PublicKeyBase64))
-            {
-                admin.Credentials.Add(new AdminCredentialEntity
-                {
-                    Id = Guid.CreateVersion7(),
-                    AdminUserId = admin.Id,
-                    CredentialType = "Ed25519PublicKey",
-                    KeyIdentifier = InputSanitizer.TrimText(req.KeyIdentifier ?? "default"),
-                    PublicKeyOrHash = req.Ed25519PublicKeyBase64.Trim(),
-                });
-            }
-
-            db.AdminUsers.Add(admin);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/admin-users/{admin.Id}", new AdminUserDto(admin.Id, admin.Username, admin.Role, admin.TotpEnabled, admin.FailedLoginCount, admin.LockedUntil));
+            AdminOperationResult<AdminUserDto> res = await adminMgmt.CreateAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, dto => Results.Created($"/api/v1/admin-users/{dto.Id}", dto));
         });
 
-        group.MapDelete("/admin-users/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        group.MapPut("/admin-users/{id:guid}/password", async (
+            Guid id,
+            AdminUserChangePasswordRequest req,
+            AdminUserManagementService adminMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            AdminUserEntity? target = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == id, ct);
-            if (target is null)
-                return Results.NotFound();
+            Guid? actorAdminId = Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid parsedId)
+                ? parsedId
+                : null;
+            string? currentSessionToken = http.Items.TryGetValue(AdminAuthMiddleware.SessionTokenItemKey, out object? tok) && tok is string s
+                ? s
+                : null;
 
-            if (target.Role == ManagementRbac.RoleSuperAdmin)
-            {
-                int superCount = await db.AdminUsers.CountAsync(a => a.Role == ManagementRbac.RoleSuperAdmin, ct);
-                if (superCount <= 1)
-                    return Results.BadRequest(new { error = "Cannot delete the last SuperAdmin." });
-            }
+            AdminOperationResult<AdminUserChangePasswordResponse> res = await adminMgmt.ChangePasswordAsync(
+                id,
+                req,
+                actorAdminId,
+                GetActorId(http),
+                currentSessionToken,
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
 
-            db.AdminUsers.Remove(target);
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
+        group.MapDelete("/admin-users/{id:guid}", async (
+            Guid id,
+            AdminUserManagementService adminMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            Guid? actorAdminId = Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid parsedId)
+                ? parsedId
+                : null;
+            string? actorUsername = http.User.FindFirstValue(ClaimTypes.Name);
+
+            AdminOperationResult<bool> res = await adminMgmt.DeleteAsync(
+                id,
+                actorAdminId,
+                actorUsername,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, _ => Results.NoContent());
         });
 
         group.MapPost("/admin-users/{id:guid}/totp-reissue", async (
@@ -2246,6 +2254,23 @@ public static class ManagementResourceEndpoints
     /// </remarks>
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+
+    /// <summary>
+    /// [ToAdminOperationResult] 管理者操作結果レコードを HTTP レスポンス（JSON エラー整形含む）へ変換します。
+    /// </summary>
+    /// <typeparam name="T">成功時のレスポンスデータ型。</typeparam>
+    /// <param name="result">サービス層から返却された結果。</param>
+    /// <param name="onSuccess">成功時の結果生成デリゲート。</param>
+    /// <returns>生成された <see cref="IResult"/>。</returns>
+    private static IResult ToAdminOperationResult<T>(AdminOperationResult<T> result, Func<T, IResult> onSuccess) =>
+        result.StatusCode switch
+        {
+            StatusCodes.Status200OK or StatusCodes.Status201Created when result.Value is not null => onSuccess(result.Value),
+            StatusCodes.Status204NoContent => Results.NoContent(),
+            StatusCodes.Status404NotFound => Results.NotFound(new { error = string.Join(" / ", result.Errors), errors = result.Errors }),
+            StatusCodes.Status409Conflict => Results.Conflict(new { error = string.Join(" / ", result.Errors), errors = result.Errors }),
+            _ => Results.BadRequest(new { error = string.Join(" / ", result.Errors), errors = result.Errors }),
+        };
 
     /// <summary>
     /// [TryEnsurePhysicalDirectories] セミコロン区切りの物理パス設定を検証し、存在しないディレクトリを作成します。
