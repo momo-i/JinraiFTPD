@@ -3,7 +3,7 @@
 // 機能概要   : ACME v2 の 4 チャレンジ方式（内蔵HTTP-01 / Webroot / 手動DNS-01 / 外部フック）・適用・失効・再取得を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Diagnostics;
@@ -366,8 +366,9 @@ public sealed class AcmeCertificateOrchestrator
             }
         }
 
-        bool activeFtps = entity.IsActiveForFtps || (entity.IsActive && entity.Usage is "Ftps" or "Both");
-        bool activeMgmt = entity.IsActiveForManagement || (entity.IsActive && entity.Usage is "ManagementHttps" or "Both");
+        bool useLegacyActiveFlag = entity.IsActive && !entity.IsActiveForFtps && !entity.IsActiveForManagement;
+        bool activeFtps = entity.IsActiveForFtps || (useLegacyActiveFlag && entity.Usage is "Ftps" or "Both");
+        bool activeMgmt = entity.IsActiveForManagement || (useLegacyActiveFlag && entity.Usage is "ManagementHttps" or "Both");
         string effectiveStatus = TlsCertificateHelper.ComputeEffectiveStatus(
             entity.Status,
             entity.NotAfter,
@@ -1741,9 +1742,13 @@ public sealed class AcmeCertificateOrchestrator
         bool dbModified = false;
 
         List<CertificateEntity> activeRows = allCerts
-            .Where(c => isFtps
-                ? (c.IsActiveForFtps || (c.IsActive && c.Usage is "Ftps" or "Both"))
-                : (c.IsActiveForManagement || (c.IsActive && c.Usage is "ManagementHttps" or "Both")))
+            .Where(c =>
+            {
+                bool useLegacyActiveFlag = c.IsActive && !c.IsActiveForFtps && !c.IsActiveForManagement;
+                return isFtps
+                    ? (c.IsActiveForFtps || (useLegacyActiveFlag && c.Usage is "Ftps" or "Both"))
+                    : (c.IsActiveForManagement || (useLegacyActiveFlag && c.Usage is "ManagementHttps" or "Both"));
+            })
             .ToList();
 
         RuntimeCertificateInspection runtime = _runtimeService.InspectRuntimeCertificate(slotUsage);
@@ -1796,9 +1801,11 @@ public sealed class AcmeCertificateOrchestrator
             }
 
             // 有効なアクティブ証明書が存在するが、ランタイム実ファイルが不整合・欠損・破損している場合は再適用で復旧
-            bool thumbprintMismatch = !string.IsNullOrWhiteSpace(validEntity.Thumbprint) &&
-                (!runtime.Exists || runtime.IsCorrupted ||
-                 !string.Equals(runtime.Thumbprint, validEntity.Thumbprint, StringComparison.OrdinalIgnoreCase));
+            string? expectedThumbprint = !string.IsNullOrWhiteSpace(validEntity.Thumbprint)
+                ? validEntity.Thumbprint
+                : TlsCertificateHelper.ParseCertificatePem(validEntity.CertPem)?.Thumbprint;
+            bool thumbprintMismatch = !string.IsNullOrWhiteSpace(expectedThumbprint) &&
+                (!runtime.Exists || runtime.IsCorrupted || !runtime.MatchesThumbprint(expectedThumbprint));
             if (thumbprintMismatch)
             {
                 await _runtimeService.ApplyToRuntimeAsync(validEntity, slotUsage, validKeyPem, ct);
@@ -1821,10 +1828,10 @@ public sealed class AcmeCertificateOrchestrator
         }
 
         if (runtime.Exists &&
-            !string.IsNullOrWhiteSpace(runtime.Thumbprint) &&
+            (!string.IsNullOrWhiteSpace(runtime.Thumbprint) || !string.IsNullOrWhiteSpace(runtime.ThumbprintSha1)) &&
             allCerts.Any(c =>
                 string.Equals(c.Status, "Revoked", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(c.Thumbprint, runtime.Thumbprint, StringComparison.OrdinalIgnoreCase)))
+                runtime.MatchesThumbprint(c.Thumbprint)))
         {
             return (true, false, $"{slotUsage}:RuntimeMatchesRevokedCertificate", dbModified);
         }

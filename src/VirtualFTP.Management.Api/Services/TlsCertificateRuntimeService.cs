@@ -3,7 +3,7 @@
 // 機能概要   : 管理画面 HTTPS 証明書および FTPS 証明書のファイル反映・Kestrel 動的切替・初回フォールバック参照を担うサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net;
@@ -22,13 +22,35 @@ namespace VirtualFTP.Management.Api.Services;
 /// </summary>
 /// <param name="Exists">証明書または秘密鍵ファイル（またはメモリ保持証明書）が存在する場合は <see langword="true"/>。</param>
 /// <param name="IsCorrupted">ファイル欠損・形式破損・秘密鍵不一致がある場合は <see langword="true"/>。</param>
-/// <param name="Thumbprint">正常読み込み時の証明書サムプリント（破損・未存在時は <see langword="null"/>）。</param>
+/// <param name="Thumbprint">正常読み込み時の証明書 SHA-256 サムプリント（破損・未存在時は <see langword="null"/>）。</param>
 /// <param name="IsDefaultSystemSelfSigned">システム既定自己署名証明書（CN=JinraiFTPD 系）である場合は <see langword="true"/>。</param>
+/// <param name="ThumbprintSha1">互換比較用の SHA-1 サムプリント（破損・未存在時は <see langword="null"/>）。</param>
 public sealed record RuntimeCertificateInspection(
     bool Exists,
     bool IsCorrupted,
     string? Thumbprint,
-    bool IsDefaultSystemSelfSigned);
+    bool IsDefaultSystemSelfSigned,
+    string? ThumbprintSha1 = null)
+{
+    /// <summary>
+    /// [MatchesThumbprint] 指定されたサムプリント（SHA-256 64 桁または旧形式 SHA-1 40 桁）がランタイム証明書と一致するか判定します。
+    /// </summary>
+    /// <param name="expectedThumbprint">比較対象のサムプリント文字列。</param>
+    /// <returns>一致する場合は <see langword="true"/>。</returns>
+    public bool MatchesThumbprint(string? expectedThumbprint)
+    {
+        if (string.IsNullOrWhiteSpace(expectedThumbprint))
+        {
+            return false;
+        }
+
+        string normalized = expectedThumbprint.Trim();
+        return (!string.IsNullOrWhiteSpace(Thumbprint) &&
+                string.Equals(Thumbprint, normalized, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(ThumbprintSha1) &&
+                string.Equals(ThumbprintSha1, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+}
 
 /// <summary>
 /// [ManagementCertificateHolder] Kestrel 管理 HTTPS リスナーが現在使用する証明書をスレッドセーフに保持し動的更新可能にするホルダーです。
@@ -306,7 +328,12 @@ public sealed class TlsCertificateRuntimeService
                 }
 
                 return keyMatched
-                    ? new RuntimeCertificateInspection(true, false, cert.Thumbprint, IsDefaultSystemSelfSigned(cert))
+                    ? new RuntimeCertificateInspection(
+                        true,
+                        false,
+                        cert.GetCertHashString(HashAlgorithmName.SHA256),
+                        IsDefaultSystemSelfSigned(cert),
+                        cert.Thumbprint)
                     : new RuntimeCertificateInspection(true, true, null, false);
             }
             catch
@@ -340,8 +367,9 @@ public sealed class TlsCertificateRuntimeService
                     return new RuntimeCertificateInspection(
                         true,
                         false,
-                        activeCert.Thumbprint,
-                        IsDefaultSystemSelfSigned(activeCert));
+                        activeCert.GetCertHashString(HashAlgorithmName.SHA256),
+                        IsDefaultSystemSelfSigned(activeCert),
+                        activeCert.Thumbprint);
                 }
                 catch
                 {
@@ -352,7 +380,12 @@ public sealed class TlsCertificateRuntimeService
             if (holderCert is not null)
             {
                 return holderCert.HasPrivateKey
-                    ? new RuntimeCertificateInspection(true, false, holderCert.Thumbprint, IsDefaultSystemSelfSigned(holderCert))
+                    ? new RuntimeCertificateInspection(
+                        true,
+                        false,
+                        holderCert.GetCertHashString(HashAlgorithmName.SHA256),
+                        IsDefaultSystemSelfSigned(holderCert),
+                        holderCert.Thumbprint)
                     : new RuntimeCertificateInspection(true, true, null, false);
             }
 

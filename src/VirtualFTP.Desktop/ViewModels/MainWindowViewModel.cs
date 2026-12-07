@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -1512,8 +1512,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool HasVerificationProgress = false,
         string? VerificationStatus = null,
         bool CanSelectProgress = false,
-        bool IsProgressSelected = false)
+        bool IsProgressSelected = false,
+        bool IsActiveForFtps = false,
+        bool IsActiveForManagement = false)
     {
+        /// <summary>この証明書を FTPS 用へ適用可能かどうか（無効状態でなく、かつ現在 FTPS 用として未適用）を返します。</summary>
+        public bool CanApplyToFtps => CanApply && !IsActiveForFtps;
+
+        /// <summary>この証明書を管理画面 HTTPS 用へ適用可能かどうか（無効状態でなく、かつ現在管理画面用として未適用）を返します。</summary>
+        public bool CanApplyToManagement => CanApply && !IsActiveForManagement;
         /// <summary>進捗ラジオ列に表示する短縮検証ステータス文字列を取得します。</summary>
         public string VerificationStatusMini => VerificationStatus switch
         {
@@ -1740,6 +1747,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsAcmeWizardDone3))]
     [NotifyPropertyChangedFor(nameof(CanAcmeWizardGoBack))]
     [NotifyPropertyChangedFor(nameof(CanAcmeWizardGoNext))]
+    [NotifyPropertyChangedFor(nameof(ShowAbortAcmeWizardButton))]
     [NotifyPropertyChangedFor(nameof(AcmeWizardStepLabel))]
     private int _acmeWizardStep = 1;
 
@@ -1752,6 +1760,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsAcmeWizardDone3 => AcmeWizardStep > 3;
     public bool CanAcmeWizardGoBack => AcmeWizardStep > 1;
     public bool CanAcmeWizardGoNext => AcmeWizardStep < 4;
+
+    /// <summary>「ウィザードを中止」ボタンの表示可否（Step 2 以降のみ表示）を返します。</summary>
+    public bool ShowAbortAcmeWizardButton => AcmeWizardStep > 1;
     public string AcmeWizardStepLabel => $"ステップ {AcmeWizardStep} / 4";
 
     [ObservableProperty]
@@ -6503,7 +6514,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool loadDraft,
         CancellationToken ct,
         bool showReloadFeedback = false,
-        bool keepProgressSelection = false)
+        bool keepProgressSelection = false,
+        bool preserveManagementSwitchBanner = false)
     {
         IsCertificatesLoading = true;
         string? loadError = null;
@@ -6563,9 +6575,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             RebuildCertificateDisplays();
             if (overview.ManagementCertSwitched)
             {
-                string switchDetail = string.IsNullOrWhiteSpace(overview.FallbackManagementCertificateName)
-                    ? "管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました。"
-                    : $"管理画面の TLS 証明書が無効状態だったためフォールバック証明書 '{overview.FallbackManagementCertificateName}' へ切り替わりました。";
+                string switchDetail = overview.FallbackTriggered
+                    ? (string.IsNullOrWhiteSpace(overview.FallbackManagementCertificateName)
+                        ? "管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました。"
+                        : $"管理画面の TLS 証明書が無効状態だったためフォールバック証明書 '{overview.FallbackManagementCertificateName}' へ切り替わりました。")
+                    : "管理画面の TLS 証明書を再反映しました。新しい証明書で再接続してください。";
                 HandleManagementTlsCertificateSwitched(switchDetail);
                 string statusMsg = overview.FallbackMessage ?? switchDetail;
                 CertStatusFeedback = statusMsg;
@@ -6576,27 +6590,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     ShowCertReloadFeedback(statusMsg, isError: false);
                 }
             }
-            else if (overview.FallbackTriggered)
+            else
             {
-                string ftpsTarget = string.IsNullOrWhiteSpace(overview.FallbackFtpsCertificateName)
-                    ? "システム既定自己署名証明書"
-                    : overview.FallbackFtpsCertificateName;
-                string fallbackMsg = overview.FallbackMessage
-                    ?? $"無効な FTPS 証明書を検出し、フォールバック証明書 '{ftpsTarget}' へ切り替えました。";
-                CertStatusFeedback = fallbackMsg;
-                IsCertFeedbackError = false;
-                OperationFeedback = fallbackMsg;
-                if (showReloadFeedback)
+                if (!preserveManagementSwitchBanner)
                 {
-                    ShowCertReloadFeedback(fallbackMsg, isError: false);
+                    IsManagementTlsCertSwitched = false;
+                    _isManagementTlsSwitchPending = false;
+                    _managementTlsSwitchStartedUtc = null;
                 }
-            }
-            else if (showReloadFeedback)
-            {
-                string timeText = FormatUiDateTime(UtcNowProvider(), "HH:mm:ss");
-                string msg = $"証明書一覧を更新しました({timeText})";
-                ShowCertReloadFeedback(msg, isError: false);
-                OperationFeedback = msg;
+
+                if (overview.FallbackTriggered)
+                {
+                    string ftpsTarget = string.IsNullOrWhiteSpace(overview.FallbackFtpsCertificateName)
+                        ? "システム既定自己署名証明書"
+                        : overview.FallbackFtpsCertificateName;
+                    string fallbackMsg = overview.FallbackMessage
+                        ?? $"無効な FTPS 証明書を検出し、フォールバック証明書 '{ftpsTarget}' へ切り替えました。";
+                    CertStatusFeedback = fallbackMsg;
+                    IsCertFeedbackError = false;
+                    OperationFeedback = fallbackMsg;
+                    if (showReloadFeedback)
+                    {
+                        ShowCertReloadFeedback(fallbackMsg, isError: false);
+                    }
+                }
+                else if (showReloadFeedback)
+                {
+                    string timeText = FormatUiDateTime(UtcNowProvider(), "HH:mm:ss");
+                    string msg = $"証明書一覧を更新しました({timeText})";
+                    ShowCertReloadFeedback(msg, isError: false);
+                    OperationFeedback = msg;
+                }
             }
         }
         catch (Exception ex) when (ex is AuthenticationException || ex is HttpRequestException { StatusCode: null })
@@ -7657,14 +7681,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     [RelayCommand]
     public Task ApplyCertificateToFtpsRowAsync(CertificateRowItem? row, CancellationToken ct = default)
-        => row is null ? Task.CompletedTask : ApplyCertificateInternalAsync(row.Id, "Ftps", ct);
+        => row is null || !row.CanApplyToFtps ? Task.CompletedTask : ApplyCertificateInternalAsync(row.Id, "Ftps", ct);
 
     /// <summary>
     /// [ApplyCertificateToMgmtRowAsync] 指定行の証明書を管理画面 HTTPS 用として即時適用します。
     /// </summary>
     [RelayCommand]
     public Task ApplyCertificateToMgmtRowAsync(CertificateRowItem? row, CancellationToken ct = default)
-        => row is null ? Task.CompletedTask : ApplyCertificateInternalAsync(row.Id, "ManagementHttps", ct);
+        => row is null || !row.CanApplyToManagement ? Task.CompletedTask : ApplyCertificateInternalAsync(row.Id, "ManagementHttps", ct);
 
     /// <summary>
     /// [ReissueCertificateRowAsync] 指定行の ACME 証明書を新しい秘密鍵で今すぐ更新／再取得します。
@@ -8522,7 +8546,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CertStatusFeedback = $"証明書を {usage} へ適用しました。";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;
-        await LoadCertificatesCoreAsync(loadDraft: false, ct);
+        await LoadCertificatesCoreAsync(loadDraft: false, ct, preserveManagementSwitchBanner: affectsMgmt);
     });
 
     /// <summary>
@@ -8572,9 +8596,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ApplyActiveCard(_lastCertOverview.ActiveFtps, isFtps: true);
         ApplyActiveCard(_lastCertOverview.ActiveManagement, isFtps: false);
 
+        Guid? activeFtpsId = _lastCertOverview.ActiveFtps?.CertificateId;
+        Guid? activeMgmtId = _lastCertOverview.ActiveManagement?.CertificateId;
+
         CertificateRows.Clear();
         foreach (DesktopCertificateDetail c in _lastCertOverview.Items)
         {
+            bool isAppliedFtps = activeFtpsId.HasValue ? c.Id == activeFtpsId.Value : c.IsActiveForFtps;
+            bool isAppliedMgmt = activeMgmtId.HasValue ? c.Id == activeMgmtId.Value : c.IsActiveForManagement;
             var usageTags = new List<string>();
             if (c.IsActiveForFtps) usageTags.Add("FTPS適用中");
             if (c.IsActiveForManagement) usageTags.Add("管理画面適用中");
@@ -8614,7 +8643,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 HasVerificationProgress: c.HasVerificationProgress,
                 VerificationStatus: c.VerificationStatus,
                 CanSelectProgress: canSelectProg,
-                IsProgressSelected: isProgSelected));
+                IsProgressSelected: isProgSelected,
+                IsActiveForFtps: isAppliedFtps,
+                IsActiveForManagement: isAppliedMgmt));
         }
 
         DesktopCertificateDetail? pending = _lastCertOverview.Items.FirstOrDefault(i => i.Status == "PendingChallenge" && i.PendingDnsChallenges.Count > 0);

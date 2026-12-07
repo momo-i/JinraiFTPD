@@ -3,7 +3,7 @@
 // 機能概要   : 起動時および SCR-041 再読込時のアクティブ証明書整合性チェック・自動フォールバック・動的リロードを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-07
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net;
@@ -15,6 +15,7 @@ using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VirtualFTP.Application.Settings;
+using VirtualFTP.Core;
 using VirtualFTP.Desktop.Services;
 using VirtualFTP.Desktop.ViewModels;
 using VirtualFTP.Infrastructure.Auditing;
@@ -505,6 +506,452 @@ public sealed class CertificateReconcileTests
         vm.IsConnectionLost.Should().BeFalse();
         vm.CertStatusFeedback.Should().Contain("Backup FTPS Cert");
         vm.CertReloadFeedback.Should().Contain("Backup FTPS Cert");
+    }
+
+    /// <summary>
+    /// [UT_RECONCILE_005_ValidWildcardAcmeCertWithSha256Thumbprint_DoesNotTriggerFallbackOrSwitchBanner]
+    /// ワイルドカード（<c>*.example.com</c>）を含む有効な ACME 証明書（SHA-256 サムプリント保存）が管理画面および FTPS に適用されている状態で
+    /// 整合性チェックを複数回実行しても誤ってフォールバック・再適用されず、<c>FallbackTriggered == false</c>・<c>ManagementCertSwitched == false</c> となること、
+    /// および Desktop ViewModel が正常再読込時に過去の切替バナー状態をクリアすることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_RECONCILE_005_ValidWildcardAcmeCertWithSha256Thumbprint_DoesNotTriggerFallbackOrSwitchBanner()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-rec5-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string dbPath = Path.Combine(tempDir, "virtualftp.db");
+
+        try
+        {
+            DbContextOptions<VirtualFtpDbContext> options = new DbContextOptionsBuilder<VirtualFtpDbContext>()
+                .UseSqlite($"Data Source={dbPath}")
+                .Options;
+            var runtimeInfo = new ManagementHostRuntimeInfo("JinraiFTPD", "0.1.0", tempDir, DateTimeOffset.UtcNow);
+            var protector = new CertificateSecretProtector(runtimeInfo);
+            using X509Certificate2 initialMgmtCert = CreateSignedCertPair("init.local", null).Cert;
+            var mgmtHolder = new ManagementCertificateHolder(X509CertificateLoader.LoadCertificate(initialMgmtCert.RawData));
+            var notifier = new RecordingSettingsNotifier();
+            var runtimeService = new TlsCertificateRuntimeService(runtimeInfo, mgmtHolder, notifier);
+            var orchestrator = new AcmeCertificateOrchestrator(
+                new AcmeV2Client(),
+                new AcmeChallengeStore(),
+                protector,
+                runtimeService,
+                TimeProvider.System);
+
+            await using var db = new VirtualFtpDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+            await db.EnsureSqliteSchemaColumnsAsync();
+            var audit = new AuditLogService(db);
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            (X509Certificate2 wildcardCert, string wildcardKeyPem) = CreateSignedCertPair("*.example.com", "CN=Let's Encrypt R3");
+            (X509Certificate2 ftpsCert, string ftpsKeyPem) = CreateSignedCertPair("ftp.example.com", "CN=Let's Encrypt R3");
+
+            // 実運用 ACME 発行と同様に TlsCertificateHelper.ExtractMetadata 由来の SHA-256 サムプリントを保存
+            CertificateMetadataPreview wildcardMeta = VirtualFTP.Core.TlsCertificateHelper.ExtractMetadata(wildcardCert);
+            CertificateMetadataPreview ftpsMeta = VirtualFTP.Core.TlsCertificateHelper.ExtractMetadata(ftpsCert);
+            wildcardMeta.Thumbprint.Length.Should().Be(64);
+
+            var mgmtEntity = new CertificateEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Wildcard LE Management",
+                Usage = "Both",
+                SourceType = "Acme",
+                AcmeProvider = "LetsEncrypt",
+                ChallengeType = "Dns01Manual",
+                Subject = wildcardCert.Subject,
+                Issuer = wildcardCert.Issuer,
+                DomainsJson = "[\"*.example.com\"]",
+                CertPem = wildcardCert.ExportCertificatePem(),
+                PrivateKeyEnc = protector.Protect(wildcardKeyPem),
+                NotAfter = now.AddDays(85),
+                Thumbprint = wildcardMeta.Thumbprint,
+                Status = "Inactive",
+            };
+            var ftpsEntity = new CertificateEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "FTP Dedicated LE",
+                Usage = "Both",
+                SourceType = "Acme",
+                AcmeProvider = "LetsEncrypt",
+                ChallengeType = "Dns01Manual",
+                Subject = ftpsCert.Subject,
+                Issuer = ftpsCert.Issuer,
+                DomainsJson = "[\"ftp.example.com\"]",
+                CertPem = ftpsCert.ExportCertificatePem(),
+                PrivateKeyEnc = protector.Protect(ftpsKeyPem),
+                NotAfter = now.AddDays(85),
+                Thumbprint = ftpsMeta.Thumbprint,
+                Status = "Inactive",
+            };
+
+            await orchestrator.SetActiveFlagsExclusiveAsync(db, mgmtEntity, "ManagementHttps", wildcardKeyPem, CancellationToken.None);
+            await orchestrator.SetActiveFlagsExclusiveAsync(db, ftpsEntity, "Ftps", ftpsKeyPem, CancellationToken.None);
+
+            // 起動時 & SCR-041 再読込相当の連続整合性チェックで誤フォールバックしないこと
+            CertificatesOverviewResponse startupOverview = await orchestrator.BuildOverviewWithReconcileAsync(
+                db, audit, "system:startup", "127.0.0.1", "startup");
+            CertificatesOverviewResponse reloadOverview = await orchestrator.BuildOverviewWithReconcileAsync(
+                db, audit, "superadmin", "127.0.0.1", "overview");
+
+            foreach (CertificatesOverviewResponse ov in new[] { startupOverview, reloadOverview })
+            {
+                ov.FallbackTriggered.Should().BeFalse();
+                ov.ManagementCertSwitched.Should().BeFalse();
+                ov.FallbackMessage.Should().BeNull();
+                ov.ActiveManagement.Should().NotBeNull();
+                ov.ActiveManagement!.CertificateId.Should().Be(mgmtEntity.Id);
+                ov.ActiveFtps.Should().NotBeNull();
+                ov.ActiveFtps!.CertificateId.Should().Be(ftpsEntity.Id);
+            }
+
+            // 用途 Both でもアクティブフラグは実際のスロット単位のみ true であること
+            CertificateDetailDto mgmtDto = reloadOverview.Items.Single(i => i.Id == mgmtEntity.Id);
+            CertificateDetailDto ftpsDto = reloadOverview.Items.Single(i => i.Id == ftpsEntity.Id);
+            mgmtDto.IsActiveForManagement.Should().BeTrue();
+            mgmtDto.IsActiveForFtps.Should().BeFalse();
+            ftpsDto.IsActiveForFtps.Should().BeTrue();
+            ftpsDto.IsActiveForManagement.Should().BeFalse();
+
+            (await db.AuditLogs.AsNoTracking().AnyAsync(a => a.Action == "CERT_RECONCILE_FALLBACK")).Should().BeFalse();
+
+            // Desktop ViewModel: 以前のバナー表示中状態で正常 overview (managementCertSwitched=false) を再読込するとバナーがクリアされること
+            var handler = new StubHttpMessageHandler((req, _) =>
+            {
+                string path = req.RequestUri!.AbsolutePath;
+                if (path == "/api/v1/certificates/overview")
+                {
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, reloadOverview));
+                }
+                if (path == "/api/v1/certificates/acme/wizard-draft")
+                {
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { hasDraft = false }));
+                }
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            });
+
+            var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+            var vm = new MainWindowViewModel(new ManagementApiClient(http))
+            {
+                EnableBackgroundHealthPolling = false,
+                CurrentRole = "SuperAdmin",
+                IsAuthenticated = true,
+                IsServerConnected = true,
+                ActiveScreenId = "SCR-041",
+                IsManagementTlsCertSwitched = true,
+                CertReloadFeedbackDuration = TimeSpan.Zero,
+            };
+
+            await vm.LoadCertificatesAsync();
+            vm.IsManagementTlsCertSwitched.Should().BeFalse();
+
+            wildcardCert.Dispose();
+            ftpsCert.Dispose();
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_RECONCILE_006_DesktopCertificateRows_DisableAppliedSlotButtonsIndependently_AndWizardAbortVisibleFromStep2]
+    /// Desktop ViewModel において、FTPS 適用中・管理画面適用中・両方適用中・未適用・失効済・待機中の各証明書でボタン活性状態が用途別に独立制御されること、
+    /// および「ウィザードを中止」ボタンが Step 1 では非表示・Step 2 以降やドラフト復元時は表示・リセット時は再度非表示になることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_RECONCILE_006_DesktopCertificateRows_DisableAppliedSlotButtonsIndependently_AndWizardAbortVisibleFromStep2()
+    {
+        Guid certFtpsOnlyId = Guid.CreateVersion7();
+        Guid certMgmtOnlyId = Guid.CreateVersion7();
+        Guid certBothActiveId = Guid.CreateVersion7();
+        Guid certInactiveId = Guid.CreateVersion7();
+        Guid certRevokedId = Guid.CreateVersion7();
+        Guid certPendingId = Guid.CreateVersion7();
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var overviewPayload = new
+        {
+            activeFtps = new
+            {
+                certificateId = (Guid?)certFtpsOnlyId,
+                name = "Cert A (FTPS)",
+                usage = "Ftps",
+                domains = new[] { "ftp.example.com" },
+                issuer = "CN=Let's Encrypt R3",
+                notAfterUtc = now.AddDays(60),
+                remainingDays = 60,
+                isFallbackSelfSigned = false,
+            },
+            activeManagement = new
+            {
+                certificateId = (Guid?)certMgmtOnlyId,
+                name = "Cert B (Mgmt)",
+                usage = "ManagementHttps",
+                domains = new[] { "*.example.com" },
+                issuer = "CN=Let's Encrypt R3",
+                notAfterUtc = now.AddDays(60),
+                remainingDays = 60,
+                isFallbackSelfSigned = false,
+            },
+            items = new object[]
+            {
+                new
+                {
+                    id = certFtpsOnlyId,
+                    name = "Cert A (FTPS)",
+                    usage = "Both",
+                    sourceType = "Acme",
+                    acmeProvider = "LetsEncrypt",
+                    challengeType = "Dns01Manual",
+                    subject = "CN=*.example.com",
+                    issuer = "CN=Let's Encrypt R3",
+                    domains = new[] { "*.example.com" },
+                    notAfterUtc = now.AddDays(60),
+                    remainingDays = 60,
+                    isActiveForFtps = true,
+                    isActiveForManagement = false,
+                    status = "Active",
+                    autoRenewEnabled = false,
+                    renewBeforeDays = 30,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                },
+                new
+                {
+                    id = certMgmtOnlyId,
+                    name = "Cert B (Mgmt)",
+                    usage = "Both",
+                    sourceType = "Acme",
+                    acmeProvider = "LetsEncrypt",
+                    challengeType = "Dns01Manual",
+                    subject = "CN=*.example.com",
+                    issuer = "CN=Let's Encrypt R3",
+                    domains = new[] { "*.example.com" },
+                    notAfterUtc = now.AddDays(60),
+                    remainingDays = 60,
+                    isActiveForFtps = false,
+                    isActiveForManagement = true,
+                    status = "Active",
+                    autoRenewEnabled = false,
+                    renewBeforeDays = 30,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                },
+                new
+                {
+                    id = certBothActiveId,
+                    name = "Cert C (Both via flags)",
+                    usage = "Both",
+                    sourceType = "Manual",
+                    acmeProvider = (string?)null,
+                    challengeType = (string?)null,
+                    subject = "CN=both.example.com",
+                    issuer = "CN=Manual CA",
+                    domains = new[] { "both.example.com" },
+                    notAfterUtc = now.AddDays(60),
+                    remainingDays = 60,
+                    isActiveForFtps = true,
+                    isActiveForManagement = true,
+                    status = "Active",
+                    autoRenewEnabled = false,
+                    renewBeforeDays = 30,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                },
+                new
+                {
+                    id = certInactiveId,
+                    name = "Cert D (Inactive)",
+                    usage = "Both",
+                    sourceType = "Acme",
+                    acmeProvider = "LetsEncrypt",
+                    challengeType = "Http01BuiltIn",
+                    subject = "CN=idle.example.com",
+                    issuer = "CN=Let's Encrypt R3",
+                    domains = new[] { "idle.example.com" },
+                    notAfterUtc = now.AddDays(60),
+                    remainingDays = 60,
+                    isActiveForFtps = false,
+                    isActiveForManagement = false,
+                    status = "Inactive",
+                    autoRenewEnabled = true,
+                    renewBeforeDays = 30,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                },
+                new
+                {
+                    id = certRevokedId,
+                    name = "Cert E (Revoked)",
+                    usage = "Both",
+                    sourceType = "Acme",
+                    acmeProvider = "LetsEncrypt",
+                    challengeType = "Dns01Manual",
+                    subject = "CN=revoked.example.com",
+                    issuer = "CN=Let's Encrypt R3",
+                    domains = new[] { "revoked.example.com" },
+                    notAfterUtc = now.AddDays(60),
+                    remainingDays = 60,
+                    isActiveForFtps = false,
+                    isActiveForManagement = false,
+                    status = "Revoked",
+                    autoRenewEnabled = false,
+                    renewBeforeDays = 30,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                },
+                new
+                {
+                    id = certPendingId,
+                    name = "Cert F (Pending)",
+                    usage = "Ftps",
+                    sourceType = "Acme",
+                    acmeProvider = "LetsEncrypt",
+                    challengeType = "Dns01Manual",
+                    subject = "CN=pending.example.com",
+                    issuer = "CN=Let's Encrypt R3",
+                    domains = new[] { "pending.example.com" },
+                    notAfterUtc = now.AddDays(60),
+                    remainingDays = 60,
+                    isActiveForFtps = false,
+                    isActiveForManagement = false,
+                    status = "PendingChallenge",
+                    autoRenewEnabled = false,
+                    renewBeforeDays = 30,
+                    pendingDnsChallenges = Array.Empty<object>(),
+                },
+            },
+            fallbackTriggered = false,
+            managementCertSwitched = false,
+        };
+
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/certificates/overview")
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, overviewPayload));
+            }
+            if (path == "/api/v1/certificates/acme/wizard-draft")
+            {
+                if (req.Method == HttpMethod.Delete)
+                {
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { aborted = true, cleared = true }));
+                }
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    hasDraft = true,
+                    currentStep = 3,
+                    payload = new DesktopAcmeWizardPayload(
+                        AcmeProvider: "LetsEncrypt",
+                        Email: "admin@example.com",
+                        DomainsText: "*.example.com",
+                        ChallengeType: "ExternalHook"),
+                    updatedAtUtc = now,
+                }));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            CurrentRole = "SuperAdmin",
+            IsAuthenticated = true,
+            IsServerConnected = true,
+            ActiveScreenId = "SCR-041",
+            CertReloadFeedbackDuration = TimeSpan.Zero,
+        };
+
+        // Step 1 初期状態は「ウィザードを中止」非表示
+        vm.AcmeWizardStep.Should().Be(1);
+        vm.ShowAbortAcmeWizardButton.Should().BeFalse();
+
+        // Step 2 へ進めると表示
+        vm.AcmeEmail = "admin@example.com";
+        vm.AcmeDomainsText = "*.example.com";
+        vm.AcmeWizardNextCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(2);
+        vm.ShowAbortAcmeWizardButton.Should().BeTrue();
+
+        // Step 1 へ戻すと再び非表示
+        vm.AcmeWizardPrevCommand.Execute(null);
+        vm.AcmeWizardStep.Should().Be(1);
+        vm.ShowAbortAcmeWizardButton.Should().BeFalse();
+
+        // ドラフト復元（Step 3）＋証明書一覧読込時の適用済みボタン判定検証
+        await vm.LoadCertificatesAsync();
+        vm.AcmeWizardStep.Should().Be(3);
+        vm.ShowAbortAcmeWizardButton.Should().BeTrue();
+
+        MainWindowViewModel.CertificateRowItem rowA = vm.CertificateRows.Single(r => r.Id == certFtpsOnlyId);
+        rowA.CanApply.Should().BeTrue();
+        rowA.CanApplyToFtps.Should().BeFalse();
+        rowA.CanApplyToManagement.Should().BeTrue();
+
+        MainWindowViewModel.CertificateRowItem rowB = vm.CertificateRows.Single(r => r.Id == certMgmtOnlyId);
+        rowB.CanApply.Should().BeTrue();
+        rowB.CanApplyToFtps.Should().BeTrue();
+        rowB.CanApplyToManagement.Should().BeFalse();
+
+        MainWindowViewModel.CertificateRowItem rowD = vm.CertificateRows.Single(r => r.Id == certInactiveId);
+        rowD.CanApply.Should().BeTrue();
+        rowD.CanApplyToFtps.Should().BeTrue();
+        rowD.CanApplyToManagement.Should().BeTrue();
+
+        MainWindowViewModel.CertificateRowItem rowE = vm.CertificateRows.Single(r => r.Id == certRevokedId);
+        rowE.CanApply.Should().BeFalse();
+        rowE.CanApplyToFtps.Should().BeFalse();
+        rowE.CanApplyToManagement.Should().BeFalse();
+
+        MainWindowViewModel.CertificateRowItem rowF = vm.CertificateRows.Single(r => r.Id == certPendingId);
+        rowF.CanApply.Should().BeFalse();
+        rowF.CanApplyToFtps.Should().BeFalse();
+        rowF.CanApplyToManagement.Should().BeFalse();
+
+        // overview の activeFtps / activeManagement が両方同じ証明書（Cert C）を指す場合は両方非活性となること
+        overviewPayload = new
+        {
+            activeFtps = new
+            {
+                certificateId = (Guid?)certBothActiveId,
+                name = "Cert C",
+                usage = "Both",
+                domains = new[] { "both.example.com" },
+                issuer = "CN=Manual CA",
+                notAfterUtc = now.AddDays(60),
+                remainingDays = 60,
+                isFallbackSelfSigned = false,
+            },
+            activeManagement = new
+            {
+                certificateId = (Guid?)certBothActiveId,
+                name = "Cert C",
+                usage = "Both",
+                domains = new[] { "both.example.com" },
+                issuer = "CN=Manual CA",
+                notAfterUtc = now.AddDays(60),
+                remainingDays = 60,
+                isFallbackSelfSigned = false,
+            },
+            items = overviewPayload.items,
+            fallbackTriggered = false,
+            managementCertSwitched = false,
+        };
+        await vm.LoadCertificatesAsync();
+        MainWindowViewModel.CertificateRowItem rowC = vm.CertificateRows.Single(r => r.Id == certBothActiveId);
+        rowC.CanApply.Should().BeTrue();
+        rowC.CanApplyToFtps.Should().BeFalse();
+        rowC.CanApplyToManagement.Should().BeFalse();
+
+        // ウィザード中止実行で Step 1 へ戻り再び非表示となること
+        await vm.ConfirmAbortAcmeWizardAsync();
+        vm.AcmeWizardStep.Should().Be(1);
+        vm.ShowAbortAcmeWizardButton.Should().BeFalse();
     }
 
     private static (X509Certificate2 Cert, string KeyPem) CreateSignedCertPair(string dnsName, string? issuerDn)

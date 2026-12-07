@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Diagnostics;
@@ -99,6 +99,14 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function escapeTtlSingleQuote(");
         combined.Should().Contain("getpassword passwdfile");
         combined.Should().Contain("hookTeraTermPasswordFilePath");
+
+        // SCR-041 適用済みボタン個別非活性化・ウィザード中止ボタン制御・バナー自動クリア
+        html.Should().Contain("button:disabled");
+        html.Should().Contain("id=\"btn-acme-wiz-abort\" class=\"danger hidden\"");
+        combined.Should().Contain("btn-acme-wiz-abort");
+        combined.Should().Contain("dismissManagementTlsReloadNotice()");
+        combined.Should().Contain("isAppliedFtps");
+        combined.Should().Contain("isAppliedMgmt");
     }
 
     /// <summary>

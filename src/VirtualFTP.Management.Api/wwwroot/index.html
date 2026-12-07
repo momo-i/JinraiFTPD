@@ -21,6 +21,7 @@
     button.primary { background: var(--accent); color: #0f172a; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-right: 6px; }
     button.small { background: #334155; color: var(--text); border: none; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 11px; }
     button.danger { background: var(--danger); color: #fff; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
     th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
@@ -1269,7 +1270,7 @@
               <div id="acme-wiz-resume-banner" class="hidden" style="flex:1;min-width:260px;padding:6px 10px;border:1px solid #38bdf8;border-radius:6px;background:rgba(2,132,199,0.16);color:#bae6fd;font-size:12px;"></div>
               <div style="display:flex;align-items:center;gap:10px;margin-left:auto;">
                 <span id="acme-wiz-autosave-status" class="muted" style="font-size:12px;"></span>
-                <button type="button" id="btn-acme-wiz-abort" class="danger" style="padding:4px 10px;font-size:12px;" onclick="openAcmeWizardAbortModal()">ウィザードを中止</button>
+                <button type="button" id="btn-acme-wiz-abort" class="danger hidden" style="padding:4px 10px;font-size:12px;" onclick="openAcmeWizardAbortModal()">ウィザードを中止</button>
               </div>
             </div>
 
@@ -2072,7 +2073,7 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-12-07
+     * @updated 2026-12-08
      */
     let accessToken = '';
     let isInitialized = false;
@@ -6111,6 +6112,9 @@
         return;
       }
 
+      const activeFtpsId = ov.activeFtps?.certificateId ? String(ov.activeFtps.certificateId).toLowerCase() : null;
+      const activeMgmtId = ov.activeManagement?.certificateId ? String(ov.activeManagement.certificateId).toLowerCase() : null;
+
       tbody.innerHTML = items.map(c => {
         const usageTags = [];
         if (c.isActiveForFtps) usageTags.push('FTPS適用中');
@@ -6125,6 +6129,9 @@
         const canSelectProg = c.sourceType === 'Acme' || !!c.hasVerificationProgress;
         const isChecked = selectedProgressCertId && String(selectedProgressCertId).toLowerCase() === String(c.id).toLowerCase();
         const progMini = formatVerificationStatusMini(c.verificationStatus);
+        const certIdLower = String(c.id || '').toLowerCase();
+        const isAppliedFtps = activeFtpsId ? (certIdLower === activeFtpsId) : !!c.isActiveForFtps;
+        const isAppliedMgmt = activeMgmtId ? (certIdLower === activeMgmtId) : !!c.isActiveForManagement;
         const radioCell = `<td style="text-align:center;vertical-align:middle;">
           <input type="radio"
                  name="cert-progress-radio"
@@ -6139,8 +6146,8 @@
 
         const actions = [];
         if (c.status !== 'Revoked' && c.status !== 'PendingChallenge') {
-          actions.push(`<button type="button" class="small" onclick="applyCertificate('${esc(c.id)}', 'Ftps')">FTPSへ適用</button>`);
-          actions.push(`<button type="button" class="small" onclick="applyCertificate('${esc(c.id)}', 'ManagementHttps')">管理画面へ適用</button>`);
+          actions.push(`<button type="button" class="small" ${isAppliedFtps ? 'disabled title="FTPS 用として適用済みです"' : ''} onclick="applyCertificate('${esc(c.id)}', 'Ftps')">FTPSへ適用</button>`);
+          actions.push(`<button type="button" class="small" ${isAppliedMgmt ? 'disabled title="管理画面用として適用済みです"' : ''} onclick="applyCertificate('${esc(c.id)}', 'ManagementHttps')">管理画面へ適用</button>`);
         }
         if (c.sourceType === 'Acme' && c.status === 'PendingChallenge') {
           actions.push(`<button type="button" class="primary" style="padding:3px 8px;font-size:11px;" onclick="completeAcmeDns01('${esc(c.id)}')">DNS検証完了</button>`);
@@ -7079,26 +7086,33 @@
         renderCertificatesView();
 
         if (payload.managementCertSwitched) {
-          const mgmtName = payload.fallbackManagementCertificateName
-            ? `(切替先: ${payload.fallbackManagementCertificateName})`
+          const mgmtSuffix = payload.fallbackManagementCertificateName
+            ? `。切替先は ${payload.fallbackManagementCertificateName} です`
             : '';
-          const noticeMsg = `管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました${mgmtName}。新しい証明書で再接続するため、ページを再読み込みしてください。`;
+          const noticeMsg = payload.fallbackTriggered
+            ? `管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました${mgmtSuffix}。新しい証明書で再接続するため、ページを再読み込みしてください。`
+            : '管理画面の TLS 証明書を再反映しました。新しい証明書で再接続するため、ページを再読み込みしてください。';
           showManagementTlsReloadNotice(noticeMsg);
           showCertFeedback(payload.fallbackMessage || noticeMsg, false);
           if (options.manualRefresh) {
             showCertReloadInlineMessage(noticeMsg, false, 7000);
           }
-        } else if (payload.fallbackTriggered) {
-          const ftpsTarget = payload.fallbackFtpsCertificateName || 'システム既定自己署名証明書';
-          const fallbackMsg = payload.fallbackMessage
-            || `無効な FTPS 証明書を検出し、フォールバック証明書(${ftpsTarget})へ切り替えました。`;
-          showCertFeedback(fallbackMsg, false);
-          if (options.manualRefresh) {
-            showCertReloadInlineMessage(fallbackMsg, false, 7000);
+        } else {
+          if (!options.preserveManagementReloadBanner) {
+            dismissManagementTlsReloadNotice();
           }
-        } else if (options.manualRefresh) {
-          const updatedTimeStr = formatDisplayDateTime(new Date().toISOString(), 'time-sec');
-          showCertReloadInlineMessage(`証明書一覧を更新しました(${updatedTimeStr})`, false, 4500);
+          if (payload.fallbackTriggered) {
+            const ftpsTarget = payload.fallbackFtpsCertificateName || 'システム既定自己署名証明書';
+            const fallbackMsg = payload.fallbackMessage
+              || `無効な FTPS 証明書を検出し、フォールバック証明書(${ftpsTarget})へ切り替えました。`;
+            showCertFeedback(fallbackMsg, false);
+            if (options.manualRefresh) {
+              showCertReloadInlineMessage(fallbackMsg, false, 7000);
+            }
+          } else if (options.manualRefresh) {
+            const updatedTimeStr = formatDisplayDateTime(new Date().toISOString(), 'time-sec');
+            showCertReloadInlineMessage(`証明書一覧を更新しました(${updatedTimeStr})`, false, 4500);
+          }
         }
       } catch (err) {
         loadErrorMsg = err?.message || '証明書画面の初期化中に予期しないエラーが発生しました。';
@@ -7444,6 +7458,7 @@
       }
       document.getElementById('btn-acme-wiz-prev')?.classList.toggle('hidden', acmeWizardStep === 1);
       document.getElementById('btn-acme-wiz-next')?.classList.toggle('hidden', acmeWizardStep === 4);
+      document.getElementById('btn-acme-wiz-abort')?.classList.toggle('hidden', acmeWizardStep <= 1);
       const label = document.getElementById('acme-wiz-step-label');
       if (label) label.textContent = `ステップ ${acmeWizardStep} / 4`;
     }
@@ -8113,7 +8128,7 @@
             showManagementTlsReloadNotice();
           }
         }
-        await loadCerts({ skipDraftLoad: true });
+        await loadCerts({ skipDraftLoad: true, preserveManagementReloadBanner: affectsMgmt && !(r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) });
       } catch (err) {
         pendingAcmeJobAppliesManagementTls = false;
         showCertFeedback(err?.message || 'ACME 証明書取得処理で予期しないエラーが発生しました。', true);
@@ -8190,10 +8205,10 @@
         if (affectsMgmt) {
           showManagementTlsReloadNotice();
         }
-        await loadCerts({ skipDraftLoad: true });
+        await loadCerts({ skipDraftLoad: true, preserveManagementReloadBanner: affectsMgmt });
       } catch (err) {
         pendingAcmeJobAppliesManagementTls = false;
-        showCertFeedback(err?.message || '認証状況の再確認中にエラーが発生しました。', true);
+        showCertFeedback(err?.message || '状況の再確認中にエラーが発生しました。', true);
       } finally {
         if (!isRunningAsync) {
           if (completeBtn) completeBtn.disabled = false;
@@ -8269,7 +8284,7 @@
         if (affectsMgmt) {
           showManagementTlsReloadNotice();
         }
-        await loadCerts({ skipDraftLoad: true });
+        await loadCerts({ skipDraftLoad: true, preserveManagementReloadBanner: affectsMgmt });
       } catch (err) {
         pendingAcmeJobAppliesManagementTls = false;
         showCertFeedback(err?.message || 'DNS-01 検証完了処理中にエラーが発生しました。', true);
@@ -8312,7 +8327,7 @@
       if (affectsMgmt) {
         showManagementTlsReloadNotice();
       }
-      await loadCerts();
+      await loadCerts({ preserveManagementReloadBanner: affectsMgmt });
     }
 
     /**
@@ -8357,7 +8372,7 @@
         showManagementTlsReloadNotice();
       }
       showCertFeedback(r.data?.message || '証明書を再取得しました。', false);
-      await loadCerts();
+      await loadCerts({ preserveManagementReloadBanner: affectsMgmt && !(r.data?.pendingDnsChallenges && r.data.pendingDnsChallenges.length > 0) });
     }
 
     /**
@@ -8446,7 +8461,7 @@
         }
         showCertFeedback(feedbackMsg, false);
       }
-      await loadCerts();
+      await loadCerts({ preserveManagementReloadBanner: mgmtSwitched });
     }
 
     /**
@@ -8556,7 +8571,7 @@
       if (affectsMgmt) {
         showManagementTlsReloadNotice();
       }
-      await loadCerts();
+      await loadCerts({ preserveManagementReloadBanner: affectsMgmt });
     }
     /**
      * [loadAdmins] 管理ユーザー一覧 API を呼び出し、結果を admins-out 要素へ出力します。
