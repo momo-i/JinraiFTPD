@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API バリデータ・設定ストア・テレメトリ・ログローテーション・管理セッションを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using FluentAssertions;
@@ -727,6 +727,73 @@ public sealed class ManagementValidationTests
         // Past lockedUntil is no longer locked and is marked expired for DB reset
         AccountLockoutPolicyService.IsCurrentlyLocked(true, now.AddSeconds(-1), now).Should().BeFalse();
         AccountLockoutPolicyService.IsExpiredLock(true, now.AddSeconds(-1), now).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// [UI013_CertificateUploadValidator_ReturnsJapaneseFieldMessagesWithoutDuplicates]
+    /// 手動証明書アップロード用バリデータが入力欄タイトルと一致した日本語エラーのみを返し、空欄時の形式エラー重複および英語プロパティ名を含まないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UI013_CertificateUploadValidator_ReturnsJapaneseFieldMessagesWithoutDuplicates()
+    {
+        var validator = new CertificateUploadValidator();
+
+        // 1) 全項目未入力時: 3 項目各 1 件のみ返却され、形式エラー重複や英語プロパティ名が出ないこと
+        var emptyReq = new CertificateUploadRequest(
+            Name: "",
+            Usage: "Ftps",
+            CertPem: "",
+            PrivateKeyPem: "",
+            IsActive: true);
+        FluentValidation.Results.ValidationResult emptyResult = validator.Validate(emptyReq);
+        emptyResult.IsValid.Should().BeFalse();
+        string[] emptyErrors = emptyResult.Errors.Select(e => e.ErrorMessage).ToArray();
+        emptyErrors.Should().BeEquivalentTo([
+            "証明書表示名を入力してください。",
+            "PEM 証明書を入力してください。",
+            "PEM 秘密鍵を入力してください。",
+        ]);
+        emptyErrors.Should().NotContain(e =>
+            e.Contains("'Name'", StringComparison.Ordinal) ||
+            e.Contains("'Cert Pem'", StringComparison.Ordinal) ||
+            e.Contains("'Private Key Pem'", StringComparison.Ordinal) ||
+            e.Contains("'Usage'", StringComparison.Ordinal));
+
+        // 2) PEM 形式不正時: 日本語の形式エラーメッセージが返却されること
+        var invalidPemReq = new CertificateUploadRequest(
+            Name: "my-cert",
+            Usage: "Both",
+            CertPem: "invalid-cert-body",
+            PrivateKeyPem: "invalid-key-body",
+            IsActive: false);
+        FluentValidation.Results.ValidationResult invalidPemResult = validator.Validate(invalidPemReq);
+        invalidPemResult.IsValid.Should().BeFalse();
+        string[] invalidPemErrors = invalidPemResult.Errors.Select(e => e.ErrorMessage).ToArray();
+        invalidPemErrors.Should().BeEquivalentTo([
+            "PEM 証明書の形式が正しくありません。-----BEGIN CERTIFICATE----- から始まる有効な PEM データを入力してください。",
+            "PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。",
+        ]);
+
+        // 3) 用途不正時: 日本語エラーが返却されること
+        var invalidUsageReq = new CertificateUploadRequest(
+            Name: "my-cert",
+            Usage: "InvalidUsage",
+            CertPem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+            PrivateKeyPem: "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----",
+            IsActive: true);
+        FluentValidation.Results.ValidationResult invalidUsageResult = validator.Validate(invalidUsageReq);
+        invalidUsageResult.IsValid.Should().BeFalse();
+        invalidUsageResult.Errors.Select(e => e.ErrorMessage).Should().ContainSingle(m => m.Contains("用途", StringComparison.Ordinal));
+
+        // 4) 正常 PEM 指定時および PFX 指定時は通過すること
+        validator.Validate(invalidUsageReq with { Usage = "Ftps" }).IsValid.Should().BeTrue();
+        validator.Validate(new CertificateUploadRequest(
+            Name: "pfx-cert",
+            Usage: "ManagementHttps",
+            CertPem: "",
+            PrivateKeyPem: "",
+            IsActive: true,
+            PfxBase64: "MIIK")).IsValid.Should().BeTrue();
     }
 }
 

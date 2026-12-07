@@ -1771,6 +1771,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public bool HasAcmeWizardStepError => !string.IsNullOrWhiteSpace(AcmeWizardStepError);
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasManualCertError))]
+    private string _manualCertErrorMessage = string.Empty;
+
+    public bool HasManualCertError => !string.IsNullOrWhiteSpace(ManualCertErrorMessage);
+
     [ObservableProperty] private string _acmeWizardSummaryText = string.Empty;
 
     // 外部フック モード A / モード B（生成ビルダー）状態
@@ -6690,6 +6696,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public void SelectCertTab(string? tabKey)
     {
         IsCertTabAcme = !string.Equals(tabKey, "manual", StringComparison.OrdinalIgnoreCase);
+        ClearManualCertError();
     }
 
     /// <summary>
@@ -6763,6 +6770,67 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [ClearManualCertError] 手動インポートタブ内インライン検証エラー表示を消去します。
+    /// </summary>
+    private void ClearManualCertError() => ManualCertErrorMessage = string.Empty;
+
+    /// <summary>
+    /// [SetManualCertErrors] 複数のエラーメッセージを箇条書き（・...）形式で手動インポートタブ上部へ表示します。
+    /// </summary>
+    /// <param name="errors">表示するエラーメッセージ一覧。</param>
+    private void SetManualCertErrors(IEnumerable<string> errors)
+    {
+        string[] lines = errors
+            .Select(e => (e ?? string.Empty).Trim().TrimStart('・', '•').Trim())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.Ordinal)
+            .Select(e => $"・{e}")
+            .ToArray();
+        ManualCertErrorMessage = lines.Length == 0 ? string.Empty : string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// [ValidateManualCertInputs] 手動インポート入力欄の必須項目および PEM ヘッダー形式を事前検証します。
+    /// </summary>
+    /// <returns>日本語エラーメッセージ一覧（正常時は空）。</returns>
+    private IReadOnlyList<string> ValidateManualCertInputs()
+    {
+        var errors = new List<string>();
+        string name = (CertName ?? string.Empty).Trim();
+        string certPem = (CertPem ?? string.Empty).Trim();
+        string keyPem = (CertPrivateKeyPem ?? string.Empty).Trim();
+
+        if (string.IsNullOrEmpty(name))
+        {
+            errors.Add("証明書表示名を入力してください。");
+        }
+        else if (name.Length > 256)
+        {
+            errors.Add("証明書表示名は 256 文字以内で入力してください。");
+        }
+
+        if (string.IsNullOrEmpty(certPem))
+        {
+            errors.Add("PEM 証明書を入力してください。");
+        }
+        else if (!certPem.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
+        {
+            errors.Add("PEM 証明書の形式が正しくありません。-----BEGIN CERTIFICATE----- から始まる有効な PEM データを入力してください。");
+        }
+
+        if (string.IsNullOrEmpty(keyPem))
+        {
+            errors.Add("PEM 秘密鍵を入力してください。");
+        }
+        else if (!keyPem.Contains("PRIVATE KEY-----", StringComparison.Ordinal))
+        {
+            errors.Add("PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。");
+        }
+
+        return errors;
+    }
+
+    /// <summary>
     /// [UploadCertificateAsync] PEM 形式の手動インポート証明書および秘密鍵を管理 API へ登録します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
@@ -6770,6 +6838,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        ClearManualCertError();
+        IReadOnlyList<string> validationErrors = ValidateManualCertInputs();
+        if (validationErrors.Count > 0)
+        {
+            SetManualCertErrors(validationErrors);
+            return;
+        }
+
         bool affectsMgmt = ManualCertApplyImmediately && IsManagementUsage(ManualCertUsage);
         if (affectsMgmt)
         {
@@ -6790,12 +6866,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 _isManagementTlsSwitchPending = false;
                 _managementTlsSwitchStartedUtc = null;
             }
-            CertStatusFeedback = _apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。";
-            IsCertFeedbackError = true;
-            OperationFeedback = CertStatusFeedback;
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。"];
+            SetManualCertErrors(apiErrors);
             return;
         }
 
+        ClearManualCertError();
         CertStatusFeedback = $"証明書 '{CertName}' をインポートしました。";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;

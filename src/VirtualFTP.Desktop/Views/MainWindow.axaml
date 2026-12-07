@@ -1773,7 +1773,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">
             <StackPanel Spacing="10">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="無料証明書を取得（Let's Encrypt / ZeroSSL）" Command="{Binding SelectCertTabCommand}" CommandParameter="acme" />
+                <Button Content="無料証明書を取得" Command="{Binding SelectCertTabCommand}" CommandParameter="acme" />
                 <Button Content="既存証明書を手動インポート" Command="{Binding SelectCertTabCommand}" CommandParameter="manual" />
               </StackPanel>
 
@@ -2264,33 +2264,39 @@
               </StackPanel>
 
               <!-- タブ 2: 既存証明書を手動インポート -->
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="14" IsVisible="{Binding IsCertTabManual}">
-                <StackPanel Grid.Column="0" Spacing="6">
-                  <TextBox Watermark="証明書表示名" Text="{Binding CertName}" />
-                  <ComboBox ItemsSource="{Binding CertUsageOptions}" SelectedItem="{Binding ManualCertUsage}" HorizontalAlignment="Stretch" />
-                  <CheckBox Content="登録後すぐに適用する" IsChecked="{Binding ManualCertApplyImmediately}" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="PEM 証明書:" VerticalAlignment="Center" Foreground="#94A3B8" />
-                    <Button Content="ファイルから読み込み (.pem / .crt)" Command="{Binding LoadCertPemFromFileCommand}" Padding="8,3" FontSize="11" />
-                  </StackPanel>
-                  <TextBox Watermark="-----BEGIN CERTIFICATE-----" AcceptsReturn="True" Height="90" Text="{Binding CertPem}" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="PEM 秘密鍵:" VerticalAlignment="Center" Foreground="#94A3B8" />
-                    <Button Content="ファイルから読み込み (.key / .pem)" Command="{Binding LoadPrivateKeyPemFromFileCommand}" Padding="8,3" FontSize="11" />
-                  </StackPanel>
-                  <TextBox Watermark="-----BEGIN PRIVATE KEY-----" AcceptsReturn="True" Height="90" Text="{Binding CertPrivateKeyPem}" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="証明書内容をプレビュー" Command="{Binding PreviewManualCertificateCommand}" />
-                    <Button Content="証明書インポート" Command="{Binding UploadCertificateCommand}" IsEnabled="{Binding CanAdminister}" />
-                  </StackPanel>
-                </StackPanel>
-                <Border Grid.Column="1" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
-                  <StackPanel Spacing="6">
-                    <TextBlock Text="インポート証明書プレビュー" FontWeight="Bold" Foreground="#38BDF8" />
-                    <TextBlock Text="{Binding ManualCertPreviewSummary}" Foreground="{Binding ManualCertPreviewColor}" TextWrapping="Wrap" FontSize="12" LineHeight="20" />
-                  </StackPanel>
+              <StackPanel Spacing="10" IsVisible="{Binding IsCertTabManual}">
+                <!-- 手動インポート内インライン検証エラー -->
+                <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasManualCertError}">
+                  <TextBlock Text="{Binding ManualCertErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
                 </Border>
-              </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                  <StackPanel Grid.Column="0" Spacing="6">
+                    <TextBox Watermark="証明書表示名" Text="{Binding CertName}" />
+                    <ComboBox ItemsSource="{Binding CertUsageOptions}" SelectedItem="{Binding ManualCertUsage}" HorizontalAlignment="Stretch" />
+                    <CheckBox Content="登録後すぐに適用する" IsChecked="{Binding ManualCertApplyImmediately}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="PEM 証明書:" VerticalAlignment="Center" Foreground="#94A3B8" />
+                      <Button Content="ファイルから読み込み (.pem / .crt)" Command="{Binding LoadCertPemFromFileCommand}" Padding="8,3" FontSize="11" />
+                    </StackPanel>
+                    <TextBox Watermark="-----BEGIN CERTIFICATE-----" AcceptsReturn="True" Height="90" Text="{Binding CertPem}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="PEM 秘密鍵:" VerticalAlignment="Center" Foreground="#94A3B8" />
+                      <Button Content="ファイルから読み込み (.key / .pem)" Command="{Binding LoadPrivateKeyPemFromFileCommand}" Padding="8,3" FontSize="11" />
+                    </StackPanel>
+                    <TextBox Watermark="-----BEGIN PRIVATE KEY-----" AcceptsReturn="True" Height="90" Text="{Binding CertPrivateKeyPem}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="証明書内容をプレビュー" Command="{Binding PreviewManualCertificateCommand}" />
+                      <Button Content="証明書インポート" Command="{Binding UploadCertificateCommand}" IsEnabled="{Binding CanAdminister}" />
+                    </StackPanel>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="インポート証明書プレビュー" FontWeight="Bold" Foreground="#38BDF8" />
+                      <TextBlock Text="{Binding ManualCertPreviewSummary}" Foreground="{Binding ManualCertPreviewColor}" TextWrapping="Wrap" FontSize="12" LineHeight="20" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+              </StackPanel>
             </StackPanel>
           </Border>
         </StackPanel>

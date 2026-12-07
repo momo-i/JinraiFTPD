@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net;
@@ -377,22 +377,29 @@ public sealed class CertificateUploadValidator : AbstractValidator<CertificateUp
     public CertificateUploadValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty()
-            .Must(v => !InputSanitizer.ContainsControlCharacters(v))
-            .MaximumLength(256);
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("証明書表示名を入力してください。")
+            .Must(v => !InputSanitizer.ContainsControlCharacters(v)).WithMessage("証明書表示名に使用できない制御文字が含まれています。")
+            .MaximumLength(256).WithMessage("証明書表示名は 256 文字以内で入力してください。");
 
         RuleFor(x => x.Usage)
-            .NotEmpty()
-            .Must(v => v.Trim() is "Ftps" or "ManagementHttps" or "Both");
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("用途を選択してください。")
+            .Must(v => v.Trim() is "Ftps" or "ManagementHttps" or "Both")
+            .WithMessage("用途の指定が正しくありません。FTPS サーバー用、管理画面 HTTPS 用、または両方を選択してください。");
 
         RuleFor(x => x.CertPem)
-            .NotEmpty()
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("PEM 証明書を入力してください。")
             .Must(v => v.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
+            .WithMessage("PEM 証明書の形式が正しくありません。-----BEGIN CERTIFICATE----- から始まる有効な PEM データを入力してください。")
             .When(x => string.IsNullOrWhiteSpace(x.PfxBase64));
 
         RuleFor(x => x.PrivateKeyPem)
-            .NotEmpty()
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("PEM 秘密鍵を入力してください。")
             .Must(v => v.Contains("PRIVATE KEY-----", StringComparison.Ordinal))
+            .WithMessage("PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。")
             .When(x => string.IsNullOrWhiteSpace(x.PfxBase64));
     }
 }

@@ -1256,7 +1256,7 @@
         <!-- 下段: 証明書の追加・取得 (タブ切替) -->
         <div class="card" style="margin-bottom:0;background:#0f172a;">
           <div class="cert-tab-bar">
-            <button id="cert-tab-btn-acme" type="button" class="cert-tab-btn active" onclick="switchCertTab('acme')">無料証明書を取得(Let's Encrypt / ZeroSSL)</button>
+            <button id="cert-tab-btn-acme" type="button" class="cert-tab-btn active" onclick="switchCertTab('acme')">無料証明書を取得</button>
             <button id="cert-tab-btn-manual" type="button" class="cert-tab-btn" onclick="switchCertTab('manual')">既存証明書を手動インポート</button>
           </div>
 
@@ -1633,6 +1633,7 @@
 
           <!-- タブ 2: 既存証明書を手動インポート -->
           <div id="cert-tab-manual" class="hidden">
+            <div id="cert-manual-error" class="danger-box hidden" role="alert" style="padding:8px 12px;font-size:13px;margin-bottom:10px;"></div>
             <div class="grid-2">
               <div>
                 <label>証明書表示名:<br /><input id="c-name" placeholder="例: 社内ワイルドカード証明書" style="width:95%;" /></label><br />
@@ -2665,6 +2666,27 @@
       }
       if (typeof d === 'string' && d.trim()) return d.trim();
       return `HTTP ${r?.status || 0} ${r?.statusText || 'Error'}`.trim();
+    }
+
+    /**
+     * [extractApiErrorList] API レスポンスから箇条書き表示用のエラーメッセージ配列を抽出します。
+     * @param {{status?: number, statusText?: string, data?: unknown}} r - api() が返したレスポンスオブジェクト
+     * @returns {string[]} 重複除去済みのエラーメッセージ配列
+     */
+    function extractApiErrorList(r) {
+      const d = r?.data;
+      if (d && typeof d === 'object') {
+        if (Array.isArray(d.errors) && d.errors.length > 0) {
+          const items = d.errors.map(x => String(x || '').trim()).filter(Boolean);
+          if (items.length > 0) return Array.from(new Set(items));
+        }
+        if (d.errors && typeof d.errors === 'object') {
+          const vals = Object.values(d.errors).flat().map(x => String(x || '').trim()).filter(Boolean);
+          if (vals.length > 0) return Array.from(new Set(vals));
+        }
+      }
+      const single = extractApiError(r);
+      return single ? [single] : [];
     }
 
     let currentActiveScreenId = 'SCR-003';
@@ -7172,6 +7194,27 @@
     }
 
     /**
+     * [showManualCertError] 既存証明書の手動インポートタブ上部へインライン検証エラーを箇条書き表示（またはクリア）します。
+     * @param {string[]|string} errors - 表示するエラーメッセージ一覧（空で非表示）
+     * @returns {void} なし
+     */
+    function showManualCertError(errors) {
+      const box = document.getElementById('cert-manual-error');
+      if (!box) return;
+      const list = (Array.isArray(errors) ? errors : [errors])
+        .map(x => String(x || '').trim().replace(/^[・•]\s*/, ''))
+        .filter(Boolean);
+      const unique = Array.from(new Set(list));
+      if (unique.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = unique.map(e => `<div>・${esc(e)}</div>`).join('');
+      box.classList.remove('hidden');
+    }
+
+    /**
      * [switchCertTab] SCR-041 下段の証明書追加タブ（ACME / 手動インポート）を切り替えます。
      * @param {'acme'|'manual'} tab - 表示するタブ識別子
      * @returns {void} なし
@@ -7182,6 +7225,7 @@
       document.getElementById('cert-tab-manual')?.classList.toggle('hidden', isAcme);
       document.getElementById('cert-tab-btn-acme')?.classList.toggle('active', isAcme);
       document.getElementById('cert-tab-btn-manual')?.classList.toggle('active', !isAcme);
+      showManualCertError([]);
     }
 
     /**
@@ -8538,10 +8582,44 @@
     }
 
     /**
+     * [validateManualCertInput] 手動インポート入力欄の必須項目および PEM ヘッダー形式を事前検証します。
+     * @returns {string[]} 日本語エラーメッセージ一覧（正常時は空配列）
+     */
+    function validateManualCertInput() {
+      const errors = [];
+      const name = v('c-name').trim();
+      const certPem = v('c-cert').trim();
+      const keyPem = v('c-key').trim();
+      if (!name) {
+        errors.push('証明書表示名を入力してください。');
+      } else if (name.length > 256) {
+        errors.push('証明書表示名は 256 文字以内で入力してください。');
+      }
+      if (!certPem) {
+        errors.push('PEM 証明書を入力してください。');
+      } else if (!certPem.includes('-----BEGIN CERTIFICATE-----')) {
+        errors.push('PEM 証明書の形式が正しくありません。-----BEGIN CERTIFICATE----- から始まる有効な PEM データを入力してください。');
+      }
+      if (!keyPem) {
+        errors.push('PEM 秘密鍵を入力してください。');
+      } else if (!keyPem.includes('PRIVATE KEY-----')) {
+        errors.push('PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。');
+      }
+      return errors;
+    }
+
+    /**
      * [uploadCert] 手動インポートタブの PEM 証明書と秘密鍵を API へアップロードして登録します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function uploadCert() {
+      showManualCertError([]);
+      const clientErrors = validateManualCertInput();
+      if (clientErrors.length > 0) {
+        showManualCertError(clientErrors);
+        return;
+      }
+
       const usage = v('c-usage');
       const applyNow = !!document.getElementById('c-apply')?.checked;
       const affectsMgmt = applyNow && isManagementUsage(usage);
@@ -8564,9 +8642,10 @@
         if (affectsMgmt) {
           isManagementTlsSwitching = false;
         }
-        showCertFeedback(extractApiError(r), true);
+        showManualCertError(extractApiErrorList(r));
         return;
       }
+      showManualCertError([]);
       showCertFeedback(`証明書 '${r.data?.name || ''}' をインポートしました。`, false);
       if (affectsMgmt) {
         showManagementTlsReloadNotice();

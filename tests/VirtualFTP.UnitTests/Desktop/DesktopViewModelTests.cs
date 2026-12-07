@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net;
@@ -596,6 +596,104 @@ public sealed class DesktopViewModelTests
         await vm.DisconnectServerCommand.ExecuteAsync(null);
         vm.IsAuthenticated.Should().BeFalse();
         vm.HeaderUserStatusText.Should().Be("未ログイン");
+    }
+
+    /// <summary>
+    /// [UI013_ManualCertificateImport_ShowsInlineBulletErrorsAndClearsOnTabSwitchAndSuccess]
+    /// SCR-041 の既存証明書手動インポートで、入力検証エラーおよび API 複数エラーがタブ上部の赤枠へ箇条書き表示され、画面上部ステータスにエラー表示されず、タブ切替・成功時にクリアされることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI013_ManualCertificateImport_ShowsInlineBulletErrorsAndClearsOnTabSwitchAndSuccess()
+    {
+        int uploadRequests = 0;
+        bool returnApiValidationFailure = true;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/certificates" && req.Method == HttpMethod.Post)
+            {
+                uploadRequests++;
+                if (returnApiValidationFailure)
+                {
+                    return JsonResponse(HttpStatusCode.BadRequest, new
+                    {
+                        error = "PEM 証明書の形式が正しくありません。 / PEM 秘密鍵の形式が正しくありません。",
+                        errors = new[]
+                        {
+                            "PEM 証明書の形式が正しくありません。-----BEGIN CERTIFICATE----- から始まる有効な PEM データを入力してください。",
+                            "PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。",
+                        },
+                    });
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new { id = Guid.NewGuid(), name = "uploaded-cert" });
+            }
+
+            if (path == "/api/v1/certificates/overview")
+            {
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    activeFtps = (object?)null,
+                    activeManagement = (object?)null,
+                    items = Array.Empty<object>(),
+                    fallbackTriggered = false,
+                    managementCertSwitched = false,
+                });
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.SelectCertTab("manual");
+
+        // 1) 未入力送信時は API を呼ばずタブ内インライン箇条書きエラーを表示し、上部エラーフラグは立てない
+        vm.CertName = "";
+        vm.CertPem = "";
+        vm.CertPrivateKeyPem = "";
+        await vm.UploadCertificateCommand.ExecuteAsync(null);
+
+        uploadRequests.Should().Be(0);
+        vm.HasManualCertError.Should().BeTrue();
+        vm.ManualCertErrorMessage.Should().Contain("・証明書表示名を入力してください。");
+        vm.ManualCertErrorMessage.Should().Contain("・PEM 証明書を入力してください。");
+        vm.ManualCertErrorMessage.Should().Contain("・PEM 秘密鍵を入力してください。");
+        vm.IsCertFeedbackError.Should().BeFalse();
+
+        // 2) タブ切替でエラー表示がクリアされること
+        vm.SelectCertTab("acme");
+        vm.HasManualCertError.Should().BeFalse();
+        vm.ManualCertErrorMessage.Should().BeEmpty();
+
+        // 3) API から複数エラー配列が返却された場合は箇条書きでタブ内表示し、上部には出さないこと
+        vm.SelectCertTab("manual");
+        vm.CertName = "corp-wildcard";
+        vm.CertPem = "-----BEGIN CERTIFICATE-----\nINVALID\n-----END CERTIFICATE-----";
+        vm.CertPrivateKeyPem = "-----BEGIN PRIVATE KEY-----\nINVALID\n-----END PRIVATE KEY-----";
+        await vm.UploadCertificateCommand.ExecuteAsync(null);
+
+        uploadRequests.Should().Be(1);
+        vm.HasManualCertError.Should().BeTrue();
+        vm.ManualCertErrorMessage.Should().Contain("・PEM 証明書の形式が正しくありません。");
+        vm.ManualCertErrorMessage.Should().Contain("・PEM 秘密鍵の形式が正しくありません。");
+        vm.IsCertFeedbackError.Should().BeFalse();
+
+        // 4) 成功時はタブ内エラーがクリアされ完了メッセージが出ること
+        returnApiValidationFailure = false;
+        await vm.UploadCertificateCommand.ExecuteAsync(null);
+
+        uploadRequests.Should().Be(2);
+        vm.HasManualCertError.Should().BeFalse();
+        vm.ManualCertErrorMessage.Should().BeEmpty();
+        vm.IsCertFeedbackError.Should().BeFalse();
+        vm.CertStatusFeedback.Should().Contain("corp-wildcard");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

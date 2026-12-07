@@ -107,6 +107,14 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("dismissManagementTlsReloadNotice()");
         combined.Should().Contain("isAppliedFtps");
         combined.Should().Contain("isAppliedMgmt");
+
+        // UI 文言・レイアウト調整（第 3 回）: タブ名簡素化・手動インポートタブ内エラー枠・事前日本語バリデーション
+        html.Should().Contain(">無料証明書を取得</button>");
+        html.Should().NotContain("無料証明書を取得(Let's Encrypt / ZeroSSL)");
+        html.Should().Contain("id=\"cert-manual-error\"");
+        combined.Should().Contain("function extractApiErrorList(");
+        combined.Should().Contain("function showManualCertError(");
+        combined.Should().Contain("function validateManualCertInput(");
     }
 
     /// <summary>

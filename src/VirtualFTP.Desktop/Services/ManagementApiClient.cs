@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -689,6 +689,8 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public string? BearerToken => _bearerToken;
     /// <summary>直近の API 呼び出しで発生したエラーメッセージを取得します。</summary>
     public string? LastErrorMessage { get; private set; }
+    /// <summary>直近の API 呼び出しで返却された詳細エラーメッセージ一覧を取得します。</summary>
+    public IReadOnlyList<string> LastErrorMessages { get; private set; } = [];
     /// <summary>直近の ACME 操作で取得された構造化エラー詳細（CA エラー・診断ログ等）を取得します。</summary>
     public DesktopAcmeOperationError? LastAcmeError { get; private set; }
     /// <summary>直近の ACME 開始操作がバックグラウンド実行（202 Accepted）となった場合の進捗情報を取得します。</summary>
@@ -915,6 +917,75 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim();
+    }
+
+    /// <summary>
+    /// [ExtractErrorMessagesFromBody] JSON またはテキスト応答本文から箇条書き表示向けのエラーメッセージ一覧を抽出します。
+    /// </summary>
+    private static IReadOnlyList<string> ExtractErrorMessagesFromBody(string body, HttpResponseMessage resp)
+    {
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("errors", out JsonElement errs))
+                {
+                    if (errs.ValueKind == JsonValueKind.Array)
+                    {
+                        string[] items = errs.EnumerateArray()
+                            .Where(x => x.ValueKind == JsonValueKind.String)
+                            .Select(x => x.GetString()?.Trim())
+                            .Where(x => !string.IsNullOrWhiteSpace(x))
+                            .Distinct(StringComparer.Ordinal)
+                            .ToArray()!;
+                        if (items.Length > 0)
+                        {
+                            return items;
+                        }
+                    }
+                    else if (errs.ValueKind == JsonValueKind.Object)
+                    {
+                        var dictItems = new List<string>();
+                        foreach (JsonProperty prop in errs.EnumerateObject())
+                        {
+                            if (prop.Value.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (JsonElement item in prop.Value.EnumerateArray())
+                                {
+                                    string? s = item.ValueKind == JsonValueKind.String ? item.GetString()?.Trim() : null;
+                                    if (!string.IsNullOrWhiteSpace(s))
+                                    {
+                                        dictItems.Add(s);
+                                    }
+                                }
+                            }
+                            else if (prop.Value.ValueKind == JsonValueKind.String)
+                            {
+                                string? s = prop.Value.GetString()?.Trim();
+                                if (!string.IsNullOrWhiteSpace(s))
+                                {
+                                    dictItems.Add(s);
+                                }
+                            }
+                        }
+
+                        if (dictItems.Count > 0)
+                        {
+                            return dictItems.Distinct(StringComparer.Ordinal).ToArray();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // JSON 解析失敗時は単一抽出へフォールバック
+            }
+        }
+
+        string single = ExtractErrorMessageFromBody(body, resp);
+        return string.IsNullOrWhiteSpace(single) ? [] : [single];
     }
 
     private static readonly JsonSerializerOptions s_jsonOpts = new()
@@ -2168,6 +2239,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         bool isActive = true)
     {
         LastErrorMessage = null;
+        LastErrorMessages = [];
         HttpResponseMessage resp = await SendCheckedAsync(
             () => httpClient.PostAsJsonAsync("/api/v1/certificates", new
             {
@@ -2183,7 +2255,9 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         if (!resp.IsSuccessStatusCode)
         {
             CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return false;
         }
         return true;
