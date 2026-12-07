@@ -129,7 +129,7 @@
                           HorizontalAlignment="Stretch">
                   <StackPanel Spacing="8" Margin="0,8,0,0">
                     <TextBox Watermark="Local Bootstrap Token" Text="{Binding LocalBootstrapTokenInput}" />
-                    <Button Content="ローカルOS自動接続 (local-bootstrap)" Command="{Binding LocalBootstrapConnectCommand}" />
+                    <Button Content="ローカルOS自動接続" Command="{Binding LocalBootstrapConnectCommand}" />
                   </StackPanel>
                 </Expander>
                 <Button Grid.Column="1"
@@ -938,7 +938,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="ストレージ Quota（容量制限）管理" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="ストレージ Quota 管理" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Content="一覧更新" Command="{Binding LoadQuotasCommand}" />
               </Grid>
 
@@ -1040,7 +1040,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="一時ファイル手動 GC（ガベージコレクション）" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="一時ファイル手動 GC" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Content="{Binding TempGcButtonText}" Command="{Binding RunTempGcCommand}" IsEnabled="{Binding CanRunTempGc}" />
               </Grid>
               <TextBlock Text="アップロード中断などで残留した一時ファイルをスキャンし、不要ファイルを解放します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
@@ -1081,7 +1081,7 @@
                 <StackPanel Grid.Column="0" Spacing="8">
                   <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
                     <StackPanel Spacing="6">
-                      <TextBlock Text="サーバー待受プロトコル (bindIpFamily):" FontWeight="SemiBold" />
+                      <TextBlock Text="サーバー待受プロトコル:" FontWeight="SemiBold" />
                       <StackPanel Orientation="Horizontal" Spacing="12">
                         <RadioButton GroupName="Scr040BindFamily" Content="IPv4 &amp; IPv6 両方（デフォルト）" IsChecked="{Binding IsBindFamilyBoth}" FontSize="12" />
                         <RadioButton GroupName="Scr040BindFamily" Content="IPv4 のみ" IsChecked="{Binding IsBindFamilyIpv4}" FontSize="12" />
@@ -1161,7 +1161,7 @@
                     <RadioButton GroupName="Scr040IpCheck" Content="ログイン後" IsChecked="{Binding IsIpCheckAfterLogin}" />
                     <RadioButton GroupName="Scr040IpCheck" Content="チェックしない" IsChecked="{Binding IsIpCheckNone}" />
                   </StackPanel>
-                  <TextBlock Text="管理画面セッションタイムアウト (adminSessionTimeoutSeconds):" Margin="0,8,0,0" FontWeight="SemiBold" />
+                  <TextBlock Text="管理画面セッションタイムアウト:" Margin="0,8,0,0" FontWeight="SemiBold" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <ComboBox Width="200" ItemsSource="{Binding SessionTimeoutOptions}" SelectedItem="{Binding SelectedSessionTimeoutOption}">
                       <ComboBox.ItemTemplate>
@@ -1269,10 +1269,10 @@
           <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
           <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="4. ログファイル分離出力・ローテーション・保持設定（jinraiftpd-YYYYMMDD.log / jinraiftpd-debug-YYYYMMDD.log）" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="4. ログファイル分離出力・ローテーション・保持設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="6">
-                  <CheckBox Content="ファイルログ出力を有効にする (enableFileLogging)" IsChecked="{Binding SettingEnableFileLogging}" />
+                  <CheckBox Content="ファイルログ出力を有効にする" IsChecked="{Binding SettingEnableFileLogging}" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="出力先ディレクトリ:" Width="150" VerticalAlignment="Center" />
                     <TextBox Width="200" Text="{Binding SettingLogDirectory}" Watermark="logs" />
@@ -1306,17 +1306,17 @@
           <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
           <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="5. 管理画面（Web UI / API）待受設定" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="5. 管理画面待受設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="6">
-                  <TextBlock Text="待受 IP アドレスモード (managementBindAddresses):" FontWeight="SemiBold" />
+                  <TextBlock Text="待受 IP アドレスモード:" FontWeight="SemiBold" />
                   <RadioButton GroupName="Scr040MgmtBindMode" Content="ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】" IsChecked="{Binding IsMgmtBindLocalhost}" />
                   <RadioButton GroupName="Scr040MgmtBindMode" Content="すべてのアドレス（0.0.0.0）" IsChecked="{Binding IsMgmtBindAll}" />
                   <RadioButton GroupName="Scr040MgmtBindMode" Content="カスタム指定（複数 IP アドレスをカンマまたは改行区切りで入力）" IsChecked="{Binding IsMgmtBindCustom}" />
                   <TextBox IsVisible="{Binding IsMgmtBindCustom}" AcceptsReturn="True" Height="64" Text="{Binding SettingManagementBindCustomText}" Watermark="例: 127.0.0.1, 192.168.1.10" FontFamily="Consolas" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="6">
-                  <TextBlock Text="管理画面 HTTPS ポート番号 (managementPort、既定 8443):" FontWeight="SemiBold" />
+                  <TextBlock Text="管理画面 HTTPS ポート番号(既定 8443):" FontWeight="SemiBold" />
                   <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingHttpsPort}" Width="140" HorizontalAlignment="Left" />
                   <TextBlock Text="※ 設定された待受アドレスまたはポートで起動時バインドに失敗した場合は、ロックアウト防止のため自動的に 127.0.0.1:8443 へフォールバックします。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                   <Border BorderBrush="#F59E0B" BorderThickness="1" Background="#292010" CornerRadius="6" Padding="8" IsVisible="{Binding SettingRestartNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -1368,7 +1368,7 @@
                 </StackPanel>
               </Grid>
               <Separator Margin="0,4" />
-              <TextBlock Text="管理画面の多重ログイン制御 (adminConcurrentSessionPolicy):" FontWeight="SemiBold" />
+              <TextBlock Text="管理画面の多重ログイン制御:" FontWeight="SemiBold" />
               <ComboBox Width="520" ItemsSource="{Binding ConcurrentPolicyOptions}" SelectedItem="{Binding SelectedConcurrentPolicyOption}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:MainWindowViewModel+ConcurrentPolicyOption">
@@ -1385,7 +1385,7 @@
           <!-- セクション7: 表示タイムゾーン設定 -->
           <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="7. 表示タイムゾーン設定（Display TimeZone）" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="7. 表示タイムゾーン設定" FontWeight="Bold" FontSize="15" />
               <TextBlock Text="DB 内の保存形式（UTC ISO 8601）および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock Text="表示タイムゾーン:" VerticalAlignment="Center" Width="130" />
@@ -1412,7 +1412,7 @@
         <!-- SCR-041 (Redesigned: Status Cards + Sticky Table + ACME v2 & Manual Import Tabs) -->
         <StackPanel Spacing="12" IsVisible="{Binding IsScr041}">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Left" Text="TLS 証明書管理・ACME 自動取得 (SuperAdmin)" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" />
+            <TextBlock DockPanel.Dock="Left" Text="TLS 証明書管理" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Border Background="{Binding CertReloadFeedbackBackground}"
                       BorderBrush="{Binding CertReloadFeedbackBorderBrush}"
@@ -2278,7 +2278,7 @@
         <!-- SCR-042 -->
         <StackPanel Spacing="10" IsVisible="{Binding IsScr042}">
           <StackPanel Spacing="8" IsVisible="{Binding CanAdminister}">
-            <TextBlock Text="管理者アカウント管理 (SuperAdmin)" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+            <TextBlock Text="管理者アカウント管理" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
             <TextBox Watermark="管理者名" Text="{Binding NewAdminUsername}" />
             <TextBox Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
             <TextBox Watermark="ロール (SuperAdmin/Operator/Auditor)" Text="{Binding NewAdminRole}" />
@@ -2380,7 +2380,7 @@
             </Grid>
           </Border>
           <Separator Margin="0,8" />
-          <TextBlock Text="パスキー管理（WebAuthn / FIDO2：Windows Hello・物理セキュリティキー）" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+          <TextBlock Text="パスキー管理" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
           <Border BorderBrush="#F59E0B" BorderThickness="1" Background="#292010" CornerRadius="6" Padding="10" IsVisible="{Binding PasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <TextBlock Text="{Binding PasskeyNoticeMessage}" Foreground="#FDE68A" TextWrapping="Wrap" />
           </Border>
@@ -2553,8 +2553,8 @@
               </Grid>
               <TextBlock Text="{Binding SelectedAuditLogRow.ActorDisplay, StringFormat='操作者: {0}'}" FontSize="11" Foreground="#CBD5E1" />
               <TextBlock Text="{Binding SelectedAuditLogRow.TargetResource, StringFormat='対象リソース: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
-              <TextBlock Text="{Binding SelectedAuditLogRow.PrevHash, StringFormat='直前ハッシュ (PrevHash): {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
-              <TextBlock Text="{Binding SelectedAuditLogRow.EntryHash, StringFormat='エントリハッシュ (EntryHash): {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedAuditLogRow.PrevHash, StringFormat='直前ハッシュ: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedAuditLogRow.EntryHash, StringFormat='エントリハッシュ: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
               <TextBlock Text="Detail JSON:" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
               <TextBox IsReadOnly="True" AcceptsReturn="True" Height="110" FontFamily="Consolas" FontSize="11" Text="{Binding SelectedAuditLogRow.DetailJsonPretty}" />
             </StackPanel>
@@ -2610,7 +2610,7 @@
           <!-- 2. 各メニューの使い方（Tips） -->
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="8">
-              <TextBlock Text="各メニューの使い方（Tips）" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <TextBlock Text="各メニューの使い方" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
               <ItemsControl ItemsSource="{Binding HelpTipItems}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:MainWindowViewModel+HelpTipItem">
@@ -2626,7 +2626,7 @@
           <!-- 3. CLI 保守・緊急復旧コマンド早見表 -->
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="8">
-              <TextBlock Text="CLI 保守・緊急復旧コマンド早見表（VirtualFTP.Host.exe）" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <TextBlock Text="CLI 保守・緊急復旧コマンド早見表" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
               <TextBlock Text="全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、サーバーコンソールから以下を実行してください。実行時はサーバー本体は起動しません。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
                 <Grid RowDefinitions="Auto,*">

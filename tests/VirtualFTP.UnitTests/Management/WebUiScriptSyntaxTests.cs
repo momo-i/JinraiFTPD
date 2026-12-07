@@ -76,6 +76,23 @@ public sealed partial class WebUiScriptSyntaxTests
         html.Should().NotContain("id=\"status-health\"");
         html.Should().Contain("<span id=\"status-user\">未ログイン</span>");
         combined.Should().Contain("`ID: ${resolved}`");
+
+        // UI 文言調整（第 2 回）: 画面タイトルの不要なカッコ補足削除および設定ラベル内の内部キー名非表示
+        html.Should().Contain("<h2 style=\"margin:0;\">SCR-010 ダッシュボード</h2>");
+        html.Should().Contain("<h2>SCR-020 FTPユーザー管理</h2>");
+        html.Should().Contain("<h2>SCR-030 VFS &amp; マウント管理</h2>");
+        html.Should().Contain("<h2 style=\"margin:0;\">SCR-041 TLS証明書管理</h2>");
+        html.Should().NotContain("SCR-010 ダッシュボード(3ペイン");
+        html.Should().NotContain("SCR-020 FTPユーザー管理(全ユーザー");
+        html.Should().NotContain("SCR-030 VFS &amp; マウント管理(RaidenFTPD");
+        html.Should().NotContain("SCR-041 TLS証明書管理 (SuperAdmin)");
+        html.Should().NotContain("(<code>bindIpFamily</code>)");
+        html.Should().NotContain("(<code>serverName</code>)");
+        html.Should().NotContain("(<code>pasvExternalIp</code>)");
+        html.Should().NotContain("(<code>adminSessionTimeoutSeconds</code>)");
+        html.Should().NotContain("(<code>managementBindAddresses</code>)");
+        html.Should().NotContain("(<code>adminConcurrentSessionPolicy</code>)");
+        html.Should().Contain("物理的なパス(<code>;</code> 区切りで複数指定可):");
     }
 
     /// <summary>

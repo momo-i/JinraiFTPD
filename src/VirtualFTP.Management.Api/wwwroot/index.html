@@ -139,7 +139,7 @@
     </nav>
     <main>
       <section id="SCR-002" class="card screen hidden">
-        <h2>JinraiFTPD 初回セットアップウィザード (SCR-002)</h2>
+        <h2>SCR-002 初回セットアップウィザード</h2>
         <div id="setup-indicator" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
           <span class="setup-pill" data-s="1" style="padding:4px 10px;border-radius:12px;background:#0284c7;font-size:12px;">Step 1/6: 管理者 &amp; MFA</span>
           <span class="setup-pill" data-s="2" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 2/6: FTPグループ</span>
@@ -328,7 +328,7 @@
       </section>
 
       <section id="SCR-003" class="card screen">
-        <h2>JinraiFTPD 管理者ログイン / MFA (SCR-003)</h2>
+        <h2>SCR-003 管理者ログイン / MFA</h2>
         <div id="login-notice" class="danger-box hidden"></div>
         <form id="login-form" onsubmit="event.preventDefault(); doLogin();">
           <input id="login-user" placeholder="Username" autocomplete="username" />
@@ -356,7 +356,7 @@
 
       <section id="SCR-010" class="card screen hidden">
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-          <h2 style="margin:0;">SCR-010 ダッシュボード(3ペイン監視コンソール)</h2>
+          <h2 style="margin:0;">SCR-010 ダッシュボード</h2>
           <div id="dash-speed-badge" style="background:#0f172a; border:1px solid var(--border); padding:5px 10px; border-radius:6px; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
             Out: 0.00 KB/s | In: 0.00 KB/s | 総送信: 0.00 KB | 総受信: 0.00 KB
           </div>
@@ -418,7 +418,7 @@
       </section>
 
       <section id="SCR-020" class="card screen hidden">
-        <h2>SCR-020 FTPユーザー管理(全ユーザー簡易リスト)</h2>
+        <h2>SCR-020 FTPユーザー管理</h2>
         <div class="sticky-table-wrap">
           <table>
             <thead>
@@ -585,7 +585,7 @@
       </section>
 
       <section id="SCR-030" class="card screen hidden">
-        <h2>SCR-030 VFS &amp; マウント管理(RaidenFTPD VFS エディタ)</h2>
+        <h2>SCR-030 VFS &amp; マウント管理</h2>
         <div style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
           <!-- Left Pane: Registered Virtual Paths -->
           <div class="card" style="margin-bottom:0;">
@@ -759,7 +759,7 @@
       <section id="SCR-032" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-032 ストレージ Quota(容量制限)管理</h2>
+            <h2 style="margin:0;">SCR-032 ストレージ Quota 管理</h2>
             <button type="button" class="primary" onclick="loadQuotas()">一覧更新</button>
           </div>
           <div id="quota-feedback" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:6px;font-size:13px;"></div>
@@ -818,7 +818,7 @@
 
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-            <h2 style="margin:0;">一時ファイル手動 GC(ガベージコレクション)</h2>
+            <h2 style="margin:0;">一時ファイル手動 GC</h2>
             <button id="btn-run-temp-gc" type="button" class="primary" onclick="runTempGc()">手動 GC を実行</button>
           </div>
           <p class="muted" style="margin-top:0;margin-bottom:10px;font-size:13px;">
@@ -854,7 +854,7 @@
           <div class="grid-2">
             <div>
               <div style="border:1px solid #334155;border-radius:6px;padding:10px;margin-bottom:10px;background:#0b1220;">
-                <label style="font-weight:600;">サーバー待受プロトコル (<code>bindIpFamily</code>):</label>
+                <label style="font-weight:600;">サーバー待受プロトコル:</label>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 10px 0;font-size:13px;">
                   <label><input type="radio" name="s-bind-family" value="Both" checked onchange="onDualStackBindChanged()" /> IPv4 &amp; IPv6 両方(デフォルト)</label>
                   <label><input type="radio" name="s-bind-family" value="IPv4" onchange="onDualStackBindChanged()" /> IPv4 のみ</label>
@@ -896,7 +896,7 @@
                 </div>
               </div>
               <div>
-                <label>サーバー表示名 / Welcome バナー名 (<code>serverName</code>):</label><br />
+                <label>サーバー表示名 / Welcome バナー名:</label><br />
                 <input id="s-name" value="JinraiFTPD" style="width:92%;" />
               </div>
               <div>
@@ -907,7 +907,7 @@
                 </select>
               </div>
               <div>
-                <label>PASV 外部公開 IP (<code>pasvExternalIp</code>):</label><br />
+                <label>PASV 外部公開 IP:</label><br />
                 <input id="s-pasv-ext" placeholder="自動判定時は空欄" style="width:170px;" />
                 <label><input type="checkbox" id="s-auto-ext" /> IP オート設定</label>
               </div>
@@ -935,7 +935,7 @@
                 <label style="margin-left:10px;"><input type="radio" name="s-ipcheck" value="None" /> チェックしない</label>
               </div>
               <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
-                <strong>管理画面セッションタイムアウト (<code>adminSessionTimeoutSeconds</code>):</strong><br />
+                <strong>管理画面セッションタイムアウト:</strong><br />
                 <select id="s-session-timeout-preset" onchange="toggleCustomSessionTimeout()">
                   <option value="0" selected>無限 (0秒 / 規定)</option>
                   <option value="30">30秒</option>
@@ -1020,13 +1020,13 @@
 
         <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定(<code>jinraiftpd-YYYYMMDD.log</code> / <code>jinraiftpd-debug-YYYYMMDD.log</code>)</h3>
+          <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定</h3>
           <div class="grid-2">
             <div>
-              <div><label><input type="checkbox" id="s-log-enabled" checked /> ファイルログ出力を有効にする (<code>enableFileLogging</code>)</label></div>
-              <div>出力先ディレクトリ (<code>logDirectory</code>): <input id="s-log-dir" value="logs" style="width:200px;" /></div>
+              <div><label><input type="checkbox" id="s-log-enabled" checked /> ファイルログ出力を有効にする</label></div>
+              <div>出力先ディレクトリ: <input id="s-log-dir" value="logs" style="width:200px;" /></div>
               <div>
-                ログ保持期間(古いログの自動削除) (<code>logRetentionDays</code>):
+                ログ保持期間(古いログの自動削除):
                 <select id="s-log-retention">
                   <option value="0" selected>無効 (削除しない)</option>
                   <option value="7">1週間 (7日)</option>
@@ -1037,7 +1037,7 @@
             </div>
             <div>
               <div>
-                ファイル出力ログレベル (<code>fileLogLevel</code>):
+                ファイル出力ログレベル:
                 <select id="s-log-level">
                   <option value="TRACE">TRACE</option>
                   <option value="DEBUG">DEBUG</option>
@@ -1056,10 +1056,10 @@
 
         <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
         <div class="card" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">5. 管理画面(Web UI / API)待受設定</h3>
+          <h3 style="margin-top:0;">5. 管理画面待受設定</h3>
           <div class="grid-2">
             <div>
-              <div style="margin-bottom:6px;"><strong>待受 IP アドレスモード (<code>managementBindAddresses</code>):</strong></div>
+              <div style="margin-bottom:6px;"><strong>待受 IP アドレスモード:</strong></div>
               <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="localhost" checked onchange="toggleMgmtBindCustom()" /> ローカルホストのみ(<code>127.0.0.1</code>, <code>::1</code>)【既定・推奨】</label>
               <label style="display:block;margin-bottom:4px;"><input type="radio" name="s-mgmt-bind-mode" value="all" onchange="toggleMgmtBindCustom()" /> すべてのアドレス(<code>0.0.0.0</code>)</label>
               <label style="display:block;margin-bottom:6px;"><input type="radio" name="s-mgmt-bind-mode" value="custom" onchange="toggleMgmtBindCustom()" /> カスタム指定(複数 IP アドレスをカンマまたは改行区切りで入力)</label>
@@ -1069,7 +1069,7 @@
             </div>
             <div>
               <div>
-                <label>管理画面 HTTPS ポート番号 (<code>managementPort</code>、既定 8443):</label><br />
+                <label>管理画面 HTTPS ポート番号(既定 8443):</label><br />
                 <input id="s-https" type="number" value="8443" min="1" max="65535" style="width:120px;" />
               </div>
               <div class="muted" style="margin-top:6px;">
@@ -1103,20 +1103,20 @@
           <div class="grid-2">
             <div>
               <div style="font-weight:600;margin-bottom:6px;">管理画面アカウントロック設定</div>
-              <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-admin-lock-en" checked /> 連続失敗による管理アカウントロックを有効にする (<code>adminLockoutEnabled</code>)</label>
-              <div style="margin-bottom:6px;">最大連続失敗回数 (<code>adminMaxFailedAttempts</code>): <input id="s-admin-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
-              <div>ロック期間 (<code>adminLockoutDurationHours</code>): <input id="s-admin-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
+              <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-admin-lock-en" checked /> 連続失敗による管理アカウントロックを有効にする</label>
+              <div style="margin-bottom:6px;">最大連続失敗回数: <input id="s-admin-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
+              <div>ロック期間: <input id="s-admin-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
             </div>
             <div>
               <div style="font-weight:600;margin-bottom:6px;">FTPS アカウントロック設定</div>
-              <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-ftp-lock-en" checked /> 連続失敗による FTPS アカウントロックを有効にする (<code>ftpLockoutEnabled</code>)</label>
-              <div style="margin-bottom:6px;">最大連続失敗回数 (<code>ftpMaxFailedAttempts</code>): <input id="s-ftp-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
-              <div>ロック期間 (<code>ftpLockoutDurationHours</code>): <input id="s-ftp-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
+              <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="s-ftp-lock-en" checked /> 連続失敗による FTPS アカウントロックを有効にする</label>
+              <div style="margin-bottom:6px;">最大連続失敗回数: <input id="s-ftp-lock-max" type="number" min="1" max="1000" value="5" style="width:90px;" /> 回</div>
+              <div>ロック期間: <input id="s-ftp-lock-hours" type="number" min="0" max="87600" value="0" style="width:90px;" /> 時間 <span class="muted">(0 = 無期限)</span></div>
             </div>
           </div>
           <hr style="border-color:var(--border);margin:14px 0;" />
           <div>
-            <div style="font-weight:600;margin-bottom:6px;">管理画面の多重ログイン制御 (<code>adminConcurrentSessionPolicy</code>)</div>
+            <div style="font-weight:600;margin-bottom:6px;">管理画面の多重ログイン制御</div>
             <select id="s-admin-concurrent-policy" onchange="updateConcurrentPolicyWarning()" style="min-width:340px;">
               <option value="Allow">許可(複数端末・Web/Desktop 同時ログイン可)【既定】</option>
               <option value="SingleLatestWins">単一セッション(後勝ち:新しいログイン時に古いセッションを自動切断)</option>
@@ -1129,7 +1129,7 @@
         </div>
 
         <div style="margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(15,23,42,0.45);">
-          <h3 style="margin-top:0;">7. 表示タイムゾーン設定(Display TimeZone)</h3>
+          <h3 style="margin-top:0;">7. 表示タイムゾーン設定</h3>
           <p class="muted" style="margin-top:0;font-size:13px;">
             DB 内の保存形式(UTC ISO 8601)および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。
           </p>
@@ -1161,7 +1161,7 @@
 
       <section id="SCR-041" class="card screen hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-          <h2 style="margin:0;">SCR-041 TLS証明書管理 (SuperAdmin)</h2>
+          <h2 style="margin:0;">SCR-041 TLS証明書管理</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="cert-reload-inline-msg" class="cert-reload-inline-msg hidden" role="status"></span>
             <button type="button" id="btn-cert-reload" class="primary" style="margin:0;" onclick="loadCerts({ manualRefresh: true })">再読込</button>
@@ -1353,9 +1353,9 @@
                   </div>
                   <label>適用用途:<br />
                     <select id="acme-usage" style="width:95%;" onchange="updateAcmeStep4ManagementNotice()">
-                      <option value="Ftps">FTPS サーバー用 (Ftps)</option>
-                      <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
-                      <option value="Both">FTPS &amp; 管理画面 両方 (Both)</option>
+                      <option value="Ftps">FTPS サーバー用</option>
+                      <option value="ManagementHttps">管理画面 HTTPS 用</option>
+                      <option value="Both">FTPS &amp; 管理画面 両方</option>
                     </select>
                   </label>
                 </div>
@@ -1632,9 +1632,9 @@
                 <label>証明書表示名:<br /><input id="c-name" placeholder="例: 社内ワイルドカード証明書" style="width:95%;" /></label><br />
                 <label>用途:<br />
                   <select id="c-usage" style="width:95%;">
-                    <option value="Ftps">FTPS サーバー用 (Ftps)</option>
-                    <option value="ManagementHttps">管理画面 HTTPS 用 (ManagementHttps)</option>
-                    <option value="Both">FTPS &amp; 管理画面 両方 (Both)</option>
+                    <option value="Ftps">FTPS サーバー用</option>
+                    <option value="ManagementHttps">管理画面 HTTPS 用</option>
+                    <option value="Both">FTPS &amp; 管理画面 両方</option>
                   </select>
                 </label><br />
                 <label><input type="checkbox" id="c-apply" checked /> 登録後すぐに適用する</label><br />
@@ -1669,7 +1669,7 @@
       <section id="SCR-042" class="card screen hidden">
         <h2>SCR-042 管理者・認証資格情報・アクティブセッション管理</h2>
         <div id="scr042-admin-users-panel">
-          <h3>管理者アカウント管理 (SuperAdmin)</h3>
+          <h3>管理者アカウント管理</h3>
           <input id="a-user" placeholder="Admin Username" />
           <input id="a-pass" type="password" placeholder="Password" />
           <select id="a-role"><option value="Operator">Operator</option><option value="Auditor">Auditor</option><option value="SuperAdmin">SuperAdmin</option></select>
@@ -1716,7 +1716,7 @@
           </table>
         </div>
         <hr style="border-color:var(--border);margin:16px 0;" />
-        <h3>パスキー管理(WebAuthn / FIDO2:Windows Hello・物理セキュリティキー)</h3>
+        <h3>パスキー管理</h3>
         <div id="passkeys-ip-notice" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
           パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。
         </div>
@@ -1865,12 +1865,12 @@
             <div><span class="muted">.NET ランタイム:</span> <code id="sysinfo-dotnet">-</code></div>
             <div><span class="muted">OS / アーキテクチャ:</span> <code id="sysinfo-os">-</code></div>
             <div><span class="muted">サーバー起動日時:</span> <strong id="sysinfo-started-at">-</strong></div>
-            <div style="grid-column:1 / -1;"><span class="muted">データディレクトリ (dataDir):</span> <code id="sysinfo-data-dir" style="word-break:break-all;">-</code></div>
+            <div style="grid-column:1 / -1;"><span class="muted">データディレクトリ:</span> <code id="sysinfo-data-dir" style="word-break:break-all;">-</code></div>
           </div>
         </div>
 
         <div class="card">
-          <h3 style="margin-top:0;">各メニューの使い方(Tips)</h3>
+          <h3 style="margin-top:0;">各メニューの使い方</h3>
           <details open style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">SCR-010 ダッシュボード(ライブ監視・システムログ・切断制御)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
@@ -1911,7 +1911,7 @@
 
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-            <h3 style="margin:0;">CLI 保守・緊急復旧コマンド早見表(VirtualFTP.Host.exe)</h3>
+            <h3 style="margin:0;">CLI 保守・緊急復旧コマンド早見表</h3>
             <span id="cli-copy-msg" class="muted" style="color:var(--accent);"></span>
           </div>
           <p class="muted" style="margin-top:0;font-size:12px;">
@@ -8875,8 +8875,8 @@
         ['操作者', `${esc(item.actorType || '-')} / <strong>${esc(item.actorId || '-')}</strong>`],
         ['接続元 IP', `<code>${esc(item.sourceIp || '-')}</code>`],
         ['対象リソース', `<code>${esc(item.targetResource || '-')}</code>`],
-        ['直前ハッシュ (PrevHash)', `<code style="word-break:break-all;">${esc(item.prevHash || '-')}</code>`],
-        ['エントリハッシュ (EntryHash)', `<code style="word-break:break-all;">${esc(item.entryHash || '-')}</code>`]
+        ['直前ハッシュ', `<code style="word-break:break-all;">${esc(item.prevHash || '-')}</code>`],
+        ['エントリハッシュ', `<code style="word-break:break-all;">${esc(item.entryHash || '-')}</code>`]
       ].map(([k, val]) => `<div><span class="muted">${k}:</span> ${val}</div>`).join('');
       document.getElementById('audit-detail-json').textContent = prettyFormatAuditDetailJson(item.detailJson);
       document.querySelectorAll('#audit-tbody tr').forEach(tr => {

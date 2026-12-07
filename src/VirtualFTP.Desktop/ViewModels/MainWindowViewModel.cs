@@ -404,7 +404,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>SCR-001 の「初回ローカル初期化用（詳細）」Expander の説明文言を取得します。</summary>
     public string LocalBootstrapHelpText =>
-        "サーバーと同じ PC 上で初回セットアップ（初期管理者作成）を行う際に、data/ フォルダ内のワンタイムトークン（Local Bootstrap Token）を使って接続するための機能です。初回セットアップ完了後の通常利用や、別の PC 上のサーバーへ接続する場合は使用しません。";
+        "サーバーと同じ PC 上で初回セットアップ(初期管理者作成)を行う際に、data/ フォルダ内のワンタイムトークン(Local Bootstrap Token)を使って接続するための機能です。初回セットアップ完了後の通常利用や、別の PC 上のサーバーへ接続する場合は使用しません。";
 
     [ObservableProperty]
     private string _profileValidationMessage = string.Empty;
@@ -530,8 +530,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>Step 1 完了後に Step 2 へ進むボタンの表示ラベルを返します。</summary>
     public string SetupStep1NextButtonText => BootstrapRegisteredPasskeys.Count > 0
-        ? "次へ（Step 2: FTP 初期グループ作成） >"
-        : "スキップして次へ（Step 2: FTP 初期グループ作成） >";
+        ? "次へ(Step 2: FTP 初期グループ作成) >"
+        : "スキップして次へ(Step 2: FTP 初期グループ作成) >";
 
     // SCR-003 Login / MFA
     [ObservableProperty]
@@ -989,7 +989,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>下部バーへ表示する選択中パス文字列を取得します。</summary>
     public string FolderBrowserSelectedPathDisplay =>
-        string.IsNullOrWhiteSpace(FolderBrowserSelectedPath) ? "（未選択）" : FolderBrowserSelectedPath;
+        string.IsNullOrWhiteSpace(FolderBrowserSelectedPath) ? "(未選択)" : FolderBrowserSelectedPath;
 
     /// <summary>「OK（追加）」ボタンを押下可能かどうかを取得します。</summary>
     public bool CanConfirmFolderBrowser => !string.IsNullOrWhiteSpace(FolderBrowserSelectedPath);
@@ -1378,9 +1378,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public IReadOnlyList<ConcurrentPolicyOption> ConcurrentPolicyOptions { get; } =
     [
-        new("Allow", "許可（複数端末・Web/Desktop 同時ログイン可）【既定】"),
-        new("SingleLatestWins", "単一セッション（後勝ち：新しいログイン時に古いセッションを自動切断）"),
-        new("SingleFirstWins", "単一セッション（先勝ち：ログイン中は他端末からの新規ログインを拒否）"),
+        new("Allow", "許可(複数端末・Web/Desktop 同時ログイン可)【既定】"),
+        new("SingleLatestWins", "単一セッション(後勝ち:新しいログイン時に古いセッションを自動切断)"),
+        new("SingleFirstWins", "単一セッション(先勝ち:ログイン中は他端末からの新規ログインを拒否)"),
     ];
 
     [ObservableProperty]
@@ -1772,12 +1772,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>外部フック生成ビルダー用テンプレート選択肢一覧です。</summary>
     public ObservableCollection<AcmeHookTemplateOption> AcmeHookTemplateOptions { get; } =
     [
-        new(AcmeHookTemplateKind.WindowsDns, "1. DNS-01: Windows DNS サーバー（PowerShell）"),
-        new(AcmeHookTemplateKind.BindNsupdate, "2. DNS-01: BIND / Linux DNS（nsupdate PowerShell）"),
-        new(AcmeHookTemplateKind.HttpRemoteTransfer, "3. HTTP-01: 別 Web サーバへ転送（SMB / scp PowerShell）"),
-        new(AcmeHookTemplateKind.TeraTermHttp01, "4. HTTP-01: Tera Term マクロ（別 Linux Web サーバ SSH 自動配置・4ファイル）"),
-        new(AcmeHookTemplateKind.TeraTermDns01, "5. DNS-01: Tera Term マクロ（別 Linux DNS サーバ SSH nsupdate・4ファイル）"),
-        new(AcmeHookTemplateKind.GenericCustom, "6. 汎用カスタムテンプレート（PowerShell）"),
+        new(AcmeHookTemplateKind.WindowsDns, "1. DNS-01: Windows DNS サーバー(PowerShell)"),
+        new(AcmeHookTemplateKind.BindNsupdate, "2. DNS-01: BIND / Linux DNS(nsupdate PowerShell)"),
+        new(AcmeHookTemplateKind.HttpRemoteTransfer, "3. HTTP-01: 別 Web サーバへ転送(SMB / scp PowerShell)"),
+        new(AcmeHookTemplateKind.TeraTermHttp01, "4. HTTP-01: Tera Term マクロ(別 Linux Web サーバ SSH 自動配置・4ファイル)"),
+        new(AcmeHookTemplateKind.TeraTermDns01, "5. DNS-01: Tera Term マクロ(別 Linux DNS サーバ SSH nsupdate・4ファイル)"),
+        new(AcmeHookTemplateKind.GenericCustom, "6. 汎用カスタムテンプレート(PowerShell)"),
     ];
 
     /// <summary>HTTP-01 リモート転送方式の選択肢一覧です。</summary>
@@ -1937,14 +1937,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>完了状態に応じたクリアボタン文言を返します。</summary>
     public string AcmeProgressClearButtonText => IsAcmeProgressSucceeded
-        ? "完了ログを閉じる（クリア）"
+        ? "完了ログを閉じる(クリア)"
         : "ログをクリア";
 
     /// <summary>完了状態に応じたクリアボタン背景色を返します。</summary>
     public string AcmeProgressClearButtonBackground => IsAcmeProgressSucceeded ? "#0284C7" : "#DC2626";
 
     /// <summary>ACME 検証正常完了時のパネル上部案内文言を返します。</summary>
-    public string AcmeProgressSuccessNotice => "証明書の発行が完了しました。内容を確認したら「完了ログを閉じる（クリア）」ボタンで非表示にできます。";
+    public string AcmeProgressSuccessNotice => "証明書の発行が完了しました。内容を確認したら「完了ログを閉じる(クリア)」ボタンで非表示にできます。";
 
     [ObservableProperty] private bool _hasPendingDnsChallenges;
     [ObservableProperty] private string _pendingDnsBind9ZoneText = string.Empty;
@@ -1986,9 +1986,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>CA プロバイダ選択肢一覧（補足付き表示ラベル版）です。</summary>
     public IReadOnlyList<AcmeProviderChoice> AcmeProviderChoices { get; } =
     [
-        new("LetsEncrypt", "Let's Encrypt（本番: acme-v02）"),
-        new("LetsEncryptStaging", "Let's Encrypt（ステージング / テスト用）"),
-        new("ZeroSSL", "ZeroSSL（DV90 + EAB 必須 / 実験的・動作保証なし）"),
+        new("LetsEncrypt", "Let's Encrypt(本番: acme-v02)"),
+        new("LetsEncryptStaging", "Let's Encrypt(ステージング / テスト用)"),
+        new("ZeroSSL", "ZeroSSL(DV90 + EAB 必須 / 実験的・動作保証なし)"),
         new("Custom", "カスタム ACME Directory URL"),
     ];
 
@@ -2023,7 +2023,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _isAuditIntegrityValid;
 
     [ObservableProperty]
-    private string _auditIntegrityStatusTitle = "整合性検証: 未実行（上の「ハッシュチェーン整合性検証を実行」を押してください）";
+    private string _auditIntegrityStatusTitle = "整合性検証: 未実行(上の「ハッシュチェーン整合性検証を実行」を押してください)";
 
     [ObservableProperty]
     private string _auditIntegrityVerifiedAtText = "-";
@@ -2087,7 +2087,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _isAuditLogEmpty = true;
 
     [ObservableProperty]
-    private string _auditPaginationSummaryText = "全 0 件（ページ 0 / 0）";
+    private string _auditPaginationSummaryText = "全 0 件(ページ 0 / 0)";
 
     [ObservableProperty]
     private string _auditLogCountText = "0 件";
@@ -2198,8 +2198,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("SCR-032", "SCR-032 Quota & 手動GC"),
         new("SCR-040", "SCR-040 サーバー設定"),
         new("SCR-041", "SCR-041 TLS証明書管理"),
-        new("SCR-042", "SCR-042 管理者＆資格情報"),
-        new("SCR-043", "SCR-043 監査ログ＆検証"),
+        new("SCR-042", "SCR-042 管理者&資格情報"),
+        new("SCR-043", "SCR-043 監査ログ&検証"),
         new("SCR-050", "SCR-050 ヘルプ / バージョン情報"),
     ];
 
@@ -2249,23 +2249,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public IReadOnlyList<HelpTipItem> HelpTipItems { get; } =
     [
         new(
-            "SCR-010 ダッシュボード（ライブ監視・システムログ・切断制御）",
+            "SCR-010 ダッシュボード(ライブ監視・システムログ・切断制御)",
             "上部ペインで INFO 以上のシステムログをリアルタイム確認でき、DEBUG/TRACE はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、強制切断(Kick)も実行できます。"),
         new(
-            "SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント ＆ ACL",
-            "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限（Read/List/Write/Delete/Rename/Mkdir）、3日間一時アカウント、ロック解除もここから操作します。"),
+            "SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント & ACL",
+            "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3日間一時アカウント、ロック解除もここから操作します。"),
         new(
-            "SCR-032 ストレージ Quota ＆ 一時ファイル手動 GC",
-            "対象ユーザー／グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット（100 MB〜100 GB）で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
+            "SCR-032 ストレージ Quota & 一時ファイル手動 GC",
+            "対象ユーザー/グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット(100 MB〜100 GB)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
         new(
-            "SCR-040 サーバー設定（待受設定・ACL・ロック・多重ログイン・表示タイムゾーン）",
+            "SCR-040 サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)",
             "管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。バインド失敗時は自動的に 127.0.0.1:8443 へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(Allow / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。"),
         new(
-            "SCR-042 管理者＆認証資格情報（TOTP・パスキー・アクティブセッション）",
-            "TOTP（認証アプリ＋バックアップコード）に加えて、Windows Hello や YubiKey 等のパスキー（FIDO2 / WebAuthn）を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。"),
+            "SCR-042 管理者&認証資格情報(TOTP・パスキー・アクティブセッション)",
+            "TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。"),
         new(
-            "SCR-043 監査ログビューア ＆ ハッシュチェーン検証",
-            "初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り（既定 50 件）で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。"),
+            "SCR-043 監査ログビューア & ハッシュチェーン検証",
+            "初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。"),
     ];
 
     public IReadOnlyList<CliCommandItem> CliCommandItems { get; } =
@@ -2275,7 +2275,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("VirtualFTP.Host.exe admin unlock --user <管理者ID>", "連続失敗等でロックされた管理者アカウントのロック状態と失敗回数を解除します。"),
         new("VirtualFTP.Host.exe admin reset-password --user <管理者ID>", "対話マスク入力で管理者パスワードを再設定し、ロックを解除します。"),
         new("VirtualFTP.Host.exe admin reset-mfa --user <管理者ID>", "パスキー削除・TOTP 再発行・ロック解除を実行し、再設定用 URI を表示します。"),
-        new("VirtualFTP.Host.exe --data-dir <パス>", "指定したデータディレクトリ（DB・証明書・トークン格納先）でサーバーを起動します。"),
+        new("VirtualFTP.Host.exe --data-dir <パス>", "指定したデータディレクトリ(DB・証明書・トークン格納先)でサーバーを起動します。"),
     ];
 
     public IReadOnlyList<OssLicenseItem> OssLicenseItems { get; } =
@@ -2286,7 +2286,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("Entity Framework Core / Microsoft.Data.Sqlite / Npgsql", "MIT / PostgreSQL", "SQLite WAL / PostgreSQL データ永続化層"),
         new("Fido2 / Fido2.AspNet (Fido2NetLib)", "MIT", "WebAuthn / FIDO2 パスキーチャレンジ検証"),
         new("FluentValidation / QRCoder / BouncyCastle.Cryptography", "Apache-2.0 / MIT", "入力検証・TOTP QR 生成・X.509/TLS 暗号処理"),
-        new("Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)", "MIT / Apache-2.0", "高速非同期 FTP/FTPS データプレーンエンジン ＆ IPC"),
+        new("Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)", "MIT / Apache-2.0", "高速非同期 FTP/FTPS データプレーンエンジン & IPC"),
     ];
 
     /// <summary>Desktop 管理アプリのビルドバージョン文字列を取得します。</summary>
@@ -3544,7 +3544,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (!WindowsWebAuthnService.IsSupported)
         {
-            BootstrapPasskeyStatus = "パスキーはセットアップ完了後、Web 管理 UI（https://localhost:8443/）から登録できます。";
+            BootstrapPasskeyStatus = "パスキーはセットアップ完了後、Web 管理 UI(https://localhost:8443/)から登録できます。";
             OperationFeedback = BootstrapPasskeyStatus;
             return;
         }
@@ -3599,14 +3599,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!WindowsWebAuthnService.IsSupported)
         {
             CanRegisterBootstrapPasskey = false;
-            BootstrapPasskeyNotice = "パスキーはセットアップ完了後、Web 管理 UI（https://localhost:8443/）から登録できます。";
+            BootstrapPasskeyNotice = "パスキーはセットアップ完了後、Web 管理 UI(https://localhost:8443/)から登録できます。";
             return;
         }
 
         if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || string.IsNullOrEmpty(origin) || isIpHost)
         {
             CanRegisterBootstrapPasskey = false;
-            BootstrapPasskeyNotice = "パスキー登録は https://localhost:8443/ またはドメイン名で接続している場合のみ利用可能です。スキップして次へ進むか、セットアップ完了後に Web 管理 UI（https://localhost:8443/）から登録できます。";
+            BootstrapPasskeyNotice = "パスキー登録は https://localhost:8443/ またはドメイン名で接続している場合のみ利用可能です。スキップして次へ進むか、セットアップ完了後に Web 管理 UI(https://localhost:8443/)から登録できます。";
             return;
         }
 
@@ -3858,7 +3858,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         SetupStep = 5;
-        OperationFeedback = "Step 4 完了。Step 5: FTPS 証明書を設定（またはスキップ）してください。";
+        OperationFeedback = "Step 4 完了。Step 5: FTPS 証明書を設定(またはスキップ)してください。";
     });
 
     /// <summary>
@@ -3984,7 +3984,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         await CopyToClipboardAsync(BootstrapTotpSecret);
-        OperationFeedback = "TOTP シークレット（Base32）をクリップボードにコピーしました。";
+        OperationFeedback = "TOTP シークレット(Base32)をクリップボードにコピーしました。";
     }
 
     /// <summary>
@@ -4604,7 +4604,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (!lockedUntilUtc.HasValue)
         {
-            return "ロック中（無期限）";
+            return "ロック中(無期限)";
         }
 
         TimeSpan remaining = lockedUntilUtc.Value - DateTimeOffset.UtcNow;
@@ -4616,7 +4616,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         int totalMin = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
         int hrs = totalMin / 60;
         int mins = totalMin % 60;
-        return $"ロック中（残り {hrs}時間{mins}分）";
+        return $"ロック中(残り {hrs}時間{mins}分)";
     }
 
     /// <summary>
@@ -5723,7 +5723,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        SetQuotaFeedback($"「{SelectedQuotaPrincipal.DisplayName}」の Quota 上限（{StorageSizeHelper.FormatBytes(bytes, true)}）を保存しました。", isError: false);
+        SetQuotaFeedback($"「{SelectedQuotaPrincipal.DisplayName}」の Quota 上限({StorageSizeHelper.FormatBytes(bytes, true)})を保存しました。", isError: false);
         await LoadQuotasAsync(ct);
     });
 
@@ -6285,7 +6285,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             SettingManagementAllowedClientsText = string.Join(Environment.NewLine, saved.ManagementAllowedClients);
         }
         SettingRestartNoticeMessage = needsRestart
-            ? "管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。"
+            ? "管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
             : string.Empty;
         SettingGenerationText = needsRestart
             ? $"ConfigGeneration: {saved.Generation} (要再起動)"
@@ -6581,7 +6581,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             else if (showReloadFeedback)
             {
                 string timeText = FormatUiDateTime(UtcNowProvider(), "HH:mm:ss");
-                string msg = $"証明書一覧を更新しました（{timeText}）";
+                string msg = $"証明書一覧を更新しました({timeText})";
                 ShowCertReloadFeedback(msg, isError: false);
                 OperationFeedback = msg;
             }
@@ -6720,7 +6720,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ManualCertPreviewSummary =
             $"ドメイン: {string.Join(", ", meta.Domains)}\n" +
             $"発行者: {meta.Issuer}\n" +
-            $"有効期限: {expStr}（残り {rem} 日）\n" +
+            $"有効期限: {expStr}(残り {rem} 日)\n" +
             $"秘密鍵チェック: {keyStatus}";
         ManualCertPreviewColor = keyError || rem <= 0 ? "#FECACA" : (rem < 30 ? "#FDE68A" : "#86EFAC");
     }
@@ -7061,7 +7061,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (_acmeWizardResumedAtUtc is { } resumed)
         {
             HasAcmeWizardResumeBanner = true;
-            AcmeWizardResumeBannerText = $"前回の作業途中から再開しています（最終保存: {FormatUiDateTime(resumed, "yyyy/MM/dd HH:mm:ss")}）";
+            AcmeWizardResumeBannerText = $"前回の作業途中から再開しています(最終保存: {FormatUiDateTime(resumed, "yyyy/MM/dd HH:mm:ss")})";
         }
         else
         {
@@ -7378,14 +7378,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             "Http01BuiltIn" => $"HTTP-01 内蔵待受 (ポート: {AcmeHttpPort})",
             "Http01Webroot" => AcmeUseReverseProxyOnly ? "HTTP-01 リバースプロキシ専用" : $"HTTP-01 Webroot ({AcmeWebrootPath.Trim()})",
-            "Dns01Manual" => "DNS-01 手動 TXT レコード登録（2ステップ）",
+            "Dns01Manual" => "DNS-01 手動 TXT レコード登録(2ステップ)",
             "ExternalHook" => $"外部フックスクリプト ({AcmeHookChallengeType}: {AcmeHookCreateScriptPath.Trim()})",
             _ => AcmeChallengeType,
         };
 
         var sb = new StringBuilder();
         sb.AppendLine($"CA プロバイダ : {caSummary}");
-        sb.AppendLine($"証明書表示名  : {(string.IsNullOrWhiteSpace(AcmeCertName) ? "（自動命名）" : AcmeCertName.Trim())}");
+        sb.AppendLine($"証明書表示名  : {(string.IsNullOrWhiteSpace(AcmeCertName) ? "(自動命名)" : AcmeCertName.Trim())}");
         sb.AppendLine($"適用用途      : {AcmeUsage}");
         sb.AppendLine($"連絡先メール  : {AcmeEmail.Trim()}");
         sb.AppendLine($"対象ドメイン  : {(domains.Count > 0 ? string.Join(", ", domains) : "-")}");
@@ -7816,7 +7816,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 !string.IsNullOrWhiteSpace(res.FallbackFtpsCertificateName) &&
                 !feedback.Contains(res.FallbackFtpsCertificateName, StringComparison.Ordinal))
             {
-                feedback += $"（FTPS フォールバック先: {res.FallbackFtpsCertificateName}）";
+                feedback += $"(FTPS フォールバック先: {res.FallbackFtpsCertificateName})";
             }
 
             CertStatusFeedback = feedback;
@@ -8299,7 +8299,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (isRunning)
         {
             IsAcmeVerifying = true;
-            AcmeBusyMessage = prog.SummaryMessage ?? "DNS 反映と ACME 検証を実行中...（最大 180 秒）";
+            AcmeBusyMessage = prog.SummaryMessage ?? "DNS 反映と ACME 検証を実行中...(最大 180 秒)";
             return;
         }
 
@@ -8607,7 +8607,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         HasNoCertificates = CertificateRows.Count == 0;
         CertificatesEmptyMessage = HasNoCertificates
-            ? "登録済み証明書はありません（上段の規定自己署名証明書で稼働中）"
+            ? "登録済み証明書はありません(上段の規定自己署名証明書で稼働中)"
             : string.Empty;
     }
 
@@ -9316,14 +9316,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (IsAuditLogEmpty)
         {
-            AuditPaginationSummaryText = "全 0 件（ページ 0 / 0）";
+            AuditPaginationSummaryText = "全 0 件(ページ 0 / 0)";
             AuditLogCountText = "0 件";
         }
         else
         {
             int start = (AuditCurrentPage - 1) * pageSize + 1;
             int end = start + AuditLogs.Count - 1;
-            AuditPaginationSummaryText = $"全 {totalCount} 件中 {start}〜{end} 件を表示（ページ {AuditCurrentPage} / {AuditTotalPages}）";
+            AuditPaginationSummaryText = $"全 {totalCount} 件中 {start}〜{end} 件を表示(ページ {AuditCurrentPage} / {AuditTotalPages})";
             AuditLogCountText = AuditPaginationSummaryText;
         }
     }
@@ -9550,7 +9550,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (res.IsValid)
         {
-            AuditIntegrityStatusTitle = $"✓ ハッシュチェーン整合性: 正常（全 {res.CheckedCount} 件の改ざんなし）";
+            AuditIntegrityStatusTitle = $"✓ ハッシュチェーン整合性: 正常(全 {res.CheckedCount} 件の改ざんなし)";
             AuditIntegrityDetailText = res.CheckedCount > 0
                 ? $"先頭ハッシュ: {res.FirstEntryHash ?? "-"}\n末尾ハッシュ: {res.LastEntryHash ?? "-"}"
                 : "監査ログレコードは 0 件です。ジェネシス状態で正常です。";
@@ -9560,7 +9560,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         else
         {
-            AuditIntegrityStatusTitle = "⚠ ハッシュチェーン不整合（改ざんの可能性）を検出しました";
+            AuditIntegrityStatusTitle = "⚠ ハッシュチェーン不整合(改ざんの可能性)を検出しました";
             AuditIntegrityDetailText = $"不整合レコード ID: {res.MismatchRecordId?.ToString() ?? "-"}\n期待値 PrevHash: {res.ExpectedPrevHash ?? "-"}\n実測値 PrevHash: {res.ActualPrevHash ?? "-"}";
             AuditIntegrityCardBackground = "#3B1114";
             AuditIntegrityCardBorderBrush = "#EF4444";
