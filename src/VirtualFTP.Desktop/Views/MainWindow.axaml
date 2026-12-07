@@ -1090,12 +1090,51 @@
             <StackPanel Spacing="8">
               <TextBlock Text="1. 基本ネットワーク・ポート・TLS・IP チェック設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-                <StackPanel Grid.Column="0" Spacing="6">
-                  <TextBlock Text="サーバー待受 IP (bindAddress):" />
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <ComboBox Width="160" ItemsSource="{Binding BindAddressPresets}" SelectedItem="{Binding SettingBindAddress}" />
-                    <TextBox Width="160" Text="{Binding SettingBindAddress}" Watermark="0.0.0.0" />
-                  </StackPanel>
+                <StackPanel Grid.Column="0" Spacing="8">
+                  <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="サーバー待受プロトコル (bindIpFamily):" FontWeight="SemiBold" />
+                      <StackPanel Orientation="Horizontal" Spacing="12">
+                        <RadioButton GroupName="Scr040BindFamily" Content="IPv4 &amp; IPv6 両方（デフォルト）" IsChecked="{Binding IsBindFamilyBoth}" FontSize="12" />
+                        <RadioButton GroupName="Scr040BindFamily" Content="IPv4 のみ" IsChecked="{Binding IsBindFamilyIpv4}" FontSize="12" />
+                        <RadioButton GroupName="Scr040BindFamily" Content="IPv6 のみ" IsChecked="{Binding IsBindFamilyIpv6}" FontSize="12" />
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding ShowIpv4BindSection}">
+                        <Separator Background="#1E293B" />
+                        <TextBlock Text="IPv4 待受 IP" FontSize="12" FontWeight="SemiBold" Foreground="#7DD3FC" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <RadioButton GroupName="Scr040Ipv4Mode" Content="全て (0.0.0.0)" IsChecked="{Binding IsIpv4ModeAll}" FontSize="12" />
+                          <RadioButton GroupName="Scr040Ipv4Mode" Content="ループバック (127.0.0.1)" IsChecked="{Binding IsIpv4ModeLoopback}" FontSize="12" />
+                          <RadioButton GroupName="Scr040Ipv4Mode" Content="カスタム" IsChecked="{Binding IsIpv4ModeCustom}" FontSize="12" />
+                        </StackPanel>
+                        <StackPanel Spacing="4" IsVisible="{Binding IsIpv4ModeCustom}">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBox Width="170" Text="{Binding SettingIpv4CustomAddress}" Watermark="例: 192.168.1.10" />
+                            <ComboBox Width="190" PlaceholderText="サーバー保有 IP から選択" ItemsSource="{Binding LocalIpv4Addresses}" SelectedItem="{Binding SelectedLocalIpv4Candidate}" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding SettingIpv4BindError}" Foreground="#FCA5A5" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasSettingIpv4BindError}" />
+                        </StackPanel>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding ShowIpv6BindSection}">
+                        <Separator Background="#1E293B" />
+                        <TextBlock Text="IPv6 待受 IP" FontSize="12" FontWeight="SemiBold" Foreground="#7DD3FC" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <RadioButton GroupName="Scr040Ipv6Mode" Content="全て (::)" IsChecked="{Binding IsIpv6ModeAll}" FontSize="12" />
+                          <RadioButton GroupName="Scr040Ipv6Mode" Content="ループバック (::1)" IsChecked="{Binding IsIpv6ModeLoopback}" FontSize="12" />
+                          <RadioButton GroupName="Scr040Ipv6Mode" Content="カスタム" IsChecked="{Binding IsIpv6ModeCustom}" FontSize="12" />
+                        </StackPanel>
+                        <StackPanel Spacing="4" IsVisible="{Binding IsIpv6ModeCustom}">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBox Width="170" Text="{Binding SettingIpv6CustomAddress}" Watermark="例: 2001:db8::1" />
+                            <ComboBox Width="190" PlaceholderText="サーバー保有 IP から選択" ItemsSource="{Binding LocalIpv6Addresses}" SelectedItem="{Binding SelectedLocalIpv6Candidate}" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding SettingIpv6BindError}" Foreground="#FCA5A5" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasSettingIpv6BindError}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
                   <TextBlock Text="サーバー表示名 / Welcome バナー名:" />
                   <TextBox Text="{Binding SettingServerName}" />
                   <TextBlock Text="TLS バージョンポリシー:" />

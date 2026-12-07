@@ -1356,6 +1356,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rustls",
+ "socket2 0.5.10",
  "thiserror",
  "tokio",
  "tokio-rustls",

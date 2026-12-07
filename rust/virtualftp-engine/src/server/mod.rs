@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSサーバーの制御接続受付・コマンド処理・データチャネル制御を担うコアサーバーモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-06
+//! 更新日     : 2026-12-07
 //! ============================================================================
 
 use rustls::ServerConfig;
@@ -23,8 +23,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::connection::{
-    format_pasv_reply, parse_eprt_arg, parse_port_arg, validate_peer_ip, DataStream,
-    PassiveDataListener,
+    bind_tcp_listener_v6only, format_pasv_reply, parse_eprt_arg, parse_port_arg, validate_peer_ip,
+    DataStream, PassiveDataListener,
 };
 use crate::ipc::error_mapping::{error_code_from_i32, error_code_to_ftp_reply};
 use crate::ipc::proto::v1::{
@@ -60,7 +60,9 @@ pub struct EngineConfig {
     pub engine_version: String,
     pub ipc_endpoint: IpcEndpoint,
     pub control_bind_addr: SocketAddr,
+    pub control_bind_addrs: Vec<SocketAddr>,
     pub implicit_tls_bind_addr: Option<SocketAddr>,
+    pub implicit_tls_bind_addrs: Vec<SocketAddr>,
     pub pasv_port_start: u16,
     pub pasv_port_end: u16,
     pub security_policy: SessionSecurityPolicy,
@@ -75,12 +77,16 @@ impl Default for EngineConfig {
     /// # 注意点
     /// 特になし。
     fn default() -> Self {
+        let default_v4 = SocketAddr::from(([0, 0, 0, 0], 2121));
+        let default_v6 = SocketAddr::from(([0u16; 8], 2121));
         Self {
             engine_id: String::from("engine-01"),
             engine_version: String::from(env!("CARGO_PKG_VERSION")),
             ipc_endpoint: IpcEndpoint::default(),
-            control_bind_addr: SocketAddr::from(([0, 0, 0, 0], 2121)),
+            control_bind_addr: default_v4,
+            control_bind_addrs: vec![default_v4, default_v6],
             implicit_tls_bind_addr: None,
+            implicit_tls_bind_addrs: Vec::new(),
             pasv_port_start: 50000,
             pasv_port_end: 50100,
             security_policy: SessionSecurityPolicy::default(),
@@ -331,42 +337,116 @@ impl FtpServer {
             .clone()
             .spawn_reporter(ipc.clone(), 1, shutdown.clone());
 
-        let listener = match TcpListener::bind(self.config.control_bind_addr).await {
-            Ok(l) => {
-                info!(addr = %self.config.control_bind_addr, "FTP/FTPS control listener bound successfully");
-                l
+        let control_addrs: Vec<SocketAddr> = if !initial_limits.resolved_bind_ips.is_empty() {
+            let port = if initial_limits.explicit_ftps_port > 0
+                && initial_limits.explicit_ftps_port <= 65_535
+            {
+                initial_limits.explicit_ftps_port as u16
+            } else {
+                self.config.control_bind_addr.port()
+            };
+            let parsed: Vec<SocketAddr> = initial_limits
+                .resolved_bind_ips
+                .iter()
+                .filter_map(|s| s.trim().parse::<IpAddr>().ok())
+                .map(|ip| SocketAddr::new(ip, port))
+                .collect();
+            if parsed.is_empty() {
+                if self.config.control_bind_addrs.is_empty() {
+                    vec![self.config.control_bind_addr]
+                } else {
+                    self.config.control_bind_addrs.clone()
+                }
+            } else {
+                parsed
             }
-            Err(e) => {
-                tracing::error!(addr = %self.config.control_bind_addr, error = %e, "Failed to bind FTP/FTPS control listener");
-                emit_engine_log(
-                    &event_tx,
-                    &self.config.engine_id,
-                    "FATAL",
-                    "LISTENER",
-                    format!(
-                        "Failed to bind FTP/FTPS control listener on {}: {e}",
-                        self.config.control_bind_addr
-                    ),
-                );
-                return Err(ServerError::Bind(e.to_string()));
-            }
+        } else if !self.config.control_bind_addrs.is_empty() {
+            self.config.control_bind_addrs.clone()
+        } else {
+            vec![self.config.control_bind_addr]
         };
 
-        let implicit_listener = match self.config.implicit_tls_bind_addr {
-            Some(addr) => Some(
-                TcpListener::bind(addr)
-                    .await
-                    .map_err(|e| ServerError::Bind(e.to_string()))?,
-            ),
-            None => None,
+        let mut bound_control_listeners: Vec<(SocketAddr, TcpListener)> =
+            Vec::with_capacity(control_addrs.len());
+        for addr in &control_addrs {
+            match bind_tcp_listener_v6only(*addr) {
+                Ok(l) => {
+                    let actual = l.local_addr().unwrap_or(*addr);
+                    bound_control_listeners.push((actual, l));
+                }
+                Err(e) => {
+                    tracing::error!(addr = %addr, error = %e, "Failed to bind FTP/FTPS control listener");
+                    emit_engine_log(
+                        &event_tx,
+                        &self.config.engine_id,
+                        "FATAL",
+                        "LISTENER",
+                        format!("Failed to bind FTP/FTPS control listener on {addr}: {e}"),
+                    );
+                    return Err(ServerError::Bind(e.to_string()));
+                }
+            }
+        }
+
+        let control_endpoints_display = bound_control_listeners
+            .iter()
+            .map(|(a, _)| a.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        info!(endpoints = %control_endpoints_display, "FTP/FTPS control listeners bound successfully");
+        emit_engine_log(
+            &event_tx,
+            &self.config.engine_id,
+            "NOTICE",
+            "LISTENER",
+            format!("FTPS 制御チャネル待受を開始しました: {control_endpoints_display}"),
+        );
+
+        let implicit_addrs: Vec<SocketAddr> = if initial_limits.implicit_ftps_enabled
+            && initial_limits.implicit_ftps_port > 0
+            && initial_limits.implicit_ftps_port <= 65_535
+        {
+            let imp_port = initial_limits.implicit_ftps_port as u16;
+            control_addrs
+                .iter()
+                .map(|a| SocketAddr::new(a.ip(), imp_port))
+                .collect()
+        } else if !self.config.implicit_tls_bind_addrs.is_empty() {
+            self.config.implicit_tls_bind_addrs.clone()
+        } else {
+            self.config.implicit_tls_bind_addr.into_iter().collect()
         };
+
+        let mut bound_implicit_listeners: Vec<(SocketAddr, TcpListener)> =
+            Vec::with_capacity(implicit_addrs.len());
+        for addr in &implicit_addrs {
+            match bind_tcp_listener_v6only(*addr) {
+                Ok(l) => {
+                    let actual = l.local_addr().unwrap_or(*addr);
+                    bound_implicit_listeners.push((actual, l));
+                }
+                Err(e) => {
+                    tracing::error!(addr = %addr, error = %e, "Failed to bind Implicit FTPS listener");
+                    return Err(ServerError::Bind(e.to_string()));
+                }
+            }
+        }
+        if !bound_implicit_listeners.is_empty() {
+            let imp_display = bound_implicit_listeners
+                .iter()
+                .map(|(a, _)| a.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            info!(endpoints = %imp_display, "Implicit FTPS listeners bound successfully");
+        }
 
         let max_conns = (initial_limits.max_connections as usize).max(1);
         let conn_semaphore = Arc::new(Semaphore::new(max_conns));
         let ip_tracker = Arc::new(Mutex::new(HashMap::<IpAddr, usize>::new()));
         let shared_config = Arc::new(self.config);
+        let mut accept_handles = Vec::new();
 
-        if let Some(imp_listener) = implicit_listener {
+        for (bound_addr, imp_listener) in bound_implicit_listeners {
             let imp_ipc = ipc.clone();
             let imp_cfg = shared_config.clone();
             let imp_limits_rx = limits_rx.clone();
@@ -377,106 +457,128 @@ impl FtpServer {
             let imp_sem = conn_semaphore.clone();
             let imp_ips = ip_tracker.clone();
             let imp_shutdown = shutdown.clone();
-            tokio::spawn(async move {
+            accept_handles.push(tokio::spawn(async move {
                 loop {
                     tokio::select! {
                         _ = imp_shutdown.cancelled() => break,
                         res = imp_listener.accept() => {
-                            if let Ok((stream, peer_addr)) = res {
-                                let cur_limits = imp_limits_rx.borrow().clone();
-                                if !check_client_ip_policy(&imp_ips, peer_addr.ip(), &cur_limits) {
-                                    let mut s = stream;
-                                    let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
-                                    continue;
+                            match res {
+                                Ok((stream, peer_addr)) => {
+                                    let cur_limits = imp_limits_rx.borrow().clone();
+                                    if !check_client_ip_policy(&imp_ips, peer_addr.ip(), &cur_limits) {
+                                        let mut s = stream;
+                                        let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
+                                        continue;
+                                    }
+                                    let Ok(permit) = imp_sem.clone().try_acquire_owned() else {
+                                        release_client_ip(&imp_ips, peer_addr.ip());
+                                        drop(stream);
+                                        continue;
+                                    };
+                                    let conn_ctx = ConnectionContext {
+                                        ipc: imp_ipc.clone(),
+                                        config: imp_cfg.clone(),
+                                        limits_rx: imp_limits_rx.clone(),
+                                        event_tx: imp_event_tx.clone(),
+                                        tls_config: imp_tls.clone(),
+                                        registry: imp_reg.clone(),
+                                        metrics: imp_metrics.clone(),
+                                        ip_tracker: imp_ips.clone(),
+                                        session_cancel: imp_shutdown.child_token(),
+                                        peer_addr,
+                                        is_implicit_tls: true,
+                                    };
+                                    tokio::spawn(async move {
+                                        let _permit = permit;
+                                        handle_control_connection(stream, conn_ctx).await;
+                                    });
                                 }
-                                let Ok(permit) = imp_sem.clone().try_acquire_owned() else {
-                                    release_client_ip(&imp_ips, peer_addr.ip());
-                                    drop(stream);
-                                    continue;
-                                };
-                                let conn_ctx = ConnectionContext {
-                                    ipc: imp_ipc.clone(),
-                                    config: imp_cfg.clone(),
-                                    limits_rx: imp_limits_rx.clone(),
-                                    event_tx: imp_event_tx.clone(),
-                                    tls_config: imp_tls.clone(),
-                                    registry: imp_reg.clone(),
-                                    metrics: imp_metrics.clone(),
-                                    ip_tracker: imp_ips.clone(),
-                                    session_cancel: imp_shutdown.child_token(),
-                                    peer_addr,
-                                    is_implicit_tls: true,
-                                };
-                                tokio::spawn(async move {
-                                    let _permit = permit;
-                                    handle_control_connection(stream, conn_ctx).await;
-                                });
+                                Err(e) => {
+                                    warn!(addr = %bound_addr, error = %e, "Implicit TLS listener accept error");
+                                }
                             }
                         }
                     }
                 }
-            });
+            }));
         }
 
-        loop {
-            tokio::select! {
-                _ = shutdown.cancelled() => {
-                    info!("FTP server shutting down gracefully");
-                    break;
-                }
-                accept_res = listener.accept() => {
-                    match accept_res {
-                        Ok((stream, peer_addr)) => {
-                            let cur_limits = limits_rx.borrow().clone();
-                            if !check_client_ip_policy(&ip_tracker, peer_addr.ip(), &cur_limits) {
-                                let mut s = stream;
-                                let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
-                                continue;
-                            }
+        for (bound_addr, listener) in bound_control_listeners {
+            let l_ipc = ipc.clone();
+            let l_cfg = shared_config.clone();
+            let l_limits_rx = limits_rx.clone();
+            let l_event_tx = event_tx.clone();
+            let l_tls = self.shared_tls_config.clone();
+            let l_reg = self.registry.clone();
+            let l_metrics = self.metrics.clone();
+            let l_sem = conn_semaphore.clone();
+            let l_ips = ip_tracker.clone();
+            let l_shutdown = shutdown.clone();
+            accept_handles.push(tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = l_shutdown.cancelled() => break,
+                        accept_res = listener.accept() => {
+                            match accept_res {
+                                Ok((stream, peer_addr)) => {
+                                    let cur_limits = l_limits_rx.borrow().clone();
+                                    if !check_client_ip_policy(&l_ips, peer_addr.ip(), &cur_limits) {
+                                        let mut s = stream;
+                                        let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
+                                        continue;
+                                    }
 
-                            let permit = match conn_semaphore.clone().try_acquire_owned() {
-                                Ok(p) => p,
-                                Err(_) => {
-                                    release_client_ip(&ip_tracker, peer_addr.ip());
-                                    let mut s = stream;
-                                    let _ = s.write_all(b"421 Too many connections, try again later.\r\n").await;
-                                    continue;
+                                    let permit = match l_sem.clone().try_acquire_owned() {
+                                        Ok(p) => p,
+                                        Err(_) => {
+                                            release_client_ip(&l_ips, peer_addr.ip());
+                                            let mut s = stream;
+                                            let _ = s.write_all(b"421 Too many connections, try again later.\r\n").await;
+                                            continue;
+                                        }
+                                    };
+
+                                    if !l_ipc.is_healthy() {
+                                        release_client_ip(&l_ips, peer_addr.ip());
+                                        let mut s = stream;
+                                        let _ = s.write_all(b"421 Service not available.\r\n").await;
+                                        drop(permit);
+                                        continue;
+                                    }
+
+                                    let conn_ctx = ConnectionContext {
+                                        ipc: l_ipc.clone(),
+                                        config: l_cfg.clone(),
+                                        limits_rx: l_limits_rx.clone(),
+                                        event_tx: l_event_tx.clone(),
+                                        tls_config: l_tls.clone(),
+                                        registry: l_reg.clone(),
+                                        metrics: l_metrics.clone(),
+                                        ip_tracker: l_ips.clone(),
+                                        session_cancel: l_shutdown.child_token(),
+                                        peer_addr,
+                                        is_implicit_tls: false,
+                                    };
+
+                                    tokio::spawn(async move {
+                                        let _permit = permit;
+                                        handle_control_connection(stream, conn_ctx).await;
+                                    });
                                 }
-                            };
-
-                            if !ipc.is_healthy() {
-                                release_client_ip(&ip_tracker, peer_addr.ip());
-                                let mut s = stream;
-                                let _ = s.write_all(b"421 Service not available.\r\n").await;
-                                drop(permit);
-                                continue;
+                                Err(e) => {
+                                    warn!(addr = %bound_addr, error = %e, "Control listener accept error");
+                                }
                             }
-
-                            let conn_ctx = ConnectionContext {
-                                ipc: ipc.clone(),
-                                config: shared_config.clone(),
-                                limits_rx: limits_rx.clone(),
-                                event_tx: event_tx.clone(),
-                                tls_config: self.shared_tls_config.clone(),
-                                registry: self.registry.clone(),
-                                metrics: self.metrics.clone(),
-                                ip_tracker: ip_tracker.clone(),
-                                session_cancel: shutdown.child_token(),
-                                peer_addr,
-                                is_implicit_tls: false,
-                            };
-
-                            tokio::spawn(async move {
-                                let _permit = permit;
-                                handle_control_connection(stream, conn_ctx).await;
-                            });
-                        }
-                        Err(e) => {
-                            warn!(error = %e, "Control listener accept error");
                         }
                     }
                 }
-            }
+            }));
+        }
+
+        shutdown.cancelled().await;
+        info!("FTP server shutting down gracefully");
+        for h in accept_handles {
+            let _ = h.await;
         }
 
         Ok(())
@@ -1138,6 +1240,19 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
             }
             "PASV" | "EPSV" => {
                 let cur_limits = ctx.limits_rx.borrow().clone();
+                if cmd_opt.verb == "PASV"
+                    && matches!(local_ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_none())
+                    && cur_limits.pasv_external_ip.trim().parse::<Ipv4Addr>().is_err()
+                {
+                    let _ = send_reply(
+                        &mut writer,
+                        522,
+                        "Network protocol not supported, use EPSV.",
+                    )
+                    .await;
+                    continue;
+                }
+
                 let pasv_start = if cur_limits.pasv_port_min >= 1024 {
                     cur_limits.pasv_port_min as u16
                 } else {

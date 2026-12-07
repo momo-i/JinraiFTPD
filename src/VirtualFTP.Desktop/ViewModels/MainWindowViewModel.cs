@@ -1162,10 +1162,81 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("Tls13Only", "TLS 1.3 のみ"),
     ];
     public ObservableCollection<string> BindAddressPresets { get; } = ["0.0.0.0", "127.0.0.1", "::"];
+    public ObservableCollection<string> LocalIpv4Addresses { get; } = [];
+    public ObservableCollection<string> LocalIpv6Addresses { get; } = [];
     public ObservableCollection<string> AdditionalServerIps { get; } = [];
     public ObservableCollection<string> ExcludedIps { get; } = [];
 
     [ObservableProperty] private string _settingBindAddress = "0.0.0.0";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBindFamilyBoth))]
+    [NotifyPropertyChangedFor(nameof(IsBindFamilyIpv4))]
+    [NotifyPropertyChangedFor(nameof(IsBindFamilyIpv6))]
+    [NotifyPropertyChangedFor(nameof(ShowIpv4BindSection))]
+    [NotifyPropertyChangedFor(nameof(ShowIpv6BindSection))]
+    private string _settingBindIpFamily = "Both";
+
+    public bool IsBindFamilyBoth { get => SettingBindIpFamily == "Both"; set { if (value) SettingBindIpFamily = "Both"; } }
+    public bool IsBindFamilyIpv4 { get => SettingBindIpFamily == "IPv4"; set { if (value) SettingBindIpFamily = "IPv4"; } }
+    public bool IsBindFamilyIpv6 { get => SettingBindIpFamily == "IPv6"; set { if (value) SettingBindIpFamily = "IPv6"; } }
+    public bool ShowIpv4BindSection => SettingBindIpFamily is "Both" or "IPv4";
+    public bool ShowIpv6BindSection => SettingBindIpFamily is "Both" or "IPv6";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIpv4ModeAll))]
+    [NotifyPropertyChangedFor(nameof(IsIpv4ModeLoopback))]
+    [NotifyPropertyChangedFor(nameof(IsIpv4ModeCustom))]
+    private string _settingIpv4BindMode = "All";
+
+    public bool IsIpv4ModeAll { get => SettingIpv4BindMode == "All"; set { if (value) SettingIpv4BindMode = "All"; } }
+    public bool IsIpv4ModeLoopback { get => SettingIpv4BindMode == "Loopback"; set { if (value) SettingIpv4BindMode = "Loopback"; } }
+    public bool IsIpv4ModeCustom { get => SettingIpv4BindMode == "Custom"; set { if (value) SettingIpv4BindMode = "Custom"; } }
+
+    [ObservableProperty] private string _settingIpv4CustomAddress = string.Empty;
+    [ObservableProperty] private string? _selectedLocalIpv4Candidate;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSettingIpv4BindError))]
+    private string _settingIpv4BindError = string.Empty;
+    public bool HasSettingIpv4BindError => !string.IsNullOrWhiteSpace(SettingIpv4BindError);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIpv6ModeAll))]
+    [NotifyPropertyChangedFor(nameof(IsIpv6ModeLoopback))]
+    [NotifyPropertyChangedFor(nameof(IsIpv6ModeCustom))]
+    private string _settingIpv6BindMode = "All";
+
+    public bool IsIpv6ModeAll { get => SettingIpv6BindMode == "All"; set { if (value) SettingIpv6BindMode = "All"; } }
+    public bool IsIpv6ModeLoopback { get => SettingIpv6BindMode == "Loopback"; set { if (value) SettingIpv6BindMode = "Loopback"; } }
+    public bool IsIpv6ModeCustom { get => SettingIpv6BindMode == "Custom"; set { if (value) SettingIpv6BindMode = "Custom"; } }
+
+    [ObservableProperty] private string _settingIpv6CustomAddress = string.Empty;
+    [ObservableProperty] private string? _selectedLocalIpv6Candidate;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSettingIpv6BindError))]
+    private string _settingIpv6BindError = string.Empty;
+    public bool HasSettingIpv6BindError => !string.IsNullOrWhiteSpace(SettingIpv6BindError);
+
+    partial void OnSelectedLocalIpv4CandidateChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            SettingIpv4CustomAddress = value;
+            SettingIpv4BindError = string.Empty;
+        }
+    }
+
+    partial void OnSelectedLocalIpv6CandidateChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            SettingIpv6CustomAddress = value;
+            SettingIpv6BindError = string.Empty;
+        }
+    }
+
+    partial void OnSettingIpv4CustomAddressChanged(string value) => SettingIpv4BindError = string.Empty;
+    partial void OnSettingIpv6CustomAddressChanged(string value) => SettingIpv6BindError = string.Empty;
     [ObservableProperty] private string _settingServerName = "JinraiFTPD";
     [ObservableProperty] private string _settingTlsVersionPolicy = "Tls12And13";
     [ObservableProperty] private TlsPolicyOption? _selectedTlsPolicyOption;
@@ -5959,6 +6030,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task LoadSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        try
+        {
+            DesktopLocalNetworkAddresses? localIps = await _apiClient.GetLocalNetworkAddressesAsync(ct);
+            if (localIps is not null)
+            {
+                LocalIpv4Addresses.Clear();
+                foreach (string ip in localIps.Ipv4Addresses) LocalIpv4Addresses.Add(ip);
+                LocalIpv6Addresses.Clear();
+                foreach (string ip in localIps.Ipv6Addresses) LocalIpv6Addresses.Add(ip);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // ローカル IP 一覧取得失敗時は設定ロード自体を止めない
+        }
+
         DesktopServerSettings? d = await _apiClient.GetSettingsAsync(ct);
         if (d is null)
         {
@@ -5966,6 +6057,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
+        ApplyDualStackBindSettingsToUi(d);
         SettingBindAddress = string.IsNullOrWhiteSpace(d.BindAddress) ? "0.0.0.0" : d.BindAddress;
         SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "JinraiFTPD" : d.ServerName;
         SettingTlsVersionPolicy = d.TlsVersionPolicy;
@@ -6066,6 +6158,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task SaveSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        SettingIpv4BindError = string.Empty;
+        SettingIpv6BindError = string.Empty;
+
         string[] mgmtBindAddrs = ReadManagementBindAddressesFromUi();
         if (mgmtBindAddrs.Length == 0)
         {
@@ -6077,6 +6172,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         int sessionTimeoutSec = SelectedSessionTimeoutOption?.Seconds is int presetSec
             ? presetSec
             : Math.Max(1, SettingCustomSessionTimeoutMinutes) * 60;
+        ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+            SettingBindIpFamily,
+            SettingIpv4BindMode,
+            SettingIpv4CustomAddress,
+            SettingIpv6BindMode,
+            SettingIpv6CustomAddress,
+            SettingBindAddress);
+
         DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(new DesktopServerSettings(
             FtpPort: SettingFtpPort,
             ImplicitFtpsPort: SettingImplicitFtpsPort,
@@ -6090,7 +6193,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Generation: 0,
             PasvExternalIp: string.IsNullOrWhiteSpace(SettingPasvExternalIp) ? null : SettingPasvExternalIp.Trim(),
             IdleTimeoutSeconds: SettingIdleTimeoutSeconds,
-            BindAddress: string.IsNullOrWhiteSpace(SettingBindAddress) ? "0.0.0.0" : SettingBindAddress.Trim(),
+            BindAddress: bindCfg.LegacyBindAddress,
             ServerName: string.IsNullOrWhiteSpace(SettingServerName) ? "JinraiFTPD" : SettingServerName.Trim(),
             TlsVersionPolicy: tlsPolicy,
             ExplicitFtpsEnabled: SettingExplicitFtpsEnabled,
@@ -6135,13 +6238,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
             FtpMaxFailedAttempts: SettingFtpMaxFailedAttempts,
             FtpLockoutDurationHours: SettingFtpLockoutDurationHours,
             AdminConcurrentSessionPolicy: SelectedConcurrentPolicyOption?.Value ?? "Allow",
-            DisplayTimeZone: SelectedDisplayTimeZoneOption?.Id ?? ActiveDisplayTimeZone), ct);
+            DisplayTimeZone: SelectedDisplayTimeZoneOption?.Id ?? ActiveDisplayTimeZone,
+            BindIpFamily: bindCfg.BindIpFamily,
+            Ipv4BindMode: bindCfg.Ipv4BindMode,
+            Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
+            Ipv6BindMode: bindCfg.Ipv6BindMode,
+            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress), ct);
 
         if (saved is null)
         {
-            OperationFeedback = _apiClient.LastErrorMessage ?? "サーバー設定の保存に失敗しました。";
+            string errMsg = _apiClient.LastErrorMessage ?? "サーバー設定の保存に失敗しました。";
+            ApplyDualStackBindValidationError(errMsg);
+            OperationFeedback = errMsg;
             return;
         }
+
+        ApplyDualStackBindSettingsToUi(saved);
+        SettingBindAddress = string.IsNullOrWhiteSpace(saved.BindAddress) ? "0.0.0.0" : saved.BindAddress;
 
         string[] savedAddrs = (saved.ManagementBindAddresses ?? mgmtBindAddrs).ToArray();
         int savedPort = saved.ManagementPort > 0 ? saved.ManagementPort : saved.ManagementHttpsPort;
@@ -6171,6 +6284,63 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ? $"サーバー設定を保存しました (ConfigGeneration={saved.Generation})。管理画面の待受アドレス／ポート変更はサーバー再起動後に反映されます。"
             : $"サーバー設定を保存・適用しました (ConfigGeneration={saved.Generation})。";
     });
+
+    /// <summary>
+    /// [ApplyDualStackBindSettingsToUi] 取得・保存したサーバー設定（旧 bindAddress 含む）からデュアルスタック待受 UI プロパティを同期します。
+    /// </summary>
+    private void ApplyDualStackBindSettingsToUi(DesktopServerSettings d)
+    {
+        ServerBindConfiguration resolved = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+            d.BindIpFamily,
+            d.Ipv4BindMode,
+            d.Ipv4CustomAddress,
+            d.Ipv6BindMode,
+            d.Ipv6CustomAddress,
+            d.BindAddress);
+
+        SettingBindIpFamily = resolved.BindIpFamily;
+        SettingIpv4BindMode = resolved.Ipv4BindMode;
+        SettingIpv4CustomAddress = resolved.Ipv4CustomAddress ?? string.Empty;
+        SettingIpv6BindMode = resolved.Ipv6BindMode;
+        SettingIpv6CustomAddress = resolved.Ipv6CustomAddress ?? string.Empty;
+        SettingIpv4BindError = string.Empty;
+        SettingIpv6BindError = string.Empty;
+    }
+
+    /// <summary>
+    /// [ApplyDualStackBindValidationError] 保存失敗エラーメッセージから IPv4 / IPv6 カスタム IP 欄の直下エラー表示を更新します。
+    /// </summary>
+    private void ApplyDualStackBindValidationError(string errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(errorMessage))
+        {
+            return;
+        }
+
+        string[] parts = errorMessage.Split(" / ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string part in parts)
+        {
+            if (part.Contains("IPv4", StringComparison.Ordinal))
+            {
+                SettingIpv4BindError = string.IsNullOrEmpty(SettingIpv4BindError) ? part : $"{SettingIpv4BindError} / {part}";
+            }
+            else if (part.Contains("IPv6", StringComparison.Ordinal))
+            {
+                SettingIpv6BindError = string.IsNullOrEmpty(SettingIpv6BindError) ? part : $"{SettingIpv6BindError} / {part}";
+            }
+            else if (part.Contains("ネットワークインターフェースに存在しません", StringComparison.Ordinal))
+            {
+                if (IsIpv4ModeCustom && !string.IsNullOrWhiteSpace(SettingIpv4CustomAddress) && part.Contains(SettingIpv4CustomAddress.Trim(), StringComparison.Ordinal))
+                {
+                    SettingIpv4BindError = part;
+                }
+                if (IsIpv6ModeCustom && !string.IsNullOrWhiteSpace(SettingIpv6CustomAddress) && part.Contains(SettingIpv6CustomAddress.Trim(), StringComparison.Ordinal))
+                {
+                    SettingIpv6BindError = part;
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// [ApplyManagementBindSettingsToUi] 管理画面待受アドレス一覧とポート番号を SCR-040 ViewModel プロパティへ反映します。

@@ -301,7 +301,18 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         }
 
         string endpointsSummary = string.Join(", ", bindResolution.Endpoints.Select(ep => ep.ToString()));
-        telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"JinraiFTPD Host started (Management Endpoints=[{endpointsSummary}]).");
+        var runtimeStore = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
+        ServerSettingsRuntimeSnapshot currentSnap = runtimeStore.GetCurrentSnapshot() ?? ServerSettingsRuntimeSnapshot.CreateDefault();
+        VirtualFTP.Core.ServerBindConfiguration ftpsBindCfg = VirtualFTP.Core.ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+            currentSnap.BindIpFamily,
+            currentSnap.Ipv4BindMode,
+            currentSnap.Ipv4CustomAddress,
+            currentSnap.Ipv6BindMode,
+            currentSnap.Ipv6CustomAddress,
+            currentSnap.BindAddress);
+        IReadOnlyList<IPAddress> ftpsIps = VirtualFTP.Core.ServerBindSettingsHelper.ResolveBindIpAddresses(ftpsBindCfg);
+        string ftpsEndpointsSummary = VirtualFTP.Core.ServerBindSettingsHelper.FormatEndpoints(ftpsIps, currentSnap.ExplicitFtpsPort);
+        telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"JinraiFTPD Host started (Management Endpoints=[{endpointsSummary}], FTPS Endpoints=[{ftpsEndpointsSummary}]).");
 
         if (!await db.AdminUsers.AsNoTracking().AnyAsync())
         {

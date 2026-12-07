@@ -3,11 +3,11 @@
 //! 機能概要   : virtualftp-engine バイナリのエントリーポイントと設定読み込み・起動制御
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-06
+//! 更新日     : 2026-12-07
 //! ============================================================================
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 #[cfg(not(windows))]
 use std::path::PathBuf;
 use tracing::{error, info};
@@ -58,12 +58,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(21);
-    let control_bind_addr = SocketAddr::from(([0, 0, 0, 0], control_port));
-
-    let implicit_tls_bind_addr = std::env::var("VIRTUALFTP_IMPLICIT_FTPS_PORT")
+    let bind_ips: Vec<IpAddr> = std::env::var("VIRTUALFTP_FTP_BIND_IPS")
         .ok()
-        .and_then(|s| s.parse::<u16>().ok())
-        .map(|p| SocketAddr::from(([0, 0, 0, 0], p)));
+        .map(|csv| {
+            csv.split(',')
+                .filter_map(|part| part.trim().parse::<IpAddr>().ok())
+                .collect::<Vec<_>>()
+        })
+        .filter(|ips| !ips.is_empty())
+        .unwrap_or_else(|| vec![IpAddr::from([0, 0, 0, 0]), IpAddr::from([0u16; 8])]);
+
+    let control_bind_addrs: Vec<SocketAddr> = bind_ips
+        .iter()
+        .map(|ip| SocketAddr::new(*ip, control_port))
+        .collect();
+    let control_bind_addr = control_bind_addrs
+        .first()
+        .copied()
+        .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], control_port)));
+
+    let implicit_port_opt = std::env::var("VIRTUALFTP_IMPLICIT_FTPS_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok());
+    let implicit_tls_bind_addrs: Vec<SocketAddr> = match implicit_port_opt {
+        Some(p) => bind_ips.iter().map(|ip| SocketAddr::new(*ip, p)).collect(),
+        None => Vec::new(),
+    };
+    let implicit_tls_bind_addr = implicit_tls_bind_addrs.first().copied();
 
     let pasv_port_start: u16 = std::env::var("VIRTUALFTP_PASV_START")
         .ok()
@@ -100,7 +121,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         engine_version: String::from(env!("CARGO_PKG_VERSION")),
         ipc_endpoint,
         control_bind_addr,
+        control_bind_addrs: control_bind_addrs.clone(),
         implicit_tls_bind_addr,
+        implicit_tls_bind_addrs,
         pasv_port_start,
         pasv_port_end,
         security_policy: SessionSecurityPolicy {
@@ -109,9 +132,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     };
 
+    let endpoints_display = control_bind_addrs
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
     info!(
         engine_id = %engine_id,
-        control_addr = %config.control_bind_addr,
+        control_addrs = %endpoints_display,
         "Starting virtualftp-engine"
     );
 

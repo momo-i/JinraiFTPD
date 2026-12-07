@@ -190,7 +190,19 @@ public static class ManagementResourceEndpoints
             if (cfg.ImplicitFtpsEnabled) portParts.Add($"{cfg.ImplicitFtpsPort} (Implicit FTPS)");
             if (cfg.PlainFtpEnabled ?? cfg.AllowPlaintextFtp) portParts.Add($"{cfg.PlainFtpPort} (Plain FTP)");
 
-            string address = !string.IsNullOrWhiteSpace(cfg.PasvExternalIp) ? cfg.PasvExternalIp : cfg.BindAddress;
+            ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+                cfg.BindIpFamily,
+                cfg.Ipv4BindMode,
+                cfg.Ipv4CustomAddress,
+                cfg.Ipv6BindMode,
+                cfg.Ipv6CustomAddress,
+                cfg.BindAddress);
+            IReadOnlyList<IPAddress> bindIps = ServerBindSettingsHelper.ResolveBindIpAddresses(bindCfg);
+            int primaryFtpsPort = cfg.ExplicitFtpsPort ?? cfg.FtpPort;
+            string endpointsDisplay = ServerBindSettingsHelper.FormatEndpoints(bindIps, primaryFtpsPort);
+            string address = !string.IsNullOrWhiteSpace(cfg.PasvExternalIp)
+                ? $"{cfg.PasvExternalIp} (Listen: {endpointsDisplay})"
+                : endpointsDisplay;
             VirtualFtpLogLevel floor = VirtualFtpLogLevelParser.ParseOrDefault(minLevel, VirtualFtpLogLevel.Info);
             if (floor < VirtualFtpLogLevel.Info) floor = VirtualFtpLogLevel.Info;
             IReadOnlyList<LiveLogEntry> logs = telemetry?.GetLogs(sinceLogId ?? 0, floor) ?? [];
@@ -852,6 +864,17 @@ public static class ManagementResourceEndpoints
             return Results.NoContent();
         });
 
+        // Network local NIC addresses (for SCR-040 custom bind IP selection)
+        group.MapGet("/network/local-addresses", (
+            HttpContext http,
+            INetworkInterfaceAddressProvider addressProvider) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(addressProvider.GetLocalAddresses());
+        });
+
         // Settings
         group.MapGet("/settings", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
         {
@@ -886,7 +909,10 @@ public static class ManagementResourceEndpoints
 
             var val = await validator.ValidateAsync(req, ct);
             if (!val.IsValid)
-                return Results.BadRequest(new { errors = val.Errors.Select(e => e.ErrorMessage) });
+            {
+                string[] errorList = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
+                return Results.BadRequest(new { error = string.Join(" / ", errorList), errors = errorList });
+            }
 
             ServerSettingsUpdateRequest normalized = NormalizeSettingsRequest(req);
             IReadOnlyList<string> nextAllowedClients = normalized.ManagementAllowedClients ?? ManagementAccessControlService.DefaultAllowedClients;
@@ -2583,7 +2609,12 @@ public static class ManagementResourceEndpoints
         FtpMaxFailedAttempts: 5,
         FtpLockoutDurationHours: 0,
         AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Allow,
-        DisplayTimeZone: DisplayTimeZoneHelper.Auto);
+        DisplayTimeZone: DisplayTimeZoneHelper.Auto,
+        BindIpFamily: BindIpFamilies.Both,
+        Ipv4BindMode: IpBindModes.All,
+        Ipv4CustomAddress: null,
+        Ipv6BindMode: IpBindModes.All,
+        Ipv6CustomAddress: null);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -2624,6 +2655,13 @@ public static class ManagementResourceEndpoints
                 .ToArray();
 
         VirtualFtpLogLevel parsedFileLevel = VirtualFtpLogLevelParser.ParseOrDefault(req.FileLogLevel, VirtualFtpLogLevel.Info);
+        ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+            req.BindIpFamily,
+            req.Ipv4BindMode,
+            req.Ipv4CustomAddress,
+            req.Ipv6BindMode,
+            req.Ipv6CustomAddress,
+            req.BindAddress);
 
         return req with
         {
@@ -2638,7 +2676,12 @@ public static class ManagementResourceEndpoints
             PlainFtpEnabled = plainEnabled,
             MaxConnections = maxNormal,
             MaxNormalUsers = maxNormal,
-            BindAddress = string.IsNullOrWhiteSpace(req.BindAddress) ? "0.0.0.0" : req.BindAddress.Trim(),
+            BindAddress = bindCfg.LegacyBindAddress,
+            BindIpFamily = bindCfg.BindIpFamily,
+            Ipv4BindMode = bindCfg.Ipv4BindMode,
+            Ipv4CustomAddress = bindCfg.Ipv4CustomAddress,
+            Ipv6BindMode = bindCfg.Ipv6BindMode,
+            Ipv6CustomAddress = bindCfg.Ipv6CustomAddress,
             ServerName = string.IsNullOrWhiteSpace(req.ServerName) ? "JinraiFTPD" : req.ServerName.Trim(),
             TlsVersionPolicy = req.TlsVersionPolicy is "Tls13Only" ? "Tls13Only" : "Tls12And13",
             IpCheckMode = req.IpCheckMode is "AfterLogin" or "None" ? req.IpCheckMode : "Strict",
@@ -2743,7 +2786,12 @@ public static class ManagementResourceEndpoints
             FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
             FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0,
             AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
-            DisplayTimeZone: DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone));
+            DisplayTimeZone: DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone),
+            BindIpFamily: BindIpFamilies.Normalize(req.BindIpFamily),
+            Ipv4BindMode: IpBindModes.Normalize(req.Ipv4BindMode),
+            Ipv4CustomAddress: req.Ipv4CustomAddress,
+            Ipv6BindMode: IpBindModes.Normalize(req.Ipv6BindMode),
+            Ipv6CustomAddress: req.Ipv6CustomAddress);
     }
 
     /// <summary>
@@ -2836,7 +2884,12 @@ public static class ManagementResourceEndpoints
             FtpMaxFailedAttempts: req.FtpMaxFailedAttempts ?? 5,
             FtpLockoutDurationHours: req.FtpLockoutDurationHours ?? 0,
             AdminConcurrentSessionPolicy: AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
-            DisplayTimeZone: DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone));
+            DisplayTimeZone: DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone),
+            BindIpFamily: BindIpFamilies.Normalize(req.BindIpFamily),
+            Ipv4BindMode: IpBindModes.Normalize(req.Ipv4BindMode),
+            Ipv4CustomAddress: req.Ipv4CustomAddress,
+            Ipv6BindMode: IpBindModes.Normalize(req.Ipv6BindMode),
+            Ipv6CustomAddress: req.Ipv6CustomAddress);
     }
 
     /// <summary>

@@ -3,7 +3,7 @@
 // 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Diagnostics;
@@ -13,7 +13,9 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VirtualFTP.Application.Auth;
+using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core;
 using VirtualFTP.Engine.Ipc;
 
 namespace VirtualFTP.Host;
@@ -52,6 +54,7 @@ public sealed record EngineSupervisorOptions(
 /// <param name="options">スーパーバイザー動作オプション。null の場合は既定値を使用します。</param>
 /// <param name="eventHub">シャットダウン要求をエンジンへ通知するためのイベントハブ。null の場合は事前通知を省略します。</param>
 /// <param name="telemetry">エンジンの起動・切断・ログを記録するテレメトリーサービス。null の場合は記録を省略します。</param>
+/// <param name="settingsNotifier">サーバー実行時設定（待受 IP ファミリ・モード等）を参照する通知ストア（任意）。</param>
 /// <remarks>
 /// 注意点：停止時にはグレースフルシャットダウン通知を送信した後、猶予時間経過後にプロセスツリーを強制終了します。
 /// </remarks>
@@ -62,7 +65,8 @@ public sealed class RustEngineSupervisorService(
     ILogger<RustEngineSupervisorService> logger,
     EngineSupervisorOptions? options = null,
     EngineEventHub? eventHub = null,
-    IDashboardTelemetryService? telemetry = null) : BackgroundService
+    IDashboardTelemetryService? telemetry = null,
+    IServerSettingsRuntimeNotifier? settingsNotifier = null) : BackgroundService
 {
     private readonly EngineSupervisorOptions _options = options ?? new EngineSupervisorOptions();
     private volatile bool _isShuttingDown;
@@ -199,6 +203,20 @@ public sealed class RustEngineSupervisorService(
 
         (string certDerPath, string keyDerPath) = EnsureFtpsDerCertificates();
 
+        ServerSettingsRuntimeSnapshot? snap = settingsNotifier?.GetCurrentSnapshot();
+        ServerBindConfiguration bindCfg = snap is not null
+            ? ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+                snap.BindIpFamily,
+                snap.Ipv4BindMode,
+                snap.Ipv4CustomAddress,
+                snap.Ipv6BindMode,
+                snap.Ipv6CustomAddress,
+                snap.BindAddress)
+            : ServerBindSettingsHelper.CreateDefault();
+        IReadOnlyList<IPAddress> bindIps = ServerBindSettingsHelper.ResolveBindIpAddresses(bindCfg);
+        string bindIpsCsv = string.Join(",", bindIps.Select(ServerBindSettingsHelper.StripIpv6ScopeId));
+        string bindEndpointsDisplay = ServerBindSettingsHelper.FormatEndpoints(bindIps, _options.FtpPort);
+
         var startInfo = new ProcessStartInfo
         {
             FileName = exePath,
@@ -210,6 +228,7 @@ public sealed class RustEngineSupervisorService(
         startInfo.Environment["VIRTUALFTP_ENGINE_ID"] = _options.EngineId;
         startInfo.Environment["VIRTUALFTP_IPC_ENDPOINT"] = ipcEndpoint;
         startInfo.Environment["VIRTUALFTP_FTP_PORT"] = _options.FtpPort.ToString();
+        startInfo.Environment["VIRTUALFTP_FTP_BIND_IPS"] = bindIpsCsv;
         if (_options.ImplicitFtpsPort.HasValue)
         {
             startInfo.Environment["VIRTUALFTP_IMPLICIT_FTPS_PORT"] = _options.ImplicitFtpsPort.Value.ToString();
@@ -239,12 +258,12 @@ public sealed class RustEngineSupervisorService(
             };
 
             logger.LogInformation(
-                "Starting Rust engine '{ExecutablePath}' (EngineId={EngineId}, IPC={IpcEndpoint}, FtpPort={FtpPort}).",
+                "Starting Rust engine '{ExecutablePath}' (EngineId={EngineId}, IPC={IpcEndpoint}, Listen=[{BindEndpoints}]).",
                 exePath,
                 _options.EngineId,
                 ipcEndpoint,
-                _options.FtpPort);
-            telemetry?.AppendLog("SYSTEM", $"Starting Rust engine '{_options.EngineId}' (FTP port {_options.FtpPort}).");
+                bindEndpointsDisplay);
+            telemetry?.AppendLog("SYSTEM", $"Starting Rust engine '{_options.EngineId}' (FTPS Listen=[{bindEndpointsDisplay}]).");
 
             if (!process.Start())
             {

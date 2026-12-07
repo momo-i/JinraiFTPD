@@ -3,14 +3,16 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
+using System.Net.Sockets;
 using FluentValidation;
 using VirtualFTP.Core;
 using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
+using VirtualFTP.Management.Api.Services;
 
 namespace VirtualFTP.Management.Api.Validation;
 
@@ -147,13 +149,15 @@ public sealed class MountUpsertValidator : AbstractValidator<MountUpsertRequest>
 public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUpdateRequest>
 {
     /// <summary>
-    /// [ServerSettingsValidator] 待受ポートの重複チェック、PASV ポート範囲、IP アドレス形式、ログ設定、セッションタイムアウト等の検証ルールを構成します。
+    /// [ServerSettingsValidator] 待受ポートの重複チェック、PASV ポート範囲、IP アドレス形式・自ホスト保有 IP 検証、ログ設定、セッションタイムアウト等の検証ルールを構成します。
     /// </summary>
+    /// <param name="addressProvider">自ホストが保有する NIC IP アドレス一覧を提供するプロバイダ（テスト時差し替え可能）。</param>
     /// <remarks>
     /// 注意点：Explicit FTPS / Implicit FTPS / Plain FTP / Management HTTPS の各ポート番号は互いに重複不可として検証します。
     /// </remarks>
-    public ServerSettingsValidator()
+    public ServerSettingsValidator(INetworkInterfaceAddressProvider? addressProvider = null)
     {
+        INetworkInterfaceAddressProvider localProvider = addressProvider ?? new SystemNetworkInterfaceAddressProvider();
         RuleFor(x => x.FtpPort).InclusiveBetween(1, 65_535);
         RuleFor(x => x.ExplicitFtpsPort).Must(p => !p.HasValue || p.Value is >= 1 and <= 65_535);
         RuleFor(x => x.ImplicitFtpsPort).InclusiveBetween(1, 65_535);
@@ -189,6 +193,85 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.BindAddress)
             .Must(v => !string.IsNullOrWhiteSpace(v) && !InputSanitizer.ContainsControlCharacters(v) && IPAddress.TryParse(v.Trim(), out _))
             .WithMessage("待受 IP (bindAddress) は有効な IPv4 または IPv6 アドレスを指定してください。");
+
+        RuleFor(x => x.BindIpFamily)
+            .Must(v => v is null || v.Trim() is "Both" or "IPv4" or "IPv6")
+            .WithMessage("待受プロトコル (bindIpFamily) は 'Both' / 'IPv4' / 'IPv6' のいずれかを指定してください。");
+
+        RuleFor(x => x.Ipv4BindMode)
+            .Must(v => v is null || v.Trim() is "All" or "Loopback" or "Custom")
+            .WithMessage("IPv4 待受モード (ipv4BindMode) は 'All' / 'Loopback' / 'Custom' のいずれかを指定してください。");
+
+        RuleFor(x => x.Ipv6BindMode)
+            .Must(v => v is null || v.Trim() is "All" or "Loopback" or "Custom")
+            .WithMessage("IPv6 待受モード (ipv6BindMode) は 'All' / 'Loopback' / 'Custom' のいずれかを指定してください。");
+
+        RuleFor(x => x.Ipv4CustomAddress)
+            .Must((req, v) =>
+            {
+                string family = BindIpFamilies.Normalize(req.BindIpFamily);
+                if (family == BindIpFamilies.IPv6 || !string.Equals(req.Ipv4BindMode, IpBindModes.Custom, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                return ServerBindSettingsHelper.TryParseStrictIpv4(v, out _);
+            })
+            .WithMessage("IPv4 カスタム待受 IP (ipv4CustomAddress) には有効な IPv4 アドレスを指定してください（IPv6 アドレスは指定できません）。")
+            .Must((req, v) =>
+            {
+                string family = BindIpFamilies.Normalize(req.BindIpFamily);
+                if (family == BindIpFamilies.IPv6 || !string.Equals(req.Ipv4BindMode, IpBindModes.Custom, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (!ServerBindSettingsHelper.TryParseStrictIpv4(v, out IPAddress? target) || target is null)
+                {
+                    return true;
+                }
+
+                LocalNetworkAddressesDto owned = localProvider.GetLocalAddresses();
+                return owned.Ipv4Addresses.Any(item =>
+                    ServerBindSettingsHelper.TryParseStrictIpv4(item, out IPAddress? ownedIp) &&
+                    ownedIp is not null &&
+                    ownedIp.Equals(target));
+            })
+            .WithMessage(req => $"指定された IP アドレス ({req.Ipv4CustomAddress?.Trim()}) はこのサーバーのネットワークインターフェースに存在しません。");
+
+        RuleFor(x => x.Ipv6CustomAddress)
+            .Must((req, v) =>
+            {
+                string family = BindIpFamilies.Normalize(req.BindIpFamily);
+                if (family == BindIpFamilies.IPv4 || !string.Equals(req.Ipv6BindMode, IpBindModes.Custom, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                return ServerBindSettingsHelper.TryParseStrictIpv6(v, out _, out _);
+            })
+            .WithMessage("IPv6 カスタム待受 IP (ipv6CustomAddress) には有効な IPv6 アドレスを指定してください（IPv4 アドレスは指定できません）。")
+            .Must((req, v) =>
+            {
+                string family = BindIpFamilies.Normalize(req.BindIpFamily);
+                if (family == BindIpFamilies.IPv4 || !string.Equals(req.Ipv6BindMode, IpBindModes.Custom, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (!ServerBindSettingsHelper.TryParseStrictIpv6(v, out IPAddress? target, out _) || target is null)
+                {
+                    return true;
+                }
+
+                string targetNorm = ServerBindSettingsHelper.StripIpv6ScopeId(target);
+                LocalNetworkAddressesDto owned = localProvider.GetLocalAddresses();
+                return owned.Ipv6Addresses.Any(item =>
+                    ServerBindSettingsHelper.TryParseStrictIpv6(item, out IPAddress? ownedIp, out string ownedNorm) &&
+                    ownedIp is not null &&
+                    string.Equals(ownedNorm, targetNorm, StringComparison.OrdinalIgnoreCase));
+            })
+            .WithMessage(req => $"指定された IP アドレス ({req.Ipv6CustomAddress?.Trim()}) はこのサーバーのネットワークインターフェースに存在しません。");
 
         RuleFor(x => x.ServerName)
             .NotEmpty()

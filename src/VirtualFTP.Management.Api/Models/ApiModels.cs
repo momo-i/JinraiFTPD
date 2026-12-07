@@ -530,7 +530,19 @@ public sealed record ServerSettingsDto(
     int FtpMaxFailedAttempts = 5,
     int FtpLockoutDurationHours = 0,
     string AdminConcurrentSessionPolicy = "Allow",
-    string DisplayTimeZone = "auto");
+    string DisplayTimeZone = "auto",
+    string BindIpFamily = "Both",
+    string Ipv4BindMode = "All",
+    string? Ipv4CustomAddress = null,
+    string Ipv6BindMode = "All",
+    string? Ipv6CustomAddress = null);
+
+/// <summary>
+/// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
+/// </summary>
+public sealed record LocalNetworkAddressesDto(
+    IReadOnlyList<string> Ipv4Addresses,
+    IReadOnlyList<string> Ipv6Addresses);
 
 /// <summary>
 /// [ServerSettingsUpdateRequest] FTP/FTPS サーバー全体設定の更新リクエストレコードです。
@@ -592,7 +604,12 @@ public sealed record ServerSettingsUpdateRequest(
     int? FtpMaxFailedAttempts = null,
     int? FtpLockoutDurationHours = null,
     string? AdminConcurrentSessionPolicy = null,
-    string? DisplayTimeZone = null);
+    string? DisplayTimeZone = null,
+    string? BindIpFamily = null,
+    string? Ipv4BindMode = null,
+    string? Ipv4CustomAddress = null,
+    string? Ipv6BindMode = null,
+    string? Ipv6CustomAddress = null);
 
 /// <summary>
 /// [ActiveAdminSessionDto] アクティブ管理セッション一覧 API で返却するマスク済みセッション情報 DTO です。

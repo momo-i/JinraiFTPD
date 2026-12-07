@@ -294,7 +294,19 @@ public sealed record DesktopServerSettings(
     int FtpMaxFailedAttempts = 5,
     int FtpLockoutDurationHours = 0,
     string AdminConcurrentSessionPolicy = "Allow",
-    string DisplayTimeZone = "auto");
+    string DisplayTimeZone = "auto",
+    string BindIpFamily = "Both",
+    string Ipv4BindMode = "All",
+    string? Ipv4CustomAddress = null,
+    string Ipv6BindMode = "All",
+    string? Ipv6CustomAddress = null);
+
+/// <summary>
+/// サーバーが現在保有しているローカル IPv4 / IPv6 アドレス一覧を表すレコードです。
+/// </summary>
+public sealed record DesktopLocalNetworkAddresses(
+    IReadOnlyList<string> Ipv4Addresses,
+    IReadOnlyList<string> Ipv6Addresses);
 
 /// <summary>
 /// アクティブな管理セッション一覧に表示するマスク済みセッション情報レコードです。
@@ -1920,6 +1932,23 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         (await RunTempGcDetailedAsync(ct)) is not null;
 
     /// <summary>
+    /// [GetLocalNetworkAddressesAsync] サーバー自身が保有しているローカル IPv4 / IPv6 ユニキャストアドレス一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>取得した <see cref="DesktopLocalNetworkAddresses"/>。失敗時は <see langword="null"/>。</returns>
+    public async Task<DesktopLocalNetworkAddresses?> GetLocalNetworkAddressesAsync(CancellationToken ct = default)
+    {
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/network/local-addresses", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopLocalNetworkAddresses>(ct);
+    }
+
+    /// <summary>
     /// [GetSettingsAsync] サーバーの現在の全体設定を取得します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
@@ -2020,6 +2049,11 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             managementBindAddresses = req.ManagementBindAddresses ?? ["127.0.0.1", "::1"],
             requireProtP = req.RequireProtP,
             bindAddress = req.BindAddress,
+            bindIpFamily = req.BindIpFamily,
+            ipv4BindMode = req.Ipv4BindMode,
+            ipv4CustomAddress = string.IsNullOrWhiteSpace(req.Ipv4CustomAddress) ? null : req.Ipv4CustomAddress.Trim(),
+            ipv6BindMode = req.Ipv6BindMode,
+            ipv6CustomAddress = string.IsNullOrWhiteSpace(req.Ipv6CustomAddress) ? null : req.Ipv6CustomAddress.Trim(),
             serverName = req.ServerName,
             tlsVersionPolicy = req.TlsVersionPolicy,
             pasvExternalIp = string.IsNullOrWhiteSpace(req.PasvExternalIp) ? null : req.PasvExternalIp.Trim(),
@@ -2063,6 +2097,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             ftpMaxFailedAttempts = req.FtpMaxFailedAttempts,
             ftpLockoutDurationHours = req.FtpLockoutDurationHours,
             adminConcurrentSessionPolicy = string.IsNullOrWhiteSpace(req.AdminConcurrentSessionPolicy) ? "Allow" : req.AdminConcurrentSessionPolicy,
+            displayTimeZone = string.IsNullOrWhiteSpace(req.DisplayTimeZone) ? "auto" : req.DisplayTimeZone,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {

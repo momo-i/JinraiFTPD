@@ -855,15 +855,47 @@
           <h3 style="margin-top:0;">1. 基本ネットワーク・ポート・TLS・IP チェック設定</h3>
           <div class="grid-2">
             <div>
-              <div>
-                <label>サーバー待受 IP (<code>bindAddress</code>):</label><br />
-                <select id="s-bind-preset" onchange="if(this.value) document.getElementById('s-bind').value=this.value;">
-                  <option value="">-- 手入力 / 選択 --</option>
-                  <option value="0.0.0.0">0.0.0.0 (すべての IPv4)</option>
-                  <option value="127.0.0.1">127.0.0.1 (ループバック)</option>
-                  <option value="::">:: (すべての IPv6)</option>
-                </select>
-                <input id="s-bind" value="0.0.0.0" style="width:160px;" />
+              <div style="border:1px solid #334155;border-radius:6px;padding:10px;margin-bottom:10px;background:#0b1220;">
+                <label style="font-weight:600;">サーバー待受プロトコル (<code>bindIpFamily</code>):</label>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 10px 0;font-size:13px;">
+                  <label><input type="radio" name="s-bind-family" value="Both" checked onchange="onDualStackBindChanged()" /> IPv4 &amp; IPv6 両方（デフォルト）</label>
+                  <label><input type="radio" name="s-bind-family" value="IPv4" onchange="onDualStackBindChanged()" /> IPv4 のみ</label>
+                  <label><input type="radio" name="s-bind-family" value="IPv6" onchange="onDualStackBindChanged()" /> IPv6 のみ</label>
+                </div>
+
+                <div id="s-bind-ipv4-section" style="border-top:1px solid #1e293b;padding-top:8px;margin-top:6px;">
+                  <div style="font-size:12px;font-weight:600;color:#7dd3fc;margin-bottom:4px;">IPv4 待受 IP</div>
+                  <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12px;">
+                    <label><input type="radio" name="s-ipv4-mode" value="All" checked onchange="onDualStackBindChanged()" /> 全て (0.0.0.0)</label>
+                    <label><input type="radio" name="s-ipv4-mode" value="Loopback" onchange="onDualStackBindChanged()" /> ループバック (127.0.0.1)</label>
+                    <label><input type="radio" name="s-ipv4-mode" value="Custom" onchange="onDualStackBindChanged()" /> カスタム</label>
+                  </div>
+                  <div id="s-ipv4-custom-wrap" class="hidden" style="margin-top:6px;">
+                    <input id="s-ipv4-custom" list="s-local-ipv4-datalist" placeholder="例: 192.168.1.10" style="width:170px;" oninput="clearDualStackBindValidationErrors()" />
+                    <datalist id="s-local-ipv4-datalist"></datalist>
+                    <select id="s-ipv4-quick-select" style="width:190px;margin-left:4px;" onchange="if(this.value){document.getElementById('s-ipv4-custom').value=this.value;clearDualStackBindValidationErrors();}">
+                      <option value="">-- サーバー保有 IP から選択 --</option>
+                    </select>
+                    <div id="s-ipv4-error" class="hidden" style="color:#fca5a5;font-size:12px;margin-top:4px;"></div>
+                  </div>
+                </div>
+
+                <div id="s-bind-ipv6-section" style="border-top:1px solid #1e293b;padding-top:8px;margin-top:8px;">
+                  <div style="font-size:12px;font-weight:600;color:#7dd3fc;margin-bottom:4px;">IPv6 待受 IP</div>
+                  <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12px;">
+                    <label><input type="radio" name="s-ipv6-mode" value="All" checked onchange="onDualStackBindChanged()" /> 全て (::)</label>
+                    <label><input type="radio" name="s-ipv6-mode" value="Loopback" onchange="onDualStackBindChanged()" /> ループバック (::1)</label>
+                    <label><input type="radio" name="s-ipv6-mode" value="Custom" onchange="onDualStackBindChanged()" /> カスタム</label>
+                  </div>
+                  <div id="s-ipv6-custom-wrap" class="hidden" style="margin-top:6px;">
+                    <input id="s-ipv6-custom" list="s-local-ipv6-datalist" placeholder="例: 2001:db8::1" style="width:170px;" oninput="clearDualStackBindValidationErrors()" />
+                    <datalist id="s-local-ipv6-datalist"></datalist>
+                    <select id="s-ipv6-quick-select" style="width:190px;margin-left:4px;" onchange="if(this.value){document.getElementById('s-ipv6-custom').value=this.value;clearDualStackBindValidationErrors();}">
+                      <option value="">-- サーバー保有 IP から選択 --</option>
+                    </select>
+                    <div id="s-ipv6-error" class="hidden" style="color:#fca5a5;font-size:12px;margin-top:4px;"></div>
+                  </div>
+                </div>
               </div>
               <div>
                 <label>サーバー表示名 / Welcome バナー名 (<code>serverName</code>):</label><br />
@@ -5514,18 +5546,166 @@
     }
 
     /**
+     * [clearDualStackBindValidationErrors] IPv4 / IPv6 カスタム待受 IP 入力欄のインラインエラー表示を消去します。
+     * @returns {void} なし
+     */
+    function clearDualStackBindValidationErrors() {
+      ['s-ipv4-error', 's-ipv6-error'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.textContent = '';
+          el.classList.add('hidden');
+        }
+      });
+    }
+
+    /**
+     * [onDualStackBindChanged] 待受プロトコル（IPv4/IPv6/両方）および各モードの選択に応じて表示セクションとカスタム入力欄を切り替えます。
+     * @returns {void} なし
+     */
+    function onDualStackBindChanged() {
+      const family = document.querySelector('input[name="s-bind-family"]:checked')?.value || 'Both';
+      const showV4 = family === 'Both' || family === 'IPv4';
+      const showV6 = family === 'Both' || family === 'IPv6';
+      document.getElementById('s-bind-ipv4-section')?.classList.toggle('hidden', !showV4);
+      document.getElementById('s-bind-ipv6-section')?.classList.toggle('hidden', !showV6);
+
+      const v4Mode = document.querySelector('input[name="s-ipv4-mode"]:checked')?.value || 'All';
+      const v6Mode = document.querySelector('input[name="s-ipv6-mode"]:checked')?.value || 'All';
+      document.getElementById('s-ipv4-custom-wrap')?.classList.toggle('hidden', !(showV4 && v4Mode === 'Custom'));
+      document.getElementById('s-ipv6-custom-wrap')?.classList.toggle('hidden', !(showV6 && v6Mode === 'Custom'));
+      clearDualStackBindValidationErrors();
+    }
+
+    /**
+     * [applyDualStackBindToUi] 取得したサーバー設定のデュアルスタック待受構成（旧 bindAddress フォールバック含む）を SCR-040 UI へ反映します。
+     * @param {object} d - GET /api/v1/settings 応答データ
+     * @returns {void} なし
+     */
+    function applyDualStackBindToUi(d) {
+      let family = d?.bindIpFamily;
+      let v4Mode = d?.ipv4BindMode;
+      let v4Custom = d?.ipv4CustomAddress || '';
+      let v6Mode = d?.ipv6BindMode;
+      let v6Custom = d?.ipv6CustomAddress || '';
+
+      if (!family && !v4Mode && !v6Mode) {
+        const legacy = String(d?.bindAddress || '').trim();
+        if (!legacy) {
+          family = 'Both'; v4Mode = 'All'; v6Mode = 'All';
+        } else if (legacy === '0.0.0.0') {
+          family = 'IPv4'; v4Mode = 'All'; v6Mode = 'All';
+        } else if (legacy === '127.0.0.1') {
+          family = 'IPv4'; v4Mode = 'Loopback'; v6Mode = 'All';
+        } else if (legacy === '::') {
+          family = 'IPv6'; v4Mode = 'All'; v6Mode = 'All';
+        } else if (legacy === '::1') {
+          family = 'IPv6'; v4Mode = 'All'; v6Mode = 'Loopback';
+        } else if (legacy.includes(':')) {
+          family = 'IPv6'; v4Mode = 'All'; v6Mode = 'Custom'; v6Custom = legacy;
+        } else {
+          family = 'IPv4'; v4Mode = 'Custom'; v4Custom = legacy; v6Mode = 'All';
+        }
+      }
+
+      family = family || 'Both';
+      v4Mode = v4Mode || 'All';
+      v6Mode = v6Mode || 'All';
+
+      document.querySelectorAll('input[name="s-bind-family"]').forEach(el => { el.checked = (el.value === family); });
+      document.querySelectorAll('input[name="s-ipv4-mode"]').forEach(el => { el.checked = (el.value === v4Mode); });
+      document.querySelectorAll('input[name="s-ipv6-mode"]').forEach(el => { el.checked = (el.value === v6Mode); });
+      const v4Input = document.getElementById('s-ipv4-custom');
+      if (v4Input) v4Input.value = v4Custom;
+      const v6Input = document.getElementById('s-ipv6-custom');
+      if (v6Input) v6Input.value = v6Custom;
+      onDualStackBindChanged();
+    }
+
+    /**
+     * [readDualStackBindFromUi] SCR-040 UI からデュアルスタック待受設定と互換用 bindAddress 値を読み取ります。
+     * @returns {{bindIpFamily: string, ipv4BindMode: string, ipv4CustomAddress: string|null, ipv6BindMode: string, ipv6CustomAddress: string|null, bindAddress: string}} 設定値
+     */
+    function readDualStackBindFromUi() {
+      const bindIpFamily = document.querySelector('input[name="s-bind-family"]:checked')?.value || 'Both';
+      const ipv4BindMode = document.querySelector('input[name="s-ipv4-mode"]:checked')?.value || 'All';
+      const ipv6BindMode = document.querySelector('input[name="s-ipv6-mode"]:checked')?.value || 'All';
+      const ipv4CustomAddress = ipv4BindMode === 'Custom' ? (v('s-ipv4-custom').trim() || null) : null;
+      const ipv6CustomAddress = ipv6BindMode === 'Custom' ? (v('s-ipv6-custom').trim() || null) : null;
+      let bindAddress = '0.0.0.0';
+      if (bindIpFamily === 'IPv6') {
+        bindAddress = ipv6BindMode === 'Loopback' ? '::1' : (ipv6BindMode === 'Custom' && ipv6CustomAddress ? ipv6CustomAddress : '::');
+      } else {
+        bindAddress = ipv4BindMode === 'Loopback' ? '127.0.0.1' : (ipv4BindMode === 'Custom' && ipv4CustomAddress ? ipv4CustomAddress : '0.0.0.0');
+      }
+      return { bindIpFamily, ipv4BindMode, ipv4CustomAddress, ipv6BindMode, ipv6CustomAddress, bindAddress };
+    }
+
+    /**
+     * [loadLocalNetworkAddresses] サーバーが保有しているローカル IPv4 / IPv6 アドレス一覧を取得し、カスタム待受 IP 候補へ反映します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadLocalNetworkAddresses() {
+      const r = await api('/api/v1/network/local-addresses');
+      if (!r.ok || !r.data) return;
+      const v4List = Array.isArray(r.data.ipv4Addresses) ? r.data.ipv4Addresses : [];
+      const v6List = Array.isArray(r.data.ipv6Addresses) ? r.data.ipv6Addresses : [];
+
+      const dlV4 = document.getElementById('s-local-ipv4-datalist');
+      const selV4 = document.getElementById('s-ipv4-quick-select');
+      if (dlV4) dlV4.innerHTML = v4List.map(ip => `<option value="${esc(ip)}"></option>`).join('');
+      if (selV4) selV4.innerHTML = `<option value="">-- サーバー保有 IP から選択 --</option>` + v4List.map(ip => `<option value="${esc(ip)}">${esc(ip)}</option>`).join('');
+
+      const dlV6 = document.getElementById('s-local-ipv6-datalist');
+      const selV6 = document.getElementById('s-ipv6-quick-select');
+      if (dlV6) dlV6.innerHTML = v6List.map(ip => `<option value="${esc(ip)}"></option>`).join('');
+      if (selV6) selV6.innerHTML = `<option value="">-- サーバー保有 IP から選択 --</option>` + v6List.map(ip => `<option value="${esc(ip)}">${esc(ip)}</option>`).join('');
+    }
+
+    /**
+     * [showDualStackBindValidationErrors] API 保存時のエラー一覧から IPv4 / IPv6 カスタム IP 欄の直下へエラーを表示します。
+     * @param {object} errData - エラー応答データ
+     * @returns {void} なし
+     */
+    function showDualStackBindValidationErrors(errData) {
+      clearDualStackBindValidationErrors();
+      const errs = Array.isArray(errData?.errors) ? errData.errors : (errData?.error ? [errData.error] : []);
+      const v4Errs = [];
+      const v6Errs = [];
+      errs.forEach(msg => {
+        const s = String(msg || '');
+        if (s.includes('IPv4')) v4Errs.push(s);
+        else if (s.includes('IPv6')) v6Errs.push(s);
+        else if (s.includes('ネットワークインターフェースに存在しません')) {
+          const bindState = readDualStackBindFromUi();
+          if (bindState.ipv4BindMode === 'Custom' && bindState.ipv4CustomAddress && s.includes(bindState.ipv4CustomAddress)) v4Errs.push(s);
+          if (bindState.ipv6BindMode === 'Custom' && bindState.ipv6CustomAddress && s.includes(bindState.ipv6CustomAddress)) v6Errs.push(s);
+        }
+      });
+      if (v4Errs.length > 0) {
+        const el4 = document.getElementById('s-ipv4-error');
+        if (el4) { el4.textContent = v4Errs.join(' / '); el4.classList.remove('hidden'); }
+      }
+      if (v6Errs.length > 0) {
+        const el6 = document.getElementById('s-ipv6-error');
+        if (el6) { el6.textContent = v6Errs.join(' / '); el6.classList.remove('hidden'); }
+      }
+    }
+
+    /**
      * [loadSettings] サーバー設定 API を取得し、システム設定画面の各フォーム項目と世代バッジを更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト・管理待受設定 UI の同期を行います
+     * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト・管理待受・デュアルスタック待受 UI の同期を行います
      */
     async function loadSettings() {
+      await loadLocalNetworkAddresses();
       const r = await api('/api/v1/settings');
       out('settings-out', r.data);
       const restartNotice = document.getElementById('settings-restart-notice');
       if (restartNotice) restartNotice.classList.add('hidden');
       if (r.ok && r.data) {
         const d = r.data;
-        document.getElementById('s-bind').value = d.bindAddress || '0.0.0.0';
+        applyDualStackBindToUi(d);
         document.getElementById('s-name').value = d.serverName || 'JinraiFTPD';
         document.getElementById('s-tls-policy').value = d.tlsVersionPolicy || 'Tls12And13';
         document.getElementById('s-exp-en').checked = d.explicitFtpsEnabled ?? true;
@@ -5612,6 +5792,8 @@
       const mgmtPort = Number(v('s-https'));
       const mgmtAllowedClients = readManagementAllowedClientsFromUi();
       const mgmtAlwaysLocal = document.getElementById('s-mgmt-allow-localhost').checked;
+      clearDualStackBindValidationErrors();
+      const dualBind = readDualStackBindFromUi();
       const r = await api('/api/v1/settings', 'PUT', {
         ftpPort: explicitPort,
         explicitFtpsEnabled: document.getElementById('s-exp-en').checked,
@@ -5627,7 +5809,12 @@
         managementAllowedClients: mgmtAllowedClients,
         managementAlwaysAllowLocalhost: mgmtAlwaysLocal,
         requireProtP: document.getElementById('s-protp').checked,
-        bindAddress: v('s-bind').trim() || '0.0.0.0',
+        bindAddress: dualBind.bindAddress,
+        bindIpFamily: dualBind.bindIpFamily,
+        ipv4BindMode: dualBind.ipv4BindMode,
+        ipv4CustomAddress: dualBind.ipv4CustomAddress,
+        ipv6BindMode: dualBind.ipv6BindMode,
+        ipv6CustomAddress: dualBind.ipv6CustomAddress,
         serverName: v('s-name').trim() || 'JinraiFTPD',
         tlsVersionPolicy: v('s-tls-policy') || 'Tls12And13',
         pasvExternalIp: v('s-pasv-ext').trim() || null,
@@ -5672,7 +5859,12 @@
         displayTimeZone: v('s-display-timezone') || 'auto'
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
+      if (!r.ok) {
+        showDualStackBindValidationErrors(r.data);
+        return;
+      }
       if (r.ok && r.data) {
+        applyDualStackBindToUi(r.data);
         applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
         refreshAllTimeDisplays();
         const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;

@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定のランタイムスナップショットおよび更新通知インターフェースを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-07
 // ============================================================================
 
 namespace VirtualFTP.Application.Settings;
@@ -62,7 +62,12 @@ public sealed record ServerSettingsRuntimeSnapshot(
     int FtpMaxFailedAttempts = 5,
     int FtpLockoutDurationHours = 0,
     string AdminConcurrentSessionPolicy = "Allow",
-    string DisplayTimeZone = "auto")
+    string DisplayTimeZone = "auto",
+    string BindIpFamily = "Both",
+    string Ipv4BindMode = "All",
+    string? Ipv4CustomAddress = null,
+    string Ipv6BindMode = "All",
+    string? Ipv6CustomAddress = null)
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
@@ -123,7 +128,12 @@ public sealed record ServerSettingsRuntimeSnapshot(
         FtpMaxFailedAttempts: 5,
         FtpLockoutDurationHours: 0,
         AdminConcurrentSessionPolicy: "Allow",
-        DisplayTimeZone: "auto");
+        DisplayTimeZone: "auto",
+        BindIpFamily: "Both",
+        Ipv4BindMode: "All",
+        Ipv4CustomAddress: null,
+        Ipv6BindMode: "All",
+        Ipv6CustomAddress: null);
 }
 
 /// <summary>

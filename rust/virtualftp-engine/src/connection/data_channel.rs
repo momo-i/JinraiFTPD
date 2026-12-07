@@ -3,10 +3,11 @@
 //! 機能概要   : FTP/FTPS データチャネルの確立・PORT/EPRT/PASV 解析およびピア IP 検証
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-11-21
+//! 更新日     : 2026-12-07
 //! ============================================================================
 
 use rustls::ServerConfig;
+use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -228,6 +229,33 @@ pub struct PassiveDataListener {
 
 static PASV_PORT_CURSOR: AtomicUsize = AtomicUsize::new(0);
 
+/// [bind_tcp_listener_v6only] IPv6 ソケットに対して必ず IPV6_V6ONLY (DualMode=false) を設定し、IPv4/IPv6 が競合しない独立した Tokio TcpListener をバインドします。
+///
+/// # 引数
+/// * `addr` - バインド対象の IPv4 または IPv6 ソケットアドレス
+///
+/// # 戻り値
+/// 非同期待受準備が完了した `Ok(TcpListener)`、またはバインドエラー時は `Err(std::io::Error)`
+///
+/// # 注意点
+/// Windows / Linux のデュアルスタック構成において、`0.0.0.0` と `[::]` を同一ポートで独立待受するために `set_only_v6(true)` を明示設定します。
+pub fn bind_tcp_listener_v6only(addr: SocketAddr) -> std::io::Result<TcpListener> {
+    let domain = Domain::for_address(addr);
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    if addr.is_ipv6() {
+        socket.set_only_v6(true)?;
+    }
+    #[cfg(unix)]
+    {
+        socket.set_reuse_address(true)?;
+    }
+    socket.set_nonblocking(true)?;
+    socket.bind(&addr.into())?;
+    socket.listen(1024)?;
+    let std_listener: std::net::TcpListener = socket.into();
+    TcpListener::from_std(std_listener)
+}
+
 impl PassiveDataListener {
     /// [bind_in_range] 指定ポート範囲内でラウンドロビン探索によりパッシブ待受ソケットをバインドします。
     ///
@@ -256,7 +284,7 @@ impl PassiveDataListener {
 
         for i in 0..span {
             let port = low + ((offset + i) % span) as u16;
-            if let Ok(listener) = TcpListener::bind(SocketAddr::new(bind_ip, port)).await {
+            if let Ok(listener) = bind_tcp_listener_v6only(SocketAddr::new(bind_ip, port)) {
                 return Ok(Self { listener, port });
             }
         }

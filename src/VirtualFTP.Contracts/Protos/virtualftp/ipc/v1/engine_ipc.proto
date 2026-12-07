@@ -86,6 +86,12 @@ message RuntimeLimits {
   string log_directory = 42;
   string file_log_level = 43;
   uint32 max_log_file_size_mb = 44;
+  string bind_ip_family = 45;
+  string ipv4_bind_mode = 46;
+  string ipv4_custom_address = 47;
+  string ipv6_bind_mode = 48;
+  string ipv6_custom_address = 49;
+  repeated string resolved_bind_ips = 50;
 }
 
 message RegisterEngineRequest {

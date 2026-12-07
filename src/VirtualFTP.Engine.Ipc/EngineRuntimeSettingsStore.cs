@@ -3,11 +3,12 @@
 // 機能概要   : エンジンのランタイム設定スナップショット保持および更新通知を行うストア。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-25
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Contracts.Ipc.V1;
+using VirtualFTP.Core;
 
 namespace VirtualFTP.Engine.Ipc;
 
@@ -87,6 +88,14 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
     {
         int maxBwKbps = Math.Max(snapshot.GlobalDownloadSpeedLimitKbps, snapshot.GlobalUploadSpeedLimitKbps);
         ulong globalBps = maxBwKbps > 0 ? (ulong)maxBwKbps * 1024UL : options.GlobalBandwidthLimitBps;
+        ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+            snapshot.BindIpFamily,
+            snapshot.Ipv4BindMode,
+            snapshot.Ipv4CustomAddress,
+            snapshot.Ipv6BindMode,
+            snapshot.Ipv6CustomAddress,
+            snapshot.BindAddress);
+        IReadOnlyList<System.Net.IPAddress> resolvedIps = ServerBindSettingsHelper.ResolveBindIpAddresses(bindCfg);
 
         var limits = new RuntimeLimits
         {
@@ -98,7 +107,7 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
             MaxHandleLifetimeSeconds = options.MaxHandleLifetimeSeconds,
             GlobalBandwidthLimitBps = globalBps,
             ServerName = string.IsNullOrWhiteSpace(snapshot.ServerName) ? "JinraiFTPD" : snapshot.ServerName,
-            BindAddress = string.IsNullOrWhiteSpace(snapshot.BindAddress) ? "0.0.0.0" : snapshot.BindAddress,
+            BindAddress = bindCfg.LegacyBindAddress,
             TlsVersionPolicy = string.IsNullOrWhiteSpace(snapshot.TlsVersionPolicy) ? "Tls12And13" : snapshot.TlsVersionPolicy,
             ExplicitFtpsEnabled = snapshot.ExplicitFtpsEnabled,
             ExplicitFtpsPort = (uint)Math.Clamp(snapshot.ExplicitFtpsPort, 1, 65_535),
@@ -132,10 +141,16 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
             LogDirectory = string.IsNullOrWhiteSpace(snapshot.LogDirectory) ? "logs" : snapshot.LogDirectory,
             FileLogLevel = string.IsNullOrWhiteSpace(snapshot.FileLogLevel) ? "INFO" : snapshot.FileLogLevel,
             MaxLogFileSizeMb = (uint)Math.Clamp(snapshot.MaxLogFileSizeMb, 1, 10_240),
+            BindIpFamily = bindCfg.BindIpFamily,
+            Ipv4BindMode = bindCfg.Ipv4BindMode,
+            Ipv4CustomAddress = bindCfg.Ipv4CustomAddress ?? string.Empty,
+            Ipv6BindMode = bindCfg.Ipv6BindMode,
+            Ipv6CustomAddress = bindCfg.Ipv6CustomAddress ?? string.Empty,
         };
 
         limits.AdditionalServerIps.AddRange(snapshot.AdditionalServerIps);
         limits.ExcludedIps.AddRange(snapshot.ExcludedIps);
+        limits.ResolvedBindIps.AddRange(resolvedIps.Select(ServerBindSettingsHelper.StripIpv6ScopeId));
         return limits;
     }
 }
