@@ -93,6 +93,12 @@ public sealed partial class WebUiScriptSyntaxTests
         html.Should().NotContain("(<code>managementBindAddresses</code>)");
         html.Should().NotContain("(<code>adminConcurrentSessionPolicy</code>)");
         html.Should().Contain("物理的なパス(<code>;</code> 区切りで複数指定可):");
+
+        // Tera Term v5 getpassword / passwdfile 対応
+        html.Should().Contain("id=\"acme-hb-tt-passfile\"");
+        combined.Should().Contain("function escapeTtlSingleQuote(");
+        combined.Should().Contain("getpassword passwdfile");
+        combined.Should().Contain("hookTeraTermPasswordFilePath");
     }
 
     /// <summary>

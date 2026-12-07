@@ -237,9 +237,13 @@ public sealed class AcmeWizardAndHookBuilderTests
             (AcmeHookTemplateKind.HttpRemoteTransfer, new AcmeHookScriptOptions { HttpTransferMethod = "Smb" }),
             (AcmeHookTemplateKind.HttpRemoteTransfer, new AcmeHookScriptOptions { HttpTransferMethod = "Scp" }),
             (AcmeHookTemplateKind.TeraTermHttp01, new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile" }),
+            (AcmeHookTemplateKind.TeraTermHttp01, new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile", TeraTermPasswordFilePath = @"C:\JinraiFTPD\scripts\passwd.dat" }),
             (AcmeHookTemplateKind.TeraTermHttp01, new AcmeHookScriptOptions { TeraTermAuthMode = "Password" }),
+            (AcmeHookTemplateKind.TeraTermHttp01, new AcmeHookScriptOptions { TeraTermAuthMode = "Password", TeraTermPasswordFilePath = @"C:\JinraiFTPD\scripts\passwd.dat" }),
             (AcmeHookTemplateKind.TeraTermDns01, new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile" }),
+            (AcmeHookTemplateKind.TeraTermDns01, new AcmeHookScriptOptions { TeraTermAuthMode = "KeyFile", TeraTermPasswordFilePath = @"C:\JinraiFTPD\scripts\passwd.dat" }),
             (AcmeHookTemplateKind.TeraTermDns01, new AcmeHookScriptOptions { TeraTermAuthMode = "Password" }),
+            (AcmeHookTemplateKind.TeraTermDns01, new AcmeHookScriptOptions { TeraTermAuthMode = "Password", TeraTermPasswordFilePath = @"C:\JinraiFTPD\scripts\passwd.dat" }),
             (AcmeHookTemplateKind.GenericCustom, new AcmeHookScriptOptions { GenericChallengeType = "dns-01" }),
             (AcmeHookTemplateKind.GenericCustom, new AcmeHookScriptOptions { GenericChallengeType = "http-01" }),
         ];
@@ -382,6 +386,121 @@ public sealed class AcmeWizardAndHookBuilderTests
         vm.SelectedAcmeProviderChoice = stagingChoice;
         vm.AcmeProvider.Should().Be("LetsEncryptStaging");
         vm.ShowZeroSslExperimentalWarning.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// [UT_ACME_WIZ_007_TeraTermPassphraseFile_GeneratesGetPasswordAndSafelyAppendsPasswd]
+    /// Tera Term v5 スクリプトビルダーにおいて、秘密鍵認証およびパスワード認証で passwdfile 指定時のみ getpassword と /passwd= 連結を出力し、
+    /// 空欄時は getpassword を出力しないこと、また単一引用符エスケープおよび Desktop ViewModel ライブ更新を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_ACME_WIZ_007_TeraTermPassphraseFile_GeneratesGetPasswordAndSafelyAppendsPasswd()
+    {
+        const string passFilePath = @"C:\JinraiFTPD\scripts\passwd.dat";
+
+        // 1) 秘密鍵認証 + passwdfile 指定時（HTTP-01 / DNS-01 双方）
+        foreach (string tpl in new[] { AcmeHookTemplateKind.TeraTermHttp01, AcmeHookTemplateKind.TeraTermDns01 })
+        {
+            AcmeHookScriptResult res = AcmeHookScriptGenerator.Generate(
+                tpl,
+                new AcmeHookScriptOptions
+                {
+                    TeraTermHost = "10.0.0.20",
+                    TeraTermPort = 2222,
+                    TeraTermUsername = "acme-bot",
+                    TeraTermAuthMode = "KeyFile",
+                    TeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519",
+                    TeraTermPasswordFilePath = passFilePath,
+                });
+
+            foreach (string macroFile in new[] { "acme-create.ttl", "acme-cleanup.ttl" })
+            {
+                string ttl = res.Files.Single(f => f.FileName == macroFile).Content;
+                ttl.Should().Contain($"passwdfile = '{passFilePath}'");
+                ttl.Should().Contain($"getpassword passwdfile '{AcmeHookScriptGenerator.DefaultTeraTermKeyPassEntryName}' keypass");
+                ttl.Should().Contain("/ssh /2 /auth=publickey /user=acme-bot /keyfile=\"C:\\JinraiFTPD\\keys\\id_ed25519\" /passwd=");
+                ttl.Should().Contain("strconcat conn '\"'");
+                ttl.Should().Contain("strconcat conn keypass");
+                ttl.Should().Contain("connect conn");
+                ttl.Should().NotContain("\\\"");
+                ttl.Should().NotContain(AcmeHookScriptGenerator.PasswordPlaceholder);
+            }
+
+            // .ps1 ラッパーは純粋 ASCII で /V 引数が引用符保護されていること
+            string ps1 = res.Files.Single(f => f.FileName == "acme-create.ps1").Content;
+            ps1.Should().Contain("\"`\"$TtlPath`\"\"")
+                .And.Match(s => s.All(c => c <= 0x7F));
+        }
+
+        // 2) シングルクォートを含むパスでも TTL 文字列エスケープ ('#39') が行われること
+        AcmeHookScriptResult quotedPath = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermDns01,
+            new AcmeHookScriptOptions
+            {
+                TeraTermAuthMode = "KeyFile",
+                TeraTermPasswordFilePath = @"C:\Users\O'Neil\passwd.dat",
+            });
+        quotedPath.Files.Single(f => f.FileName == "acme-create.ttl").Content
+            .Should().Contain(@"passwdfile = 'C:\Users\O'#39'Neil\passwd.dat'");
+
+        // 3) 秘密鍵認証 + passwdfile 空欄時は getpassword および /passwd= を出力しないこと
+        AcmeHookScriptResult emptyPassFile = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermDns01,
+            new AcmeHookScriptOptions
+            {
+                TeraTermAuthMode = "KeyFile",
+                TeraTermPasswordFilePath = "   ",
+            });
+        foreach (string macroFile in new[] { "acme-create.ttl", "acme-cleanup.ttl" })
+        {
+            string ttl = emptyPassFile.Files.Single(f => f.FileName == macroFile).Content;
+            ttl.Should().Contain("/auth=publickey");
+            ttl.Should().NotContain("passwdfile");
+            ttl.Should().NotContain("getpassword");
+            ttl.Should().NotContain("/passwd=");
+        }
+
+        // 4) Password 認証 + passwdfile 指定時は getpassword ('jinraiftpd_ssh_pass') を出力し、空欄時は既存プレースホルダを維持すること
+        AcmeHookScriptResult passWithFile = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermHttp01,
+            new AcmeHookScriptOptions
+            {
+                TeraTermAuthMode = "Password",
+                TeraTermPasswordFilePath = passFilePath,
+            });
+        string passWithFileTtl = passWithFile.Files.Single(f => f.FileName == "acme-create.ttl").Content;
+        passWithFileTtl.Should().Contain($"passwdfile = '{passFilePath}'")
+            .And.Contain($"getpassword passwdfile '{AcmeHookScriptGenerator.DefaultTeraTermPasswordEntryName}' keypass")
+            .And.Contain("/auth=password")
+            .And.Contain("strconcat conn keypass")
+            .And.NotContain(AcmeHookScriptGenerator.PasswordPlaceholder);
+
+        AcmeHookScriptResult passWithoutFile = AcmeHookScriptGenerator.Generate(
+            AcmeHookTemplateKind.TeraTermHttp01,
+            new AcmeHookScriptOptions
+            {
+                TeraTermAuthMode = "Password",
+                TeraTermPasswordFilePath = string.Empty,
+            });
+        passWithoutFile.Files.Single(f => f.FileName == "acme-create.ttl").Content
+            .Should().Contain(AcmeHookScriptGenerator.PasswordPlaceholder)
+            .And.NotContain("getpassword");
+
+        // 5) Desktop ViewModel 連携: HookTeraTermPasswordFilePath 変更時に生成スクリプトが即時更新されること
+        var api = new ManagementApiClient(new HttpClient { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(api)
+        {
+            AcmeHookSelectedTemplate = AcmeHookTemplateKind.TeraTermDns01,
+            HookTeraTermAuthMode = "KeyFile",
+        };
+        vm.HookTeraTermPasswordFileLabel.Should().Contain("パスフレーズ保存ファイル");
+        vm.GeneratedAcmeHookFiles.Single(f => f.FileName == "acme-create.ttl").Content
+            .Should().NotContain("getpassword");
+
+        vm.HookTeraTermPasswordFilePath = passFilePath;
+        vm.GeneratedAcmeHookFiles.Single(f => f.FileName == "acme-create.ttl").Content
+            .Should().Contain($"passwdfile = '{passFilePath}'")
+            .And.Contain("getpassword passwdfile 'jinraiftpd_ssh_key' keypass");
     }
 }
 

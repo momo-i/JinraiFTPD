@@ -2073,6 +2073,9 @@
                             <TextBox Text="{Binding HookTeraTermUsername}" />
                             <TextBlock Text="秘密鍵ファイルパス:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTeraTermKeyFile}" />
                             <TextBox Text="{Binding HookTeraTermKeyFilePath}" IsVisible="{Binding IsHookTeraTermKeyFile}" />
+                            <TextBlock Text="{Binding HookTeraTermPasswordFileLabel}" FontSize="12" Foreground="#94A3B8" />
+                            <TextBox Text="{Binding HookTeraTermPasswordFilePath}" Watermark="例: C:\JinraiFTPD\scripts\passwd.dat" />
+                            <TextBlock Text="{Binding HookTeraTermPasswordFileHint}" FontSize="10" Foreground="#94A3B8" TextWrapping="Wrap" />
                             <TextBlock Text="リモート Webroot パス:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplTeraTermHttp01}" />
                             <TextBox Text="{Binding HookTeraTermRemoteWebrootPath}" IsVisible="{Binding IsHookTplTeraTermHttp01}" />
                           </StackPanel>

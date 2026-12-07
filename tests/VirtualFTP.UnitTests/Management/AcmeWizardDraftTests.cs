@@ -3,7 +3,7 @@
 // 機能概要   : SCR-041 ウィザードドラフトの SQLite 暗号化永続化・再起動後復元・完了/中止クリア・Desktop ViewModel 自動保存を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Net;
@@ -67,7 +67,8 @@ public sealed class AcmeWizardDraftTests
                     DomainsText: "*.example.com, example.com",
                     ChallengeType: "Dns01Manual",
                     HookSelectedTemplate: "TeraTermDns01",
-                    HookTeraTermHost: "10.0.0.5");
+                    HookTeraTermHost: "10.0.0.5",
+                    HookTeraTermPasswordFilePath: @"C:\JinraiFTPD\scripts\passwd.dat");
 
                 AcmeWizardDraftSaveResponse saveRes = await svc1.UpsertDraftAsync(
                     db1,
@@ -137,6 +138,7 @@ public sealed class AcmeWizardDraftTests
                 restored.Payload!.CertName.Should().Be("Updated Cert Name");
                 restored.Payload.AcmeProvider.Should().Be("ZeroSSL");
                 restored.Payload.HookTeraTermHost.Should().Be("10.0.0.5");
+                restored.Payload.HookTeraTermPasswordFilePath.Should().Be(@"C:\JinraiFTPD\scripts\passwd.dat");
                 restored.EabKid.Should().Be("eab-kid-secret-1");
                 restored.EabHmacKey.Should().Be("eab-hmac-super-secret-value");
                 restored.PendingCertificateId.Should().NotBeNull();
@@ -251,7 +253,8 @@ public sealed class AcmeWizardDraftTests
                         DomainsText: "*.example.com",
                         ChallengeType: "Dns01Manual",
                         IsHookBuilderMode: true,
-                        HookTeraTermHost: "192.168.50.10"),
+                        HookTeraTermHost: "192.168.50.10",
+                        HookTeraTermPasswordFilePath: @"D:\JinraiFTPD\passwd.dat"),
                     EabKid: "restored-kid",
                     EabHmacKey: "restored-hmac",
                     PendingCertificateId: pendingCertId,
@@ -319,6 +322,7 @@ public sealed class AcmeWizardDraftTests
         vm.AcmeEabKid.Should().Be("restored-kid");
         vm.AcmeEabHmacKey.Should().Be("restored-hmac");
         vm.HookTeraTermHost.Should().Be("192.168.50.10");
+        vm.HookTeraTermPasswordFilePath.Should().Be(@"D:\JinraiFTPD\passwd.dat");
         vm.HasPendingDnsChallenges.Should().BeTrue();
         vm.PendingDnsBind9ZoneText.Should().Be("_acme-challenge.example.com. 60 IN TXT \"txt-pending-123\"");
         vm.HasAcmeWizardResumeBanner.Should().BeTrue();

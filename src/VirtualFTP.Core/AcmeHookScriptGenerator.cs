@@ -3,7 +3,7 @@
 // 機能概要   : SCR-041 無料証明書取得ウィザードの段階検証および外部フックスクリプト（Tera Term マクロ含む）生成ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using System.Text;
@@ -86,6 +86,9 @@ public sealed record AcmeHookScriptOptions
     /// <summary>Tera Term 公開鍵認証で使用する秘密鍵ファイルパス。</summary>
     public string TeraTermKeyFilePath { get; init; } = @"C:\JinraiFTPD\keys\id_ed25519";
 
+    /// <summary>Tera Term の getpassword で使用するパスフレーズ／パスワード保存ファイルパス（任意・空欄時は未使用）。</summary>
+    public string TeraTermPasswordFilePath { get; init; } = string.Empty;
+
     /// <summary>ttpmacro.exe の実行ファイルパス（Tera Term 5 既定）。</summary>
     public string TeraTermMacroExePath { get; init; } = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
 
@@ -136,6 +139,12 @@ public static class AcmeHookScriptGenerator
 
     /// <summary>Tera Term 5 における ttpmacro.exe の既定実行ファイルパス。</summary>
     public const string DefaultTeraTermMacroExePath = @"C:\Program Files\teraterm5\ttpmacro.exe";
+
+    /// <summary>Tera Term 秘密鍵認証時に getpassword で参照する既定の識別キー名。</summary>
+    public const string DefaultTeraTermKeyPassEntryName = "jinraiftpd_ssh_key";
+
+    /// <summary>Tera Term パスワード認証時に getpassword で参照する既定の識別キー名。</summary>
+    public const string DefaultTeraTermPasswordEntryName = "jinraiftpd_ssh_pass";
 
     private static readonly Encoding Utf8WithBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
     private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -366,7 +375,7 @@ public static class AcmeHookScriptGenerator
         string normalized = (challengeType ?? string.Empty).Trim();
         if (normalized is not ("Http01BuiltIn" or "Http01Webroot" or "Dns01Manual" or "ExternalHook"))
         {
-            errors.Add("ドメイン認証（チャレンジ）方式を選択してください。");
+            errors.Add("ドメイン認証(チャレンジ)方式を選択してください。");
             return new AcmeValidationResult(false, errors);
         }
 
@@ -376,7 +385,7 @@ public static class AcmeHookScriptGenerator
             {
                 if (TlsCertificateHelper.IsValidDomainPattern(domain, out bool isWildcard) && isWildcard)
                 {
-                    errors.Add($"ワイルドカードドメイン ({domain}) は HTTP-01 では取得できません。DNS-01 手動または外部フックスクリプト（dns-01）を選択してください。");
+                    errors.Add($"ワイルドカードドメイン ({domain}) は HTTP-01 では取得できません。DNS-01 手動または外部フックスクリプト(dns-01)を選択してください。");
                 }
             }
         }
@@ -412,7 +421,7 @@ public static class AcmeHookScriptGenerator
             case "Http01Webroot":
                 if (!cfg.UseReverseProxyOnly && string.IsNullOrWhiteSpace(cfg.WebrootPath))
                 {
-                    errors.Add("HTTP-01（Webroot / 共有フォルダ）では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。");
+                    errors.Add("HTTP-01(Webroot / 共有フォルダ)では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。");
                 }
                 else if (!string.IsNullOrWhiteSpace(cfg.WebrootPath) && cfg.WebrootPath.Any(char.IsControl))
                 {
@@ -426,7 +435,7 @@ public static class AcmeHookScriptGenerator
             case "ExternalHook":
                 if (string.IsNullOrWhiteSpace(cfg.CreateScriptPath))
                 {
-                    errors.Add("外部フックスクリプト方式では認証開始フック (create) のパスを指定してください（サンプル生成ビルダーの「配置先パスをフック設定へ自動セット」も利用できます）。");
+                    errors.Add("外部フックスクリプト方式では認証開始フック (create) のパスを指定してください。サンプル生成ビルダーの「配置先パスをフック設定へ自動セット」も利用できます。");
                 }
                 else if (cfg.CreateScriptPath.Any(char.IsControl))
                 {
@@ -626,12 +635,12 @@ public static class AcmeHookScriptGenerator
 
         string createPs1 = BuildTeraTermWrapperPs1(macroExe, "acme-create.ttl", "Create (HTTP-01)");
         string cleanupPs1 = BuildTeraTermWrapperPs1(macroExe, "acme-cleanup.ttl", "Cleanup (HTTP-01)");
-        string connectStmt = BuildTeraTermConnectLine(opt);
+        string connectBlock = BuildTeraTermConnectBlock(opt);
 
         var createTtl = new StringBuilder();
         createTtl.AppendLine("; JinraiFTPD ACME HTTP-01 Create Macro (Tera Term)");
         createTtl.AppendLine("; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE");
-        createTtl.AppendLine(connectStmt);
+        createTtl.AppendLine(connectBlock);
         createTtl.AppendLine("wait '$' '#'");
         createTtl.AppendLine($"challenge_dir = '{EscapeTtlSingleQuote(remoteWebroot)}/.well-known/acme-challenge'");
         createTtl.AppendLine("sprintf2 cmd \"mkdir -p '%s' && printf '%%s' '%s' > '%s/%s'\" challenge_dir param4 challenge_dir param3");
@@ -644,7 +653,7 @@ public static class AcmeHookScriptGenerator
         var cleanupTtl = new StringBuilder();
         cleanupTtl.AppendLine("; JinraiFTPD ACME HTTP-01 Cleanup Macro (Tera Term)");
         cleanupTtl.AppendLine("; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE");
-        cleanupTtl.AppendLine(connectStmt);
+        cleanupTtl.AppendLine(connectBlock);
         cleanupTtl.AppendLine("wait '$' '#'");
         cleanupTtl.AppendLine($"challenge_dir = '{EscapeTtlSingleQuote(remoteWebroot)}/.well-known/acme-challenge'");
         cleanupTtl.AppendLine("sprintf2 cmd \"rm -f '%s/%s'\" challenge_dir param3");
@@ -673,12 +682,12 @@ public static class AcmeHookScriptGenerator
 
         string createPs1 = BuildTeraTermWrapperPs1(macroExe, "acme-create.ttl", "Create (DNS-01)");
         string cleanupPs1 = BuildTeraTermWrapperPs1(macroExe, "acme-cleanup.ttl", "Cleanup (DNS-01)");
-        string connectStmt = BuildTeraTermConnectLine(opt);
+        string connectBlock = BuildTeraTermConnectBlock(opt);
 
         var createTtl = new StringBuilder();
         createTtl.AppendLine("; JinraiFTPD ACME DNS-01 Create Macro (Tera Term + nsupdate)");
         createTtl.AppendLine("; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE");
-        createTtl.AppendLine(connectStmt);
+        createTtl.AppendLine(connectBlock);
         createTtl.AppendLine("wait '$' '#'");
         createTtl.AppendLine("dq = '\"'");
         createTtl.AppendLine($"sprintf2 cmd \"printf 'update add _acme-challenge.%s. 60 TXT %s%s%s\\nsend\\n' | {nsupdateCmdPrefix}\" param2 dq param4 dq");
@@ -691,7 +700,7 @@ public static class AcmeHookScriptGenerator
         var cleanupTtl = new StringBuilder();
         cleanupTtl.AppendLine("; JinraiFTPD ACME DNS-01 Cleanup Macro (Tera Term + nsupdate)");
         cleanupTtl.AppendLine("; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE");
-        cleanupTtl.AppendLine(connectStmt);
+        cleanupTtl.AppendLine(connectBlock);
         cleanupTtl.AppendLine("wait '$' '#'");
         cleanupTtl.AppendLine("dq = '\"'");
         cleanupTtl.AppendLine($"sprintf2 cmd \"printf 'update delete _acme-challenge.%s. TXT %s%s%s\\nsend\\n' | {nsupdateCmdPrefix}\" param2 dq param4 dq");
@@ -762,34 +771,71 @@ public static class AcmeHookScriptGenerator
             "$Domain = [string]$env:JINRAI_ACME_DOMAIN\n" +
             "$Token  = [string]$env:JINRAI_ACME_TOKEN\n" +
             "$Value  = [string]$env:JINRAI_ACME_VALUE\n" +
-            "$proc = Start-Process -FilePath $TtpMacro -ArgumentList @('/V', $TtlPath, $Domain, $Token, $Value) -Wait -PassThru -NoNewWindow\n" +
+            "$proc = Start-Process -FilePath $TtpMacro -ArgumentList @('/V', \"`\"$TtlPath`\"\", \"`\"$Domain`\"\", \"`\"$Token`\"\", \"`\"$Value`\"\") -Wait -PassThru -NoNewWindow\n" +
             "if ($proc.ExitCode -ne 0) {\n" +
             "  throw \"Tera Term macro ($TtlPath) failed with exit code $($proc.ExitCode).\"\n" +
             "}\n";
     }
 
-    private static string BuildTeraTermConnectLine(AcmeHookScriptOptions opt)
+    private static string BuildTeraTermConnectBlock(AcmeHookScriptOptions opt)
     {
         string host = Fallback(opt.TeraTermHost, "192.168.1.20");
         int port = Math.Clamp(opt.TeraTermPort, 1, 65_535);
         string user = Fallback(opt.TeraTermUsername, "acme");
         bool usePassword = string.Equals(opt.TeraTermAuthMode?.Trim(), "Password", StringComparison.OrdinalIgnoreCase);
+        string passwdFile = (opt.TeraTermPasswordFilePath ?? string.Empty).Trim();
 
         if (usePassword)
         {
+            if (!string.IsNullOrEmpty(passwdFile))
+            {
+                return string.Join(
+                    Environment.NewLine,
+                    $"passwdfile = '{EscapeTtlSingleQuote(passwdFile)}'",
+                    $"getpassword passwdfile '{DefaultTeraTermPasswordEntryName}' keypass",
+                    $"conn = '{EscapeTtlSingleQuote(host)}:{port} /ssh /2 /auth=password /user={EscapeTtlSingleQuote(user)} /passwd='",
+                    "strconcat conn '\"'",
+                    "strconcat conn keypass",
+                    "strconcat conn '\"'",
+                    "connect conn");
+            }
+
             return $"connect '{EscapeTtlSingleQuote(host)}:{port} /ssh /2 /auth=password /user={EscapeTtlSingleQuote(user)} /passwd={PasswordPlaceholder}'";
         }
 
         string keyPath = Fallback(opt.TeraTermKeyFilePath, @"C:\JinraiFTPD\keys\id_ed25519");
+        if (!string.IsNullOrEmpty(passwdFile))
+        {
+            return string.Join(
+                Environment.NewLine,
+                $"passwdfile = '{EscapeTtlSingleQuote(passwdFile)}'",
+                $"getpassword passwdfile '{DefaultTeraTermKeyPassEntryName}' keypass",
+                $"conn = '{EscapeTtlSingleQuote(host)}:{port} /ssh /2 /auth=publickey /user={EscapeTtlSingleQuote(user)} /keyfile=\"{EscapeTtlSingleQuote(keyPath)}\" /passwd='",
+                "strconcat conn '\"'",
+                "strconcat conn keypass",
+                "strconcat conn '\"'",
+                "connect conn");
+        }
+
         return $"connect '{EscapeTtlSingleQuote(host)}:{port} /ssh /2 /auth=publickey /user={EscapeTtlSingleQuote(user)} /keyfile=\"{EscapeTtlSingleQuote(keyPath)}\"'";
     }
 
     private static string BuildSecurityNotice(string templateKind, AcmeHookScriptOptions opt)
     {
         bool isTeraTerm = templateKind is AcmeHookTemplateKind.TeraTermHttp01 or AcmeHookTemplateKind.TeraTermDns01;
-        if (isTeraTerm && string.Equals(opt.TeraTermAuthMode?.Trim(), "Password", StringComparison.OrdinalIgnoreCase))
+        bool hasPasswdFile = !string.IsNullOrWhiteSpace(opt.TeraTermPasswordFilePath);
+        bool usePassword = string.Equals(opt.TeraTermAuthMode?.Trim(), "Password", StringComparison.OrdinalIgnoreCase);
+
+        if (isTeraTerm && usePassword)
         {
-            return $"セキュリティ警告: SSH パスワードは自動埋め込みせず {PasswordPlaceholder} として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ（.ttl/.ps1）の NTFS/ACL 権限をサービス実行アカウントのみに限定してください（公開鍵認証を推奨します）。";
+            return hasPasswdFile
+                ? "セキュリティ注意: SSH パスワードは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスワードを登録し、スクリプトおよびパスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。"
+                : $"セキュリティ警告: SSH パスワードは自動埋め込みせず {PasswordPlaceholder} として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。";
+        }
+
+        if (isTeraTerm && hasPasswdFile)
+        {
+            return "セキュリティ注意: 秘密鍵のパスフレーズは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスフレーズを登録し、秘密鍵・スクリプト・パスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。";
         }
 
         return "セキュリティ注意: スクリプトおよび秘密鍵・TSIG 鍵ファイルはサービス実行アカウントのみ読み取り可能なフォルダへ配置し、不要なアカウントからの参照を禁止してください。";
@@ -813,6 +859,6 @@ public static class AcmeHookScriptGenerator
         => value.Replace("'", "''", StringComparison.Ordinal);
 
     private static string EscapeTtlSingleQuote(string value)
-        => value.Replace("'", "''", StringComparison.Ordinal);
+        => value.Replace("'", "'#39'", StringComparison.Ordinal);
 }
 

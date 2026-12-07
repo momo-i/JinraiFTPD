@@ -1826,11 +1826,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHookTeraTermKeyFile))]
+    [NotifyPropertyChangedFor(nameof(HookTeraTermPasswordFileLabel))]
+    [NotifyPropertyChangedFor(nameof(HookTeraTermPasswordFileHint))]
     private string _hookTeraTermAuthMode = "KeyFile";
 
     public bool IsHookTeraTermKeyFile => !string.Equals(HookTeraTermAuthMode, "Password", StringComparison.OrdinalIgnoreCase);
 
     [ObservableProperty] private string _hookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519";
+    [ObservableProperty] private string _hookTeraTermPasswordFilePath = string.Empty;
+
+    /// <summary>Tera Term 認証方式に応じたパスワード／パスフレーズ保存ファイル入力欄のラベルを返します。</summary>
+    public string HookTeraTermPasswordFileLabel => IsHookTeraTermKeyFile
+        ? "パスフレーズ保存ファイル(任意):"
+        : "パスワード保存ファイル(任意):";
+
+    /// <summary>Tera Term 認証方式に応じたパスワード／パスフレーズ保存ファイル入力欄の補足説明を返します。</summary>
+    public string HookTeraTermPasswordFileHint => IsHookTeraTermKeyFile
+        ? "秘密鍵にパスフレーズがある場合、Tera Term の getpassword で使用するパスワードファイルのパスを指定します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。パスフレーズなしの鍵の場合は空欄にしてください。"
+        : "Tera Term の getpassword で使用するパスワードファイルのパスを指定すると、暗号化保存ファイル経由で接続します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。空欄時は手動プレースホルダが出力されます。";
     [ObservableProperty] private string _hookTeraTermMacroExePath = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
     [ObservableProperty] private string _hookTeraTermRemoteWebrootPath = "/var/www/html";
     [ObservableProperty] private string _hookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key";
@@ -6825,6 +6838,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             HookTeraTermUsername = p.HookTeraTermUsername ?? "acme";
             HookTeraTermAuthMode = string.IsNullOrWhiteSpace(p.HookTeraTermAuthMode) ? "KeyFile" : p.HookTeraTermAuthMode;
             HookTeraTermKeyFilePath = p.HookTeraTermKeyFilePath ?? @"C:\JinraiFTPD\keys\id_ed25519";
+            HookTeraTermPasswordFilePath = p.HookTeraTermPasswordFilePath ?? string.Empty;
             HookTeraTermMacroExePath = p.HookTeraTermMacroExePath ?? AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
             HookTeraTermRemoteWebrootPath = p.HookTeraTermRemoteWebrootPath ?? "/var/www/html";
             HookTeraTermRemoteTsigKeyPath = p.HookTeraTermRemoteTsigKeyPath ?? "/etc/bind/acme-tsig.key";
@@ -6991,7 +7005,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         HookDeployDirectory: AcmeHookDeployDirectory,
         AutoRenewEnabled: AcmeAutoRenewEnabled,
         RenewBeforeDays: AcmeRenewBeforeDays,
-        ApplyImmediately: AcmeApplyImmediately);
+        ApplyImmediately: AcmeApplyImmediately,
+        HookTeraTermPasswordFilePath: HookTeraTermPasswordFilePath);
 
     private void ResetAcmeWizardToInitialState()
     {
@@ -7032,6 +7047,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             HookTeraTermUsername = "acme";
             HookTeraTermAuthMode = "KeyFile";
             HookTeraTermKeyFilePath = @"C:\JinraiFTPD\keys\id_ed25519";
+            HookTeraTermPasswordFilePath = string.Empty;
             HookTeraTermMacroExePath = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
             HookTeraTermRemoteWebrootPath = "/var/www/html";
             HookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key";
@@ -7416,6 +7432,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             TeraTermUsername = HookTeraTermUsername,
             TeraTermAuthMode = HookTeraTermAuthMode,
             TeraTermKeyFilePath = HookTeraTermKeyFilePath,
+            TeraTermPasswordFilePath = HookTeraTermPasswordFilePath,
             TeraTermMacroExePath = HookTeraTermMacroExePath,
             TeraTermRemoteWebrootPath = HookTeraTermRemoteWebrootPath,
             TeraTermRemoteTsigKeyPath = HookTeraTermRemoteTsigKeyPath,
@@ -7482,6 +7499,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     partial void OnHookTeraTermUsernameChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
     partial void OnHookTeraTermAuthModeChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
     partial void OnHookTeraTermKeyFilePathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
+    partial void OnHookTeraTermPasswordFilePathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
     partial void OnHookTeraTermMacroExePathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
     partial void OnHookTeraTermRemoteWebrootPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }
     partial void OnHookTeraTermRemoteTsigKeyPathChanged(string value) { RegenerateAcmeHookScripts(); ScheduleAcmeDraftAutoSave(); }

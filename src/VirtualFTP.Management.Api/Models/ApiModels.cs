@@ -1067,7 +1067,8 @@ public sealed record AcmeWizardPayloadDto(
     string HookDeployDirectory = @"C:\JinraiFTPD\scripts",
     bool AutoRenewEnabled = true,
     int RenewBeforeDays = 30,
-    bool ApplyImmediately = true);
+    bool ApplyImmediately = true,
+    string HookTeraTermPasswordFilePath = "");
 
 /// <summary>
 /// [AcmeWizardDraftUpsertRequest] ウィザードドラフト保存 API（<c>PUT /api/v1/certificates/acme/wizard-draft</c>）のリクエスト DTO です。

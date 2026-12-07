@@ -1524,6 +1524,11 @@
                         </select>
                       </label>
                       <label id="acme-hb-tt-key-row">秘密鍵ファイルパス:<br /><input id="acme-hb-tt-keyfile" value="C:\JinraiFTPD\keys\id_ed25519" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
+                      <label id="acme-hb-tt-passfile-row">
+                        <span id="acme-hb-tt-passfile-label">パスフレーズ保存ファイル(任意):</span><br />
+                        <input id="acme-hb-tt-passfile" value="" placeholder="例: C:\JinraiFTPD\scripts\passwd.dat" oninput="renderAcmeHookBuilder()" style="width:95%;" />
+                        <div id="acme-hb-tt-passfile-hint" class="muted">秘密鍵にパスフレーズがある場合、Tera Term の getpassword で使用するパスワードファイルのパスを指定します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。パスフレーズなしの鍵の場合は空欄にしてください。</div>
+                      </label>
                       <label>ttpmacro.exe パス(Tera Term 5 既定):<br />
                         <input id="acme-hb-tt-exe" value="C:\Program Files\teraterm5\ttpmacro.exe" placeholder="例: C:\Program Files\teraterm5\ttpmacro.exe" oninput="renderAcmeHookBuilder()" style="width:95%;" />
                         <div class="muted">旧版例: <code>C:\Program Files (x86)\teraterm\ttpmacro.exe</code>(実行時は既定候補を自動フォールバック探索します)</div>
@@ -6360,6 +6365,7 @@
           hookTeraTermUsername: v('acme-hb-tt-user'),
           hookTeraTermAuthMode: v('acme-hb-tt-auth') || 'KeyFile',
           hookTeraTermKeyFilePath: v('acme-hb-tt-keyfile'),
+          hookTeraTermPasswordFilePath: v('acme-hb-tt-passfile'),
           hookTeraTermMacroExePath: v('acme-hb-tt-exe'),
           hookTeraTermRemoteWebrootPath: v('acme-hb-tt-webroot'),
           hookTeraTermRemoteTsigKeyPath: v('acme-hb-tt-tsig'),
@@ -6436,6 +6442,7 @@
         setInputVal('acme-hb-tt-user', p.hookTeraTermUsername ?? 'acme');
         setInputVal('acme-hb-tt-auth', p.hookTeraTermAuthMode || 'KeyFile');
         setInputVal('acme-hb-tt-keyfile', p.hookTeraTermKeyFilePath ?? 'C:\\JinraiFTPD\\keys\\id_ed25519');
+        setInputVal('acme-hb-tt-passfile', p.hookTeraTermPasswordFilePath ?? '');
         setInputVal('acme-hb-tt-exe', p.hookTeraTermMacroExePath ?? 'C:\\Program Files\\teraterm5\\ttpmacro.exe');
         setInputVal('acme-hb-tt-webroot', p.hookTeraTermRemoteWebrootPath ?? '/var/www/html');
         setInputVal('acme-hb-tt-tsig', p.hookTeraTermRemoteTsigKeyPath ?? '/etc/bind/acme-tsig.key');
@@ -6505,6 +6512,7 @@
         setInputVal('acme-hb-tt-user', 'acme');
         setInputVal('acme-hb-tt-auth', 'KeyFile');
         setInputVal('acme-hb-tt-keyfile', 'C:\\JinraiFTPD\\keys\\id_ed25519');
+        setInputVal('acme-hb-tt-passfile', '');
         setInputVal('acme-hb-tt-exe', 'C:\\Program Files\\teraterm5\\ttpmacro.exe');
         setInputVal('acme-hb-tt-webroot', '/var/www/html');
         setInputVal('acme-hb-tt-tsig', '/etc/bind/acme-tsig.key');
@@ -7545,6 +7553,15 @@
     }
 
     /**
+     * [escapeTtlSingleQuote] Tera Term マクロ（TTL）のシングルクォート文字列内で単一引用符を安全にエスケープします。
+     * @param {string} val - 対象文字列
+     * @returns {string} エスケープ済み文字列
+     */
+    function escapeTtlSingleQuote(val) {
+      return String(val ?? '').replace(/'/g, "'#39'");
+    }
+
+    /**
      * [resolveHookTemplateChallengeType] 選択されたサンプルテンプレートに対応するチャレンジ種別を返します。
      * @param {string} tpl - テンプレート識別子
      * @returns {'dns-01'|'http-01'} チャレンジ種別
@@ -7582,7 +7599,7 @@
         '$Domain = [string]$env:JINRAI_ACME_DOMAIN',
         '$Token  = [string]$env:JINRAI_ACME_TOKEN',
         '$Value  = [string]$env:JINRAI_ACME_VALUE',
-        "$proc = Start-Process -FilePath $TtpMacro -ArgumentList @('/V', $TtlPath, $Domain, $Token, $Value) -Wait -PassThru -NoNewWindow",
+        '$proc = Start-Process -FilePath $TtpMacro -ArgumentList @(\'/V\', "`"$TtlPath`"", "`"$Domain`"", "`"$Token`"", "`"$Value`"") -Wait -PassThru -NoNewWindow',
         'if ($proc.ExitCode -ne 0) {',
         '  throw "Tera Term macro ($TtlPath) failed with exit code $($proc.ExitCode)."',
         '}',
@@ -7591,19 +7608,61 @@
     }
 
     /**
-     * [buildTeraTermConnectLine] Tera Term マクロ用の SSH connect コマンド行を生成します（生パスワードは埋め込みません）。
-     * @returns {string} connect 文
+     * [buildTeraTermConnectLine] Tera Term マクロ用の SSH connect コマンド行（必要に応じて passwdfile / getpassword 含む）を生成します。
+     * @returns {string} connect ブロック文字列
      */
     function buildTeraTermConnectLine() {
       const host = v('acme-hb-tt-host').trim() || '192.168.1.20';
       const port = Math.max(1, Math.min(65535, Number(v('acme-hb-tt-port') || 22)));
       const user = v('acme-hb-tt-user').trim() || 'acme';
       const auth = v('acme-hb-tt-auth') || 'KeyFile';
+      const passwdFile = v('acme-hb-tt-passfile').trim();
       if (auth === 'Password') {
-        return `connect '${escapePsSingleQuote(host)}:${port} /ssh /2 /auth=password /user=${escapePsSingleQuote(user)} /passwd=<REPLACE_WITH_PASSWORD>'`;
+        if (passwdFile) {
+          return [
+            `passwdfile = '${escapeTtlSingleQuote(passwdFile)}'`,
+            `getpassword passwdfile 'jinraiftpd_ssh_pass' keypass`,
+            `conn = '${escapeTtlSingleQuote(host)}:${port} /ssh /2 /auth=password /user=${escapeTtlSingleQuote(user)} /passwd='`,
+            'strconcat conn \'"\'',
+            'strconcat conn keypass',
+            'strconcat conn \'"\'',
+            'connect conn'
+          ].join('\n');
+        }
+        return `connect '${escapeTtlSingleQuote(host)}:${port} /ssh /2 /auth=password /user=${escapeTtlSingleQuote(user)} /passwd=<REPLACE_WITH_PASSWORD>'`;
       }
       const keyFile = v('acme-hb-tt-keyfile').trim() || 'C:\\JinraiFTPD\\keys\\id_ed25519';
-      return `connect '${escapePsSingleQuote(host)}:${port} /ssh /2 /auth=publickey /user=${escapePsSingleQuote(user)} /keyfile="${escapePsSingleQuote(keyFile)}"'`;
+      if (passwdFile) {
+        return [
+          `passwdfile = '${escapeTtlSingleQuote(passwdFile)}'`,
+          `getpassword passwdfile 'jinraiftpd_ssh_key' keypass`,
+          `conn = '${escapeTtlSingleQuote(host)}:${port} /ssh /2 /auth=publickey /user=${escapeTtlSingleQuote(user)} /keyfile="${escapeTtlSingleQuote(keyFile)}" /passwd='`,
+          'strconcat conn \'"\'',
+          'strconcat conn keypass',
+          'strconcat conn \'"\'',
+          'connect conn'
+        ].join('\n');
+      }
+      return `connect '${escapeTtlSingleQuote(host)}:${port} /ssh /2 /auth=publickey /user=${escapeTtlSingleQuote(user)} /keyfile="${escapeTtlSingleQuote(keyFile)}"'`;
+    }
+
+    /**
+     * [buildTeraTermSecurityNotice] Tera Term 認証方式および passwdfile 指定有無に応じたセキュリティ注意文言を返します。
+     * @param {string} auth - 認証方式 ('KeyFile' | 'Password')
+     * @param {string} passwdFile - getpassword 用パスワードファイルパス
+     * @returns {string} セキュリティ注意文言
+     */
+    function buildTeraTermSecurityNotice(auth, passwdFile) {
+      const hasPassFile = String(passwdFile ?? '').trim().length > 0;
+      if (auth === 'Password') {
+        return hasPassFile
+          ? 'セキュリティ注意: SSH パスワードは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスワードを登録し、スクリプトおよびパスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。'
+          : 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
+      }
+      if (hasPassFile) {
+        return 'セキュリティ注意: 秘密鍵のパスフレーズは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスフレーズを登録し、秘密鍵・スクリプト・パスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。';
+      }
+      return 'セキュリティ注意: スクリプトおよび秘密鍵・TSIG 鍵ファイルはサービス実行アカウントのみ読み取り可能なフォルダへ配置し、不要なアカウントからの参照を禁止してください。';
     }
 
     /**
@@ -7730,7 +7789,7 @@
               '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
               conn,
               "wait '$' '#'",
-              `challenge_dir = '${escapePsSingleQuote(remoteWebroot)}/.well-known/acme-challenge'`,
+              `challenge_dir = '${escapeTtlSingleQuote(remoteWebroot)}/.well-known/acme-challenge'`,
               'sprintf2 cmd "mkdir -p \'%s\' && printf \'%%s\' \'%s\' > \'%s/%s\'" challenge_dir param4 challenge_dir param3',
               'sendln cmd',
               "wait '$' '#'",
@@ -7748,7 +7807,7 @@
               '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
               conn,
               "wait '$' '#'",
-              `challenge_dir = '${escapePsSingleQuote(remoteWebroot)}/.well-known/acme-challenge'`,
+              `challenge_dir = '${escapeTtlSingleQuote(remoteWebroot)}/.well-known/acme-challenge'`,
               'sprintf2 cmd "rm -f \'%s/%s\'" challenge_dir param3',
               'sendln cmd',
               "wait '$' '#'",
@@ -7759,13 +7818,11 @@
             ].join('\n')
           }
         ];
-        if (v('acme-hb-tt-auth') === 'Password') {
-          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
-        }
+        securityNotice = buildTeraTermSecurityNotice(v('acme-hb-tt-auth') || 'KeyFile', v('acme-hb-tt-passfile'));
       } else if (tpl === 'TeraTermDns01') {
         const macroExe = v('acme-hb-tt-exe').trim() || 'C:\\Program Files\\teraterm5\\ttpmacro.exe';
         const remoteTsig = v('acme-hb-tt-tsig').trim();
-        const nsPrefix = remoteTsig ? `nsupdate -k '${escapePsSingleQuote(remoteTsig)}'` : 'nsupdate';
+        const nsPrefix = remoteTsig ? `nsupdate -k '${escapeTtlSingleQuote(remoteTsig)}'` : 'nsupdate';
         const conn = buildTeraTermConnectLine();
         files = [
           {
@@ -7815,9 +7872,7 @@
             ].join('\n')
           }
         ];
-        if (v('acme-hb-tt-auth') === 'Password') {
-          securityNotice = 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
-        }
+        securityNotice = buildTeraTermSecurityNotice(v('acme-hb-tt-auth') || 'KeyFile', v('acme-hb-tt-passfile'));
       } else {
         const common = [
           "$ErrorActionPreference = 'Stop'",
@@ -7860,7 +7915,20 @@
       document.getElementById('acme-hb-params-http')?.classList.toggle('hidden', !isHttp);
       document.getElementById('acme-hb-scp-key-row')?.classList.toggle('hidden', v('acme-hb-http-method') !== 'Scp');
       document.getElementById('acme-hb-params-teraterm')?.classList.toggle('hidden', !isTera);
-      document.getElementById('acme-hb-tt-key-row')?.classList.toggle('hidden', v('acme-hb-tt-auth') !== 'KeyFile');
+      const ttAuthMode = v('acme-hb-tt-auth') || 'KeyFile';
+      document.getElementById('acme-hb-tt-key-row')?.classList.toggle('hidden', ttAuthMode !== 'KeyFile');
+      const passFileLabelEl = document.getElementById('acme-hb-tt-passfile-label');
+      if (passFileLabelEl) {
+        passFileLabelEl.textContent = ttAuthMode === 'Password'
+          ? 'パスワード保存ファイル(任意):'
+          : 'パスフレーズ保存ファイル(任意):';
+      }
+      const passFileHintEl = document.getElementById('acme-hb-tt-passfile-hint');
+      if (passFileHintEl) {
+        passFileHintEl.textContent = ttAuthMode === 'Password'
+          ? 'Tera Term の getpassword で使用するパスワードファイルのパスを指定すると、暗号化保存ファイル経由で接続します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。空欄時は手動プレースホルダが出力されます。'
+          : '秘密鍵にパスフレーズがある場合、Tera Term の getpassword で使用するパスワードファイルのパスを指定します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。パスフレーズなしの鍵の場合は空欄にしてください。';
+      }
       document.getElementById('acme-hb-tt-webroot-row')?.classList.toggle('hidden', tpl !== 'TeraTermHttp01');
       document.getElementById('acme-hb-tt-tsig-row')?.classList.toggle('hidden', tpl !== 'TeraTermDns01');
       document.getElementById('acme-hb-params-generic')?.classList.toggle('hidden', !isGeneric);

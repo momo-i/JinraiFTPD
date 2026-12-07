@@ -494,7 +494,8 @@ public sealed record DesktopAcmeWizardPayload(
     string HookDeployDirectory = @"C:\JinraiFTPD\scripts",
     bool AutoRenewEnabled = true,
     int RenewBeforeDays = 30,
-    bool ApplyImmediately = true);
+    bool ApplyImmediately = true,
+    string HookTeraTermPasswordFilePath = "");
 
 /// <summary>
 /// ACME ウィザードドラフト取得 API（GET /api/v1/certificates/acme/wizard-draft）の応答レコードです。
