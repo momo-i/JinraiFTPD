@@ -129,7 +129,7 @@
       <button data-scr="SCR-002" onclick="showScreen('SCR-002')">SCR-002 初回ブートストラップ</button>
       <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">SCR-003 管理者ログイン/MFA</button>
       <button data-scr="SCR-010" onclick="showScreen('SCR-010'); loadDashboard();">SCR-010 ダッシュボード</button>
-      <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers();">SCR-020 FTPユーザー管理</button>
+      <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers({ clearMessages: true });">SCR-020 FTPユーザー管理</button>
       <button data-scr="SCR-030" onclick="showScreen('SCR-030'); loadMounts(); loadAcls();">SCR-030 VFS &amp; マウント管理</button>
       <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 Quota &amp; 手動GC</button>
       <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
@@ -420,33 +420,34 @@
 
       <section id="SCR-020" class="card screen hidden">
         <h2>SCR-020 FTPユーザー管理</h2>
+        <div id="users-error-box" class="danger-box hidden" role="alert" style="padding:8px 12px;font-size:13px;margin:8px 0;"></div>
+        <div id="users-feedback-box" class="hidden" role="status" style="padding:8px 12px;border-radius:6px;border:1px solid #22c55e;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;margin:8px 0;"></div>
         <div class="sticky-table-wrap">
           <table>
             <thead>
               <tr>
-                <th class="sortable" onclick="sortUsers('username')">user</th>
-                <th class="sortable" onclick="sortUsers('userLevel')">lvl</th>
-                <th class="sortable" onclick="sortUsers('group')">group</th>
-                <th class="sortable" onclick="sortUsers('isEnabled')">enable</th>
-                <th class="sortable" onclick="sortUsers('expiresAtUtc')">expiration</th>
-                <th class="sortable" onclick="sortUsers('lastOnlineAtUtc')">last online</th>
-                <th class="sortable" onclick="sortUsers('uploadedBytes')">up</th>
-                <th class="sortable" onclick="sortUsers('downloadedBytes')">down</th>
-                <th>lock / 操作</th>
+                <th class="sortable" onclick="sortUsers('username')">ユーザー名</th>
+                <th class="sortable" onclick="sortUsers('userLevel')">権限レベル</th>
+                <th class="sortable" onclick="sortUsers('group')">グループ</th>
+                <th class="sortable" onclick="sortUsers('isEnabled')">状態</th>
+                <th class="sortable" onclick="sortUsers('expiresAtUtc')">有効期限</th>
+                <th class="sortable" onclick="sortUsers('lastOnlineAtUtc')">最終ログイン</th>
+                <th class="sortable" onclick="sortUsers('uploadedBytes')">アップロード量</th>
+                <th class="sortable" onclick="sortUsers('downloadedBytes')">ダウンロード量</th>
+                <th>ロック状態 / 操作</th>
               </tr>
             </thead>
             <tbody id="users-tbody"></tbody>
           </table>
         </div>
         <div class="action-bar">
-          <button class="primary" onclick="openAddWizard()">追加</button>
-          <button class="danger" onclick="deleteSelectedUser()">削除</button>
-          <button class="primary" onclick="loadUsers()">更新</button>
-          <button class="primary" onclick="openDetailModal()">詳細編集</button>
-          <button class="primary" onclick="setSelectedUserEnabled(true)">許可</button>
-          <button class="danger" onclick="setSelectedUserEnabled(false)">禁止</button>
-          <button class="primary" onclick="openGroupModal()">グループ変更</button>
-          <span id="user-op-msg" class="muted" style="align-self:center;margin-left:8px;"></span>
+          <button type="button" class="primary" onclick="openAddWizard()">追加</button>
+          <button type="button" class="danger" onclick="deleteSelectedUser()">削除</button>
+          <button type="button" id="btn-users-reload" class="primary" onclick="loadUsers({ showReloadFeedback: true })">再読込</button>
+          <button type="button" class="primary" onclick="openDetailModal()">詳細編集</button>
+          <button type="button" class="primary" onclick="setSelectedUserEnabled(true)">許可</button>
+          <button type="button" class="danger" onclick="setSelectedUserEnabled(false)">禁止</button>
+          <button type="button" class="primary" onclick="openGroupModal()">グループ変更</button>
         </div>
 
         <!-- 4-Step Add User Wizard Modal -->
@@ -455,7 +456,7 @@
             <h3>新規 FTP ユーザー追加ウィザード (<span id="wiz-step-label">Step 1 / 4</span>)</h3>
             <div id="wiz-step-1">
               <p><strong>Step 1: アカウント・パスワード・グループ</strong></p>
-              <label>ユーザーアカウント:<br /><input id="wiz-user" placeholder="例: alice" size="30" /></label><br />
+              <label>ユーザー名:<br /><input id="wiz-user" placeholder="例: alice" size="30" /></label><br />
               <label>パスワード:<br /><input id="wiz-pass" type="text" placeholder="8文字以上" size="30" /></label>
               <button class="small" onclick="autoGenerateWizardPassword()">自動</button><br />
               <label>グループ:<br />
@@ -464,7 +465,7 @@
               <input id="wiz-new-group" placeholder="新規グループ名(任意)" size="24" />
             </div>
             <div id="wiz-step-2" class="hidden">
-              <p><strong>Step 2: ユーザーレベル選択</strong></p>
+              <p><strong>Step 2: 権限レベル選択</strong></p>
               <label><input type="radio" name="wiz-lvl" value="Root" /> Root - 制限無し:サーバー管理者向け</label><br />
               <label><input type="radio" name="wiz-lvl" value="Super" /> Super - 最小制限付き:グループ管理者向け</label><br />
               <label><input type="radio" name="wiz-lvl" value="Normal" checked /> Normal - 中程度の制限付き:通常ユーザー向け(既定)</label><br />
@@ -529,14 +530,14 @@
                 <div style="margin-bottom:8px;">
                   ユーザー切替:
                   <select id="det-user-switch" onchange="switchDetailUser(this.value)"></select>
-                  <span class="muted" style="margin-left:8px;">Last logon: <strong id="det-last-online">never</strong></span>
+                  <span class="muted" style="margin-left:8px;">最終ログイン: <strong id="det-last-online">-</strong></span>
                 </div>
                 <label>パスワード(空欄なら変更なし):<br /><input id="det-pass" type="password" placeholder="変更する場合のみ入力" size="30" /></label><br />
                 <label>グループ:<br />
                   <select id="det-group-select"></select>
                 </label>
                 <button class="small" onclick="inlineCreateGroupInDetail()">+</button><br />
-                <label>レベル:<br />
+                <label>権限レベル:<br />
                   <select id="det-level">
                     <option value="Root">Root</option>
                     <option value="Super">Super</option>
@@ -545,16 +546,16 @@
                   </select>
                 </label><br />
                 <label>メモ:<br /><textarea id="det-memo" rows="2" cols="38"></textarea></label><br />
-                <label><input type="checkbox" id="det-exp-enable" onchange="document.getElementById('det-exp-date').disabled = !this.checked" /> アカウント有効期限:</label>
+                <label><input type="checkbox" id="det-exp-enable" onchange="document.getElementById('det-exp-date').disabled = !this.checked" /> 有効期限:</label>
                 <input id="det-exp-date" type="date" /><br />
-                <label><input type="checkbox" id="det-enabled" /> FTP アカウントの許可</label><br />
+                <label><input type="checkbox" id="det-enabled" /> アカウントを有効にする</label><br />
                 <label><input type="checkbox" id="det-ignore-ip" /> IP チェックを使わない</label><br />
                 <label><input type="checkbox" id="det-ignore-max" /> 最大ユーザー数制限を無視する</label><br />
-                <label>ダウンロードスピードリミット (KB/s): <input id="det-dl-kbps" type="number" min="0" style="width:90px;" /></label><br />
-                <label>アップロードスピードリミット (KB/s): <input id="det-ul-kbps" type="number" min="0" style="width:90px;" /></label><br />
+                <label>ダウンロード帯域上限 (KB/s): <input id="det-dl-kbps" type="number" min="0" style="width:90px;" /></label><br />
+                <label>アップロード帯域上限 (KB/s): <input id="det-ul-kbps" type="number" min="0" style="width:90px;" /></label><br />
                 <div style="margin:8px 0;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:4px;">
-                  アップロードされました: <strong id="det-up-bytes">0.00 KB</strong> /
-                  ダウンロードされました: <strong id="det-down-bytes">0.00 KB</strong>
+                  アップロード量: <strong id="det-up-bytes">0.00 KB</strong> /
+                  ダウンロード量: <strong id="det-down-bytes">0.00 KB</strong>
                   <button class="small" onclick="resetDetailTransferStats()" style="margin-left:8px;">リセット</button>
                 </div>
                 <div>
@@ -572,7 +573,7 @@
                 <div style="margin-top:12px;">
                   <strong>仮想マウント・ACL 確認</strong>
                   <pre id="det-vfs-summary" style="max-height:180px;"></pre>
-                  <button class="primary" onclick="jumpToAclFromDetail()">ACLマトリクス(SCR-031)へ移動</button>
+                  <button class="primary" onclick="jumpToAclFromDetail()">VFS &amp; ACL 管理(SCR-030)へ移動</button>
                 </div>
               </div>
             </div>
@@ -3920,7 +3921,56 @@
     }
 
     /**
-     * [renderUsersTable] cachedUsers を現在のソート条件で並び替え、ユーザー一覧テーブルを描画します。
+     * [showUsersError] SCR-020 テーブル直上の赤枠エラーボックスへ箇条書きエラーを表示（または非表示クリア）します。
+     * @param {string[]|string} errors - 表示するエラーメッセージ一覧（空で非表示）
+     * @returns {void} なし
+     */
+    function showUsersError(errors) {
+      const box = document.getElementById('users-error-box');
+      const fb = document.getElementById('users-feedback-box');
+      if (!box) return;
+      const list = (Array.isArray(errors) ? errors : [errors])
+        .map(x => String(x || '').trim().replace(/^[・•]\s*/, ''))
+        .filter(Boolean);
+      const unique = Array.from(new Set(list));
+      if (unique.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      if (fb) {
+        fb.classList.add('hidden');
+        fb.textContent = '';
+      }
+      box.innerHTML = unique.map(e => `<div>・${esc(e)}</div>`).join('');
+      box.classList.remove('hidden');
+    }
+
+    /**
+     * [showUsersFeedback] SCR-020 テーブル直上の成功バナーへ通知メッセージを表示（または非表示クリア）します。
+     * @param {string} message - 表示する成功通知メッセージ（空文字で非表示）
+     * @returns {void} なし
+     */
+    function showUsersFeedback(message) {
+      const box = document.getElementById('users-feedback-box');
+      const errBox = document.getElementById('users-error-box');
+      if (!box) return;
+      const text = String(message || '').trim();
+      if (!text) {
+        box.classList.add('hidden');
+        box.textContent = '';
+        return;
+      }
+      if (errBox) {
+        errBox.classList.add('hidden');
+        errBox.innerHTML = '';
+      }
+      box.textContent = text;
+      box.classList.remove('hidden');
+    }
+
+    /**
+     * [renderUsersTable] cachedUsers を現在のソート条件で並び替え、ユーザー一覧テーブルを日本語表記で描画します。
      * @returns {void} なし
      * @note users-tbody 要素の存在を前提とし、選択中行には selected クラスを付与します
      */
@@ -3942,16 +3992,19 @@
       });
       tbody.innerHTML = sorted.map(u => {
         const sel = u.id === selectedUserId ? 'selected' : '';
+        const statusLabel = u.isEnabled ? '有効' : '無効';
+        const expirationLabel = u.expiresAtUtc ? formatDateYmd(u.expiresAtUtc) : '無期限';
+        const lastLoginLabel = u.lastOnlineAtUtc ? formatDateTimeYmdHm(u.lastOnlineAtUtc) : '-';
         const lockCell = u.isEnabled && u.isLocked
-          ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser('${esc(u.id)}', '${esc(u.username)}')">ロック解除</button>`
+          ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser('${esc(u.id)}', '${esc(u.username)}')">ロック解除</button>`
           : formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc);
         return `<tr class="user-row ${sel}" onclick="selectUserRow('${esc(u.id)}')" ondblclick="selectUserRow('${esc(u.id)}'); openDetailModal();">
           <td>${esc(u.username)}</td>
           <td>${esc(u.userLevel || 'Normal')}</td>
           <td>${esc(resolveUserGroupLabel(u))}</td>
-          <td>${u.isEnabled ? 'yes' : 'no'}</td>
-          <td>${esc(formatDateYmd(u.expiresAtUtc))}</td>
-          <td>${esc(formatDateTimeYmdHm(u.lastOnlineAtUtc))}</td>
+          <td>${esc(statusLabel)}</td>
+          <td>${esc(expirationLabel)}</td>
+          <td>${esc(lastLoginLabel)}</td>
           <td>${esc(formatBytes(u.uploadedBytes))}</td>
           <td>${esc(formatBytes(u.downloadedBytes))}</td>
           <td>${lockCell}</td>
@@ -3967,72 +4020,111 @@
      */
     async function unlockFtpUser(id, username) {
       const r = await api('/api/v1/ftp/users/' + encodeURIComponent(id) + '/unlock', 'POST');
-      document.getElementById('user-op-msg').textContent = r.ok
-        ? `FTP ユーザー「${username}」のロックを解除しました。`
-        : extractApiError(r);
-      if (r.ok) {
-        await loadUsers();
+      if (!r.ok) {
+        showUsersError(extractApiErrorList(r));
+        return;
       }
+      await loadUsers();
+      showUsersFeedback(`ユーザー '${username}' のロックを解除しました。`);
     }
 
     /**
-     * [selectUserRow] 指定した ID のユーザー行を選択状態にし、操作メッセージ欄へ選択中ユーザー名を表示します。
+     * [selectUserRow] 指定した ID のユーザー行を選択状態にし、一覧テーブルのハイライトを更新します。
      * @param {string} id - 選択するユーザーの ID
      * @returns {void} なし
-     * @note user-op-msg 要素の存在を前提とします
      */
     function selectUserRow(id) {
       selectedUserId = id;
       renderUsersTable();
-      const u = cachedUsers.find(x => x.id === id);
-      document.getElementById('user-op-msg').textContent = u ? `選択中: ${u.username}` : '';
     }
 
     /**
-     * [loadUsers] ユーザー一覧とグループ一覧を並列取得し、キャッシュとユーザー一覧テーブルを更新します。
+     * [loadUsers] ユーザー一覧とグループ一覧を並列取得し、再読込ボタン制御・キャッシュ・一覧テーブルおよび完了フィードバックを更新します。
+     * @param {{showReloadFeedback?: boolean, clearMessages?: boolean}} [options={}] - 表示制御オプション
      * @returns {Promise<void>} 完了時に解決する Promise
      * @note 選択中ユーザーが一覧から消えた場合は selectedUserId をリセットします
      */
-    async function loadUsers() {
-      const [uRes, gRes] = await Promise.all([api('/api/v1/users'), api('/api/v1/groups')]);
-      if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
-      if (!uRes.ok || !Array.isArray(uRes.data)) {
-        document.getElementById('users-tbody').innerHTML = `<tr><td colspan="9">${esc(JSON.stringify(uRes.data))}</td></tr>`;
-        return;
+    async function loadUsers(options = {}) {
+      const showReloadFeedback = !!(options && options.showReloadFeedback);
+      const clearMessages = !!(options && options.clearMessages);
+      if (clearMessages || showReloadFeedback) {
+        showUsersError([]);
+        showUsersFeedback('');
       }
-      cachedUsers = uRes.data;
-      if (selectedUserId && !cachedUsers.some(u => u.id === selectedUserId)) selectedUserId = null;
-      renderUsersTable();
+      const btn = document.getElementById('btn-users-reload');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '読込中...';
+      }
+      try {
+        const [uRes, gRes] = await Promise.all([api('/api/v1/users'), api('/api/v1/groups')]);
+        if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
+        if (!uRes.ok || !Array.isArray(uRes.data)) {
+          const errs = extractApiErrorList(uRes);
+          showUsersError(errs.length > 0 ? errs : ['FTPユーザー一覧の取得に失敗しました。']);
+          document.getElementById('users-tbody').innerHTML = '';
+          return;
+        }
+        cachedUsers = uRes.data;
+        if (selectedUserId && !cachedUsers.some(u => u.id === selectedUserId)) selectedUserId = null;
+        renderUsersTable();
+        if (showReloadFeedback) {
+          const updatedTime = formatDisplayDateTime(new Date().toISOString(), 'time-sec');
+          showUsersFeedback(`FTPユーザー一覧を更新しました(${updatedTime})`);
+        }
+      } catch (ex) {
+        showUsersError([`FTPユーザー一覧の取得に失敗しました: ${ex?.message || ex}`]);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '再読込';
+        }
+      }
     }
 
     /**
      * [deleteSelectedUser] 選択中の FTP ユーザーを確認ダイアログ後に削除し、一覧を再読み込みします。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note ユーザー未選択時は操作メッセージ欄に選択を促す文言を表示します
      */
     async function deleteSelectedUser() {
-      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      if (!selectedUserId) {
+        showUsersError('操作対象のユーザーを選択してください。');
+        return;
+      }
       const u = cachedUsers.find(x => x.id === selectedUserId);
-      if (!confirm(`ユーザー "${u ? u.username : selectedUserId}" を削除しますか？`)) return;
-      await api(`/api/v1/users/${selectedUserId}`, 'DELETE');
+      const targetName = u ? u.username : selectedUserId;
+      if (!confirm(`ユーザー '${targetName}' を削除しますか？`)) return;
+      const r = await api(`/api/v1/users/${selectedUserId}`, 'DELETE');
+      if (!r.ok) {
+        showUsersError(extractApiErrorList(r));
+        return;
+      }
       selectedUserId = null;
       await loadUsers();
-      document.getElementById('user-op-msg').textContent = 'ユーザーを削除しました。';
+      showUsersFeedback(`ユーザー '${targetName}' を削除しました。`);
     }
 
     /**
      * [setSelectedUserEnabled] 選択中 FTP ユーザーの有効・無効状態（許可/禁止）を更新します。
      * @param {boolean} enabled - 有効化する場合は true、無効化する場合は false
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note ユーザー未選択時は操作メッセージ欄に選択を促す文言を表示します
      */
     async function setSelectedUserEnabled(enabled) {
-      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
-      const r = await api(`/api/v1/users/${selectedUserId}/status`, 'PATCH', { isEnabled: enabled });
-      if (r.ok) {
-        await loadUsers();
-        document.getElementById('user-op-msg').textContent = enabled ? 'ユーザーを許可 (yes) にしました。' : 'ユーザーを禁止 (no) にしました。';
+      if (!selectedUserId) {
+        showUsersError('操作対象のユーザーを選択してください。');
+        return;
       }
+      const u = cachedUsers.find(x => x.id === selectedUserId);
+      const targetName = u ? u.username : selectedUserId;
+      const r = await api(`/api/v1/users/${selectedUserId}/status`, 'PATCH', { isEnabled: enabled });
+      if (!r.ok) {
+        showUsersError(extractApiErrorList(r));
+        return;
+      }
+      await loadUsers();
+      showUsersFeedback(enabled
+        ? `ユーザー '${targetName}' を有効にしました。`
+        : `ユーザー '${targetName}' を無効にしました。`);
     }
 
     /**
@@ -4181,17 +4273,20 @@
       closeAddWizard();
       await loadUsers();
       selectUserRow(r.data.id);
-      document.getElementById('user-op-msg').textContent = `ユーザー "${r.data.username}" を作成しました。`;
+      showUsersFeedback(`ユーザー '${r.data.username}' を作成しました。`);
     }
 
     // Group Modal
     /**
      * [openGroupModal] 選択中ユーザーの所属グループ編集・グループ管理モーダルを開きます。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note ユーザー未選択時は user-op-msg に警告を表示してモーダルを開きません
+     * @note ユーザー未選択時はインラインエラーを表示してモーダルを開きません
      */
     async function openGroupModal() {
-      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      if (!selectedUserId) {
+        showUsersError('操作対象のユーザーを選択してください。');
+        return;
+      }
       const u = cachedUsers.find(x => x.id === selectedUserId);
       document.getElementById('grp-target-user').textContent = u ? u.username : '';
       await renderGroupModalTable(u ? (u.groupIds || [])[0] || '' : '');
@@ -4229,9 +4324,17 @@
      */
     async function applyUserGroupChange() {
       if (!selectedUserId) return;
+      const u = cachedUsers.find(x => x.id === selectedUserId);
+      const targetName = u ? u.username : selectedUserId;
       const gid = v('grp-user-select');
       const r = await api(`/api/v1/users/${selectedUserId}/groups`, 'PUT', { groupIds: gid ? [gid] : [] });
-      if (r.ok) { closeGroupModal(); await loadUsers(); document.getElementById('user-op-msg').textContent = '所属グループを変更しました。'; }
+      if (!r.ok) {
+        showUsersError(extractApiErrorList(r));
+        return;
+      }
+      closeGroupModal();
+      await loadUsers();
+      showUsersFeedback(`ユーザー '${targetName}' の所属グループを変更しました。`);
     }
     /**
      * [createGroupFromModal] グループ管理モーダルの入力欄から新規グループを作成し、一覧テーブルを更新します。
@@ -4262,10 +4365,13 @@
     /**
      * [openDetailModal] 選択中ユーザーの詳細設定モーダルを開き、ユーザー切替選択肢と詳細フィールドを読み込みます。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note ユーザー未選択時は user-op-msg に警告を表示してモーダルを開きません
+     * @note ユーザー未選択時はインラインエラーを表示してモーダルを開きません
      */
     async function openDetailModal() {
-      if (!selectedUserId) { document.getElementById('user-op-msg').textContent = 'ユーザーを選択してください。'; return; }
+      if (!selectedUserId) {
+        showUsersError('操作対象のユーザーを選択してください。');
+        return;
+      }
       const sw = document.getElementById('det-user-switch');
       sw.innerHTML = cachedUsers.map(u => `<option value="${esc(u.id)}" ${u.id === selectedUserId ? 'selected' : ''}>${esc(u.username)}</option>`).join('');
       await loadDetailFields(selectedUserId);
@@ -4299,7 +4405,7 @@
       if (!u) return;
       document.getElementById('det-err').textContent = '';
       document.getElementById('det-pass').value = '';
-      document.getElementById('det-last-online').textContent = formatDateTimeYmdHm(u.lastOnlineAtUtc);
+      document.getElementById('det-last-online').textContent = u.lastOnlineAtUtc ? formatDateTimeYmdHm(u.lastOnlineAtUtc) : '-';
       populateGroupSelect('det-group-select', (u.groupIds || [])[0] || '');
       document.getElementById('det-level').value = u.userLevel || 'Normal';
       document.getElementById('det-memo').value = u.memo || '';
@@ -4443,7 +4549,7 @@
       closeDetailModal();
       await loadUsers();
       selectUserRow(u.id);
-      document.getElementById('user-op-msg').textContent = `ユーザー "${u.username}" を保存しました。`;
+      showUsersFeedback(`ユーザー '${u.username}' の設定を保存しました。`);
     }
     let cachedMounts = [];
     let selectedMountId = null;

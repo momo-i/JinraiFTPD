@@ -504,24 +504,30 @@
 
         <!-- SCR-020 (RaidenFTPD-style Integrated User Management) -->
         <StackPanel Spacing="8" IsVisible="{Binding IsScr020}">
+          <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasUsersError}">
+            <TextBlock Text="{Binding UsersErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasUsersFeedback}">
+            <TextBlock Text="{Binding UsersFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+          </Border>
           <!-- Sortable Column Headers -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" Padding="6,4">
-            <Grid ColumnDefinitions="130,70,120,65,100,130,90,90,150" ColumnSpacing="6">
-              <Button Grid.Column="0" Content="user" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="username" />
-              <Button Grid.Column="1" Content="lvl" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="userLevel" />
-              <Button Grid.Column="2" Content="group" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="group" />
-              <Button Grid.Column="3" Content="enable" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="isEnabled" />
-              <Button Grid.Column="4" Content="expiration" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="expiresAtUtc" />
-              <Button Grid.Column="5" Content="last online" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="lastOnlineAtUtc" />
-              <Button Grid.Column="6" Content="up" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="uploadedBytes" />
-              <Button Grid.Column="7" Content="down" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="downloadedBytes" />
-              <TextBlock Grid.Column="8" Text="lock" Foreground="#94A3B8" VerticalAlignment="Center" Padding="2" />
+            <Grid ColumnDefinitions="130,85,110,60,95,130,105,110,150" ColumnSpacing="6">
+              <Button Grid.Column="0" Content="ユーザー名" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="username" />
+              <Button Grid.Column="1" Content="権限レベル" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="userLevel" />
+              <Button Grid.Column="2" Content="グループ" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="group" />
+              <Button Grid.Column="3" Content="状態" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="isEnabled" />
+              <Button Grid.Column="4" Content="有効期限" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="expiresAtUtc" />
+              <Button Grid.Column="5" Content="最終ログイン" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="lastOnlineAtUtc" />
+              <Button Grid.Column="6" Content="アップロード量" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="uploadedBytes" />
+              <Button Grid.Column="7" Content="ダウンロード量" Background="Transparent" Padding="2" Command="{Binding SortUsersCommand}" CommandParameter="downloadedBytes" />
+              <TextBlock Grid.Column="8" Text="ロック状態 / 操作" Foreground="#94A3B8" VerticalAlignment="Center" Padding="2" />
             </Grid>
           </Border>
           <ListBox x:Name="UserGridListBox" ItemsSource="{Binding UserGridRows}" SelectedItem="{Binding SelectedUserRow}" Height="240" ScrollViewer.VerticalScrollBarVisibility="Auto" DoubleTapped="OnUserGridDoubleTapped">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:DesktopUserGridRow">
-                <Grid ColumnDefinitions="130,70,120,65,100,130,90,90,150" ColumnSpacing="6">
+                <Grid ColumnDefinitions="130,85,110,60,95,130,105,110,150" ColumnSpacing="6">
                   <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding UserLevel}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="2" Text="{Binding GroupName}" VerticalAlignment="Center" />
@@ -533,6 +539,7 @@
                   <Border Grid.Column="8" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsLocked}" VerticalAlignment="Center">
                     <TextBlock Text="{Binding LockStatusText}" Foreground="#FECACA" FontSize="11" FontWeight="SemiBold" />
                   </Border>
+                  <TextBlock Grid.Column="8" Text="{Binding LockStatusText}" Foreground="#94A3B8" FontSize="11" IsVisible="{Binding !IsLocked}" VerticalAlignment="Center" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -542,7 +549,7 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Content="追加" Command="{Binding OpenAddWizardCommand}" IsEnabled="{Binding CanOperate}" />
             <Button Content="削除" Command="{Binding DeleteSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
-            <Button Content="更新" Command="{Binding LoadUsersCommand}" />
+            <Button Content="{Binding UsersReloadButtonText}" Command="{Binding LoadUsersCommand}" IsEnabled="{Binding CanReloadUsers}" />
             <Button Content="詳細編集" Command="{Binding OpenDetailModalCommand}" />
             <Button Content="許可" Command="{Binding EnableSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
             <Button Content="禁止" Command="{Binding DisableSelectedUserCommand}" IsEnabled="{Binding CanOperate}" />
@@ -556,7 +563,7 @@
               <TextBlock Text="{Binding WizardStep, StringFormat='新規 FTP ユーザー追加ウィザード (Step {0} / 4)'}" FontWeight="Bold" />
               <StackPanel Spacing="6" IsVisible="{Binding IsWizardStep1}">
                 <TextBlock Text="Step 1: アカウント・パスワード・グループ" FontWeight="SemiBold" />
-                <TextBox Watermark="ユーザーアカウント" Text="{Binding WizardUsername}" />
+                <TextBox Watermark="ユーザー名" Text="{Binding WizardUsername}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBox Width="280" Watermark="パスワード (8文字以上)" Text="{Binding WizardPassword}" />
                   <Button Content="自動" Command="{Binding WizardAutoPasswordCommand}" />
@@ -569,19 +576,19 @@
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
-                  <TextBox Width="220" Watermark="新規グループ名（任意）" Text="{Binding WizardNewGroupName}" />
+                  <TextBox Width="220" Watermark="新規グループ名(任意)" Text="{Binding WizardNewGroupName}" />
                 </StackPanel>
               </StackPanel>
               <StackPanel Spacing="4" IsVisible="{Binding IsWizardStep2}">
-                <TextBlock Text="Step 2: ユーザーレベル選択" FontWeight="SemiBold" />
-                <RadioButton GroupName="WizLvl" Content="Root - 制限無し：サーバー管理者向け" IsChecked="{Binding WizardLevelRoot}" />
-                <RadioButton GroupName="WizLvl" Content="Super - 最小制限付き：グループ管理者向け" IsChecked="{Binding WizardLevelSuper}" />
-                <RadioButton GroupName="WizLvl" Content="Normal - 中程度の制限付き：通常ユーザー向け（既定）" IsChecked="{Binding WizardLevelNormal}" />
+                <TextBlock Text="Step 2: 権限レベル選択" FontWeight="SemiBold" />
+                <RadioButton GroupName="WizLvl" Content="Root - 制限無し:サーバー管理者向け" IsChecked="{Binding WizardLevelRoot}" />
+                <RadioButton GroupName="WizLvl" Content="Super - 最小制限付き:グループ管理者向け" IsChecked="{Binding WizardLevelSuper}" />
+                <RadioButton GroupName="WizLvl" Content="Normal - 中程度の制限付き:通常ユーザー向け(既定)" IsChecked="{Binding WizardLevelNormal}" />
                 <RadioButton GroupName="WizLvl" Content="Guest - 最大制限付き" IsChecked="{Binding WizardLevelGuest}" />
               </StackPanel>
               <StackPanel Spacing="6" IsVisible="{Binding IsWizardStep3}">
                 <TextBlock Text="Step 3: 使用するファイルシステム" FontWeight="SemiBold" />
-                <RadioButton GroupName="WizFs" Content="サーバーVFSの設定を使用（既定：ホームパス / ）" IsChecked="{Binding IsWizardDefaultFs}" />
+                <RadioButton GroupName="WizFs" Content="サーバーVFSの設定を使用(既定:ホームパス / )" IsChecked="{Binding IsWizardDefaultFs}" />
                 <RadioButton GroupName="WizFs" Content="ユーザー別の設定を使用" IsChecked="{Binding WizardUseCustomFs}" />
                 <TextBox Watermark="ユーザーのホームディレクトリ" Text="{Binding WizardHomePath}" IsEnabled="{Binding WizardUseCustomFs}" />
               </StackPanel>
@@ -590,10 +597,10 @@
                 <CheckBox Content="IP チェックを使わない" IsChecked="{Binding WizardIgnoreIpCheck}" />
                 <CheckBox Content="最大ユーザー数制限を無視する" IsChecked="{Binding WizardIgnoreMaxUsers}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <CheckBox Content="帯域制限（KB/s）" IsChecked="{Binding WizardBandwidthLimitEnabled}" />
+                  <CheckBox Content="帯域制限(KB/s)" IsChecked="{Binding WizardBandwidthLimitEnabled}" />
                   <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding WizardBandwidthKbps}" IsEnabled="{Binding WizardBandwidthLimitEnabled}" Width="140" />
                 </StackPanel>
-                <CheckBox Content="一時的なアカウント（3日後に自動的に消去）" IsChecked="{Binding WizardTempAccount}" />
+                <CheckBox Content="一時的なアカウント(3日後に自動的に消去)" IsChecked="{Binding WizardTempAccount}" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル" Command="{Binding CloseAddWizardCommand}" />
@@ -654,9 +661,9 @@
                         </DataTemplate>
                       </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <TextBlock Text="{Binding DetailLastLogonText, StringFormat='Last logon: {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DetailLastLogonText, StringFormat='最終ログイン: {0}'}" VerticalAlignment="Center" />
                   </StackPanel>
-                  <TextBox Watermark="パスワード（空欄なら変更なし）" PasswordChar="*" Text="{Binding DetailPassword}" />
+                  <TextBox Watermark="パスワード(空欄なら変更なし)" PasswordChar="*" Text="{Binding DetailPassword}" />
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <ComboBox Width="180" PlaceholderText="グループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding DetailSelectedGroup}">
                       <ComboBox.ItemTemplate>
@@ -671,21 +678,21 @@
                   <ComboBox Width="160" ItemsSource="{Binding UserLevelOptions}" SelectedItem="{Binding DetailUserLevel}" />
                   <TextBox Watermark="メモ" Text="{Binding DetailMemo}" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <CheckBox Content="アカウント有効期限" IsChecked="{Binding DetailHasExpiration}" />
+                    <CheckBox Content="有効期限" IsChecked="{Binding DetailHasExpiration}" />
                     <TextBox Width="140" Watermark="YYYY-MM-DD" Text="{Binding DetailExpirationDateText}" IsEnabled="{Binding DetailHasExpiration}" />
                   </StackPanel>
-                  <CheckBox Content="FTP アカウントの許可" IsChecked="{Binding DetailIsEnabled}" />
+                  <CheckBox Content="アカウントを有効にする" IsChecked="{Binding DetailIsEnabled}" />
                   <CheckBox Content="IP チェックを使わない" IsChecked="{Binding DetailIgnoreIpCheck}" />
                   <CheckBox Content="最大ユーザー数制限を無視する" IsChecked="{Binding DetailIgnoreMaxUsers}" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="DL (KB/s):" VerticalAlignment="Center" />
+                    <TextBlock Text="ダウンロード帯域上限 (KB/s):" VerticalAlignment="Center" />
                     <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding DetailDownloadKbps}" Width="110" />
-                    <TextBlock Text="UL (KB/s):" VerticalAlignment="Center" />
+                    <TextBlock Text="アップロード帯域上限 (KB/s):" VerticalAlignment="Center" />
                     <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding DetailUploadKbps}" Width="110" />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="{Binding DetailUploadedText, StringFormat='Up: {0}'}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding DetailDownloadedText, StringFormat='Down: {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DetailUploadedText, StringFormat='アップロード量: {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DetailDownloadedText, StringFormat='ダウンロード量: {0}'}" VerticalAlignment="Center" />
                     <Button Content="リセット" Command="{Binding ResetDetailTransferStatsCommand}" />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="6">
@@ -699,17 +706,17 @@
                 <!-- Right Pane -->
                 <StackPanel Grid.Column="1" Spacing="8">
                   <TextBlock Text="使用するファイルシステム" FontWeight="SemiBold" />
-                  <RadioButton GroupName="DetFs" Content="サーバーVFSの設定を使用（ホームパス / ）" IsChecked="{Binding IsDetailDefaultFs}" />
+                  <RadioButton GroupName="DetFs" Content="サーバーVFSの設定を使用(ホームパス / )" IsChecked="{Binding IsDetailDefaultFs}" />
                   <RadioButton GroupName="DetFs" Content="ユーザー別の設定を使用" IsChecked="{Binding DetailUseCustomFs}" />
                   <TextBox Watermark="ホーム仮想パス" Text="{Binding DetailHomePath}" IsEnabled="{Binding DetailUseCustomFs}" />
                   <TextBlock Text="仮想マウント・権限概要:" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding DetailVfsSummary}" TextWrapping="Wrap" />
-                  <Button Content="VFS &amp; ACL 管理（SCR-030）へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
+                  <Button Content="VFS &amp; ACL 管理(SCR-030)へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
                 </StackPanel>
               </Grid>
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル" Command="{Binding CloseDetailModalCommand}" />
-                <Button Content="OK（保存）" Command="{Binding SaveDetailModalCommand}" />
+                <Button Content="OK(保存)" Command="{Binding SaveDetailModalCommand}" />
               </StackPanel>
             </StackPanel>
           </Border>

@@ -839,6 +839,117 @@ public sealed class DesktopViewModelTests
         vm.AdminUserRows.Should().NotContain(r => r.Id == secondOpId);
     }
 
+    /// <summary>
+    /// [UI015_Scr020_FtpUserManagement_JapaneseDisplayReloadFeedbackAndInlineMessages]
+    /// SCR-020（FTPユーザー管理）の日本語列値表示（有効/無効/無期限/-）、再読込フィードバック、行選択時の無通知、
+    /// および有効/無効切替メッセージ・未選択/APIエラー時のインライン赤枠表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI015_Scr020_FtpUserManagement_JapaneseDisplayReloadFeedbackAndInlineMessages()
+    {
+        Guid user1Id = Guid.NewGuid();
+        Guid user2Id = Guid.NewGuid();
+        bool aliceEnabled = true;
+        bool failNextStatusUpdate = false;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/groups" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new { id = Guid.Empty, name = "ftp-users", description = "", isEnabled = true },
+                });
+            }
+
+            if (path == "/api/v1/users" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpUser(user1Id, "alice", aliceEnabled, "/", 0, [], "Normal", null, null, 1024, 2048),
+                    new DesktopFtpUser(user2Id, "bob", false, "/", 0, [], "Super", DateTimeOffset.Parse("2027-01-15T00:00:00Z"), DateTimeOffset.Parse("2026-12-08T01:00:00Z"), 0, 0),
+                });
+            }
+
+            if (path == $"/api/v1/users/{user1Id}/status" && req.Method == HttpMethod.Patch)
+            {
+                if (failNextStatusUpdate)
+                {
+                    return JsonResponse(HttpStatusCode.BadRequest, new
+                    {
+                        error = "状態変更に失敗しました。",
+                        errors = new[] { "状態変更に失敗しました。" },
+                    });
+                }
+
+                aliceEnabled = !aliceEnabled;
+                return JsonResponse(HttpStatusCode.OK, new { ok = true });
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+            UtcNowProvider = () => DateTimeOffset.Parse("2026-12-08T02:15:30Z"),
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 未選択で「禁止」押下 -> テーブル直上エラー領域へ表示（OperationFeedback には「選択しました」が出ない）
+        await vm.DisableSelectedUserCommand.ExecuteAsync(null);
+        vm.HasUsersError.Should().BeTrue();
+        vm.UsersErrorMessage.Should().Contain("・操作対象のユーザーを選択してください。");
+        vm.HasUsersFeedback.Should().BeFalse();
+
+        // 2) 「再読込」押下で一覧が日本語表記（有効/無効/無期限/-）となり完了フィードバックが表示されること
+        await vm.LoadUsersCommand.ExecuteAsync(null);
+        vm.IsUsersLoading.Should().BeFalse();
+        vm.CanReloadUsers.Should().BeTrue();
+        vm.UsersReloadButtonText.Should().Be("再読込");
+        vm.HasUsersError.Should().BeFalse();
+        vm.HasUsersFeedback.Should().BeTrue();
+        vm.UsersFeedbackMessage.Should().StartWith("FTPユーザー一覧を更新しました(");
+
+        vm.UserGridRows.Should().HaveCount(2);
+        vm.UserGridRows[0].EnableText.Should().Be("有効");
+        vm.UserGridRows[0].ExpirationText.Should().Be("無期限");
+        vm.UserGridRows[0].LastOnlineText.Should().Be("-");
+        vm.UserGridRows[1].EnableText.Should().Be("無効");
+        vm.UserGridRows[1].ExpirationText.Should().NotBe("never");
+        vm.UserGridRows[1].LastOnlineText.Should().NotBe("never");
+
+        // 3) ユーザー行を選択しても「選択しました」等のメッセージが出ないこと
+        string feedbackBeforeSelect = vm.UsersFeedbackMessage;
+        vm.OperationFeedback = string.Empty;
+        vm.SelectedUserRow = vm.UserGridRows[0];
+        vm.UsersFeedbackMessage.Should().Be(feedbackBeforeSelect);
+        vm.OperationFeedback.Should().BeEmpty();
+
+        // 4) 禁止・許可の切替で分かりやすい日本語メッセージが表示され、(yes)/(no) が含まれないこと
+        await vm.DisableSelectedUserCommand.ExecuteAsync(null);
+        vm.HasUsersError.Should().BeFalse();
+        vm.HasUsersFeedback.Should().BeTrue();
+        vm.UsersFeedbackMessage.Should().Be("ユーザー 'alice' を無効にしました。");
+        vm.UsersFeedbackMessage.Should().NotContain("(no)");
+
+        await vm.EnableSelectedUserCommand.ExecuteAsync(null);
+        vm.HasUsersError.Should().BeFalse();
+        vm.HasUsersFeedback.Should().BeTrue();
+        vm.UsersFeedbackMessage.Should().Be("ユーザー 'alice' を有効にしました。");
+        vm.UsersFeedbackMessage.Should().NotContain("(yes)");
+
+        // 5) API エラー時は赤枠エラー表示へ切り替わり成功バナーは消えること
+        failNextStatusUpdate = true;
+        await vm.DisableSelectedUserCommand.ExecuteAsync(null);
+        vm.HasUsersError.Should().BeTrue();
+        vm.UsersErrorMessage.Should().Contain("・状態変更に失敗しました。");
+        vm.HasUsersFeedback.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

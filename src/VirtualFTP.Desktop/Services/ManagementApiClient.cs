@@ -1590,7 +1590,10 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return null;
         }
         return await resp.Content.ReadFromJsonAsync<DesktopFtpUser>(ct);
@@ -1604,11 +1607,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>更新に成功した場合は true、失敗した場合は false。</returns>
     /// <remarks>
-    /// 注意点：失敗時は LastErrorMessage にサーバーからのエラー内容が設定されます。
+    /// 注意点：失敗時は LastErrorMessage および LastErrorMessages にサーバーからのエラー内容が設定されます。
     /// </remarks>
     public async Task<bool> UpdateUserDetailedAsync(Guid userId, DesktopFtpUserUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
+        LastErrorMessages = [];
         HttpResponseMessage resp = await httpClient.PutAsJsonAsync($"/api/v1/users/{userId}", new
         {
             username = req.Username,
@@ -1631,7 +1635,10 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return false;
         }
         return true;
@@ -1645,10 +1652,26 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>状態更新が成功した場合は true、それ以外は false。</returns>
     /// <remarks>
-    /// 注意点：特になし。
+    /// 注意点：失敗時は LastErrorMessage および LastErrorMessages に詳細が設定されます。
     /// </remarks>
-    public async Task<bool> SetUserStatusAsync(Guid userId, bool isEnabled, CancellationToken ct = default) =>
-        (await httpClient.PatchAsJsonAsync($"/api/v1/users/{userId}/status", new { isEnabled }, ct)).IsSuccessStatusCode;
+    public async Task<bool> SetUserStatusAsync(Guid userId, bool isEnabled, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PatchAsJsonAsync($"/api/v1/users/{userId}/status", new { isEnabled }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [SetUserGroupsAsync] 指定された FTP ユーザーの所属グループ一覧を更新します。
@@ -1658,10 +1681,26 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>更新が成功した場合は true、それ以外は false。</returns>
     /// <remarks>
-    /// 注意点：既存の所属グループは指定リストで置き換えられます。
+    /// 注意点：既存の所属グループは指定リストで置き換えられます。失敗時は LastErrorMessage / LastErrorMessages が設定されます。
     /// </remarks>
-    public async Task<bool> SetUserGroupsAsync(Guid userId, IReadOnlyList<Guid> groupIds, CancellationToken ct = default) =>
-        (await httpClient.PutAsJsonAsync($"/api/v1/users/{userId}/groups", new { groupIds }, ct)).IsSuccessStatusCode;
+    public async Task<bool> SetUserGroupsAsync(Guid userId, IReadOnlyList<Guid> groupIds, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PutAsJsonAsync($"/api/v1/users/{userId}/groups", new { groupIds }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [ResetUserStatsAsync] 指定された FTP ユーザーの累計転送統計（アップロード／ダウンロードバイト数）をリセットします。
@@ -1672,8 +1711,24 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public async Task<bool> ResetUserStatsAsync(Guid userId, CancellationToken ct = default) =>
-        (await httpClient.PostAsync($"/api/v1/users/{userId}/reset-stats", null, ct)).IsSuccessStatusCode;
+    public async Task<bool> ResetUserStatsAsync(Guid userId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsync($"/api/v1/users/{userId}/reset-stats", null, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [DeleteUserAsync] 指定された FTP ユーザーを削除します。
@@ -1684,8 +1739,24 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public async Task<bool> DeleteUserAsync(Guid userId, CancellationToken ct = default) =>
-        (await httpClient.DeleteAsync($"/api/v1/users/{userId}", ct)).IsSuccessStatusCode;
+    public async Task<bool> DeleteUserAsync(Guid userId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.DeleteAsync($"/api/v1/users/{userId}", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [GetGroupsAsync] 登録されている FTP グループの一覧を取得します。
@@ -2876,11 +2947,16 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public async Task<bool> UnlockFtpUserAsync(Guid userId, CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await httpClient.PostAsync($"/api/v1/ftp/users/{userId}/unlock", null, ct);
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsync($"/api/v1/ftp/users/{userId}/unlock", null, ct),
+            ct);
         if (!resp.IsSuccessStatusCode)
         {
             CheckUnauthorized(resp);
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return false;
         }
 

@@ -128,6 +128,24 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function openAdminPasswordModal(");
         combined.Should().Contain("function submitAdminPasswordChange(");
         combined.Should().Contain("function deleteAdminUser(");
+
+        // UI 文言・操作性調整（第 4 回）: SCR-020 日本語ヘッダ/値・再読込ボタン制御・テーブル直上メッセージ領域
+        html.Should().Contain("id=\"users-error-box\"");
+        html.Should().Contain("id=\"users-feedback-box\"");
+        html.Should().Contain("id=\"btn-users-reload\"");
+        html.Should().Contain(">ユーザー名</th>");
+        html.Should().Contain(">権限レベル</th>");
+        html.Should().Contain(">アップロード量</th>");
+        html.Should().Contain(">ダウンロード量</th>");
+        html.Should().Contain(">ロック状態 / 操作</th>");
+        html.Should().NotContain("id=\"user-op-msg\"");
+        html.Should().NotContain(">last online</th>");
+        combined.Should().Contain("function showUsersError(");
+        combined.Should().Contain("function showUsersFeedback(");
+        combined.Should().Contain("FTPユーザー一覧を更新しました(");
+        combined.Should().NotContain("選択中: ");
+        combined.Should().NotContain("(yes)");
+        combined.Should().NotContain("(no)");
     }
 
     /// <summary>

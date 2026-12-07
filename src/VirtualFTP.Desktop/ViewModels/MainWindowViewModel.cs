@@ -789,7 +789,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private DesktopFtpUser? _detailSelectedUser;
 
     [ObservableProperty]
-    private string _detailLastLogonText = "never";
+    private string _detailLastLogonText = "-";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadUsers), nameof(UsersReloadButtonText))]
+    private bool _isUsersLoading;
+
+    /// <summary>SCR-020 の「再読込」ボタン押下可否を取得します。</summary>
+    public bool CanReloadUsers => !IsUsersLoading;
+
+    /// <summary>SCR-020 の「再読込」ボタン表示文言を取得します。</summary>
+    public string UsersReloadButtonText => IsUsersLoading ? "読込中..." : "再読込";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUsersError))]
+    private string _usersErrorMessage = string.Empty;
+
+    /// <summary>SCR-020 テーブル直上の赤枠エラー表示有無を取得します。</summary>
+    public bool HasUsersError => !string.IsNullOrWhiteSpace(UsersErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUsersFeedback))]
+    private string _usersFeedbackMessage = string.Empty;
+
+    /// <summary>SCR-020 テーブル直上の成功バナー表示有無を取得します。</summary>
+    public bool HasUsersFeedback => !string.IsNullOrWhiteSpace(UsersFeedbackMessage);
 
     [ObservableProperty]
     private string _detailPassword = string.Empty;
@@ -3210,7 +3234,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         else if (item.ScreenId == "SCR-020")
         {
-            _ = LoadUsersAsync();
+            _ = RunSafeAsync(() => LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: true, CancellationToken.None));
         }
         else if (item.ScreenId == "SCR-030")
         {
@@ -4661,9 +4685,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 u.Username,
                 string.IsNullOrWhiteSpace(u.UserLevel) ? "Normal" : u.UserLevel,
                 ResolveGroupName(u, groupMap),
-                u.IsEnabled ? "yes" : "no",
-                u.ExpiresAtUtc is { } exp ? FormatUiDateTime(exp, "yyyy/MM/dd") : "never",
-                u.LastOnlineAtUtc is { } lastOn ? FormatUiDateTime(lastOn, "yyyy/MM/dd HH:mm") : "never",
+                u.IsEnabled ? "有効" : "無効",
+                u.ExpiresAtUtc is { } exp ? FormatUiDateTime(exp, "yyyy/MM/dd") : "無期限",
+                u.LastOnlineAtUtc is { } lastOn ? FormatUiDateTime(lastOn, "yyyy/MM/dd HH:mm") : "-",
                 FormatBytes(u.UploadedBytes),
                 FormatBytes(u.DownloadedBytes),
                 u,
@@ -4677,6 +4701,38 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    private void ClearUsersMessages()
+    {
+        UsersErrorMessage = string.Empty;
+        UsersFeedbackMessage = string.Empty;
+    }
+
+    private void SetUsersErrors(IEnumerable<string> errors)
+    {
+        string[] lines = errors
+            .Select(e => (e ?? string.Empty).Trim().TrimStart('・', '•').Trim())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.Ordinal)
+            .Select(e => $"・{e}")
+            .ToArray();
+        UsersFeedbackMessage = string.Empty;
+        UsersErrorMessage = lines.Length == 0 ? string.Empty : string.Join("\n", lines);
+    }
+
+    private void SetUsersFeedback(string message)
+    {
+        string text = (message ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            UsersFeedbackMessage = string.Empty;
+            return;
+        }
+
+        UsersErrorMessage = string.Empty;
+        UsersFeedbackMessage = text;
+        OperationFeedback = text;
+    }
+
     /// <summary>
     /// [UnlockSelectedFtpUserAsync] 選択中の FTP ユーザーのアカウントロックを解除し一覧を再読み込みします。
     /// </summary>
@@ -4685,20 +4741,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (SelectedUserRow is null)
         {
-            OperationFeedback = "ロック解除する FTP ユーザーを選択してください。";
-            return;
-        }
-
-        bool ok = await _apiClient.UnlockFtpUserAsync(SelectedUserRow.Id, ct);
-        if (!ok)
-        {
-            OperationFeedback = _apiClient.LastErrorMessage ?? "FTP ユーザーのロック解除に失敗しました。";
+            SetUsersErrors(["操作対象のユーザーを選択してください。"]);
             return;
         }
 
         string uname = SelectedUserRow.Username;
-        await LoadUsersAsync(ct);
-        OperationFeedback = $"FTP ユーザー '{uname}' のロックを解除しました。";
+        bool ok = await _apiClient.UnlockFtpUserAsync(SelectedUserRow.Id, ct);
+        if (!ok)
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "FTP ユーザーのロック解除に失敗しました。"];
+            SetUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
+        }
+
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetUsersFeedback($"ユーザー '{uname}' のロックを解除しました。");
     });
 
     /// <summary>
@@ -4767,29 +4827,59 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [LoadUsersAsync] 管理APIからFTPユーザーおよびグループ一覧を読み込み、各種表示コレクションを更新します。
+    /// [LoadUsersAsync] 管理APIからFTPユーザーおよびグループ一覧を再読込し、完了フィードバックを表示します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    /// <remarks>
-    /// 注意点：読み込み完了後にグリッド行およびグループ表示一覧を再構築します。
-    /// </remarks>
     [RelayCommand]
-    public Task LoadUsersAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    public Task LoadUsersAsync(CancellationToken ct = default) =>
+        RunSafeAsync(() => LoadUsersCoreAsync(showReloadFeedback: true, clearMessages: true, ct));
+
+    /// <summary>
+    /// [LoadUsersCoreAsync] 読込中状態とエラー/完了フィードバックを制御しながら FTP ユーザー一覧を再取得します。
+    /// </summary>
+    /// <param name="showReloadFeedback">完了時に時刻付き再読込フィードバックを表示する場合は <see langword="true"/>。</param>
+    /// <param name="clearMessages">開始前に既存のエラー/通知を消去する場合は <see langword="true"/>。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    private async Task LoadUsersCoreAsync(bool showReloadFeedback, bool clearMessages, CancellationToken ct)
     {
-        IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
-        IReadOnlyList<DesktopFtpUser> list = await _apiClient.GetUsersAsync(ct);
+        if (clearMessages)
+        {
+            ClearUsersMessages();
+        }
 
-        Groups.Clear();
-        foreach (DesktopFtpGroup g in groups) Groups.Add(g);
+        IsUsersLoading = true;
+        try
+        {
+            IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
+            IReadOnlyList<DesktopFtpUser> list = await _apiClient.GetUsersAsync(ct);
 
-        Users.Clear();
-        foreach (DesktopFtpUser item in list) Users.Add(item);
+            Groups.Clear();
+            foreach (DesktopFtpGroup g in groups) Groups.Add(g);
 
-        RebuildUserGridRows();
-        RefreshGroupDisplays();
-        OperationFeedback = $"Loaded {Users.Count} FTP user(s).";
-    });
+            Users.Clear();
+            foreach (DesktopFtpUser item in list) Users.Add(item);
+
+            RebuildUserGridRows();
+            RefreshGroupDisplays();
+            if (showReloadFeedback)
+            {
+                string timeText = FormatUiDateTime(UtcNowProvider(), "HH:mm:ss");
+                SetUsersFeedback($"FTPユーザー一覧を更新しました({timeText})");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            string msg = _apiClient.LastErrorMessage ?? $"FTPユーザー一覧の取得に失敗しました: {ex.Message}";
+            SetUsersErrors([msg]);
+            OperationFeedback = msg;
+        }
+        finally
+        {
+            IsUsersLoading = false;
+        }
+    }
 
     /// <summary>
     /// [RefreshGroupDisplays] 現在のユーザー一覧から各グループの所属人数を集計し、GroupDisplays を更新します。
@@ -4833,8 +4923,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task CreateUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         bool ok = await _apiClient.CreateUserAsync(NewFtpUsername, NewFtpPassword, NewFtpHomePath, ct);
-        OperationFeedback = ok ? "FTP user created." : "Failed to create FTP user.";
-        if (ok) await LoadUsersAsync(ct);
+        if (!ok)
+        {
+            SetUsersErrors([_apiClient.LastErrorMessage ?? "ユーザー作成に失敗しました。"]);
+            return;
+        }
+
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetUsersFeedback($"ユーザー '{NewFtpUsername}' を作成しました。");
     });
 
     /// <summary>
@@ -4843,24 +4939,32 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：SelectedUserRow が未選択の場合は案内メッセージを表示して中断します。
+    /// 注意点：SelectedUserRow が未選択の場合はインラインエラーを表示して中断します。
     /// </remarks>
     [RelayCommand]
     public Task DeleteSelectedUserAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         if (SelectedUserRow is null)
         {
-            OperationFeedback = "削除するユーザーを選択してください。";
+            SetUsersErrors(["操作対象のユーザーを選択してください。"]);
             return;
         }
 
+        string uname = SelectedUserRow.Username;
         bool ok = await _apiClient.DeleteUserAsync(SelectedUserRow.Id, ct);
-        OperationFeedback = ok ? $"ユーザー {SelectedUserRow.Username} を削除しました。" : "ユーザー削除に失敗しました。";
-        if (ok)
+        if (!ok)
         {
-            SelectedUserRow = null;
-            await LoadUsersAsync(ct);
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "ユーザー削除に失敗しました。"];
+            SetUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
         }
+
+        SelectedUserRow = null;
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetUsersFeedback($"ユーザー '{uname}' を削除しました。");
     });
 
     /// <summary>
@@ -4892,22 +4996,32 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：SelectedUserRow が null の場合は処理を行いません。
+    /// 注意点：SelectedUserRow が null の場合はエラー領域へ案内を表示します。
     /// </remarks>
     private Task SetSelectedUserStatusAsync(bool enabled, CancellationToken ct) => RunSafeAsync(async () =>
     {
         if (SelectedUserRow is null)
         {
-            OperationFeedback = "ユーザーを選択してください。";
+            SetUsersErrors(["操作対象のユーザーを選択してください。"]);
             return;
         }
 
+        string uname = SelectedUserRow.Username;
         bool ok = await _apiClient.SetUserStatusAsync(SelectedUserRow.Id, enabled, ct);
-        if (ok)
+        if (!ok)
         {
-            await LoadUsersAsync(ct);
-            OperationFeedback = enabled ? "ユーザーを許可 (yes) にしました。" : "ユーザーを禁止 (no) にしました。";
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "ユーザー状態の変更に失敗しました。"];
+            SetUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
         }
+
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetUsersFeedback(enabled
+            ? $"ユーザー '{uname}' を有効にしました。"
+            : $"ユーザー '{uname}' を無効にしました。");
     });
 
     // 4-Step Add Wizard
@@ -5041,14 +5155,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (created is null)
         {
-            OperationFeedback = _apiClient.LastErrorMessage ?? "ユーザー作成に失敗しました。入力内容を確認してください。";
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "ユーザー作成に失敗しました。入力内容を確認してください。"];
+            SetUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
             return;
         }
 
         IsAddWizardOpen = false;
-        await LoadUsersAsync(ct);
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
         SelectedUserRow = UserGridRows.FirstOrDefault(r => r.Id == created.Id);
-        OperationFeedback = $"ユーザー {created.Username} を作成しました。";
+        SetUsersFeedback($"ユーザー '{created.Username}' を作成しました。");
     });
 
     // Group Modal
@@ -5063,7 +5181,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (SelectedUserRow is null)
         {
-            OperationFeedback = "ユーザーを選択してください。";
+            SetUsersErrors(["操作対象のユーザーを選択してください。"]);
             return;
         }
 
@@ -5093,14 +5211,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task ApplyUserGroupChangeAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         if (SelectedUserRow is null) return;
+        string uname = SelectedUserRow.Username;
         Guid[] gids = GroupModalSelectedGroup is { } g ? [g.Id] : [];
         bool ok = await _apiClient.SetUserGroupsAsync(SelectedUserRow.Id, gids, ct);
-        if (ok)
+        if (!ok)
         {
-            IsGroupModalOpen = false;
-            await LoadUsersAsync(ct);
-            OperationFeedback = "所属グループを変更しました。";
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "所属グループの変更に失敗しました。"];
+            SetUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
         }
+
+        IsGroupModalOpen = false;
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetUsersFeedback($"ユーザー '{uname}' の所属グループを変更しました。");
     });
 
     /// <summary>
@@ -5118,8 +5244,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         bool ok = await _apiClient.DeleteGroupAsync(groupId, ct);
         if (ok)
         {
-            await LoadUsersAsync(ct);
-            OperationFeedback = "グループを削除しました。";
+            await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+            SetUsersFeedback("グループを削除しました。");
         }
     });
 
@@ -5137,7 +5263,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (SelectedUserRow is null)
         {
-            OperationFeedback = "詳細編集するユーザーを選択してください。";
+            SetUsersErrors(["操作対象のユーザーを選択してください。"]);
             return;
         }
 
@@ -5174,7 +5300,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DetailSelectedUser = u;
         DetailLastLogonText = u.LastOnlineAtUtc is { } lastOnline
             ? FormatUiDateTime(lastOnline, "yyyy/MM/dd HH:mm")
-            : "never";
+            : "-";
         DetailPassword = string.Empty;
         Guid? gid = u.GroupIds?.FirstOrDefault();
         DetailSelectedGroup = gid is { } g ? Groups.FirstOrDefault(x => x.Id == g) : null;
@@ -5257,9 +5383,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (created is not null)
         {
             DetailInlineNewGroupName = string.Empty;
-            await LoadUsersAsync(ct);
+            await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
             DetailSelectedGroup = Groups.FirstOrDefault(g => g.Id == created.Id);
-            OperationFeedback = $"グループ {created.Name} を作成しました。";
+            SetUsersFeedback($"グループ '{created.Name}' を作成しました。");
         }
     });
 
@@ -5280,8 +5406,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             DetailUploadedText = "0.00 KB";
             DetailDownloadedText = "0.00 KB";
-            await LoadUsersAsync(ct);
-            OperationFeedback = "累計転送量をリセットしました。";
+            await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+            SetUsersFeedback("累計転送量をリセットしました。");
         }
     });
 
@@ -5340,13 +5466,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (!ok)
         {
-            OperationFeedback = "ユーザー詳細の保存に失敗しました。";
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "ユーザー詳細の保存に失敗しました。"];
+            SetUsersErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
             return;
         }
 
+        string savedName = DetailSelectedUser.Username;
         IsDetailModalOpen = false;
-        await LoadUsersAsync(ct);
-        OperationFeedback = $"ユーザー {DetailSelectedUser.Username} を保存しました。";
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetUsersFeedback($"ユーザー '{savedName}' の設定を保存しました。");
     });
 
     /// <summary>
@@ -5387,7 +5518,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             NewGroupName = string.Empty;
             NewGroupDescription = string.Empty;
-            await LoadUsersAsync(ct);
+            await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+            SetUsersFeedback("グループを作成しました。");
+        }
+        else
+        {
+            SetUsersErrors(["グループの作成に失敗しました。"]);
         }
     });
 
@@ -9899,7 +10035,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             DetailLastLogonText = SelectedUserRow.Raw.LastOnlineAtUtc is { } lastOn
                 ? FormatUiDateTime(lastOn, "yyyy/MM/dd HH:mm")
-                : "never";
+                : "-";
         }
         RebuildActiveSessionRows();
         RebuildPasskeyRows();
