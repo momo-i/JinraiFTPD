@@ -32,6 +32,13 @@ namespace VirtualFTP.Desktop.ViewModels;
 public sealed record ScreenNavigationItem(string ScreenId, string Title);
 
 /// <summary>
+/// [AcmeProviderChoice] ACME CA プロバイダ選択肢の API 値と画面表示名を表します。
+/// </summary>
+/// <param name="Value">API およびドラフト保存で使用する内部識別子。</param>
+/// <param name="DisplayName">ドロップダウンに表示する補足付きラベル。</param>
+public sealed record AcmeProviderChoice(string Value, string DisplayName);
+
+/// <summary>
 /// [AclPrincipalOption] ACL設定画面で選択可能なプリンシパル候補を表します。
 /// </summary>
 /// <param name="PrincipalType">プリンシパル種別（User または Group）。</param>
@@ -1544,11 +1551,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // ACME フォーム項目
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcmeZeroSsl))]
+    [NotifyPropertyChangedFor(nameof(ShowZeroSslExperimentalWarning))]
+    [NotifyPropertyChangedFor(nameof(SelectedAcmeProviderChoice))]
     [NotifyPropertyChangedFor(nameof(IsAcmeCustomCa))]
     [NotifyPropertyChangedFor(nameof(AcmeStep4ManagementSwitchNote))]
     private string _acmeProvider = "LetsEncrypt";
 
     public bool IsAcmeZeroSsl => string.Equals(AcmeProvider, "ZeroSSL", StringComparison.Ordinal);
+
+    /// <summary>ZeroSSL 選択時に実験的サポート・動作保証なし警告バナーを表示する場合は <see langword="true"/>。</summary>
+    public bool ShowZeroSslExperimentalWarning => IsAcmeZeroSsl;
+
+    /// <summary>現在選択されている CA プロバイダの表示ラベル付き選択肢を取得・設定します。</summary>
+    public AcmeProviderChoice SelectedAcmeProviderChoice
+    {
+        get => AcmeProviderChoices.FirstOrDefault(c => string.Equals(c.Value, AcmeProvider, StringComparison.Ordinal))
+            ?? AcmeProviderChoices[0];
+        set
+        {
+            if (value is not null && !string.Equals(AcmeProvider, value.Value, StringComparison.Ordinal))
+            {
+                AcmeProvider = value.Value;
+            }
+        }
+    }
+
     public bool IsAcmeCustomCa => string.Equals(AcmeProvider, "Custom", StringComparison.Ordinal);
 
     [ObservableProperty] private string _acmeCustomDirectoryUrl = string.Empty;
@@ -1874,6 +1901,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>CA プロバイダ選択肢一覧です。</summary>
     public ObservableCollection<string> AcmeProviderOptions { get; } = ["LetsEncrypt", "LetsEncryptStaging", "ZeroSSL", "Custom"];
+
+    /// <summary>CA プロバイダ選択肢一覧（補足付き表示ラベル版）です。</summary>
+    public IReadOnlyList<AcmeProviderChoice> AcmeProviderChoices { get; } =
+    [
+        new("LetsEncrypt", "Let's Encrypt（本番: acme-v02）"),
+        new("LetsEncryptStaging", "Let's Encrypt（ステージング / テスト用）"),
+        new("ZeroSSL", "ZeroSSL（DV90 + EAB 必須 / 実験的・動作保証なし）"),
+        new("Custom", "カスタム ACME Directory URL"),
+    ];
 
     /// <summary>証明書用途選択肢一覧です。</summary>
     public ObservableCollection<string> CertUsageOptions { get; } = ["Ftps", "ManagementHttps", "Both"];

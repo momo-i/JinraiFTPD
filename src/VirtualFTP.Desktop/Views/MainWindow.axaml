@@ -1804,10 +1804,16 @@
                   <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6">
                     <TextBlock Text="レート制限のご注意: 動作テスト時は「LetsEncryptStaging」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効 (Revoke) しても本番レート制限はリセットされません。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
                   </Border>
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding ShowZeroSslExperimentalWarning}">
+                    <TextBlock Text="ZeroSSL に関するご注意: ZeroSSL は現在実験的サポートであり、正常に動作する保証がありません（無料枠ではワイルドカード証明書が発行できない等の制限もあります）。本番運用・動作確認には「Let's Encrypt」のご利用を推奨します。" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
                     <StackPanel Grid.Column="0" Spacing="6">
                       <TextBlock Text="CA プロバイダ:" FontSize="12" Foreground="#94A3B8" />
-                      <ComboBox ItemsSource="{Binding AcmeProviderOptions}" SelectedItem="{Binding AcmeProvider}" HorizontalAlignment="Stretch" />
+                      <ComboBox ItemsSource="{Binding AcmeProviderChoices}"
+                                SelectedItem="{Binding SelectedAcmeProviderChoice}"
+                                DisplayMemberBinding="{Binding DisplayName}"
+                                HorizontalAlignment="Stretch" />
                       <StackPanel Spacing="4" IsVisible="{Binding IsAcmeCustomCa}">
                         <TextBlock Text="カスタム ACME Directory URL:" FontSize="12" Foreground="#94A3B8" />
                         <TextBox Watermark="https://ca.example.com/acme/directory" Text="{Binding AcmeCustomDirectoryUrl}" />

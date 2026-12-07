@@ -3,7 +3,7 @@
 // 機能概要   : SCR-041 無料証明書取得4ステップウィザードの段階検証および外部フックスクリプト生成ビルダーを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-07
 // ============================================================================
 
 using FluentAssertions;
@@ -340,6 +340,48 @@ public sealed class AcmeWizardAndHookBuilderTests
         await vm.CopyPendingDnsBind9Async();
         copied.Should().Be(vm.PendingDnsBind9ZoneText);
         vm.CertStatusFeedback.Should().Contain("BIND9");
+    }
+
+    /// <summary>
+    /// [UT_ACME_WIZ_006_ZeroSslExperimentalWarning_TogglesWithProviderAndChoiceSelection]
+    /// Desktop ViewModel で CA プロバイダを ZeroSSL へ切り替えた際に実験的・動作保証なし警告表示フラグ（ShowZeroSslExperimentalWarning）が true になり、
+    /// Let's Encrypt 等へ戻すと false になること、およびドロップダウン用表示選択肢と API 識別子が双方向同期することを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_ACME_WIZ_006_ZeroSslExperimentalWarning_TogglesWithProviderAndChoiceSelection()
+    {
+        var api = new ManagementApiClient(new HttpClient { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(api);
+
+        // 初期値（LetsEncrypt）では非表示
+        vm.AcmeProvider.Should().Be("LetsEncrypt");
+        vm.IsAcmeZeroSsl.Should().BeFalse();
+        vm.ShowZeroSslExperimentalWarning.Should().BeFalse();
+        vm.SelectedAcmeProviderChoice.Value.Should().Be("LetsEncrypt");
+
+        // ZeroSSL へ切り替え（ドラフト復元・コード変更同等） -> 警告表示 true
+        vm.AcmeProvider = "ZeroSSL";
+        vm.IsAcmeZeroSsl.Should().BeTrue();
+        vm.ShowZeroSslExperimentalWarning.Should().BeTrue();
+        vm.SelectedAcmeProviderChoice.Value.Should().Be("ZeroSSL");
+        vm.SelectedAcmeProviderChoice.DisplayName.Should().Contain("実験的").And.Contain("動作保証なし");
+
+        // Let's Encrypt へ戻す -> 警告表示 false
+        vm.AcmeProvider = "LetsEncrypt";
+        vm.IsAcmeZeroSsl.Should().BeFalse();
+        vm.ShowZeroSslExperimentalWarning.Should().BeFalse();
+
+        // ComboBox 選択オブジェクト経由で ZeroSSL を選択 -> 内部識別子維持のまま警告表示 true
+        AcmeProviderChoice zeroSslChoice = vm.AcmeProviderChoices.Single(c => c.Value == "ZeroSSL");
+        AcmeProviderChoice stagingChoice = vm.AcmeProviderChoices.Single(c => c.Value == "LetsEncryptStaging");
+
+        vm.SelectedAcmeProviderChoice = zeroSslChoice;
+        vm.AcmeProvider.Should().Be("ZeroSSL");
+        vm.ShowZeroSslExperimentalWarning.Should().BeTrue();
+
+        vm.SelectedAcmeProviderChoice = stagingChoice;
+        vm.AcmeProvider.Should().Be("LetsEncryptStaging");
+        vm.ShowZeroSslExperimentalWarning.Should().BeFalse();
     }
 }
 

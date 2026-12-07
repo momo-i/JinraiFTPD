@@ -1258,13 +1258,16 @@
               <div style="border:1px solid #f59e0b;background:rgba(245,158,11,0.12);color:#fde68a;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
                 <strong>レート制限のご注意:</strong> 動作テスト時は「Let's Encrypt（ステージング）」をご利用ください。本番 CA には週あたりの発行制限があり、証明書を失効（Revoke）しても本番環境のレート制限はリセットされません。
               </div>
+              <div id="acme-zerossl-warning" class="hidden" role="alert" style="border:1px solid #ef4444;background:rgba(239,68,68,0.14);color:#fecaca;border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px;">
+                <strong>ZeroSSL に関するご注意:</strong> ZeroSSL は現在実験的サポートであり、正常に動作する保証がありません（無料枠ではワイルドカード証明書が発行できない等の制限もあります）。本番運用・動作確認には「Let's Encrypt」のご利用を推奨します。
+              </div>
               <div class="grid-2">
                 <div>
                   <label>CA プロバイダ:<br />
                     <select id="acme-provider" onchange="onAcmeProviderOrChallengeChanged()" style="width:95%;">
                       <option value="LetsEncrypt">Let's Encrypt（本番: acme-v02）</option>
                       <option value="LetsEncryptStaging">Let's Encrypt（ステージング / テスト用）</option>
-                      <option value="ZeroSSL">ZeroSSL（DV90 + EAB 必須）</option>
+                      <option value="ZeroSSL">ZeroSSL（DV90 + EAB 必須 / 実験的・動作保証なし）</option>
                       <option value="Custom">カスタム ACME Directory URL</option>
                     </select>
                   </label><br />
@@ -6955,11 +6958,12 @@
     }
 
     /**
-     * [onAcmeProviderOrChallengeChanged] CA プロバイダおよびチャレンジ方式選択に応じて設定入力欄の表示を切り替えます。
+     * [onAcmeProviderOrChallengeChanged] CA プロバイダおよびチャレンジ方式選択に応じて警告バナーおよび設定入力欄の表示を切り替えます。
      * @returns {void} なし
      */
     function onAcmeProviderOrChallengeChanged() {
       const provider = v('acme-provider');
+      document.getElementById('acme-zerossl-warning')?.classList.toggle('hidden', provider !== 'ZeroSSL');
       document.getElementById('acme-custom-url-row')?.classList.toggle('hidden', provider !== 'Custom');
       document.getElementById('acme-eab-row')?.classList.toggle('hidden', provider !== 'ZeroSSL');
       if (provider === 'ZeroSSL') {
