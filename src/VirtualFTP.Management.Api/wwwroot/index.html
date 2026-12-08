@@ -606,11 +606,13 @@
           <!-- Right Pane: Selected Virtual Path Detail Settings -->
           <div class="card" style="margin-bottom:0;">
             <strong>選択中の仮想パス詳細設定</strong>
+            <div id="vfs-detail-error" class="hidden" role="alert" style="margin-top:8px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
+            <div id="vfs-detail-feedback" class="hidden" role="status" style="margin-top:8px;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
             <div style="margin-top:8px;">
               <label>物理的なパス(<code>;</code> 区切りで複数指定可):</label>
               <div class="path-input-row">
                 <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
-                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-op-msg')">+</button>
+                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-detail-feedback')">+</button>
               </div>
               <label>仮想的なパス:<br />
                 <input id="vfs-vpath" placeholder="/document" style="width:50%;" />
@@ -663,9 +665,8 @@
             </div>
 
             <div style="margin-top:10px;">
-              <button class="primary" onclick="testVfsMount()">接続テスト</button>
+              <button type="button" class="primary" onclick="testVfsMount()">接続テスト</button>
               <button type="button" class="primary" onclick="saveSelectedMount()">保存</button>
-              <span id="vfs-op-msg" class="muted" style="margin-left:8px;"></span>
             </div>
           </div>
         </div>
@@ -675,27 +676,33 @@
           <summary style="cursor:pointer;font-weight:bold;">個別ユーザー・グループ詳細 ACL 設定(基本アクセス権より優先)</summary>
           <div class="grid-2" style="margin-top:10px;">
             <div class="card">
-              <strong>ACL 追加</strong><br />
-              対象仮想パス: <input id="acl-path" list="mount-path-list" value="/" placeholder="/ (仮想パス)" />
-              <datalist id="mount-path-list"></datalist><br />
-              対象ユーザー・グループ: <select id="acl-principal-select" onchange="onSelectAclPrincipal()"></select>
-              <input type="hidden" id="acl-ptype" value="User" />
-              <input type="hidden" id="acl-pid" value="" /><br />
-              効果: <select id="acl-effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select><br />
-              <label><input type="checkbox" id="p-read" checked /> Read(1)</label>
-              <label><input type="checkbox" id="p-list" checked /> List(2)</label>
-              <label><input type="checkbox" id="p-write" /> Write(4)</label>
-              <label><input type="checkbox" id="p-del" /> Delete(8)</label>
-              <label><input type="checkbox" id="p-ren" /> Rename(16)</label>
-              <label><input type="checkbox" id="p-mkdir" /> CreateDir(32)</label><br />
-              <button class="primary" onclick="saveAcl()">ACL 保存</button>
-              <pre id="acl-save-out"></pre>
+              <strong id="acl-form-title">ACL 追加</strong>
+              <div id="acl-form-error" class="hidden" role="alert" style="margin:8px 0;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
+              <div id="acl-form-feedback" class="hidden" role="status" style="margin:8px 0;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
+              <div style="margin-top:6px;">
+                対象仮想パス: <input id="acl-path" list="mount-path-list" value="/" placeholder="/ (仮想パス)" />
+                <datalist id="mount-path-list"></datalist><br />
+                対象ユーザー・グループ: <select id="acl-principal-select" onchange="onSelectAclPrincipal()"></select>
+                <input type="hidden" id="acl-ptype" value="User" />
+                <input type="hidden" id="acl-pid" value="" /><br />
+                効果: <select id="acl-effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select><br />
+                <label><input type="checkbox" id="p-read" checked /> Read(1)</label>
+                <label><input type="checkbox" id="p-list" checked /> List(2)</label>
+                <label><input type="checkbox" id="p-write" /> Write(4)</label>
+                <label><input type="checkbox" id="p-del" /> Delete(8)</label>
+                <label><input type="checkbox" id="p-ren" /> Rename(16)</label>
+                <label><input type="checkbox" id="p-mkdir" /> CreateDir(32)</label><br />
+                <div style="margin-top:8px;">
+                  <button id="btn-acl-submit" type="button" class="primary" onclick="saveAcl()">ACL 追加</button>
+                  <button id="btn-acl-cancel" type="button" class="small hidden" style="margin-left:6px;" onclick="cancelEditAcl()">キャンセル</button>
+                </div>
+              </div>
             </div>
             <div class="card">
-              <strong>登録済み ACL 一覧</strong> <button class="primary" onclick="loadAcls()">再読込</button>
+              <strong>登録済み ACL 一覧</strong> <button type="button" class="primary" onclick="loadAcls()">再読込</button>
               <div class="sticky-table-wrap compact" style="margin-top:8px;">
                 <table>
-                  <thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th></tr></thead>
+                  <thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th><th>操作</th></tr></thead>
                   <tbody id="acls-tbody"></tbody>
                 </table>
               </div>
@@ -4729,7 +4736,7 @@
       if (!selectedMountId && cachedMounts.length > 0) selectedMountId = cachedMounts[0].id;
       if (selectedMountId && !cachedMounts.some(m => m.id === selectedMountId)) selectedMountId = cachedMounts[0]?.id || null;
       renderMountList();
-      if (selectedMountId) selectMountRow(selectedMountId);
+      if (selectedMountId) selectMountRow(selectedMountId, false);
       else populateOwnerSelects('vfs-owner-user', 'vfs-owner-group', '', '');
     }
     /**
@@ -4746,10 +4753,12 @@
     /**
      * [selectMountRow] 指定した ID の仮想パスマウントを選択し、右側の設定フォームへ各プロパティを反映します。
      * @param {string} id - 選択するマウントの ID
+     * @param {boolean} [clearMessages=true] - 選択切り替え時にカード上部メッセージ領域をクリアするかどうか
      * @returns {void} なし
      * @note 選択した仮想パスを ACL 設定欄（acl-path）にも同期します
      */
-    function selectMountRow(id) {
+    function selectMountRow(id, clearMessages = true) {
+      if (clearMessages) clearVfsDetailMessages();
       selectedMountId = id;
       renderMountList();
       const m = cachedMounts.find(x => x.id === id);
@@ -5073,27 +5082,112 @@
       closeFolderBrowser();
 
       if (folderBrowserState.feedbackElementId) {
-        const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
-        if (fbEl) {
+        if (folderBrowserState.feedbackElementId === 'vfs-detail-feedback') {
           if (res.isDuplicate) {
-            fbEl.style.color = '#fde68a';
-            fbEl.textContent = 'すでに追加済みのパスです';
+            showVfsDetailFeedback('すでに追加済みのパスです');
           } else if (res.added) {
-            fbEl.style.color = '#86efac';
-            fbEl.textContent = `物理パスを追加しました: ${selected}`;
+            showVfsDetailFeedback(`物理パスを追加しました: ${selected}`);
+          }
+        } else {
+          const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
+          if (fbEl) {
+            if (res.isDuplicate) {
+              fbEl.style.color = '#fde68a';
+              fbEl.textContent = 'すでに追加済みのパスです';
+            } else if (res.added) {
+              fbEl.style.color = '#86efac';
+              fbEl.textContent = `物理パスを追加しました: ${selected}`;
+            }
           }
         }
       }
     }
+
     /**
-     * [testVfsMount] 入力中の物理パスに対するローカルマウント接続テスト API を実行し結果メッセージを表示します。
+     * [renderInlineErrorBox] 指定した要素に箇条書き形式のインラインエラーメッセージを表示または非表示にします。
+     * @param {string} boxId - エラー表示枠の DOM 要素 ID
+     * @param {string[]|string} errors - 表示するエラー一覧（空配列または空文字で非表示）
+     * @returns {void} なし
+     */
+    function renderInlineErrorBox(boxId, errors) {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      const list = (Array.isArray(errors) ? errors : [errors])
+        .map(x => String(x || '').trim().replace(/^[・•]\s*/, ''))
+        .filter(Boolean);
+      const unique = Array.from(new Set(list));
+      if (unique.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = unique.map(e => `<div>・${esc(e)}</div>`).join('');
+      box.classList.remove('hidden');
+    }
+
+    /**
+     * [renderInlineFeedbackBox] 指定した要素に緑枠の成功通知バナーを表示または非表示にします。
+     * @param {string} boxId - 通知表示枠の DOM 要素 ID
+     * @param {string} message - 表示メッセージ（空文字で非表示）
+     * @returns {void} なし
+     */
+    function renderInlineFeedbackBox(boxId, message) {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      const text = String(message || '').trim();
+      if (!text) {
+        box.classList.add('hidden');
+        box.textContent = '';
+        return;
+      }
+      box.textContent = text;
+      box.classList.remove('hidden');
+    }
+
+    /**
+     * [clearVfsDetailMessages] SCR-030「選択中の仮想パス詳細設定」カード上部のエラーおよび成功通知をクリアします。
+     * @returns {void} なし
+     */
+    function clearVfsDetailMessages() {
+      renderInlineErrorBox('vfs-detail-error', []);
+      renderInlineFeedbackBox('vfs-detail-feedback', '');
+    }
+
+    /**
+     * [showVfsDetailError] SCR-030「選択中の仮想パス詳細設定」カード上部に赤枠インラインエラーを表示します。
+     * @param {string[]|string} errors - エラーメッセージ一覧または単一文字列
+     * @returns {void} なし
+     */
+    function showVfsDetailError(errors) {
+      renderInlineFeedbackBox('vfs-detail-feedback', '');
+      renderInlineErrorBox('vfs-detail-error', errors);
+    }
+
+    /**
+     * [showVfsDetailFeedback] SCR-030「選択中の仮想パス詳細設定」カード上部に成功メッセージバナーを表示します。
+     * @param {string} message - 表示する成功メッセージ
+     * @returns {void} なし
+     */
+    function showVfsDetailFeedback(message) {
+      renderInlineErrorBox('vfs-detail-error', []);
+      renderInlineFeedbackBox('vfs-detail-feedback', message);
+    }
+
+    /**
+     * [testVfsMount] 入力中の物理パスに対するローカルマウント接続テスト API を実行しカード上部に結果を表示します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note vfs-phys-paths と vfs-op-msg 要素の存在を前提とします
+     * @note vfs-phys-paths と vfs-detail-feedback / vfs-detail-error 要素の存在を前提とします
      */
     async function testVfsMount() {
+      clearVfsDetailMessages();
       const r = await api('/api/v1/mounts/test-connection', 'POST', { providerType: 'Local', rootPathOrConfig: v('vfs-phys-paths') });
-      document.getElementById('vfs-op-msg').textContent = r.data?.message || JSON.stringify(r.data);
+      if (r.ok && r.data?.success) {
+        showVfsDetailFeedback(r.data.message || '接続テストに成功しました。');
+      } else {
+        showVfsDetailError(r.data?.message ? [r.data.message] : extractApiErrorList(r));
+      }
     }
+
     /**
      * [saveSelectedMount] 選択中仮想パスマウントの編集内容を API へ保存し、マウントと ACL 一覧を再読み込みします。
      * @returns {Promise<void>} 完了時に解決する Promise
@@ -5101,6 +5195,7 @@
      */
     async function saveSelectedMount() {
       if (!selectedMountId) return;
+      clearVfsDetailMessages();
       const phys = v('vfs-phys-paths').split(';').map(s => s.trim()).filter(Boolean);
       const r = await api(`/api/v1/mounts/${selectedMountId}`, 'PUT', {
         virtualPath: v('vfs-vpath').trim(),
@@ -5119,9 +5214,15 @@
         uploadSpeedLimitKbps: Number(v('vfs-ul-kbps') || 0),
         enforceReadOnCwdAndList: document.getElementById('vfs-enforce-read').checked
       });
-      document.getElementById('vfs-op-msg').textContent = r.ok ? '仮想パス設定を保存しました。' : extractApiError(r);
-      if (r.ok) { await loadMounts(); await loadAcls(); }
+      if (r.ok) {
+        await loadMounts();
+        await loadAcls();
+        showVfsDetailFeedback('仮想パス設定を保存しました。');
+      } else {
+        showVfsDetailError(extractApiErrorList(r));
+      }
     }
+
     /**
      * [deleteSelectedMount] 選択中の仮想パスマウントを削除し、マウント一覧を再読み込みします。
      * @returns {Promise<void>} 完了時に解決する Promise
@@ -5129,9 +5230,15 @@
      */
     async function deleteSelectedMount() {
       if (!selectedMountId) return;
-      await api(`/api/v1/mounts/${selectedMountId}`, 'DELETE');
+      clearVfsDetailMessages();
+      const r = await api(`/api/v1/mounts/${selectedMountId}`, 'DELETE');
+      if (!r.ok) {
+        showVfsDetailError(extractApiErrorList(r));
+        return;
+      }
       selectedMountId = null;
       await loadMounts();
+      showVfsDetailFeedback('仮想パスを削除しました。');
     }
     /**
      * [openMountWizard] 新規仮想パスマウント追加用の 2 ステップウィザードモーダルを初期化して開きます。
@@ -5235,10 +5342,54 @@
       document.getElementById('acl-pid').value = pid || '';
     }
 
+    let cachedAcls = [];
+    let editingAclId = null;
+
+    /**
+     * [clearAclFormMessages] ACL フォーム内のインラインエラーおよび成功通知をクリアします。
+     * @returns {void} なし
+     */
+    function clearAclFormMessages() {
+      renderInlineErrorBox('acl-form-error', []);
+      renderInlineFeedbackBox('acl-form-feedback', '');
+    }
+
+    /**
+     * [showAclFormError] ACL フォーム内の赤枠インラインエラーを表示します。
+     * @param {string[]|string} errors - エラー一覧または単一文字列
+     * @returns {void} なし
+     */
+    function showAclFormError(errors) {
+      renderInlineFeedbackBox('acl-form-feedback', '');
+      renderInlineErrorBox('acl-form-error', errors);
+    }
+
+    /**
+     * [showAclFormFeedback] ACL フォーム内の成功通知バナーを表示します。
+     * @param {string} message - 表示する成功メッセージ
+     * @returns {void} なし
+     */
+    function showAclFormFeedback(message) {
+      renderInlineErrorBox('acl-form-error', []);
+      renderInlineFeedbackBox('acl-form-feedback', message);
+    }
+
+    /**
+     * [isValidClientVirtualPath] 仮想パスが "/" で始まり不正文字・パストラバーサルを含まないかを検証します。
+     * @param {string} pathText - 検証対象の仮想パス文字列
+     * @returns {boolean} 有効な場合は true
+     */
+    function isValidClientVirtualPath(pathText) {
+      const trimmed = String(pathText || '').trim();
+      if (!trimmed || !trimmed.startsWith('/') || trimmed.includes('\\')) return false;
+      const segs = trimmed.split('/').filter(Boolean);
+      return !segs.some(s => s === '.' || s === '..');
+    }
+
     /**
      * [loadAcls] ACL ルール・ユーザー・グループ・マウント一覧を並列取得し、対象選択肢と ACL テーブルを描画します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note principalNameMap を更新し、一覧表示でユーザー名・グループ名を日本語種別付きで解決します
+     * @note principalNameMap と cachedAcls を更新し、一覧各行に「編集」「削除」操作ボタンを出力します
      */
     async function loadAcls() {
       const prevSelected = v('acl-principal-select');
@@ -5272,25 +5423,102 @@
       }
 
       const tbody = document.getElementById('acls-tbody');
-      if (!aRes.ok || !Array.isArray(aRes.data)) { tbody.innerHTML = `<tr><td colspan="4">${esc(JSON.stringify(aRes.data))}</td></tr>`; return; }
-      tbody.innerHTML = aRes.data.map(a => {
+      if (!aRes.ok || !Array.isArray(aRes.data)) {
+        cachedAcls = [];
+        tbody.innerHTML = `<tr><td colspan="5">ACL 一覧の取得に失敗しました: ${esc(extractApiError(aRes))}</td></tr>`;
+        return;
+      }
+
+      cachedAcls = aRes.data;
+      tbody.innerHTML = cachedAcls.map(a => {
         const typeLabel = String(a.principalType || '').toLowerCase() === 'group' ? 'グループ' : 'ユーザー';
-        const label = principalNameMap[`${a.principalType}:${a.principalId}`] || `[${typeLabel}] ${a.principalId}`;
-        return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td></tr>`;
+        const normType = String(a.principalType || '').toLowerCase() === 'group' ? 'Group' : 'User';
+        const label = principalNameMap[`${normType}:${a.principalId}`] || principalNameMap[`${a.principalType}:${a.principalId}`] || `[${typeLabel}] ${a.principalId}`;
+        return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td><td style="white-space:nowrap;"><button type="button" class="small" onclick="startEditAcl('${esc(a.id)}')">編集</button> <button type="button" class="small danger" onclick="deleteAclEntry('${esc(a.id)}')">削除</button></td></tr>`;
       }).join('');
     }
 
     /**
-     * [saveAcl] 権限チェックボックスから 6 ビットのマスク値を算出し、ACL ルールを保存して一覧を再読み込みします。
+     * [startEditAcl] 登録済み ACL 一覧の「編集」ボタン押下時に対象エントリをフォームへ読み込み編集モードへ切り替えます。
+     * @param {string} id - 編集対象の ACL ルール ID
+     * @returns {void} なし
+     */
+    function startEditAcl(id) {
+      const entry = cachedAcls.find(x => x.id === id);
+      if (!entry) return;
+      clearAclFormMessages();
+      editingAclId = entry.id;
+
+      document.getElementById('acl-path').value = entry.virtualPathPrefix || '/';
+      const normType = String(entry.principalType || '').toLowerCase() === 'group' ? 'Group' : 'User';
+      const selectValue = `${normType}|${entry.principalId}`;
+      const sel = document.getElementById('acl-principal-select');
+      if (!Array.from(sel.options).some(o => o.value === selectValue)) {
+        const fallbackLabel = principalNameMap[`${normType}:${entry.principalId}`] || `[${normType === 'Group' ? 'グループ' : 'ユーザー'}] ${entry.principalId}`;
+        const opt = document.createElement('option');
+        opt.value = selectValue;
+        opt.textContent = fallbackLabel;
+        sel.appendChild(opt);
+      }
+      sel.value = selectValue;
+      onSelectAclPrincipal();
+
+      document.getElementById('acl-effect').value = String(entry.effect || '').toLowerCase() === 'deny' ? 'Deny' : 'Allow';
+      const mask = Number(entry.permissionsMask || 0);
+      document.getElementById('p-read').checked = (mask & 1) !== 0;
+      document.getElementById('p-list').checked = (mask & 2) !== 0;
+      document.getElementById('p-write').checked = (mask & 4) !== 0;
+      document.getElementById('p-del').checked = (mask & 8) !== 0;
+      document.getElementById('p-ren').checked = (mask & 16) !== 0;
+      document.getElementById('p-mkdir').checked = (mask & 32) !== 0;
+
+      document.getElementById('acl-form-title').textContent = 'ACL 編集';
+      document.getElementById('btn-acl-submit').textContent = 'ACL 更新';
+      document.getElementById('btn-acl-cancel').classList.remove('hidden');
+    }
+
+    /**
+     * [cancelEditAcl] ACL 編集モードを終了し、フォーム表示を「ACL 追加」モードへ戻します。
+     * @param {boolean} [clearFeedback=true] - 呼び出し時に成功・エラー通知もクリアするかどうか
+     * @returns {void} なし
+     */
+    function cancelEditAcl(clearFeedback = true) {
+      editingAclId = null;
+      document.getElementById('acl-form-title').textContent = 'ACL 追加';
+      document.getElementById('btn-acl-submit').textContent = 'ACL 追加';
+      document.getElementById('btn-acl-cancel').classList.add('hidden');
+      document.getElementById('acl-effect').value = 'Allow';
+      document.getElementById('p-read').checked = true;
+      document.getElementById('p-list').checked = true;
+      document.getElementById('p-write').checked = false;
+      document.getElementById('p-del').checked = false;
+      document.getElementById('p-ren').checked = false;
+      document.getElementById('p-mkdir').checked = false;
+      renderInlineErrorBox('acl-form-error', []);
+      if (clearFeedback) renderInlineFeedbackBox('acl-form-feedback', '');
+    }
+
+    /**
+     * [saveAcl] フォーム入力を検証し、新規 ACL 追加または編集中 ACL の更新を API へ送信します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note p-read/p-list/p-write/p-del/p-ren/p-mkdir の各チェックボックス状態を使用します
+     * @note 重複エラー（409 Conflict）や検証エラーはインラインエラーボックスへ日本語で表示します
      */
     async function saveAcl() {
+      clearAclFormMessages();
+      const virtualPathPrefix = v('acl-path').trim();
       const principalId = v('acl-pid').trim();
+      const errors = [];
+      if (!isValidClientVirtualPath(virtualPathPrefix)) {
+        errors.push('対象仮想パスは "/" から始まる有効なパスを指定してください。');
+      }
       if (!principalId) {
-        out('acl-save-out', '対象ユーザー・グループを選択してください。');
+        errors.push('対象ユーザー・グループを選択してください。');
+      }
+      if (errors.length > 0) {
+        showAclFormError(errors);
         return;
       }
+
       let mask = 0;
       if (document.getElementById('p-read').checked) mask |= 1;
       if (document.getElementById('p-list').checked) mask |= 2;
@@ -5298,12 +5526,58 @@
       if (document.getElementById('p-del').checked) mask |= 8;
       if (document.getElementById('p-ren').checked) mask |= 16;
       if (document.getElementById('p-mkdir').checked) mask |= 32;
-      const r = await api('/api/v1/acls', 'PUT', {
-        virtualPathPrefix: v('acl-path'), principalType: v('acl-ptype'), principalId,
-        effect: v('acl-effect'), permissionsMask: mask, inheritToChildren: true
-      });
-      out('acl-save-out', r.data);
+
+      const payload = {
+        virtualPathPrefix,
+        principalType: v('acl-ptype'),
+        principalId,
+        effect: v('acl-effect'),
+        permissionsMask: mask,
+        inheritToChildren: true
+      };
+      const isEdit = Boolean(editingAclId);
+      const r = isEdit
+        ? await api(`/api/v1/acls/${encodeURIComponent(editingAclId)}`, 'PUT', payload)
+        : await api('/api/v1/acls', 'POST', payload);
+
+      if (!r.ok) {
+        showAclFormError(extractApiErrorList(r));
+        return;
+      }
+
+      cancelEditAcl(false);
       await loadAcls();
+      showAclFormFeedback(isEdit ? 'ACL ルールを更新しました。' : 'ACL ルールを追加しました。');
+    }
+
+    /**
+     * [deleteAclEntry] 指定された ID の ACL ルールを確認ダイアログのうえで削除し一覧を更新します。
+     * @param {string} id - 削除対象の ACL ルール ID
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function deleteAclEntry(id) {
+      const entry = cachedAcls.find(x => x.id === id);
+      if (!entry) return;
+      const normType = String(entry.principalType || '').toLowerCase() === 'group' ? 'Group' : 'User';
+      const label = principalNameMap[`${normType}:${entry.principalId}`]
+        || principalNameMap[`${entry.principalType}:${entry.principalId}`]
+        || `[${normType === 'Group' ? 'グループ' : 'ユーザー'}] ${entry.principalId}`;
+      if (!confirm(`仮想パス '${entry.virtualPathPrefix}' の対象 '${label}' の ACL を削除しますか？`)) {
+        return;
+      }
+
+      clearAclFormMessages();
+      const r = await api(`/api/v1/acls/${encodeURIComponent(id)}`, 'DELETE');
+      if (!r.ok) {
+        showAclFormError(extractApiErrorList(r));
+        return;
+      }
+
+      if (editingAclId === id) {
+        cancelEditAcl(false);
+      }
+      await loadAcls();
+      showAclFormFeedback('ACL ルールを削除しました。');
     }
 
     let cachedQuotas = [];

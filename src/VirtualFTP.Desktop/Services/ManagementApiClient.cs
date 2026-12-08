@@ -195,6 +195,11 @@ public sealed record DesktopQuota(
     DateTimeOffset? UpdatedAtUtc = null);
 
 /// <summary>
+/// マウント先ストレージ接続テスト API（POST /api/v1/mounts/test-connection）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopMountTestResult(bool Success, string Message);
+
+/// <summary>
 /// 一時ファイル手動 GC 実行結果のサマリーを表すレコードです。
 /// </summary>
 public sealed record DesktopTempGcResult(
@@ -1949,6 +1954,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     public async Task<bool> UpdateMountDetailedAsync(Guid mountId, DesktopMountUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
+        LastErrorMessages = [];
         string[] paths = req.RootPathOrConfig.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         HttpResponseMessage resp = await httpClient.PutAsJsonAsync($"/api/v1/mounts/{mountId}", new
         {
@@ -1971,10 +1977,57 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// [TestMountConnectionDetailedAsync] 指定された物理パスの接続・到達可能性テストを実行し、構造化結果と日本語メッセージを返します。
+    /// </summary>
+    /// <param name="rootPathOrConfig">検証対象の物理パス文字列。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功フラグとメッセージを含む <see cref="DesktopMountTestResult"/>。</returns>
+    public async Task<DesktopMountTestResult> TestMountConnectionDetailedAsync(
+        string rootPathOrConfig,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
+            "/api/v1/mounts/test-connection",
+            new { providerType = "Local", rootPathOrConfig },
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return new DesktopMountTestResult(false, LastErrorMessage ?? "接続テストに失敗しました。");
+        }
+
+        try
+        {
+            DesktopMountTestResult? dto = JsonSerializer.Deserialize<DesktopMountTestResult>(body, s_jsonOpts);
+            if (dto is not null)
+            {
+                if (!dto.Success && !string.IsNullOrWhiteSpace(dto.Message))
+                {
+                    LastErrorMessage = dto.Message;
+                    LastErrorMessages = [dto.Message];
+                }
+                return dto;
+            }
+        }
+        catch (JsonException)
+        {
+            // Fall through to generic failure result below.
+        }
+
+        return new DesktopMountTestResult(false, "接続テスト結果の解析に失敗しました。");
     }
 
     /// <summary>
@@ -1987,7 +2040,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// 注意点：特になし。
     /// </remarks>
     public async Task<bool> TestMountConnectionAsync(string rootPathOrConfig, CancellationToken ct = default) =>
-        (await httpClient.PostAsJsonAsync("/api/v1/mounts/test-connection", new { providerType = "Local", rootPathOrConfig }, ct)).IsSuccessStatusCode;
+        (await TestMountConnectionDetailedAsync(rootPathOrConfig, ct)).Success;
 
     /// <summary>
     /// [DeleteMountAsync] 指定されたマウントポイントを削除します。
@@ -1998,8 +2051,20 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public async Task<bool> DeleteMountAsync(Guid mountId, CancellationToken ct = default) =>
-        (await httpClient.DeleteAsync($"/api/v1/mounts/{mountId}", ct)).IsSuccessStatusCode;
+    public async Task<bool> DeleteMountAsync(Guid mountId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await httpClient.DeleteAsync($"/api/v1/mounts/{mountId}", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// [GetAclsAsync] 登録されている ACL ルールの一覧を取得します。
@@ -2013,6 +2078,107 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         await httpClient.GetFromJsonAsync<List<DesktopAclEntry>>("/api/v1/acls", ct) ?? [];
 
     /// <summary>
+    /// [CreateAclAsync] 重複検査付きで新規 ACL ルールを作成します（POST /api/v1/acls）。
+    /// </summary>
+    /// <param name="virtualPathPrefix">対象となる仮想パスプレフィックス。</param>
+    /// <param name="principalType">プリンシパル種別（User または Group）。</param>
+    /// <param name="principalId">ユーザーまたはグループの識別子。</param>
+    /// <param name="effect">ルール効果（Allow または Deny）。</param>
+    /// <param name="permissionsMask">VfsPermission ビットマスク値。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>作成が成功した場合は true、失敗（400/409 等）した場合は false。</returns>
+    public async Task<bool> CreateAclAsync(
+        string virtualPathPrefix,
+        string principalType,
+        Guid principalId,
+        string effect,
+        int permissionsMask,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await httpClient.PostAsJsonAsync("/api/v1/acls", new
+        {
+            virtualPathPrefix,
+            principalType,
+            principalId,
+            effect,
+            permissionsMask,
+            inheritToChildren = true,
+        }, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// [UpdateAclAsync] 指定された ID の ACL ルールを更新します（PUT /api/v1/acls/{id}）。
+    /// </summary>
+    /// <param name="aclId">更新対象の ACL ルール ID。</param>
+    /// <param name="virtualPathPrefix">対象となる仮想パスプレフィックス。</param>
+    /// <param name="principalType">プリンシパル種別（User または Group）。</param>
+    /// <param name="principalId">ユーザーまたはグループの識別子。</param>
+    /// <param name="effect">ルール効果（Allow または Deny）。</param>
+    /// <param name="permissionsMask">VfsPermission ビットマスク値。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新が成功した場合は true、それ以外は false。</returns>
+    public async Task<bool> UpdateAclAsync(
+        Guid aclId,
+        string virtualPathPrefix,
+        string principalType,
+        Guid principalId,
+        string effect,
+        int permissionsMask,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await httpClient.PutAsJsonAsync($"/api/v1/acls/{aclId:D}", new
+        {
+            virtualPathPrefix,
+            principalType,
+            principalId,
+            effect,
+            permissionsMask,
+            inheritToChildren = true,
+        }, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// [DeleteAclAsync] 指定された ID の ACL ルールを削除します（DELETE /api/v1/acls/{id}）。
+    /// </summary>
+    /// <param name="aclId">削除対象の ACL ルール ID。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除が成功した場合は true、それ以外は false。</returns>
+    public async Task<bool> DeleteAclAsync(Guid aclId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await httpClient.DeleteAsync($"/api/v1/acls/{aclId:D}", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// [UpsertAclAsync] 仮想パスとプリンシパルに対する ACL ルールを作成または更新します。
     /// </summary>
     /// <param name="virtualPathPrefix">対象となる仮想パスプレフィックス。</param>
@@ -2021,6 +2187,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="effect">ルール効果（Allow または Deny）。</param>
     /// <param name="permissionsMask">VfsPermission ビットマスク値。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="failOnDuplicate">重複時に 409 Conflict で拒否する場合は true。</param>
     /// <returns>登録・更新が成功した場合は true、それ以外は false。</returns>
     /// <remarks>
     /// 注意点：inheritToChildren は常に true として送信されます。
@@ -2031,8 +2198,12 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         Guid principalId,
         string effect,
         int permissionsMask,
-        CancellationToken ct = default) =>
-        (await httpClient.PutAsJsonAsync("/api/v1/acls", new
+        CancellationToken ct = default,
+        bool failOnDuplicate = false)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await httpClient.PutAsJsonAsync("/api/v1/acls", new
         {
             virtualPathPrefix,
             principalType,
@@ -2040,7 +2211,17 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             effect,
             permissionsMask,
             inheritToChildren = true,
-        }, ct)).IsSuccessStatusCode;
+            failOnDuplicate,
+        }, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// [GetQuotasAsync] 設定されているクォータの一覧を取得します。

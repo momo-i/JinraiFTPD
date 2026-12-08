@@ -56,6 +56,7 @@ public static class ManagementApiExtensions
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<AdminUserManagementService>();
         services.AddScoped<FtpGroupManagementService>();
+        services.AddScoped<VfsAclManagementService>();
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();

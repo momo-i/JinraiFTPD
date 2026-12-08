@@ -769,6 +769,12 @@
             <Border Grid.Column="1" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
               <StackPanel Spacing="8">
                 <TextBlock Text="選択中の仮想パス詳細設定" FontWeight="SemiBold" />
+                <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasVfsDetailError}">
+                  <TextBlock Text="{Binding VfsDetailErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+                <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasVfsDetailFeedback}">
+                  <TextBlock Text="{Binding VfsDetailFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+                </Border>
                 <TextBlock Text="物理的なパス(; 区切りで複数指定可):" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                   <TextBox Grid.Column="0" Watermark="例: D:\document;E:\document;G:\wordfile\docs" Text="{Binding VfsPhysicalPathsText}" />
@@ -921,6 +927,13 @@
           <!-- Collapsible / Bottom Individual Detailed ACL Section -->
           <Expander Header="個別ユーザー・グループ詳細 ACL 設定(基本アクセス権より優先)" IsExpanded="False">
             <StackPanel Spacing="8" Margin="0,8,0,0">
+              <TextBlock Text="{Binding AclFormTitle}" FontWeight="SemiBold" FontSize="14" />
+              <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasAclError}">
+                <TextBlock Text="{Binding AclErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasAclFeedback}">
+                <TextBlock Text="{Binding AclFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+              </Border>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <ComboBox Width="240" PlaceholderText="マウント候補を選択" ItemsSource="{Binding MountVirtualPaths}" SelectedItem="{Binding SelectedMountPath}" />
                 <TextBox Width="320" Watermark="対象仮想パス (/)" Text="{Binding AclMatrix.SelectedVirtualPath}" />
@@ -936,7 +949,7 @@
                 </ComboBox>
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="10">
-                <TextBox Width="90" Watermark="Allow / Deny" Text="{Binding AclEffect}" />
+                <ComboBox Width="110" ItemsSource="{Binding AclEffectOptions}" SelectedItem="{Binding AclEffect}" />
                 <CheckBox Content="Read" IsChecked="{Binding AclMatrix.AllowRead}" />
                 <CheckBox Content="List" IsChecked="{Binding AclMatrix.AllowList}" />
                 <CheckBox Content="Write" IsChecked="{Binding AclMatrix.AllowWrite}" />
@@ -945,27 +958,52 @@
                 <CheckBox Content="CreateDir" IsChecked="{Binding AclMatrix.AllowCreateDir}" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="ACL 保存" Command="{Binding SaveAclCommand}" IsEnabled="{Binding CanOperate}" />
+                <Button Content="{Binding AclSubmitButtonText}" Command="{Binding SaveAclCommand}" IsEnabled="{Binding CanOperate}" />
+                <Button Content="キャンセル" Command="{Binding CancelEditAclCommand}" IsVisible="{Binding IsEditingAcl}" />
                 <Button Content="ACL 一覧再読込" Command="{Binding LoadAclsCommand}" />
               </StackPanel>
+              <Border BorderBrush="#EF4444" BorderThickness="1" Background="#450A0A" CornerRadius="6" Padding="10" IsVisible="{Binding HasPendingDeleteAcl}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding PendingDeleteAclPrompt}" Foreground="#FECACA" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button Content="はい、削除する" Command="{Binding ConfirmDeleteAclCommand}" Background="#DC2626" Foreground="#FFFFFF" />
+                  <Button Content="キャンセル" Command="{Binding CancelDeleteAclCommand}" />
+                </StackPanel>
+              </Border>
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
                 <Grid RowDefinitions="Auto,*">
                   <Border Grid.Row="0" Background="#0B1220" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
-                    <Grid ColumnDefinitions="180,340,80,80" ColumnSpacing="8">
+                    <Grid ColumnDefinitions="160,*,80,80,140" ColumnSpacing="8">
                       <TextBlock Grid.Column="0" Text="仮想パス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                       <TextBlock Grid.Column="1" Text="対象ユーザー・グループ" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                       <TextBlock Grid.Column="2" Text="効果" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                       <TextBlock Grid.Column="3" Text="権限マスク" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="4" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                     </Grid>
                   </Border>
                   <ListBox Grid.Row="1" ItemsSource="{Binding AclDisplayEntries}" Height="180">
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="vm:AclDisplayEntry">
-                        <Grid ColumnDefinitions="180,340,80,80" ColumnSpacing="8">
+                        <Grid ColumnDefinitions="160,*,80,80,140" ColumnSpacing="8">
                           <TextBlock Grid.Column="0" Text="{Binding VirtualPathPrefix}" FontWeight="SemiBold" VerticalAlignment="Center" />
                           <TextBlock Grid.Column="1" Text="{Binding PrincipalLabel}" VerticalAlignment="Center" />
                           <TextBlock Grid.Column="2" Text="{Binding Effect}" VerticalAlignment="Center" />
                           <TextBlock Grid.Column="3" Text="{Binding PermissionsMask, StringFormat='Mask: {0}'}" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button Content="編集"
+                                    Padding="8,3"
+                                    FontSize="11"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).StartEditAclCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Content="削除"
+                                    Padding="8,3"
+                                    FontSize="11"
+                                    Background="#991B1B"
+                                    Foreground="#FFFFFF"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteAclCommand}"
+                                    CommandParameter="{Binding}" />
+                          </StackPanel>
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>

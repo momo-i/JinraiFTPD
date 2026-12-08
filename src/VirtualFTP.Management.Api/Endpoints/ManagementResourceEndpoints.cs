@@ -683,15 +683,12 @@ public static class ManagementResourceEndpoints
             return Results.Ok(ToMountDto(entity));
         });
 
-        group.MapPost("/mounts/test-connection", (MountTestRequest req, HttpContext http) =>
+        group.MapPost("/mounts/test-connection", (MountTestRequest req, VfsAclManagementService vfsAclMgmt, HttpContext http) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            string[] paths = (req.RootPathOrConfig ?? string.Empty)
-                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            bool ok = paths.Length > 0 && paths.All(p => !InputSanitizer.ContainsControlCharacters(p));
-            return Results.Ok(new MountTestResponse(ok, ok ? $"Mount target(s) reachable ({paths.Length} path(s))." : "Invalid mount path."));
+            return Results.Ok(vfsAclMgmt.TestMountConnection(req));
         });
 
         group.MapDelete("/mounts/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
@@ -709,36 +706,88 @@ public static class ManagementResourceEndpoints
         });
 
         // ACLs & Quotas
-        group.MapGet("/acls", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        group.MapGet("/acls", async (HttpContext http, VfsAclManagementService vfsAclMgmt, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            List<AclEntryEntity> acls = await db.AclEntries.AsNoTracking().ToListAsync(ct);
-            return Results.Ok(acls.Select(a => new AclEntryDto(a.Id, a.VirtualPathPrefix, a.PrincipalType, a.PrincipalId, a.Effect, a.PermissionsMask, a.InheritToChildren)));
+            return Results.Ok(await vfsAclMgmt.ListAsync(ct));
         });
 
-        group.MapPut("/acls", async (AclUpsertRequest req, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        group.MapPost("/acls", async (
+            AclUpsertRequest req,
+            VfsAclManagementService vfsAclMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            if (!InputSanitizer.IsValidVirtualPath(req.VirtualPathPrefix))
-                return Results.BadRequest(new { error = "Invalid virtual path prefix." });
+            AdminOperationResult<AclEntryDto> res = await vfsAclMgmt.CreateAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                allowOverwrite: false,
+                ct);
+            return ToAdminOperationResult(res, dto => Results.Created($"/api/v1/acls/{dto.Id}", dto));
+        });
 
-            var entity = new AclEntryEntity
-            {
-                Id = Guid.CreateVersion7(),
-                VirtualPathPrefix = InputSanitizer.TrimText(req.VirtualPathPrefix),
-                PrincipalType = InputSanitizer.TrimText(req.PrincipalType),
-                PrincipalId = req.PrincipalId,
-                Effect = InputSanitizer.TrimText(req.Effect),
-                PermissionsMask = req.PermissionsMask,
-                InheritToChildren = req.InheritToChildren,
-            };
-            db.AclEntries.Add(entity);
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(new AclEntryDto(entity.Id, entity.VirtualPathPrefix, entity.PrincipalType, entity.PrincipalId, entity.Effect, entity.PermissionsMask, entity.InheritToChildren));
+        group.MapPut("/acls", async (
+            AclUpsertRequest req,
+            VfsAclManagementService vfsAclMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<AclEntryDto> res = await vfsAclMgmt.CreateAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                allowOverwrite: !req.FailOnDuplicate,
+                ct);
+            return ToAdminOperationResult(
+                res,
+                dto => res.StatusCode == StatusCodes.Status200OK
+                    ? Results.Ok(dto)
+                    : Results.Created($"/api/v1/acls/{dto.Id}", dto));
+        });
+
+        group.MapPut("/acls/{id:guid}", async (
+            Guid id,
+            AclUpsertRequest req,
+            VfsAclManagementService vfsAclMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<AclEntryDto> res = await vfsAclMgmt.UpdateAsync(
+                id,
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapDelete("/acls/{id:guid}", async (
+            Guid id,
+            VfsAclManagementService vfsAclMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<bool> res = await vfsAclMgmt.DeleteAsync(
+                id,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, _ => Results.NoContent());
         });
 
         group.MapGet("/quotas", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>

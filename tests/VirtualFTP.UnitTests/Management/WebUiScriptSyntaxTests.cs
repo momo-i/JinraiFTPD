@@ -179,6 +179,24 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("[ユーザー] ${esc(u.username)}</option>");
         combined.Should().Contain("[グループ] ${esc(g.name)}</option>");
         combined.Should().Contain("現在のフォルダを追加する場合は「追加」を押してください");
+
+        // UI 文言・機能調整（第 7 回）: SCR-030 接続テストカード上部バナー・ACL 生 JSON 廃止・編集/削除操作列
+        html.Should().NotContain("id=\"vfs-op-msg\"");
+        html.Should().NotContain("id=\"acl-save-out\"");
+        html.Should().Contain("id=\"vfs-detail-error\"");
+        html.Should().Contain("id=\"vfs-detail-feedback\"");
+        html.Should().Contain("id=\"acl-form-error\"");
+        html.Should().Contain("id=\"acl-form-feedback\"");
+        html.Should().Contain("id=\"btn-acl-submit\"");
+        html.Should().Contain(">ACL 追加</button>");
+        html.Should().NotContain(">ACL 保存</button>");
+        html.Should().Contain("<thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th><th>操作</th></tr></thead>");
+        combined.Should().Contain("function showVfsDetailError(");
+        combined.Should().Contain("function showVfsDetailFeedback(");
+        combined.Should().Contain("function startEditAcl(");
+        combined.Should().Contain("function cancelEditAcl(");
+        combined.Should().Contain("function deleteAclEntry(");
+        combined.Should().Contain("ACL 更新");
     }
 
     /// <summary>

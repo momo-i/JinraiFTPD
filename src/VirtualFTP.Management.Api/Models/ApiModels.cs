@@ -439,7 +439,8 @@ public sealed record AclUpsertRequest(
     Guid PrincipalId,
     string Effect,
     int PermissionsMask,
-    bool InheritToChildren);
+    bool InheritToChildren,
+    bool FailOnDuplicate = false);
 
 /// <summary>
 /// [QuotaDto] ディスククォータ設定および使用量を表す DTO レコードです。

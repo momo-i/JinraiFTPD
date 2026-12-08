@@ -1118,13 +1118,13 @@ public sealed class DesktopViewModelTests
                 });
             }
 
-            if (path == "/api/v1/acls" && req.Method == HttpMethod.Put)
+            if (path == "/api/v1/acls" && (req.Method == HttpMethod.Post || req.Method == HttpMethod.Put))
             {
                 string body = req.Content?.ReadAsStringAsync().Result ?? "{}";
                 using var doc = System.Text.Json.JsonDocument.Parse(body);
                 postedPrincipalType = doc.RootElement.GetProperty("principalType").GetString();
                 postedPrincipalId = doc.RootElement.GetProperty("principalId").GetString();
-                return JsonResponse(HttpStatusCode.OK, new { ok = true });
+                return JsonResponse(HttpStatusCode.Created, new { ok = true });
             }
 
             return JsonResponse(HttpStatusCode.OK, new { ok = true });
@@ -1160,6 +1160,184 @@ public sealed class DesktopViewModelTests
         vm.FolderBrowserCurrentPath = @"C:\EmptyFolder";
         vm.FolderBrowserEmptyHint.Should().Be("サブフォルダがありません(現在のフォルダを追加する場合は「追加」を押してください)");
         vm.FolderBrowserEmptyHint.Should().NotContain("OK(追加)");
+    }
+
+    /// <summary>
+    /// [UI018_Scr030_MountTestAndAclCrudEditDelete]
+    /// SCR-030 の接続テスト結果のカード上部通知、ACL 追加・重複 409 インラインエラー、一覧からの編集・更新・キャンセル・削除を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI018_Scr030_MountTestAndAclCrudEditDelete()
+    {
+        Guid aliceId = Guid.NewGuid();
+        Guid adminsId = Guid.NewGuid();
+        var acls = new List<DesktopAclEntry>
+        {
+            new(Guid.NewGuid(), "/docs", "User", aliceId, "Allow", 3),
+        };
+        string? lastAclCall = null;
+        Guid? deletedAclId = null;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/mounts/test-connection" && req.Method == HttpMethod.Post)
+            {
+                string body = req.Content?.ReadAsStringAsync().Result ?? "{}";
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                string rootPath = doc.RootElement.GetProperty("rootPathOrConfig").GetString() ?? "";
+                bool isFail = rootPath.Contains(@"Z:\missing", StringComparison.OrdinalIgnoreCase);
+                return JsonResponse(HttpStatusCode.OK, isFail
+                    ? new DesktopMountTestResult(false, @"接続テストに失敗しました。到達できないパスがあります(1 件): Z:\missing: ディレクトリが存在しないか到達できません")
+                    : new DesktopMountTestResult(true, "接続テストに成功しました。1 件のパスに到達可能です。"));
+            }
+
+            if (path == "/api/v1/users" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpUser(aliceId, "alice", true, "/", 0, [adminsId], "Normal"),
+                });
+            }
+
+            if (path == "/api/v1/groups" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpGroup(adminsId, "ftp-admins", "管理グループ", true),
+                });
+            }
+
+            if (path == "/api/v1/mounts" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+
+            if (path == "/api/v1/acls" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, acls);
+            }
+
+            if (path == "/api/v1/acls" && req.Method == HttpMethod.Post)
+            {
+                lastAclCall = "POST";
+                string body = req.Content?.ReadAsStringAsync().Result ?? "{}";
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                string vp = doc.RootElement.GetProperty("virtualPathPrefix").GetString() ?? "/";
+                string ptype = doc.RootElement.GetProperty("principalType").GetString() ?? "User";
+                Guid pid = doc.RootElement.GetProperty("principalId").GetGuid();
+                string effect = doc.RootElement.GetProperty("effect").GetString() ?? "Allow";
+                int mask = doc.RootElement.GetProperty("permissionsMask").GetInt32();
+
+                if (acls.Any(a => a.VirtualPathPrefix == vp && a.PrincipalType == ptype && a.PrincipalId == pid))
+                {
+                    return JsonResponse(HttpStatusCode.Conflict, new
+                    {
+                        error = "同じ仮想パスと対象ユーザー・グループの ACL はすでに登録されています。変更する場合は一覧から「編集」を行ってください。",
+                        errors = new[] { "同じ仮想パスと対象ユーザー・グループの ACL はすでに登録されています。変更する場合は一覧から「編集」を行ってください。" },
+                    });
+                }
+
+                var created = new DesktopAclEntry(Guid.NewGuid(), vp, ptype, pid, effect, mask);
+                acls.Add(created);
+                return JsonResponse(HttpStatusCode.Created, created);
+            }
+
+            if (path.StartsWith("/api/v1/acls/", StringComparison.Ordinal) && req.Method == HttpMethod.Put)
+            {
+                lastAclCall = "PUT";
+                Guid id = Guid.Parse(path["/api/v1/acls/".Length..]);
+                string body = req.Content?.ReadAsStringAsync().Result ?? "{}";
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                string vp = doc.RootElement.GetProperty("virtualPathPrefix").GetString() ?? "/";
+                string ptype = doc.RootElement.GetProperty("principalType").GetString() ?? "User";
+                Guid pid = doc.RootElement.GetProperty("principalId").GetGuid();
+                string effect = doc.RootElement.GetProperty("effect").GetString() ?? "Allow";
+                int mask = doc.RootElement.GetProperty("permissionsMask").GetInt32();
+
+                int idx = acls.FindIndex(a => a.Id == id);
+                acls[idx] = new DesktopAclEntry(id, vp, ptype, pid, effect, mask);
+                return JsonResponse(HttpStatusCode.OK, acls[idx]);
+            }
+
+            if (path.StartsWith("/api/v1/acls/", StringComparison.Ordinal) && req.Method == HttpMethod.Delete)
+            {
+                lastAclCall = "DELETE";
+                deletedAclId = Guid.Parse(path["/api/v1/acls/".Length..]);
+                acls.RemoveAll(a => a.Id == deletedAclId.Value);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 接続テスト成功・失敗が選択中詳細設定カード上部バナーへ表示されること
+        vm.VfsPhysicalPathsText = @"C:\data";
+        await vm.TestVfsMountCommand.ExecuteAsync(null);
+        vm.HasVfsDetailFeedback.Should().BeTrue();
+        vm.HasVfsDetailError.Should().BeFalse();
+        vm.VfsDetailFeedbackMessage.Should().Contain("接続テストに成功しました");
+
+        vm.VfsPhysicalPathsText = @"Z:\missing";
+        await vm.TestVfsMountCommand.ExecuteAsync(null);
+        vm.HasVfsDetailFeedback.Should().BeFalse();
+        vm.HasVfsDetailError.Should().BeTrue();
+        vm.VfsDetailErrorMessage.Should().Contain("接続テストに失敗しました");
+
+        // 2) ACL 初期読込後、既定状態は「ACL 追加」であること
+        await vm.LoadAclsCommand.ExecuteAsync(null);
+        vm.AclFormTitle.Should().Be("ACL 追加");
+        vm.AclSubmitButtonText.Should().Be("ACL 追加");
+        vm.IsEditingAcl.Should().BeFalse();
+
+        // 3) 重複登録時は 409 エラーがインライン赤枠へ表示されること
+        vm.AclMatrix.SelectedVirtualPath = "/docs";
+        vm.SelectedAclPrincipal = vm.AclPrincipals.First(p => p.PrincipalId == aliceId);
+        await vm.SaveAclCommand.ExecuteAsync(null);
+        lastAclCall.Should().Be("POST");
+        vm.HasAclError.Should().BeTrue();
+        vm.AclErrorMessage.Should().Contain("すでに登録されています");
+
+        // 4) 一覧から「編集」すると「ACL 編集」「ACL 更新」へ切り替わり、更新・キャンセルできること
+        AclDisplayEntry firstEntry = vm.AclDisplayEntries.Single();
+        vm.StartEditAclCommand.Execute(firstEntry);
+        vm.IsEditingAcl.Should().BeTrue();
+        vm.AclFormTitle.Should().Be("ACL 編集");
+        vm.AclSubmitButtonText.Should().Be("ACL 更新");
+        vm.AclEffect = "Deny";
+        vm.AclMatrix.AllowWrite = true;
+        await vm.SaveAclCommand.ExecuteAsync(null);
+        lastAclCall.Should().Be("PUT");
+        vm.IsEditingAcl.Should().BeFalse();
+        vm.AclSubmitButtonText.Should().Be("ACL 追加");
+        vm.HasAclFeedback.Should().BeTrue();
+        vm.AclFeedbackMessage.Should().Contain("更新しました");
+        vm.AclDisplayEntries.Single().Effect.Should().Be("Deny");
+        vm.AclDisplayEntries.Single().PermissionsMask.Should().Be(7);
+
+        vm.StartEditAclCommand.Execute(vm.AclDisplayEntries.Single());
+        vm.CancelEditAclCommand.Execute(null);
+        vm.IsEditingAcl.Should().BeFalse();
+
+        // 5) 削除確認パネル経由で ACL を削除できること
+        AclDisplayEntry toDelete = vm.AclDisplayEntries.Single();
+        vm.RequestDeleteAclCommand.Execute(toDelete);
+        vm.HasPendingDeleteAcl.Should().BeTrue();
+        vm.PendingDeleteAclPrompt.Should().Contain("[ユーザー] alice");
+        await vm.ConfirmDeleteAclCommand.ExecuteAsync(null);
+        lastAclCall.Should().Be("DELETE");
+        deletedAclId.Should().Be(toDelete.Id);
+        vm.AclDisplayEntries.Should().BeEmpty();
+        vm.HasAclFeedback.Should().BeTrue();
+        vm.AclFeedbackMessage.Should().Contain("削除しました");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

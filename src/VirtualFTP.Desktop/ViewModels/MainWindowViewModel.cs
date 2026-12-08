@@ -62,14 +62,24 @@ public sealed record AclPrincipalOption(string PrincipalType, Guid PrincipalId, 
 /// <summary>
 /// [AclDisplayEntry] ACL一覧に表示するアクセス制御エントリを表します。
 /// </summary>
+/// <param name="Id">ACL ルール ID。</param>
 /// <param name="VirtualPathPrefix">対象の仮想パスプレフィックス。</param>
+/// <param name="PrincipalType">プリンシパル種別（User または Group）。</param>
+/// <param name="PrincipalId">プリンシパルの一意識別子。</param>
 /// <param name="PrincipalLabel">プリンシパル表示名。</param>
 /// <param name="Effect">適用効果（Allow または Deny）。</param>
 /// <param name="PermissionsMask">権限ビットマスク。</param>
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
-public sealed record AclDisplayEntry(string VirtualPathPrefix, string PrincipalLabel, string Effect, int PermissionsMask);
+public sealed record AclDisplayEntry(
+    Guid Id,
+    string VirtualPathPrefix,
+    string PrincipalType,
+    Guid PrincipalId,
+    string PrincipalLabel,
+    string Effect,
+    int PermissionsMask);
 
 /// <summary>
 /// [DesktopFtpGroupDisplay] グループ一覧表示用のFTPグループ情報を表します。
@@ -1079,6 +1089,61 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private string _aclEffect = "Allow";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasVfsDetailError))]
+    private string _vfsDetailErrorMessage = string.Empty;
+
+    /// <summary>SCR-030「選択中の仮想パス詳細設定」カード上部の赤枠エラー表示有無を取得します。</summary>
+    public bool HasVfsDetailError => !string.IsNullOrWhiteSpace(VfsDetailErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasVfsDetailFeedback))]
+    private string _vfsDetailFeedbackMessage = string.Empty;
+
+    /// <summary>SCR-030「選択中の仮想パス詳細設定」カード上部の緑枠通知表示有無を取得します。</summary>
+    public bool HasVfsDetailFeedback => !string.IsNullOrWhiteSpace(VfsDetailFeedbackMessage);
+
+    private bool _suppressVfsDetailMessageClear;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditingAcl), nameof(AclFormTitle), nameof(AclSubmitButtonText))]
+    private Guid? _editingAclId;
+
+    /// <summary>ACL フォームが既存ルールの編集モードであるかどうかを取得します。</summary>
+    public bool IsEditingAcl => EditingAclId.HasValue;
+
+    /// <summary>ACL フォーム見出し文字列（ACL 追加 / ACL 編集）を取得します。</summary>
+    public string AclFormTitle => IsEditingAcl ? "ACL 編集" : "ACL 追加";
+
+    /// <summary>ACL フォーム送信ボタン文字列（ACL 追加 / ACL 更新）を取得します。</summary>
+    public string AclSubmitButtonText => IsEditingAcl ? "ACL 更新" : "ACL 追加";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAclError))]
+    private string _aclErrorMessage = string.Empty;
+
+    /// <summary>SCR-030 ACL フォームの赤枠エラー表示有無を取得します。</summary>
+    public bool HasAclError => !string.IsNullOrWhiteSpace(AclErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAclFeedback))]
+    private string _aclFeedbackMessage = string.Empty;
+
+    /// <summary>SCR-030 ACL フォームの成功通知表示有無を取得します。</summary>
+    public bool HasAclFeedback => !string.IsNullOrWhiteSpace(AclFeedbackMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPendingDeleteAcl), nameof(PendingDeleteAclPrompt))]
+    private AclDisplayEntry? _pendingDeleteAcl;
+
+    /// <summary>ACL 削除確認パネルを表示するかどうかを取得します。</summary>
+    public bool HasPendingDeleteAcl => PendingDeleteAcl is not null;
+
+    /// <summary>ACL 削除確認パネルへ表示する確認文言を取得します。</summary>
+    public string PendingDeleteAclPrompt => PendingDeleteAcl is null
+        ? string.Empty
+        : $"仮想パス '{PendingDeleteAcl.VirtualPathPrefix}' の対象 '{PendingDeleteAcl.PrincipalLabel}' の ACL を削除しますか？";
 
     [ObservableProperty]
     private string _quotaPrincipalIdText = string.Empty;
@@ -2315,6 +2380,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<DesktopUserGridRow> UserGridRows { get; } = [];
     public ObservableCollection<string> DetailIpPatterns { get; } = [];
     public ObservableCollection<string> UserLevelOptions { get; } = ["Root", "Super", "Normal", "Guest"];
+    public ObservableCollection<string> AclEffectOptions { get; } = ["Allow", "Deny"];
     public ObservableCollection<DesktopMount> Mounts { get; } = [];
     public ObservableCollection<DesktopAclEntry> Acls { get; } = [];
     public ObservableCollection<AclDisplayEntry> AclDisplayEntries { get; } = [];
@@ -5645,6 +5711,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </remarks>
     partial void OnSelectedMountChanged(DesktopMount? value)
     {
+        if (!_suppressVfsDetailMessageClear)
+        {
+            ClearVfsDetailMessages();
+        }
         if (value is null) return;
         VfsPhysicalPathsText = !string.IsNullOrEmpty(value.RootPathOrConfig)
             ? value.RootPathOrConfig
@@ -5715,24 +5785,44 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Guid? prevId = SelectedMount?.Id;
         Mounts.Clear();
         foreach (DesktopMount item in list) Mounts.Add(item);
-        SelectedMount = (prevId is not null ? Mounts.FirstOrDefault(m => m.Id == prevId) : null) ?? Mounts.FirstOrDefault();
+        _suppressVfsDetailMessageClear = true;
+        try
+        {
+            SelectedMount = (prevId is not null ? Mounts.FirstOrDefault(m => m.Id == prevId) : null) ?? Mounts.FirstOrDefault();
+        }
+        finally
+        {
+            _suppressVfsDetailMessageClear = false;
+        }
         await LoadAclsAsync(ct);
         OperationFeedback = $"Loaded {Mounts.Count} mount(s).";
     });
 
     /// <summary>
-    /// [TestVfsMountAsync] 入力された物理パス文字列の接続・存在検証を管理APIへ問い合わせます。
+    /// [TestVfsMountAsync] 入力された物理パス文字列の接続・存在検証を管理APIへ問い合わせ、カード上部に結果を表示します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：結果は OperationFeedback へ通知されます。
+    /// 注意点：結果は VfsDetailFeedbackMessage / VfsDetailErrorMessage と OperationFeedback へ反映されます。
     /// </remarks>
     [RelayCommand]
     public Task TestVfsMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        bool ok = await _apiClient.TestMountConnectionAsync(VfsPhysicalPathsText, ct);
-        OperationFeedback = ok ? "マウント先パスは有効です。" : "マウント先パスが無効です。";
+        ClearVfsDetailMessages();
+        DesktopMountTestResult result = await _apiClient.TestMountConnectionDetailedAsync(VfsPhysicalPathsText, ct);
+        if (result.Success)
+        {
+            string msg = string.IsNullOrWhiteSpace(result.Message) ? "接続テストに成功しました。" : result.Message;
+            VfsDetailFeedbackMessage = msg;
+            OperationFeedback = msg;
+        }
+        else
+        {
+            string errMsg = string.IsNullOrWhiteSpace(result.Message) ? "接続テストに失敗しました。" : result.Message;
+            VfsDetailErrorMessage = FormatBulletLines([errMsg]);
+            OperationFeedback = errMsg;
+        }
     });
 
     /// <summary>
@@ -5747,6 +5837,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task SaveSelectedMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         if (SelectedMount is null) return;
+        ClearVfsDetailMessages();
         bool ok = await _apiClient.UpdateMountDetailedAsync(SelectedMount.Id, new DesktopMountUpsert(
             VfsVirtualPath.Trim(),
             VfsPhysicalPathsText.Trim(),
@@ -5762,8 +5853,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
             VfsUploadKbps,
             VfsEnforceReadOnCwdAndList), ct);
 
-        OperationFeedback = ok ? "仮想パス設定を保存しました。" : "仮想パス設定の保存に失敗しました。";
-        if (ok) await LoadMountsAsync(ct);
+        if (ok)
+        {
+            await LoadMountsAsync(ct);
+            VfsDetailFeedbackMessage = "仮想パス設定を保存しました。";
+            OperationFeedback = "仮想パス設定を保存しました。";
+        }
+        else
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "仮想パス設定の保存に失敗しました。"];
+            VfsDetailErrorMessage = FormatBulletLines(apiErrors);
+            OperationFeedback = apiErrors[0];
+        }
     });
 
     /// <summary>
@@ -5778,12 +5881,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task DeleteSelectedMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         if (SelectedMount is null) return;
+        ClearVfsDetailMessages();
         bool ok = await _apiClient.DeleteMountAsync(SelectedMount.Id, ct);
-        OperationFeedback = ok ? "仮想パスを削除しました。" : "仮想パスの削除に失敗しました。";
         if (ok)
         {
             SelectedMount = null;
             await LoadMountsAsync(ct);
+            VfsDetailFeedbackMessage = "仮想パスを削除しました。";
+            OperationFeedback = "仮想パスを削除しました。";
+        }
+        else
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "仮想パスの削除に失敗しました。"];
+            VfsDetailErrorMessage = FormatBulletLines(apiErrors);
+            OperationFeedback = apiErrors[0];
         }
     });
 
@@ -5947,49 +6060,231 @@ public sealed partial class MainWindowViewModel : ObservableObject
         foreach (DesktopAclEntry item in list)
         {
             Acls.Add(item);
-            string key = $"{item.PrincipalType}:{item.PrincipalId:D}";
-            string typeLabel = string.Equals(item.PrincipalType, "Group", StringComparison.OrdinalIgnoreCase)
-                ? "グループ"
-                : "ユーザー";
+            string normType = string.Equals(item.PrincipalType, "Group", StringComparison.OrdinalIgnoreCase)
+                ? "Group"
+                : "User";
+            string key = $"{normType}:{item.PrincipalId:D}";
+            string typeLabel = normType == "Group" ? "グループ" : "ユーザー";
             string label = nameMap.TryGetValue(key, out string? resolved)
                 ? resolved
                 : $"[{typeLabel}] {item.PrincipalId:D}";
-            AclDisplayEntries.Add(new AclDisplayEntry(item.VirtualPathPrefix, label, item.Effect, item.PermissionsMask));
+            AclDisplayEntries.Add(new AclDisplayEntry(
+                item.Id,
+                item.VirtualPathPrefix,
+                normType,
+                item.PrincipalId,
+                label,
+                item.Effect,
+                item.PermissionsMask));
         }
 
         OperationFeedback = $"ACL 設定を {Acls.Count} 件読み込みました。";
     });
 
     /// <summary>
-    /// [SaveAclAsync] 指定された対象ユーザー・グループとACLマトリクスの権限設定を管理APIへ登録・更新します。
+    /// [StartEditAcl] 登録済み ACL 一覧の「編集」操作から対象ルールを ACL フォームへ読み込みます。
+    /// </summary>
+    /// <param name="entry">編集対象の ACL 表示エントリ。</param>
+    [RelayCommand]
+    public void StartEditAcl(AclDisplayEntry? entry)
+    {
+        if (entry is null) return;
+        ClearAclMessages();
+        PendingDeleteAcl = null;
+        EditingAclId = entry.Id;
+        AclMatrix.SelectedVirtualPath = entry.VirtualPathPrefix;
+
+        AclPrincipalOption? matched = AclPrincipals.FirstOrDefault(p =>
+            string.Equals(p.PrincipalType, entry.PrincipalType, StringComparison.OrdinalIgnoreCase)
+            && p.PrincipalId == entry.PrincipalId);
+        if (matched is null)
+        {
+            matched = new AclPrincipalOption(entry.PrincipalType, entry.PrincipalId, entry.PrincipalLabel);
+            AclPrincipals.Add(matched);
+        }
+
+        SelectedAclPrincipal = matched;
+        AclPrincipalType = entry.PrincipalType;
+        AclPrincipalIdText = entry.PrincipalId.ToString("D");
+        AclEffect = string.Equals(entry.Effect, "Deny", StringComparison.OrdinalIgnoreCase) ? "Deny" : "Allow";
+        AclMatrix.LoadFromMask(entry.PermissionsMask);
+    }
+
+    /// <summary>
+    /// [CancelEditAcl] ACL 編集モードを終了して「ACL 追加」モードへ戻します。
+    /// </summary>
+    [RelayCommand]
+    public void CancelEditAcl()
+    {
+        EditingAclId = null;
+        AclEffect = "Allow";
+        AclMatrix.SelectedVirtualPath = SelectedMount?.VirtualPath ?? "/";
+        AclMatrix.LoadFromMask(3);
+        AclErrorMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// [SaveAclAsync] 指定された対象ユーザー・グループとACLマトリクスの権限設定を新規追加または更新します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     [RelayCommand]
     public Task SaveAclAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        ClearAclMessages();
+        PendingDeleteAcl = null;
+
         if (SelectedAclPrincipal is not null)
         {
             AclPrincipalType = SelectedAclPrincipal.PrincipalType;
             AclPrincipalIdText = SelectedAclPrincipal.PrincipalId.ToString("D");
         }
 
-        if (!Guid.TryParse(AclPrincipalIdText, out Guid pid))
+        var errors = new List<string>();
+        string vpath = (AclMatrix.SelectedVirtualPath ?? string.Empty).Trim();
+        if (!IsValidClientVirtualPath(vpath))
         {
-            OperationFeedback = "対象ユーザー・グループを選択してください。";
+            errors.Add("対象仮想パスは \"/\" から始まる有効なパスを指定してください。");
+        }
+
+        if (!Guid.TryParse(AclPrincipalIdText, out Guid pid) || pid == Guid.Empty)
+        {
+            errors.Add("対象ユーザー・グループを選択してください。");
+        }
+
+        if (errors.Count > 0)
+        {
+            AclErrorMessage = FormatBulletLines(errors);
+            OperationFeedback = errors[0];
             return;
         }
 
-        bool ok = await _apiClient.UpsertAclAsync(
-            AclMatrix.SelectedVirtualPath,
-            AclPrincipalType,
-            pid,
-            AclEffect,
-            AclMatrix.BuildPermissionsMask(),
-            ct);
-        OperationFeedback = ok ? "ACL 設定を保存しました。" : (_apiClient.LastErrorMessage ?? "ACL 設定の保存に失敗しました。");
-        if (ok) await LoadAclsAsync(ct);
+        bool isEdit = EditingAclId.HasValue;
+        bool ok = isEdit
+            ? await _apiClient.UpdateAclAsync(
+                EditingAclId!.Value,
+                vpath,
+                AclPrincipalType,
+                pid,
+                AclEffect,
+                AclMatrix.BuildPermissionsMask(),
+                ct)
+            : await _apiClient.CreateAclAsync(
+                vpath,
+                AclPrincipalType,
+                pid,
+                AclEffect,
+                AclMatrix.BuildPermissionsMask(),
+                ct);
+
+        if (!ok)
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "ACL 設定の保存に失敗しました。"];
+            AclErrorMessage = FormatBulletLines(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
+        }
+
+        if (isEdit)
+        {
+            CancelEditAcl();
+        }
+
+        await LoadAclsAsync(ct);
+        string feedback = isEdit ? "ACL ルールを更新しました。" : "ACL ルールを追加しました。";
+        AclFeedbackMessage = feedback;
+        OperationFeedback = feedback;
     });
+
+    /// <summary>
+    /// [RequestDeleteAcl] 指定された ACL エントリの削除確認パネルを表示します。
+    /// </summary>
+    /// <param name="entry">削除対象の ACL 表示エントリ。</param>
+    [RelayCommand]
+    public void RequestDeleteAcl(AclDisplayEntry? entry)
+    {
+        if (entry is null) return;
+        ClearAclMessages();
+        PendingDeleteAcl = entry;
+    }
+
+    /// <summary>
+    /// [CancelDeleteAcl] ACL 削除確認パネルを閉じます。
+    /// </summary>
+    [RelayCommand]
+    public void CancelDeleteAcl() => PendingDeleteAcl = null;
+
+    /// <summary>
+    /// [ConfirmDeleteAclAsync] 確認済みの ACL エントリを削除し、一覧を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task ConfirmDeleteAclAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (PendingDeleteAcl is null) return;
+        Guid targetId = PendingDeleteAcl.Id;
+        ClearAclMessages();
+
+        bool ok = await _apiClient.DeleteAclAsync(targetId, ct);
+        PendingDeleteAcl = null;
+        if (!ok)
+        {
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "ACL ルールの削除に失敗しました。"];
+            AclErrorMessage = FormatBulletLines(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
+        }
+
+        if (EditingAclId == targetId)
+        {
+            CancelEditAcl();
+        }
+
+        await LoadAclsAsync(ct);
+        const string feedback = "ACL ルールを削除しました。";
+        AclFeedbackMessage = feedback;
+        OperationFeedback = feedback;
+    });
+
+    private void ClearVfsDetailMessages()
+    {
+        VfsDetailErrorMessage = string.Empty;
+        VfsDetailFeedbackMessage = string.Empty;
+    }
+
+    private void ClearAclMessages()
+    {
+        AclErrorMessage = string.Empty;
+        AclFeedbackMessage = string.Empty;
+    }
+
+    private static string FormatBulletLines(IEnumerable<string> errors)
+    {
+        string[] lines = errors
+            .Select(e => (e ?? string.Empty).Trim().TrimStart('・', '•').Trim())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.Ordinal)
+            .Select(e => $"・{e}")
+            .ToArray();
+        return lines.Length == 0 ? string.Empty : string.Join("\n", lines);
+    }
+
+    private static bool IsValidClientVirtualPath(string pathText)
+    {
+        if (string.IsNullOrWhiteSpace(pathText)) return false;
+        string trimmed = pathText.Trim();
+        if (!trimmed.StartsWith('/') || trimmed.Contains('\\', StringComparison.Ordinal)) return false;
+        foreach (char c in trimmed)
+        {
+            if (c <= 0x1F || c == 0x7F) return false;
+        }
+        return !trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries).Any(s => s is "." or "..");
+    }
 
     /// <summary>
     /// [LoadQuotasAsync] Quota 一覧と FTP ユーザー／グループ一覧を取得し、対象選択肢と一覧テーブルを更新します。
