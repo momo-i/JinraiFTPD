@@ -236,6 +236,15 @@ public sealed partial class WebUiScriptSyntaxTests
         html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</h2>");
         html.Should().NotContain("SCR-050 ヘルプ / バージョン情報");
         html.Should().NotContain("SCR-050 バージョン &amp; システム情報");
+        html.Should().Contain("data-scr=\"SCR-044\"");
+        html.Should().Contain(">SCR-044 バックアップ &amp; リストア</button>");
+        html.Should().Contain(">SCR-044 バックアップ &amp; リストア</h2>");
+        html.Should().Contain("id=\"backup-export-error\"");
+        html.Should().Contain("id=\"backup-restore-error\"");
+        html.Should().Contain("executeBackupExport");
+        html.Should().Contain("previewBackupFile");
+        html.Should().Contain("confirmBackupRestore");
+        html.Should().Contain("scr !== 'SCR-044'");
     }
 
     /// <summary>

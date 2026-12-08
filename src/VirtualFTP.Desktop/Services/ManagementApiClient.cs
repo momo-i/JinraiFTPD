@@ -709,6 +709,44 @@ public sealed record DesktopTrafficHistory(
     IReadOnlyList<DesktopTrafficPoint> Points);
 
 /// <summary>
+/// 暗号化バックアップ成果物(.jfbak)のファイル名と UTF-8 本文を表すレコードです。
+/// </summary>
+public sealed record DesktopBackupExportResult(
+    string FileName,
+    string ContentUtf8);
+
+/// <summary>
+/// バックアッププレビューに含まれるカテゴリ概要を表すレコードです。
+/// </summary>
+public sealed record DesktopBackupCategorySummary(
+    string Key,
+    string DisplayName,
+    string CountSummary,
+    int ItemCount);
+
+/// <summary>
+/// バックアッププレビュー API（POST /api/v1/backup/preview）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopBackupPreview(
+    int FormatVersion,
+    string AppVersion,
+    DateTimeOffset CreatedAtUtc,
+    IReadOnlyList<DesktopBackupCategorySummary> Categories);
+
+/// <summary>
+/// バックアップリストア API（POST /api/v1/backup/restore）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopBackupRestoreResult(
+    IReadOnlyList<string> RestoredCategories,
+    string PreRestoreBackupFileName,
+    bool RequiresRestart,
+    bool RequiresReload,
+    bool ManagementCertSwitched,
+    bool SessionMayInvalidate,
+    string Message,
+    IReadOnlyList<string> Notices);
+
+/// <summary>
 /// VirtualFTP 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
 /// </summary>
 /// <param name="httpClient">API リクエスト送信に使用する HttpClient インスタンス。</param>
@@ -2548,6 +2586,106 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopTrafficHistory>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [ExportBackupAsync] 指定カテゴリを暗号化バックアップ(.jfbak)としてエクスポートします。
+    /// </summary>
+    /// <param name="mode">バックアップ範囲（all または custom）。</param>
+    /// <param name="categories">custom 時の対象カテゴリ一覧。</param>
+    /// <param name="passphrase">暗号化パスフレーズ。</param>
+    /// <param name="confirmPassphrase">確認用パスフレーズ。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功時はファイル名と UTF-8 本文を含む結果、失敗時は null。</returns>
+    public async Task<DesktopBackupExportResult?> ExportBackupAsync(
+        string mode,
+        IReadOnlyList<string> categories,
+        string passphrase,
+        string confirmPassphrase,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/backup/export",
+                new { mode, categories, passphrase, confirmPassphrase },
+                ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        string? headerFileName = resp.Content.Headers.ContentDisposition?.FileNameStar
+            ?? resp.Content.Headers.ContentDisposition?.FileName;
+        string fileName = string.IsNullOrWhiteSpace(headerFileName)
+            ? "jinraiftpd-backup.jfbak"
+            : headerFileName.Trim().Trim('"');
+        string contentUtf8 = await resp.Content.ReadAsStringAsync(ct);
+        return new DesktopBackupExportResult(fileName, contentUtf8);
+    }
+
+    /// <summary>
+    /// [PreviewBackupAsync] 選択された .jfbak ファイルとパスフレーズを検証し、プレビュー情報を取得します。
+    /// </summary>
+    public async Task<DesktopBackupPreview?> PreviewBackupAsync(
+        string backupFileContent,
+        string passphrase,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/backup/preview",
+                new { backupFileContent, passphrase },
+                ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupPreview>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [RestoreBackupAsync] 選択されたカテゴリのリストアを実行します。
+    /// </summary>
+    public async Task<DesktopBackupRestoreResult?> RestoreBackupAsync(
+        string backupFileContent,
+        string passphrase,
+        string mode,
+        IReadOnlyList<string> categories,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/backup/restore",
+                new { backupFileContent, passphrase, mode, categories },
+                ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupRestoreResult>(body, s_jsonOpts);
     }
 
     /// <summary>

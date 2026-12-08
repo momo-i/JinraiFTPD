@@ -79,6 +79,46 @@ public sealed partial class MainWindow : Window
                     await AcmeHookScriptGenerator.WriteScriptFileAsync(stream, targetName, content);
                     return true;
                 };
+                vm.PickBackupFileAsync = async () =>
+                {
+                    if (!StorageProvider.CanOpen) return null;
+                    IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(
+                        new FilePickerOpenOptions
+                        {
+                            Title = "暗号化バックアップ (.jfbak) を選択",
+                            AllowMultiple = false,
+                            FileTypeFilter =
+                            [
+                                new FilePickerFileType("JinraiFTPD Backup (.jfbak)") { Patterns = ["*.jfbak", "*.json"] },
+                            ],
+                        });
+                    if (files.Count == 0) return null;
+                    await using Stream stream = await files[0].OpenReadAsync();
+                    using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+                    return (files[0].Name, await reader.ReadToEndAsync());
+                };
+                vm.SaveBackupFileAsync = async (suggestedFileName, contentUtf8) =>
+                {
+                    if (!StorageProvider.CanSave) return false;
+                    IStorageFile? file = await StorageProvider.SaveFilePickerAsync(
+                        new FilePickerSaveOptions
+                        {
+                            Title = "暗号化バックアップの保存先を選択",
+                            SuggestedFileName = suggestedFileName,
+                            DefaultExtension = "jfbak",
+                            FileTypeChoices =
+                            [
+                                new FilePickerFileType("JinraiFTPD Backup (.jfbak)") { Patterns = ["*.jfbak"] },
+                            ],
+                        });
+                    if (file is null) return false;
+                    await using Stream stream = await file.OpenWriteAsync();
+                    stream.SetLength(0);
+                    await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    await writer.WriteAsync(contentUtf8);
+                    await writer.FlushAsync();
+                    return true;
+                };
             }
         };
     }

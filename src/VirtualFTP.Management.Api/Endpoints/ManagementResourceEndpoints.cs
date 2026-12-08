@@ -79,6 +79,69 @@ public static class ManagementResourceEndpoints
             return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
         });
 
+        // Backup & Restore (SuperAdmin only)
+        group.MapPost("/backup/export", async (
+            BackupExportRequest req,
+            BackupRestoreService backupService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupExportArtifact> res = await backupService.ExportAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(
+                res,
+                artifact => Results.File(
+                    Encoding.UTF8.GetBytes(artifact.ContentUtf8),
+                    "application/octet-stream",
+                    artifact.FileName));
+        });
+
+        group.MapPost("/backup/preview", async (
+            BackupPreviewRequest req,
+            BackupRestoreService backupService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupPreviewResponse> res = await backupService.PreviewAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapPost("/backup/restore", async (
+            BackupRestoreRequest req,
+            BackupRestoreService backupService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupRestoreResponse> res = await backupService.RestoreAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            if (!res.IsSuccess && res.StatusCode >= 500)
+            {
+                return Results.Json(
+                    new { error = string.Join(" / ", res.Errors), errors = res.Errors },
+                    statusCode: res.StatusCode);
+            }
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
         group.MapGet("/system/filesystem/browse", (string? path, HttpContext http) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)

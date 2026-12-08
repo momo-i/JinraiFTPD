@@ -1467,6 +1467,141 @@ public sealed class DesktopViewModelTests
         }
     }
 
+    /// <summary>
+    /// [UI021_Scr044_SuperAdminVisibilityBackupExportPreviewAndRestoreFlow]
+    /// SCR-044(バックアップ &amp; リストア)の SuperAdmin 限定表示制御、エクスポート検証・保存、プレビュー取得、確認パネル経由のリストア実行を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI021_Scr044_SuperAdminVisibilityBackupExportPreviewAndRestoreFlow()
+    {
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/backup/export" && req.Method == HttpMethod.Post)
+            {
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"formatVersion\":1,\"ciphertextBase64\":\"TEST\"}", System.Text.Encoding.UTF8, "application/json"),
+                };
+                resp.Content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+                {
+                    FileName = "jinraiftpd-backup-20261208-120000.jfbak",
+                };
+                return resp;
+            }
+
+            if (path == "/api/v1/backup/preview" && req.Method == HttpMethod.Post)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopBackupPreview(
+                    FormatVersion: 1,
+                    AppVersion: "0.1.0-test",
+                    CreatedAtUtc: new DateTimeOffset(2026, 12, 8, 3, 0, 0, TimeSpan.Zero),
+                    Categories:
+                    [
+                        new DesktopBackupCategorySummary("serverSettings", "サーバー設定", "設定項目: 1 件", 1),
+                        new DesktopBackupCategorySummary("ftpUsersAndGroups", "FTPユーザー & グループ", "FTPユーザー: 3 件 / グループ: 1 件", 3),
+                        new DesktopBackupCategorySummary("adminAccounts", "管理者アカウント", "管理者: 1 件 / 資格情報: 1 件 / パスキー: 0 件", 1),
+                    ]));
+            }
+
+            if (path == "/api/v1/backup/restore" && req.Method == HttpMethod.Post)
+            {
+                string body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                body.Should().Contain("\"ftpUsersAndGroups\"");
+                return JsonResponse(HttpStatusCode.OK, new DesktopBackupRestoreResult(
+                    RestoredCategories: ["ftpUsersAndGroups"],
+                    PreRestoreBackupFileName: "pre-restore-20261208-120500.jfbak",
+                    RequiresRestart: false,
+                    RequiresReload: false,
+                    ManagementCertSwitched: false,
+                    SessionMayInvalidate: false,
+                    Message: "選択した設定のリストアが完了しました。",
+                    Notices: ["実行前の設定をサーバー側へ自動退避しました(pre-restore-20261208-120500.jfbak)"]));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+
+        // 1) ロール別メニュー表示: Operator / Auditor では非表示、SuperAdmin のみ表示されること
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.NavigationItems.Any(n => n.ScreenId == "SCR-044").Should().BeFalse();
+
+        vm.ApplyAuthenticatedSession("auditor", "Auditor");
+        vm.NavigationItems.Any(n => n.ScreenId == "SCR-044").Should().BeFalse();
+
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+        ScreenNavigationItem scr044 = vm.NavigationItems.Single(n => n.ScreenId == "SCR-044");
+        scr044.Title.Should().Be("SCR-044 バックアップ & リストア");
+        vm.NavigateTo(scr044);
+        vm.IsScr044.Should().BeTrue();
+
+        // 2) エクスポート: 短いパスフレーズは API 送信前に赤枠エラー表示
+        vm.BackupExportPassphrase = "short";
+        vm.BackupExportPassphraseConfirm = "short";
+        await vm.ExportBackupCommand.ExecuteAsync(null);
+        vm.HasBackupExportError.Should().BeTrue();
+        vm.BackupExportErrorMessage.Should().Contain("12 文字以上");
+
+        // 正しいパスフレーズ入力時は API 経由生成＆保存デリゲート経由で成功通知が表示されること
+        string? savedFileName = null;
+        string? savedContent = null;
+        vm.SaveBackupFileAsync = (fileName, content) =>
+        {
+            savedFileName = fileName;
+            savedContent = content;
+            return Task.FromResult(true);
+        };
+        vm.BackupExportPassphrase = "ValidBackupPass!2026";
+        vm.BackupExportPassphraseConfirm = "ValidBackupPass!2026";
+        await vm.ExportBackupCommand.ExecuteAsync(null);
+        vm.HasBackupExportError.Should().BeFalse();
+        vm.HasBackupExportFeedback.Should().BeTrue();
+        savedFileName.Should().Be("jinraiftpd-backup-20261208-120000.jfbak");
+        savedContent.Should().Contain("\"formatVersion\":1");
+
+        // 3) プレビュー・リストア範囲選択・確認パネル・実行フロー
+        vm.PickBackupFileAsync = () => Task.FromResult<(string FileName, string Content)?>(("sample.jfbak", savedContent!));
+        await vm.PickBackupFileAsyncCommandCommand.ExecuteAsync(null);
+        vm.BackupRestoreFileName.Should().Be("sample.jfbak");
+
+        vm.BackupRestorePassphrase = "ValidBackupPass!2026";
+        await vm.PreviewBackupCommand.ExecuteAsync(null);
+        vm.HasBackupPreview.Should().BeTrue();
+        vm.BackupPreviewAppVersion.Should().Be("0.1.0-test");
+        vm.BackupPreviewSummaries.Should().HaveCount(3);
+        vm.CanSelectBackupRestoreFtpUsersAndGroups.Should().BeFalse(); // 一括モード時は個別チェック無効
+
+        // 個別選択へ切替し、管理者アカウント選択時は確認警告が表示されること
+        vm.IsBackupRestoreAllMode = false;
+        vm.IsBackupRestoreCustomMode = true;
+        vm.CanSelectBackupRestoreAdminAccounts.Should().BeTrue();
+        vm.BackupRestoreAdminAccounts = true;
+        vm.RequestRestoreBackupCommand.Execute(null);
+        vm.IsBackupRestoreConfirmVisible.Should().BeTrue();
+        vm.BackupRestoreConfirmMessage.Should().Contain("管理者アカウント");
+        vm.CancelRestoreBackupCommand.Execute(null);
+        vm.IsBackupRestoreConfirmVisible.Should().BeFalse();
+
+        // FTPユーザー & グループのみを選択して確定リストア実行
+        vm.BackupRestoreAdminAccounts = false;
+        vm.BackupRestoreServerSettings = false;
+        vm.BackupRestoreFtpUsersAndGroups = true;
+        vm.RequestRestoreBackupCommand.Execute(null);
+        vm.IsBackupRestoreConfirmVisible.Should().BeTrue();
+        await vm.ConfirmRestoreBackupCommand.ExecuteAsync(null);
+
+        vm.IsBackupRestoreConfirmVisible.Should().BeFalse();
+        vm.HasBackupRestoreError.Should().BeFalse();
+        vm.HasBackupRestoreFeedback.Should().BeTrue();
+        vm.BackupRestoreFeedbackMessage.Should().Contain("pre-restore-20261208-120500.jfbak");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

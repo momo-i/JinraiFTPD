@@ -1223,4 +1223,87 @@ public sealed record TrafficHistoryResponseDto(
     long TotalInBytes,
     IReadOnlyList<TrafficHistoryPointDto> Points);
 
+/// <summary>
+/// [BackupExportRequest] SCR-044 暗号化バックアップ作成リクエスト DTO です。
+/// </summary>
+/// <param name="Mode">バックアップ範囲（<c>all</c> または <c>custom</c>）。</param>
+/// <param name="Categories"><c>custom</c> 時に選択されたカテゴリキー一覧。</param>
+/// <param name="Passphrase">暗号化パスフレーズ（12 文字以上）。</param>
+/// <param name="ConfirmPassphrase">確認用パスフレーズ。</param>
+public sealed record BackupExportRequest(
+    string Mode,
+    IReadOnlyList<string>? Categories,
+    string Passphrase,
+    string? ConfirmPassphrase = null);
+
+/// <summary>
+/// [BackupPreviewRequest] SCR-044 リストア前プレビューリクエスト DTO です。
+/// </summary>
+/// <param name="BackupFileContent">.jfbak ファイル本文（UTF-8 JSON）。</param>
+/// <param name="Passphrase">復号パスフレーズ。</param>
+public sealed record BackupPreviewRequest(
+    string BackupFileContent,
+    string Passphrase);
+
+/// <summary>
+/// [BackupCategorySummaryDto] バックアップに含まれる個別カテゴリの件数・概要を表す DTO です。
+/// </summary>
+/// <param name="Key">カテゴリ識別子（例：<c>ftpUsersAndGroups</c>）。</param>
+/// <param name="DisplayName">日本語カテゴリ名。</param>
+/// <param name="CountSummary">項目件数の日本語サマリ（例：<c>FTPユーザー: 3 件 / グループ: 2 件</c>）。</param>
+/// <param name="ItemCount">代表件数。</param>
+public sealed record BackupCategorySummaryDto(
+    string Key,
+    string DisplayName,
+    string CountSummary,
+    int ItemCount);
+
+/// <summary>
+/// [BackupPreviewResponse] <c>POST /api/v1/backup/preview</c> のプレビュー応答 DTO です。
+/// </summary>
+/// <param name="FormatVersion">フォーマットバージョン。</param>
+/// <param name="AppVersion">作成元サーバーのバージョン。</param>
+/// <param name="CreatedAtUtc">バックアップ作成日時（UTC）。</param>
+/// <param name="Categories">含まれるカテゴリの概要一覧。</param>
+public sealed record BackupPreviewResponse(
+    int FormatVersion,
+    string AppVersion,
+    DateTimeOffset CreatedAtUtc,
+    IReadOnlyList<BackupCategorySummaryDto> Categories);
+
+/// <summary>
+/// [BackupRestoreRequest] SCR-044 リストア実行リクエスト DTO です。
+/// </summary>
+/// <param name="BackupFileContent">.jfbak ファイル本文（UTF-8 JSON）。</param>
+/// <param name="Passphrase">復号パスフレーズ。</param>
+/// <param name="Mode">リストア範囲（<c>all</c> または <c>custom</c>）。</param>
+/// <param name="Categories"><c>custom</c> 時に選択されたカテゴリキー一覧。</param>
+public sealed record BackupRestoreRequest(
+    string BackupFileContent,
+    string Passphrase,
+    string Mode,
+    IReadOnlyList<string>? Categories);
+
+/// <summary>
+/// [BackupRestoreResponse] <c>POST /api/v1/backup/restore</c> の完了応答 DTO です。
+/// </summary>
+/// <param name="RestoredCategories">リストアされたカテゴリキー一覧。</param>
+/// <param name="PreRestoreBackupFileName">実行前に自動退避された .jfbak ファイル名。</param>
+/// <param name="RequiresRestart">サーバー再起動が推奨／必要な場合は <see langword="true"/>。</param>
+/// <param name="RequiresReload">管理画面の再読み込みが推奨される場合は <see langword="true"/>。</param>
+/// <param name="ManagementCertSwitched">管理画面用 TLS 証明書が切り替わった場合は <see langword="true"/>。</param>
+/// <param name="SessionMayInvalidate">管理者アカウント置換により現在セッションが失効し得る場合は <see langword="true"/>。</param>
+/// <param name="Message">完了および注意事項を示す日本語メッセージ。</param>
+/// <param name="Notices">追加案内メッセージ一覧。</param>
+public sealed record BackupRestoreResponse(
+    IReadOnlyList<string> RestoredCategories,
+    string PreRestoreBackupFileName,
+    bool RequiresRestart,
+    bool RequiresReload,
+    bool ManagementCertSwitched,
+    bool SessionMayInvalidate,
+    string Message,
+    IReadOnlyList<string> Notices);
+
+
 
