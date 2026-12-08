@@ -432,15 +432,14 @@
                 </ComboBox.ItemTemplate>
               </ComboBox>
               <CheckBox Content="自動最下部スクロール" IsChecked="{Binding DashboardAutoScroll}" Margin="0,0,12,0" />
-              <TextBlock Text="{Binding DashboardSpeedBadge}" FontFamily="Consolas" FontSize="12" Foreground="#38BDF8" VerticalAlignment="Center" />
             </WrapPanel>
           </Border>
 
           <!-- 上部ペイン: SYSTEM LOG -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
             <StackPanel Spacing="4">
-              <TextBlock Text="SYSTEM LOG（直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示）" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" />
-              <ListBox ItemsSource="{Binding DashboardLogDisplayItems}" SelectedItem="{Binding SelectedDashboardLogItem}" Height="200" Background="#0B1220">
+              <TextBlock Text="SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" />
+              <ListBox ItemsSource="{Binding DashboardLogDisplayItems}" SelectedItem="{Binding SelectedDashboardLogItem}" Height="180" Background="#0B1220">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardLogDisplayItem">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -452,6 +451,101 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
+            </StackPanel>
+          </Border>
+
+          <!-- 中段ペイン: 転送トラフィックグラフ (全幅) -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock Text="転送トラフィック" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0" />
+                  <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="送信(Out):" Foreground="#38BDF8" FontFamily="Consolas" FontSize="12" />
+                    <TextBlock Text="{Binding TrafficOutRateText}" Foreground="#38BDF8" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="受信(In):" Foreground="#10B981" FontFamily="Consolas" FontSize="12" />
+                    <TextBlock Text="{Binding TrafficInRateText}" Foreground="#10B981" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="総送信:" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" />
+                    <TextBlock Text="{Binding TrafficTotalOutText}" Foreground="#CBD5E1" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="総受信:" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" />
+                    <TextBlock Text="{Binding TrafficTotalInText}" Foreground="#CBD5E1" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+                  </StackPanel>
+                </WrapPanel>
+                <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <CheckBox Content="リアルタイム更新" IsChecked="{Binding TrafficAutoRefresh}" Margin="0,0,8,0" />
+                  <ComboBox Width="80" ItemsSource="{Binding TrafficIntervalOptions}" SelectedItem="{Binding SelectedTrafficInterval}" Margin="0,0,8,0">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardIntervalOption">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Content="更新" Command="{Binding RefreshTrafficHistoryCommand}" Margin="0,0,8,0" />
+                  <TextBlock Text="表示レンジ:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="12" Foreground="#94A3B8" />
+                  <ComboBox Width="84" ItemsSource="{Binding TrafficRangeOptions}" SelectedItem="{Binding SelectedTrafficRange}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+TrafficRangeOption">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </WrapPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="76,*" ColumnSpacing="8">
+                <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto,*,Auto,*,Auto,*,Auto" Height="160">
+                  <TextBlock Grid.Row="0" Text="{Binding TrafficYTick4}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Row="2" Text="{Binding TrafficYTick3}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Row="4" Text="{Binding TrafficYTick2}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Row="6" Text="{Binding TrafficYTick1}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Row="8" Text="{Binding TrafficYTick0}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" />
+                </Grid>
+                <Border Grid.Column="1" Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Height="160" ClipToBounds="True">
+                  <Grid>
+                    <Grid RowDefinitions="*,*,*,*">
+                      <Border Grid.Row="0" BorderBrush="#1E293B" BorderThickness="0,0,0,1" />
+                      <Border Grid.Row="1" BorderBrush="#1E293B" BorderThickness="0,0,0,1" />
+                      <Border Grid.Row="2" BorderBrush="#1E293B" BorderThickness="0,0,0,1" />
+                      <Border Grid.Row="3" />
+                    </Grid>
+                    <Viewbox Stretch="Fill">
+                      <Canvas Width="720" Height="160">
+                        <Polygon Points="{Binding InAreaPoints}" Fill="#2910B981" />
+                        <Polygon Points="{Binding OutAreaPoints}" Fill="#3338BDF8" />
+                        <Polyline Points="{Binding InLinePoints}" Stroke="#10B981" StrokeThickness="2" />
+                        <Polyline Points="{Binding OutLinePoints}" Stroke="#38BDF8" StrokeThickness="2" />
+                      </Canvas>
+                    </Viewbox>
+                  </Grid>
+                </Border>
+              </Grid>
+
+              <Grid ColumnDefinitions="76,*" ColumnSpacing="8">
+                <Grid Grid.Column="1" ColumnDefinitions="*,*,*,*,*">
+                  <TextBlock Grid.Column="0" Text="{Binding TrafficXTick0}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Left" />
+                  <TextBlock Grid.Column="1" Text="{Binding TrafficXTick1}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding TrafficXTick2}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Text="{Binding TrafficXTick3}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                  <TextBlock Grid.Column="4" Text="{Binding TrafficXTick4}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" />
+                </Grid>
+              </Grid>
+
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Border Width="10" Height="10" Background="#38BDF8" CornerRadius="2" VerticalAlignment="Center" />
+                  <TextBlock Text="送信(Out)" FontSize="12" Foreground="#94A3B8" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Border Width="10" Height="10" Background="#10B981" CornerRadius="2" VerticalAlignment="Center" />
+                  <TextBlock Text="受信(In)" FontSize="12" Foreground="#94A3B8" />
+                </StackPanel>
+              </StackPanel>
             </StackPanel>
           </Border>
 

@@ -1197,3 +1197,30 @@ public sealed record AcmeVerificationProgressResponse(
     IReadOnlyList<string>? DiagnosticLogs = null,
     bool AlreadyRunning = false);
 
+/// <summary>
+/// [TrafficHistoryPointDto] ダッシュボード用トラフィック時系列グラフの 1 秒サンプル点を表す DTO です。
+/// </summary>
+/// <param name="TimestampUtc">サンプリング時刻（UTC）。</param>
+/// <param name="OutBytesPerSec">送信（Out）バイトレート（bytes/sec）。</param>
+/// <param name="InBytesPerSec">受信（In）バイトレート（bytes/sec）。</param>
+public sealed record TrafficHistoryPointDto(
+    DateTimeOffset TimestampUtc,
+    double OutBytesPerSec,
+    double InBytesPerSec);
+
+/// <summary>
+/// [TrafficHistoryResponseDto] <c>GET /api/v1/dashboard/traffic-history</c> の応答 DTO です。
+/// </summary>
+/// <param name="CurrentOutBytesPerSec">最新の送信バイトレート（bytes/sec）。</param>
+/// <param name="CurrentInBytesPerSec">最新の受信バイトレート（bytes/sec）。</param>
+/// <param name="TotalOutBytes">累積送信バイト数。</param>
+/// <param name="TotalInBytes">累積受信バイト数。</param>
+/// <param name="Points">時系列サンプル点配列（古い順）。</param>
+public sealed record TrafficHistoryResponseDto(
+    double CurrentOutBytesPerSec,
+    double CurrentInBytesPerSec,
+    long TotalOutBytes,
+    long TotalInBytes,
+    IReadOnlyList<TrafficHistoryPointDto> Points);
+
+

@@ -1340,6 +1340,95 @@ public sealed class DesktopViewModelTests
         vm.AclFeedbackMessage.Should().Contain("削除しました");
     }
 
+    /// <summary>
+    /// [UI019_Scr010_TrafficHistoryGraphScalingAndLifecycle]
+    /// SCR-010 トラフィックグラフの履歴 API 読込、サマリ数値・Y 軸自動スケーリング・displayTimeZone 時刻変換・レンジ切替・画面遷移/ログアウト時タイマー停止を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI019_Scr010_TrafficHistoryGraphScalingAndLifecycle()
+    {
+        var requestedSeconds = new List<string>();
+        bool returnZero = false;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/dashboard/traffic-history" && req.Method == HttpMethod.Get)
+            {
+                requestedSeconds.Add(req.RequestUri?.Query ?? "");
+                if (returnZero)
+                {
+                    return JsonResponse(HttpStatusCode.OK, new DesktopTrafficHistory(
+                        0,
+                        0,
+                        0,
+                        0,
+                        [
+                            new DesktopTrafficPoint(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero), 0, 0),
+                            new DesktopTrafficPoint(new DateTimeOffset(2026, 12, 8, 1, 5, 0, TimeSpan.Zero), 0, 0),
+                        ]));
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new DesktopTrafficHistory(
+                    2_097_152,
+                    524_288,
+                    10_485_760,
+                    2_097_152,
+                    [
+                        new DesktopTrafficPoint(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero), 1_048_576, 262_144),
+                        new DesktopTrafficPoint(new DateTimeOffset(2026, 12, 8, 1, 2, 30, TimeSpan.Zero), 1_572_864, 524_288),
+                        new DesktopTrafficPoint(new DateTimeOffset(2026, 12, 8, 1, 5, 0, TimeSpan.Zero), 2_097_152, 524_288),
+                    ]));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new { displayTimeZone = "Asia/Tokyo" });
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.ActiveDisplayTimeZone = "Asia/Tokyo";
+
+        // 1) デフォルト（5分 = 300秒）取得時に MB/s スケールおよび JST X 軸目盛りが構築されること
+        await vm.RefreshTrafficHistoryCommand.ExecuteAsync(null);
+        requestedSeconds.Should().Contain("?seconds=300");
+        vm.TrafficOutRateText.Should().Be("2.00 MB/s");
+        vm.TrafficInRateText.Should().Be("512.00 KB/s");
+        vm.TrafficTotalOutText.Should().Be("10.00 MB");
+        vm.TrafficTotalInText.Should().Be("2.00 MB");
+        vm.OutLinePoints.Should().HaveCount(3);
+        vm.OutAreaPoints.Should().HaveCount(5);
+        vm.InLinePoints.Should().HaveCount(3);
+        vm.TrafficYTick4.Should().Contain("MB/s");
+        vm.TrafficXTick0.Should().Be("10:00:00");
+        vm.TrafficXTick4.Should().Be("10:05:00");
+
+        // 2) 全 0 データ時は見やすい既定スケール（10.0 KB/s）になること
+        returnZero = true;
+        await vm.RefreshTrafficHistoryCommand.ExecuteAsync(null);
+        vm.TrafficOutRateText.Should().Be("0.00 KB/s");
+        vm.TrafficYTick4.Should().Be("10.0 KB/s");
+
+        // 3) レンジ選択肢切替で 60 秒 / 600 秒が選択可能であること
+        vm.SelectedTrafficRange = vm.TrafficRangeOptions.First(r => r.Seconds == 60);
+        await vm.RefreshTrafficHistoryCommand.ExecuteAsync(null);
+        requestedSeconds.Should().Contain("?seconds=60");
+
+        // 4) 他画面遷移およびログアウト時も例外なくタイマーを停止できること
+        vm.NavigateTo(new ScreenNavigationItem("SCR-020", "SCR-020 FTPユーザー管理"));
+        await vm.LogoutCommand.ExecuteAsync(null);
+        vm.IsAuthenticated.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

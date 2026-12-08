@@ -691,6 +691,24 @@ public sealed record DesktopDashboardSnapshot(
     IReadOnlyList<DesktopDashboardLogEntry> Logs);
 
 /// <summary>
+/// トラフィック時系列グラフの 1 秒サンプルポイントを表すレコードです。
+/// </summary>
+public sealed record DesktopTrafficPoint(
+    DateTimeOffset TimestampUtc,
+    double OutBytesPerSec,
+    double InBytesPerSec);
+
+/// <summary>
+/// トラフィック履歴 API（GET /api/v1/dashboard/traffic-history）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopTrafficHistory(
+    double CurrentOutBytesPerSec,
+    double CurrentInBytesPerSec,
+    long TotalOutBytes,
+    long TotalInBytes,
+    IReadOnlyList<DesktopTrafficPoint> Points);
+
+/// <summary>
 /// VirtualFTP 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
 /// </summary>
 /// <param name="httpClient">API リクエスト送信に使用する HttpClient インスタンス。</param>
@@ -2509,6 +2527,27 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopDashboardSnapshot>(ct);
+    }
+
+    /// <summary>
+    /// [GetTrafficHistoryAsync] 指定された秒数分のトラフィック時系列履歴を取得します。
+    /// </summary>
+    /// <param name="seconds">取得対象の直近秒数（60〜600 秒）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>トラフィック履歴応答。取得失敗時は null。</returns>
+    public async Task<DesktopTrafficHistory?> GetTrafficHistoryAsync(int seconds = 300, CancellationToken ct = default)
+    {
+        int clamped = Math.Clamp(seconds, 60, 600);
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.GetAsync($"/api/v1/dashboard/traffic-history?seconds={clamped}", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopTrafficHistory>(s_jsonOpts, ct);
     }
 
     /// <summary>

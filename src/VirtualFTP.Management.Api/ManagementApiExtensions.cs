@@ -9,6 +9,7 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VirtualFTP.Application.Auditing;
+using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Infrastructure.Auditing;
 using VirtualFTP.Management.Api.Auth;
 using VirtualFTP.Management.Api.Endpoints;
@@ -52,7 +53,10 @@ public static class ManagementApiExtensions
         services.AddSingleton<AcmeV2Client>();
         services.AddSingleton<AcmeCertificateOrchestrator>();
         services.TryAddSingleton<INetworkInterfaceAddressProvider, SystemNetworkInterfaceAddressProvider>();
+        services.TryAddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
+        services.TryAddSingleton<ITrafficMetricsCollector, TrafficMetricsCollector>();
         services.AddHostedService<AcmeAutoRenewalHostedService>();
+        services.AddHostedService<TrafficMetricsSamplerHostedService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<AdminUserManagementService>();
         services.AddScoped<FtpGroupManagementService>();

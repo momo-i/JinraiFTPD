@@ -249,6 +249,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _apiClient.OnDisconnectedException = ex => _ = InvokeOnUiThreadAsync(() => HandleNetworkOrTlsException(ex));
         _selectedDashboardInterval = DashboardIntervalOptions[0];
         _selectedDashboardLogLevel = DashboardLogLevelOptions[0];
+        _selectedTrafficInterval = TrafficIntervalOptions[1];
+        _selectedTrafficRange = TrafficRangeOptions[1];
         _selectedTlsPolicyOption = TlsPolicyOptions[0];
         _selectedLogRetentionOption = LogRetentionOptions[0];
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
@@ -658,6 +660,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </remarks>
     public sealed record DashboardPropertyRow(string SettingKey, string SettingValue);
 
+    /// <summary>
+    /// [TrafficRangeOption] トラフィックグラフの表示レンジ選択肢を表します。
+    /// </summary>
+    /// <param name="Seconds">表示秒数（60 / 300 / 600）。</param>
+    /// <param name="Label">表示ラベル。</param>
+    public sealed record TrafficRangeOption(int Seconds, string Label);
+
     private static readonly Avalonia.Media.IBrush BrushInfo = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
     private static readonly Avalonia.Media.IBrush BrushNotice = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0x22, 0xC5, 0x5E));
     private static readonly Avalonia.Media.IBrush BrushWarn = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0xF5, 0x9E, 0x0B));
@@ -668,6 +677,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new(2, "2秒"),
         new(5, "5秒"),
         new(10, "10秒"),
+    ];
+    public IReadOnlyList<DashboardIntervalOption> TrafficIntervalOptions { get; } =
+    [
+        new(1, "1秒"),
+        new(2, "2秒"),
+        new(5, "5秒"),
+        new(10, "10秒"),
+    ];
+    public IReadOnlyList<TrafficRangeOption> TrafficRangeOptions { get; } =
+    [
+        new(60, "1分"),
+        new(300, "5分"),
+        new(600, "10分"),
     ];
     public IReadOnlyList<DashboardLogLevelOption> DashboardLogLevelOptions { get; } =
     [
@@ -681,7 +703,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<DashboardPropertyRow> DashboardInspectorRows { get; } = [];
 
     [ObservableProperty] private string _dashboardSummary = "未取得";
-    [ObservableProperty] private string _dashboardSpeedBadge = "Out: 0.00 KB/s | In: 0.00 KB/s | 総送信: 0.00 KB | 総受信: 0.00 KB";
     [ObservableProperty] private bool _dashboardAutoRefresh = true;
     [ObservableProperty] private DashboardIntervalOption? _selectedDashboardInterval;
     [ObservableProperty] private DashboardLogLevelOption? _selectedDashboardLogLevel;
@@ -694,11 +715,35 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _disconnectSessionId = string.Empty;
     [ObservableProperty] private string _cancelTransferId = string.Empty;
 
+    [ObservableProperty] private bool _trafficAutoRefresh = true;
+    [ObservableProperty] private DashboardIntervalOption? _selectedTrafficInterval;
+    [ObservableProperty] private TrafficRangeOption? _selectedTrafficRange;
+    [ObservableProperty] private string _trafficOutRateText = "0.00 KB/s";
+    [ObservableProperty] private string _trafficInRateText = "0.00 KB/s";
+    [ObservableProperty] private string _trafficTotalOutText = "0.00 KB";
+    [ObservableProperty] private string _trafficTotalInText = "0.00 KB";
+    [ObservableProperty] private Avalonia.Points _outLinePoints = new();
+    [ObservableProperty] private Avalonia.Points _outAreaPoints = new();
+    [ObservableProperty] private Avalonia.Points _inLinePoints = new();
+    [ObservableProperty] private Avalonia.Points _inAreaPoints = new();
+    [ObservableProperty] private string _trafficYTick4 = "10.0 KB/s";
+    [ObservableProperty] private string _trafficYTick3 = "7.50 KB/s";
+    [ObservableProperty] private string _trafficYTick2 = "5.00 KB/s";
+    [ObservableProperty] private string _trafficYTick1 = "2.50 KB/s";
+    [ObservableProperty] private string _trafficYTick0 = "0 KB/s";
+    [ObservableProperty] private string _trafficXTick0 = "--:--:--";
+    [ObservableProperty] private string _trafficXTick1 = "--:--:--";
+    [ObservableProperty] private string _trafficXTick2 = "--:--:--";
+    [ObservableProperty] private string _trafficXTick3 = "--:--:--";
+    [ObservableProperty] private string _trafficXTick4 = "--:--:--";
+
     private readonly List<DesktopDashboardLogEntry> _dashboardLogEntries = [];
     private long _dashboardLastLogId;
     private string? _selectedClientToken;
     private DesktopDashboardSnapshot? _lastDashboardSnapshot;
+    private DesktopTrafficHistory? _lastTrafficHistory;
     private CancellationTokenSource? _dashboardPollingCts;
+    private CancellationTokenSource? _trafficPollingCts;
 
     // SCR-020..022 Users / Groups
     [ObservableProperty]
@@ -3315,6 +3360,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (item.ScreenId == "SCR-010")
         {
             _ = RefreshDashboardAsync();
+            _ = RefreshTrafficHistoryAsync();
         }
         else if (item.ScreenId == "SCR-020")
         {
@@ -4441,8 +4487,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _dashboardPollingCts?.Dispose();
         _dashboardPollingCts = null;
 
-        if (!IsAuthenticated || !DashboardAutoRefresh || !IsServerConnected || IsConnectionLost)
+        if (!IsAuthenticated || !DashboardAutoRefresh || !IsServerConnected || IsConnectionLost ||
+            !string.Equals(ActiveScreenId, "SCR-010", StringComparison.Ordinal))
         {
+            UpdateTrafficPollingLoop();
             return;
         }
 
@@ -4467,6 +4515,223 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 // Stopped
             }
         }, cts.Token);
+
+        UpdateTrafficPollingLoop();
+    }
+
+    partial void OnTrafficAutoRefreshChanged(bool value) => UpdateTrafficPollingLoop();
+
+    partial void OnSelectedTrafficIntervalChanged(DashboardIntervalOption? value) => UpdateTrafficPollingLoop();
+
+    partial void OnSelectedTrafficRangeChanged(TrafficRangeOption? value)
+    {
+        if (IsAuthenticated && IsServerConnected && string.Equals(ActiveScreenId, "SCR-010", StringComparison.Ordinal))
+        {
+            _ = RefreshTrafficHistoryAsync();
+        }
+    }
+
+    /// <summary>
+    /// [UpdateTrafficPollingLoop] 認証状態・表示画面・トラフィック自動更新設定に応じてトラフィックグラフ更新ループを開始または停止します。
+    /// </summary>
+    private void UpdateTrafficPollingLoop()
+    {
+        _trafficPollingCts?.Cancel();
+        _trafficPollingCts?.Dispose();
+        _trafficPollingCts = null;
+
+        if (!IsAuthenticated || !TrafficAutoRefresh || !IsServerConnected || IsConnectionLost ||
+            !string.Equals(ActiveScreenId, "SCR-010", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        int sec = SelectedTrafficInterval?.Seconds ?? 2;
+        var cts = new CancellationTokenSource();
+        _trafficPollingCts = cts;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(sec));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(cts.Token))
+                {
+                    if (ActiveScreenId == "SCR-010" && IsAuthenticated)
+                    {
+                        await RefreshTrafficHistoryAsync(cts.Token);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped
+            }
+        }, cts.Token);
+    }
+
+    /// <summary>
+    /// [RefreshTrafficHistoryAsync] 管理 API からトラフィック履歴を取得し、サマリ表示および折れ線グラフ座標を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task RefreshTrafficHistoryAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        int seconds = SelectedTrafficRange?.Seconds ?? 300;
+        DesktopTrafficHistory? history = await _apiClient.GetTrafficHistoryAsync(seconds, ct);
+        if (history is null) return;
+
+        await InvokeOnUiThreadAsync(() =>
+        {
+            _lastTrafficHistory = history;
+            TrafficOutRateText = FormatTransferRate(history.CurrentOutBytesPerSec);
+            TrafficInRateText = FormatTransferRate(history.CurrentInBytesPerSec);
+            TrafficTotalOutText = FormatBytes(history.TotalOutBytes);
+            TrafficTotalInText = FormatBytes(history.TotalInBytes);
+            RebuildTrafficChartGeometry();
+        });
+    });
+
+    private static string FormatTransferRate(double bytesPerSec)
+    {
+        if (double.IsNaN(bytesPerSec) || double.IsInfinity(bytesPerSec) || bytesPerSec <= 0)
+        {
+            return "0.00 KB/s";
+        }
+        if (bytesPerSec >= 1024d * 1024d)
+        {
+            return $"{bytesPerSec / (1024d * 1024d):F2} MB/s";
+        }
+        if (bytesPerSec >= 1024d)
+        {
+            return $"{bytesPerSec / 1024d:F2} KB/s";
+        }
+        return $"{bytesPerSec:F0} B/s";
+    }
+
+    private static (double MaxBps, string Unit, double Divisor) ComputeTrafficScale(double maxObservedBps)
+    {
+        if (double.IsNaN(maxObservedBps) || double.IsInfinity(maxObservedBps) || maxObservedBps <= 0)
+        {
+            return (10d * 1024d, "KB/s", 1024d);
+        }
+
+        string unit;
+        double divisor;
+        if (maxObservedBps >= 1024d * 1024d)
+        {
+            unit = "MB/s";
+            divisor = 1024d * 1024d;
+        }
+        else if (maxObservedBps >= 1024d)
+        {
+            unit = "KB/s";
+            divisor = 1024d;
+        }
+        else
+        {
+            unit = "B/s";
+            divisor = 1d;
+        }
+
+        double scaled = maxObservedBps / divisor;
+        double magnitude = Math.Pow(10d, Math.Floor(Math.Log10(Math.Max(scaled, 1e-6))));
+        double normalized = scaled / magnitude;
+        double niceNorm = normalized switch
+        {
+            <= 1d => 1d,
+            <= 2d => 2d,
+            <= 2.5d => 2.5d,
+            <= 5d => 5d,
+            _ => 10d,
+        };
+        double ceiling = Math.Max(divisor == 1024d ? 10d : 1d, niceNorm * magnitude);
+        return (ceiling * divisor, unit, divisor);
+    }
+
+    private static string FormatTrafficTick(double bps, string unit, double divisor)
+    {
+        if (bps <= 0) return $"0 {unit}";
+        double val = bps / divisor;
+        if (val >= 100d) return $"{val:F0} {unit}";
+        if (val >= 10d) return $"{val:F1} {unit}";
+        return $"{val:F2} {unit}";
+    }
+
+    /// <summary>
+    /// [RebuildTrafficChartGeometry] 保持中のトラフィック履歴から Avalonia Canvas 向けの折れ線・エリア座標および X/Y 軸目盛り文字列を再計算します。
+    /// </summary>
+    private void RebuildTrafficChartGeometry()
+    {
+        const double width = 720d;
+        const double height = 160d;
+
+        IReadOnlyList<DesktopTrafficPoint> raw = _lastTrafficHistory?.Points ?? [];
+        if (raw.Count == 0)
+        {
+            OutLinePoints = new();
+            OutAreaPoints = new();
+            InLinePoints = new();
+            InAreaPoints = new();
+            TrafficYTick4 = "10.0 KB/s";
+            TrafficYTick3 = "7.50 KB/s";
+            TrafficYTick2 = "5.00 KB/s";
+            TrafficYTick1 = "2.50 KB/s";
+            TrafficYTick0 = "0 KB/s";
+            TrafficXTick0 = "--:--:--";
+            TrafficXTick1 = "--:--:--";
+            TrafficXTick2 = "--:--:--";
+            TrafficXTick3 = "--:--:--";
+            TrafficXTick4 = "--:--:--";
+            return;
+        }
+
+        IReadOnlyList<DesktopTrafficPoint> pts = raw.Count == 1 ? [raw[0], raw[0]] : raw;
+        double maxObs = 0;
+        foreach (DesktopTrafficPoint p in pts)
+        {
+            if (p.OutBytesPerSec > maxObs) maxObs = p.OutBytesPerSec;
+            if (p.InBytesPerSec > maxObs) maxObs = p.InBytesPerSec;
+        }
+
+        (double maxBps, string unit, double divisor) = ComputeTrafficScale(maxObs);
+        TrafficYTick4 = FormatTrafficTick(maxBps, unit, divisor);
+        TrafficYTick3 = FormatTrafficTick(maxBps * 0.75d, unit, divisor);
+        TrafficYTick2 = FormatTrafficTick(maxBps * 0.50d, unit, divisor);
+        TrafficYTick1 = FormatTrafficTick(maxBps * 0.25d, unit, divisor);
+        TrafficYTick0 = FormatTrafficTick(0d, unit, divisor);
+
+        int lastIdx = pts.Count - 1;
+        TrafficXTick0 = FormatUiDateTime(pts[0].TimestampUtc, "HH:mm:ss");
+        TrafficXTick1 = FormatUiDateTime(pts[lastIdx / 4].TimestampUtc, "HH:mm:ss");
+        TrafficXTick2 = FormatUiDateTime(pts[lastIdx / 2].TimestampUtc, "HH:mm:ss");
+        TrafficXTick3 = FormatUiDateTime(pts[(lastIdx * 3) / 4].TimestampUtc, "HH:mm:ss");
+        TrafficXTick4 = FormatUiDateTime(pts[lastIdx].TimestampUtc, "HH:mm:ss");
+
+        var outLine = new Avalonia.Points();
+        var outArea = new Avalonia.Points { new Avalonia.Point(0, height) };
+        var inLine = new Avalonia.Points();
+        var inArea = new Avalonia.Points { new Avalonia.Point(0, height) };
+
+        for (int i = 0; i < pts.Count; i++)
+        {
+            double x = pts.Count <= 1 ? 0 : (i / (double)(pts.Count - 1)) * width;
+            double yOut = height - (Math.Clamp(pts[i].OutBytesPerSec, 0, maxBps) / maxBps) * height;
+            double yIn = height - (Math.Clamp(pts[i].InBytesPerSec, 0, maxBps) / maxBps) * height;
+
+            outLine.Add(new Avalonia.Point(x, yOut));
+            outArea.Add(new Avalonia.Point(x, yOut));
+            inLine.Add(new Avalonia.Point(x, yIn));
+            inArea.Add(new Avalonia.Point(x, yIn));
+        }
+
+        outArea.Add(new Avalonia.Point(width, height));
+        inArea.Add(new Avalonia.Point(width, height));
+
+        OutLinePoints = outLine;
+        OutAreaPoints = outArea;
+        InLinePoints = inLine;
+        InAreaPoints = inArea;
     }
 
     /// <summary>
@@ -4504,7 +4769,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
             DesktopDashboardServerInfo srv = snap.Server;
             ApplyHealthDisplay(true, srv.ServerState == "running");
             DashboardSummary = $"Conn={srv.ActiveConnections}, Transfers={srv.ActiveTransfers}, Gen={srv.ConfigGeneration}";
-            DashboardSpeedBadge = $"Out: {srv.OutSpeedKbps:F2} KB/s | In: {srv.InSpeedKbps:F2} KB/s | 総送信: {FormatBytes(srv.OutputBytesTotal)} | 総受信: {FormatBytes(srv.InputBytesTotal)}";
 
             if (snap.Logs.Count > 0)
             {
@@ -7059,17 +7323,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         LoadCertificatesCoreAsync(loadDraft: true, ct, showReloadFeedback: true));
 
     /// <summary>
-    /// [LoadCertificatesCoreAsync] ドラフト復元・証明書概要取得・表示更新を安全に実行し、「読み込み中...」状態を確実に解除します。
+    /// [OnActiveScreenIdChanged] 画面遷移時に SCR-041 / SCR-010 のバックグラウンドポーリング状態を更新します。
     /// </summary>
-    /// <param name="loadDraft">ウィザードドラフトを読み込む場合は true。</param>
-    /// <param name="ct">キャンセルトークン。</param>
-    /// <returns>非同期処理を表すタスク。</returns>
+    /// <param name="value">遷移後の画面 ID。</param>
     partial void OnActiveScreenIdChanged(string value)
     {
         if (!string.Equals(value, "SCR-041", StringComparison.Ordinal))
         {
             PauseAcmeProgressPolling();
         }
+        UpdateDashboardPollingLoop();
     }
 
     /// <summary>
@@ -10425,6 +10688,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         RebuildDashboardLogDisplayItems();
         RebuildDashboardInspector();
+        RebuildTrafficChartGeometry();
         RebuildUserGridRows();
         if (SelectedUserRow is not null)
         {

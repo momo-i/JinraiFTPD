@@ -228,6 +228,32 @@ public static class ManagementResourceEndpoints
             return Results.Ok(new DashboardSnapshotDto(serverDto, clients, logDtos));
         });
 
+        group.MapGet("/dashboard/traffic-history", (
+            int? seconds,
+            HttpContext http,
+            ITrafficMetricsCollector collector) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            int requestedSeconds = Math.Clamp(
+                seconds ?? TrafficMetricsCollector.DefaultQuerySeconds,
+                TrafficMetricsCollector.MinQuerySeconds,
+                TrafficMetricsCollector.MaxSamples);
+
+            TrafficHistorySnapshot snap = collector.GetHistory(requestedSeconds);
+            TrafficHistoryPointDto[] points = snap.Points
+                .Select(p => new TrafficHistoryPointDto(p.TimestampUtc, p.OutBytesPerSec, p.InBytesPerSec))
+                .ToArray();
+
+            return Results.Ok(new TrafficHistoryResponseDto(
+                snap.CurrentOutBytesPerSec,
+                snap.CurrentInBytesPerSec,
+                snap.TotalOutBytes,
+                snap.TotalInBytes,
+                points));
+        });
+
         group.Map("/ws/telemetry", async (HttpContext http, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)

@@ -197,6 +197,20 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function cancelEditAcl(");
         combined.Should().Contain("function deleteAclEntry(");
         combined.Should().Contain("ACL 更新");
+
+        // UI 調整（第 8 回）: SCR-010 右上数値バッジ削除・SYSTEM LOG 直下の転送トラフィックグラフ・履歴 API 連携
+        html.Should().NotContain("id=\"dash-speed-badge\"");
+        html.Should().Contain("id=\"dash-traffic-card\"");
+        html.Should().Contain("id=\"traffic-chart-canvas\"");
+        html.Should().Contain("id=\"traffic-auto\"");
+        html.Should().Contain("id=\"traffic-interval\"");
+        html.Should().Contain("id=\"traffic-range\"");
+        html.Should().Contain("id=\"traffic-chart-tooltip\"");
+        combined.Should().Contain("async function loadTrafficHistory(");
+        combined.Should().Contain("function renderTrafficChart(");
+        combined.Should().Contain("function toggleTrafficAuto(");
+        combined.Should().Contain("function stopTrafficAuto(");
+        combined.Should().Contain("/api/v1/dashboard/traffic-history");
     }
 
     /// <summary>
