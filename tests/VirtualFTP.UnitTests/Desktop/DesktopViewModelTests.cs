@@ -1072,6 +1072,96 @@ public sealed class DesktopViewModelTests
         vm.GroupDisplays.Should().NotContain(g => g.Name == "dev-ops");
     }
 
+    /// <summary>
+    /// [UI017_Scr030_AclJapanesePrincipalLabelsAndFolderBrowserEmptyHint]
+    /// SCR-030 ACL 選択肢・一覧が GUID なしの日本語種別表記（[ユーザー]/[グループ]）となり、
+    /// 選択から種別・ID が自動連動して保存でき、フォルダー参照の案内文言が「追加」へ統一されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI017_Scr030_AclJapanesePrincipalLabelsAndFolderBrowserEmptyHint()
+    {
+        Guid aliceId = Guid.NewGuid();
+        Guid adminsId = Guid.NewGuid();
+        string? postedPrincipalType = null;
+        string? postedPrincipalId = null;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/users" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpUser(aliceId, "alice", true, "/", 0, [adminsId], "Normal"),
+                });
+            }
+
+            if (path == "/api/v1/groups" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpGroup(adminsId, "ftp-admins", "管理グループ", true),
+                });
+            }
+
+            if (path == "/api/v1/mounts" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+
+            if (path == "/api/v1/acls" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopAclEntry(Guid.NewGuid(), "/", "User", aliceId, "Allow", 3),
+                    new DesktopAclEntry(Guid.NewGuid(), "/docs", "Group", adminsId, "Allow", 63),
+                });
+            }
+
+            if (path == "/api/v1/acls" && req.Method == HttpMethod.Put)
+            {
+                string body = req.Content?.ReadAsStringAsync().Result ?? "{}";
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                postedPrincipalType = doc.RootElement.GetProperty("principalType").GetString();
+                postedPrincipalId = doc.RootElement.GetProperty("principalId").GetString();
+                return JsonResponse(HttpStatusCode.OK, new { ok = true });
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) ACL ドロップダウンおよび一覧が GUID を含まない日本語種別表記となること
+        await vm.LoadAclsCommand.ExecuteAsync(null);
+        vm.AclPrincipals.Should().HaveCount(2);
+        vm.AclPrincipals[0].DisplayLabel.Should().Be("[ユーザー] alice");
+        vm.AclPrincipals[0].DisplayLabel.Should().NotContain(aliceId.ToString("D"));
+        vm.AclPrincipals[1].DisplayLabel.Should().Be("[グループ] ftp-admins");
+        vm.AclPrincipals[1].DisplayLabel.Should().NotContain(adminsId.ToString("D"));
+
+        vm.AclDisplayEntries.Should().HaveCount(2);
+        vm.AclDisplayEntries[0].PrincipalLabel.Should().Be("[ユーザー] alice");
+        vm.AclDisplayEntries[1].PrincipalLabel.Should().Be("[グループ] ftp-admins");
+
+        // 2) ドロップダウン選択から内部の種別・GUID が自動連動して保存送信されること
+        vm.SelectedAclPrincipal = vm.AclPrincipals[1];
+        await vm.SaveAclCommand.ExecuteAsync(null);
+        postedPrincipalType.Should().Be("Group");
+        postedPrincipalId.Should().Be(adminsId.ToString("D"));
+
+        // 3) フォルダー参照モーダルの空フォルダ案内文が「追加」になっていること
+        vm.FolderBrowserCurrentPath = @"C:\EmptyFolder";
+        vm.FolderBrowserEmptyHint.Should().Be("サブフォルダがありません(現在のフォルダを追加する場合は「追加」を押してください)");
+        vm.FolderBrowserEmptyHint.Should().NotContain("OK(追加)");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

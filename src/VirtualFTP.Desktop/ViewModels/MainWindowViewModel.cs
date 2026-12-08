@@ -1048,7 +1048,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public string FolderBrowserSelectedPathDisplay =>
         string.IsNullOrWhiteSpace(FolderBrowserSelectedPath) ? "(未選択)" : FolderBrowserSelectedPath;
 
-    /// <summary>「OK（追加）」ボタンを押下可能かどうかを取得します。</summary>
+    /// <summary>「追加」ボタンを押下可能かどうかを取得します。</summary>
     public bool CanConfirmFolderBrowser => !string.IsNullOrWhiteSpace(FolderBrowserSelectedPath);
 
     /// <summary>モーダル内のエラーメッセージが存在するかどうかを取得します。</summary>
@@ -1057,7 +1057,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>一覧が 0 件のときに表示する案内メッセージを取得します。</summary>
     public string FolderBrowserEmptyHint => string.IsNullOrWhiteSpace(FolderBrowserCurrentPath)
         ? "利用可能なドライブが見つかりませんでした。"
-        : "サブフォルダがありません。現在のフォルダを追加する場合は「OK(追加)」を押してください。";
+        : "サブフォルダがありません(現在のフォルダを追加する場合は「追加」を押してください)";
 
     /// <summary>フォルダ参照モーダルに表示するドライブ・サブディレクトリ一覧です。</summary>
     public ObservableCollection<FolderBrowserEntryItem> FolderBrowserEntries { get; } = [];
@@ -5912,18 +5912,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
         IReadOnlyList<DesktopMount> mounts = await _apiClient.GetMountsAsync(ct);
 
-        var nameMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        Guid? prevSelectedId = SelectedAclPrincipal?.PrincipalId;
+        var nameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         AclPrincipals.Clear();
         foreach (DesktopFtpUser u in users)
         {
-            nameMap[$"User:{u.Id:D}"] = $"[User] {u.Username}";
-            AclPrincipals.Add(new AclPrincipalOption("User", u.Id, $"[User] {u.Username} ({u.Id:D})"));
+            nameMap[$"User:{u.Id:D}"] = $"[ユーザー] {u.Username}";
+            AclPrincipals.Add(new AclPrincipalOption("User", u.Id, $"[ユーザー] {u.Username}"));
         }
 
         foreach (DesktopFtpGroup g in groups)
         {
-            nameMap[$"Group:{g.Id:D}"] = $"[Group] {g.Name}";
-            AclPrincipals.Add(new AclPrincipalOption("Group", g.Id, $"[Group] {g.Name} ({g.Id:D})"));
+            nameMap[$"Group:{g.Id:D}"] = $"[グループ] {g.Name}";
+            AclPrincipals.Add(new AclPrincipalOption("Group", g.Id, $"[グループ] {g.Name}"));
+        }
+
+        if (prevSelectedId is { } prevId)
+        {
+            SelectedAclPrincipal = AclPrincipals.FirstOrDefault(p => p.PrincipalId == prevId);
         }
 
         MountVirtualPaths.Clear();
@@ -5942,29 +5948,35 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             Acls.Add(item);
             string key = $"{item.PrincipalType}:{item.PrincipalId:D}";
+            string typeLabel = string.Equals(item.PrincipalType, "Group", StringComparison.OrdinalIgnoreCase)
+                ? "グループ"
+                : "ユーザー";
             string label = nameMap.TryGetValue(key, out string? resolved)
                 ? resolved
-                : $"[{item.PrincipalType}] {item.PrincipalId:D}";
+                : $"[{typeLabel}] {item.PrincipalId:D}";
             AclDisplayEntries.Add(new AclDisplayEntry(item.VirtualPathPrefix, label, item.Effect, item.PermissionsMask));
         }
 
-        OperationFeedback = $"Loaded {Acls.Count} ACL(s).";
+        OperationFeedback = $"ACL 設定を {Acls.Count} 件読み込みました。";
     });
 
     /// <summary>
-    /// [SaveAclAsync] 指定されたプリンシパルとACLマトリクスの権限設定を管理APIへ登録・更新します。
+    /// [SaveAclAsync] 指定された対象ユーザー・グループとACLマトリクスの権限設定を管理APIへ登録・更新します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    /// <remarks>
-    /// 注意点：AclPrincipalIdText が有効なGUIDでない場合は保存を実行しません。
-    /// </remarks>
     [RelayCommand]
     public Task SaveAclAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        if (SelectedAclPrincipal is not null)
+        {
+            AclPrincipalType = SelectedAclPrincipal.PrincipalType;
+            AclPrincipalIdText = SelectedAclPrincipal.PrincipalId.ToString("D");
+        }
+
         if (!Guid.TryParse(AclPrincipalIdText, out Guid pid))
         {
-            OperationFeedback = "Invalid Principal GUID.";
+            OperationFeedback = "対象ユーザー・グループを選択してください。";
             return;
         }
 
@@ -5975,7 +5987,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             AclEffect,
             AclMatrix.BuildPermissionsMask(),
             ct);
-        OperationFeedback = ok ? "ACL saved." : "Failed to save ACL.";
+        OperationFeedback = ok ? "ACL 設定を保存しました。" : (_apiClient.LastErrorMessage ?? "ACL 設定の保存に失敗しました。");
         if (ok) await LoadAclsAsync(ct);
     });
 

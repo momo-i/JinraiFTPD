@@ -594,7 +594,7 @@
         <div style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
           <!-- Left Pane: Registered Virtual Paths -->
           <div class="card" style="margin-bottom:0;">
-            <strong>登録済み virtual path</strong>
+            <strong>登録済み仮想パス</strong>
             <div id="vfs-mount-list" style="margin:8px 0;max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;"></div>
             <div style="display:flex;gap:6px;">
               <button class="primary" onclick="openMountWizard()">追加</button>
@@ -664,7 +664,7 @@
 
             <div style="margin-top:10px;">
               <button class="primary" onclick="testVfsMount()">接続テスト</button>
-              <button class="primary" onclick="saveSelectedMount()">保存(適用)</button>
+              <button type="button" class="primary" onclick="saveSelectedMount()">保存</button>
               <span id="vfs-op-msg" class="muted" style="margin-left:8px;"></span>
             </div>
           </div>
@@ -676,11 +676,11 @@
           <div class="grid-2" style="margin-top:10px;">
             <div class="card">
               <strong>ACL 追加</strong><br />
-              対象仮想パス: <input id="acl-path" list="mount-path-list" value="/" placeholder="VirtualPathPrefix" />
+              対象仮想パス: <input id="acl-path" list="mount-path-list" value="/" placeholder="/ (仮想パス)" />
               <datalist id="mount-path-list"></datalist><br />
-              プリンシパル選択: <select id="acl-principal-select" onchange="onSelectAclPrincipal()"></select><br />
-              <select id="acl-ptype"><option value="User">User</option><option value="Group">Group</option></select>
-              <input id="acl-pid" placeholder="Principal GUID (手入力フォールバック可)" size="38" /><br />
+              対象ユーザー・グループ: <select id="acl-principal-select" onchange="onSelectAclPrincipal()"></select>
+              <input type="hidden" id="acl-ptype" value="User" />
+              <input type="hidden" id="acl-pid" value="" /><br />
               効果: <select id="acl-effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select><br />
               <label><input type="checkbox" id="p-read" checked /> Read(1)</label>
               <label><input type="checkbox" id="p-list" checked /> List(2)</label>
@@ -695,7 +695,7 @@
               <strong>登録済み ACL 一覧</strong> <button class="primary" onclick="loadAcls()">再読込</button>
               <div class="sticky-table-wrap compact" style="margin-top:8px;">
                 <table>
-                  <thead><tr><th>仮想パス</th><th>対象プリンシパル</th><th>効果</th><th>権限マスク</th></tr></thead>
+                  <thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th></tr></thead>
                   <tbody id="acls-tbody"></tbody>
                 </table>
               </div>
@@ -2040,7 +2040,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="small" style="padding:6px 14px;" onclick="closeFolderBrowser()">キャンセル</button>
-        <button id="fb-btn-ok" type="button" class="primary" onclick="confirmFolderBrowser()" disabled>OK(追加)</button>
+        <button id="fb-btn-ok" type="button" class="primary" onclick="confirmFolderBrowser()" disabled>追加</button>
       </div>
     </div>
   </div>
@@ -4980,7 +4980,7 @@
       const entries = folderBrowserState.entries || [];
       if (entries.length === 0) {
         const emptyMsg = folderBrowserState.currentPath
-          ? 'サブフォルダがありません(現在のフォルダを追加する場合は「OK(追加)」を押してください)'
+          ? 'サブフォルダがありません(現在のフォルダを追加する場合は「追加」を押してください)'
           : '利用可能なドライブが見つかりませんでした';
         listEl.innerHTML = `<div class="muted" style="padding:14px;">${esc(emptyMsg)}</div>`;
         return;
@@ -5219,24 +5219,29 @@
     }
 
     /**
-     * [onSelectAclPrincipal] ACL 対象の選択プルダウン変更時にプリンシパル種別と ID を入力欄へ反映します。
+     * [onSelectAclPrincipal] ACL 対象ユーザー・グループ選択ドロップダウン変更時に種別と内部 ID を隠しフィールドへ同期します。
      * @returns {void} なし
      * @note acl-principal-select の値が 'Type|Id' 形式であることを前提とします
      */
     function onSelectAclPrincipal() {
       const val = v('acl-principal-select');
-      if (!val) return;
+      if (!val) {
+        document.getElementById('acl-ptype').value = 'User';
+        document.getElementById('acl-pid').value = '';
+        return;
+      }
       const [ptype, pid] = val.split('|');
-      document.getElementById('acl-ptype').value = ptype;
-      document.getElementById('acl-pid').value = pid;
+      document.getElementById('acl-ptype').value = ptype || 'User';
+      document.getElementById('acl-pid').value = pid || '';
     }
 
     /**
-     * [loadAcls] ACL ルール・ユーザー・グループ・マウント一覧を並列取得し、選択肢と ACL テーブルを描画します。
+     * [loadAcls] ACL ルール・ユーザー・グループ・マウント一覧を並列取得し、対象選択肢と ACL テーブルを描画します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note principalNameMap を更新し、一覧表示でユーザー名・グループ名を解決します
+     * @note principalNameMap を更新し、一覧表示でユーザー名・グループ名を日本語種別付きで解決します
      */
     async function loadAcls() {
+      const prevSelected = v('acl-principal-select');
       const [aRes, uRes, gRes, mRes] = await Promise.all([
         api('/api/v1/acls'), api('/api/v1/users'), api('/api/v1/groups'), api('/api/v1/mounts')
       ]);
@@ -5245,17 +5250,21 @@
       const opts = ['<option value="">-- ユーザー / グループを選択 --</option>'];
       if (uRes.ok && Array.isArray(uRes.data)) {
         for (const u of uRes.data) {
-          principalNameMap['User:' + u.id] = `[User] ${u.username}`;
-          opts.push(`<option value="User|${esc(u.id)}">[User] ${esc(u.username)} (${esc(u.id)})</option>`);
+          principalNameMap['User:' + u.id] = `[ユーザー] ${u.username}`;
+          opts.push(`<option value="User|${esc(u.id)}">[ユーザー] ${esc(u.username)}</option>`);
         }
       }
       if (gRes.ok && Array.isArray(gRes.data)) {
         for (const g of gRes.data) {
-          principalNameMap['Group:' + g.id] = `[Group] ${g.name}`;
-          opts.push(`<option value="Group|${esc(g.id)}">[Group] ${esc(g.name)} (${esc(g.id)})</option>`);
+          principalNameMap['Group:' + g.id] = `[グループ] ${g.name}`;
+          opts.push(`<option value="Group|${esc(g.id)}">[グループ] ${esc(g.name)}</option>`);
         }
       }
       sel.innerHTML = opts.join('');
+      if (prevSelected && Array.from(sel.options).some(o => o.value === prevSelected)) {
+        sel.value = prevSelected;
+      }
+      onSelectAclPrincipal();
 
       const dl = document.getElementById('mount-path-list');
       if (mRes.ok && Array.isArray(mRes.data)) {
@@ -5265,7 +5274,8 @@
       const tbody = document.getElementById('acls-tbody');
       if (!aRes.ok || !Array.isArray(aRes.data)) { tbody.innerHTML = `<tr><td colspan="4">${esc(JSON.stringify(aRes.data))}</td></tr>`; return; }
       tbody.innerHTML = aRes.data.map(a => {
-        const label = principalNameMap[`${a.principalType}:${a.principalId}`] || `[${a.principalType}] ${a.principalId}`;
+        const typeLabel = String(a.principalType || '').toLowerCase() === 'group' ? 'グループ' : 'ユーザー';
+        const label = principalNameMap[`${a.principalType}:${a.principalId}`] || `[${typeLabel}] ${a.principalId}`;
         return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td></tr>`;
       }).join('');
     }
@@ -5276,6 +5286,11 @@
      * @note p-read/p-list/p-write/p-del/p-ren/p-mkdir の各チェックボックス状態を使用します
      */
     async function saveAcl() {
+      const principalId = v('acl-pid').trim();
+      if (!principalId) {
+        out('acl-save-out', '対象ユーザー・グループを選択してください。');
+        return;
+      }
       let mask = 0;
       if (document.getElementById('p-read').checked) mask |= 1;
       if (document.getElementById('p-list').checked) mask |= 2;
@@ -5284,7 +5299,7 @@
       if (document.getElementById('p-ren').checked) mask |= 16;
       if (document.getElementById('p-mkdir').checked) mask |= 32;
       const r = await api('/api/v1/acls', 'PUT', {
-        virtualPathPrefix: v('acl-path'), principalType: v('acl-ptype'), principalId: v('acl-pid'),
+        virtualPathPrefix: v('acl-path'), principalType: v('acl-ptype'), principalId,
         effect: v('acl-effect'), permissionsMask: mask, inheritToChildren: true
       });
       out('acl-save-out', r.data);

@@ -749,7 +749,7 @@
             <!-- Left Pane: Virtual Paths -->
             <Border Grid.Column="0" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
               <StackPanel Spacing="8">
-                <TextBlock Text="登録済み virtual path" FontWeight="SemiBold" />
+                <TextBlock Text="登録済み仮想パス" FontWeight="SemiBold" />
                 <ListBox ItemsSource="{Binding Mounts}" SelectedItem="{Binding SelectedMount}" Height="320">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="svc:DesktopMount">
@@ -769,7 +769,7 @@
             <Border Grid.Column="1" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
               <StackPanel Spacing="8">
                 <TextBlock Text="選択中の仮想パス詳細設定" FontWeight="SemiBold" />
-                <TextBlock Text="物理的なパス（; 区切りで複数指定可）:" />
+                <TextBlock Text="物理的なパス(; 区切りで複数指定可):" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                   <TextBox Grid.Column="0" Watermark="例: D:\document;E:\document;G:\wordfile\docs" Text="{Binding VfsPhysicalPathsText}" />
                   <Button Grid.Column="1"
@@ -803,7 +803,7 @@
                   </ComboBox>
                 </StackPanel>
 
-                <TextBlock Text="基本アクセス権（個別 ACL 未設定時に適用）:" FontWeight="SemiBold" />
+                <TextBlock Text="基本アクセス権(個別 ACL 未設定時に適用):" FontWeight="SemiBold" />
                 <Grid ColumnDefinitions="180,80,80,80,80" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
                   <TextBlock Grid.Row="0" Grid.Column="0" Text="区分" FontWeight="SemiBold" />
                   <TextBlock Grid.Row="0" Grid.Column="1" Text="読み取り" FontWeight="SemiBold" />
@@ -841,7 +841,7 @@
                 <CheckBox Content="読み取りフラグは CWD と LIST も強制する" IsChecked="{Binding VfsEnforceReadOnCwdAndList}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Button Content="接続テスト" Command="{Binding TestVfsMountCommand}" IsEnabled="{Binding CanAdminister}" />
-                  <Button Content="保存（適用）" Command="{Binding SaveSelectedMountCommand}" IsEnabled="{Binding CanAdminister}" />
+                  <Button Content="保存" Command="{Binding SaveSelectedMountCommand}" IsEnabled="{Binding CanAdminister}" />
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -919,13 +919,14 @@
           </Border>
 
           <!-- Collapsible / Bottom Individual Detailed ACL Section -->
-          <Expander Header="個別ユーザー・グループ詳細 ACL 設定（基本アクセス権より優先）" IsExpanded="False">
+          <Expander Header="個別ユーザー・グループ詳細 ACL 設定(基本アクセス権より優先)" IsExpanded="False">
             <StackPanel Spacing="8" Margin="0,8,0,0">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <ComboBox Width="240" PlaceholderText="マウント候補を選択" ItemsSource="{Binding MountVirtualPaths}" SelectedItem="{Binding SelectedMountPath}" />
-                <TextBox Width="320" Watermark="仮想パスプレフィックス" Text="{Binding AclMatrix.SelectedVirtualPath}" />
+                <TextBox Width="320" Watermark="対象仮想パス (/)" Text="{Binding AclMatrix.SelectedVirtualPath}" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="対象ユーザー・グループ:" VerticalAlignment="Center" Foreground="#CBD5E1" />
                 <ComboBox Width="380" PlaceholderText="ユーザー / グループを選択" ItemsSource="{Binding AclPrincipals}" SelectedItem="{Binding SelectedAclPrincipal}">
                   <ComboBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:AclPrincipalOption">
@@ -933,8 +934,6 @@
                     </DataTemplate>
                   </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBox Width="90" Watermark="種別" Text="{Binding AclPrincipalType}" />
-                <TextBox Width="280" Watermark="Principal GUID (手入力フォールバック)" Text="{Binding AclPrincipalIdText}" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <TextBox Width="90" Watermark="Allow / Deny" Text="{Binding AclEffect}" />
@@ -949,18 +948,30 @@
                 <Button Content="ACL 保存" Command="{Binding SaveAclCommand}" IsEnabled="{Binding CanOperate}" />
                 <Button Content="ACL 一覧再読込" Command="{Binding LoadAclsCommand}" />
               </StackPanel>
-              <ListBox ItemsSource="{Binding AclDisplayEntries}" Height="180">
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:AclDisplayEntry">
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Grid.Row="0" Background="#0B1220" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
                     <Grid ColumnDefinitions="180,340,80,80" ColumnSpacing="8">
-                      <TextBlock Grid.Column="0" Text="{Binding VirtualPathPrefix}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="1" Text="{Binding PrincipalLabel}" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding Effect}" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="3" Text="{Binding PermissionsMask, StringFormat='Mask: {0}'}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="0" Text="仮想パス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="対象ユーザー・グループ" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="効果" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="権限マスク" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                     </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+                  </Border>
+                  <ListBox Grid.Row="1" ItemsSource="{Binding AclDisplayEntries}" Height="180">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:AclDisplayEntry">
+                        <Grid ColumnDefinitions="180,340,80,80" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Text="{Binding VirtualPathPrefix}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding PrincipalLabel}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding Effect}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding PermissionsMask, StringFormat='Mask: {0}'}" VerticalAlignment="Center" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Grid>
+              </Border>
             </StackPanel>
           </Expander>
         </StackPanel>
@@ -2898,7 +2909,7 @@
         <!-- Footer -->
         <StackPanel Grid.Row="6" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
           <Button Content="キャンセル" Command="{Binding CancelFolderBrowserCommand}" />
-          <Button Content="OK（追加）" Command="{Binding ConfirmFolderBrowserCommand}" IsEnabled="{Binding CanConfirmFolderBrowser}" />
+          <Button Content="追加" Command="{Binding ConfirmFolderBrowserCommand}" IsEnabled="{Binding CanConfirmFolderBrowser}" />
         </StackPanel>
       </Grid>
     </Border>
