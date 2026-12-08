@@ -2453,16 +2453,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [
         new("SCR-001", "SCR-001 接続先サーバー選択"),
         new("SCR-002", "SCR-002 初回ブートストラップ"),
-        new("SCR-003", "SCR-003 管理者ログイン/MFA"),
+        new("SCR-003", "SCR-003 管理者ログイン"),
         new("SCR-010", "SCR-010 ダッシュボード"),
         new("SCR-020", "SCR-020 FTPユーザー管理"),
         new("SCR-030", "SCR-030 VFS & マウント管理"),
-        new("SCR-032", "SCR-032 Quota & 手動GC"),
+        new("SCR-032", "SCR-032 ストレージ管理"),
         new("SCR-040", "SCR-040 サーバー設定"),
         new("SCR-041", "SCR-041 TLS証明書管理"),
-        new("SCR-042", "SCR-042 管理者&資格情報"),
-        new("SCR-043", "SCR-043 監査ログ&検証"),
-        new("SCR-050", "SCR-050 ヘルプ / バージョン情報"),
+        new("SCR-042", "SCR-042 管理者 & 資格情報"),
+        new("SCR-043", "SCR-043 監査ログ & 検証"),
+        new("SCR-050", "SCR-050 ヘルプ & バージョン情報"),
     ];
 
     public ObservableCollection<ScreenNavigationItem> NavigationItems { get; } = [];
@@ -2517,16 +2517,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
             "SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント & ACL",
             "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3日間一時アカウント、ロック解除もここから操作します。"),
         new(
-            "SCR-032 ストレージ Quota & 一時ファイル手動 GC",
+            "SCR-032 ストレージ管理(Quota・一時ファイル手動 GC)",
             "対象ユーザー/グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット(100 MB〜100 GB)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
         new(
             "SCR-040 サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)",
             "管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。バインド失敗時は自動的に 127.0.0.1:8443 へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(Allow / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。"),
         new(
-            "SCR-042 管理者&認証資格情報(TOTP・パスキー・アクティブセッション)",
+            "SCR-042 管理者 & 資格情報(TOTP・パスキー・アクティブセッション)",
             "TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。"),
         new(
-            "SCR-043 監査ログビューア & ハッシュチェーン検証",
+            "SCR-043 監査ログ & 検証",
             "初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。"),
     ];
 

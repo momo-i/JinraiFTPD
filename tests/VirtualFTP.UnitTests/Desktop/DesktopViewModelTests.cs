@@ -1429,6 +1429,44 @@ public sealed class DesktopViewModelTests
         vm.IsAuthenticated.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UI020_NavigationMenuNamesAndScreenTitles_AreUnified]
+    /// サイドバーのメニュー名および各画面のタイトル表記（SCR-003 / 032 / 040 / 042 / 043 / 050）が統一ルール通りに表示・遷移されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI020_NavigationMenuNamesAndScreenTitles_AreUnified()
+    {
+        var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, new { isInitialized = true }));
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+
+        // 未ログイン状態: SCR-003 が「SCR-003 管理者ログイン」であること
+        await vm.CheckBootstrapAndNavigateAsync();
+        ScreenNavigationItem scr003 = vm.NavigationItems.Single(n => n.ScreenId == "SCR-003");
+        scr003.Title.Should().Be("SCR-003 管理者ログイン");
+        vm.ActiveScreenTitle.Should().Be("SCR-003 管理者ログイン");
+
+        // ログイン後: SCR-032 / 040 / 042 / 043 / 050 のメニュー名および遷移先画面タイトルが一致すること
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        var navMap = vm.NavigationItems.ToDictionary(n => n.ScreenId, n => n.Title, StringComparer.Ordinal);
+        navMap["SCR-032"].Should().Be("SCR-032 ストレージ管理");
+        navMap["SCR-040"].Should().Be("SCR-040 サーバー設定");
+        navMap["SCR-042"].Should().Be("SCR-042 管理者 & 資格情報");
+        navMap["SCR-043"].Should().Be("SCR-043 監査ログ & 検証");
+        navMap["SCR-050"].Should().Be("SCR-050 ヘルプ & バージョン情報");
+
+        foreach (string screenId in new[] { "SCR-032", "SCR-040", "SCR-042", "SCR-043", "SCR-050" })
+        {
+            ScreenNavigationItem target = vm.NavigationItems.Single(n => n.ScreenId == screenId);
+            vm.NavigateTo(target);
+            vm.ActiveScreenTitle.Should().Be(navMap[screenId]);
+        }
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

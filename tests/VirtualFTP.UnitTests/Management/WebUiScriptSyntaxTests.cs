@@ -211,6 +211,31 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function toggleTrafficAuto(");
         combined.Should().Contain("function stopTrafficAuto(");
         combined.Should().Contain("/api/v1/dashboard/traffic-history");
+
+        // UI 文言調整（第 9 回）: サイドバーメニュー名・画面タイトル統一（SCR-003 / 032 / 040 / 042 / 043 / 050）
+        html.Should().Contain(">SCR-003 管理者ログイン</button>");
+        html.Should().Contain("<h2>SCR-003 管理者ログイン</h2>");
+        html.Should().NotContain("SCR-003 管理者ログイン/MFA");
+        html.Should().NotContain("SCR-003 管理者ログイン / MFA");
+        html.Should().Contain(">SCR-032 ストレージ管理</button>");
+        html.Should().Contain(">SCR-032 ストレージ管理</h2>");
+        html.Should().Contain("一時ファイル手動 GC");
+        html.Should().NotContain("SCR-032 Quota &amp; 手動GC");
+        html.Should().NotContain("SCR-032 ストレージ Quota 管理");
+        html.Should().Contain(">SCR-040 サーバー設定</button>");
+        html.Should().Contain("<h2>SCR-040 サーバー設定</h2>");
+        html.Should().NotContain("SCR-040 FTP/FTPS サーバー全体設定");
+        html.Should().Contain(">SCR-042 管理者 &amp; 資格情報</button>");
+        html.Should().NotContain(">SCR-042 管理者&amp;資格情報</button>");
+        html.Should().Contain("<h2>SCR-042 管理者・認証資格情報・アクティブセッション管理</h2>");
+        html.Should().Contain(">SCR-043 監査ログ &amp; 検証</button>");
+        html.Should().Contain(">SCR-043 監査ログ &amp; 検証</h2>");
+        html.Should().NotContain("SCR-043 監査ログ&amp;検証");
+        html.Should().NotContain("SCR-043 監査ログビューア &amp; ハッシュチェーン検証");
+        html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</button>");
+        html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</h2>");
+        html.Should().NotContain("SCR-050 ヘルプ / バージョン情報");
+        html.Should().NotContain("SCR-050 バージョン &amp; システム情報");
     }
 
     /// <summary>

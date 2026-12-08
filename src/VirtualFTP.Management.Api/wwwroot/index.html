@@ -127,16 +127,16 @@
         </div>
       </div>
       <button data-scr="SCR-002" onclick="showScreen('SCR-002')">SCR-002 初回ブートストラップ</button>
-      <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">SCR-003 管理者ログイン/MFA</button>
+      <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">SCR-003 管理者ログイン</button>
       <button data-scr="SCR-010" onclick="showScreen('SCR-010'); loadDashboard();">SCR-010 ダッシュボード</button>
       <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers({ clearMessages: true });">SCR-020 FTPユーザー管理</button>
       <button data-scr="SCR-030" onclick="showScreen('SCR-030'); loadMounts(); loadAcls();">SCR-030 VFS &amp; マウント管理</button>
-      <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 Quota &amp; 手動GC</button>
+      <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 ストレージ管理</button>
       <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
-      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者&amp;資格情報</button>
-      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ&amp;検証</button>
-      <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ / バージョン情報</button>
+      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者 &amp; 資格情報</button>
+      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ &amp; 検証</button>
+      <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ &amp; バージョン情報</button>
     </nav>
     <main>
       <section id="SCR-002" class="card screen hidden">
@@ -329,7 +329,7 @@
       </section>
 
       <section id="SCR-003" class="card screen">
-        <h2>SCR-003 管理者ログイン / MFA</h2>
+        <h2>SCR-003 管理者ログイン</h2>
         <div id="login-notice" class="danger-box hidden"></div>
         <form id="login-form" onsubmit="event.preventDefault(); doLogin();">
           <input id="login-user" placeholder="Username" autocomplete="username" />
@@ -806,7 +806,7 @@
       <section id="SCR-032" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-032 ストレージ Quota 管理</h2>
+            <h2 style="margin:0;">SCR-032 ストレージ管理</h2>
             <button type="button" class="primary" onclick="loadQuotas()">一覧更新</button>
           </div>
           <div id="quota-feedback" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:6px;font-size:13px;"></div>
@@ -890,7 +890,7 @@
       </section>
 
       <section id="SCR-040" class="card screen hidden">
-        <h2>SCR-040 FTP/FTPS サーバー全体設定</h2>
+        <h2>SCR-040 サーバー設定</h2>
         <div id="plaintext-warn" class="danger-box hidden">
           <strong>セキュリティ警告:</strong> 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。
         </div>
@@ -1807,7 +1807,7 @@
 
       <section id="SCR-043" class="card screen hidden">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-          <h2 style="margin:0;">SCR-043 監査ログビューア &amp; ハッシュチェーン検証</h2>
+          <h2 style="margin:0;">SCR-043 監査ログ &amp; 検証</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="primary" onclick="loadAudits()">ログ再読込</button>
             <button type="button" class="primary" onclick="verifyAudit()">ハッシュチェーン整合性検証を実行</button>
@@ -1913,7 +1913,7 @@
       <section id="SCR-050" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-050 バージョン &amp; システム情報</h2>
+            <h2 style="margin:0;">SCR-050 ヘルプ &amp; バージョン情報</h2>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="small" onclick="loadSystemInfo()">最新情報に更新</button>
               <button type="button" class="primary" onclick="copySystemEnvironmentInfo()">環境情報をコピー</button>
@@ -1946,7 +1946,7 @@
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-032 ストレージ Quota &amp; 一時ファイル手動 GC</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-032 ストレージ管理(Quota・一時ファイル手動 GC)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               対象ユーザー/グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット(<code>100 MB</code>〜<code>100 GB</code>)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
             </p>
@@ -1958,13 +1958,13 @@
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-042 管理者&amp;認証資格情報(TOTP・パスキー・アクティブセッション)</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-042 管理者 &amp; 資格情報(TOTP・パスキー・アクティブセッション)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
             </p>
           </details>
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-043 監査ログビューア &amp; ハッシュチェーン検証</summary>
+            <summary style="cursor:pointer;font-weight:600;">SCR-043 監査ログ &amp; 検証</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
             </p>

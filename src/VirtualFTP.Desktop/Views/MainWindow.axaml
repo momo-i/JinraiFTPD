@@ -380,7 +380,7 @@
 
         <!-- SCR-003 -->
         <StackPanel Spacing="8" IsVisible="{Binding IsScr003}">
-          <TextBlock Text="JinraiFTPD 管理者ログイン / MFA" FontSize="15" FontWeight="SemiBold" Foreground="#38BDF8" />
+          <TextBlock Text="管理者ログイン" FontSize="15" FontWeight="SemiBold" Foreground="#38BDF8" />
           <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="10" IsVisible="{Binding LoginNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <TextBlock Text="{Binding LoginNoticeMessage}" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
           </Border>
@@ -1114,7 +1114,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="ストレージ Quota 管理" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="ストレージ管理" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Content="一覧更新" Command="{Binding LoadQuotasCommand}" />
               </Grid>
 
@@ -2659,7 +2659,7 @@
         <!-- SCR-043 -->
         <StackPanel Spacing="10" IsVisible="{Binding IsScr043}">
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <TextBlock Grid.Column="0" Text="監査ログビューア ＆ ハッシュチェーン検証" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="0" Text="監査ログ &amp; 検証" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
             <Button Grid.Column="1" Content="ログ再読込" Command="{Binding LoadAuditLogsCommand}" />
             <Button Grid.Column="2" Content="ハッシュチェーン整合性検証を実行" Command="{Binding VerifyAuditLogsCommand}" />
           </Grid>
@@ -2804,7 +2804,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="バージョン ＆ システム情報" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="バージョン &amp; システム情報" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Content="最新情報に更新" Command="{Binding LoadSystemInfoCommand}" />
                 <Button Grid.Column="2" Content="環境情報をコピー" Command="{Binding CopyEnvironmentInfoCommand}" />
               </Grid>
@@ -2900,7 +2900,7 @@
           <!-- 5. OSS ライセンス ＆ 謝辞 -->
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="8">
-              <TextBlock Text="OSS ライセンス ＆ 謝辞" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <TextBlock Text="OSS ライセンス &amp; 謝辞" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
                 <Grid RowDefinitions="Auto,*">
                   <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">
