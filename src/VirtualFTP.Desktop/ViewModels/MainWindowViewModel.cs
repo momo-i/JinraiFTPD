@@ -29,7 +29,10 @@ namespace VirtualFTP.Desktop.ViewModels;
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
-public sealed record ScreenNavigationItem(string ScreenId, string Title);
+public sealed record ScreenNavigationItem(string ScreenId, string Title)
+{
+    public bool IsSettingsItem => string.Equals(ScreenId, "SCR-040", StringComparison.Ordinal);
+}
 
 /// <summary>
 /// [AcmeProviderChoice] ACME CA プロバイダ選択肢の API 値と画面表示名を表します。
@@ -2809,6 +2812,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ? "セッションが終了しました。タイムアウト、強制ログアウト、またはサーバー再起動が発生した可能性があります。"
             : reason;
         UpdateDashboardPollingLoop();
+        ResetSettingsSubmenuState();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
         OperationFeedback = LoginNoticeMessage;
@@ -3017,6 +3021,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ApplyHealthDisplay(false, false);
         UpdateDashboardPollingLoop();
         UpdateHealthPollingLoop();
+        ResetSettingsSubmenuState();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-001");
         OperationFeedback = "接続先サーバーを選択または変更してください。";
@@ -3367,6 +3372,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         ActiveScreenId = item.ScreenId;
         ActiveScreenTitle = item.Title;
+        OnNavigatedForSettingsSubmenu(previousScreen, item.ScreenId);
         if (!IsAuthenticated) return;
 
         if (item.ScreenId == "SCR-010")
@@ -7516,6 +7522,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedConcurrentPolicyOption = ConcurrentPolicyOptions.FirstOrDefault(o => o.Value == d.AdminConcurrentSessionPolicy)
             ?? ConcurrentPolicyOptions[0];
         ApplyDisplayTimeZoneToUi(d.DisplayTimeZone);
+        ApplyNotificationSettingsToUi(d);
 
         SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
         if (matchedTimeout is not null)
@@ -7569,7 +7576,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             SettingIpv6CustomAddress,
             SettingBindAddress);
 
-        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(new DesktopServerSettings(
+        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachNotificationSettings(new DesktopServerSettings(
             FtpPort: SettingFtpPort,
             ImplicitFtpsPort: SettingImplicitFtpsPort,
             ManagementHttpsPort: SettingHttpsPort,
@@ -7632,7 +7639,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Ipv4BindMode: bindCfg.Ipv4BindMode,
             Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
             Ipv6BindMode: bindCfg.Ipv6BindMode,
-            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress), ct);
+            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress)), ct);
 
         if (saved is null)
         {
@@ -7653,6 +7660,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
         ApplyDisplayTimeZoneToUi(saved.DisplayTimeZone);
+        ApplyNotificationSettingsToUi(saved);
         RefreshAllTimestampDisplays();
         if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
         {

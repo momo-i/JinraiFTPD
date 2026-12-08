@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の初期ブートストラップ、パスワード/TOTP/Passkey/公開鍵認証およびセッション管理エンドポイント定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net;
@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Auth;
@@ -186,6 +187,15 @@ public static class AuthEndpoints
                             "Admin", admin.Id.ToString("D"), clientIp,
                             "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
                             $"{{\"failedCount\":{admin.FailedLoginCount}}}"), ct);
+                        INotificationService? notificationService = http.RequestServices.GetService<INotificationService>();
+                        notificationService?.Publish(new NotificationEvent(
+                            EventType: NotificationEventType.LoginBruteForceDetected,
+                            Severity: NotificationSeverity.Warning,
+                            Title: "管理者ログイン連続失敗を検知",
+                            Message: $"管理者アカウント '{admin.Username}' が連続ログイン失敗({admin.FailedLoginCount} 回, IP={clientIp})によりロックされました。",
+                            TimestampUtc: now,
+                            ServerName: notificationService.GetConfiguration().ServerName,
+                            CooldownKey: $"BruteForce:Admin:{admin.Username}"));
                         return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
                     }
 

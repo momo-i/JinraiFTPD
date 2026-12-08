@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Net;
@@ -21,6 +21,7 @@ using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Storage;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Engine.Ipc;
 using VirtualFTP.Host;
 using VirtualFTP.Infrastructure.Auditing;
@@ -239,11 +240,18 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         var sessionSvcForStartup = scope.ServiceProvider.GetRequiredService<ManagementSessionService>();
         var accessControlForStartup = scope.ServiceProvider.GetRequiredService<ManagementAccessControlService>();
         var lockoutPolicyForStartup = scope.ServiceProvider.GetRequiredService<AccountLockoutPolicyService>();
+        var notificationSvcForStartup = scope.ServiceProvider.GetService<INotificationService>();
+        var secretProtectorForStartup = scope.ServiceProvider.GetService<CertificateSecretProtector>();
         if (settingRow is not null)
         {
             var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
             var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
             store.Initialize(snapshot);
+            if (notificationSvcForStartup is not null && secretProtectorForStartup is not null)
+            {
+                notificationSvcForStartup.UpdateConfiguration(
+                    ManagementResourceEndpoints.ExtractNotificationConfiguration(settingRow.Value, secretProtectorForStartup));
+            }
             sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(snapshot.AdminConcurrentSessionPolicy);
             (IReadOnlyList<string> allowedClients, bool alwaysLocal) =
@@ -313,6 +321,34 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         IReadOnlyList<IPAddress> ftpsIps = VirtualFTP.Core.ServerBindSettingsHelper.ResolveBindIpAddresses(ftpsBindCfg);
         string ftpsEndpointsSummary = VirtualFTP.Core.ServerBindSettingsHelper.FormatEndpoints(ftpsIps, currentSnap.ExplicitFtpsPort);
         telemetrySvc.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"JinraiFTPD Host started (Management Endpoints=[{endpointsSummary}], FTPS Endpoints=[{ftpsEndpointsSummary}]).");
+
+        if (notificationSvcForStartup is not null)
+        {
+            string activeServerName = notificationSvcForStartup.GetConfiguration().ServerName;
+            notificationSvcForStartup.Publish(new NotificationEvent(
+                EventType: NotificationEventType.ServerLifecycle,
+                Severity: NotificationSeverity.Info,
+                Title: "JinraiFTPD サーバーが起動しました",
+                Message: $"JinraiFTPD Host が起動しました(Management=[{endpointsSummary}], FTPS=[{ftpsEndpointsSummary}])。",
+                TimestampUtc: DateTimeOffset.UtcNow,
+                ServerName: activeServerName,
+                CooldownKey: "ServerLifecycle:Startup"));
+
+            app.Lifetime.ApplicationStopping.Register(() =>
+            {
+                string currentName = notificationSvcForStartup.GetConfiguration().ServerName;
+                notificationSvcForStartup.PublishAndWaitBestEffortAsync(
+                    new NotificationEvent(
+                        EventType: NotificationEventType.ServerLifecycle,
+                        Severity: NotificationSeverity.Warning,
+                        Title: "JinraiFTPD サーバーが停止します",
+                        Message: "JinraiFTPD Host の停止シーケンスが開始されました。",
+                        TimestampUtc: DateTimeOffset.UtcNow,
+                        ServerName: currentName,
+                        CooldownKey: "ServerLifecycle:Shutdown"),
+                    TimeSpan.FromSeconds(2.5)).GetAwaiter().GetResult();
+            });
+        }
 
         if (!await db.AdminUsers.AsNoTracking().AnyAsync())
         {

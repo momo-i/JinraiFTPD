@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -17,6 +17,7 @@ using VirtualFTP.Application.Quota;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -45,7 +46,8 @@ internal sealed class DbUserAuthenticator(
     AccountLockoutPolicyService? lockoutPolicy = null,
     IDashboardTelemetryService? telemetry = null,
     TimeProvider? timeProvider = null,
-    ILogger<DbUserAuthenticator>? logger = null) : IUserAuthenticator
+    ILogger<DbUserAuthenticator>? logger = null,
+    INotificationService? notificationService = null) : IUserAuthenticator
 {
     /// <summary>
     /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
@@ -162,6 +164,15 @@ internal sealed class DbUserAuthenticator(
                             "FTP_USER_LOCKOUT", $"ftp:{user.Username}", "Locked",
                             JsonSerializer.Serialize(new { failedCount = user.FailedLoginCount })), ct);
                     }
+
+                    notificationService?.Publish(new NotificationEvent(
+                        EventType: NotificationEventType.LoginBruteForceDetected,
+                        Severity: NotificationSeverity.Warning,
+                        Title: "FTPS ログイン連続失敗を検知",
+                        Message: $"FTP ユーザー '{user.Username}' が連続認証失敗({user.FailedLoginCount} 回, IP={sourceIp})によりロックされました。",
+                        TimestampUtc: now,
+                        ServerName: notificationService.GetConfiguration().ServerName,
+                        CooldownKey: $"BruteForce:Ftp:{user.Username}"));
                 }
                 else
                 {

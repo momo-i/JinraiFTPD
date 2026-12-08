@@ -9,6 +9,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 
 namespace VirtualFTP.Management.Api.Models;
 
@@ -540,7 +541,24 @@ public sealed record ServerSettingsDto(
     string Ipv4BindMode = "All",
     string? Ipv4CustomAddress = null,
     string Ipv6BindMode = "All",
-    string? Ipv6CustomAddress = null);
+    string? Ipv6CustomAddress = null,
+    bool NotifyOnTlsAutoRenewFailure = true,
+    bool NotifyOnTlsCertExpiring = true,
+    bool NotifyOnLoginBruteForce = true,
+    bool NotifyOnServerLifecycle = false,
+    bool NotifyOnStorageWarning = true,
+    int NotificationCooldownSeconds = 300,
+    bool NotificationWebhookEnabled = false,
+    string NotificationWebhookType = NotificationWebhookTypes.Discord,
+    string? NotificationWebhookUrl = null,
+    bool NotificationEmailEnabled = false,
+    string? NotificationSmtpHost = null,
+    int NotificationSmtpPort = 587,
+    string NotificationSmtpSecurity = NotificationSmtpSecurityModes.StartTls,
+    string? NotificationSmtpUsername = null,
+    bool NotificationSmtpPasswordConfigured = false,
+    string? NotificationEmailFrom = null,
+    string? NotificationEmailTo = null);
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -614,7 +632,62 @@ public sealed record ServerSettingsUpdateRequest(
     string? Ipv4BindMode = null,
     string? Ipv4CustomAddress = null,
     string? Ipv6BindMode = null,
-    string? Ipv6CustomAddress = null);
+    string? Ipv6CustomAddress = null,
+    bool? NotifyOnTlsAutoRenewFailure = null,
+    bool? NotifyOnTlsCertExpiring = null,
+    bool? NotifyOnLoginBruteForce = null,
+    bool? NotifyOnServerLifecycle = null,
+    bool? NotifyOnStorageWarning = null,
+    int? NotificationCooldownSeconds = null,
+    bool? NotificationWebhookEnabled = null,
+    string? NotificationWebhookType = null,
+    string? NotificationWebhookUrl = null,
+    bool? NotificationEmailEnabled = null,
+    string? NotificationSmtpHost = null,
+    int? NotificationSmtpPort = null,
+    string? NotificationSmtpSecurity = null,
+    string? NotificationSmtpUsername = null,
+    string? NotificationSmtpPassword = null,
+    string? NotificationSmtpPasswordEnc = null,
+    string? NotificationEmailFrom = null,
+    string? NotificationEmailTo = null);
+
+/// <summary>
+/// [NotificationWebhookTestRequest] Webhook テスト送信 API のリクエスト DTO です。
+/// </summary>
+/// <param name="WebhookType">Webhook 種別(<c>Discord</c> / <c>Slack</c> / <c>GenericJson</c>)。</param>
+/// <param name="WebhookUrl">送信先 Webhook URL。</param>
+public sealed record NotificationWebhookTestRequest(
+    string WebhookType,
+    string WebhookUrl);
+
+/// <summary>
+/// [NotificationEmailTestRequest] SMTP テストメール送信 API のリクエスト DTO です。
+/// </summary>
+/// <param name="SmtpHost">SMTP ホスト名または IP。</param>
+/// <param name="SmtpPort">SMTP ポート番号。</param>
+/// <param name="SmtpSecurity">暗号化方式(<c>StartTls</c> / <c>SslTls</c> / <c>None</c>)。</param>
+/// <param name="SmtpUsername">認証ユーザー名(任意)。</param>
+/// <param name="SmtpPassword">認証パスワード(空欄時は保存済みパスワードを利用)。</param>
+/// <param name="FromAddress">送信元メールアドレス(From)。</param>
+/// <param name="ToAddresses">カンマ区切り送信先メールアドレス(To)。</param>
+public sealed record NotificationEmailTestRequest(
+    string SmtpHost,
+    int SmtpPort,
+    string SmtpSecurity,
+    string? SmtpUsername,
+    string? SmtpPassword,
+    string FromAddress,
+    string ToAddresses);
+
+/// <summary>
+/// [NotificationTestResponse] イベント通知テスト送信 API の応答 DTO です。
+/// </summary>
+/// <param name="Success">送信に成功した場合は <see langword="true"/>。</param>
+/// <param name="Message">日本語の結果メッセージ。</param>
+public sealed record NotificationTestResponse(
+    bool Success,
+    string Message);
 
 /// <summary>
 /// [ActiveAdminSessionDto] アクティブ管理セッション一覧 API で返却するマスク済みセッション情報 DTO です。

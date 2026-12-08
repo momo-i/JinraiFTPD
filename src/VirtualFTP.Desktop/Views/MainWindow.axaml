@@ -53,11 +53,48 @@
         <ListBox ItemsSource="{Binding NavigationItems}" Background="Transparent" IsEnabled="{Binding IsInteractionEnabled}">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:ScreenNavigationItem">
-              <Button Content="{Binding Title}"
-                      HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Left"
-                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
-                      CommandParameter="{Binding}" />
+              <StackPanel Spacing="3">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                  <Button Grid.Column="0"
+                          Content="{Binding Title}"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Left"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
+                          CommandParameter="{Binding}" />
+                  <Button Grid.Column="1"
+                          Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SettingsSubmenuChevron}"
+                          Width="28"
+                          Padding="0"
+                          HorizontalContentAlignment="Center"
+                          VerticalContentAlignment="Center"
+                          IsVisible="{Binding IsSettingsItem}"
+                          ToolTip.Tip="サーバー設定のセクション一覧を展開 / 折りたたみ"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleSettingsSubmenuCommand}" />
+                </Grid>
+                <Border IsVisible="{Binding IsSettingsItem}"
+                        Margin="10,2,0,2"
+                        Padding="8,2,0,2"
+                        BorderBrush="#334155"
+                        BorderThickness="1,0,0,0">
+                  <ItemsControl IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSettingsSubmenuExpanded}"
+                                ItemsSource="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SettingsSectionItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SettingsSectionNavItem">
+                        <Button Content="{Binding Title}"
+                                Background="{Binding RowBackground}"
+                                Foreground="{Binding RowForeground}"
+                                FontSize="11.5"
+                                Padding="8,4"
+                                Margin="0,1"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).JumpToSettingsSectionCommand}"
+                                CommandParameter="{Binding SectionId}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+              </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
@@ -65,7 +102,7 @@
     </Border>
 
     <!-- Main Content Area -->
-    <ScrollViewer Padding="20">
+    <ScrollViewer x:Name="MainContentScrollViewer" Padding="20">
       <StackPanel Spacing="12">
         <Border Background="#082F49"
                 BorderBrush="#38BDF8"
@@ -1250,7 +1287,7 @@
           </Border>
 
           <!-- セクション1: 基本ネットワーク・ポート・TLS・IPチェック設定 -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec1" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="1. 基本ネットワーク・ポート・TLS・IP チェック設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
@@ -1355,7 +1392,7 @@
           </Border>
 
           <!-- セクション2: 接続制限・タイムアウト・プロトコル挙動オプション -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec2" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="2. 接続制限・タイムアウト・プロトコル挙動オプション" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
@@ -1401,7 +1438,7 @@
           </Border>
 
           <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec3" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="3. 転送量クォータ制御 ＆ マルチ IP 管理" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
@@ -1443,7 +1480,7 @@
           </Border>
 
           <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec4" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="4. ログファイル分離出力・ローテーション・保持設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
@@ -1480,7 +1517,7 @@
           </Border>
 
           <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec5" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="5. 管理画面待受設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
@@ -1512,7 +1549,7 @@
           </Border>
 
           <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec6" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="6. アカウントロック ＆ 管理画面多重ログイン設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
@@ -1559,7 +1596,7 @@
           </Border>
 
           <!-- セクション7: 表示タイムゾーン設定 -->
-          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+          <Border x:Name="Scr040Sec7" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="7. 表示タイムゾーン設定" FontWeight="Bold" FontSize="15" />
               <TextBlock Text="DB 内の保存形式（UTC ISO 8601）および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
@@ -1574,6 +1611,129 @@
                 </ComboBox>
                 <TextBlock Text="{Binding DisplayTimeZonePreviewText}" Foreground="#38BDF8" VerticalAlignment="Center" FontSize="12" />
               </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション8: イベント通知設定(Webhook / メール) -->
+          <Border x:Name="Scr040Sec8" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="8. イベント通知設定(Webhook / メール)" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="サーバー運用イベントを非同期バックグラウンドで Discord / Slack / 汎用 JSON Webhook および SMTP メールへ通知します(通知失敗時もサーバー本体処理は継続します)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+              <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="通知トリガー選択" FontWeight="SemiBold" Foreground="#7DD3FC" />
+                  <WrapPanel Orientation="Horizontal">
+                    <CheckBox Content="TLS 証明書の自動更新失敗" IsChecked="{Binding SettingNotifyTlsAutoRenewFailure}" Margin="0,0,16,4" />
+                    <CheckBox Content="TLS 証明書の有効期限切れ警告(残日数しきい値到達)" IsChecked="{Binding SettingNotifyTlsCertExpiring}" Margin="0,0,16,4" />
+                    <CheckBox Content="ログイン連続失敗の検知(ブルートフォース警告)" IsChecked="{Binding SettingNotifyLoginBruteForce}" Margin="0,0,16,4" />
+                    <CheckBox Content="サーバー起動・停止" IsChecked="{Binding SettingNotifyServerLifecycle}" Margin="0,0,16,4" />
+                    <CheckBox Content="ストレージ容量・一時ファイル警告" IsChecked="{Binding SettingNotifyStorageWarning}" Margin="0,0,16,4" />
+                  </WrapPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                    <TextBlock Text="同一イベント連続送信抑止(クールダウン):" VerticalAlignment="Center" />
+                    <TextBox Width="90" Text="{Binding SettingNotificationCooldownSeconds}" />
+                    <TextBlock Text="秒 (既定: 300 秒 = 5 分 / 0 で無効)" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <Border Grid.Column="0" Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="Webhook 通知設定" FontWeight="SemiBold" Foreground="#38BDF8" />
+                    <CheckBox Content="Webhook 通知を有効にする" IsChecked="{Binding SettingWebhookEnabled}" />
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Webhook 種別:" Foreground="#CBD5E1" FontSize="12" />
+                      <ComboBox HorizontalAlignment="Stretch"
+                                ItemsSource="{Binding WebhookTypeOptions}"
+                                SelectedItem="{Binding SelectedWebhookTypeOption}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:NotificationSelectChoice">
+                            <TextBlock Text="{Binding Label}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Webhook URL:" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Watermark="https://discord.com/api/webhooks/..." Text="{Binding SettingWebhookUrl}" />
+                    </StackPanel>
+                    <Button Content="Webhook テスト送信"
+                            Command="{Binding TestWebhookNotificationCommand}"
+                            IsEnabled="{Binding CanAdminister}"
+                            HorizontalAlignment="Left" />
+                    <Border Background="{Binding WebhookTestBackground}"
+                            BorderBrush="{Binding WebhookTestBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8"
+                            IsVisible="{Binding HasWebhookTestFeedback}">
+                      <TextBlock Text="{Binding WebhookTestFeedback}" Foreground="{Binding WebhookTestForeground}" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                  </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="メール通知設定(SMTP)" FontWeight="SemiBold" Foreground="#38BDF8" />
+                    <CheckBox Content="メール通知を有効にする" IsChecked="{Binding SettingEmailEnabled}" />
+                    <Grid ColumnDefinitions="2*,*" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="SMTP サーバー:" Foreground="#CBD5E1" FontSize="12" />
+                        <TextBox Watermark="smtp.example.com" Text="{Binding SettingSmtpHost}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="ポート:" Foreground="#CBD5E1" FontSize="12" />
+                        <TextBox Text="{Binding SettingSmtpPort}" />
+                      </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="暗号化方式:" Foreground="#CBD5E1" FontSize="12" />
+                      <ComboBox HorizontalAlignment="Stretch"
+                                ItemsSource="{Binding SmtpSecurityOptions}"
+                                SelectedItem="{Binding SelectedSmtpSecurityOption}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:NotificationSelectChoice">
+                            <TextBlock Text="{Binding Label}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="認証ユーザー名:" Foreground="#CBD5E1" FontSize="12" />
+                        <TextBox Watermark="任意" Text="{Binding SettingSmtpUsername}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="認証パスワード:" Foreground="#CBD5E1" FontSize="12" />
+                        <TextBox Watermark="変更時のみ入力" PasswordChar="*" Text="{Binding SettingSmtpPasswordInput}" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Text="{Binding SmtpPasswordStatusText}" Foreground="#94A3B8" FontSize="11" />
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="送信元メールアドレス(From):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Watermark="jinraiftpd@example.com" Text="{Binding SettingEmailFrom}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="送信先メールアドレス(To: カンマ区切りで複数指定可):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Watermark="ops@example.com, admin@example.com" Text="{Binding SettingEmailTo}" />
+                    </StackPanel>
+                    <Button Content="メールテスト送信"
+                            Command="{Binding TestEmailNotificationCommand}"
+                            IsEnabled="{Binding CanAdminister}"
+                            HorizontalAlignment="Left" />
+                    <Border Background="{Binding EmailTestBackground}"
+                            BorderBrush="{Binding EmailTestBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8"
+                            IsVisible="{Binding HasEmailTestFeedback}">
+                      <TextBlock Text="{Binding EmailTestFeedback}" Foreground="{Binding EmailTestForeground}" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </Grid>
             </StackPanel>
           </Border>
 

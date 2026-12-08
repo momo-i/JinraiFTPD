@@ -3,9 +3,10 @@
 // 機能概要   : メインウィンドウの初期化・クリップボード連携・ユーザー一覧操作イベント処理
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-08
 // ============================================================================
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
@@ -20,6 +21,9 @@ namespace VirtualFTP.Desktop.Views;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+    private DispatcherTimer? _settingsScrollTimer;
+    private bool _isAutoScrollingSettings;
+
     /// <summary>
     /// [MainWindow] コンポーネントを初期化し、DataContext 変更時に ViewModel へクリップボード・HWND・フォーカス制御処理を注入します。
     /// </summary>
@@ -29,6 +33,10 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (MainContentScrollViewer is not null)
+        {
+            MainContentScrollViewer.ScrollChanged += OnMainScrollViewerScrollChanged;
+        }
         DataContextChanged += (_, _) =>
         {
             if (DataContext is MainWindowViewModel vm)
@@ -119,8 +127,110 @@ public sealed partial class MainWindow : Window
                     await writer.FlushAsync();
                     return true;
                 };
+                vm.ScrollToSettingsSection = sectionId => Dispatcher.UIThread.Post(
+                    () => SmoothScrollToSettingsSection(sectionId),
+                    DispatcherPriority.Loaded);
             }
         };
+    }
+
+    private Border? ResolveSettingsSectionControl(string sectionId) => sectionId switch
+    {
+        "scr040-sec-1" => Scr040Sec1,
+        "scr040-sec-2" => Scr040Sec2,
+        "scr040-sec-3" => Scr040Sec3,
+        "scr040-sec-4" => Scr040Sec4,
+        "scr040-sec-5" => Scr040Sec5,
+        "scr040-sec-6" => Scr040Sec6,
+        "scr040-sec-7" => Scr040Sec7,
+        "scr040-sec-8" => Scr040Sec8,
+        _ => null,
+    };
+
+    private void SmoothScrollToSettingsSection(string sectionId)
+    {
+        if (MainContentScrollViewer is null)
+        {
+            return;
+        }
+
+        Border? target = ResolveSettingsSectionControl(sectionId);
+        if (target is null)
+        {
+            return;
+        }
+
+        Point? relativePos = target.TranslatePoint(new Point(0, 0), MainContentScrollViewer);
+        if (relativePos is null)
+        {
+            return;
+        }
+
+        double maxY = Math.Max(0, MainContentScrollViewer.Extent.Height - MainContentScrollViewer.Viewport.Height);
+        double destinationY = Math.Clamp(MainContentScrollViewer.Offset.Y + relativePos.Value.Y - 8, 0, maxY);
+        double startY = MainContentScrollViewer.Offset.Y;
+
+        _settingsScrollTimer?.Stop();
+        if (Math.Abs(destinationY - startY) < 2)
+        {
+            MainContentScrollViewer.Offset = new Vector(MainContentScrollViewer.Offset.X, destinationY);
+            return;
+        }
+
+        _isAutoScrollingSettings = true;
+        int step = 0;
+        const int totalSteps = 12;
+        _settingsScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _settingsScrollTimer.Tick += (_, _) =>
+        {
+            step++;
+            double t = Math.Min(1.0, (double)step / totalSteps);
+            double eased = 1.0 - Math.Pow(1.0 - t, 3);
+            double nextY = startY + ((destinationY - startY) * eased);
+            MainContentScrollViewer.Offset = new Vector(MainContentScrollViewer.Offset.X, nextY);
+            if (step >= totalSteps)
+            {
+                _settingsScrollTimer.Stop();
+                _isAutoScrollingSettings = false;
+            }
+        };
+        _settingsScrollTimer.Start();
+    }
+
+    private void OnMainScrollViewerScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_isAutoScrollingSettings
+            || MainContentScrollViewer is null
+            || DataContext is not MainWindowViewModel vm
+            || !vm.IsScr040)
+        {
+            return;
+        }
+
+        (string Id, Border? Control)[] sections =
+        [
+            ("scr040-sec-1", Scr040Sec1),
+            ("scr040-sec-2", Scr040Sec2),
+            ("scr040-sec-3", Scr040Sec3),
+            ("scr040-sec-4", Scr040Sec4),
+            ("scr040-sec-5", Scr040Sec5),
+            ("scr040-sec-6", Scr040Sec6),
+            ("scr040-sec-7", Scr040Sec7),
+            ("scr040-sec-8", Scr040Sec8),
+        ];
+
+        string currentId = "scr040-sec-1";
+        foreach ((string id, Border? ctrl) in sections)
+        {
+            if (ctrl is null) continue;
+            Point? pos = ctrl.TranslatePoint(new Point(0, 0), MainContentScrollViewer);
+            if (pos is not null && pos.Value.Y <= 96)
+            {
+                currentId = id;
+            }
+        }
+
+        vm.UpdateActiveSettingsSectionFromScroll(currentId);
     }
 
     /// <summary>

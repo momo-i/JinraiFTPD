@@ -245,6 +245,19 @@ public sealed partial class WebUiScriptSyntaxTests
         html.Should().Contain("previewBackupFile");
         html.Should().Contain("confirmBackupRestore");
         html.Should().Contain("scr !== 'SCR-044'");
+
+        // イベント通知(SCR-040 セクション 8) & サーバー設定サイドバーサブメニュー
+        html.Should().Contain("id=\"scr040-submenu\"");
+        html.Should().Contain("id=\"btn-scr040-submenu-toggle\"");
+        html.Should().Contain("id=\"scr040-sec-8\"");
+        html.Should().Contain("id=\"s-notify-wh-en\"");
+        html.Should().Contain("id=\"s-notify-mail-en\"");
+        html.Should().Contain("id=\"btn-test-webhook\"");
+        html.Should().Contain("id=\"btn-test-email\"");
+        combined.Should().Contain("function jumpToSettingsSection(");
+        combined.Should().Contain("function toggleSettingsSubmenu(");
+        combined.Should().Contain("async function sendTestWebhookNotification(");
+        combined.Should().Contain("async function sendTestEmailNotification(");
     }
 
     /// <summary>

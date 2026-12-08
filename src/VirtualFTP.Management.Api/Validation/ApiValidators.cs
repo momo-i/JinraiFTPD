@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.Sockets;
 using FluentValidation;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Management.Api.Services;
@@ -360,6 +361,78 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.DisplayTimeZone)
             .Must(v => string.IsNullOrWhiteSpace(v) || DisplayTimeZoneHelper.IsValid(v))
             .WithMessage("表示タイムゾーン (displayTimeZone) は auto、UTC、または有効な IANA タイムゾーン識別子を指定してください。");
+
+        RuleFor(x => x.NotificationCooldownSeconds)
+            .Must(v => !v.HasValue || v.Value is >= 0 and <= 86_400)
+            .WithMessage("通知クールダウン秒数 (notificationCooldownSeconds) は 0〜86400 秒で指定してください。");
+
+        RuleFor(x => x.NotificationWebhookType)
+            .Must(NotificationWebhookTypes.IsValid)
+            .WithMessage("Webhook 種別 (notificationWebhookType) は Discord / Slack / 汎用 JSON のいずれかを指定してください。");
+
+        RuleFor(x => x.NotificationWebhookUrl)
+            .Must((req, v) =>
+            {
+                bool enabled = req.NotificationWebhookEnabled ?? false;
+                if (string.IsNullOrWhiteSpace(v))
+                {
+                    return !enabled;
+                }
+
+                string trimmed = v.Trim();
+                return !InputSanitizer.ContainsControlCharacters(trimmed)
+                    && Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
+                    && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+            })
+            .WithMessage("Webhook 通知を有効にする場合は、http:// または https:// で始まる有効な Webhook URL を指定してください。");
+
+        RuleFor(x => x.NotificationSmtpPort)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 65_535)
+            .WithMessage("SMTP ポート番号 (notificationSmtpPort) は 1〜65535 の範囲で指定してください。");
+
+        RuleFor(x => x.NotificationSmtpSecurity)
+            .Must(NotificationSmtpSecurityModes.IsValid)
+            .WithMessage("SMTP 暗号化方式 (notificationSmtpSecurity) は StartTls / SslTls / None のいずれかを指定してください。");
+
+        RuleFor(x => x.NotificationSmtpHost)
+            .Must((req, v) =>
+            {
+                bool enabled = req.NotificationEmailEnabled ?? false;
+                if (string.IsNullOrWhiteSpace(v))
+                {
+                    return !enabled;
+                }
+
+                return !InputSanitizer.ContainsControlCharacters(v.Trim()) && v.Trim().Length <= 255;
+            })
+            .WithMessage("メール通知を有効にする場合は、有効な SMTP サーバーホスト名または IP アドレスを指定してください。");
+
+        RuleFor(x => x.NotificationEmailFrom)
+            .Must((req, v) =>
+            {
+                bool enabled = req.NotificationEmailEnabled ?? false;
+                if (string.IsNullOrWhiteSpace(v))
+                {
+                    return !enabled;
+                }
+
+                return NotificationPayloadFormatter.IsValidEmailAddress(v);
+            })
+            .WithMessage("送信元メールアドレス (From) の形式が正しくありません。");
+
+        RuleFor(x => x.NotificationEmailTo)
+            .Must((req, v) =>
+            {
+                bool enabled = req.NotificationEmailEnabled ?? false;
+                if (string.IsNullOrWhiteSpace(v))
+                {
+                    return !enabled;
+                }
+
+                IReadOnlyList<string> list = NotificationPayloadFormatter.ParseEmailRecipients(v);
+                return list.Count > 0 && list.All(NotificationPayloadFormatter.IsValidEmailAddress);
+            })
+            .WithMessage("送信先メールアドレス (To) はカンマ区切りで 1 件以上の有効なメールアドレスを指定してください。");
     }
 }
 

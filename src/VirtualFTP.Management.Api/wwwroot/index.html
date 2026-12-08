@@ -63,6 +63,16 @@
     .fb-row.selected { background: rgba(56,189,248,0.24); }
     .fb-crumb { background: #0f172a; color: #7dd3fc; border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
     .fb-crumb:hover { border-color: var(--accent); }
+    .sidebar-nav-group { margin-bottom: 3px; }
+    .sidebar-settings-row { display: flex; align-items: stretch; gap: 3px; }
+    .sidebar-chevron-btn { width: 28px !important; flex: 0 0 28px; text-align: center !important; padding: 7px 0 !important; margin-bottom: 0 !important; color: var(--muted) !important; }
+    .sidebar-chevron-btn:hover { color: var(--text) !important; border-color: var(--border) !important; }
+    .sidebar-submenu { margin-top: 3px; margin-left: 10px; padding-left: 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+    .sidebar-submenu.hidden { display: none; }
+    .sidebar-submenu-item { font-size: 12px !important; padding: 5px 8px !important; margin-bottom: 0 !important; color: var(--muted) !important; }
+    .sidebar-submenu-item:hover { color: var(--text) !important; background: rgba(56,189,248,0.12) !important; }
+    .sidebar-submenu-item.active { color: #f8fafc !important; background: rgba(2,132,199,0.55) !important; border-color: #38bdf8 !important; font-weight: 600; }
+    .scr040-section { scroll-margin-top: 12px; }
     .cert-tab-bar { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 12px; padding-bottom: 0; }
     .cert-tab-btn { background: #0f172a; color: var(--muted); border: 1px solid var(--border); border-bottom: none; padding: 8px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600; font-size: 13px; }
     .cert-tab-btn.active { background: #0284c7; color: #ffffff; border-color: #38bdf8; }
@@ -132,7 +142,22 @@
       <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers({ clearMessages: true });">SCR-020 FTPユーザー管理</button>
       <button data-scr="SCR-030" onclick="showScreen('SCR-030'); loadMounts(); loadAcls();">SCR-030 VFS &amp; マウント管理</button>
       <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 ストレージ管理</button>
-      <button data-scr="SCR-040" onclick="showScreen('SCR-040'); loadSettings();">SCR-040 サーバー設定</button>
+      <div id="nav-scr040-wrap" class="sidebar-nav-group hidden">
+        <div class="sidebar-settings-row">
+          <button data-scr="SCR-040" onclick="onSettingsNavClick()" style="flex:1;margin-bottom:0;">SCR-040 サーバー設定</button>
+          <button id="btn-scr040-submenu-toggle" type="button" class="sidebar-chevron-btn" aria-expanded="false" title="サーバー設定のセクション一覧を展開 / 折りたたみ" onclick="toggleSettingsSubmenu(event)">▸</button>
+        </div>
+        <div id="scr040-submenu" class="sidebar-submenu hidden">
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-1" onclick="jumpToSettingsSection('scr040-sec-1')">1. 基本ネットワーク・TLS</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-2" onclick="jumpToSettingsSection('scr040-sec-2')">2. 接続制限・プロトコル</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-3" onclick="jumpToSettingsSection('scr040-sec-3')">3. クォータ &amp; マルチ IP</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-4" onclick="jumpToSettingsSection('scr040-sec-4')">4. ログ出力・ローテーション</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-5" onclick="jumpToSettingsSection('scr040-sec-5')">5. 管理画面待受・許可リスト</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-6" onclick="jumpToSettingsSection('scr040-sec-6')">6. アカウントロック &amp; 多重ログイン</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-7" onclick="jumpToSettingsSection('scr040-sec-7')">7. 表示タイムゾーン</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-8" onclick="jumpToSettingsSection('scr040-sec-8')">8. イベント通知(Webhook / メール)</button>
+        </div>
+      </div>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
       <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者 &amp; 資格情報</button>
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ &amp; 検証</button>
@@ -897,7 +922,7 @@
         </div>
 
         <!-- セクション1: 基本ネットワーク・ポート・TLS・IPチェック設定 -->
-        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+        <div id="scr040-sec-1" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
           <h3 style="margin-top:0;">1. 基本ネットワーク・ポート・TLS・IP チェック設定</h3>
           <div class="grid-2">
             <div>
@@ -1003,7 +1028,7 @@
         </div>
 
         <!-- セクション2: 接続制限・タイムアウト・プロトコル挙動オプション -->
-        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+        <div id="scr040-sec-2" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
           <h3 style="margin-top:0;">2. 接続制限・タイムアウト・プロトコル挙動オプション</h3>
           <div class="grid-2">
             <div>
@@ -1031,7 +1056,7 @@
         </div>
 
         <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
-        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+        <div id="scr040-sec-3" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
           <h3 style="margin-top:0;">3. 転送量クォータ制御 &amp; マルチ IP 管理</h3>
           <div class="grid-2">
             <div>
@@ -1067,7 +1092,7 @@
         </div>
 
         <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
-        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+        <div id="scr040-sec-4" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
           <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定</h3>
           <div class="grid-2">
             <div>
@@ -1103,7 +1128,7 @@
         </div>
 
         <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
-        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+        <div id="scr040-sec-5" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
           <h3 style="margin-top:0;">5. 管理画面待受設定</h3>
           <div class="grid-2">
             <div>
@@ -1146,7 +1171,7 @@
         </div>
 
         <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
-        <div class="card" style="background:#0f172a; margin-bottom:14px;">
+        <div id="scr040-sec-6" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
           <h3 style="margin-top:0;">6. アカウントロック &amp; 管理画面多重ログイン設定</h3>
           <div class="grid-2">
             <div>
@@ -1176,7 +1201,7 @@
           </div>
         </div>
 
-        <div style="margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(15,23,42,0.45);">
+        <div id="scr040-sec-7" class="scr040-section" style="margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(15,23,42,0.45);">
           <h3 style="margin-top:0;">7. 表示タイムゾーン設定</h3>
           <p class="muted" style="margin-top:0;font-size:13px;">
             DB 内の保存形式(UTC ISO 8601)および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。
@@ -1196,6 +1221,103 @@
               </select>
             </label>
             <span id="s-display-timezone-preview" class="muted" style="font-size:13px;"></span>
+          </div>
+        </div>
+
+        <!-- セクション8: イベント通知設定(Webhook / メール) -->
+        <div id="scr040-sec-8" class="card scr040-section" style="background:#0f172a; margin-top:14px; margin-bottom:14px;">
+          <h3 style="margin-top:0;">8. イベント通知設定(Webhook / メール)</h3>
+          <p class="muted" style="margin-top:0;font-size:13px;">
+            サーバー運用イベントを非同期バックグラウンドで Discord / Slack / 汎用 JSON Webhook および SMTP メールへ通知します(通知失敗時もサーバー本体処理は継続します)。
+          </p>
+
+          <div style="border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:12px;background:#0b1220;">
+            <div style="font-weight:600;margin-bottom:6px;">通知トリガー選択</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 14px;font-size:13px;">
+              <label><input type="checkbox" id="s-notify-tls-fail" checked /> TLS 証明書の自動更新失敗</label>
+              <label><input type="checkbox" id="s-notify-tls-exp" checked /> TLS 証明書の有効期限切れ警告(残日数しきい値到達)</label>
+              <label><input type="checkbox" id="s-notify-bruteforce" checked /> ログイン連続失敗の検知(ブルートフォース警告)</label>
+              <label><input type="checkbox" id="s-notify-lifecycle" /> サーバー起動・停止</label>
+              <label><input type="checkbox" id="s-notify-storage" checked /> ストレージ容量・一時ファイル警告</label>
+            </div>
+            <div style="margin-top:8px;font-size:13px;">
+              同一イベント連続送信抑止(クールダウン):
+              <input id="s-notify-cooldown" type="number" min="0" max="86400" value="300" style="width:90px;" /> 秒
+              <span class="muted">(既定: 300 秒 = 5 分 / 0 で無効)</span>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:#0b1220;">
+              <div style="font-weight:600;margin-bottom:8px;color:#38bdf8;">Webhook 通知設定</div>
+              <label style="display:block;margin-bottom:8px;">
+                <input type="checkbox" id="s-notify-wh-en" /> Webhook 通知を有効にする
+              </label>
+              <div style="margin-bottom:6px;">
+                <label>Webhook 種別:<br />
+                  <select id="s-notify-wh-type" style="width:95%;">
+                    <option value="Discord">Discord</option>
+                    <option value="Slack">Slack</option>
+                    <option value="GenericJson">汎用 JSON</option>
+                  </select>
+                </label>
+              </div>
+              <div style="margin-bottom:8px;">
+                <label>Webhook URL:<br />
+                  <input id="s-notify-wh-url" placeholder="https://discord.com/api/webhooks/..." style="width:95%;" />
+                </label>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button id="btn-test-webhook" type="button" class="small" style="padding:6px 12px;" onclick="sendTestWebhookNotification()">Webhook テスト送信</button>
+              </div>
+              <div id="s-notify-wh-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
+            </div>
+
+            <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:#0b1220;">
+              <div style="font-weight:600;margin-bottom:8px;color:#38bdf8;">メール通知設定(SMTP)</div>
+              <label style="display:block;margin-bottom:8px;">
+                <input type="checkbox" id="s-notify-mail-en" /> メール通知を有効にする
+              </label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <label style="flex:2;min-width:160px;">SMTP サーバー:<br />
+                  <input id="s-notify-smtp-host" placeholder="smtp.example.com" style="width:94%;" />
+                </label>
+                <label style="flex:1;min-width:85px;">ポート:<br />
+                  <input id="s-notify-smtp-port" type="number" min="1" max="65535" value="587" style="width:88%;" />
+                </label>
+              </div>
+              <div style="margin-bottom:6px;">
+                <label>暗号化方式:<br />
+                  <select id="s-notify-smtp-sec" style="width:95%;">
+                    <option value="StartTls">STARTTLS</option>
+                    <option value="SslTls">SSL/TLS(SMTPS)</option>
+                    <option value="None">なし</option>
+                  </select>
+                </label>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <label style="flex:1;min-width:140px;">認証ユーザー名:<br />
+                  <input id="s-notify-smtp-user" autocomplete="off" placeholder="任意" style="width:92%;" />
+                </label>
+                <label style="flex:1;min-width:140px;">認証パスワード: <span id="s-notify-smtp-pass-badge" class="muted" style="font-size:11px;"></span><br />
+                  <input id="s-notify-smtp-pass" type="password" autocomplete="new-password" placeholder="変更時のみ入力" style="width:92%;" />
+                </label>
+              </div>
+              <div style="margin-bottom:6px;">
+                <label>送信元メールアドレス(From):<br />
+                  <input id="s-notify-mail-from" placeholder="jinraiftpd@example.com" style="width:95%;" />
+                </label>
+              </div>
+              <div style="margin-bottom:8px;">
+                <label>送信先メールアドレス(To: カンマ区切りで複数指定可):<br />
+                  <input id="s-notify-mail-to" placeholder="ops@example.com, admin@example.com" style="width:95%;" />
+                </label>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button id="btn-test-email" type="button" class="small" style="padding:6px 12px;" onclick="sendTestEmailNotification()">メールテスト送信</button>
+              </div>
+              <div id="s-notify-mail-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
+            </div>
           </div>
         </div>
 
@@ -2355,6 +2477,18 @@
         b.classList.toggle('hidden', !isMenuButtonVisible(b.dataset.scr));
         b.disabled = !isServerConnected;
       });
+      const scr040Visible = isMenuButtonVisible('SCR-040');
+      const scr040Wrap = document.getElementById('nav-scr040-wrap');
+      if (scr040Wrap) {
+        scr040Wrap.classList.toggle('hidden', !scr040Visible);
+      }
+      const scr040Toggle = document.getElementById('btn-scr040-submenu-toggle');
+      if (scr040Toggle) {
+        scr040Toggle.disabled = !isServerConnected;
+      }
+      if (!scr040Visible && typeof setSettingsSubmenuExpanded === 'function') {
+        setSettingsSubmenuExpanded(false);
+      }
       const logoutBtn = document.getElementById('btn-logout');
       logoutBtn.classList.toggle('hidden', !isAuthenticated);
       logoutBtn.disabled = !isServerConnected;
@@ -2902,7 +3036,10 @@
       currentActiveScreenId = id;
       document.querySelectorAll('.screen').forEach(el => el.classList.add('hidden'));
       document.getElementById(id).classList.remove('hidden');
-      document.querySelectorAll('#sidebar button').forEach(b => b.classList.toggle('active', b.dataset.scr === id));
+      document.querySelectorAll('#sidebar button[data-scr]').forEach(b => b.classList.toggle('active', b.dataset.scr === id));
+      if (id !== 'SCR-040' && typeof setSettingsSubmenuExpanded === 'function') {
+        setSettingsSubmenuExpanded(false);
+      }
       document.getElementById('status-screen').textContent = id;
       if (id === 'SCR-010' && isAuthenticated) {
         if (typeof toggleDashboardAuto === 'function') toggleDashboardAuto();
@@ -6809,6 +6946,7 @@
         document.getElementById('s-admin-concurrent-policy').value = d.adminConcurrentSessionPolicy || 'Allow';
         applyDisplayTimeZoneSelection(d.displayTimeZone || 'auto');
         applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
+        applyNotificationSettingsToUi(d);
         updateConcurrentPolicyWarning();
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
@@ -6902,7 +7040,8 @@
         ftpMaxFailedAttempts: Number(v('s-ftp-lock-max') || 5),
         ftpLockoutDurationHours: Number(v('s-ftp-lock-hours') || 0),
         adminConcurrentSessionPolicy: v('s-admin-concurrent-policy') || 'Allow',
-        displayTimeZone: v('s-display-timezone') || 'auto'
+        displayTimeZone: v('s-display-timezone') || 'auto',
+        ...readNotificationSettingsFromUi()
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (!r.ok) {
@@ -6912,6 +7051,7 @@
       if (r.ok && r.data) {
         applyDualStackBindToUi(r.data);
         applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
+        applyNotificationSettingsToUi(r.data);
         refreshAllTimeDisplays();
         const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;
         const nextPort = Number(r.data.managementPort ?? r.data.managementHttpsPort ?? mgmtPort);
@@ -11205,6 +11345,256 @@
         }
       } finally {
         if (execBtn) execBtn.disabled = false;
+      }
+    }
+
+    let isSettingsSubmenuExpanded = false;
+    let activeSettingsSectionId = 'scr040-sec-1';
+
+    /**
+     * [setSettingsSubmenuExpanded] サイドバー内 SCR-040 セクションサブメニューの展開・折りたたみ状態を切り替えます。
+     * @param {boolean} expanded - 展開する場合は true
+     * @returns {void} なし
+     */
+    function setSettingsSubmenuExpanded(expanded) {
+      isSettingsSubmenuExpanded = !!expanded;
+      const submenu = document.getElementById('scr040-submenu');
+      const toggleBtn = document.getElementById('btn-scr040-submenu-toggle');
+      if (submenu) {
+        submenu.classList.toggle('hidden', !isSettingsSubmenuExpanded);
+      }
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', isSettingsSubmenuExpanded ? 'true' : 'false');
+        toggleBtn.textContent = isSettingsSubmenuExpanded ? '▾' : '▸';
+      }
+      if (isSettingsSubmenuExpanded) {
+        highlightSettingsSubmenu(activeSettingsSectionId);
+      }
+    }
+
+    /**
+     * [onSettingsNavClick] サイドバーの SCR-040 メニュークリック時に設定画面表示とサブメニュー展開を同期します。
+     * @returns {void} なし
+     */
+    function onSettingsNavClick() {
+      const wasActive = currentActiveScreenId === 'SCR-040';
+      if (!wasActive) {
+        showScreen('SCR-040');
+        loadSettings();
+        setSettingsSubmenuExpanded(true);
+      } else {
+        setSettingsSubmenuExpanded(!isSettingsSubmenuExpanded);
+      }
+    }
+
+    /**
+     * [toggleSettingsSubmenu] サブメニュー開閉トグルボタン押下時に展開状態のみを切り替えます。
+     * @param {Event} [event] - クリックイベント
+     * @returns {void} なし
+     */
+    function toggleSettingsSubmenu(event) {
+      if (event) event.stopPropagation();
+      if (!isServerConnected) return;
+      setSettingsSubmenuExpanded(!isSettingsSubmenuExpanded);
+    }
+
+    /**
+     * [highlightSettingsSubmenu] 指定セクション ID に対応するサイドバーサブメニュー項目をハイライト表示します。
+     * @param {string} sectionId - 対象セクション要素の ID
+     * @returns {void} なし
+     */
+    function highlightSettingsSubmenu(sectionId) {
+      activeSettingsSectionId = sectionId || 'scr040-sec-1';
+      document.querySelectorAll('#scr040-submenu .sidebar-submenu-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.scr040Section === activeSettingsSectionId);
+      });
+    }
+
+    /**
+     * [jumpToSettingsSection] SCR-040 へ遷移(未表示時)したうえで指定セクションへスムーズスクロールします。
+     * @param {string} sectionId - ジャンプ先セクション要素の ID
+     * @returns {void} なし
+     */
+    function jumpToSettingsSection(sectionId) {
+      if (!isServerConnected) return;
+      const needOpen = currentActiveScreenId !== 'SCR-040';
+      if (needOpen) {
+        showScreen('SCR-040');
+        loadSettings();
+      }
+      setSettingsSubmenuExpanded(true);
+      highlightSettingsSubmenu(sectionId);
+      const scrollNow = () => {
+        const target = document.getElementById(sectionId);
+        if (target && typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      };
+      requestAnimationFrame(() => setTimeout(scrollNow, needOpen ? 80 : 0));
+    }
+
+    (function initSettingsScrollSpy() {
+      const mainEl = document.querySelector('main');
+      if (!mainEl) return;
+      mainEl.addEventListener('scroll', () => {
+        if (currentActiveScreenId !== 'SCR-040') return;
+        const sections = Array.from(document.querySelectorAll('.scr040-section'));
+        if (sections.length === 0) return;
+        const mainTop = mainEl.getBoundingClientRect().top;
+        let currentId = sections[0].id;
+        for (const sec of sections) {
+          const rect = sec.getBoundingClientRect();
+          if (rect.top - mainTop <= 96) {
+            currentId = sec.id;
+          }
+        }
+        highlightSettingsSubmenu(currentId);
+      }, { passive: true });
+    })();
+
+    /**
+     * [applyNotificationSettingsToUi] サーバー設定レスポンスの通知関連項目を SCR-040 セクション 8 UI へ反映します。
+     * @param {object} d - GET/PUT /api/v1/settings 応答データ
+     * @returns {void} なし
+     * @note 認証パスワード入力欄は常にクリアし、設定済みフラグのみバッジ表示します。
+     */
+    function applyNotificationSettingsToUi(d) {
+      document.getElementById('s-notify-tls-fail').checked = d.notifyOnTlsAutoRenewFailure ?? true;
+      document.getElementById('s-notify-tls-exp').checked = d.notifyOnTlsCertExpiring ?? true;
+      document.getElementById('s-notify-bruteforce').checked = d.notifyOnLoginBruteForce ?? true;
+      document.getElementById('s-notify-lifecycle').checked = d.notifyOnServerLifecycle ?? false;
+      document.getElementById('s-notify-storage').checked = d.notifyOnStorageWarning ?? true;
+      document.getElementById('s-notify-cooldown').value = d.notificationCooldownSeconds ?? 300;
+      document.getElementById('s-notify-wh-en').checked = d.notificationWebhookEnabled ?? false;
+      document.getElementById('s-notify-wh-type').value = d.notificationWebhookType || 'Discord';
+      document.getElementById('s-notify-wh-url').value = d.notificationWebhookUrl || '';
+      document.getElementById('s-notify-mail-en').checked = d.notificationEmailEnabled ?? false;
+      document.getElementById('s-notify-smtp-host').value = d.notificationSmtpHost || '';
+      document.getElementById('s-notify-smtp-port').value = d.notificationSmtpPort ?? 587;
+      document.getElementById('s-notify-smtp-sec').value = d.notificationSmtpSecurity || 'StartTls';
+      document.getElementById('s-notify-smtp-user').value = d.notificationSmtpUsername || '';
+
+      const passInput = document.getElementById('s-notify-smtp-pass');
+      const passBadge = document.getElementById('s-notify-smtp-pass-badge');
+      const isConfigured = !!d.notificationSmtpPasswordConfigured;
+      if (passInput) {
+        passInput.value = '';
+        passInput.placeholder = isConfigured
+          ? '(設定済み - 空欄のまま保存すると維持)'
+          : '未設定(任意)';
+      }
+      if (passBadge) {
+        passBadge.textContent = isConfigured ? '[設定済み]' : '';
+        passBadge.style.color = isConfigured ? '#86efac' : '';
+      }
+
+      document.getElementById('s-notify-mail-from').value = d.notificationEmailFrom || '';
+      document.getElementById('s-notify-mail-to').value = d.notificationEmailTo || '';
+      renderNotificationTestResult('s-notify-wh-result', '', false);
+      renderNotificationTestResult('s-notify-mail-result', '', false);
+    }
+
+    /**
+     * [readNotificationSettingsFromUi] SCR-040 セクション 8 のフォーム値を PUT /api/v1/settings 用オブジェクトとして収集します。
+     * @returns {object} 通知設定フィールド群
+     */
+    function readNotificationSettingsFromUi() {
+      const passVal = document.getElementById('s-notify-smtp-pass')?.value || '';
+      const portRaw = Number(v('s-notify-smtp-port') || 587);
+      const cooldownRaw = Number(v('s-notify-cooldown') ?? 300);
+      return {
+        notifyOnTlsAutoRenewFailure: document.getElementById('s-notify-tls-fail').checked,
+        notifyOnTlsCertExpiring: document.getElementById('s-notify-tls-exp').checked,
+        notifyOnLoginBruteForce: document.getElementById('s-notify-bruteforce').checked,
+        notifyOnServerLifecycle: document.getElementById('s-notify-lifecycle').checked,
+        notifyOnStorageWarning: document.getElementById('s-notify-storage').checked,
+        notificationCooldownSeconds: Number.isFinite(cooldownRaw) ? cooldownRaw : 300,
+        notificationWebhookEnabled: document.getElementById('s-notify-wh-en').checked,
+        notificationWebhookType: v('s-notify-wh-type') || 'Discord',
+        notificationWebhookUrl: v('s-notify-wh-url').trim() || null,
+        notificationEmailEnabled: document.getElementById('s-notify-mail-en').checked,
+        notificationSmtpHost: v('s-notify-smtp-host').trim() || null,
+        notificationSmtpPort: Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 587,
+        notificationSmtpSecurity: v('s-notify-smtp-sec') || 'StartTls',
+        notificationSmtpUsername: v('s-notify-smtp-user').trim() || null,
+        notificationSmtpPassword: passVal.length > 0 ? passVal : null,
+        notificationEmailFrom: v('s-notify-mail-from').trim() || null,
+        notificationEmailTo: v('s-notify-mail-to').trim() || null
+      };
+    }
+
+    /**
+     * [renderNotificationTestResult] 通知テスト送信結果を指定された結果ボックスへ成功/エラー配色で描画します。
+     * @param {string} elementId - 描画先 DOM 要素 ID
+     * @param {string} message - 表示テキスト(空文字時は非表示)
+     * @param {boolean} isError - エラー時は true
+     * @returns {void} なし
+     */
+    function renderNotificationTestResult(elementId, message, isError) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      if (!message) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.style.border = isError ? '1px solid #ef4444' : '1px solid #22c55e';
+      el.style.background = isError ? 'rgba(127,29,29,0.28)' : 'rgba(6,78,59,0.28)';
+      el.style.color = isError ? '#fecaca' : '#86efac';
+      el.textContent = message;
+    }
+
+    /**
+     * [sendTestWebhookNotification] 現在入力中の Webhook 設定でテスト送信 API を呼び出します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function sendTestWebhookNotification() {
+      const btn = document.getElementById('btn-test-webhook');
+      renderNotificationTestResult('s-notify-wh-result', '', false);
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/settings/notifications/test-webhook', 'POST', {
+          webhookType: v('s-notify-wh-type') || 'Discord',
+          webhookUrl: v('s-notify-wh-url').trim()
+        });
+        if (!r.ok || !r.data?.success) {
+          renderNotificationTestResult('s-notify-wh-result', extractApiError(r), true);
+          return;
+        }
+        renderNotificationTestResult('s-notify-wh-result', r.data.message || 'Webhook テスト通知を送信しました。', false);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [sendTestEmailNotification] 現在入力中の SMTP 設定でメールテスト送信 API を呼び出します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function sendTestEmailNotification() {
+      const btn = document.getElementById('btn-test-email');
+      renderNotificationTestResult('s-notify-mail-result', '', false);
+      if (btn) btn.disabled = true;
+      try {
+        const portRaw = Number(v('s-notify-smtp-port') || 587);
+        const passVal = document.getElementById('s-notify-smtp-pass')?.value || '';
+        const r = await api('/api/v1/settings/notifications/test-email', 'POST', {
+          smtpHost: v('s-notify-smtp-host').trim(),
+          smtpPort: Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 587,
+          smtpSecurity: v('s-notify-smtp-sec') || 'StartTls',
+          smtpUsername: v('s-notify-smtp-user').trim() || null,
+          smtpPassword: passVal.length > 0 ? passVal : null,
+          fromAddress: v('s-notify-mail-from').trim(),
+          toAddresses: v('s-notify-mail-to').trim()
+        });
+        if (!r.ok || !r.data?.success) {
+          renderNotificationTestResult('s-notify-mail-result', extractApiError(r), true);
+          return;
+        }
+        renderNotificationTestResult('s-notify-mail-result', r.data.message || 'テストメールを送信しました。', false);
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
   </script>

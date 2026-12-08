@@ -20,6 +20,7 @@ using VirtualFTP.Application.Auth;
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Infrastructure.Auditing;
 using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
@@ -1027,6 +1028,7 @@ public static class ManagementResourceEndpoints
             IValidator<ServerSettingsUpdateRequest> validator,
             ManagementAccessControlService accessControl,
             AccountLockoutPolicyService lockoutPolicy,
+            CertificateSecretProtector secretProtector,
             VirtualFtpDbContext db,
             IAuditLogService audit,
             HttpContext http,
@@ -1069,6 +1071,15 @@ public static class ManagementResourceEndpoints
                     // Compare against defaults if existing JSON cannot be parsed
                 }
             }
+
+            string? nextSmtpPasswordEnc = !string.IsNullOrEmpty(req.NotificationSmtpPassword)
+                ? secretProtector.Protect(req.NotificationSmtpPassword)
+                : previousNorm.NotificationSmtpPasswordEnc;
+            normalized = normalized with
+            {
+                NotificationSmtpPassword = null,
+                NotificationSmtpPasswordEnc = nextSmtpPasswordEnc,
+            };
 
             IReadOnlyList<string> prevAddrs = previousNorm.ManagementBindAddresses ?? DefaultManagementBindAddresses;
             IReadOnlyList<string> nextAddrs = normalized.ManagementBindAddresses ?? DefaultManagementBindAddresses;
@@ -1129,6 +1140,9 @@ public static class ManagementResourceEndpoints
                 await notifier.NotifySettingsUpdatedAsync(BuildRuntimeSnapshot(normalized, setting.Generation), ct);
             }
 
+            INotificationService? notificationService = http.RequestServices.GetService<INotificationService>();
+            notificationService?.UpdateConfiguration(ExtractNotificationConfiguration(json, secretProtector));
+
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
                 "SETTINGS_UPDATE", "ftp.settings", "Success", $"{{\"generation\":{setting.Generation}}}"), ct);
@@ -1138,6 +1152,93 @@ public static class ManagementResourceEndpoints
                 setting.Generation,
                 managementEndpointChanged,
                 ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress)));
+        });
+
+        group.MapPost("/settings/notifications/test-webhook", async (
+            NotificationWebhookTestRequest req,
+            VirtualFtpDbContext db,
+            INotificationService notifications,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string serverName = await ResolveCurrentServerNameAsync(db, ct);
+            NotificationDispatchResult result = await notifications.SendTestWebhookAsync(
+                new NotificationWebhookTestSettings(req.WebhookType, req.WebhookUrl),
+                serverName,
+                ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "NOTIFICATION_TEST_WEBHOOK",
+                NotificationWebhookTypes.Normalize(req.WebhookType),
+                result.Success ? "Success" : "Failure",
+                "{}"), ct);
+
+            if (!result.Success)
+            {
+                return Results.BadRequest(new { error = result.Message });
+            }
+
+            return Results.Ok(new NotificationTestResponse(true, result.Message));
+        });
+
+        group.MapPost("/settings/notifications/test-email", async (
+            NotificationEmailTestRequest req,
+            VirtualFtpDbContext db,
+            CertificateSecretProtector secretProtector,
+            INotificationService notifications,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string serverName = await ResolveCurrentServerNameAsync(db, ct);
+            string? effectivePassword = req.SmtpPassword;
+            if (string.IsNullOrEmpty(effectivePassword))
+            {
+                SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+                if (setting is not null)
+                {
+                    NotificationRuntimeConfiguration savedCfg = ExtractNotificationConfiguration(setting.Value, secretProtector);
+                    effectivePassword = savedCfg.SmtpPassword;
+                }
+            }
+
+            NotificationDispatchResult result = await notifications.SendTestEmailAsync(
+                new NotificationEmailTestSettings(
+                    req.SmtpHost,
+                    req.SmtpPort,
+                    req.SmtpSecurity,
+                    req.SmtpUsername,
+                    effectivePassword,
+                    req.FromAddress,
+                    req.ToAddresses),
+                serverName,
+                ct);
+
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "NOTIFICATION_TEST_EMAIL",
+                req.SmtpHost?.Trim() ?? string.Empty,
+                result.Success ? "Success" : "Failure",
+                "{}"), ct);
+
+            if (!result.Success)
+            {
+                return Results.BadRequest(new { error = result.Message });
+            }
+
+            return Results.Ok(new NotificationTestResponse(true, result.Message));
         });
 
         // Session / Transfer / GC Control
@@ -2767,7 +2868,25 @@ public static class ManagementResourceEndpoints
         Ipv4BindMode: IpBindModes.All,
         Ipv4CustomAddress: null,
         Ipv6BindMode: IpBindModes.All,
-        Ipv6CustomAddress: null);
+        Ipv6CustomAddress: null,
+        NotifyOnTlsAutoRenewFailure: true,
+        NotifyOnTlsCertExpiring: true,
+        NotifyOnLoginBruteForce: true,
+        NotifyOnServerLifecycle: false,
+        NotifyOnStorageWarning: true,
+        NotificationCooldownSeconds: 300,
+        NotificationWebhookEnabled: false,
+        NotificationWebhookType: NotificationWebhookTypes.Discord,
+        NotificationWebhookUrl: null,
+        NotificationEmailEnabled: false,
+        NotificationSmtpHost: null,
+        NotificationSmtpPort: 587,
+        NotificationSmtpSecurity: NotificationSmtpSecurityModes.StartTls,
+        NotificationSmtpUsername: null,
+        NotificationSmtpPassword: null,
+        NotificationSmtpPasswordEnc: null,
+        NotificationEmailFrom: null,
+        NotificationEmailTo: null);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -2854,6 +2973,26 @@ public static class ManagementResourceEndpoints
             FtpLockoutDurationHours = Math.Clamp(req.FtpLockoutDurationHours ?? 0, 0, 87_600),
             AdminConcurrentSessionPolicy = AdminConcurrentSessionPolicies.Normalize(req.AdminConcurrentSessionPolicy),
             DisplayTimeZone = DisplayTimeZoneHelper.Normalize(req.DisplayTimeZone),
+            NotifyOnTlsAutoRenewFailure = req.NotifyOnTlsAutoRenewFailure ?? true,
+            NotifyOnTlsCertExpiring = req.NotifyOnTlsCertExpiring ?? true,
+            NotifyOnLoginBruteForce = req.NotifyOnLoginBruteForce ?? true,
+            NotifyOnServerLifecycle = req.NotifyOnServerLifecycle ?? false,
+            NotifyOnStorageWarning = req.NotifyOnStorageWarning ?? true,
+            NotificationCooldownSeconds = Math.Clamp(req.NotificationCooldownSeconds ?? 300, 0, 86_400),
+            NotificationWebhookEnabled = req.NotificationWebhookEnabled ?? false,
+            NotificationWebhookType = NotificationWebhookTypes.Normalize(req.NotificationWebhookType),
+            NotificationWebhookUrl = string.IsNullOrWhiteSpace(req.NotificationWebhookUrl) ? null : req.NotificationWebhookUrl.Trim(),
+            NotificationEmailEnabled = req.NotificationEmailEnabled ?? false,
+            NotificationSmtpHost = string.IsNullOrWhiteSpace(req.NotificationSmtpHost) ? null : req.NotificationSmtpHost.Trim(),
+            NotificationSmtpPort = req.NotificationSmtpPort is >= 1 and <= 65_535 ? req.NotificationSmtpPort.Value : 587,
+            NotificationSmtpSecurity = NotificationSmtpSecurityModes.Normalize(req.NotificationSmtpSecurity),
+            NotificationSmtpUsername = string.IsNullOrWhiteSpace(req.NotificationSmtpUsername) ? null : req.NotificationSmtpUsername.Trim(),
+            NotificationSmtpPassword = null,
+            NotificationSmtpPasswordEnc = req.NotificationSmtpPasswordEnc,
+            NotificationEmailFrom = string.IsNullOrWhiteSpace(req.NotificationEmailFrom) ? null : req.NotificationEmailFrom.Trim(),
+            NotificationEmailTo = string.IsNullOrWhiteSpace(req.NotificationEmailTo)
+                ? null
+                : string.Join(", ", NotificationPayloadFormatter.ParseEmailRecipients(req.NotificationEmailTo)),
         };
     }
 
@@ -2944,7 +3083,109 @@ public static class ManagementResourceEndpoints
             Ipv4BindMode: IpBindModes.Normalize(req.Ipv4BindMode),
             Ipv4CustomAddress: req.Ipv4CustomAddress,
             Ipv6BindMode: IpBindModes.Normalize(req.Ipv6BindMode),
-            Ipv6CustomAddress: req.Ipv6CustomAddress);
+            Ipv6CustomAddress: req.Ipv6CustomAddress,
+            NotifyOnTlsAutoRenewFailure: req.NotifyOnTlsAutoRenewFailure ?? true,
+            NotifyOnTlsCertExpiring: req.NotifyOnTlsCertExpiring ?? true,
+            NotifyOnLoginBruteForce: req.NotifyOnLoginBruteForce ?? true,
+            NotifyOnServerLifecycle: req.NotifyOnServerLifecycle ?? false,
+            NotifyOnStorageWarning: req.NotifyOnStorageWarning ?? true,
+            NotificationCooldownSeconds: req.NotificationCooldownSeconds ?? 300,
+            NotificationWebhookEnabled: req.NotificationWebhookEnabled ?? false,
+            NotificationWebhookType: NotificationWebhookTypes.Normalize(req.NotificationWebhookType),
+            NotificationWebhookUrl: req.NotificationWebhookUrl,
+            NotificationEmailEnabled: req.NotificationEmailEnabled ?? false,
+            NotificationSmtpHost: req.NotificationSmtpHost,
+            NotificationSmtpPort: req.NotificationSmtpPort ?? 587,
+            NotificationSmtpSecurity: NotificationSmtpSecurityModes.Normalize(req.NotificationSmtpSecurity),
+            NotificationSmtpUsername: req.NotificationSmtpUsername,
+            NotificationSmtpPasswordConfigured: !string.IsNullOrWhiteSpace(req.NotificationSmtpPasswordEnc),
+            NotificationEmailFrom: req.NotificationEmailFrom,
+            NotificationEmailTo: req.NotificationEmailTo);
+    }
+
+    /// <summary>
+    /// [ExtractNotificationConfiguration] 保存済み <c>ftp.settings</c> JSON から復号済みパスワードを含む通知ランタイム設定を構築します。
+    /// </summary>
+    /// <param name="settingsJson">DB に保存された設定 JSON 文字列。</param>
+    /// <param name="secretProtector">SMTP パスワード復号用の <see cref="CertificateSecretProtector"/>。</param>
+    /// <returns>構築された <see cref="NotificationRuntimeConfiguration"/>。</returns>
+    public static NotificationRuntimeConfiguration ExtractNotificationConfiguration(
+        string? settingsJson,
+        CertificateSecretProtector secretProtector)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return new NotificationRuntimeConfiguration();
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return new NotificationRuntimeConfiguration();
+            }
+
+            ServerSettingsUpdateRequest norm = NormalizeSettingsRequest(parsed);
+            string? decryptedPassword = null;
+            if (!string.IsNullOrWhiteSpace(norm.NotificationSmtpPasswordEnc))
+            {
+                try
+                {
+                    decryptedPassword = secretProtector.Unprotect(norm.NotificationSmtpPasswordEnc);
+                }
+                catch
+                {
+                    decryptedPassword = null;
+                }
+            }
+
+            return new NotificationRuntimeConfiguration(
+                ServerName: string.IsNullOrWhiteSpace(norm.ServerName) ? "JinraiFTPD" : norm.ServerName,
+                CooldownSeconds: norm.NotificationCooldownSeconds ?? 300,
+                NotifyOnTlsAutoRenewFailure: norm.NotifyOnTlsAutoRenewFailure ?? true,
+                NotifyOnTlsCertExpiring: norm.NotifyOnTlsCertExpiring ?? true,
+                NotifyOnLoginBruteForce: norm.NotifyOnLoginBruteForce ?? true,
+                NotifyOnServerLifecycle: norm.NotifyOnServerLifecycle ?? false,
+                NotifyOnStorageWarning: norm.NotifyOnStorageWarning ?? true,
+                WebhookEnabled: norm.NotificationWebhookEnabled ?? false,
+                WebhookType: NotificationWebhookTypes.Normalize(norm.NotificationWebhookType),
+                WebhookUrl: norm.NotificationWebhookUrl,
+                EmailEnabled: norm.NotificationEmailEnabled ?? false,
+                SmtpHost: norm.NotificationSmtpHost,
+                SmtpPort: norm.NotificationSmtpPort ?? 587,
+                SmtpSecurity: NotificationSmtpSecurityModes.Normalize(norm.NotificationSmtpSecurity),
+                SmtpUsername: norm.NotificationSmtpUsername,
+                SmtpPassword: decryptedPassword,
+                EmailFrom: norm.NotificationEmailFrom,
+                EmailTo: norm.NotificationEmailTo);
+        }
+        catch
+        {
+            return new NotificationRuntimeConfiguration();
+        }
+    }
+
+    private static async Task<string> ResolveCurrentServerNameAsync(VirtualFtpDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+            if (setting is not null && !string.IsNullOrWhiteSpace(setting.Value))
+            {
+                ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(setting.Value);
+                if (!string.IsNullOrWhiteSpace(parsed?.ServerName))
+                {
+                    return parsed.ServerName.Trim();
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to default product name
+        }
+
+        return "JinraiFTPD";
     }
 
     /// <summary>

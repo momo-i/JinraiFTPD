@@ -304,7 +304,32 @@ public sealed record DesktopServerSettings(
     string Ipv4BindMode = "All",
     string? Ipv4CustomAddress = null,
     string Ipv6BindMode = "All",
-    string? Ipv6CustomAddress = null);
+    string? Ipv6CustomAddress = null,
+    bool NotifyOnTlsAutoRenewFailure = true,
+    bool NotifyOnTlsCertExpiring = true,
+    bool NotifyOnLoginBruteForce = true,
+    bool NotifyOnServerLifecycle = false,
+    bool NotifyOnStorageWarning = true,
+    int NotificationCooldownSeconds = 300,
+    bool NotificationWebhookEnabled = false,
+    string NotificationWebhookType = "Discord",
+    string? NotificationWebhookUrl = null,
+    bool NotificationEmailEnabled = false,
+    string? NotificationSmtpHost = null,
+    int NotificationSmtpPort = 587,
+    string NotificationSmtpSecurity = "StartTls",
+    string? NotificationSmtpUsername = null,
+    bool NotificationSmtpPasswordConfigured = false,
+    string? NotificationEmailFrom = null,
+    string? NotificationEmailTo = null,
+    string? NotificationSmtpPassword = null);
+
+/// <summary>
+/// イベント通知テスト送信(Webhook / SMTP メール) API の結果を表すレコードです。
+/// </summary>
+public sealed record DesktopNotificationTestResult(
+    bool Success,
+    string Message);
 
 /// <summary>
 /// サーバーが現在保有しているローカル IPv4 / IPv6 アドレス一覧を表すレコードです。
@@ -2534,6 +2559,23 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             ftpLockoutDurationHours = req.FtpLockoutDurationHours,
             adminConcurrentSessionPolicy = string.IsNullOrWhiteSpace(req.AdminConcurrentSessionPolicy) ? "Allow" : req.AdminConcurrentSessionPolicy,
             displayTimeZone = string.IsNullOrWhiteSpace(req.DisplayTimeZone) ? "auto" : req.DisplayTimeZone,
+            notifyOnTlsAutoRenewFailure = req.NotifyOnTlsAutoRenewFailure,
+            notifyOnTlsCertExpiring = req.NotifyOnTlsCertExpiring,
+            notifyOnLoginBruteForce = req.NotifyOnLoginBruteForce,
+            notifyOnServerLifecycle = req.NotifyOnServerLifecycle,
+            notifyOnStorageWarning = req.NotifyOnStorageWarning,
+            notificationCooldownSeconds = req.NotificationCooldownSeconds,
+            notificationWebhookEnabled = req.NotificationWebhookEnabled,
+            notificationWebhookType = string.IsNullOrWhiteSpace(req.NotificationWebhookType) ? "Discord" : req.NotificationWebhookType,
+            notificationWebhookUrl = string.IsNullOrWhiteSpace(req.NotificationWebhookUrl) ? null : req.NotificationWebhookUrl.Trim(),
+            notificationEmailEnabled = req.NotificationEmailEnabled,
+            notificationSmtpHost = string.IsNullOrWhiteSpace(req.NotificationSmtpHost) ? null : req.NotificationSmtpHost.Trim(),
+            notificationSmtpPort = req.NotificationSmtpPort,
+            notificationSmtpSecurity = string.IsNullOrWhiteSpace(req.NotificationSmtpSecurity) ? "StartTls" : req.NotificationSmtpSecurity,
+            notificationSmtpUsername = string.IsNullOrWhiteSpace(req.NotificationSmtpUsername) ? null : req.NotificationSmtpUsername.Trim(),
+            notificationSmtpPassword = string.IsNullOrEmpty(req.NotificationSmtpPassword) ? null : req.NotificationSmtpPassword,
+            notificationEmailFrom = string.IsNullOrWhiteSpace(req.NotificationEmailFrom) ? null : req.NotificationEmailFrom.Trim(),
+            notificationEmailTo = string.IsNullOrWhiteSpace(req.NotificationEmailTo) ? null : req.NotificationEmailTo.Trim(),
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -2542,6 +2584,87 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             return null;
         }
         return await resp.Content.ReadFromJsonAsync<DesktopServerSettings>(ct);
+    }
+
+    /// <summary>
+    /// [TestWebhookNotificationAsync] 現在入力中の Webhook 設定でテスト送信 API を呼び出します。
+    /// </summary>
+    /// <param name="webhookType">Webhook 種別(<c>Discord</c> / <c>Slack</c> / <c>GenericJson</c>)。</param>
+    /// <param name="webhookUrl">送信先 Webhook URL。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成否および日本語結果メッセージを含む応答。</returns>
+    public async Task<DesktopNotificationTestResult> TestWebhookNotificationAsync(
+        string webhookType,
+        string webhookUrl,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/settings/notifications/test-webhook",
+                new { webhookType, webhookUrl },
+                ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string err = await ReadErrorMessageAsync(resp, ct) ?? $"Webhook テスト送信に失敗しました(HTTP {(int)resp.StatusCode})";
+            LastErrorMessage = err;
+            return new DesktopNotificationTestResult(false, err);
+        }
+
+        DesktopNotificationTestResult? res = await resp.Content.ReadFromJsonAsync<DesktopNotificationTestResult>(ct);
+        return res ?? new DesktopNotificationTestResult(true, "Webhook テスト通知を送信しました。");
+    }
+
+    /// <summary>
+    /// [TestEmailNotificationAsync] 現在入力中の SMTP 設定でメールテスト送信 API を呼び出します。
+    /// </summary>
+    /// <param name="smtpHost">SMTP サーバーホスト名または IP。</param>
+    /// <param name="smtpPort">SMTP ポート番号。</param>
+    /// <param name="smtpSecurity">暗号化方式(<c>StartTls</c> / <c>SslTls</c> / <c>None</c>)。</param>
+    /// <param name="smtpUsername">認証ユーザー名(任意)。</param>
+    /// <param name="smtpPassword">認証パスワード(空欄時は保存済みパスワードを利用)。</param>
+    /// <param name="fromAddress">送信元メールアドレス(From)。</param>
+    /// <param name="toAddresses">送信先メールアドレス(カンマ区切り)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成否および日本語結果メッセージを含む応答。</returns>
+    public async Task<DesktopNotificationTestResult> TestEmailNotificationAsync(
+        string smtpHost,
+        int smtpPort,
+        string smtpSecurity,
+        string? smtpUsername,
+        string? smtpPassword,
+        string fromAddress,
+        string toAddresses,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/settings/notifications/test-email",
+                new
+                {
+                    smtpHost,
+                    smtpPort,
+                    smtpSecurity,
+                    smtpUsername = string.IsNullOrWhiteSpace(smtpUsername) ? null : smtpUsername.Trim(),
+                    smtpPassword = string.IsNullOrEmpty(smtpPassword) ? null : smtpPassword,
+                    fromAddress,
+                    toAddresses,
+                },
+                ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string err = await ReadErrorMessageAsync(resp, ct) ?? $"メールテスト送信に失敗しました(HTTP {(int)resp.StatusCode})";
+            LastErrorMessage = err;
+            return new DesktopNotificationTestResult(false, err);
+        }
+
+        DesktopNotificationTestResult? res = await resp.Content.ReadFromJsonAsync<DesktopNotificationTestResult>(ct);
+        return res ?? new DesktopNotificationTestResult(true, "テストメールを送信しました。");
     }
 
     /// <summary>

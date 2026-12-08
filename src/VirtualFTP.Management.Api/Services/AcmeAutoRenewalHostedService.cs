@@ -3,13 +3,14 @@
 // 機能概要   : 有効期限が近づいた ACME TLS 証明書をバックグラウンドで定期検査し自動更新する HostedService
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
 using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Models;
@@ -22,7 +23,8 @@ namespace VirtualFTP.Management.Api.Services;
 public sealed class AcmeAutoRenewalHostedService(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<AcmeAutoRenewalHostedService> logger) : BackgroundService
+    ILogger<AcmeAutoRenewalHostedService> logger,
+    INotificationService? notificationService = null) : BackgroundService
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
 
@@ -112,6 +114,34 @@ public sealed class AcmeAutoRenewalHostedService(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         List<CertificateEntity> all = await db.Certificates.AsNoTracking().ToListAsync(ct);
+
+        string serverName = notificationService?.GetConfiguration().ServerName ?? "JinraiFTPD";
+        foreach (CertificateEntity cert in all)
+        {
+            bool isApplied = cert.IsActive || cert.IsActiveForFtps || cert.IsActiveForManagement;
+            if (!isApplied || string.Equals(cert.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            int warnDays = cert.RenewBeforeDays > 0 ? cert.RenewBeforeDays : 30;
+            TimeSpan remaining = cert.NotAfter - now;
+            if (remaining.TotalDays <= warnDays)
+            {
+                string expMsg = remaining.TotalSeconds <= 0
+                    ? $"適用中の TLS 証明書 '{cert.Name}' の有効期限が切れています(期限: {cert.NotAfter:yyyy-MM-dd HH:mm} UTC)。"
+                    : $"適用中の TLS 証明書 '{cert.Name}' の有効期限が残り {Math.Max(0, (int)Math.Ceiling(remaining.TotalDays))} 日です(期限: {cert.NotAfter:yyyy-MM-dd HH:mm} UTC)。";
+                notificationService?.Publish(new NotificationEvent(
+                    EventType: NotificationEventType.TlsCertExpiringWarning,
+                    Severity: remaining.TotalSeconds <= 0 ? NotificationSeverity.Critical : NotificationSeverity.Warning,
+                    Title: remaining.TotalSeconds <= 0 ? "TLS 証明書の有効期限切れ検知" : "TLS 証明書の有効期限警告",
+                    Message: expMsg,
+                    TimestampUtc: now,
+                    ServerName: serverName,
+                    CooldownKey: $"TlsCertExpiring:{cert.Id:D}"));
+            }
+        }
+
         IReadOnlyList<CertificateEntity> candidates = FindRenewalCandidates(all, now);
         if (candidates.Count == 0)
         {
@@ -138,12 +168,28 @@ public sealed class AcmeAutoRenewalHostedService(
                 {
                     logger.LogWarning("Auto-renewal failed for certificate {CertificateId}: {Error}", candidate.Id, res.ErrorMessage);
                     telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "TLS", $"証明書 '{candidate.Name}' の自動更新に失敗しました: {res.ErrorMessage}");
+                    notificationService?.Publish(new NotificationEvent(
+                        EventType: NotificationEventType.TlsCertAutoRenewFailed,
+                        Severity: NotificationSeverity.Error,
+                        Title: "TLS 証明書の自動更新に失敗",
+                        Message: $"証明書 '{candidate.Name}' の自動更新に失敗しました: {res.ErrorMessage}",
+                        TimestampUtc: timeProvider.GetUtcNow(),
+                        ServerName: serverName,
+                        CooldownKey: $"TlsAutoRenewFail:{candidate.Id:D}"));
                 }
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Unhandled exception during auto-renewal for certificate {CertificateId}.", candidate.Id);
                 telemetry?.AppendLog(VirtualFtpLogLevel.Error, "TLS", $"証明書 '{candidate.Name}' の自動更新中にエラーが発生しました: {ex.Message}");
+                notificationService?.Publish(new NotificationEvent(
+                    EventType: NotificationEventType.TlsCertAutoRenewFailed,
+                    Severity: NotificationSeverity.Error,
+                    Title: "TLS 証明書の自動更新中にエラーが発生",
+                    Message: $"証明書 '{candidate.Name}' の自動更新中に予期しないエラーが発生しました: {ex.Message}",
+                    TimestampUtc: timeProvider.GetUtcNow(),
+                    ServerName: serverName,
+                    CooldownKey: $"TlsAutoRenewFail:{candidate.Id:D}"));
             }
         }
     }

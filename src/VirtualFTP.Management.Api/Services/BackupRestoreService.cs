@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Infrastructure.Auditing;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -78,7 +79,8 @@ public sealed class BackupRestoreService(
     ManagementHostRuntimeInfo? runtimeInfo = null,
     IDashboardTelemetryService? telemetry = null,
     IServerSettingsRuntimeNotifier? settingsNotifier = null,
-    AcmeCertificateOrchestrator? certOrchestrator = null)
+    AcmeCertificateOrchestrator? certOrchestrator = null,
+    INotificationService? notificationService = null)
 {
     private const string ServerSettingsKey = "ftp.settings";
     private const string ActiveCertificatesKey = "tls.active_certificates";
@@ -336,6 +338,7 @@ public sealed class BackupRestoreService(
 
             if (selected.Contains(BackupCategoryIds.ServerSettings, StringComparer.Ordinal) && payload.ServerSettings is not null)
             {
+                string settingsJsonToStore = ReprotectSettingsSecretsForRestore(payload.ServerSettings.ValueJson);
                 SettingEntity? existing = await db.Settings.FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
                 long nextGen = (existing?.Generation ?? 0) + 1;
                 if (existing is null)
@@ -343,14 +346,14 @@ public sealed class BackupRestoreService(
                     db.Settings.Add(new SettingEntity
                     {
                         Key = ServerSettingsKey,
-                        Value = payload.ServerSettings.ValueJson,
+                        Value = settingsJsonToStore,
                         Generation = Math.Max(1, payload.ServerSettings.Generation),
                         RequiresRestart = payload.ServerSettings.RequiresRestart,
                     });
                 }
                 else
                 {
-                    existing.Value = payload.ServerSettings.ValueJson;
+                    existing.Value = settingsJsonToStore;
                     existing.Generation = Math.Max(nextGen, payload.ServerSettings.Generation);
                     existing.RequiresRestart = payload.ServerSettings.RequiresRestart;
                 }
@@ -723,7 +726,76 @@ public sealed class BackupRestoreService(
                 ct);
         }
 
+        notificationService?.UpdateConfiguration(
+            ManagementResourceEndpoints.ExtractNotificationConfiguration(restored.Value, secretProtector));
+
         return (endpointChanged, restored.Value);
+    }
+
+    private string UnprotectSettingsSecretsForBackup(string settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return settingsJson;
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return settingsJson;
+            }
+
+            string? plainPass = !string.IsNullOrWhiteSpace(parsed.NotificationSmtpPasswordEnc)
+                ? SafeUnprotect(parsed.NotificationSmtpPasswordEnc)
+                : parsed.NotificationSmtpPassword;
+            ServerSettingsUpdateRequest sanitized = parsed with
+            {
+                NotificationSmtpPassword = string.IsNullOrEmpty(plainPass) ? null : plainPass,
+                NotificationSmtpPasswordEnc = null,
+            };
+            return JsonSerializer.Serialize(sanitized);
+        }
+        catch
+        {
+            return settingsJson;
+        }
+    }
+
+    private string ReprotectSettingsSecretsForRestore(string settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return settingsJson;
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return settingsJson;
+            }
+
+            string? plainOrEnc = !string.IsNullOrEmpty(parsed.NotificationSmtpPassword)
+                ? parsed.NotificationSmtpPassword
+                : parsed.NotificationSmtpPasswordEnc;
+            string? reprotected = string.IsNullOrEmpty(plainOrEnc)
+                ? null
+                : secretProtector.Protect(plainOrEnc);
+
+            ServerSettingsUpdateRequest updated = parsed with
+            {
+                NotificationSmtpPassword = null,
+                NotificationSmtpPasswordEnc = reprotected,
+            };
+            return JsonSerializer.Serialize(updated);
+        }
+        catch
+        {
+            return settingsJson;
+        }
     }
 
     private async Task<BackupPayloadDocument> BuildPayloadFromDbAsync(IReadOnlyList<string> categories, CancellationToken ct)
@@ -734,7 +806,10 @@ public sealed class BackupRestoreService(
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
             if (setting is not null)
             {
-                serverSettings = new BackupServerSettingsSection(setting.Value, setting.Generation, setting.RequiresRestart);
+                serverSettings = new BackupServerSettingsSection(
+                    UnprotectSettingsSecretsForBackup(setting.Value),
+                    setting.Generation,
+                    setting.RequiresRestart);
             }
             else
             {

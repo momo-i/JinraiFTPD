@@ -1602,6 +1602,139 @@ public sealed class DesktopViewModelTests
         vm.BackupRestoreFeedbackMessage.Should().Contain("pre-restore-20261208-120500.jfbak");
     }
 
+    /// <summary>
+    /// [UI022_Scr040_NotificationsAndSidebarSubmenuNavigation]
+    /// SCR-040 サーバー設定サイドバーのサブメニュー展開・セクションジャンプ・ハイライト制御、およびイベント通知設定の読込・保存・テスト送信フローを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI022_Scr040_NotificationsAndSidebarSubmenuNavigation()
+    {
+        string? lastSavedJson = null;
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 3,
+                    NotifyOnTlsAutoRenewFailure: true,
+                    NotifyOnTlsCertExpiring: true,
+                    NotifyOnLoginBruteForce: true,
+                    NotifyOnServerLifecycle: true,
+                    NotifyOnStorageWarning: false,
+                    NotificationCooldownSeconds: 300,
+                    NotificationWebhookEnabled: true,
+                    NotificationWebhookType: "Discord",
+                    NotificationWebhookUrl: "https://discord.com/api/webhooks/1/abc",
+                    NotificationEmailEnabled: true,
+                    NotificationSmtpHost: "smtp.example.com",
+                    NotificationSmtpPort: 587,
+                    NotificationSmtpSecurity: "StartTls",
+                    NotificationSmtpUsername: "notify-user",
+                    NotificationSmtpPasswordConfigured: true,
+                    NotificationEmailFrom: "ftp@example.com",
+                    NotificationEmailTo: "ops@example.com"));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Put)
+            {
+                lastSavedJson = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 4,
+                    NotifyOnTlsAutoRenewFailure: true,
+                    NotifyOnTlsCertExpiring: true,
+                    NotifyOnLoginBruteForce: true,
+                    NotifyOnServerLifecycle: true,
+                    NotifyOnStorageWarning: true,
+                    NotificationCooldownSeconds: 180,
+                    NotificationWebhookEnabled: true,
+                    NotificationWebhookType: "Slack",
+                    NotificationWebhookUrl: "https://hooks.slack.com/services/1/2",
+                    NotificationEmailEnabled: true,
+                    NotificationSmtpHost: "smtp.example.com",
+                    NotificationSmtpPort: 587,
+                    NotificationSmtpSecurity: "StartTls",
+                    NotificationSmtpUsername: "notify-user",
+                    NotificationSmtpPasswordConfigured: true,
+                    NotificationEmailFrom: "ftp@example.com",
+                    NotificationEmailTo: "ops@example.com"));
+            }
+
+            if (path == "/api/v1/settings/notifications/test-webhook" && req.Method == HttpMethod.Post)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopNotificationTestResult(true, "Webhook テスト通知を送信しました(HTTP 204)"));
+            }
+
+            if (path == "/api/v1/settings/notifications/test-email" && req.Method == HttpMethod.Post)
+            {
+                return JsonResponse(HttpStatusCode.BadRequest, new { error = "SMTP 認証に失敗しました(535)" });
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+
+        var scrolledSections = new List<string>();
+        vm.ScrollToSettingsSection = id => scrolledSections.Add(id);
+
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) SCR-040 外の画面からサブメニューセクションへジャンプすると自動で SCR-040 へ遷移＋展開＋ハイライト＋スクロールすること
+        vm.NavigateTo(vm.NavigationItems.Single(n => n.ScreenId == "SCR-010"));
+        vm.IsSettingsSubmenuExpanded.Should().BeFalse();
+
+        vm.JumpToSettingsSectionCommand.Execute("scr040-sec-8");
+        vm.IsScr040.Should().BeTrue();
+        vm.IsSettingsSubmenuExpanded.Should().BeTrue();
+        vm.ActiveSettingsSectionId.Should().Be("scr040-sec-8");
+        vm.SettingsSectionItems.Single(s => s.SectionId == "scr040-sec-8").IsActive.Should().BeTrue();
+        scrolledSections.Should().Contain("scr040-sec-8");
+
+        // 別画面へ移動するとサブメニューが折りたたまれること
+        vm.NavigateTo(vm.NavigationItems.Single(n => n.ScreenId == "SCR-020"));
+        vm.IsSettingsSubmenuExpanded.Should().BeFalse();
+
+        // 2) SCR-040 設定読み込み時に通知項目・設定済み SMTP パスワード状態が反映され、平文パスワード入力欄は空であること
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingWebhookEnabled.Should().BeTrue();
+        vm.SettingWebhookUrl.Should().Be("https://discord.com/api/webhooks/1/abc");
+        vm.SettingEmailEnabled.Should().BeTrue();
+        vm.SettingSmtpPort.Should().Be(587);
+        vm.IsSmtpPasswordConfigured.Should().BeTrue();
+        vm.SettingSmtpPasswordInput.Should().BeEmpty();
+
+        // 3) Webhook / メールテスト送信結果がそれぞれの結果バナーへ反映されること
+        await vm.TestWebhookNotificationCommand.ExecuteAsync(null);
+        vm.HasWebhookTestFeedback.Should().BeTrue();
+        vm.IsWebhookTestError.Should().BeFalse();
+        vm.WebhookTestFeedback.Should().Contain("204");
+
+        await vm.TestEmailNotificationCommand.ExecuteAsync(null);
+        vm.HasEmailTestFeedback.Should().BeTrue();
+        vm.IsEmailTestError.Should().BeTrue();
+        vm.EmailTestFeedback.Should().Contain("535");
+
+        // 4) 設定変更保存時に通知パラメータが PUT API へ送信されること
+        vm.SettingNotifyStorageWarning = true;
+        vm.SettingNotificationCooldownSeconds = 180;
+        vm.SelectedWebhookTypeOption = vm.WebhookTypeOptions.Single(o => o.Value == "Slack");
+        vm.SettingWebhookUrl = "https://hooks.slack.com/services/1/2";
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        lastSavedJson.Should().Contain("\"notificationCooldownSeconds\":180");
+        lastSavedJson.Should().Contain("\"notificationWebhookType\":\"Slack\"");
+        vm.SettingSmtpPasswordInput.Should().BeEmpty();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

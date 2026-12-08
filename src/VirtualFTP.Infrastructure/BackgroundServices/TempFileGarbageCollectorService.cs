@@ -3,7 +3,7 @@
 // 機能概要   : 有効なマウント上に残存する期限切れ一時ファイルを定期回収し監査ログを記録するバックグラウンドサービス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-03
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using Microsoft.Extensions.Hosting;
@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Storage;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Notifications;
 using VirtualFTP.Storage.Abstractions;
 
 namespace VirtualFTP.Infrastructure.BackgroundServices;
@@ -87,7 +88,8 @@ public sealed class TempFileGarbageCollectorService(
     IAuditLogService auditLogService,
     ILogger<TempFileGarbageCollectorService> logger,
     TempFileGarbageCollectorOptions? options = null,
-    TimeProvider? timeProvider = null) : BackgroundService
+    TimeProvider? timeProvider = null,
+    INotificationService? notificationService = null) : BackgroundService
 {
     private readonly TempFileGarbageCollectorOptions _options = options ?? TempFileGarbageCollectorOptions.Default;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -195,11 +197,76 @@ public sealed class TempFileGarbageCollectorService(
                         "Failed to delete orphaned temp file on mount {MountId}: {ErrorCode}",
                         mount.MountId,
                         deleteResult.ErrorCode);
+                    PublishStorageWarning(
+                        "孤立一時ファイルの削除に失敗",
+                        $"マウント({mount.MountId:D})の一時ファイル '{tempEntry.RelativePath}' の削除に失敗しました({deleteResult.ErrorCode})。",
+                        $"TempDeleteFail:{mount.MountId:D}");
                 }
             }
         }
 
+        if (deletedCount >= 10 || freedBytes >= 100L * 1024L * 1024L)
+        {
+            double freedMb = Math.Round(freedBytes / (1024.0 * 1024.0), 2);
+            PublishStorageWarning(
+                "大量の孤立一時ファイルを回収",
+                $"一時ファイル GC により {deletedCount} 件(解放容量: {freedMb:F2} MB)の孤立一時ファイルを削除しました。",
+                "TempGcLargeCleanup");
+        }
+
+        CheckHostDataDriveFreeSpace();
+
         return new TempFileGcCycleResult(deletedCount, freedBytes, now);
+    }
+
+    private void CheckHostDataDriveFreeSpace()
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(AppContext.BaseDirectory);
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                return;
+            }
+
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady || drive.TotalSize <= 0)
+            {
+                return;
+            }
+
+            double freePercent = (drive.AvailableFreeSpace * 100.0) / drive.TotalSize;
+            if (freePercent < 10.0)
+            {
+                double freeGb = drive.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0);
+                PublishStorageWarning(
+                    "ストレージ空き容量の低下を検知",
+                    $"ドライブ({drive.Name})の空き容量が {freePercent:F1}% (残り {freeGb:F2} GB) に低下しています。",
+                    $"LowDisk:{drive.Name}");
+            }
+        }
+        catch
+        {
+            // DriveInfo check is best-effort
+        }
+    }
+
+    private void PublishStorageWarning(string title, string message, string cooldownKey)
+    {
+        if (notificationService is null)
+        {
+            return;
+        }
+
+        string serverName = notificationService.GetConfiguration().ServerName;
+        notificationService.Publish(new NotificationEvent(
+            EventType: NotificationEventType.StorageOrTempFileWarning,
+            Severity: NotificationSeverity.Warning,
+            Title: title,
+            Message: message,
+            TimestampUtc: _timeProvider.GetUtcNow(),
+            ServerName: serverName,
+            CooldownKey: cooldownKey));
     }
 
     /// <summary>
