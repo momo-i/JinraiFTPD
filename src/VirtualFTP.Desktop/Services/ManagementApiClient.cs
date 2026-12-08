@@ -1775,12 +1775,33 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="name">グループ名。</param>
     /// <param name="description">グループの説明（省略可）。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="failOnDuplicate">同名グループが既存の場合に 409 エラーを返す場合は true。</param>
     /// <returns>作成が成功した場合は true、それ以外は false。</returns>
     /// <remarks>
-    /// 注意点：特になし。
+    /// 注意点：失敗時は LastErrorMessage および LastErrorMessages に詳細が設定されます。
     /// </remarks>
-    public async Task<bool> CreateGroupAsync(string name, string? description, CancellationToken ct = default) =>
-        (await httpClient.PostAsJsonAsync("/api/v1/groups", new { name, description, isEnabled = true }, ct)).IsSuccessStatusCode;
+    public async Task<bool> CreateGroupAsync(
+        string name,
+        string? description,
+        CancellationToken ct = default,
+        bool failOnDuplicate = false)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync("/api/v1/groups", new { name, description, isEnabled = true, failOnDuplicate }, ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [CreateGroupReturningAsync] 新しい FTP グループを作成し、作成されたグループ情報を返します。
@@ -1788,17 +1809,28 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="name">グループ名。</param>
     /// <param name="description">グループの説明（省略可）。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="failOnDuplicate">同名グループが既存の場合に 409 エラーを返す場合は true。</param>
     /// <returns>作成されたグループ情報。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
     /// <remarks>
     /// 注意点：呼び出し時に LastErrorMessage がリセットされます。
     /// </remarks>
-    public async Task<DesktopFtpGroup?> CreateGroupReturningAsync(string name, string? description, CancellationToken ct = default)
+    public async Task<DesktopFtpGroup?> CreateGroupReturningAsync(
+        string name,
+        string? description,
+        CancellationToken ct = default,
+        bool failOnDuplicate = false)
     {
         LastErrorMessage = null;
-        HttpResponseMessage resp = await httpClient.PostAsJsonAsync("/api/v1/groups", new { name, description, isEnabled = true }, ct);
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync("/api/v1/groups", new { name, description, isEnabled = true, failOnDuplicate }, ct),
+            ct);
         if (!resp.IsSuccessStatusCode)
         {
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return null;
         }
         return await resp.Content.ReadFromJsonAsync<DesktopFtpGroup>(ct);
@@ -1811,10 +1843,26 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>削除が成功した場合は true、それ以外は false。</returns>
     /// <remarks>
-    /// 注意点：特になし。
+    /// 注意点：失敗時は LastErrorMessage および LastErrorMessages に詳細が設定されます。
     /// </remarks>
-    public async Task<bool> DeleteGroupAsync(Guid groupId, CancellationToken ct = default) =>
-        (await httpClient.DeleteAsync($"/api/v1/groups/{groupId}", ct)).IsSuccessStatusCode;
+    public async Task<bool> DeleteGroupAsync(Guid groupId, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.DeleteAsync($"/api/v1/groups/{groupId}", ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// [GetMountsAsync] 登録されている仮想マウントポイントの一覧を取得します。

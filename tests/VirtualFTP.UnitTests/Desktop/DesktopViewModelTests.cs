@@ -950,6 +950,128 @@ public sealed class DesktopViewModelTests
         vm.HasUsersFeedback.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UI016_Scr020_DetailAutoPasswordAndGroupManagementModal]
+    /// SCR-020 詳細編集のパスワード自動生成およびグループ管理モーダルの説明列表示・グループ作成/削除/所属変更メッセージ・重複エラー表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI016_Scr020_DetailAutoPasswordAndGroupManagementModal()
+    {
+        Guid aliceId = Guid.NewGuid();
+        Guid salesId = Guid.NewGuid();
+        var groups = new List<DesktopFtpGroup>
+        {
+            new(salesId, "sales", "営業部グループ", true),
+        };
+        var users = new List<DesktopFtpUser>
+        {
+            new(aliceId, "alice", true, "/", 0, [], "Normal"),
+        };
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/v1/groups" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, groups);
+            }
+
+            if (path == "/api/v1/users" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, users);
+            }
+
+            if (path == "/api/v1/groups" && req.Method == HttpMethod.Post)
+            {
+                string? reqJson = req.Content?.ReadAsStringAsync().Result;
+                if (reqJson is not null && reqJson.Contains("\"sales\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    return JsonResponse(HttpStatusCode.Conflict, new
+                    {
+                        error = "グループ名 'sales' はすでに登録されています。別のグループ名を指定してください。",
+                        errors = new[] { "グループ名 'sales' はすでに登録されています。別のグループ名を指定してください。" },
+                    });
+                }
+
+                var created = new DesktopFtpGroup(Guid.NewGuid(), "dev-ops", "開発運用チーム", true);
+                groups.Add(created);
+                return JsonResponse(HttpStatusCode.Created, created);
+            }
+
+            if (path == $"/api/v1/users/{aliceId}/groups" && req.Method == HttpMethod.Put)
+            {
+                users[0] = users[0] with { GroupIds = [salesId] };
+                return JsonResponse(HttpStatusCode.OK, new { ok = true });
+            }
+
+            if (path.StartsWith("/api/v1/groups/", StringComparison.Ordinal) && req.Method == HttpMethod.Delete)
+            {
+                if (Guid.TryParse(path["/api/v1/groups/".Length..], out Guid gid))
+                {
+                    groups.RemoveAll(g => g.Id == gid);
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                }
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { ok = true });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 詳細編集パネルの「自動」ボタンで14文字のランダムパスワードが生成されること
+        vm.DetailPassword = string.Empty;
+        vm.DetailAutoPasswordCommand.Execute(null);
+        vm.DetailPassword.Should().HaveLength(14);
+
+        // 2) グループ一覧に説明が表示されること
+        await vm.LoadUsersCommand.ExecuteAsync(null);
+        vm.GroupDisplays.Should().ContainSingle();
+        vm.GroupDisplays[0].DescriptionDisplay.Should().Be("営業部グループ");
+
+        // 3) グループ変更・管理パネルを開く -> 空欄・重複エラー -> 正常作成 -> 所属変更 -> 削除
+        vm.SelectedUserRow = vm.UserGridRows[0];
+        vm.OpenGroupModalCommand.Execute(null);
+        vm.IsGroupModalOpen.Should().BeTrue();
+
+        vm.NewGroupName = "";
+        await vm.CreateGroupCommand.ExecuteAsync(null);
+        vm.HasGroupModalError.Should().BeTrue();
+        vm.GroupModalErrorMessage.Should().Contain("グループ名を入力してください。");
+
+        vm.NewGroupName = "sales";
+        await vm.CreateGroupCommand.ExecuteAsync(null);
+        vm.HasGroupModalError.Should().BeTrue();
+        vm.GroupModalErrorMessage.Should().Contain("すでに登録されています");
+
+        vm.NewGroupName = "dev-ops";
+        vm.NewGroupDescription = "開発運用チーム";
+        await vm.CreateGroupCommand.ExecuteAsync(null);
+        vm.HasGroupModalError.Should().BeFalse();
+        vm.HasGroupModalFeedback.Should().BeTrue();
+        vm.GroupModalFeedbackMessage.Should().Be("グループ 'dev-ops' を作成しました。");
+        DesktopFtpGroupDisplay devDisplay = vm.GroupDisplays.First(g => g.Name == "dev-ops");
+        devDisplay.DescriptionDisplay.Should().Be("開発運用チーム");
+
+        vm.GroupModalSelectedGroup = vm.Groups.First(g => g.Id == salesId);
+        await vm.ApplyUserGroupChangeCommand.ExecuteAsync(null);
+        vm.HasGroupModalError.Should().BeFalse();
+        vm.HasGroupModalFeedback.Should().BeTrue();
+        vm.GroupModalFeedbackMessage.Should().Be("ユーザー 'alice' の所属グループを 'sales' に変更しました。");
+        vm.UsersFeedbackMessage.Should().Be("ユーザー 'alice' の所属グループを 'sales' に変更しました。");
+
+        await vm.DeleteGroupCommand.ExecuteAsync(devDisplay.Id);
+        vm.HasGroupModalError.Should().BeFalse();
+        vm.HasGroupModalFeedback.Should().BeTrue();
+        vm.GroupModalFeedbackMessage.Should().Be("グループ 'dev-ops' を削除しました。");
+        vm.GroupDisplays.Should().NotContain(g => g.Name == "dev-ops");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

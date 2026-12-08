@@ -490,52 +490,42 @@ public static class ManagementResourceEndpoints
         });
 
         // FTP Groups
-        group.MapGet("/groups", async (HttpContext http, VirtualFtpDbContext db, CancellationToken ct) =>
+        group.MapGet("/groups", async (HttpContext http, FtpGroupManagementService groupMgmt, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            List<FtpGroupEntity> groups = await db.FtpGroups.AsNoTracking().ToListAsync(ct);
-            return Results.Ok(groups.Select(g => new FtpGroupDto(g.Id, g.Name, g.Description, g.IsEnabled)));
+            return Results.Ok(await groupMgmt.ListAsync(ct));
         });
 
-        group.MapPost("/groups", async (FtpGroupUpsertRequest req, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        group.MapPost("/groups", async (
+            FtpGroupUpsertRequest req,
+            FtpGroupManagementService groupMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            string name = InputSanitizer.TrimText(req.Name);
-            if (string.IsNullOrEmpty(name) || InputSanitizer.ContainsControlCharacters(name))
-                return Results.BadRequest(new { error = "グループ名が無効です。" });
-
-            FtpGroupEntity? existing = await db.FtpGroups.AsNoTracking().FirstOrDefaultAsync(g => g.Name == name, ct);
-            if (existing is not null)
-                return Results.Ok(new FtpGroupDto(existing.Id, existing.Name, existing.Description, existing.IsEnabled));
-
-            var entity = new FtpGroupEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Name = name,
-                Description = string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim(),
-                IsEnabled = req.IsEnabled,
-            };
-            db.FtpGroups.Add(entity);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/groups/{entity.Id}", new FtpGroupDto(entity.Id, entity.Name, entity.Description, entity.IsEnabled));
+            AdminOperationResult<FtpGroupDto> res = await groupMgmt.CreateAsync(req, ct);
+            return ToAdminOperationResult(
+                res,
+                dto => res.StatusCode == StatusCodes.Status200OK
+                    ? Results.Ok(dto)
+                    : Results.Created($"/api/v1/groups/{dto.Id}", dto));
         });
 
-        group.MapDelete("/groups/{id:guid}", async (Guid id, VirtualFtpDbContext db, HttpContext http, CancellationToken ct) =>
+        group.MapDelete("/groups/{id:guid}", async (
+            Guid id,
+            FtpGroupManagementService groupMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            FtpGroupEntity? entity = await db.FtpGroups.FirstOrDefaultAsync(g => g.Id == id, ct);
-            if (entity is null)
-                return Results.NotFound();
-
-            db.FtpGroups.Remove(entity);
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
+            AdminOperationResult<bool> res = await groupMgmt.DeleteAsync(id, ct);
+            return ToAdminOperationResult(res, _ => Results.NoContent());
         });
 
         // Mounts (SuperAdmin only for writes)

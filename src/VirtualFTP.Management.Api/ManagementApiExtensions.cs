@@ -55,6 +55,7 @@ public static class ManagementApiExtensions
         services.AddHostedService<AcmeAutoRenewalHostedService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<AdminUserManagementService>();
+        services.AddScoped<FtpGroupManagementService>();
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();

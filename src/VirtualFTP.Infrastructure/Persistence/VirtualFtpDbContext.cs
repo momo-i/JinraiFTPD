@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-08
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -113,6 +113,13 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
                 ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
                 ("locked_until", "TEXT NULL"),
                 ("last_failed_login_at", "TEXT NULL"),
+            ],
+            ct);
+
+        await EnsureTableColumnsAsync(
+            "ftp_groups",
+            [
+                ("description", "TEXT NULL"),
             ],
             ct);
 

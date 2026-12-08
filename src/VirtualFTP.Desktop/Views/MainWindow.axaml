@@ -615,6 +615,12 @@
           <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsGroupModalOpen}">
             <StackPanel Spacing="8">
               <TextBlock Text="グループ変更・グループ管理" FontWeight="Bold" />
+              <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasGroupModalError}">
+                <TextBlock Text="{Binding GroupModalErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasGroupModalFeedback}">
+                <TextBlock Text="{Binding GroupModalFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+              </Border>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <ComboBox Width="240" PlaceholderText="所属グループを選択" ItemsSource="{Binding Groups}" SelectedItem="{Binding GroupModalSelectedGroup}">
                   <ComboBox.ItemTemplate>
@@ -631,25 +637,37 @@
                 <TextBox Width="200" Watermark="説明" Text="{Binding NewGroupDescription}" />
                 <Button Content="グループ作成" Command="{Binding CreateGroupCommand}" />
               </StackPanel>
-              <ListBox ItemsSource="{Binding GroupDisplays}" Height="140">
-                <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DesktopFtpGroupDisplay">
-                    <Grid ColumnDefinitions="160,260,100,80" ColumnSpacing="8">
-                      <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                      <SelectableTextBlock Grid.Column="1" Text="{Binding Id}" FontFamily="Consolas" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding MemberCount, StringFormat='メンバー: {0}'}" VerticalAlignment="Center" />
-                      <Button Grid.Column="3" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteGroupCommand}" CommandParameter="{Binding Id}" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Grid.Row="0" Background="#0B1220" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
+                    <Grid ColumnDefinitions="160,1*,100,80" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="グループ名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="説明" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="メンバー数" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                     </Grid>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+                  </Border>
+                  <ListBox Grid.Row="1" ItemsSource="{Binding GroupDisplays}" Height="140">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DesktopFtpGroupDisplay">
+                        <Grid ColumnDefinitions="160,1*,100,80" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding DescriptionDisplay}" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                          <TextBlock Grid.Column="2" Text="{Binding MemberCount, StringFormat='{}{0} 名'}" VerticalAlignment="Center" />
+                          <Button Grid.Column="3" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteGroupCommand}" CommandParameter="{Binding Id}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Grid>
+              </Border>
             </StackPanel>
           </Border>
 
           <!-- 2-Column User Management Detail Panel -->
           <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsDetailModalOpen}">
             <StackPanel Spacing="10">
-              <TextBlock Text="ユーザーマネージメント詳細画面" FontWeight="Bold" />
+              <TextBlock Text="FTPユーザー詳細編集" FontWeight="Bold" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <!-- Left Pane -->
                 <StackPanel Grid.Column="0" Spacing="6">
@@ -663,7 +681,10 @@
                     </ComboBox>
                     <TextBlock Text="{Binding DetailLastLogonText, StringFormat='最終ログイン: {0}'}" VerticalAlignment="Center" />
                   </StackPanel>
-                  <TextBox Watermark="パスワード(空欄なら変更なし)" PasswordChar="*" Text="{Binding DetailPassword}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox Width="280" Watermark="パスワード(空欄なら変更なし)" Text="{Binding DetailPassword}" />
+                    <Button Content="自動" Command="{Binding DetailAutoPasswordCommand}" />
+                  </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <ComboBox Width="180" PlaceholderText="グループ" ItemsSource="{Binding Groups}" SelectedItem="{Binding DetailSelectedGroup}">
                       <ComboBox.ItemTemplate>
@@ -716,7 +737,7 @@
               </Grid>
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル" Command="{Binding CloseDetailModalCommand}" />
-                <Button Content="OK(保存)" Command="{Binding SaveDetailModalCommand}" />
+                <Button Content="保存" Command="{Binding SaveDetailModalCommand}" />
               </StackPanel>
             </StackPanel>
           </Border>

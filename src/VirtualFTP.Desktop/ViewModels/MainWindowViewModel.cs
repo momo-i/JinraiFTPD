@@ -82,7 +82,11 @@ public sealed record AclDisplayEntry(string VirtualPathPrefix, string PrincipalL
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
-public sealed record DesktopFtpGroupDisplay(Guid Id, string Name, string? Description, bool IsEnabled, int MemberCount);
+public sealed record DesktopFtpGroupDisplay(Guid Id, string Name, string? Description, bool IsEnabled, int MemberCount)
+{
+    /// <summary>グループ一覧の「説明」列向け表示文字列（未入力時は "-"）を取得します。</summary>
+    public string DescriptionDisplay => string.IsNullOrWhiteSpace(Description) ? "-" : Description.Trim();
+}
 
 /// <summary>
 /// [DesktopUserGridRow] ユーザー一覧グリッドの1行分の表示データを表します。
@@ -781,6 +785,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private DesktopFtpGroup? _groupModalSelectedGroup;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGroupModalError))]
+    private string _groupModalErrorMessage = string.Empty;
+
+    /// <summary>グループ変更・管理パネル内の赤枠エラー表示有無を取得します。</summary>
+    public bool HasGroupModalError => !string.IsNullOrWhiteSpace(GroupModalErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGroupModalFeedback))]
+    private string _groupModalFeedbackMessage = string.Empty;
+
+    /// <summary>グループ変更・管理パネル内の成功バナー表示有無を取得します。</summary>
+    public bool HasGroupModalFeedback => !string.IsNullOrWhiteSpace(GroupModalFeedbackMessage);
 
     [ObservableProperty]
     private bool _isDetailModalOpen;
@@ -5092,6 +5110,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [GenerateRandomFtpPassword] 暗号論的乱数生成器を用いて 14 文字の FTP ユーザーパスワードを生成します。
+    /// </summary>
+    private static string GenerateRandomFtpPassword()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+        Span<char> buf = stackalloc char[14];
+        for (int i = 0; i < buf.Length; i++)
+        {
+            buf[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
+        }
+        return new string(buf);
+    }
+
+    /// <summary>
     /// [WizardAutoPassword] ユーザー追加ウィザード用の14文字ランダムパスワードを生成します。
     /// </summary>
     /// <remarks>
@@ -5100,13 +5132,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public void WizardAutoPassword()
     {
-        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
-        Span<char> buf = stackalloc char[14];
-        for (int i = 0; i < buf.Length; i++)
-        {
-            buf[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
-        }
-        WizardPassword = new string(buf);
+        WizardPassword = GenerateRandomFtpPassword();
+    }
+
+    /// <summary>
+    /// [DetailAutoPassword] FTPユーザー詳細編集パネル用の14文字ランダムパスワードを生成します。
+    /// </summary>
+    [RelayCommand]
+    public void DetailAutoPassword()
+    {
+        DetailPassword = GenerateRandomFtpPassword();
     }
 
     /// <summary>
@@ -5170,6 +5205,38 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     // Group Modal
+    private void ClearGroupModalMessages()
+    {
+        GroupModalErrorMessage = string.Empty;
+        GroupModalFeedbackMessage = string.Empty;
+    }
+
+    private void SetGroupModalErrors(IEnumerable<string> errors)
+    {
+        string[] lines = errors
+            .Select(e => (e ?? string.Empty).Trim().TrimStart('・', '•').Trim())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.Ordinal)
+            .Select(e => $"・{e}")
+            .ToArray();
+        GroupModalFeedbackMessage = string.Empty;
+        GroupModalErrorMessage = lines.Length == 0 ? string.Empty : string.Join("\n", lines);
+    }
+
+    private void SetGroupModalFeedback(string message)
+    {
+        string text = (message ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            GroupModalFeedbackMessage = string.Empty;
+            return;
+        }
+
+        GroupModalErrorMessage = string.Empty;
+        GroupModalFeedbackMessage = text;
+        OperationFeedback = text;
+    }
+
     /// <summary>
     /// [OpenGroupModal] 選択中ユーザーの所属グループ変更モーダルを開きます。
     /// </summary>
@@ -5185,68 +5252,81 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
+        ClearGroupModalMessages();
         Guid? gid = SelectedUserRow.Raw.GroupIds?.FirstOrDefault();
         GroupModalSelectedGroup = gid is { } g ? Groups.FirstOrDefault(x => x.Id == g) : null;
         IsGroupModalOpen = true;
     }
 
     /// <summary>
-    /// [CloseGroupModal] 所属グループ変更モーダルを閉じます。
+    /// [CloseGroupModal] 所属グループ変更モーダルを閉じ、モーダル内のメッセージをクリアします。
     /// </summary>
-    /// <remarks>
-    /// 注意点：特になし。
-    /// </remarks>
     [RelayCommand]
-    public void CloseGroupModal() => IsGroupModalOpen = false;
+    public void CloseGroupModal()
+    {
+        ClearGroupModalMessages();
+        IsGroupModalOpen = false;
+    }
 
     /// <summary>
-    /// [ApplyUserGroupChangeAsync] 選択中ユーザーの所属グループ変更をAPIへ送信して一覧を更新します。
+    /// [ApplyUserGroupChangeAsync] 選択中ユーザーの所属グループ変更をAPIへ送信して一覧およびパネル内通知を更新します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    /// <remarks>
-    /// 注意点：SelectedUserRow が null の場合は何もしません。
-    /// </remarks>
     [RelayCommand]
     public Task ApplyUserGroupChangeAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         if (SelectedUserRow is null) return;
+        ClearGroupModalMessages();
+        Guid selectedUserId = SelectedUserRow.Id;
         string uname = SelectedUserRow.Username;
-        Guid[] gids = GroupModalSelectedGroup is { } g ? [g.Id] : [];
-        bool ok = await _apiClient.SetUserGroupsAsync(SelectedUserRow.Id, gids, ct);
+        DesktopFtpGroup? selectedGrp = GroupModalSelectedGroup;
+        Guid[] gids = selectedGrp is not null ? [selectedGrp.Id] : [];
+        bool ok = await _apiClient.SetUserGroupsAsync(selectedUserId, gids, ct);
         if (!ok)
         {
             IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
                 ? _apiClient.LastErrorMessages
                 : [_apiClient.LastErrorMessage ?? "所属グループの変更に失敗しました。"];
-            SetUsersErrors(apiErrors);
+            SetGroupModalErrors(apiErrors);
             OperationFeedback = apiErrors[0];
             return;
         }
 
-        IsGroupModalOpen = false;
+        string msg = selectedGrp is not null
+            ? $"ユーザー '{uname}' の所属グループを '{selectedGrp.Name}' に変更しました。"
+            : $"ユーザー '{uname}' の所属グループを解除しました。";
         await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
-        SetUsersFeedback($"ユーザー '{uname}' の所属グループを変更しました。");
+        SelectedUserRow = UserGridRows.FirstOrDefault(r => r.Id == selectedUserId);
+        GroupModalSelectedGroup = selectedGrp is not null ? Groups.FirstOrDefault(x => x.Id == selectedGrp.Id) : null;
+        SetGroupModalFeedback(msg);
+        SetUsersFeedback(msg);
     });
 
     /// <summary>
-    /// [DeleteGroupAsync] 指定されたIDのFTPグループを削除し、ユーザーおよびグループ一覧を更新します。
+    /// [DeleteGroupAsync] 指定されたIDのFTPグループを削除し、ユーザーおよびグループ一覧・パネル内通知を更新します。
     /// </summary>
     /// <param name="groupId">削除対象のグループID。</param>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    /// <remarks>
-    /// 注意点：特になし。
-    /// </remarks>
     [RelayCommand]
     public Task DeleteGroupAsync(Guid groupId, CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        ClearGroupModalMessages();
+        string groupName = Groups.FirstOrDefault(g => g.Id == groupId)?.Name ?? groupId.ToString("D");
         bool ok = await _apiClient.DeleteGroupAsync(groupId, ct);
-        if (ok)
+        if (!ok)
         {
-            await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
-            SetUsersFeedback("グループを削除しました。");
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "グループの削除に失敗しました。"];
+            SetGroupModalErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
         }
+
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetGroupModalFeedback($"グループ '{groupName}' を削除しました。");
     });
 
     // 2-Column User Management Detail Modal
@@ -5502,29 +5582,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
     });
 
     /// <summary>
-    /// [CreateGroupAsync] 新規FTPグループを作成し、成功時は入力欄を初期化して一覧を再読込します。
+    /// [CreateGroupAsync] 新規FTPグループを作成し、成功時は入力欄を初期化して一覧およびパネル内通知を更新します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    /// <remarks>
-    /// 注意点：特になし。
-    /// </remarks>
     [RelayCommand]
     public Task CreateGroupAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        bool ok = await _apiClient.CreateGroupAsync(NewGroupName, NewGroupDescription, ct);
-        OperationFeedback = ok ? "Group created." : "Failed to create group.";
-        if (ok)
+        ClearGroupModalMessages();
+        string trimmedName = (NewGroupName ?? string.Empty).Trim();
+        string trimmedDesc = (NewGroupDescription ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmedName))
         {
-            NewGroupName = string.Empty;
-            NewGroupDescription = string.Empty;
-            await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
-            SetUsersFeedback("グループを作成しました。");
+            SetGroupModalErrors(["グループ名を入力してください。"]);
+            return;
         }
-        else
+
+        bool ok = await _apiClient.CreateGroupAsync(trimmedName, trimmedDesc, ct, failOnDuplicate: true);
+        if (!ok)
         {
-            SetUsersErrors(["グループの作成に失敗しました。"]);
+            IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                ? _apiClient.LastErrorMessages
+                : [_apiClient.LastErrorMessage ?? "グループの作成に失敗しました。"];
+            SetGroupModalErrors(apiErrors);
+            OperationFeedback = apiErrors[0];
+            return;
         }
+
+        NewGroupName = string.Empty;
+        NewGroupDescription = string.Empty;
+        await LoadUsersCoreAsync(showReloadFeedback: false, clearMessages: false, ct);
+        SetGroupModalFeedback($"グループ '{trimmedName}' を作成しました。");
     });
 
     /// <summary>

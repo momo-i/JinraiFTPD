@@ -358,7 +358,11 @@ public sealed record FtpGroupDto(Guid Id, string Name, string? Description, bool
 /// <summary>
 /// [FtpGroupUpsertRequest] FTP グループの作成・更新リクエストレコードです。
 /// </summary>
-public sealed record FtpGroupUpsertRequest(string Name, string? Description, bool IsEnabled);
+public sealed record FtpGroupUpsertRequest(
+    string Name,
+    string? Description,
+    bool IsEnabled,
+    bool FailOnDuplicate = false);
 
 /// <summary>
 /// [MountDto] 仮想ファイルシステムマウント設定を表す DTO レコードです。
