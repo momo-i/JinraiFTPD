@@ -1735,6 +1735,143 @@ public sealed class DesktopViewModelTests
         vm.SettingSmtpPasswordInput.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// [UI023_Scr040_AutoIpBlockSettingsListManualAddUnblockAndClearAll]
+    /// SCR-040 セクション 9 自動 IP ブロック設定の読込・保存・一覧表示(無期限表記)・手動追加・個別解除・すべて解除確認フローを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI023_Scr040_AutoIpBlockSettingsListManualAddUnblockAndClearAll()
+    {
+        string? lastSavedSettingsJson = null;
+        var blocks = new List<DesktopIpBlockItem>
+        {
+            new(
+                Guid.NewGuid(),
+                "198.51.100.10",
+                "Auto",
+                "Ftp",
+                "FTPS ログイン連続失敗(5 回 / 10 分内)",
+                5,
+                new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero),
+                null),
+        };
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 5,
+                    AutoIpBlockEnabled: true,
+                    AutoIpBlockMaxFailures: 5,
+                    AutoIpBlockWindowMinutes: 10,
+                    AutoIpBlockDurationMinutes: 30,
+                    AutoIpBlockMonitorFtp: true,
+                    AutoIpBlockMonitorManagement: true,
+                    AutoIpBlockWhitelist: ["127.0.0.1", "::1", "192.168.1.0/24"]));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Put)
+            {
+                lastSavedSettingsJson = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 6,
+                    AutoIpBlockEnabled: true,
+                    AutoIpBlockMaxFailures: 8,
+                    AutoIpBlockWindowMinutes: 15,
+                    AutoIpBlockDurationMinutes: 60,
+                    AutoIpBlockMonitorFtp: true,
+                    AutoIpBlockMonitorManagement: false,
+                    AutoIpBlockWhitelist: ["127.0.0.1", "::1", "10.0.0.0/8"]));
+            }
+
+            if (path == "/api/v1/security/ip-blocks" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, blocks.ToArray());
+            }
+
+            if (path == "/api/v1/security/ip-blocks" && req.Method == HttpMethod.Post)
+            {
+                blocks.Add(new DesktopIpBlockItem(
+                    Guid.NewGuid(),
+                    "203.0.113.25",
+                    "Manual",
+                    "Manual",
+                    "不審アクセス",
+                    0,
+                    new DateTimeOffset(2026, 12, 14, 2, 0, 0, TimeSpan.Zero),
+                    new DateTimeOffset(2026, 12, 14, 2, 30, 0, TimeSpan.Zero)));
+                return JsonResponse(HttpStatusCode.Created, new { message = "IP '203.0.113.25' をブロックしました。" });
+            }
+
+            if (path == "/api/v1/security/ip-blocks/198.51.100.10" && req.Method == HttpMethod.Delete)
+            {
+                blocks.RemoveAll(b => b.IpAddress == "198.51.100.10");
+                return JsonResponse(HttpStatusCode.OK, new { message = "IP '198.51.100.10' のブロックを解除しました。" });
+            }
+
+            if (path == "/api/v1/security/ip-blocks" && req.Method == HttpMethod.Delete)
+            {
+                int cnt = blocks.Count;
+                blocks.Clear();
+                return JsonResponse(HttpStatusCode.OK, new DesktopIpBlockClearResult(cnt, $"{cnt} 件の IP ブロックをすべて解除しました。"));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 設定およびブロック一覧の読み込み検証(無期限時は「無期限」表示)
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        await vm.LoadIpBlocksCommand.ExecuteAsync(null);
+        vm.SettingAutoIpBlockEnabled.Should().BeTrue();
+        vm.SettingAutoIpBlockWhitelistText.Should().Contain("192.168.1.0/24");
+        vm.IpBlockRows.Should().ContainSingle(r => r.IpAddress == "198.51.100.10" && r.BlockTypeDisplay == "自動" && r.ExpiresAtDisplay == "無期限");
+        vm.HasEmptyIpBlockList.Should().BeFalse();
+
+        // 2) 手動ブロック追加 -> 個別解除 -> 全解除確認パネルフロー
+        vm.ManualBlockIpInput = "203.0.113.25";
+        vm.ManualBlockReasonInput = "不審アクセス";
+        vm.ManualBlockDurationMinutes = 30;
+        await vm.AddManualIpBlockCommand.ExecuteAsync(null);
+        vm.HasIpBlockError.Should().BeFalse();
+        vm.IpBlockFeedbackMessage.Should().Contain("203.0.113.25");
+        vm.IpBlockRows.Should().HaveCount(2);
+
+        await vm.UnblockIpCommand.ExecuteAsync("198.51.100.10");
+        vm.IpBlockRows.Should().ContainSingle(r => r.IpAddress == "203.0.113.25");
+
+        vm.RequestClearAllIpBlocksCommand.Execute(null);
+        vm.IsIpBlockClearConfirmVisible.Should().BeTrue();
+        await vm.ConfirmClearAllIpBlocksCommand.ExecuteAsync(null);
+        vm.IsIpBlockClearConfirmVisible.Should().BeFalse();
+        vm.IpBlockRows.Should().BeEmpty();
+        vm.HasEmptyIpBlockList.Should().BeTrue();
+
+        // 3) セクション 9 の設定項目が PUT /api/v1/settings に送信されること
+        vm.SettingAutoIpBlockMaxFailures = 8;
+        vm.SettingAutoIpBlockWindowMinutes = 15;
+        vm.SettingAutoIpBlockDurationMinutes = 60;
+        vm.SettingAutoIpBlockMonitorManagement = false;
+        vm.SettingAutoIpBlockWhitelistText = "127.0.0.1\n::1\n10.0.0.0/8";
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        lastSavedSettingsJson.Should().Contain("\"autoIpBlockMaxFailures\":8");
+        lastSavedSettingsJson.Should().Contain("\"10.0.0.0/8\"");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

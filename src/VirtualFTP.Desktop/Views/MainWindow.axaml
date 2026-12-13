@@ -1737,6 +1737,172 @@
             </StackPanel>
           </Border>
 
+          <!-- セクション9: 自動 IP ブロック設定(ブルートフォース対策) -->
+          <Border x:Name="Scr040Sec9" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="9. 自動 IP ブロック設定(ブルートフォース対策)" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="監視対象時間内の連続ログイン失敗がしきい値に達した接続元 IP アドレスを自動的にブロックし、FTPS・管理画面ログインから遮断します(127.0.0.1 / ::1 のループバックは常に保護されます)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+              <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <CheckBox Content="自動 IP ブロックを有効にする" IsChecked="{Binding SettingAutoIpBlockEnabled}" />
+                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="失敗回数のしきい値(回):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding SettingAutoIpBlockMaxFailures}" Width="120" HorizontalAlignment="Left" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="監視対象時間(分):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding SettingAutoIpBlockWindowMinutes}" Width="120" HorizontalAlignment="Left" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                      <TextBlock Text="ブロック期間(分 / 0 で手動解除まで無期限):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding SettingAutoIpBlockDurationMinutes}" Width="120" HorizontalAlignment="Left" />
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Spacing="14">
+                    <TextBlock Text="監視対象:" VerticalAlignment="Center" FontWeight="SemiBold" />
+                    <CheckBox Content="FTP ログイン失敗" IsChecked="{Binding SettingAutoIpBlockMonitorFtp}" />
+                    <CheckBox Content="管理画面ログイン失敗" IsChecked="{Binding SettingAutoIpBlockMonitorManagement}" />
+                  </StackPanel>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="ホワイトリスト IP / CIDR(カンマまたは改行区切り):" Foreground="#CBD5E1" FontSize="12" />
+                    <TextBox AcceptsReturn="True"
+                             Height="66"
+                             Watermark="127.0.0.1, ::1, 192.168.1.0/24"
+                             Text="{Binding SettingAutoIpBlockWhitelistText}" />
+                    <TextBlock Text="※ ループバックアドレス(127.0.0.1 / ::1)はロックアウト防止のため、ホワイトリスト編集に関わらず常にブロック対象外です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="現在ブロック中の IP 一覧" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                      <Button Content="再読込" Command="{Binding LoadIpBlocksCommand}" />
+                      <Button Content="すべて解除"
+                              Background="#DC2626"
+                              Foreground="#FFFFFF"
+                              Command="{Binding RequestClearAllIpBlocksCommand}"
+                              IsEnabled="{Binding CanAdminister}" />
+                    </StackPanel>
+                  </DockPanel>
+
+                  <Border Background="#450A0A"
+                          BorderBrush="#EF4444"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="8"
+                          IsVisible="{Binding HasIpBlockError}">
+                    <TextBlock Text="{Binding IpBlockErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+
+                  <Border Background="#052E16"
+                          BorderBrush="#22C55E"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="8"
+                          IsVisible="{Binding HasIpBlockFeedback}">
+                    <TextBlock Text="{Binding IpBlockFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+
+                  <Border Background="#450A0A"
+                          BorderBrush="#EF4444"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="10"
+                          IsVisible="{Binding IsIpBlockClearConfirmVisible}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="現在ブロック中のすべての IP アドレスを解除しますか？" Foreground="#FECACA" FontWeight="SemiBold" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="すべて解除を実行" Background="#DC2626" Foreground="#FFFFFF" Command="{Binding ConfirmClearAllIpBlocksCommand}" />
+                        <Button Content="キャンセル" Command="{Binding CancelClearAllIpBlocksCommand}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <Grid ColumnDefinitions="190,*,120,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="手動ブロック IP アドレス:" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Watermark="例: 203.0.113.50" Text="{Binding ManualBlockIpInput}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="理由(任意):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Watermark="不審なアクセス等" Text="{Binding ManualBlockReasonInput}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                      <TextBlock Text="期間(分 / 0=無期限):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding ManualBlockDurationMinutes}" />
+                    </StackPanel>
+                    <Button Grid.Column="3"
+                            Content="ブロック追加"
+                            VerticalAlignment="Bottom"
+                            Command="{Binding AddManualIpBlockCommand}"
+                            IsEnabled="{Binding CanAdminister}" />
+                  </Grid>
+
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
+                    <Grid RowDefinitions="Auto,*" MaxHeight="240">
+                      <Border Grid.Row="0" Background="#020617" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,6">
+                        <Grid ColumnDefinitions="150,90,*,150,150,80">
+                          <TextBlock Grid.Column="0" Text="IP アドレス" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                          <TextBlock Grid.Column="1" Text="種別" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                          <TextBlock Grid.Column="2" Text="理由" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                          <TextBlock Grid.Column="3" Text="ブロック開始" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                          <TextBlock Grid.Column="4" Text="解除予定" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                          <TextBlock Grid.Column="5" Text="操作" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                        </Grid>
+                      </Border>
+                      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                          <TextBlock Text="現在ブロック中の IP アドレスはありません"
+                                     Foreground="#94A3B8"
+                                     FontSize="12"
+                                     HorizontalAlignment="Center"
+                                     Margin="0,12"
+                                     IsVisible="{Binding HasEmptyIpBlockList}" />
+                          <ItemsControl ItemsSource="{Binding IpBlockRows}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:IpBlockRowItem">
+                                <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,6">
+                                  <Grid ColumnDefinitions="150,90,*,150,150,80" VerticalAlignment="Center">
+                                    <TextBlock Grid.Column="0" Text="{Binding IpAddress}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
+                                    <Border Grid.Column="1"
+                                            Background="{Binding TypeBadgeBackground}"
+                                            BorderBrush="{Binding TypeBadgeBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="6,2"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding BlockTypeDisplay}" Foreground="{Binding TypeBadgeForeground}" FontSize="11" />
+                                    </Border>
+                                    <TextBlock Grid.Column="2" Text="{Binding Reason}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="3" Text="{Binding BlockedAtDisplay}" FontSize="12" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="4" Text="{Binding ExpiresAtDisplay}" FontSize="12" VerticalAlignment="Center" />
+                                    <Button Grid.Column="5"
+                                            Content="解除"
+                                            FontSize="11"
+                                            Padding="8,3"
+                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UnblockIpCommand}"
+                                            CommandParameter="{Binding IpAddress}"
+                                            IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}" />
+                                  </Grid>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </ScrollViewer>
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- フッター -->
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />

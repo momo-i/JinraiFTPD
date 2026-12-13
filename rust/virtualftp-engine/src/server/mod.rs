@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSサーバーの制御接続受付・コマンド処理・データチャネル制御を担うコアサーバーモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-07
+//! 更新日     : 2026-12-14
 //! ============================================================================
 
 use rustls::ServerConfig;
@@ -882,6 +882,14 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                             machine.user_bandwidth_limit_bps = inner.user_bandwidth_limit_bps;
                             machine.state = SessionState::Authenticated;
                             let _ = send_reply(&mut writer, 230, "User logged in, proceed.").await;
+                        } else if code == ErrorCode::RateLimited {
+                            let _ = send_reply(
+                                &mut writer,
+                                421,
+                                "Connection rejected: IP address is temporarily blocked.",
+                            )
+                            .await;
+                            break;
                         } else {
                             let (ftp_code, ftp_msg) = error_code_to_ftp_reply(code);
                             let _ = send_reply(&mut writer, ftp_code, ftp_msg).await;

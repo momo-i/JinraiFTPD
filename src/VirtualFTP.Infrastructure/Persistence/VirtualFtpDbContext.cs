@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -34,6 +34,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
     public DbSet<AcmeWizardDraftEntity> AcmeWizardDrafts => Set<AcmeWizardDraftEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
+    public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -57,6 +58,7 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
         ConfigureAcmeWizardDrafts(modelBuilder);
         ConfigureSettings(modelBuilder);
         ConfigureAuditLogs(modelBuilder);
+        ConfigureIpBlocks(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -218,6 +220,19 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
                 "pending_challenge_json" TEXT NULL,
                 "updated_at_utc" TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS "ip_blocks" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_ip_blocks" PRIMARY KEY,
+                "ip_address" TEXT NOT NULL,
+                "block_type" TEXT NOT NULL DEFAULT 'Auto',
+                "source" TEXT NOT NULL DEFAULT 'Ftp',
+                "reason" TEXT NOT NULL DEFAULT '',
+                "failure_count" INTEGER NOT NULL DEFAULT 0,
+                "blocked_at_utc" TEXT NOT NULL,
+                "expires_at_utc" TEXT NULL,
+                "created_by" TEXT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_ip_blocks_ip_address" ON "ip_blocks" ("ip_address");
+            CREATE INDEX IF NOT EXISTS "IX_ip_blocks_expires_at_utc" ON "ip_blocks" ("expires_at_utc");
             """,
             ct);
     }
@@ -641,6 +656,30 @@ public sealed class VirtualFtpDbContext(DbContextOptions<VirtualFtpDbContext> op
             b.Property(x => x.DetailJson).HasColumnName("detail_json").IsRequired();
             b.Property(x => x.PrevHash).HasColumnName("prev_hash").HasMaxLength(64).IsRequired();
             b.HasIndex(x => x.OccurredAt);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureIpBlocks] <see cref="IpBlockEntity"/> のテーブル、一意 IP インデックスおよび有効期限インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureIpBlocks(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<IpBlockEntity>(b =>
+        {
+            b.ToTable("ip_blocks");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.IpAddress).HasColumnName("ip_address").HasMaxLength(64).IsRequired();
+            b.Property(x => x.BlockType).HasColumnName("block_type").HasMaxLength(16).IsRequired();
+            b.Property(x => x.Source).HasColumnName("source").HasMaxLength(32).IsRequired();
+            b.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(512).IsRequired();
+            b.Property(x => x.FailureCount).HasColumnName("failure_count");
+            b.Property(x => x.BlockedAtUtc).HasColumnName("blocked_at_utc");
+            b.Property(x => x.ExpiresAtUtc).HasColumnName("expires_at_utc");
+            b.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(128);
+            b.HasIndex(x => x.IpAddress).IsUnique();
+            b.HasIndex(x => x.ExpiresAtUtc);
         });
     }
 

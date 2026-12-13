@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -18,6 +18,7 @@ using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
 using VirtualFTP.Core;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -47,7 +48,8 @@ internal sealed class DbUserAuthenticator(
     IDashboardTelemetryService? telemetry = null,
     TimeProvider? timeProvider = null,
     ILogger<DbUserAuthenticator>? logger = null,
-    INotificationService? notificationService = null) : IUserAuthenticator
+    INotificationService? notificationService = null,
+    IIpBlockService? ipBlockService = null) : IUserAuthenticator
 {
     /// <summary>
     /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
@@ -87,6 +89,14 @@ internal sealed class DbUserAuthenticator(
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Missing credentials.");
         }
 
+        if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
+        {
+            string blockedLog = $"IP ブロック中の接続を拒否しました(ユーザー名={username.Trim()}, IP={clientIp})";
+            logger?.LogWarning("{Message}", blockedLog);
+            telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "SECURITY", blockedLog);
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+        }
+
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VirtualFtpDbContext>();
 
@@ -98,6 +108,19 @@ internal sealed class DbUserAuthenticator(
 
         if (user is null)
         {
+            if (ipBlockService is not null)
+            {
+                IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                    clientIp,
+                    IpBlockLoginSource.Ftp,
+                    normalized,
+                    ct);
+                if (blockRes.IsBlocked)
+                {
+                    return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+                }
+            }
+
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
         }
 
@@ -186,9 +209,23 @@ internal sealed class DbUserAuthenticator(
                 }
             }
 
+            if (ipBlockService is not null)
+            {
+                IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                    clientIp,
+                    IpBlockLoginSource.Ftp,
+                    user.Username,
+                    ct);
+                if (blockRes.IsBlocked)
+                {
+                    return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+                }
+            }
+
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
         }
 
+        ipBlockService?.ResetFailures(clientIp);
         user.FailedLoginCount = 0;
         user.IsLocked = false;
         user.LockedUntil = null;

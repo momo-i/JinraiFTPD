@@ -3,7 +3,7 @@
 // 機能概要   : メインウィンドウの初期化・クリップボード連携・ユーザー一覧操作イベント処理
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using Avalonia;
@@ -144,6 +144,7 @@ public sealed partial class MainWindow : Window
         "scr040-sec-6" => Scr040Sec6,
         "scr040-sec-7" => Scr040Sec7,
         "scr040-sec-8" => Scr040Sec8,
+        "scr040-sec-9" => Scr040Sec9,
         _ => null,
     };
 
@@ -217,6 +218,7 @@ public sealed partial class MainWindow : Window
             ("scr040-sec-6", Scr040Sec6),
             ("scr040-sec-7", Scr040Sec7),
             ("scr040-sec-8", Scr040Sec8),
+            ("scr040-sec-9", Scr040Sec9),
         ];
 
         string currentId = "scr040-sec-1";

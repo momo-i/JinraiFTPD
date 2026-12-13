@@ -3,13 +3,14 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VirtualFTP.Core;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 
 namespace VirtualFTP.Management.Api.Models;
 
@@ -558,7 +559,14 @@ public sealed record ServerSettingsDto(
     string? NotificationSmtpUsername = null,
     bool NotificationSmtpPasswordConfigured = false,
     string? NotificationEmailFrom = null,
-    string? NotificationEmailTo = null);
+    string? NotificationEmailTo = null,
+    bool AutoIpBlockEnabled = true,
+    int AutoIpBlockMaxFailures = 5,
+    int AutoIpBlockWindowMinutes = 10,
+    int AutoIpBlockDurationMinutes = 30,
+    bool AutoIpBlockMonitorFtp = true,
+    bool AutoIpBlockMonitorManagement = true,
+    IReadOnlyList<string>? AutoIpBlockWhitelist = null);
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -650,7 +658,14 @@ public sealed record ServerSettingsUpdateRequest(
     string? NotificationSmtpPassword = null,
     string? NotificationSmtpPasswordEnc = null,
     string? NotificationEmailFrom = null,
-    string? NotificationEmailTo = null);
+    string? NotificationEmailTo = null,
+    bool? AutoIpBlockEnabled = null,
+    int? AutoIpBlockMaxFailures = null,
+    int? AutoIpBlockWindowMinutes = null,
+    int? AutoIpBlockDurationMinutes = null,
+    bool? AutoIpBlockMonitorFtp = null,
+    bool? AutoIpBlockMonitorManagement = null,
+    IReadOnlyList<string>? AutoIpBlockWhitelist = null);
 
 /// <summary>
 /// [NotificationWebhookTestRequest] Webhook テスト送信 API のリクエスト DTO です。
@@ -687,6 +702,47 @@ public sealed record NotificationEmailTestRequest(
 /// <param name="Message">日本語の結果メッセージ。</param>
 public sealed record NotificationTestResponse(
     bool Success,
+    string Message);
+
+/// <summary>
+/// [IpBlockItemDto] ブロック中の IP アドレス一覧 API(<c>GET /api/v1/security/ip-blocks</c>)で返却する個別エントリ DTO です。
+/// </summary>
+/// <param name="Id">エントリ ID。</param>
+/// <param name="IpAddress">正規化済み IP アドレス。</param>
+/// <param name="BlockType">ブロック種別(<c>Auto</c> / <c>Manual</c>)。</param>
+/// <param name="Source">検知・登録経路(<c>Ftp</c> / <c>Management</c> / <c>Manual</c>)。</param>
+/// <param name="Reason">ブロック理由。</param>
+/// <param name="FailureCount">検出失敗回数。</param>
+/// <param name="BlockedAtUtc">ブロック開始日時(UTC)。</param>
+/// <param name="ExpiresAtUtc">解除予定日時(UTC、無期限時は <see langword="null"/>)。</param>
+public sealed record IpBlockItemDto(
+    Guid Id,
+    string IpAddress,
+    string BlockType,
+    string Source,
+    string Reason,
+    int FailureCount,
+    DateTimeOffset BlockedAtUtc,
+    DateTimeOffset? ExpiresAtUtc);
+
+/// <summary>
+/// [IpBlockCreateRequest] 手動 IP ブロック追加 API(<c>POST /api/v1/security/ip-blocks</c>)のリクエスト DTO です。
+/// </summary>
+/// <param name="IpAddress">ブロック対象 IP アドレス。</param>
+/// <param name="Reason">ブロック理由(任意)。</param>
+/// <param name="DurationMinutes">ブロック期間(分、0 で手動解除まで無期限)。</param>
+public sealed record IpBlockCreateRequest(
+    string IpAddress,
+    string? Reason = null,
+    int DurationMinutes = 30);
+
+/// <summary>
+/// [IpBlockClearResponse] 全 IP ブロック一括解除 API の応答 DTO です。
+/// </summary>
+/// <param name="ClearedCount">解除されたエントリ数。</param>
+/// <param name="Message">日本語結果メッセージ。</param>
+public sealed record IpBlockClearResponse(
+    int ClearedCount,
     string Message);
 
 /// <summary>

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Net;
@@ -11,6 +11,7 @@ using System.Net.Sockets;
 using FluentValidation;
 using VirtualFTP.Core;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 using VirtualFTP.Management.Api.Models;
 using VirtualFTP.Management.Api.Security;
 using VirtualFTP.Management.Api.Services;
@@ -433,6 +434,22 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
                 return list.Count > 0 && list.All(NotificationPayloadFormatter.IsValidEmailAddress);
             })
             .WithMessage("送信先メールアドレス (To) はカンマ区切りで 1 件以上の有効なメールアドレスを指定してください。");
+
+        RuleFor(x => x.AutoIpBlockMaxFailures)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 100)
+            .WithMessage("自動 IP ブロックの失敗回数しきい値は 1〜100 回の範囲で指定してください。");
+
+        RuleFor(x => x.AutoIpBlockWindowMinutes)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 1440)
+            .WithMessage("自動 IP ブロックの監視対象時間は 1〜1440 分の範囲で指定してください。");
+
+        RuleFor(x => x.AutoIpBlockDurationMinutes)
+            .Must(v => !v.HasValue || v.Value is >= 0 and <= 525_600)
+            .WithMessage("自動 IP ブロック期間は 0(無期限)〜525600 分の範囲で指定してください。");
+
+        RuleFor(x => x.AutoIpBlockWhitelist)
+            .Must(list => list is null || list.All(IpAddressCidrHelper.IsValidIpOrCidrEntry))
+            .WithMessage("自動 IP ブロックのホワイトリストに無効な IP アドレスまたは CIDR 表記が含まれています。");
     }
 }
 

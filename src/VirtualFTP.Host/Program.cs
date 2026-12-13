@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Net;
@@ -22,6 +22,7 @@ using VirtualFTP.Application.Storage;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 using VirtualFTP.Engine.Ipc;
 using VirtualFTP.Host;
 using VirtualFTP.Infrastructure.Auditing;
@@ -242,6 +243,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         var lockoutPolicyForStartup = scope.ServiceProvider.GetRequiredService<AccountLockoutPolicyService>();
         var notificationSvcForStartup = scope.ServiceProvider.GetService<INotificationService>();
         var secretProtectorForStartup = scope.ServiceProvider.GetService<CertificateSecretProtector>();
+        var ipBlockSvcForStartup = scope.ServiceProvider.GetService<IIpBlockService>();
         if (settingRow is not null)
         {
             var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
@@ -252,6 +254,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
                 notificationSvcForStartup.UpdateConfiguration(
                     ManagementResourceEndpoints.ExtractNotificationConfiguration(settingRow.Value, secretProtectorForStartup));
             }
+            ipBlockSvcForStartup?.UpdatePolicy(ManagementResourceEndpoints.ExtractIpBlockPolicy(settingRow.Value));
             sessionSvcForStartup.ConfigureSessionTimeout(snapshot.AdminSessionTimeoutSeconds);
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(snapshot.AdminConcurrentSessionPolicy);
             (IReadOnlyList<string> allowedClients, bool alwaysLocal) =
@@ -274,11 +277,24 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         }
         else
         {
+            ipBlockSvcForStartup?.UpdatePolicy(new IpBlockPolicyConfiguration(WhitelistEntries: [.. IpAddressCidrHelper.DefaultWhitelist]));
             sessionSvcForStartup.ConfigureSessionTimeout(0);
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(AdminConcurrentSessionPolicies.Allow);
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
             telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
+        }
+
+        if (ipBlockSvcForStartup is not null)
+        {
+            try
+            {
+                await ipBlockSvcForStartup.InitializeFromDatabaseAsync();
+            }
+            catch (Exception ex)
+            {
+                telemetrySvc.AppendLog(VirtualFtpLogLevel.Warn, "SECURITY", $"IP ブロック一覧の初期化に失敗しました: {ex.Message}");
+            }
         }
 
         try

@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Diagnostics;
@@ -258,6 +258,19 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function toggleSettingsSubmenu(");
         combined.Should().Contain("async function sendTestWebhookNotification(");
         combined.Should().Contain("async function sendTestEmailNotification(");
+
+        // 自動 IP ブロック(SCR-040 セクション 9)
+        html.Should().Contain("id=\"scr040-sec-9\"");
+        html.Should().Contain("data-scr040-section=\"scr040-sec-9\"");
+        html.Should().Contain("id=\"s-ipblock-en\"");
+        html.Should().Contain("id=\"ipblock-error\"");
+        html.Should().Contain("id=\"ipblock-feedback\"");
+        html.Should().Contain("id=\"btn-ipblock-add\"");
+        html.Should().Contain("id=\"btn-ipblock-clear-all\"");
+        combined.Should().Contain("async function loadIpBlocks(");
+        combined.Should().Contain("async function addManualIpBlock(");
+        combined.Should().Contain("async function unblockIpAddress(");
+        combined.Should().Contain("async function confirmClearAllIpBlocks(");
     }
 
     /// <summary>

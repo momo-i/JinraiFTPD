@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -21,6 +21,7 @@ using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.Auditing;
 using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
@@ -1143,6 +1144,9 @@ public static class ManagementResourceEndpoints
             INotificationService? notificationService = http.RequestServices.GetService<INotificationService>();
             notificationService?.UpdateConfiguration(ExtractNotificationConfiguration(json, secretProtector));
 
+            IIpBlockService? ipBlockService = http.RequestServices.GetService<IIpBlockService>();
+            ipBlockService?.UpdatePolicy(ExtractIpBlockPolicy(json));
+
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
                 "SETTINGS_UPDATE", "ftp.settings", "Success", $"{{\"generation\":{setting.Generation}}}"), ct);
@@ -1239,6 +1243,117 @@ public static class ManagementResourceEndpoints
             }
 
             return Results.Ok(new NotificationTestResponse(true, result.Message));
+        });
+
+        // Security: Automatic / Manual IP Blocking (SCR-040 Section 9)
+        group.MapGet("/security/ip-blocks", async (
+            IIpBlockService ipBlockService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            IReadOnlyList<IpBlockEntry> list = await ipBlockService.GetActiveBlocksAsync(ct);
+            IpBlockItemDto[] dto = list
+                .Select(x => new IpBlockItemDto(
+                    x.Id,
+                    x.IpAddress,
+                    x.BlockType,
+                    x.Source,
+                    x.Reason,
+                    x.FailureCount,
+                    x.BlockedAtUtc,
+                    x.ExpiresAtUtc))
+                .ToArray();
+            return Results.Ok(dto);
+        });
+
+        group.MapPost("/security/ip-blocks", async (
+            IpBlockCreateRequest req,
+            IIpBlockService ipBlockService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string clientIp = AuthEndpoints.GetClientIp(http);
+            IpBlockMutationResult res = await ipBlockService.AddManualBlockAsync(
+                req.IpAddress,
+                req.Reason,
+                req.DurationMinutes,
+                GetActorId(http),
+                clientIp,
+                ct);
+
+            if (!res.Success || res.Entry is null)
+            {
+                return Results.BadRequest(new { error = res.Message });
+            }
+
+            IpBlockEntry e = res.Entry;
+            return Results.Created(
+                $"/api/v1/security/ip-blocks/{Uri.EscapeDataString(e.IpAddress)}",
+                new
+                {
+                    message = res.Message,
+                    item = new IpBlockItemDto(
+                        e.Id,
+                        e.IpAddress,
+                        e.BlockType,
+                        e.Source,
+                        e.Reason,
+                        e.FailureCount,
+                        e.BlockedAtUtc,
+                        e.ExpiresAtUtc),
+                });
+        });
+
+        group.MapDelete("/security/ip-blocks/{*ip}", async (
+            string ip,
+            IIpBlockService ipBlockService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string decodedIp = Uri.UnescapeDataString(ip ?? string.Empty);
+            IpBlockMutationResult res = await ipBlockService.RemoveBlockAsync(
+                decodedIp,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            if (!res.Success)
+            {
+                return res.StatusCode == StatusCodes.Status404NotFound
+                    ? Results.NotFound(new { error = res.Message })
+                    : Results.BadRequest(new { error = res.Message });
+            }
+
+            return Results.Ok(new { message = res.Message, ipAddress = decodedIp });
+        });
+
+        group.MapDelete("/security/ip-blocks", async (
+            IIpBlockService ipBlockService,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            int count = await ipBlockService.ClearAllBlocksAsync(
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+
+            return Results.Ok(new IpBlockClearResponse(
+                count,
+                count == 0
+                    ? "現在ブロック中の IP アドレスはありません。"
+                    : $"{count} 件の IP ブロックをすべて解除しました。"));
         });
 
         // Session / Transfer / GC Control
@@ -2886,7 +3001,14 @@ public static class ManagementResourceEndpoints
         NotificationSmtpPassword: null,
         NotificationSmtpPasswordEnc: null,
         NotificationEmailFrom: null,
-        NotificationEmailTo: null);
+        NotificationEmailTo: null,
+        AutoIpBlockEnabled: true,
+        AutoIpBlockMaxFailures: 5,
+        AutoIpBlockWindowMinutes: 10,
+        AutoIpBlockDurationMinutes: 30,
+        AutoIpBlockMonitorFtp: true,
+        AutoIpBlockMonitorManagement: true,
+        AutoIpBlockWhitelist: IpAddressCidrHelper.DefaultWhitelist);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -2993,6 +3115,13 @@ public static class ManagementResourceEndpoints
             NotificationEmailTo = string.IsNullOrWhiteSpace(req.NotificationEmailTo)
                 ? null
                 : string.Join(", ", NotificationPayloadFormatter.ParseEmailRecipients(req.NotificationEmailTo)),
+            AutoIpBlockEnabled = req.AutoIpBlockEnabled ?? true,
+            AutoIpBlockMaxFailures = Math.Clamp(req.AutoIpBlockMaxFailures ?? 5, 1, 100),
+            AutoIpBlockWindowMinutes = Math.Clamp(req.AutoIpBlockWindowMinutes ?? 10, 1, 1440),
+            AutoIpBlockDurationMinutes = Math.Clamp(req.AutoIpBlockDurationMinutes ?? 30, 0, 525_600),
+            AutoIpBlockMonitorFtp = req.AutoIpBlockMonitorFtp ?? true,
+            AutoIpBlockMonitorManagement = req.AutoIpBlockMonitorManagement ?? true,
+            AutoIpBlockWhitelist = IpAddressCidrHelper.NormalizeWhitelistEntries(req.AutoIpBlockWhitelist),
         };
     }
 
@@ -3100,7 +3229,50 @@ public static class ManagementResourceEndpoints
             NotificationSmtpUsername: req.NotificationSmtpUsername,
             NotificationSmtpPasswordConfigured: !string.IsNullOrWhiteSpace(req.NotificationSmtpPasswordEnc),
             NotificationEmailFrom: req.NotificationEmailFrom,
-            NotificationEmailTo: req.NotificationEmailTo);
+            NotificationEmailTo: req.NotificationEmailTo,
+            AutoIpBlockEnabled: req.AutoIpBlockEnabled ?? true,
+            AutoIpBlockMaxFailures: req.AutoIpBlockMaxFailures ?? 5,
+            AutoIpBlockWindowMinutes: req.AutoIpBlockWindowMinutes ?? 10,
+            AutoIpBlockDurationMinutes: req.AutoIpBlockDurationMinutes ?? 30,
+            AutoIpBlockMonitorFtp: req.AutoIpBlockMonitorFtp ?? true,
+            AutoIpBlockMonitorManagement: req.AutoIpBlockMonitorManagement ?? true,
+            AutoIpBlockWhitelist: req.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist);
+    }
+
+    /// <summary>
+    /// [ExtractIpBlockPolicy] 保存済み <c>ftp.settings</c> JSON から自動 IP ブロックランタイムポリシーを構築します。
+    /// </summary>
+    /// <param name="settingsJson">DB に保存された設定 JSON 文字列。</param>
+    /// <returns>構築された <see cref="IpBlockPolicyConfiguration"/>。</returns>
+    public static IpBlockPolicyConfiguration ExtractIpBlockPolicy(string? settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return new IpBlockPolicyConfiguration(WhitelistEntries: [.. IpAddressCidrHelper.DefaultWhitelist]);
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return new IpBlockPolicyConfiguration(WhitelistEntries: [.. IpAddressCidrHelper.DefaultWhitelist]);
+            }
+
+            ServerSettingsUpdateRequest norm = NormalizeSettingsRequest(parsed);
+            return new IpBlockPolicyConfiguration(
+                Enabled: norm.AutoIpBlockEnabled ?? true,
+                MaxFailedAttempts: norm.AutoIpBlockMaxFailures ?? 5,
+                WindowMinutes: norm.AutoIpBlockWindowMinutes ?? 10,
+                BlockDurationMinutes: norm.AutoIpBlockDurationMinutes ?? 30,
+                MonitorFtpLogin: norm.AutoIpBlockMonitorFtp ?? true,
+                MonitorManagementLogin: norm.AutoIpBlockMonitorManagement ?? true,
+                WhitelistEntries: norm.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist);
+        }
+        catch
+        {
+            return new IpBlockPolicyConfiguration(WhitelistEntries: [.. IpAddressCidrHelper.DefaultWhitelist]);
+        }
     }
 
     /// <summary>

@@ -156,6 +156,7 @@
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-6" onclick="jumpToSettingsSection('scr040-sec-6')">6. アカウントロック &amp; 多重ログイン</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-7" onclick="jumpToSettingsSection('scr040-sec-7')">7. 表示タイムゾーン</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-8" onclick="jumpToSettingsSection('scr040-sec-8')">8. イベント通知(Webhook / メール)</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-9" onclick="jumpToSettingsSection('scr040-sec-9')">9. 自動 IP ブロック</button>
         </div>
       </div>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
@@ -1321,6 +1322,90 @@
           </div>
         </div>
 
+        <!-- セクション9: 自動 IP ブロック設定(ブルートフォース対策) -->
+        <div id="scr040-sec-9" class="card scr040-section" style="background:#0f172a; margin-top:14px; margin-bottom:14px;">
+          <h3 style="margin-top:0;">9. 自動 IP ブロック設定(ブルートフォース対策)</h3>
+          <p class="muted" style="margin-top:0;font-size:13px;">
+            監視対象時間内の連続ログイン失敗がしきい値に達した接続元 IP アドレスを自動的にブロックし、FTPS・管理画面ログインから遮断します(127.0.0.1 / ::1 のループバックは常に保護されます)。
+          </p>
+
+          <div style="border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:12px;background:#0b1220;">
+            <div style="margin-bottom:10px;">
+              <label><input type="checkbox" id="s-ipblock-en" checked /> 自動 IP ブロックを有効にする</label>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px;margin-bottom:10px;font-size:13px;">
+              <label>失敗回数のしきい値(回):<br />
+                <input id="s-ipblock-max" type="number" min="1" max="100" value="5" style="width:110px;" />
+              </label>
+              <label>監視対象時間(分):<br />
+                <input id="s-ipblock-win" type="number" min="1" max="1440" value="10" style="width:110px;" />
+              </label>
+              <label>ブロック期間(分 / 0 で手動解除まで無期限):<br />
+                <input id="s-ipblock-dur" type="number" min="0" max="525600" value="30" style="width:110px;" />
+              </label>
+            </div>
+            <div style="margin-bottom:10px;font-size:13px;">
+              <strong>監視対象:</strong>
+              <label style="margin-left:10px;"><input type="checkbox" id="s-ipblock-ftp" checked /> FTP ログイン失敗</label>
+              <label style="margin-left:12px;"><input type="checkbox" id="s-ipblock-mgmt" checked /> 管理画面ログイン失敗</label>
+            </div>
+            <div>
+              <label style="font-size:13px;">ホワイトリスト IP / CIDR(カンマまたは改行区切り):</label><br />
+              <textarea id="s-ipblock-whitelist" rows="3" placeholder="127.0.0.1, ::1, 192.168.1.0/24" style="width:97%;font-family:ui-monospace,Consolas,monospace;"></textarea>
+              <div class="muted" style="margin-top:4px;">※ ループバックアドレス(127.0.0.1 / ::1)はロックアウト防止のため、ホワイトリスト編集に関わらず常にブロック対象外です。</div>
+            </div>
+          </div>
+
+          <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:#0b1220;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <h4 style="margin:0;color:#38bdf8;">現在ブロック中の IP 一覧</h4>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btn-ipblock-reload" type="button" class="small" style="padding:5px 12px;" onclick="loadIpBlocks()">再読込</button>
+                <button id="btn-ipblock-clear-all" type="button" class="danger" style="padding:5px 12px;font-size:12px;" onclick="requestClearAllIpBlocks()">すべて解除</button>
+              </div>
+            </div>
+
+            <div id="ipblock-error" class="danger-box hidden" style="margin-bottom:8px;"></div>
+            <div id="ipblock-feedback" class="hidden" style="margin-bottom:8px;padding:8px 10px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:12px;"></div>
+
+            <div id="ipblock-clear-confirm" class="danger-box hidden" style="margin-bottom:10px;">
+              <div style="font-weight:600;color:#fecaca;margin-bottom:6px;">現在ブロック中のすべての IP アドレスを解除しますか？</div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="danger" style="padding:5px 12px;font-size:12px;" onclick="confirmClearAllIpBlocks()">すべて解除を実行</button>
+                <button type="button" class="small" style="padding:5px 12px;" onclick="cancelClearAllIpBlocks()">キャンセル</button>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px;padding:8px;border:1px solid #1e293b;border-radius:6px;background:rgba(15,23,42,0.55);">
+              <label style="font-size:12px;">手動ブロック IP アドレス:<br />
+                <input id="ipblock-add-ip" placeholder="例: 203.0.113.50" style="width:170px;margin:2px 0 0 0;" />
+              </label>
+              <label style="font-size:12px;flex:1;min-width:160px;">理由(任意):<br />
+                <input id="ipblock-add-reason" placeholder="不審なアクセス等" style="width:96%;margin:2px 0 0 0;" />
+              </label>
+              <label style="font-size:12px;">期間(分 / 0 で無期限):<br />
+                <input id="ipblock-add-dur" type="number" min="0" max="525600" value="30" style="width:100px;margin:2px 0 0 0;" />
+              </label>
+              <button id="btn-ipblock-add" type="button" class="primary" style="margin:0;padding:6px 12px;font-size:12px;" onclick="addManualIpBlock()">ブロック追加</button>
+            </div>
+
+            <div class="sticky-table-wrap compact">
+              <table>
+                <thead>
+                  <tr>
+                    <th>IP アドレス</th>
+                    <th>種別(自動 / 手動)</th>
+                    <th>理由</th>
+                    <th>ブロック開始</th>
+                    <th>解除予定</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="ipblock-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
         <div class="action-bar" style="justify-content:flex-end;">
           <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
           <button class="small" type="button" onclick="loadSettings()">キャンセル(再読み込み)</button>
@@ -2376,7 +2461,7 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-12-08
+     * @updated 2026-12-14
      */
     let accessToken = '';
     let isInitialized = false;
@@ -4262,6 +4347,9 @@
       renderAcmeWizardTimestampIndicators();
       if (cachedBackupPreview) {
         renderBackupPreviewMetadata();
+      }
+      if (Array.isArray(cachedIpBlocks)) {
+        renderIpBlocksTable();
       }
       const scr043 = document.getElementById('SCR-043');
       if (isAuthenticated && scr043 && !scr043.classList.contains('hidden')) {
@@ -6947,6 +7035,8 @@
         applyDisplayTimeZoneSelection(d.displayTimeZone || 'auto');
         applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
         applyNotificationSettingsToUi(d);
+        applyIpBlockSettingsToUi(d);
+        loadIpBlocks();
         updateConcurrentPolicyWarning();
         renderSettingsIpLists();
         document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
@@ -7041,7 +7131,8 @@
         ftpLockoutDurationHours: Number(v('s-ftp-lock-hours') || 0),
         adminConcurrentSessionPolicy: v('s-admin-concurrent-policy') || 'Allow',
         displayTimeZone: v('s-display-timezone') || 'auto',
-        ...readNotificationSettingsFromUi()
+        ...readNotificationSettingsFromUi(),
+        ...readIpBlockSettingsFromUi()
       });
       out('settings-out', r.ok ? r.data : extractApiError(r));
       if (!r.ok) {
@@ -7052,6 +7143,7 @@
         applyDualStackBindToUi(r.data);
         applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
         applyNotificationSettingsToUi(r.data);
+        applyIpBlockSettingsToUi(r.data);
         refreshAllTimeDisplays();
         const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;
         const nextPort = Number(r.data.managementPort ?? r.data.managementHttpsPort ?? mgmtPort);
@@ -11597,6 +11689,184 @@
         if (btn) btn.disabled = false;
       }
     }
-  </script>
+
+    let cachedIpBlocks = [];
+
+    /**
+     * [applyIpBlockSettingsToUi] サーバー設定レスポンスの自動 IP ブロック設定値を SCR-040 セクション 9 UI へ反映します。
+     * @param {object} d - GET/PUT /api/v1/settings 応答データ
+     * @returns {void} なし
+     */
+    function applyIpBlockSettingsToUi(d) {
+      document.getElementById('s-ipblock-en').checked = d.autoIpBlockEnabled ?? true;
+      document.getElementById('s-ipblock-max').value = d.autoIpBlockMaxFailures ?? 5;
+      document.getElementById('s-ipblock-win').value = d.autoIpBlockWindowMinutes ?? 10;
+      document.getElementById('s-ipblock-dur').value = d.autoIpBlockDurationMinutes ?? 30;
+      document.getElementById('s-ipblock-ftp').checked = d.autoIpBlockMonitorFtp ?? true;
+      document.getElementById('s-ipblock-mgmt').checked = d.autoIpBlockMonitorManagement ?? true;
+      const wl = Array.isArray(d.autoIpBlockWhitelist) ? d.autoIpBlockWhitelist : ['127.0.0.1', '::1'];
+      document.getElementById('s-ipblock-whitelist').value = wl.join(', ');
+    }
+
+    /**
+     * [readIpBlockSettingsFromUi] SCR-040 セクション 9 の自動 IP ブロック設定入力を API 送信用オブジェクトへ変換します。
+     * @returns {object} 自動 IP ブロック設定フィールド群
+     */
+    function readIpBlockSettingsFromUi() {
+      const rawWl = v('s-ipblock-whitelist') || '';
+      const whitelist = rawWl
+        .split(/[\r\n,;]+/)
+        .map(s => s.trim())
+        .filter(s => s.length > 0);
+      return {
+        autoIpBlockEnabled: document.getElementById('s-ipblock-en').checked,
+        autoIpBlockMaxFailures: Number(v('s-ipblock-max') || 5),
+        autoIpBlockWindowMinutes: Number(v('s-ipblock-win') || 10),
+        autoIpBlockDurationMinutes: Number(v('s-ipblock-dur') ?? 30),
+        autoIpBlockMonitorFtp: document.getElementById('s-ipblock-ftp').checked,
+        autoIpBlockMonitorManagement: document.getElementById('s-ipblock-mgmt').checked,
+        autoIpBlockWhitelist: whitelist
+      };
+    }
+
+    /**
+     * [loadIpBlocks] 現在ブロック中の IP 一覧を API から取得してテーブルを描画します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadIpBlocks() {
+      const btn = document.getElementById('btn-ipblock-reload');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/security/ip-blocks');
+        if (!r.ok) {
+          renderInlineErrorBox('ipblock-error', extractApiErrorList(r));
+          return;
+        }
+        renderInlineErrorBox('ipblock-error', []);
+        cachedIpBlocks = Array.isArray(r.data) ? r.data : [];
+        renderIpBlocksTable();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [renderIpBlocksTable] キャッシュ済みブロック中 IP 一覧をテーブルへ描画します。
+     * @returns {void} なし
+     */
+    function renderIpBlocksTable() {
+      const tbody = document.getElementById('ipblock-tbody');
+      if (!tbody) return;
+      if (!Array.isArray(cachedIpBlocks) || cachedIpBlocks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">現在ブロック中の IP アドレスはありません</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = cachedIpBlocks.map(item => {
+        const isManual = String(item.blockType || '').toLowerCase() === 'manual';
+        const typeLabel = isManual ? '手動' : '自動';
+        const badgeStyle = isManual
+          ? 'background:rgba(245,158,11,0.18);border:1px solid #f59e0b;color:#fde68a;'
+          : 'background:rgba(239,68,68,0.22);border:1px solid #ef4444;color:#fecaca;';
+        const blockedAt = formatDisplayDateTime(item.blockedAtUtc);
+        const expiresAt = item.expiresAtUtc ? formatDisplayDateTime(item.expiresAtUtc) : '無期限';
+        const safeIp = esc(item.ipAddress);
+        const encodedIp = encodeURIComponent(item.ipAddress || '');
+        return `<tr>
+          <td><code>${safeIp}</code></td>
+          <td><span class="health-badge" style="${badgeStyle}">${typeLabel}</span></td>
+          <td>${esc(item.reason || '-')}</td>
+          <td>${esc(blockedAt)}</td>
+          <td>${esc(expiresAt)}</td>
+          <td><button type="button" class="small" onclick="unblockIpAddress(decodeURIComponent('${encodedIp}'))">解除</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    /**
+     * [addManualIpBlock] 手動ブロックフォームの入力内容で POST /api/v1/security/ip-blocks を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function addManualIpBlock() {
+      renderInlineErrorBox('ipblock-error', []);
+      renderInlineFeedbackBox('ipblock-feedback', '');
+      const ip = v('ipblock-add-ip').trim();
+      const reason = v('ipblock-add-reason').trim();
+      const dur = Number(v('ipblock-add-dur') ?? 30);
+      if (!ip) {
+        renderInlineErrorBox('ipblock-error', ['ブロック対象の IP アドレスを入力してください。']);
+        return;
+      }
+
+      const btn = document.getElementById('btn-ipblock-add');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/security/ip-blocks', 'POST', {
+          ipAddress: ip,
+          reason: reason || null,
+          durationMinutes: Number.isFinite(dur) ? dur : 30
+        });
+        if (!r.ok) {
+          renderInlineErrorBox('ipblock-error', extractApiErrorList(r));
+          return;
+        }
+        document.getElementById('ipblock-add-ip').value = '';
+        document.getElementById('ipblock-add-reason').value = '';
+        renderInlineFeedbackBox('ipblock-feedback', r.data?.message || `IP '${ip}' をブロックしました。`);
+        await loadIpBlocks();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [unblockIpAddress] 指定した IP アドレスのブロックを解除します。
+     * @param {string} ipAddress - 解除対象の IP アドレス
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function unblockIpAddress(ipAddress) {
+      renderInlineErrorBox('ipblock-error', []);
+      renderInlineFeedbackBox('ipblock-feedback', '');
+      const r = await api(`/api/v1/security/ip-blocks/${encodeURIComponent(ipAddress)}`, 'DELETE');
+      if (!r.ok) {
+        renderInlineErrorBox('ipblock-error', extractApiErrorList(r));
+        return;
+      }
+      renderInlineFeedbackBox('ipblock-feedback', r.data?.message || `IP '${ipAddress}' のブロックを解除しました。`);
+      await loadIpBlocks();
+    }
+
+    /**
+     * [requestClearAllIpBlocks] 全 IP ブロック一括解除の確認ボックスを表示します。
+     * @returns {void} なし
+     */
+    function requestClearAllIpBlocks() {
+      document.getElementById('ipblock-clear-confirm')?.classList.remove('hidden');
+    }
+
+    /**
+     * [cancelClearAllIpBlocks] 全 IP ブロック一括解除の確認ボックスを閉じます。
+     * @returns {void} なし
+     */
+    function cancelClearAllIpBlocks() {
+      document.getElementById('ipblock-clear-confirm')?.classList.add('hidden');
+    }
+
+    /**
+     * [confirmClearAllIpBlocks] 確認後にすべての IP ブロックを一括解除します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmClearAllIpBlocks() {
+      renderInlineErrorBox('ipblock-error', []);
+      renderInlineFeedbackBox('ipblock-feedback', '');
+      document.getElementById('ipblock-clear-confirm')?.classList.add('hidden');
+      const r = await api('/api/v1/security/ip-blocks', 'DELETE');
+      if (!r.ok) {
+        renderInlineErrorBox('ipblock-error', extractApiErrorList(r));
+        return;
+      }
+      renderInlineFeedbackBox('ipblock-feedback', r.data?.message || 'すべての IP ブロックを解除しました。');
+      await loadIpBlocks();
+    }  </script>
 </body>
 </html>

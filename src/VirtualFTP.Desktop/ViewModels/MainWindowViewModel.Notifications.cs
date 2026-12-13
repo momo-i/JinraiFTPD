@@ -3,7 +3,7 @@
 // 機能概要   : SCR-040 イベント通知設定(Webhook / SMTP メール)およびサイドバーのサーバー設定サブメニュー展開・ジャンプ状態管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -66,6 +66,7 @@ public sealed partial class MainWindowViewModel
         new("scr040-sec-6", "6. アカウントロック & 多重ログイン"),
         new("scr040-sec-7", "7. 表示タイムゾーン"),
         new("scr040-sec-8", "8. イベント通知(Webhook / メール)"),
+        new("scr040-sec-9", "9. 自動 IP ブロック"),
     ];
 
     public ObservableCollection<NotificationSelectChoice> WebhookTypeOptions { get; } =

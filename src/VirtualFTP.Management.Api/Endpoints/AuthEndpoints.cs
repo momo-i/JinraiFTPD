@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の初期ブートストラップ、パスワード/TOTP/Passkey/公開鍵認証およびセッション管理エンドポイント定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Net;
@@ -17,6 +17,7 @@ using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
 using VirtualFTP.Management.Api.Auth;
@@ -137,6 +138,7 @@ public static class AuthEndpoints
             CancellationToken ct) =>
         {
             const string genericFailedMsg = "ユーザー名またはパスワードが正しくありません。";
+            const string ipBlockedMsg = "ログイン失敗が規定回数に達したため、この IP アドレスは一時的にブロックされています。";
             string username = InputSanitizer.TrimText(req.Username);
             if (InputSanitizer.ContainsControlCharacters(username) || string.IsNullOrEmpty(username))
             {
@@ -144,11 +146,30 @@ public static class AuthEndpoints
             }
 
             string clientIp = GetClientIp(http);
+            IIpBlockService? ipBlockService = http.RequestServices.GetService<IIpBlockService>();
+            if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
+            {
+                return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
             AdminUserEntity? admin = await db.AdminUsers
                 .FirstOrDefaultAsync(a => a.Username == username, ct);
 
             if (admin is null)
             {
+                if (ipBlockService is not null)
+                {
+                    IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                        clientIp,
+                        IpBlockLoginSource.Management,
+                        username,
+                        ct);
+                    if (blockRes.IsBlocked)
+                    {
+                        return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+                    }
+                }
+
                 return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -205,6 +226,18 @@ public static class AuthEndpoints
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "Admin", admin.Id.ToString("D"), clientIp,
                     "ADMIN_LOGIN_FAILED", $"admin:{admin.Username}", "Failure", "{}"), ct);
+                if (ipBlockService is not null)
+                {
+                    IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                        clientIp,
+                        IpBlockLoginSource.Management,
+                        admin.Username,
+                        ct);
+                    if (blockRes.IsBlocked)
+                    {
+                        return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+                    }
+                }
                 return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -240,6 +273,7 @@ public static class AuthEndpoints
                 return conflictResult;
             }
 
+            ipBlockService?.ResetFailures(clientIp);
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", admin.Id.ToString("D"), clientIp,
                 "ADMIN_LOGIN", $"admin:{admin.Username}", "Success", "{}"), ct);
@@ -259,12 +293,19 @@ public static class AuthEndpoints
             CancellationToken ct) =>
         {
             const string genericFailedMsg = "ユーザー名またはパスワードが正しくありません。";
+            const string ipBlockedMsg = "ログイン失敗が規定回数に達したため、この IP アドレスは一時的にブロックされています。";
+            string clientIp = GetClientIp(http);
+            IIpBlockService? ipBlockService = http.RequestServices.GetService<IIpBlockService>();
+            if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
+            {
+                return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
             if (!sessions.TryPeekMfaChallenge(req.MfaToken, out PendingMfaChallenge? challenge) || challenge is null)
             {
                 return Results.Unauthorized();
             }
 
-            string clientIp = GetClientIp(http);
             DateTimeOffset now = timeProvider.GetUtcNow();
             AccountLockoutPolicySnapshot policy = lockoutPolicy.Current;
             AdminUserEntity? admin = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == challenge.AdminUserId, ct);
@@ -336,6 +377,18 @@ public static class AuthEndpoints
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "Admin", challenge.AdminUserId.ToString("D"), clientIp,
                     "ADMIN_LOGIN_MFA_FAILED", $"admin:{challenge.Username}", "Failure", "{}"), ct);
+                if (ipBlockService is not null)
+                {
+                    IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                        clientIp,
+                        IpBlockLoginSource.Management,
+                        challenge.Username,
+                        ct);
+                    if (blockRes.IsBlocked)
+                    {
+                        return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+                    }
+                }
                 return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -359,6 +412,7 @@ public static class AuthEndpoints
                 return conflictResult;
             }
 
+            ipBlockService?.ResetFailures(clientIp);
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", consumed.AdminUserId.ToString("D"), clientIp,
                 "ADMIN_LOGIN_MFA", $"admin:{consumed.Username}", "Success", "{}"), ct);

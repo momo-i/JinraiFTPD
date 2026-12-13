@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Reflection;
@@ -15,6 +15,7 @@ using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core.Notifications;
+using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.Auditing;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -80,7 +81,8 @@ public sealed class BackupRestoreService(
     IDashboardTelemetryService? telemetry = null,
     IServerSettingsRuntimeNotifier? settingsNotifier = null,
     AcmeCertificateOrchestrator? certOrchestrator = null,
-    INotificationService? notificationService = null)
+    INotificationService? notificationService = null,
+    IIpBlockService? ipBlockService = null)
 {
     private const string ServerSettingsKey = "ftp.settings";
     private const string ActiveCertificatesKey = "tls.active_certificates";
@@ -728,6 +730,8 @@ public sealed class BackupRestoreService(
 
         notificationService?.UpdateConfiguration(
             ManagementResourceEndpoints.ExtractNotificationConfiguration(restored.Value, secretProtector));
+        ipBlockService?.UpdatePolicy(
+            ManagementResourceEndpoints.ExtractIpBlockPolicy(restored.Value));
 
         return (endpointChanged, restored.Value);
     }

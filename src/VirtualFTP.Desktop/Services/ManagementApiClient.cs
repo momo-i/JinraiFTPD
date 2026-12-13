@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -322,7 +322,34 @@ public sealed record DesktopServerSettings(
     bool NotificationSmtpPasswordConfigured = false,
     string? NotificationEmailFrom = null,
     string? NotificationEmailTo = null,
-    string? NotificationSmtpPassword = null);
+    string? NotificationSmtpPassword = null,
+    bool AutoIpBlockEnabled = true,
+    int AutoIpBlockMaxFailures = 5,
+    int AutoIpBlockWindowMinutes = 10,
+    int AutoIpBlockDurationMinutes = 30,
+    bool AutoIpBlockMonitorFtp = true,
+    bool AutoIpBlockMonitorManagement = true,
+    IReadOnlyList<string>? AutoIpBlockWhitelist = null);
+
+/// <summary>
+/// ブロック中の IP アドレス一覧 API で返却される個別エントリを表すレコードです。
+/// </summary>
+public sealed record DesktopIpBlockItem(
+    Guid Id,
+    string IpAddress,
+    string BlockType,
+    string Source,
+    string Reason,
+    int FailureCount,
+    DateTimeOffset BlockedAtUtc,
+    DateTimeOffset? ExpiresAtUtc);
+
+/// <summary>
+/// 全 IP ブロック一括解除 API の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopIpBlockClearResult(
+    int ClearedCount,
+    string Message);
 
 /// <summary>
 /// イベント通知テスト送信(Webhook / SMTP メール) API の結果を表すレコードです。
@@ -2576,6 +2603,13 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             notificationSmtpPassword = string.IsNullOrEmpty(req.NotificationSmtpPassword) ? null : req.NotificationSmtpPassword,
             notificationEmailFrom = string.IsNullOrWhiteSpace(req.NotificationEmailFrom) ? null : req.NotificationEmailFrom.Trim(),
             notificationEmailTo = string.IsNullOrWhiteSpace(req.NotificationEmailTo) ? null : req.NotificationEmailTo.Trim(),
+            autoIpBlockEnabled = req.AutoIpBlockEnabled,
+            autoIpBlockMaxFailures = req.AutoIpBlockMaxFailures,
+            autoIpBlockWindowMinutes = req.AutoIpBlockWindowMinutes,
+            autoIpBlockDurationMinutes = req.AutoIpBlockDurationMinutes,
+            autoIpBlockMonitorFtp = req.AutoIpBlockMonitorFtp,
+            autoIpBlockMonitorManagement = req.AutoIpBlockMonitorManagement,
+            autoIpBlockWhitelist = req.AutoIpBlockWhitelist ?? ["127.0.0.1", "::1"],
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -2665,6 +2699,123 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 
         DesktopNotificationTestResult? res = await resp.Content.ReadFromJsonAsync<DesktopNotificationTestResult>(ct);
         return res ?? new DesktopNotificationTestResult(true, "テストメールを送信しました。");
+    }
+
+    /// <summary>
+    /// [GetIpBlocksAsync] 現在ブロック中の IP アドレス一覧(GET /api/v1/security/ip-blocks)を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ブロック一覧。失敗時は null。</returns>
+    public async Task<IReadOnlyList<DesktopIpBlockItem>?> GetIpBlocksAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/security/ip-blocks", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct) ?? $"ブロック IP 一覧の取得に失敗しました(HTTP {(int)resp.StatusCode})";
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopIpBlockItem[]>(cancellationToken: ct) ?? [];
+    }
+
+    /// <summary>
+    /// [AddManualIpBlockAsync] 指定 IP アドレスを手動ブロック一覧(POST /api/v1/security/ip-blocks)へ追加します。
+    /// </summary>
+    /// <param name="ipAddress">対象 IP アドレス。</param>
+    /// <param name="reason">任意理由。</param>
+    /// <param name="durationMinutes">期間(分、0 は無期限)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功メッセージ。失敗時は null。</returns>
+    public async Task<string?> AddManualIpBlockAsync(
+        string ipAddress,
+        string? reason,
+        int durationMinutes,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/security/ip-blocks",
+                new { ipAddress, reason, durationMinutes },
+                ct),
+            ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct) ?? $"手動 IP ブロックの追加に失敗しました(HTTP {(int)resp.StatusCode})";
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            if (doc.RootElement.TryGetProperty("message", out JsonElement msgEl))
+            {
+                return msgEl.GetString() ?? $"IP '{ipAddress}' をブロックしました。";
+            }
+        }
+        catch
+        {
+            // Fall back to default message
+        }
+
+        return $"IP '{ipAddress}' をブロックしました。";
+    }
+
+    /// <summary>
+    /// [RemoveIpBlockAsync] 指定された IP アドレスのブロックを解除(DELETE /api/v1/security/ip-blocks/{ip})します。
+    /// </summary>
+    /// <param name="ipAddress">解除対象 IP。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>成功時は結果メッセージ、失敗時は null。</returns>
+    public async Task<string?> RemoveIpBlockAsync(string ipAddress, CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        string url = $"/api/v1/security/ip-blocks/{Uri.EscapeDataString(ipAddress)}";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.DeleteAsync(url, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct) ?? $"IP ブロック解除に失敗しました(HTTP {(int)resp.StatusCode})";
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            if (doc.RootElement.TryGetProperty("message", out JsonElement msgEl))
+            {
+                return msgEl.GetString() ?? $"IP '{ipAddress}' のブロックを解除しました。";
+            }
+        }
+        catch
+        {
+            // Fall back to default message
+        }
+
+        return $"IP '{ipAddress}' のブロックを解除しました。";
+    }
+
+    /// <summary>
+    /// [ClearAllIpBlocksAsync] ブロック中の全 IP を一括解除(DELETE /api/v1/security/ip-blocks)します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>結果 DTO。失敗時は null。</returns>
+    public async Task<DesktopIpBlockClearResult?> ClearAllIpBlocksAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.DeleteAsync("/api/v1/security/ip-blocks", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = await ReadErrorMessageAsync(resp, ct) ?? $"全 IP ブロックの一括解除に失敗しました(HTTP {(int)resp.StatusCode})";
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopIpBlockClearResult>(cancellationToken: ct)
+            ?? new DesktopIpBlockClearResult(0, "すべての IP ブロックを解除しました。");
     }
 
     /// <summary>

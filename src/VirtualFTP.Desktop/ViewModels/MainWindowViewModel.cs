@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -7523,6 +7523,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ?? ConcurrentPolicyOptions[0];
         ApplyDisplayTimeZoneToUi(d.DisplayTimeZone);
         ApplyNotificationSettingsToUi(d);
+        ApplyIpBlockSettingsToUi(d);
+        _ = LoadIpBlocksAsync(ct);
 
         SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
         if (matchedTimeout is not null)
@@ -7576,7 +7578,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             SettingIpv6CustomAddress,
             SettingBindAddress);
 
-        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachNotificationSettings(new DesktopServerSettings(
+        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
             FtpPort: SettingFtpPort,
             ImplicitFtpsPort: SettingImplicitFtpsPort,
             ManagementHttpsPort: SettingHttpsPort,
@@ -7639,7 +7641,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Ipv4BindMode: bindCfg.Ipv4BindMode,
             Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
             Ipv6BindMode: bindCfg.Ipv6BindMode,
-            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress)), ct);
+            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress))), ct);
 
         if (saved is null)
         {
@@ -7661,6 +7663,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
         ApplyDisplayTimeZoneToUi(saved.DisplayTimeZone);
         ApplyNotificationSettingsToUi(saved);
+        ApplyIpBlockSettingsToUi(saved);
         RefreshAllTimestampDisplays();
         if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
         {
@@ -11199,6 +11202,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             RebuildCertificateDisplays();
         }
+        RefreshIpBlockTimestamps();
         RefreshBackupPreviewTimestamp();
         RefreshAcmeWizardTimestampTexts();
     }
