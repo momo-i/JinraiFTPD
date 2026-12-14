@@ -3,7 +3,7 @@
 // 機能概要   : ログローテーション(保持日数・GZip 圧縮・連番衝突回避)・監査ログ CSV/JSON エクスポート・ログファイル一覧/ダウンロード API を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.IO.Compression;
@@ -334,6 +334,108 @@ public sealed class LogRotationAndExportTests
             if (File.Exists(outsideFile))
             {
                 File.Delete(outsideFile);
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_LOG_004_LogExportService_ResolvesRelativeLogsToRuntimeDefaultLogDirectory]
+    /// DB の <c>logDirectory</c> が相対既定値(<c>"logs"</c> 等)または未設定であっても、カレントディレクトリ(Windows サービス時は <c>System32</c>)ではなく
+    /// <see cref="ManagementHostRuntimeInfo.DefaultLogDirectory"/> 基準のログ一覧・ダウンロードが行われることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_LOG_004_LogExportService_ResolvesRelativeLogsToRuntimeDefaultLogDirectory()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"vftp_svclog_{Guid.NewGuid():N}");
+        string serviceLogDir = Path.Combine(tempRoot, "ProgramDataStyle", "logs");
+        Directory.CreateDirectory(serviceLogDir);
+
+        await using var sqlite = new SqliteConnection("Data Source=:memory:");
+        await sqlite.OpenAsync();
+
+        try
+        {
+            string sysFile = Path.Combine(serviceLogDir, "jinraiftpd-20261215.log");
+            await File.WriteAllTextAsync(sysFile, "[INFO] service mode log\r\n");
+
+            var runtimeInfo = new ManagementHostRuntimeInfo(
+                ProductName: "JinraiFTPD",
+                HostVersion: "0.2.2",
+                DataDirectory: Path.Combine(tempRoot, "ProgramDataStyle", "data"),
+                ServerStartedAtUtc: DateTimeOffset.UtcNow,
+                DefaultLogDirectory: serviceLogDir);
+
+            // 直接パス解決ロジックの網羅検証
+            string expectedServiceLogDir = Path.GetFullPath(serviceLogDir);
+            LogExportService.ResolveEffectiveLogDirectory("logs", runtimeInfo).Should().Be(expectedServiceLogDir);
+            LogExportService.ResolveEffectiveLogDirectory("./logs", runtimeInfo).Should().Be(expectedServiceLogDir);
+            LogExportService.ResolveEffectiveLogDirectory(@".\logs", runtimeInfo).Should().Be(expectedServiceLogDir);
+            LogExportService.ResolveEffectiveLogDirectory(null, runtimeInfo).Should().Be(expectedServiceLogDir);
+            LogExportService.ResolveEffectiveLogDirectory(string.Empty, runtimeInfo).Should().Be(expectedServiceLogDir);
+
+            string expectedSiblingDir = Path.Combine(Path.GetDirectoryName(expectedServiceLogDir)!, "custom-logs");
+            LogExportService.ResolveEffectiveLogDirectory("custom-logs", runtimeInfo).Should().Be(Path.GetFullPath(expectedSiblingDir));
+
+            string explicitAbs = Path.Combine(tempRoot, "explicit-abs-logs");
+            LogExportService.ResolveEffectiveLogDirectory(explicitAbs, runtimeInfo).Should().Be(Path.GetFullPath(explicitAbs));
+
+            LogExportService.ResolveEffectiveLogDirectory("logs", null)
+                .Should().Be(Path.GetFullPath("logs", AppContext.BaseDirectory));
+
+            WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
+            builder.Services.AddSingleton(runtimeInfo);
+            builder.Services.AddJinraiFtpdManagementApi();
+
+            await using WebApplication app = builder.Build();
+            using (IServiceScope scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                await db.Database.EnsureCreatedAsync();
+                await db.EnsureSqliteSchemaColumnsAsync();
+
+                db.Settings.Add(new SettingEntity
+                {
+                    Key = "ftp.settings",
+                    Value = JsonSerializer.Serialize(new { logDirectory = "logs" }),
+                    Generation = 1,
+                    RequiresRestart = false,
+                });
+                await db.SaveChangesAsync();
+            }
+
+            app.UseJinraiFtpdManagementApi();
+            await app.StartAsync();
+
+            try
+            {
+                var sessions = app.Services.GetRequiredService<ManagementSessionService>();
+                string token = sessions.CreateSession(Guid.CreateVersion7(), "auditor-svc", ManagementRbac.RoleAuditor).Token;
+                using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+                HttpResponseMessage listResp = await http.GetAsync("/api/v1/logs/files");
+                listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+                LogFileListResponse? list = await listResp.Content.ReadFromJsonAsync<LogFileListResponse>();
+                list.Should().NotBeNull();
+                list!.LogDirectory.Should().Be(expectedServiceLogDir);
+                list.Files.Should().ContainSingle(f => f.FileName == "jinraiftpd-20261215.log");
+
+                HttpResponseMessage dlResp = await http.GetAsync("/api/v1/logs/files/jinraiftpd-20261215.log/download");
+                dlResp.StatusCode.Should().Be(HttpStatusCode.OK);
+                (await dlResp.Content.ReadAsStringAsync()).Should().Contain("service mode log");
+            }
+            finally
+            {
+                await app.StopAsync();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
             }
         }
     }

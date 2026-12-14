@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -2991,32 +2991,8 @@ public static class ManagementResourceEndpoints
             s.ShutdownRequestedAtUtc,
             message);
 
-    internal static string ResolveEffectiveLogDirectory(string? configuredLogDir, ManagementHostRuntimeInfo? runtimeInfo)
-    {
-        string fallbackLogDir = !string.IsNullOrWhiteSpace(runtimeInfo?.DefaultLogDirectory)
-            ? runtimeInfo.DefaultLogDirectory
-            : Path.GetFullPath("logs", Directory.GetCurrentDirectory());
-        if (string.IsNullOrWhiteSpace(configuredLogDir))
-        {
-            return fallbackLogDir;
-        }
-
-        string trimmed = configuredLogDir.Trim();
-        if (string.Equals(trimmed, "logs", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "./logs", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, @".\logs", StringComparison.OrdinalIgnoreCase))
-        {
-            return fallbackLogDir;
-        }
-
-        if (Path.IsPathRooted(trimmed))
-        {
-            return Path.GetFullPath(trimmed);
-        }
-
-        string parentBase = Path.GetDirectoryName(Path.GetFullPath(fallbackLogDir)) ?? Directory.GetCurrentDirectory();
-        return Path.GetFullPath(trimmed, parentBase);
-    }
+    internal static string ResolveEffectiveLogDirectory(string? configuredLogDir, ManagementHostRuntimeInfo? runtimeInfo) =>
+        LogExportService.ResolveEffectiveLogDirectory(configuredLogDir, runtimeInfo);
 
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";

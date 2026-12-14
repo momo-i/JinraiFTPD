@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -167,6 +167,7 @@ public sealed class DesktopViewModelTests
         vm2.IsServerConnected.Should().BeTrue();
         vm2.IsInitialized.Should().BeFalse();
         vm2.NavigationItems.Select(n => n.ScreenId).Should().Equal("SCR-001", "SCR-002");
+        vm2.NavigationItems.Single(n => n.ScreenId == "SCR-002").Title.Should().Be("初回セットアップ");
         vm2.ActiveScreenId.Should().Be("SCR-002");
 
         // 状態3: 接続完了 & 設定済み・未ログイン -> SCR-001, SCR-003 表示 & SCR-003 へ自動遷移
@@ -230,13 +231,13 @@ public sealed class DesktopViewModelTests
     }
 
     /// <summary>
-    /// [UI009_Scr002Step1_PostTotpShowsPasskeyPanelAndPreservesBackNavigationIdempotency] SCR-002 Step 1 において TOTP 検証完了直後に Step 2 へ自動遷移せず任意パスキー登録パネルが展開され、Step 2 との往復でも検証済み状態が維持されることを検証します。
+    /// [UI009_Scr002Step1_PostTotpAdvancesToStep2AndPreservesBackNavigationIdempotency] SCR-002 Step 1 において TOTP 検証完了後にパスキー登録を挟まず直接 Step 2 へ遷移し、戻る操作時の冪等性が維持されることを検証します。
     /// </summary>
     [Fact]
-    public async Task UI009_Scr002Step1_PostTotpShowsPasskeyPanelAndPreservesBackNavigationIdempotency()
+    public async Task UI009_Scr002Step1_PostTotpAdvancesToStep2AndPreservesBackNavigationIdempotency()
     {
         int loginCalls = 0;
-        var returnedPasskeys = new List<DesktopPasskeyCredential>();
+        int passkeyCalls = 0;
 
         var handler = new StubHttpHandler(req =>
         {
@@ -278,7 +279,8 @@ public sealed class DesktopViewModelTests
 
             if (path == "/api/v1/auth/passkeys")
             {
-                return JsonResponse(HttpStatusCode.OK, returnedPasskeys);
+                passkeyCalls++;
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<DesktopPasskeyCredential>());
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -299,38 +301,27 @@ public sealed class DesktopViewModelTests
         vm.BootstrapVerifyTotpCode = "123456";
         await vm.VerifyBootstrapMfaAndLoginCommand.ExecuteAsync(null);
 
-        // Stays on Step 1 after TOTP verification to show optional passkey registration
-        vm.SetupStep.Should().Be(1);
+        // TOTP verification completes Step 1 and advances directly to Step 2 without passkey registration
+        vm.SetupStep.Should().Be(2);
         vm.IsStep1Authenticated.Should().BeTrue();
         vm.IsStep1TotpPending.Should().BeFalse();
-        vm.SetupStep1NextButtonText.Should().Contain("スキップして次へ");
-        vm.CanRegisterBootstrapPasskey.Should().BeFalse();
-        vm.BootstrapPasskeyNotice.Should().Contain("https://localhost:8443/");
         loginCalls.Should().Be(1);
+        passkeyCalls.Should().Be(0);
 
         // Calling VerifyBootstrapMfaAndLogin again is idempotent (no duplicate /auth/login)
         await vm.VerifyBootstrapMfaAndLoginCommand.ExecuteAsync(null);
         loginCalls.Should().Be(1);
+        vm.SetupStep.Should().Be(2);
 
-        // Simulate passkey registered before proceeding to Step 2 and back
-        returnedPasskeys.Add(new DesktopPasskeyCredential(
-            Guid.NewGuid(),
-            "管理者PC (Windows Hello)",
-            Guid.Empty.ToString("D"),
-            "internal",
-            1,
-            DateTimeOffset.UtcNow,
-            null));
+        // Going back to Step 1 preserves TOTP verified state and allows advancing back to Step 2
+        vm.SetupGoBack();
+        vm.SetupStep.Should().Be(1);
+        vm.IsStep1Authenticated.Should().BeTrue();
+        vm.SetupStep1NextButtonText.Should().Be("次へ(Step 2: FTP 初期グループ作成) >");
+        passkeyCalls.Should().Be(0);
 
         vm.SetupGoForwardFromStep1();
         vm.SetupStep.Should().Be(2);
-
-        vm.SetupGoBack();
-        await Task.Delay(30);
-        vm.SetupStep.Should().Be(1);
-        vm.IsStep1Authenticated.Should().BeTrue();
-        vm.BootstrapRegisteredPasskeys.Should().ContainSingle(p => p.DeviceName == "管理者PC (Windows Hello)");
-        vm.SetupStep1NextButtonText.Should().Be("次へ(Step 2: FTP 初期グループ作成) >");
     }
 
     /// <summary>

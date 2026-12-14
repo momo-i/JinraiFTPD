@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Diagnostics;
@@ -450,6 +450,33 @@ public sealed partial class WebUiScriptSyntaxTests
             0,
             $"Desktop XAML の表示要素に SCR-*** が残存しています: {string.Join(", ", axamlScrMatches.Select(m => m.Value))}");
         axamlNoComments.Should().NotContain("Raw JSON");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_SETUP_001_InitialSetupUsesUnifiedWordingAndSkipsPasskeyStep]
+    /// 初回セットアップ画面(Web UI / Desktop XAML)で文言が「初回セットアップ」へ統一され、Step 1 のパスキー登録が除外されていること、およびログイン後のパスキー管理機能が維持されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SETUP_001_InitialSetupUsesUnifiedWordingAndSkipsPasskeyStep()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+
+        html.Should().Contain(">初回セットアップ</button>");
+        html.Should().NotContain("初回ブートストラップ");
+        html.Should().NotContain("btn-bs-register-passkey");
+        html.Should().NotContain("registerBootstrapPasskey");
+        html.Should().Contain("verifyBootstrapMfa()");
+        html.Should().Contain("goSetupStep(2)");
+        html.Should().Contain("function registerPasskey(");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(indexPath)!,
+            "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().NotContain("初回ブートストラップ");
+        axaml.Should().NotContain("RegisterBootstrapPasskeyCommand");
+        axaml.Should().Contain("RegisterPasskeyCommand");
     }
 
     /// <summary>

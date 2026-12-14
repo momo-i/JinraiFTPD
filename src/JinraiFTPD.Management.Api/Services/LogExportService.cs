@@ -3,7 +3,7 @@
 // 機能概要   : SCR-043 監査ログエクスポート(UTF-8 BOM 付き CSV / JSON)およびアクセスログ・システムログファイル一覧/ダウンロード機能
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Globalization;
@@ -33,7 +33,8 @@ public sealed record ExportFileResult(
 /// </summary>
 public sealed class LogExportService(
     IDashboardTelemetryService? telemetry = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ManagementHostRuntimeInfo? runtimeInfo = null)
 {
     private static readonly JsonSerializerOptions PrettyJsonOptions = new()
     {
@@ -377,13 +378,67 @@ public sealed class LogExportService(
     }
 
     /// <summary>
-    /// [ResolveLogDirectoryAsync] DB 設定またはテレメトリ設定からログ出力ディレクトリの絶対パスを決定します。
+    /// [ResolveEffectiveLogDirectory] DB 設定値およびホストランタイム情報・テレメトリ設定から実効ログディレクトリ(絶対パス)を解決します。
+    /// </summary>
+    /// <param name="configuredLogDir">DB 設定または入力上のログディレクトリ文字列(未指定時は null)。</param>
+    /// <param name="runtimeInfo">ホスト起動時に解決された既定ログディレクトリ情報。</param>
+    /// <param name="telemetry">テレメトリサービス(ホスト情報未注入時のフォールバック用)。</param>
+    /// <returns>正規化された絶対ログディレクトリパス。</returns>
+    /// <remarks>
+    /// 注意点：Windows サービス起動時はカレントディレクトリが <c>System32</c> となるため、<c>Directory.GetCurrentDirectory()</c> は一切使用せず
+    /// <see cref="ManagementHostRuntimeInfo.DefaultLogDirectory"/> または <see cref="AppContext.BaseDirectory"/> を基準に解決します。
+    /// </remarks>
+    public static string ResolveEffectiveLogDirectory(
+        string? configuredLogDir,
+        ManagementHostRuntimeInfo? runtimeInfo,
+        IDashboardTelemetryService? telemetry = null)
+    {
+        string? telemetryDir = telemetry?.GetConfiguredLogDirectory();
+        string fallbackLogDir;
+        if (!string.IsNullOrWhiteSpace(runtimeInfo?.DefaultLogDirectory))
+        {
+            fallbackLogDir = Path.GetFullPath(runtimeInfo.DefaultLogDirectory.Trim());
+        }
+        else if (!string.IsNullOrWhiteSpace(telemetryDir) && Path.IsPathRooted(telemetryDir.Trim()))
+        {
+            fallbackLogDir = Path.GetFullPath(telemetryDir.Trim());
+        }
+        else
+        {
+            fallbackLogDir = Path.GetFullPath("logs", AppContext.BaseDirectory);
+        }
+
+        if (string.IsNullOrWhiteSpace(configuredLogDir))
+        {
+            return fallbackLogDir;
+        }
+
+        string trimmed = configuredLogDir.Trim();
+        if (string.Equals(trimmed, "logs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "./logs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, @".\logs", StringComparison.OrdinalIgnoreCase))
+        {
+            return fallbackLogDir;
+        }
+
+        if (Path.IsPathRooted(trimmed))
+        {
+            return Path.GetFullPath(trimmed);
+        }
+
+        string parentBase = Path.GetDirectoryName(fallbackLogDir) ?? AppContext.BaseDirectory;
+        return Path.GetFullPath(trimmed, parentBase);
+    }
+
+    /// <summary>
+    /// [ResolveLogDirectoryAsync] DB 設定・ホストランタイム情報・テレメトリ設定からログ出力ディレクトリの絶対パスを決定します。
     /// </summary>
     /// <param name="db">データベースコンテキスト。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>正規化された絶対ディレクトリパス。</returns>
     private async Task<string> ResolveLogDirectoryAsync(JinraiFtpdDbContext db, CancellationToken ct)
     {
+        string? dbLogDirectory = null;
         SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
         if (setting is not null && !string.IsNullOrWhiteSpace(setting.Value))
         {
@@ -398,19 +453,24 @@ public sealed class LogExportService(
                             && prop.Value.ValueKind == JsonValueKind.String
                             && !string.IsNullOrWhiteSpace(prop.Value.GetString()))
                         {
-                            return Path.GetFullPath(prop.Value.GetString()!.Trim());
+                            dbLogDirectory = prop.Value.GetString()!.Trim();
+                            break;
                         }
                     }
                 }
             }
             catch
             {
-                // Fallback to telemetry or default
+                // Fallback to runtime info / telemetry / base directory
             }
         }
 
-        string? configured = telemetry?.GetConfiguredLogDirectory();
-        return Path.GetFullPath(string.IsNullOrWhiteSpace(configured) ? "logs" : configured.Trim());
+        if (!string.IsNullOrWhiteSpace(dbLogDirectory))
+        {
+            return ResolveEffectiveLogDirectory(dbLogDirectory, runtimeInfo, telemetry);
+        }
+
+        return ResolveEffectiveLogDirectory(telemetry?.GetConfiguredLogDirectory(), runtimeInfo, telemetry);
     }
 
     /// <summary>

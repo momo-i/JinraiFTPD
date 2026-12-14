@@ -252,36 +252,13 @@
                     <Button Content="MFA を確認" Command="{Binding VerifyBootstrapMfaAndLoginCommand}" />
                     <Button Content="検証をスキップしてログイン画面へ移動" Command="{Binding ProceedToLoginFromBootstrapCommand}" />
                   </StackPanel>
+                  <TextBlock Text="※ パスキーは本番の接続先ドメイン確定後に、管理画面の「管理者 &amp; 資格情報」から登録できます。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Spacing="10" IsVisible="{Binding IsStep1Authenticated}">
                   <Border Background="#052E16" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10">
                     <TextBlock Text="✓ TOTP 認証の設定が完了しました" Foreground="#86EFAC" FontWeight="SemiBold" />
                   </Border>
-                  <Border Background="#0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12">
-                    <StackPanel Spacing="8">
-                      <TextBlock Text="パスキーを今すぐ登録する（任意：Windows Hello / セキュリティキー）" FontWeight="SemiBold" Foreground="#38BDF8" />
-                      <TextBlock Text="Windows Hello や物理セキュリティキー(YubiKey 等)を登録すると、次回からワンクリックで MFA 認証できます。複数キーの追加登録も可能です。" Foreground="#94A3B8" TextWrapping="Wrap" />
-                      <Border Background="#292010" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding BootstrapPasskeyNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                        <TextBlock Text="{Binding BootstrapPasskeyNotice}" Foreground="#FDE68A" TextWrapping="Wrap" />
-                      </Border>
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBox Width="280" Watermark="例: 管理者PC (Windows Hello) / YubiKey 5C" Text="{Binding BootstrapPasskeyDeviceName}" />
-                        <Button Content="パスキーを登録" Command="{Binding RegisterBootstrapPasskeyCommand}" IsEnabled="{Binding CanRegisterBootstrapPasskey}" />
-                      </StackPanel>
-                      <TextBlock Text="{Binding BootstrapPasskeyStatus}" Foreground="#94A3B8" IsVisible="{Binding BootstrapPasskeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
-                      <ItemsControl ItemsSource="{Binding BootstrapRegisteredPasskeys}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="svc:DesktopPasskeyCredential">
-                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2">
-                              <TextBlock Text="✓" Foreground="#4ADE80" FontWeight="Bold" />
-                              <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" />
-                              <TextBlock Text="{Binding Transports, StringFormat='({0})'}" Foreground="#94A3B8" />
-                            </StackPanel>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </StackPanel>
-                  </Border>
+                  <TextBlock Text="※ パスキーは本番の接続先ドメイン確定後に、管理画面の「管理者 &amp; 資格情報」から登録できます。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                   <Button Content="{Binding SetupStep1NextButtonText}" Command="{Binding SetupGoForwardFromStep1Command}" HorizontalAlignment="Left" />
                 </StackPanel>
               </StackPanel>
