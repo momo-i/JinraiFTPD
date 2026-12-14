@@ -13,6 +13,18 @@ using System.Text;
 namespace JinraiFTPD.Host;
 
 /// <summary>
+/// [ServiceStartMode] OS サービス登録時の起動種別（自動起動 / 手動起動）を表します。
+/// </summary>
+public enum ServiceStartMode
+{
+    /// <summary>OS 起動時に自動起動する（Windows: <c>auto</c> / Linux: <c>systemctl enable</c>）。</summary>
+    Auto = 0,
+
+    /// <summary>手動起動のみとする（Windows: <c>demand</c> / Linux: 自動起動無効）。</summary>
+    Manual = 1,
+}
+
+/// <summary>
 /// [OsServiceCommandResult] 外部サービス管理コマンド（<c>sc.exe</c> / <c>systemctl</c>）の実行結果を表します。
 /// </summary>
 /// <param name="ExitCode">プロセス終了コード。</param>
@@ -156,6 +168,7 @@ public sealed class OsServiceManager
     /// <param name="stderr">標準エラー出力先。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <param name="logDir">任意の <c>--log-dir</c> 上書きパス。</param>
+    /// <param name="startMode">サービス登録時の起動種別（<see cref="ServiceStartMode.Auto"/> または <see cref="ServiceStartMode.Manual"/>）。</param>
     /// <returns>終了コード（0: 成功 / 1: 失敗）。</returns>
     public async Task<int> ExecuteAsync(
         HostCliMode mode,
@@ -163,7 +176,8 @@ public sealed class OsServiceManager
         TextWriter stdout,
         TextWriter stderr,
         CancellationToken ct = default,
-        string? logDir = null)
+        string? logDir = null,
+        ServiceStartMode startMode = ServiceStartMode.Auto)
     {
         if (!_isWindows() && !_isLinux())
         {
@@ -185,8 +199,8 @@ public sealed class OsServiceManager
         }
 
         return _isWindows()
-            ? await ExecuteWindowsActionAsync(mode, dataDir, logDir, stdout, stderr, ct)
-            : await ExecuteLinuxActionAsync(mode, dataDir, logDir, stdout, stderr, ct);
+            ? await ExecuteWindowsActionAsync(mode, dataDir, logDir, startMode, stdout, stderr, ct)
+            : await ExecuteLinuxActionAsync(mode, dataDir, logDir, startMode, stdout, stderr, ct);
     }
 
     /// <summary>
@@ -379,6 +393,7 @@ public sealed class OsServiceManager
         HostCliMode mode,
         string? dataDir,
         string? logDir,
+        ServiceStartMode startMode,
         TextWriter stdout,
         TextWriter stderr,
         CancellationToken ct)
@@ -389,6 +404,7 @@ public sealed class OsServiceManager
             {
                 string hostExe = _hostExecutableResolver();
                 string binPath = BuildWindowsBinPath(hostExe, dataDir, logDir);
+                string scStartType = startMode == ServiceStartMode.Manual ? "demand" : "auto";
                 OsServiceCommandResult existing = await _runner.RunAsync("sc.exe", ["query", WindowsServiceName], ct);
                 string verb = existing.ExitCode == 0 ? "config" : "create";
                 OsServiceCommandResult createOrConfig = await _runner.RunAsync(
@@ -398,7 +414,7 @@ public sealed class OsServiceManager
                         WindowsServiceName,
                         "binPath=", binPath,
                         "DisplayName=", WindowsServiceDisplayName,
-                        "start=", "auto",
+                        "start=", scStartType,
                     ],
                     ct);
                 if (createOrConfig.ExitCode != 0)
@@ -416,7 +432,8 @@ public sealed class OsServiceManager
                     ["failure", WindowsServiceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000"],
                     ct);
                 await _runner.RunAsync("sc.exe", ["failureflag", WindowsServiceName, "1"], ct);
-                await stdout.WriteLineAsync($"Windows サービス '{WindowsServiceName}' を登録しました（自動起動・障害時自動再起動有効）。");
+                string modeLabel = startMode == ServiceStartMode.Manual ? "手動起動" : "自動起動";
+                await stdout.WriteLineAsync($"Windows サービス '{WindowsServiceName}' を登録しました({modeLabel}・障害時自動再起動有効)。");
                 return 0;
             }
 
@@ -520,6 +537,7 @@ public sealed class OsServiceManager
         HostCliMode mode,
         string? dataDir,
         string? logDir,
+        ServiceStartMode startMode,
         TextWriter stdout,
         TextWriter stderr,
         CancellationToken ct)
@@ -545,14 +563,23 @@ public sealed class OsServiceManager
                     return 1;
                 }
 
-                OsServiceCommandResult enable = await _runner.RunAsync("systemctl", ["enable", LinuxServiceName], ct);
-                if (enable.ExitCode != 0)
+                if (startMode == ServiceStartMode.Auto)
                 {
-                    await stderr.WriteLineAsync($"systemctl enable に失敗しました: {CombineOutput(enable)}");
-                    return 1;
+                    OsServiceCommandResult enable = await _runner.RunAsync("systemctl", ["enable", LinuxServiceName], ct);
+                    if (enable.ExitCode != 0)
+                    {
+                        await stderr.WriteLineAsync($"systemctl enable に失敗しました: {CombineOutput(enable)}");
+                        return 1;
+                    }
+
+                    await stdout.WriteLineAsync($"systemd サービス '{LinuxServiceName}' を登録し自動起動を有効化しました（{LinuxUnitFilePath}）。");
+                }
+                else
+                {
+                    await _runner.RunAsync("systemctl", ["disable", LinuxServiceName], ct);
+                    await stdout.WriteLineAsync($"systemd サービス '{LinuxServiceName}' を手動起動モードで登録しました（{LinuxUnitFilePath}）。");
                 }
 
-                await stdout.WriteLineAsync($"systemd サービス '{LinuxServiceName}' を登録し自動起動を有効化しました（{LinuxUnitFilePath}）。");
                 return 0;
             }
 

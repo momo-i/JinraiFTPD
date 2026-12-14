@@ -104,12 +104,29 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("KillResidualProcess('JinraiFTPD.Host.exe')");
         iss.Should().Contain("KillResidualProcess('jinraiftpd-engine.exe')");
         iss.Should().Contain("KillResidualProcess('JinraiFTPD.Desktop.exe')");
-        iss.Should().Contain("service install --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
+        iss.Should().Contain("service install --start-mode auto --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
+        iss.Should().Contain("service install --start-mode manual --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
         iss.Should().Contain("service start");
         iss.Should().Contain("service uninstall");
         iss.Should().Contain("uninsneveruninstall");
         iss.Should().Contain("Name: \"{commonappdata}\\JinraiFTPD\\data\"; Flags: uninsneveruninstall");
         iss.Should().Contain("Name: \"{commonappdata}\\JinraiFTPD\\logs\"; Flags: uninsneveruninstall");
+        iss.Should().Contain("CreateInputQueryPage");
+        iss.Should().Contain("ShouldSkipPage");
+        iss.Should().Contain("NextButtonClick");
+        iss.Should().Contain("IsTcpPortInUse");
+        iss.Should().Contain("TcpListener");
+        iss.Should().Contain("service\\autostart");
+        iss.Should().Contain("setup --non-interactive");
+        iss.Should().Contain("GetWebUiUrl");
+        iss.Should().Contain("postinstall shellexec skipifsilent");
+        iss.Should().Contain("postinstall nowait skipifsilent unchecked");
+        iss.Should().Contain("server-config.json");
+
+        string postinstall = File.ReadAllText(Path.Combine(repoRoot, "packaging", "scripts", "postinstall.sh"));
+        postinstall.Should().Contain("/etc/jinraiftpd/server-config.json");
+        postinstall.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host setup");
+        postinstall.Should().Contain("systemctl try-restart jinraiftpd.service");
 
         string service = File.ReadAllText(Path.Combine(repoRoot, "packaging", "jinraiftpd.service"));
         service.Should().Contain("Type=notify");

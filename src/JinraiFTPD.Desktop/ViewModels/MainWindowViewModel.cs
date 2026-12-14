@@ -281,7 +281,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         var store = new DesktopSettingsStore();
         IReadOnlyList<string> history = store.Load();
-        string initialUrl = history.Count > 0 ? history[0] : DesktopSettingsStore.DefaultServerUrl;
+        string initialUrl = history.Count > 0 ? history[0] : store.GetDefaultLocalServerUrl();
         return (ManagementApiClient.Create(initialUrl, allowSelfSignedCertificate: true), store);
     }
 
@@ -4072,7 +4072,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 }
                 else
                 {
-                    NewProfileUrl = DesktopSettingsStore.DefaultServerUrl;
+                    string defaultLocalUrl = _settingsStore?.GetDefaultLocalServerUrl() ?? DesktopSettingsStore.DefaultServerUrl;
+                    NewProfileUrl = defaultLocalUrl;
+                    ConnectedServerUrl = defaultLocalUrl;
                     SelectedServerHistoryItem = null;
                 }
             }

@@ -32,6 +32,8 @@ namespace JinraiFTPD.Host;
 /// <param name="InitialBackoff">プロセス終了後の初期再起動待機時間。</param>
 /// <param name="MaxBackoff">指数バックオフによる再起動待機時間の上限。</param>
 /// <param name="DataDirectory">FTPS 証明書等を格納するデータディレクトリパス。null の場合はカレントディレクトリ配下の data を使用します。</param>
+/// <param name="PasvMinPort">PASV データ接続ポート範囲の最小値。</param>
+/// <param name="PasvMaxPort">PASV データ接続ポート範囲の最大値。</param>
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
@@ -43,7 +45,9 @@ public sealed record EngineSupervisorOptions(
     int? ImplicitFtpsPort = null,
     TimeSpan? InitialBackoff = null,
     TimeSpan? MaxBackoff = null,
-    string? DataDirectory = null);
+    string? DataDirectory = null,
+    int PasvMinPort = 50000,
+    int PasvMaxPort = 50100);
 
 /// <summary>
 /// Rust 製 FTP/FTPS エンジン子プロセスのライフサイクルを管理し、異常終了時のクリーンアップと指数バックオフ再起動を行うバックグラウンドサービスです。
@@ -288,12 +292,18 @@ public sealed class RustEngineSupervisorService(
         };
         startInfo.Environment["JINRAIFTPD_ENGINE_ID"] = _options.EngineId;
         startInfo.Environment["JINRAIFTPD_IPC_ENDPOINT"] = ipcEndpoint;
-        startInfo.Environment["JINRAIFTPD_FTP_PORT"] = _options.FtpPort.ToString();
+        startInfo.Environment["JINRAIFTPD_FTP_PORT"] = (snap?.ExplicitFtpsPort > 0 ? snap.ExplicitFtpsPort : _options.FtpPort).ToString();
         startInfo.Environment["JINRAIFTPD_FTP_BIND_IPS"] = bindIpsCsv;
-        if (_options.ImplicitFtpsPort.HasValue)
+        int? effectiveImplicitPort = snap?.ImplicitFtpsPort > 0 ? snap.ImplicitFtpsPort : _options.ImplicitFtpsPort;
+        if (effectiveImplicitPort.HasValue)
         {
-            startInfo.Environment["JINRAIFTPD_IMPLICIT_FTPS_PORT"] = _options.ImplicitFtpsPort.Value.ToString();
+            startInfo.Environment["JINRAIFTPD_IMPLICIT_FTPS_PORT"] = effectiveImplicitPort.Value.ToString();
         }
+
+        int effectivePasvMin = snap?.PasvPortMin > 0 ? snap.PasvPortMin : _options.PasvMinPort;
+        int effectivePasvMax = snap?.PasvPortMax > 0 ? snap.PasvPortMax : _options.PasvMaxPort;
+        startInfo.Environment["JINRAIFTPD_PASV_START"] = effectivePasvMin.ToString();
+        startInfo.Environment["JINRAIFTPD_PASV_END"] = effectivePasvMax.ToString();
 
         startInfo.Environment["JINRAIFTPD_TLS_CERT_DER"] = certDerPath;
         startInfo.Environment["JINRAIFTPD_TLS_KEY_DER"] = keyDerPath;

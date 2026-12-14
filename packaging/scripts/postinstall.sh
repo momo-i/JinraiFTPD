@@ -28,6 +28,12 @@ fi
 
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
+fi
+
+CONFIG_FILE="/etc/jinraiftpd/server-config.json"
+if [ ! -f "$CONFIG_FILE" ]; then
+  echo "JinraiFTPD 初回セットアップを実行してポート設定を行ってください: sudo /opt/jinraiftpd/JinraiFTPD.Host setup"
+elif command -v systemctl >/dev/null 2>&1; then
   if systemctl is-active --quiet jinraiftpd.service; then
     systemctl try-restart jinraiftpd.service || true
   fi

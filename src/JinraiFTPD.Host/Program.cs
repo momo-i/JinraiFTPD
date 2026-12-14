@@ -24,6 +24,7 @@ using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Storage;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
+using JinraiFTPD.Core.Configuration;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
@@ -66,13 +67,17 @@ var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
     isWindowsServiceHost,
     effectiveContentRoot,
     AppContext.BaseDirectory);
-var engineOptions = (bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions())
-    with { DataDirectory = effectiveDataDir };
+string serverConfigPath = HostCli.ResolveServerConfigPath(
+    cli.DataDir,
+    effectiveDataDir,
+    isWindowsServiceHost,
+    isSystemdServiceHost,
+    AppContext.BaseDirectory);
+var rawEngineOptions = bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions();
 var rawMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
 string resolvedMgmtCertPath = !string.IsNullOrWhiteSpace(cli.DataDir)
     ? Path.Combine(effectiveDataDir, "management-https.pfx")
     : ResolveCertificatePath(rawMgmtOptions.CertificatePath, effectiveDataDir, effectiveContentRoot);
-var baseMgmtOptions = rawMgmtOptions with { CertificatePath = resolvedMgmtCertPath };
 var dbProvider = Enum.TryParse<DatabaseProvider>(
     bootstrapConfig["Database:Provider"],
     ignoreCase: true,
@@ -86,13 +91,55 @@ string connectionString = (!string.IsNullOrWhiteSpace(cli.DataDir) || !string.Is
 
 if (cli.Mode != HostCliMode.RunServer)
 {
-    int exitCode = await HostCli.ExecuteAsync(cli, dbProvider, connectionString, engineOptions.ExecutablePath);
+    int exitCode = await HostCli.ExecuteAsync(
+        cli,
+        dbProvider,
+        connectionString,
+        rawEngineOptions.ExecutablePath,
+        serverConfigPath: serverConfigPath);
     Environment.ExitCode = exitCode;
     return;
 }
 
+ServerPortConfig? filePortConfig = ServerPortConfigStore.TryLoad(serverConfigPath, out ServerPortConfig? loadedFilePorts)
+    ? loadedFilePorts
+    : null;
+var appSettingsDefaults = new ServerPortConfig(
+    FtpPort: rawEngineOptions.FtpPort is >= 1 and <= 65_535 ? rawEngineOptions.FtpPort : 21,
+    ImplicitFtpsPort: rawEngineOptions.ImplicitFtpsPort is >= 1 and <= 65_535 ? rawEngineOptions.ImplicitFtpsPort.Value : 990,
+    ManagementPort: rawMgmtOptions.HttpsPort is >= 1 and <= 65_535 ? rawMgmtOptions.HttpsPort : 8443,
+    PasvMinPort: rawEngineOptions.PasvMinPort is >= 1 and <= 65_535 ? rawEngineOptions.PasvMinPort : 50000,
+    PasvMaxPort: rawEngineOptions.PasvMaxPort is >= 1 and <= 65_535 ? rawEngineOptions.PasvMaxPort : 50100);
+ServerPortResolutionResult resolvedPorts = ServerPortConfigStore.ResolveWithPriority(
+    cliFtpPort: cli.FtpPort,
+    cliImplicitFtpsPort: cli.ImplicitFtpsPort,
+    cliManagementPort: cli.ManagementPort,
+    cliPasvMinPort: cli.PasvMinPort,
+    cliPasvMaxPort: cli.PasvMaxPort,
+    fileConfig: filePortConfig,
+    appSettingsDefaults: appSettingsDefaults,
+    serverConfigFilePath: serverConfigPath);
+
+var engineOptions = rawEngineOptions with
+{
+    DataDirectory = effectiveDataDir,
+    FtpPort = resolvedPorts.Config.FtpPort,
+    ImplicitFtpsPort = resolvedPorts.Config.ImplicitFtpsPort,
+    PasvMinPort = resolvedPorts.Config.PasvMinPort,
+    PasvMaxPort = resolvedPorts.Config.PasvMaxPort,
+};
+var baseMgmtOptions = rawMgmtOptions with
+{
+    CertificatePath = resolvedMgmtCertPath,
+    HttpsPort = resolvedPorts.Config.ManagementPort,
+};
+
 (IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
-    await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, baseMgmtOptions.HttpsPort);
+    await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, resolvedPorts.Config.ManagementPort);
+if (resolvedPorts.HasExplicitManagementPortOverride)
+{
+    configuredMgmtPort = resolvedPorts.Config.ManagementPort;
+}
 
 ManagementBindResolution bindResolution = IpcTransportConfigurator.ResolveManagementEndpointsWithFallback(
     configuredBindAddresses,
@@ -108,7 +155,8 @@ WebApplication app = await BuildAndInitializeHostAsync(
     effectiveLogDir,
     effectiveContentRoot,
     hostingMode,
-    bindResolution);
+    bindResolution,
+    resolvedPorts);
 
 try
 {
@@ -131,8 +179,36 @@ catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureExceptio
         effectiveLogDir,
         effectiveContentRoot,
         hostingMode,
-        bindResolution);
-    await app.StartAsync();
+        bindResolution,
+        resolvedPorts);
+    try
+    {
+        await app.StartAsync();
+    }
+    catch (Exception fallbackEx) when (IsBindFailureException(fallbackEx))
+    {
+        string guidance = HostCli.FormatConsolePortConflictGuidance(
+            resolvedPorts.LoadedFromServerConfigFile,
+            fallbackEx.Message,
+            OperatingSystem.IsWindows());
+        app.Logger.LogCritical(fallbackEx, "{Guidance}", guidance);
+        await Console.Error.WriteLineAsync(guidance);
+        await app.DisposeAsync();
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+catch (Exception ex) when (IsBindFailureException(ex))
+{
+    string guidance = HostCli.FormatConsolePortConflictGuidance(
+        resolvedPorts.LoadedFromServerConfigFile,
+        ex.Message,
+        OperatingSystem.IsWindows());
+    app.Logger.LogCritical(ex, "{Guidance}", guidance);
+    await Console.Error.WriteLineAsync(guidance);
+    await app.DisposeAsync();
+    Environment.ExitCode = 1;
+    return;
 }
 
 IpcTransportConfigurator.ApplyLinuxSocketPermissions(ipcOptions);
@@ -202,7 +278,8 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     string defaultLogDir,
     string contentRoot,
     string hostingMode,
-    ManagementBindResolution bindResolution)
+    ManagementBindResolution bindResolution,
+    ServerPortResolutionResult resolvedPorts)
 {
     if (!Directory.Exists(dataDir))
     {
@@ -332,6 +409,31 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         }
         else
         {
+            var runtimeStoreInit = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
+            if (resolvedPorts.LoadedFromServerConfigFile)
+            {
+                string initialJson = ManagementResourceEndpoints.CreateInitialSettingsJsonFromPorts(resolvedPorts.Config);
+                db.Settings.Add(new JinraiFTPD.Infrastructure.Persistence.Entities.SettingEntity
+                {
+                    Key = "ftp.settings",
+                    Value = initialJson,
+                    Generation = 1,
+                });
+                await db.SaveChangesAsync();
+                runtimeStoreInit.Initialize(ManagementResourceEndpoints.BuildRuntimeSnapshot(initialJson, 1));
+            }
+            else
+            {
+                runtimeStoreInit.Initialize(ServerSettingsRuntimeSnapshot.CreateDefault() with
+                {
+                    ExplicitFtpsPort = resolvedPorts.Config.FtpPort,
+                    ImplicitFtpsPort = resolvedPorts.Config.ImplicitFtpsPort,
+                    ManagementHttpsPort = resolvedPorts.Config.ManagementPort,
+                    PasvPortMin = resolvedPorts.Config.PasvMinPort,
+                    PasvPortMax = resolvedPorts.Config.PasvMaxPort,
+                });
+            }
+
             ipBlockSvcForStartup?.UpdatePolicy(new IpBlockPolicyConfiguration(WhitelistEntries: [.. IpAddressCidrHelper.DefaultWhitelist]));
             sessionSvcForStartup.ConfigureSessionTimeout(0);
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(AdminConcurrentSessionPolicies.Allow);

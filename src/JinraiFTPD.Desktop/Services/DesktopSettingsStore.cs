@@ -7,6 +7,7 @@
 // ============================================================================
 
 using System.Text.Json;
+using JinraiFTPD.Core.Configuration;
 
 namespace JinraiFTPD.Desktop.Services;
 
@@ -37,26 +38,78 @@ public sealed class DesktopSettingsStore
     };
 
     private readonly string _filePath;
+    private readonly IReadOnlyList<string> _serverConfigCandidatePaths;
 
     /// <summary>
     /// [DesktopSettingsStore] 指定された保存先ファイルパス（省略時は既定の LocalApplicationData 配下）でストアを初期化します。
     /// </summary>
     /// <param name="filePath">設定ファイル <c>desktop-settings.json</c> のパス（null の場合は <c>%LOCALAPPDATA%/JinraiFTPD/desktop-settings.json</c>）。</param>
+    /// <param name="serverConfigCandidatePaths">ローカルサーバーの既定管理ポート解決に参照する <c>server-config.json</c> 候補パス一覧（null の場合は標準候補を使用）。</param>
     /// <remarks>
     /// 注意点：設定ファイルへの読み書き失敗時も例外でアプリを停止させない設計となっています。
     /// </remarks>
-    public DesktopSettingsStore(string? filePath = null)
+    public DesktopSettingsStore(string? filePath = null, IEnumerable<string>? serverConfigCandidatePaths = null)
     {
         if (!string.IsNullOrWhiteSpace(filePath))
         {
             _filePath = filePath;
+            _serverConfigCandidatePaths = serverConfigCandidatePaths is not null
+                ? serverConfigCandidatePaths.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray()
+                : [Path.Combine(Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? string.Empty, ServerPortConfigStore.FileName)];
         }
         else
         {
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _filePath = Path.Combine(localAppData, "JinraiFTPD", "desktop-settings.json");
+            _serverConfigCandidatePaths = serverConfigCandidatePaths is not null
+                ? serverConfigCandidatePaths.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray()
+                : GetDefaultServerConfigCandidatePaths();
         }
     }
+
+    /// <summary>
+    /// [GetDefaultServerConfigCandidatePaths] ローカル環境に保存された <c>server-config.json</c> の標準探索候補パス一覧を返します。
+    /// </summary>
+    /// <returns>探索順の候補ファイルパス一覧。</returns>
+    public static IReadOnlyList<string> GetDefaultServerConfigCandidatePaths()
+    {
+        string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        return
+        [
+            Path.Combine(Directory.GetCurrentDirectory(), "data", ServerPortConfigStore.FileName),
+            Path.Combine(AppContext.BaseDirectory, "data", ServerPortConfigStore.FileName),
+            Path.Combine(commonAppData, "JinraiFTPD", "data", ServerPortConfigStore.FileName),
+            ServerPortConfigStore.LinuxDefaultConfigPath,
+            Path.Combine("/var/lib/jinraiftpd", ServerPortConfigStore.FileName),
+        ];
+    }
+
+    /// <summary>
+    /// [ResolveDefaultLocalServerUrl] 候補パスから <c>server-config.json</c> を探索し、<c>ManagementPort</c> に追従したローカル接続 URL を返します。
+    /// </summary>
+    /// <param name="candidateConfigPaths">探索する <c>server-config.json</c> 候補パス（省略時は標準候補を使用）。</param>
+    /// <returns>設定が存在する場合は <c>https://localhost:&lt;ManagementPort&gt;</c>、存在しない場合は <see cref="DefaultServerUrl"/>。</returns>
+    public static string ResolveDefaultLocalServerUrl(IEnumerable<string>? candidateConfigPaths = null)
+    {
+        IEnumerable<string> candidates = candidateConfigPaths ?? GetDefaultServerConfigCandidatePaths();
+        foreach (string candidate in candidates)
+        {
+            if (ServerPortConfigStore.TryLoad(candidate, out ServerPortConfig? cfg)
+                && cfg is not null
+                && cfg.ManagementPort is >= 1 and <= 65_535)
+            {
+                return $"https://localhost:{cfg.ManagementPort}";
+            }
+        }
+
+        return DefaultServerUrl;
+    }
+
+    /// <summary>
+    /// [GetDefaultLocalServerUrl] このストアに構成された <c>server-config.json</c> 探索候補に基づき既定ローカル接続 URL を返します。
+    /// </summary>
+    /// <returns>ローカル接続先の既定 URL。</returns>
+    public string GetDefaultLocalServerUrl() => ResolveDefaultLocalServerUrl(_serverConfigCandidatePaths);
 
     /// <summary>
     /// [FilePath] 現在使用している設定ファイルパスを取得します。

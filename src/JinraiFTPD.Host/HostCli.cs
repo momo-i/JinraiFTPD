@@ -7,10 +7,12 @@
 // ============================================================================
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using JinraiFTPD.Core.Configuration;
 using JinraiFTPD.Infrastructure.Persistence;
 
 namespace JinraiFTPD.Host;
@@ -55,6 +57,9 @@ public enum HostCliMode
 
     /// <summary>OS サービスを停止するモード。</summary>
     ServiceStop = 11,
+
+    /// <summary>初回セットアップ（ポート設定・空きチェック・永続保存）を実行するモード。</summary>
+    Setup = 12,
 }
 
 /// <summary>
@@ -82,6 +87,9 @@ public enum HostCliHelpTopic
 
     /// <summary><c>service</c> サブコマンド群の詳細。</summary>
     Service = 6,
+
+    /// <summary><c>setup</c> サブコマンドの詳細。</summary>
+    Setup = 7,
 }
 
 /// <summary>
@@ -95,6 +103,13 @@ public enum HostCliHelpTopic
 /// <param name="ErrorMessage">解析エラー時のメッセージ。成功時は null。</param>
 /// <param name="ContentRoot"><c>--contentRoot</c> で明示指定されたアプリケーション基底ディレクトリパス。未指定時は null。</param>
 /// <param name="LogDir"><c>--log-dir</c> で上書きされた正規化済み絶対ログディレクトリパス。未指定時は null。</param>
+/// <param name="NonInteractive"><c>setup --non-interactive</c> が指定された場合 true。</param>
+/// <param name="FtpPort">CLI で指定された FTP 制御ポート番号。</param>
+/// <param name="ImplicitFtpsPort">CLI で指定された Implicit FTPS ポート番号。</param>
+/// <param name="ManagementPort">CLI で指定された管理 Web UI ポート番号。</param>
+/// <param name="PasvMinPort">CLI で指定された PASV 最小ポート番号。</param>
+/// <param name="PasvMaxPort">CLI で指定された PASV 最大ポート番号。</param>
+/// <param name="StartMode"><c>service install --start-mode</c> で指定された起動種別。</param>
 public sealed record HostCliParseResult(
     HostCliMode Mode,
     HostCliHelpTopic HelpTopic = HostCliHelpTopic.Root,
@@ -103,7 +118,14 @@ public sealed record HostCliParseResult(
     bool AssumeYes = false,
     string? ErrorMessage = null,
     string? ContentRoot = null,
-    string? LogDir = null);
+    string? LogDir = null,
+    bool NonInteractive = false,
+    int? FtpPort = null,
+    int? ImplicitFtpsPort = null,
+    int? ManagementPort = null,
+    int? PasvMinPort = null,
+    int? PasvMaxPort = null,
+    ServiceStartMode StartMode = ServiceStartMode.Auto);
 
 /// <summary>
 /// [HostCli] <c>JinraiFTPD.Host.exe</c> の CLI 引数パース、Usage / バージョン出力、および保守サブコマンド実行を統括する静的クラスです。
@@ -281,6 +303,16 @@ public static class HostCli
         if (headLower == "service")
         {
             return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+        }
+
+        if (headLower == "setup")
+        {
+            return ParseSetupCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+        }
+
+        if (IsPortOverrideOption(headLower))
+        {
+            return ParseRunServerPortFlags(tokens, dataDir, contentRoot, logDir);
         }
 
         return new HostCliParseResult(
@@ -523,6 +555,100 @@ public static class HostCli
     }
 
     /// <summary>
+    /// [IsUnderLinuxPackageInstallDir] Linux パッケージ導入先（<c>/opt/jinraiftpd</c>）配下からの起動かどうかを判定します。
+    /// </summary>
+    /// <param name="directoryPath">判定対象の実行ディレクトリパス。</param>
+    /// <returns><c>/opt/jinraiftpd</c> 配下の場合は true。</returns>
+    public static bool IsUnderLinuxPackageInstallDir(string? directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return false;
+        }
+
+        string normalized = directoryPath.Trim().Replace('\\', '/').TrimEnd('/') + "/";
+        return normalized.StartsWith("/opt/jinraiftpd/", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// [ResolveServerConfigPath] 永続設定ファイル（<c>server-config.json</c>）の保存・読込パスを優先順位に従って解決します。
+    /// </summary>
+    /// <param name="cliDataDir">CLI の <c>--data-dir</c> 指定値。</param>
+    /// <param name="effectiveDataDir">解決済みのデータディレクトリパス。</param>
+    /// <param name="isWindowsService">Windows サービスとして稼働中か。</param>
+    /// <param name="isSystemdService">Linux systemd 配下で稼働中か。</param>
+    /// <param name="appBaseDirectory">実行ファイル配置ディレクトリ。</param>
+    /// <param name="isWindowsOverride">テスト用 Windows 判定上書き。</param>
+    /// <param name="isLinuxOverride">テスト用 Linux 判定上書き。</param>
+    /// <param name="envDataDirOverride">テスト用 <c>JINRAIFTPD_DATA_DIR</c> 上書き。</param>
+    /// <param name="commonAppDataOverride">テスト用 CommonApplicationData パス上書き。</param>
+    /// <param name="programFilesOverride">テスト用 ProgramFiles パス上書き。</param>
+    /// <param name="programFilesX86Override">テスト用 ProgramFilesX86 パス上書き。</param>
+    /// <returns>解決済みの <c>server-config.json</c> パス。</returns>
+    public static string ResolveServerConfigPath(
+        string? cliDataDir,
+        string effectiveDataDir,
+        bool isWindowsService,
+        bool isSystemdService,
+        string? appBaseDirectory = null,
+        bool? isWindowsOverride = null,
+        bool? isLinuxOverride = null,
+        string? envDataDirOverride = null,
+        string? commonAppDataOverride = null,
+        string? programFilesOverride = null,
+        string? programFilesX86Override = null)
+    {
+        if (!string.IsNullOrWhiteSpace(cliDataDir))
+        {
+            return Path.Combine(Path.GetFullPath(cliDataDir), ServerPortConfigStore.FileName);
+        }
+
+        string? envDataDir = envDataDirOverride ?? Environment.GetEnvironmentVariable(DataDirEnvVarName);
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+        {
+            return Path.Combine(Path.GetFullPath(envDataDir.Trim()), ServerPortConfigStore.FileName);
+        }
+
+        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        bool isLinux = isLinuxOverride ?? OperatingSystem.IsLinux();
+        string baseDir = string.IsNullOrWhiteSpace(appBaseDirectory)
+            ? AppContext.BaseDirectory
+            : appBaseDirectory;
+
+        if (isLinux && (isSystemdService || IsUnderLinuxPackageInstallDir(baseDir)))
+        {
+            return ServerPortConfigStore.LinuxDefaultConfigPath;
+        }
+
+        if (isWindows && ShouldUseWindowsProgramDataDefault(
+            isWindows: true,
+            isWindowsService: isWindowsService,
+            baseDirectory: baseDir,
+            programFilesPath: programFilesOverride,
+            programFilesX86Path: programFilesX86Override))
+        {
+            return Path.Combine(GetWindowsProgramDataDataDirectory(commonAppDataOverride), ServerPortConfigStore.FileName);
+        }
+
+        return Path.Combine(Path.GetFullPath(effectiveDataDir), ServerPortConfigStore.FileName);
+    }
+
+    /// <summary>
+    /// [FormatConsolePortConflictGuidance] コンソール起動時のポート競合失敗に対する日本語エラーおよび <c>setup</c> 実行案内を生成します。
+    /// </summary>
+    /// <param name="serverConfigExists"><c>server-config.json</c> が既に存在する場合は true。</param>
+    /// <param name="detail">バインド失敗例外の詳細メッセージ。</param>
+    /// <param name="isWindows">Windows 環境の場合は true。</param>
+    /// <returns>利用者向けの案内を含むエラーメッセージ文字列。</returns>
+    public static string FormatConsolePortConflictGuidance(bool serverConfigExists, string detail, bool isWindows)
+    {
+        string setupCmd = isWindows ? "JinraiFTPD.Host.exe setup" : "JinraiFTPD.Host setup";
+        return serverConfigExists
+            ? $"ポート競合によりサーバーを起動できませんでした({detail})。他プロセスの待受状況を確認するか、'{setupCmd}' を実行してポート設定を見直してください。"
+            : $"ポート競合によりサーバーを起動できませんでした({detail})。初回セットアップを実行してポート設定を変更してください: {setupCmd}";
+    }
+
+    /// <summary>
     /// [ResolveEffectiveDataDirectory] CLI 引数と規定ディレクトリから実際に使用するデータディレクトリ（絶対パス）を解決します。
     /// </summary>
     /// <param name="cliDataDir"><see cref="HostCliParseResult.DataDir"/> で指定されたパス。未指定時は null。</param>
@@ -674,17 +800,39 @@ public static class HostCli
             case HostCliHelpTopic.Service:
                 sb.AppendLine("Usage:");
                 sb.AppendLine("  JinraiFTPD.Host.exe service status");
-                sb.AppendLine("  JinraiFTPD.Host.exe service install [--data-dir <パス>] [--log-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe service install [--start-mode auto|manual] [--data-dir <パス>] [--log-dir <パス>]");
                 sb.AppendLine("  JinraiFTPD.Host.exe service uninstall");
                 sb.AppendLine("  JinraiFTPD.Host.exe service start");
                 sb.AppendLine("  JinraiFTPD.Host.exe service stop");
                 sb.AppendLine();
                 sb.AppendLine("Subcommands:");
                 sb.AppendLine("  status      現在の OS サービス登録状態および稼働状態を表示");
-                sb.AppendLine("  install     OS サービス(Windows サービス / Linux systemd)として登録・自動起動有効化(要管理者権限)");
+                sb.AppendLine("  install     OS サービス(Windows サービス / Linux systemd)として登録(既定: --start-mode auto、要管理者権限)");
                 sb.AppendLine("  uninstall   OS サービスを停止し登録解除(データディレクトリは保持、要管理者権限)");
                 sb.AppendLine("  start       OS サービスを開始(要管理者権限)");
                 sb.AppendLine("  stop        OS サービスを停止(要管理者権限)");
+                sb.AppendLine();
+                sb.AppendLine("Options:");
+                sb.AppendLine("  --start-mode <auto|manual>  自動起動(auto)または手動起動(manual)を指定(既定: auto)");
+                break;
+
+            case HostCliHelpTopic.Setup:
+                sb.AppendLine("Usage:");
+                sb.AppendLine("  JinraiFTPD.Host.exe setup [--data-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe setup --non-interactive [--ftp-port <N>] [--ftps-port <N>] [--mgmt-port <N>] [--pasv-min <N>] [--pasv-max <N>] [--data-dir <パス>]");
+                sb.AppendLine();
+                sb.AppendLine("説明:");
+                sb.AppendLine("  FTP / FTPS / 管理 Web UI / PASV ポートを設定し、空きポートチェックの上で server-config.json へ永続保存します。");
+                sb.AppendLine();
+                sb.AppendLine("Options:");
+                sb.AppendLine("  --non-interactive   対話プロンプトを省略し引数および既定値で即時保存します");
+                sb.AppendLine("  --ftp-port <1-65535>    FTP 制御ポート番号(既定: 21)");
+                sb.AppendLine("  --ftps-port <1-65535>   Implicit FTPS ポート番号(既定: 990)");
+                sb.AppendLine("  --mgmt-port <1-65535>   管理 Web UI ポート番号(既定: 8443)");
+                sb.AppendLine("  --pasv-min <1-65535>    PASV 最小ポート番号(既定: 50000)");
+                sb.AppendLine("  --pasv-max <1-65535>    PASV 最大ポート番号(既定: 50100)");
+                sb.AppendLine("  --data-dir <パス>       設定ファイルおよび DB 保存先ディレクトリを上書き指定");
+                sb.AppendLine("  -h, --help              このヘルプを表示します");
                 break;
 
             default:
@@ -696,6 +844,7 @@ public static class HostCli
                 sb.AppendLine();
                 sb.AppendLine("Commands:");
                 sb.AppendLine("  (引数なし / --data-dir のみ)    JinraiFTPD サーバー本体（管理 API・FTP/FTPS エンジン）を起動");
+                sb.AppendLine("  setup [options]                 初回セットアップウィザード(ポート設定・空き確認・設定保存)を実行");
                 sb.AppendLine("  help [command]                  CLI ヘルプまたは指定コマンドの Usage を表示");
                 sb.AppendLine("  version                         JinraiFTPD / .NET / Rust エンジンのバージョンを表示");
                 sb.AppendLine("  service <status|install|...>    OS サービス(Windows サービス / systemd)を管理");
@@ -777,6 +926,9 @@ public static class HostCli
     /// <param name="stderr">標準エラー出力先。省略時は <see cref="Console.Error"/>。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <param name="serviceManager">テスト用に差し替え可能な OS サービス管理マネージャー。</param>
+    /// <param name="serverConfigPath">テストまたはホスト解決済みの <c>server-config.json</c> パス。</param>
+    /// <param name="setupHandler">テスト用に差し替え可能な <see cref="SetupCommandHandler"/>。</param>
+    /// <param name="setupReadLine">対話 <c>setup</c> 用入力デリゲート。</param>
     /// <returns>終了コード（0 または 1）。</returns>
     public static async Task<int> ExecuteAsync(
         HostCliParseResult parsed,
@@ -789,7 +941,10 @@ public static class HostCli
         TextWriter? stdout = null,
         TextWriter? stderr = null,
         CancellationToken ct = default,
-        OsServiceManager? serviceManager = null)
+        OsServiceManager? serviceManager = null,
+        string? serverConfigPath = null,
+        SetupCommandHandler? setupHandler = null,
+        Func<string, string?>? setupReadLine = null)
     {
         TextWriter outWriter = stdout ?? Console.Out;
         TextWriter errWriter = stderr ?? Console.Error;
@@ -839,7 +994,26 @@ public static class HostCli
                     outWriter,
                     errWriter,
                     ct,
-                    parsed.LogDir);
+                    parsed.LogDir,
+                    parsed.StartMode);
+
+            case HostCliMode.Setup:
+            {
+                string resolvedConfigPath = !string.IsNullOrWhiteSpace(serverConfigPath)
+                    ? Path.GetFullPath(serverConfigPath)
+                    : ResolveServerConfigPath(
+                        parsed.DataDir,
+                        ResolveEffectiveDataDirectory(parsed.DataDir),
+                        isWindowsService: false,
+                        isSystemdService: false);
+                return await (setupHandler ?? new SetupCommandHandler()).ExecuteAsync(
+                    parsed,
+                    resolvedConfigPath,
+                    outWriter,
+                    errWriter,
+                    setupReadLine,
+                    ct);
+            }
 
             default:
                 return 0;
@@ -868,6 +1042,11 @@ public static class HostCli
         if (target1 == "service")
         {
             return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Service, dataDir);
+        }
+
+        if (target1 == "setup")
+        {
+            return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Setup, dataDir);
         }
 
         if (target1 == "admin")
@@ -970,23 +1149,321 @@ public static class HostCli
                 ErrorMessage: $"未知の service サブコマンド '{subRaw}' です（status / install / uninstall / start / stop のみ対応）。");
         }
 
-        if (tokens.Count > 2)
+        ServiceStartMode startMode = ServiceStartMode.Auto;
+        for (int i = 2; i < tokens.Count; i++)
         {
-            if (tokens.Skip(2).Any(opt =>
-                string.Equals(opt.Trim(), "-h", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(opt.Trim(), "--help", StringComparison.OrdinalIgnoreCase)))
+            string opt = tokens[i].Trim();
+            if (string.Equals(opt, "-h", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(opt, "--help", StringComparison.OrdinalIgnoreCase))
             {
                 return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Service, dataDir);
+            }
+
+            if (mode == HostCliMode.ServiceInstall && string.Equals(opt, "--start-mode", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= tokens.Count || string.IsNullOrWhiteSpace(tokens[i + 1]) || tokens[i + 1].StartsWith('-'))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Service,
+                        dataDir,
+                        ErrorMessage: "--start-mode には auto または manual を指定してください。");
+                }
+
+                if (!TryParseStartMode(tokens[++i], out startMode))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Service,
+                        dataDir,
+                        ErrorMessage: $"--start-mode の値 '{tokens[i]}' が不正です(auto または manual のみ指定可)。");
+                }
+
+                continue;
+            }
+
+            if (mode == HostCliMode.ServiceInstall && opt.StartsWith("--start-mode=", StringComparison.OrdinalIgnoreCase))
+            {
+                string rawVal = opt["--start-mode=".Length..].Trim();
+                if (!TryParseStartMode(rawVal, out startMode))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Service,
+                        dataDir,
+                        ErrorMessage: $"--start-mode= の値 '{rawVal}' が不正です(auto または manual のみ指定可)。");
+                }
+
+                continue;
             }
 
             return new HostCliParseResult(
                 HostCliMode.Error,
                 HostCliHelpTopic.Service,
                 dataDir,
-                ErrorMessage: $"未知のオプション '{tokens[2].Trim()}' です。");
+                ErrorMessage: $"未知のオプション '{opt}' です。");
         }
 
-        return new HostCliParseResult(mode.Value, HostCliHelpTopic.Service, dataDir);
+        return new HostCliParseResult(mode.Value, HostCliHelpTopic.Service, dataDir, StartMode: startMode);
+    }
+
+    private static bool TryParseStartMode(string? raw, out ServiceStartMode startMode)
+    {
+        if (string.Equals(raw?.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            startMode = ServiceStartMode.Auto;
+            return true;
+        }
+
+        if (string.Equals(raw?.Trim(), "manual", StringComparison.OrdinalIgnoreCase))
+        {
+            startMode = ServiceStartMode.Manual;
+            return true;
+        }
+
+        startMode = ServiceStartMode.Auto;
+        return false;
+    }
+
+    private static HostCliParseResult ParseSetupCommand(List<string> tokens, string? dataDir)
+    {
+        bool nonInteractive = false;
+        int? ftpPort = null;
+        int? ftpsPort = null;
+        int? mgmtPort = null;
+        int? pasvMin = null;
+        int? pasvMax = null;
+
+        for (int i = 1; i < tokens.Count; i++)
+        {
+            string opt = tokens[i].Trim();
+            if (string.Equals(opt, "-h", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(opt, "--help", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Setup, dataDir);
+            }
+
+            if (string.Equals(opt, "--non-interactive", StringComparison.OrdinalIgnoreCase))
+            {
+                nonInteractive = true;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--ftp-port", out int? parsedFtp, out string? ftpErr))
+            {
+                if (ftpErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Setup, dataDir, ErrorMessage: ftpErr);
+                }
+
+                ftpPort = parsedFtp;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--ftps-port", out int? parsedFtps, out string? ftpsErr))
+            {
+                if (ftpsErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Setup, dataDir, ErrorMessage: ftpsErr);
+                }
+
+                ftpsPort = parsedFtps;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--mgmt-port", out int? parsedMgmt, out string? mgmtErr))
+            {
+                if (mgmtErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Setup, dataDir, ErrorMessage: mgmtErr);
+                }
+
+                mgmtPort = parsedMgmt;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--pasv-min", out int? parsedPasvMin, out string? minErr))
+            {
+                if (minErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Setup, dataDir, ErrorMessage: minErr);
+                }
+
+                pasvMin = parsedPasvMin;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--pasv-max", out int? parsedPasvMax, out string? maxErr))
+            {
+                if (maxErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Setup, dataDir, ErrorMessage: maxErr);
+                }
+
+                pasvMax = parsedPasvMax;
+                continue;
+            }
+
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Setup,
+                dataDir,
+                ErrorMessage: $"未知のオプション '{opt}' です。");
+        }
+
+        return new HostCliParseResult(
+            HostCliMode.Setup,
+            HostCliHelpTopic.Setup,
+            dataDir,
+            NonInteractive: nonInteractive,
+            FtpPort: ftpPort,
+            ImplicitFtpsPort: ftpsPort,
+            ManagementPort: mgmtPort,
+            PasvMinPort: pasvMin,
+            PasvMaxPort: pasvMax);
+    }
+
+    private static HostCliParseResult ParseRunServerPortFlags(
+        List<string> tokens,
+        string? dataDir,
+        string? contentRoot,
+        string? logDir)
+    {
+        int? ftpPort = null;
+        int? ftpsPort = null;
+        int? mgmtPort = null;
+        int? pasvMin = null;
+        int? pasvMax = null;
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            string opt = tokens[i].Trim();
+            if (TryConsumePortOption(tokens, ref i, opt, "--ftp-port", out int? parsedFtp, out string? ftpErr))
+            {
+                if (ftpErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Root, dataDir, ErrorMessage: ftpErr, ContentRoot: contentRoot, LogDir: logDir);
+                }
+
+                ftpPort = parsedFtp;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--ftps-port", out int? parsedFtps, out string? ftpsErr))
+            {
+                if (ftpsErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Root, dataDir, ErrorMessage: ftpsErr, ContentRoot: contentRoot, LogDir: logDir);
+                }
+
+                ftpsPort = parsedFtps;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--mgmt-port", out int? parsedMgmt, out string? mgmtErr))
+            {
+                if (mgmtErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Root, dataDir, ErrorMessage: mgmtErr, ContentRoot: contentRoot, LogDir: logDir);
+                }
+
+                mgmtPort = parsedMgmt;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--pasv-min", out int? parsedPasvMin, out string? minErr))
+            {
+                if (minErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Root, dataDir, ErrorMessage: minErr, ContentRoot: contentRoot, LogDir: logDir);
+                }
+
+                pasvMin = parsedPasvMin;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--pasv-max", out int? parsedPasvMax, out string? maxErr))
+            {
+                if (maxErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Root, dataDir, ErrorMessage: maxErr, ContentRoot: contentRoot, LogDir: logDir);
+                }
+
+                pasvMax = parsedPasvMax;
+                continue;
+            }
+
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Root,
+                dataDir,
+                ErrorMessage: $"未知のコマンドまたはオプション '{opt}' です。",
+                ContentRoot: contentRoot,
+                LogDir: logDir);
+        }
+
+        return new HostCliParseResult(
+            HostCliMode.RunServer,
+            HostCliHelpTopic.Root,
+            DataDir: dataDir,
+            ContentRoot: contentRoot,
+            LogDir: logDir,
+            FtpPort: ftpPort,
+            ImplicitFtpsPort: ftpsPort,
+            ManagementPort: mgmtPort,
+            PasvMinPort: pasvMin,
+            PasvMaxPort: pasvMax);
+    }
+
+    private static bool IsPortOverrideOption(string tokenLower) =>
+        tokenLower is "--ftp-port" or "--ftps-port" or "--mgmt-port" or "--pasv-min" or "--pasv-max"
+        || tokenLower.StartsWith("--ftp-port=", StringComparison.Ordinal)
+        || tokenLower.StartsWith("--ftps-port=", StringComparison.Ordinal)
+        || tokenLower.StartsWith("--mgmt-port=", StringComparison.Ordinal)
+        || tokenLower.StartsWith("--pasv-min=", StringComparison.Ordinal)
+        || tokenLower.StartsWith("--pasv-max=", StringComparison.Ordinal);
+
+    private static bool TryConsumePortOption(
+        List<string> tokens,
+        ref int index,
+        string opt,
+        string optionName,
+        out int? parsedPort,
+        out string? errorMessage)
+    {
+        parsedPort = null;
+        errorMessage = null;
+        string prefix = optionName + "=";
+        string? rawValue = null;
+
+        if (string.Equals(opt, optionName, StringComparison.OrdinalIgnoreCase))
+        {
+            if (index + 1 >= tokens.Count || string.IsNullOrWhiteSpace(tokens[index + 1]))
+            {
+                errorMessage = $"{optionName} にはポート番号(1〜65535)を指定してください。";
+                return true;
+            }
+
+            rawValue = tokens[++index].Trim();
+        }
+        else if (opt.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            rawValue = opt[prefix.Length..].Trim();
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!int.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out int port)
+            || port is < 1 or > 65_535)
+        {
+            errorMessage = $"{optionName} のポート番号 '{rawValue}' が不正です(1〜65535 の整数で指定してください)。";
+            return true;
+        }
+
+        parsedPort = port;
+        return true;
     }
 
     /// <summary>

@@ -3344,6 +3344,27 @@ public static class ManagementResourceEndpoints
         }
     }
 
+    /// <summary>
+    /// [CreateInitialSettingsJsonFromPorts] 初回セットアップ済みのポート構成から <c>ftp.settings</c> 初期 JSON を生成します。
+    /// </summary>
+    /// <param name="ports">初期適用するポート構成。</param>
+    /// <returns>シリアライズ済み <c>ftp.settings</c> JSON 文字列。</returns>
+    public static string CreateInitialSettingsJsonFromPorts(JinraiFTPD.Core.Configuration.ServerPortConfig ports)
+    {
+        ArgumentNullException.ThrowIfNull(ports);
+        ServerSettingsUpdateRequest initial = NormalizeSettingsRequest(CreateDefaultSettingsRequest() with
+        {
+            FtpPort = ports.FtpPort,
+            ExplicitFtpsPort = ports.FtpPort,
+            ImplicitFtpsPort = ports.ImplicitFtpsPort,
+            ManagementHttpsPort = ports.ManagementPort,
+            ManagementPort = ports.ManagementPort,
+            PasvPortMin = ports.PasvMinPort,
+            PasvPortMax = ports.PasvMaxPort,
+        });
+        return JsonSerializer.Serialize(initial);
+    }
+
     private static ServerSettingsUpdateRequest CreateDefaultSettingsRequest() => new(
         FtpPort: 21,
         ImplicitFtpsPort: 990,

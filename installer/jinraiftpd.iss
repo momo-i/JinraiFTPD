@@ -51,16 +51,40 @@ japanese.CompServerDesc=JinraiFTPD サーバー本体(Host / Engine / Web 管理
 english.CompServerDesc=JinraiFTPD Server (Host / Engine / Web Management UI)
 japanese.CompDesktopDesc=JinraiFTPD デスクトップ管理アプリ(JinraiFTPD.Desktop)
 english.CompDesktopDesc=JinraiFTPD Desktop Management App (JinraiFTPD.Desktop)
-japanese.TaskInstallService=Windows サービスとして登録し、自動起動する
-english.TaskInstallService=Register and auto-start as a Windows Service
-japanese.TaskAllowFirewall=Windows ファイアウォールで FTPS ポート(21, 990, 50000-50100)を許可する
-english.TaskAllowFirewall=Allow FTPS ports (21, 990, 50000-50100) in Windows Firewall
+japanese.TaskRegisterService=Windows サービスとして登録する
+english.TaskRegisterService=Register as a Windows Service
+japanese.TaskAutoStartService=Windows 起動時にサービスを自動起動し、インストール直後に開始する
+english.TaskAutoStartService=Auto-start service on Windows boot and start immediately after installation
+japanese.TaskAllowFirewall=Windows ファイアウォールで FTPS ポートを許可する
+english.TaskAllowFirewall=Allow configured FTPS ports in Windows Firewall
 japanese.TaskCreateDesktopIcon=デスクトップに管理アプリのショートカットを作成する
 english.TaskCreateDesktopIcon=Create a desktop shortcut for the Desktop Management App
 japanese.StoppingServiceStatus=既存の JinraiFTPD Windows サービスを停止しています...
 english.StoppingServiceStatus=Stopping existing JinraiFTPD Windows Service...
-japanese.InstallingServiceStatus=JinraiFTPD Windows サービスを登録・起動しています...
-english.InstallingServiceStatus=Installing and starting JinraiFTPD Windows Service...
+japanese.SavingConfigStatus=初回ポート設定を保存しています...
+english.SavingConfigStatus=Saving initial port configuration...
+japanese.InstallingServiceStatus=JinraiFTPD Windows サービスを登録しています...
+english.InstallingServiceStatus=Registering JinraiFTPD Windows Service...
+japanese.StartingServiceStatus=JinraiFTPD Windows サービスを開始しています...
+english.StartingServiceStatus=Starting JinraiFTPD Windows Service...
+japanese.PortPageTitle=ポート設定(初回セットアップ)
+english.PortPageTitle=Port Configuration (Initial Setup)
+japanese.PortPageSubtitle=FTP / FTPS サーバーおよび管理 Web UI が使用する待受ポートを設定します。
+english.PortPageSubtitle=Configure listening ports for the FTP/FTPS server and Management Web UI.
+japanese.PortPageDesc=既存サービスと競合しない場合は既定値のまま「次へ」をクリックしてください。PASV 範囲は「開始-終了」形式で入力します(例: 50000-50100)。
+english.PortPageDesc=Keep defaults unless ports conflict with existing services. Specify PASV range as "min-max" (e.g., 50000-50100).
+japanese.PortLabelFtp=FTP 制御ポート(既定: 21):
+english.PortLabelFtp=FTP Control Port (default: 21):
+japanese.PortLabelFtps=Implicit FTPS ポート(既定: 990):
+english.PortLabelFtps=Implicit FTPS Port (default: 990):
+japanese.PortLabelMgmt=管理 Web UI ポート(既定: 8443):
+english.PortLabelMgmt=Management Web UI Port (default: 8443):
+japanese.PortLabelPasv=PASV ポート範囲(既定: 50000-50100):
+english.PortLabelPasv=PASV Port Range (default: 50000-50100):
+japanese.LaunchWebUiDesc=ブラウザで Web 管理 UI を開く
+english.LaunchWebUiDesc=Open Web Management UI in browser
+japanese.LaunchDesktopDesc=デスクトップ管理アプリを起動する
+english.LaunchDesktopDesc=Launch Desktop Management App
 
 [Types]
 Name: "full"; Description: "Full installation"
@@ -72,7 +96,8 @@ Name: "server"; Description: "{cm:CompServerDesc}"; Types: full compact custom; 
 Name: "desktop"; Description: "{cm:CompDesktopDesc}"; Types: full
 
 [Tasks]
-Name: "installservice"; Description: "{cm:TaskInstallService}"; Components: server
+Name: "service"; Description: "{cm:TaskRegisterService}"; Components: server
+Name: "service\autostart"; Description: "{cm:TaskAutoStartService}"; Components: server
 Name: "firewall"; Description: "{cm:TaskAllowFirewall}"; Components: server; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:TaskCreateDesktopIcon}"; Components: desktop; Flags: unchecked
 
@@ -94,12 +119,16 @@ Name: "{group}\{cm:UninstallProgram,JinraiFTPD}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: installservice; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Tasks: installservice; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "setup --non-interactive --ftp-port {code:GetFtpPort} --ftps-port {code:GetFtpsPort} --mgmt-port {code:GetMgmtPort} --pasv-min {code:GetPasvMinPort} --pasv-max {code:GetPasvMaxPort} --data-dir ""{commonappdata}\JinraiFTPD\data"""; Check: ShouldRunInitialSetup; StatusMsg: "{cm:SavingConfigStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode auto --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service\autostart; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Tasks: service\autostart; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode manual --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service and not service\autostart; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Control"""; Tasks: firewall; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Control"" dir=in action=allow protocol=TCP localport=21,990"; Tasks: firewall; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Control"" dir=in action=allow protocol=TCP localport={code:GetFirewallControlPorts}"; Tasks: firewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Passive"""; Tasks: firewall; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport=50000-50100"; Tasks: firewall; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport={code:GetFirewallPasvRange}"; Tasks: firewall; Flags: runhidden waituntilterminated
+Filename: "{code:GetWebUiUrl}"; Description: "{cm:LaunchWebUiDesc}"; Check: IsServiceAutoStartSelected; Flags: postinstall shellexec skipifsilent
+Filename: "{app}\JinraiFTPD.Desktop.exe"; Description: "{cm:LaunchDesktopDesc}"; Components: desktop; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
 Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service uninstall"; RunOnceId: "UninstallJinraiFTPDService"; Flags: runhidden waituntilterminated
@@ -126,6 +155,15 @@ type
     dwCheckPoint: DWORD;
     dwWaitHint: DWORD;
   end;
+
+var
+  PortConfigPage: TInputQueryWizardPage;
+  ExistingServerConfigFound: Boolean;
+  SelectedFtpPort: Integer;
+  SelectedFtpsPort: Integer;
+  SelectedMgmtPort: Integer;
+  SelectedPasvMin: Integer;
+  SelectedPasvMax: Integer;
 
 function OpenSCManagerW(lpMachineName: string; lpDatabaseName: string; dwDesiredAccess: DWORD): THandle;
   external 'OpenSCManagerW@advapi32.dll stdcall';
@@ -218,6 +256,299 @@ begin
     Exec(ExpandConstant('{sys}\sc.exe'), 'delete JinraiFTPD', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Sleep(500);
   end;
+end;
+
+function TryParsePortString(const Raw: string; var Port: Integer): Boolean;
+var
+  S: string;
+  I: Integer;
+  Parsed: Integer;
+begin
+  Result := False;
+  S := Trim(Raw);
+  if (Length(S) = 0) or (Length(S) > 5) then
+    Exit;
+
+  for I := 1 to Length(S) do
+  begin
+    if (S[I] < '0') or (S[I] > '9') then
+      Exit;
+  end;
+
+  Parsed := StrToIntDef(S, 0);
+  if (Parsed < 1) or (Parsed > 65535) then
+    Exit;
+
+  Port := Parsed;
+  Result := True;
+end;
+
+function TryParsePasvRangeString(const Raw: string; var MinPort, MaxPort: Integer): Boolean;
+var
+  S: string;
+  DashPos: Integer;
+  MinStr, MaxStr: string;
+begin
+  Result := False;
+  S := Trim(Raw);
+  DashPos := Pos('-', S);
+  if DashPos <= 1 then
+    Exit;
+
+  MinStr := Copy(S, 1, DashPos - 1);
+  MaxStr := Copy(S, DashPos + 1, Length(S) - DashPos);
+  if not TryParsePortString(MinStr, MinPort) then
+    Exit;
+  if not TryParsePortString(MaxStr, MaxPort) then
+    Exit;
+  if MinPort > MaxPort then
+    Exit;
+
+  Result := True;
+end;
+
+function ReadManagementPortFromServerConfig: Integer;
+var
+  CfgPath: string;
+  RawAnsi: AnsiString;
+  TextLower: string;
+  KeyPos, ColonPos, NumStart, NumEnd: Integer;
+  NumStr: string;
+  Parsed: Integer;
+begin
+  Result := 8443;
+  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  if not FileExists(CfgPath) then
+    Exit;
+  if not LoadStringFromFile(CfgPath, RawAnsi) then
+    Exit;
+
+  TextLower := Lowercase(String(RawAnsi));
+  KeyPos := Pos('"managementport"', TextLower);
+  if KeyPos <= 0 then
+    Exit;
+
+  ColonPos := Pos(':', Copy(TextLower, KeyPos, Length(TextLower) - KeyPos + 1));
+  if ColonPos <= 0 then
+    Exit;
+
+  NumStart := KeyPos + ColonPos;
+  while (NumStart <= Length(TextLower)) and not ((TextLower[NumStart] >= '0') and (TextLower[NumStart] <= '9')) do
+    NumStart := NumStart + 1;
+
+  NumEnd := NumStart;
+  while (NumEnd <= Length(TextLower)) and (TextLower[NumEnd] >= '0') and (TextLower[NumEnd] <= '9') do
+    NumEnd := NumEnd + 1;
+
+  if NumEnd > NumStart then
+  begin
+    NumStr := Copy(TextLower, NumStart, NumEnd - NumStart);
+    if TryParsePortString(NumStr, Parsed) then
+      Result := Parsed;
+  end;
+end;
+
+function IsTcpPortInUse(const Port: Integer): Boolean;
+var
+  PsScript: string;
+  PsArgs: string;
+  ResultCode: Integer;
+begin
+  Result := False;
+  PsScript :=
+    'try { ' +
+    '  $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, ' + IntToStr(Port) + '); ' +
+    '  $l.ExclusiveAddressUse = $true; ' +
+    '  $l.Start(); $l.Stop(); ' +
+    '  if ([System.Net.Sockets.Socket]::OSSupportsIPv6) { ' +
+    '    $l6 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Any, ' + IntToStr(Port) + '); ' +
+    '    $l6.Server.DualMode = $false; $l6.ExclusiveAddressUse = $true; ' +
+    '    $l6.Start(); $l6.Stop(); ' +
+    '  }; ' +
+    '  exit 0 ' +
+    '} catch { exit 1 }';
+  PsArgs := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + PsScript + '"';
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Result := (ResultCode <> 0);
+  end;
+end;
+
+procedure InitializeWizard;
+var
+  CfgPath: string;
+begin
+  SelectedFtpPort := 21;
+  SelectedFtpsPort := 990;
+  SelectedMgmtPort := 8443;
+  SelectedPasvMin := 50000;
+  SelectedPasvMax := 50100;
+
+  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  ExistingServerConfigFound := FileExists(CfgPath);
+  if ExistingServerConfigFound then
+  begin
+    SelectedMgmtPort := ReadManagementPortFromServerConfig;
+  end;
+
+  PortConfigPage := CreateInputQueryPage(
+    wpSelectComponents,
+    ExpandConstant('{cm:PortPageTitle}'),
+    ExpandConstant('{cm:PortPageSubtitle}'),
+    ExpandConstant('{cm:PortPageDesc}'));
+  PortConfigPage.Add(ExpandConstant('{cm:PortLabelFtp}'), False);
+  PortConfigPage.Add(ExpandConstant('{cm:PortLabelFtps}'), False);
+  PortConfigPage.Add(ExpandConstant('{cm:PortLabelMgmt}'), False);
+  PortConfigPage.Add(ExpandConstant('{cm:PortLabelPasv}'), False);
+
+  PortConfigPage.Values[0] := '21';
+  PortConfigPage.Values[1] := '990';
+  PortConfigPage.Values[2] := '8443';
+  PortConfigPage.Values[3] := '50000-50100';
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PortConfigPage <> nil) and (PageID = PortConfigPage.ID) and ExistingServerConfigFound;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  FtpP, FtpsP, MgmtP, PasvMinP, PasvMaxP: Integer;
+  CheckPorts: array[0..2] of Integer;
+  Idx: Integer;
+  Msg: string;
+begin
+  Result := True;
+  if (PortConfigPage = nil) or (CurPageID <> PortConfigPage.ID) then
+    Exit;
+
+  if not TryParsePortString(PortConfigPage.Values[0], FtpP) then
+  begin
+    MsgBox('FTP 制御ポートには 1〜65535 の整数を指定してください。', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+
+  if not TryParsePortString(PortConfigPage.Values[1], FtpsP) then
+  begin
+    MsgBox('Implicit FTPS ポートには 1〜65535 の整数を指定してください。', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+
+  if not TryParsePortString(PortConfigPage.Values[2], MgmtP) then
+  begin
+    MsgBox('管理 Web UI ポートには 1〜65535 の整数を指定してください。', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+
+  if not TryParsePasvRangeString(PortConfigPage.Values[3], PasvMinP, PasvMaxP) then
+  begin
+    MsgBox('PASV ポート範囲は "開始-終了" 形式(例: 50000-50100、1〜65535、開始 <= 終了)で指定してください。', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+
+  if (FtpP = FtpsP) or (FtpP = MgmtP) or (FtpsP = MgmtP) then
+  begin
+    MsgBox('FTP 制御ポート・Implicit FTPS ポート・管理 Web UI ポートに同じ番号は指定できません。', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+
+  if ((FtpP >= PasvMinP) and (FtpP <= PasvMaxP)) or
+     ((FtpsP >= PasvMinP) and (FtpsP <= PasvMaxP)) or
+     ((MgmtP >= PasvMinP) and (MgmtP <= PasvMaxP)) then
+  begin
+    MsgBox('FTP / FTPS / 管理 Web UI ポートが PASV ポート範囲と重複しています。', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+
+  CheckPorts[0] := FtpP;
+  CheckPorts[1] := FtpsP;
+  CheckPorts[2] := MgmtP;
+  for Idx := 0 to 2 do
+  begin
+    if IsTcpPortInUse(CheckPorts[Idx]) then
+    begin
+      if ActiveLanguage = 'english' then
+        Msg := 'Port ' + IntToStr(CheckPorts[Idx]) + ' is already in use by another program. Do you want to change to another port? (Choose "No" to continue anyway.)'
+      else
+        Msg := 'ポート ' + IntToStr(CheckPorts[Idx]) + ' はすでに他のプログラムで使用されています。別のポートに変更しますか？(「いいえ」を選ぶとこのまま続行します)';
+      if MsgBox(Msg, mbConfirmation, MB_YESNO) = IDYES then
+      begin
+        Result := False;
+        Exit;
+      end;
+    end;
+  end;
+
+  SelectedFtpPort := FtpP;
+  SelectedFtpsPort := FtpsP;
+  SelectedMgmtPort := MgmtP;
+  SelectedPasvMin := PasvMinP;
+  SelectedPasvMax := PasvMaxP;
+end;
+
+function ShouldRunInitialSetup: Boolean;
+begin
+  Result := not ExistingServerConfigFound;
+end;
+
+function IsServiceAutoStartSelected: Boolean;
+begin
+  Result := WizardIsTaskSelected('service\autostart');
+end;
+
+function GetFtpPort(Param: string): string;
+begin
+  Result := IntToStr(SelectedFtpPort);
+end;
+
+function GetFtpsPort(Param: string): string;
+begin
+  Result := IntToStr(SelectedFtpsPort);
+end;
+
+function GetMgmtPort(Param: string): string;
+begin
+  Result := IntToStr(SelectedMgmtPort);
+end;
+
+function GetPasvMinPort(Param: string): string;
+begin
+  Result := IntToStr(SelectedPasvMin);
+end;
+
+function GetPasvMaxPort(Param: string): string;
+begin
+  Result := IntToStr(SelectedPasvMax);
+end;
+
+function GetFirewallControlPorts(Param: string): string;
+begin
+  Result := IntToStr(SelectedFtpPort) + ',' + IntToStr(SelectedFtpsPort);
+end;
+
+function GetFirewallPasvRange(Param: string): string;
+begin
+  Result := IntToStr(SelectedPasvMin) + '-' + IntToStr(SelectedPasvMax);
+end;
+
+function GetWebUiUrl(Param: string): string;
+var
+  Port: Integer;
+begin
+  if ExistingServerConfigFound then
+    Port := ReadManagementPortFromServerConfig
+  else
+    Port := SelectedMgmtPort;
+  if (Port < 1) or (Port > 65535) then
+    Port := 8443;
+  Result := 'https://localhost:' + IntToStr(Port) + '/';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
