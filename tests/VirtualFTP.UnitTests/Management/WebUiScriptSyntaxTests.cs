@@ -285,6 +285,17 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function loadBackupFiles(");
         combined.Should().Contain("async function confirmPruneBackupFiles(");
         combined.Should().Contain("function proceedSelectedServerBackupToRestore(");
+
+        // メンテナンスモード(ドレイン) & グレースフル停止(グローバルバナー・SCR-010 パネル)
+        html.Should().Contain("id=\"global-maintenance-banner\"");
+        html.Should().Contain("id=\"dash-maintenance-card\"");
+        html.Should().Contain("id=\"maint-shutdown-confirm-box\"");
+        html.Should().Contain("id=\"maint-shutdown-notice\"");
+        combined.Should().Contain("function updateGlobalMaintenanceBanner(");
+        combined.Should().Contain("async function loadMaintenanceStatus(");
+        combined.Should().Contain("async function confirmEnableMaintenanceMode(");
+        combined.Should().Contain("async function disableMaintenanceMode(");
+        combined.Should().Contain("async function confirmGracefulShutdown(");
     }
 
     /// <summary>

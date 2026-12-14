@@ -2797,6 +2797,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _apiClient.SetBearerToken(null);
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
+        ResetMaintenanceUiOnLogout();
         IsAuthenticated = false;
         IsServerConnected = true;
         IsConnectionLost = false;
@@ -3015,6 +3016,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsInitialized = false;
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
+        ResetMaintenanceUiOnLogout();
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
         LoginNoticeMessage = string.Empty;
@@ -3060,7 +3062,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
 
             bool wasDisconnected = IsConnectionLost || !IsServerConnected;
-            await InvokeOnUiThreadAsync(() => ApplyHealthDisplay(true, health.IsEngineConnected));
+            await InvokeOnUiThreadAsync(() =>
+            {
+                ApplyHealthDisplay(true, health.IsEngineConnected);
+                ApplyHealthMaintenanceBanner(health);
+            });
 
             if (!wasDisconnected)
             {
@@ -3198,6 +3204,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         PendingMfaToken = null;
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
+        ResetMaintenanceUiOnLogout();
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
         LoginNoticeMessage = string.Empty;
@@ -3222,6 +3229,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await _apiClient.LogoutAsync();
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
+        ResetMaintenanceUiOnLogout();
         IsAuthenticated = false;
         IsServerConnected = true;
         IsInitialized = true;
@@ -5295,6 +5303,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
             RebuildDashboardInspector();
         });
+
+        await LoadMaintenanceStatusInternalAsync(ct);
     });
 
     /// <summary>
@@ -11218,6 +11228,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RefreshIpBlockTimestamps();
         RefreshBackupPreviewTimestamp();
         RefreshAutoBackupTimestamps();
+        RefreshMaintenanceTimestampDisplay();
         RefreshAcmeWizardTimestampTexts();
     }
 

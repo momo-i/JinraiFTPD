@@ -3,7 +3,7 @@
 // 機能概要   : VirtualFTP 全体で共通利用するエラーコード列挙型を定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-14
 // ============================================================================
 
 namespace VirtualFTP.Core;
@@ -29,5 +29,6 @@ public enum ErrorCode
     EngineVersionUnsupported = 13,
     RateLimited = 14,
     InternalError = 15,
+    MaintenanceMode = 16,
 }
 

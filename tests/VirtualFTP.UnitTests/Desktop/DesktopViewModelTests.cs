@@ -2038,6 +2038,110 @@ public sealed class DesktopViewModelTests
         restoreReqPayload.Should().Contain("\"useStoredPassphrase\":true");
     }
 
+    /// <summary>
+    /// [UI025_Scr010_MaintenanceModeToggleGlobalBannerAndGracefulShutdown]
+    /// SCR-010 のメンテナンスモード切替・グローバル警告バナー・安全停止判定・グレースフル停止確認フローを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI025_Scr010_MaintenanceModeToggleGlobalBannerAndGracefulShutdown()
+    {
+        bool maintMode = false;
+        string? maintReason = null;
+        bool shuttingDown = false;
+        int activeTransfers = 1;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/system/maintenance" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopMaintenanceStatus(
+                    IsMaintenanceMode: maintMode,
+                    Reason: maintReason,
+                    EnteredAtUtc: maintMode ? new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero) : null,
+                    IsShuttingDown: shuttingDown,
+                    ActiveSessionCount: 2,
+                    ActiveTransferCount: activeTransfers,
+                    CanShutdownSafely: maintMode && activeTransfers == 0));
+            }
+
+            if (path == "/api/v1/system/maintenance" && req.Method == HttpMethod.Post)
+            {
+                string raw = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                maintMode = raw.Contains("\"enabled\":true", StringComparison.OrdinalIgnoreCase);
+                maintReason = maintMode ? "アップグレード準備" : null;
+                return JsonResponse(HttpStatusCode.OK, new DesktopMaintenanceStatus(
+                    IsMaintenanceMode: maintMode,
+                    Reason: maintReason,
+                    EnteredAtUtc: maintMode ? new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero) : null,
+                    IsShuttingDown: false,
+                    ActiveSessionCount: 2,
+                    ActiveTransferCount: activeTransfers,
+                    CanShutdownSafely: maintMode && activeTransfers == 0,
+                    Message: maintMode ? "メンテナンスモードを有効にしました。" : "メンテナンスモードを解除しました。"));
+            }
+
+            if (path == "/api/v1/system/shutdown" && req.Method == HttpMethod.Post)
+            {
+                shuttingDown = true;
+                maintMode = true;
+                var st = new DesktopMaintenanceStatus(
+                    IsMaintenanceMode: true,
+                    Reason: "停止作業",
+                    EnteredAtUtc: new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero),
+                    IsShuttingDown: true,
+                    ActiveSessionCount: 2,
+                    ActiveTransferCount: 0,
+                    CanShutdownSafely: true,
+                    ShutdownTimeoutSeconds: 45,
+                    ShutdownRequestedAtUtc: new DateTimeOffset(2026, 12, 14, 1, 1, 0, TimeSpan.Zero));
+                return JsonResponse(HttpStatusCode.Accepted, new DesktopSystemShutdownResult(
+                    true, 45, "グレースフル停止を開始しました。進行中の転送完了後、サーバーを安全に終了します。", st));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 通常稼働状態
+        await vm.LoadMaintenanceStatusCommand.ExecuteAsync(null);
+        vm.IsGlobalMaintenanceBannerVisible.Should().BeFalse();
+        vm.MaintenanceStateBadgeText.Should().Be("通常稼働");
+        vm.CanEnableMaintenanceButton.Should().BeTrue();
+
+        // 2) メンテナンスモード有効化(転送中なので待機推奨表示)
+        vm.MaintenanceReasonInput = "アップグレード準備";
+        vm.RequestEnableMaintenanceModeCommand.Execute(null);
+        vm.IsMaintenanceEnableConfirmVisible.Should().BeTrue();
+        await vm.ConfirmEnableMaintenanceModeCommand.ExecuteAsync(null);
+        vm.IsMaintenanceEnableConfirmVisible.Should().BeFalse();
+        vm.IsMaintenanceModeActive.Should().BeTrue();
+        vm.IsGlobalMaintenanceBannerVisible.Should().BeTrue();
+        vm.GlobalMaintenanceBannerText.Should().Contain("アップグレード準備");
+        vm.MaintenanceSafeShutdownText.Should().Contain("待機推奨");
+
+        // 3) 転送完了(0件)で安全停止可能判定になり、解除も可能
+        activeTransfers = 0;
+        await vm.LoadMaintenanceStatusCommand.ExecuteAsync(null);
+        vm.MaintenanceSafeShutdownText.Should().Contain("安全に停止可能");
+
+        // 4) グレースフル停止確認 -> 実行 -> 切断案内バナー表示
+        vm.MaintenanceShutdownTimeoutSeconds = 45;
+        vm.RequestGracefulShutdownCommand.Execute(null);
+        vm.IsMaintenanceShutdownConfirmVisible.Should().BeTrue();
+        await vm.ConfirmGracefulShutdownCommand.ExecuteAsync(null);
+        vm.IsMaintenanceShutdownConfirmVisible.Should().BeFalse();
+        vm.IsMaintenanceShuttingDown.Should().BeTrue();
+        vm.IsServerShutdownNoticeVisible.Should().BeTrue();
+        vm.CanExecuteGracefulShutdown.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

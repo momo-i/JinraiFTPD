@@ -78,7 +78,34 @@ public sealed record DesktopSystemHealth(
     string HostStatus,
     string EngineStatus,
     bool IsEngineConnected,
-    bool IsInitialized);
+    bool IsInitialized,
+    bool IsMaintenanceMode = false,
+    string? MaintenanceReason = null,
+    bool IsShuttingDown = false);
+
+/// <summary>
+/// メンテナンスモード状態およびグレースフル停止安全判定を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopMaintenanceStatus(
+    bool IsMaintenanceMode,
+    string? Reason,
+    DateTimeOffset? EnteredAtUtc,
+    bool IsShuttingDown,
+    int ActiveSessionCount,
+    int ActiveTransferCount,
+    bool CanShutdownSafely,
+    int? ShutdownTimeoutSeconds = null,
+    DateTimeOffset? ShutdownRequestedAtUtc = null,
+    string? Message = null);
+
+/// <summary>
+/// グレースフル停止要求応答を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopSystemShutdownResult(
+    bool Accepted,
+    int TimeoutSeconds,
+    string Message,
+    DesktopMaintenanceStatus Status);
 
 /// <summary>
 /// 管理コンソールで扱う FTP ユーザー情報を表すレコードです。
@@ -1326,6 +1353,94 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             NotifyDisconnected(ex);
             return null;
         }
+    }
+
+    /// <summary>
+    /// [GetMaintenanceStatusAsync] 現在のメンテナンスモード状態およびアクティブ接続・転送数を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>メンテナンス状態。失敗時は null。</returns>
+    public async Task<DesktopMaintenanceStatus?> GetMaintenanceStatusAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.GetAsync("/api/v1/system/maintenance", ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopMaintenanceStatus>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [SetMaintenanceModeAsync] メンテナンスモード(ドレイン)の ON / OFF を切り替えます。
+    /// </summary>
+    /// <param name="enabled">有効化する場合は true、解除する場合は false。</param>
+    /// <param name="reason">メンテナンス理由(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新後のメンテナンス状態。失敗時は null。</returns>
+    public async Task<DesktopMaintenanceStatus?> SetMaintenanceModeAsync(
+        bool enabled,
+        string? reason,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/system/maintenance",
+                new { enabled, reason },
+                ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopMaintenanceStatus>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [RequestGracefulShutdownAsync] 進行中転送完了を待つグレースフル停止(POST /api/v1/system/shutdown)を要求します。
+    /// </summary>
+    /// <param name="timeoutSeconds">最大待機秒数(0〜600)。</param>
+    /// <param name="reason">停止理由(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>受理結果。失敗時は null。</returns>
+    public async Task<DesktopSystemShutdownResult?> RequestGracefulShutdownAsync(
+        int timeoutSeconds,
+        string? reason,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/system/shutdown",
+                new { timeoutSeconds, reason },
+                ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopSystemShutdownResult>(body, s_jsonOpts);
     }
 
     /// <summary>

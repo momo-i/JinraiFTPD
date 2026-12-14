@@ -3,7 +3,7 @@
 //! 機能概要   : gRPC IPC 共通エラーコード（ErrorCode）から FTP 応答コードへのマッピング定義
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-11-21
+//! 更新日     : 2026-12-14
 //! ============================================================================
 
 use crate::ipc::proto::v1::ErrorCode;
@@ -51,6 +51,7 @@ pub fn error_code_to_ftp_reply(code: ErrorCode) -> (u16, &'static str) {
         ErrorCode::HandleExpired => (451, "Transfer handle expired."),
         ErrorCode::EngineVersionUnsupported => (421, "Service not available."),
         ErrorCode::RateLimited => (450, "Too many concurrent requests, try again later."),
+        ErrorCode::MaintenanceMode => (421, "Service not available, maintenance in progress."),
         ErrorCode::InternalError | ErrorCode::Unspecified => {
             (451, "Requested action aborted: local error in processing.")
         }

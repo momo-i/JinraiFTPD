@@ -146,6 +146,7 @@ fn ut_106_error_mapping_covers_all_error_codes() {
         (ErrorCode::HandleExpired, 451),
         (ErrorCode::EngineVersionUnsupported, 421),
         (ErrorCode::RateLimited, 450),
+        (ErrorCode::MaintenanceMode, 421),
         (ErrorCode::InternalError, 451),
         (ErrorCode::Unspecified, 451),
     ];

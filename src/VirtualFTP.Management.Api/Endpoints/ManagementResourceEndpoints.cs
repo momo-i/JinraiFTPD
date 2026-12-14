@@ -20,6 +20,7 @@ using VirtualFTP.Application.Auth;
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Core.Notifications;
 using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.Auditing;
@@ -79,6 +80,160 @@ public static class ManagementResourceEndpoints
             ManagementHostRuntimeInfo? runtimeInfo = http.RequestServices.GetService<ManagementHostRuntimeInfo>();
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
+        });
+
+        // Maintenance mode (drain) & graceful shutdown (SuperAdmin only)
+        group.MapGet("/system/maintenance", (
+            IMaintenanceCoordinator maintenance,
+            HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            MaintenanceStatusSnapshot snap = maintenance.GetSnapshot();
+            return Results.Ok(ToMaintenanceResponse(snap));
+        });
+
+        group.MapPost("/system/maintenance", async (
+            MaintenanceModeUpdateRequest req,
+            IMaintenanceCoordinator maintenance,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string trimmedReason = InputSanitizer.TrimText(req.Reason);
+            string? cleanReason = trimmedReason.Length > 0 ? trimmedReason : null;
+            if (cleanReason is not null && InputSanitizer.ContainsControlCharacters(cleanReason))
+            {
+                return Results.BadRequest(new { error = "メンテナンス理由に使用できない制御文字が含まれています。" });
+            }
+            if (cleanReason is { Length: > 200 })
+            {
+                return Results.BadRequest(new { error = "メンテナンス理由は 200 文字以内で入力してください。" });
+            }
+
+            MaintenanceStatusSnapshot snap = await maintenance.SetMaintenanceModeAsync(req.Enabled, cleanReason, ct);
+            string actorId = GetActorId(http);
+            string sourceIp = AuthEndpoints.GetClientIp(http);
+            string action = req.Enabled ? "SYSTEM_MAINTENANCE_ENABLE" : "SYSTEM_MAINTENANCE_DISABLE";
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                actorId,
+                sourceIp,
+                action,
+                "system:maintenance",
+                "Success",
+                JsonSerializer.Serialize(new { enabled = snap.IsMaintenanceMode, reason = snap.Reason })), ct);
+
+            string msg = snap.IsMaintenanceMode
+                ? (string.IsNullOrEmpty(snap.Reason)
+                    ? "メンテナンスモードを有効にしました。新規 FTP 接続の受付を停止しています。"
+                    : $"メンテナンスモードを有効にしました(理由: {snap.Reason})")
+                : "メンテナンスモードを解除しました。新規 FTP 接続の受付を再開しています。";
+
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            telemetry?.AppendLog(snap.IsMaintenanceMode ? VirtualFtpLogLevel.Warn : VirtualFtpLogLevel.Notice, "SYSTEM", msg);
+
+            INotificationService? notify = http.RequestServices.GetService<INotificationService>();
+            if (notify is not null)
+            {
+                notify.Publish(new NotificationEvent(
+                    EventType: NotificationEventType.ServerLifecycle,
+                    Severity: snap.IsMaintenanceMode ? NotificationSeverity.Warning : NotificationSeverity.Info,
+                    Title: snap.IsMaintenanceMode ? "メンテナンスモードを開始しました" : "メンテナンスモードを解除しました",
+                    Message: msg,
+                    TimestampUtc: DateTimeOffset.UtcNow,
+                    ServerName: notify.GetConfiguration().ServerName,
+                    CooldownKey: $"MaintenanceMode:{snap.IsMaintenanceMode}"));
+            }
+
+            return Results.Ok(ToMaintenanceResponse(snap, msg));
+        });
+
+        group.MapPost("/system/shutdown", async (
+            SystemShutdownRequest req,
+            IMaintenanceCoordinator maintenance,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            int timeoutSec = req.TimeoutSeconds ?? maintenance.DefaultShutdownTimeoutSeconds;
+            if (timeoutSec is < 0 or > 600)
+            {
+                return Results.BadRequest(new { error = "最大待機時間は 0〜600 秒の範囲で指定してください。" });
+            }
+
+            string trimmedReason = InputSanitizer.TrimText(req.Reason);
+            string? cleanReason = trimmedReason.Length > 0 ? trimmedReason : null;
+            if (cleanReason is not null && InputSanitizer.ContainsControlCharacters(cleanReason))
+            {
+                return Results.BadRequest(new { error = "停止理由に使用できない制御文字が含まれています。" });
+            }
+            if (cleanReason is { Length: > 200 })
+            {
+                return Results.BadRequest(new { error = "停止理由は 200 文字以内で入力してください。" });
+            }
+
+            MaintenanceStatusSnapshot snap = await maintenance.BeginGracefulShutdownAsync(timeoutSec, cleanReason, ct);
+            string actorId = GetActorId(http);
+            string sourceIp = AuthEndpoints.GetClientIp(http);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                actorId,
+                sourceIp,
+                "SYSTEM_GRACEFUL_SHUTDOWN",
+                "system:shutdown",
+                "Accepted",
+                JsonSerializer.Serialize(new { timeoutSeconds = timeoutSec, reason = snap.Reason })), ct);
+
+            const string acceptMsg = "グレースフル停止を開始しました。進行中の転送完了後、サーバーを安全に終了します。";
+            IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "SYSTEM", $"管理 API からグレースフル停止が要求されました(最大待機時間: {timeoutSec} 秒)");
+
+            INotificationService? notify = http.RequestServices.GetService<INotificationService>();
+            if (notify is not null)
+            {
+                notify.Publish(new NotificationEvent(
+                    EventType: NotificationEventType.ServerLifecycle,
+                    Severity: NotificationSeverity.Warning,
+                    Title: "グレースフル停止を開始しました",
+                    Message: $"グレースフル停止を開始しました(最大待機時間: {timeoutSec} 秒 / 操作者: {actorId})",
+                    TimestampUtc: DateTimeOffset.UtcNow,
+                    ServerName: notify.GetConfiguration().ServerName,
+                    CooldownKey: "GracefulShutdown"));
+            }
+
+            IHostApplicationLifetime? appLifetime = http.RequestServices.GetService<IHostApplicationLifetime>();
+            if (appLifetime is not null)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(150);
+                        await maintenance.WaitForDrainAsync(TimeSpan.FromSeconds(timeoutSec), CancellationToken.None);
+                        appLifetime.StopApplication();
+                    }
+                    catch
+                    {
+                        appLifetime.StopApplication();
+                    }
+                });
+            }
+
+            return Results.Accepted(
+                uri: "/api/v1/system/maintenance",
+                value: new SystemShutdownResponse(
+                    Accepted: true,
+                    TimeoutSeconds: timeoutSec,
+                    Message: acceptMsg,
+                    Status: ToMaintenanceResponse(snap, acceptMsg)));
         });
 
         // Backup & Restore (SuperAdmin only)
@@ -2748,6 +2903,19 @@ public static class ManagementResourceEndpoints
     /// <remarks>
     /// 注意点：スレッドセーフです。未認証または識別子クレーム欠落時はフォールバック文字列を返します。
     /// </remarks>
+    private static MaintenanceStatusResponse ToMaintenanceResponse(MaintenanceStatusSnapshot s, string? message = null) =>
+        new(
+            s.IsMaintenanceMode,
+            s.Reason,
+            s.EnteredAtUtc,
+            s.IsShuttingDown,
+            s.ActiveSessionCount,
+            s.ActiveTransferCount,
+            s.CanShutdownSafely,
+            s.ShutdownTimeoutSeconds,
+            s.ShutdownRequestedAtUtc,
+            message);
+
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
 

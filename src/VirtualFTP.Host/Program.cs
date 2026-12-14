@@ -21,6 +21,7 @@ using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Storage;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Core.Notifications;
 using VirtualFTP.Core.Security;
 using VirtualFTP.Engine.Ipc;
@@ -186,6 +187,10 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         baseMgmtOptions,
         bindResolution.Endpoints);
 
+    builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o =>
+    {
+        o.ShutdownTimeout = TimeSpan.FromSeconds(615);
+    });
     builder.Services.AddGrpc();
     builder.Services.AddVirtualFtpPersistence(new DatabaseOptions(dbProvider, connectionString));
     builder.Services.AddVirtualFtpManagementApi();
@@ -326,6 +331,16 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 
         string endpointsSummary = string.Join(", ", bindResolution.Endpoints.Select(ep => ep.ToString()));
         var runtimeStore = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
+        var maintCoordinator = scope.ServiceProvider.GetService<IMaintenanceCoordinator>();
+        var sessionMgrForMaint = scope.ServiceProvider.GetRequiredService<ISessionManager>();
+        var handlesForMaint = scope.ServiceProvider.GetRequiredService<HandleTable>();
+        if (maintCoordinator is not null)
+        {
+            maintCoordinator.RegisterStateNotifier(runtimeStore);
+            maintCoordinator.RegisterMetricsProvider(
+                new HostMaintenanceMetricsProvider(sessionMgrForMaint, handlesForMaint, telemetrySvc));
+        }
+
         ServerSettingsRuntimeSnapshot currentSnap = runtimeStore.GetCurrentSnapshot() ?? ServerSettingsRuntimeSnapshot.CreateDefault();
         VirtualFTP.Core.ServerBindConfiguration ftpsBindCfg = VirtualFTP.Core.ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
             currentSnap.BindIpFamily,

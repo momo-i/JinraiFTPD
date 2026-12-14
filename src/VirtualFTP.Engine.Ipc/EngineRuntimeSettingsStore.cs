@@ -3,12 +3,13 @@
 // 機能概要   : エンジンのランタイム設定スナップショット保持および更新通知を行うストア。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Contracts.Ipc.V1;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 
 namespace VirtualFTP.Engine.Ipc;
 
@@ -19,9 +20,11 @@ namespace VirtualFTP.Engine.Ipc;
 /// <remarks>
 /// 注意点：スナップショットの読み書きは Volatile 操作によりスレッドセーフに行われます。
 /// </remarks>
-public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServerSettingsRuntimeNotifier
+public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServerSettingsRuntimeNotifier, IMaintenanceStateNotifier
 {
     private ServerSettingsRuntimeSnapshot _current = ServerSettingsRuntimeSnapshot.CreateDefault();
+    private volatile bool _maintenanceMode;
+    private string? _maintenanceReason;
 
     /// <summary>
     /// [Initialize] 初期設定スナップショットを設定ストアへ登録します。
@@ -56,8 +59,28 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public RuntimeLimits BuildRuntimeLimits(EngineIpcOptions options) =>
-        ToRuntimeLimits(Volatile.Read(ref _current), options);
+    public RuntimeLimits BuildRuntimeLimits(EngineIpcOptions options)
+    {
+        RuntimeLimits limits = ToRuntimeLimits(Volatile.Read(ref _current), options);
+        ApplyMaintenanceFlags(limits);
+        return limits;
+    }
+
+    /// <summary>
+    /// [NotifyMaintenanceModeChangedAsync] メンテナンスモード変更時に接続中の全エンジンへ RuntimeLimits を即時再配信します。
+    /// </summary>
+    /// <param name="enabled">メンテナンスモード有効フラグ。</param>
+    /// <param name="reason">メンテナンス理由。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期通知タスク。</returns>
+    public async Task NotifyMaintenanceModeChangedAsync(bool enabled, string? reason, CancellationToken ct = default)
+    {
+        _maintenanceMode = enabled;
+        Volatile.Write(ref _maintenanceReason, enabled && !string.IsNullOrWhiteSpace(reason) ? reason.Trim() : null);
+        RuntimeLimits limits = ToRuntimeLimits(Volatile.Read(ref _current), new EngineIpcOptions());
+        ApplyMaintenanceFlags(limits);
+        await eventHub.PublishConfigUpdatedAsync(ActiveGeneration, limits, ct);
+    }
 
     /// <summary>
     /// [NotifySettingsUpdatedAsync] 設定スナップショットを更新し、接続中のすべてのエンジンへ設定更新イベントを配信します。
@@ -72,7 +95,14 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
     {
         Volatile.Write(ref _current, snapshot);
         RuntimeLimits limits = ToRuntimeLimits(snapshot, new EngineIpcOptions());
+        ApplyMaintenanceFlags(limits);
         await eventHub.PublishConfigUpdatedAsync((ulong)Math.Max(1, snapshot.Generation), limits, ct);
+    }
+
+    private void ApplyMaintenanceFlags(RuntimeLimits limits)
+    {
+        limits.MaintenanceMode = _maintenanceMode;
+        limits.MaintenanceReason = Volatile.Read(ref _maintenanceReason) ?? string.Empty;
     }
 
     /// <summary>

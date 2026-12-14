@@ -166,6 +166,9 @@
       <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ &amp; バージョン情報</button>
     </nav>
     <main>
+      <div id="global-maintenance-banner" class="hidden" role="status" style="margin-bottom:12px;padding:10px 14px;border:1px solid #f59e0b;border-radius:8px;background:rgba(120,53,15,0.45);color:#fde68a;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <span id="global-maintenance-banner-text">メンテナンスモード稼働中: 新規 FTP 接続を停止しています</span>
+      </div>
       <section id="SCR-002" class="card screen hidden">
         <h2>SCR-002 初回セットアップウィザード</h2>
         <div id="setup-indicator" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
@@ -476,6 +479,71 @@
               </thead>
               <tbody id="dash-inspector-body"></tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- メンテナンスモード & グレースフル停止 (SuperAdmin のみ表示) -->
+        <div id="dash-maintenance-card" class="hidden" style="margin-top:12px;background:#0f172a;border:1px solid var(--border);border-radius:6px;padding:12px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <strong style="font-size:14px;">メンテナンスモード &amp; グレースフル停止</strong>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="maint-status-badge" style="padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid #10b981;color:#86efac;background:rgba(6,78,59,0.35);">通常稼働</span>
+              <button type="button" class="small" onclick="loadMaintenanceStatus()">状態更新</button>
+            </div>
+          </div>
+
+          <div id="maint-error-box" class="hidden" role="alert" style="margin-bottom:10px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
+          <div id="maint-feedback-box" class="hidden" role="status" style="margin-bottom:10px;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
+          <div id="maint-shutdown-notice" class="hidden" role="status" style="margin-bottom:10px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,.35);color:#fecaca;font-size:13px;">
+            グレースフル停止を開始しました。サーバー終了に伴い管理画面との接続が切断されます。
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px;padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(2,6,23,0.45);font-size:13px;">
+            <div><span class="muted">接続中セッション数:</span> <strong id="maint-active-sessions">0</strong></div>
+            <div><span class="muted">進行中ファイル転送数:</span> <strong id="maint-active-transfers">0</strong></div>
+            <div><span class="muted">安全停止判定:</span> <strong id="maint-safe-shutdown">-</strong></div>
+            <div><span class="muted">メンテナンス開始:</span> <strong id="maint-entered-at">-</strong></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;">
+            <div style="padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(2,6,23,0.35);">
+              <strong style="font-size:13px;">メンテナンスモード切替(ドレイン)</strong>
+              <div style="margin-top:8px;">
+                <label style="font-size:12px;">メンテナンス理由(任意):<br />
+                  <input id="maint-reason-input" type="text" placeholder="例: バージョンアップ作業" maxlength="200" style="width:100%;" />
+                </label>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                <button id="btn-maint-enable" type="button" class="primary" onclick="requestEnableMaintenanceMode()">メンテナンスモードを有効にする</button>
+                <button id="btn-maint-disable" type="button" class="hidden" onclick="disableMaintenanceMode()">メンテナンスモードを解除する</button>
+              </div>
+              <div id="maint-enable-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(120,53,15,0.35);">
+                <div style="color:#fde68a;font-size:12px;margin-bottom:8px;">メンテナンスモードを有効にすると新規 FTP 接続・ログインが拒否されますが、進行中の転送は継続されます。有効化しますか？</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button id="btn-maint-enable-confirm" type="button" class="primary" onclick="confirmEnableMaintenanceMode()">はい、有効にする</button>
+                  <button type="button" class="small" onclick="cancelEnableMaintenanceMode()">キャンセル</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(2,6,23,0.35);">
+              <strong style="font-size:13px;">グレースフル停止</strong>
+              <div style="margin-top:8px;">
+                <label style="font-size:12px;">最大待機時間(秒):<br />
+                  <input id="maint-shutdown-timeout" type="number" min="0" max="600" value="60" style="width:140px;" />
+                </label>
+              </div>
+              <div style="margin-top:8px;">
+                <button id="btn-maint-shutdown" type="button" class="danger" onclick="requestGracefulShutdown()">グレースフル停止を実行</button>
+              </div>
+              <div id="maint-shutdown-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);">
+                <div style="color:#fecaca;font-size:12px;margin-bottom:8px;">新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバープロセスを終了します。よろしいですか？</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button id="btn-maint-shutdown-confirm" type="button" class="danger" onclick="confirmGracefulShutdown()">はい、停止を実行</button>
+                  <button type="button" class="small" onclick="cancelGracefulShutdown()">キャンセル</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -3021,6 +3089,7 @@
           return;
         }
         const data = await res.json();
+        updateGlobalMaintenanceBanner(!!data?.isMaintenanceMode, data?.maintenanceReason || '', !!data?.isShuttingDown);
         if (!isServerConnected) {
           await handleServerReconnected(data);
         } else if (!isManagementTlsSwitching) {
@@ -3115,6 +3184,7 @@
       document.getElementById('login-pass').value = '';
       toggleDashboardAuto();
       stopTrafficAuto();
+      resetMaintenanceUiOnLogout();
       updateSidebar();
       showScreen('SCR-003');
       showLoginNotice(reason);
@@ -3143,6 +3213,7 @@
       showLoginNotice('');
       toggleDashboardAuto();
       stopTrafficAuto();
+      resetMaintenanceUiOnLogout();
       updateSidebar();
       showScreen('SCR-003');
     }
@@ -4066,6 +4137,278 @@
       }
       renderDashboardTree();
       renderDashboardInspector();
+      if (currentRole === 'SuperAdmin') {
+        loadMaintenanceStatus();
+      } else {
+        document.getElementById('dash-maintenance-card')?.classList.add('hidden');
+      }
+    }
+
+    let cachedMaintenanceStatus = null;
+
+    /**
+     * [updateGlobalMaintenanceBanner] 管理画面上部のメンテナンスモード警告バナー表示を更新します。
+     * @param {boolean} isMaintenance - メンテナンスモード稼働中か
+     * @param {string} reason - メンテナンス理由
+     * @param {boolean} isShuttingDown - グレースフル停止処理中か
+     * @returns {void} なし
+     */
+    function updateGlobalMaintenanceBanner(isMaintenance, reason, isShuttingDown) {
+      const banner = document.getElementById('global-maintenance-banner');
+      const textEl = document.getElementById('global-maintenance-banner-text');
+      if (!banner || !textEl) return;
+
+      if (!isAuthenticated || (!isMaintenance && !isShuttingDown)) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      if (isShuttingDown) {
+        banner.style.borderColor = '#ef4444';
+        banner.style.background = 'rgba(127,29,29,0.55)';
+        banner.style.color = '#fecaca';
+        textEl.textContent = reason
+          ? `グレースフル停止処理中: 進行中の FTP 転送完了後に終了します(理由: ${reason})`
+          : 'グレースフル停止処理中: 進行中の FTP 転送完了後にサーバーを終了します';
+      } else {
+        banner.style.borderColor = '#f59e0b';
+        banner.style.background = 'rgba(120,53,15,0.45)';
+        banner.style.color = '#fde68a';
+        textEl.textContent = reason
+          ? `メンテナンスモード稼働中: 新規 FTP 接続を停止しています(理由: ${reason})`
+          : 'メンテナンスモード稼働中: 新規 FTP 接続を停止しています';
+      }
+      banner.classList.remove('hidden');
+    }
+
+    /**
+     * [resetMaintenanceUiOnLogout] ログアウト時にメンテナンス関連のキャッシュおよびバナー表示を初期化します。
+     * @returns {void} なし
+     */
+    function resetMaintenanceUiOnLogout() {
+      cachedMaintenanceStatus = null;
+      document.getElementById('global-maintenance-banner')?.classList.add('hidden');
+      document.getElementById('dash-maintenance-card')?.classList.add('hidden');
+      document.getElementById('maint-enable-confirm-box')?.classList.add('hidden');
+      document.getElementById('maint-shutdown-confirm-box')?.classList.add('hidden');
+      document.getElementById('maint-shutdown-notice')?.classList.add('hidden');
+      renderInlineErrorBox('maint-error-box', []);
+      renderInlineFeedbackBox('maint-feedback-box', '');
+    }
+
+    /**
+     * [renderMaintenanceStatus] 取得済みメンテナンス状態スナップショットを SCR-010 パネルおよびグローバルバナーへ反映します。
+     * @returns {void} なし
+     */
+    function renderMaintenanceStatus() {
+      const card = document.getElementById('dash-maintenance-card');
+      if (!card) return;
+      if (currentRole !== 'SuperAdmin') {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+
+      const d = cachedMaintenanceStatus;
+      if (!d) return;
+
+      updateGlobalMaintenanceBanner(!!d.isMaintenanceMode, d.reason || '', !!d.isShuttingDown);
+
+      const badge = document.getElementById('maint-status-badge');
+      const sessEl = document.getElementById('maint-active-sessions');
+      const txEl = document.getElementById('maint-active-transfers');
+      const safeEl = document.getElementById('maint-safe-shutdown');
+      const enteredEl = document.getElementById('maint-entered-at');
+      const btnEn = document.getElementById('btn-maint-enable');
+      const btnDis = document.getElementById('btn-maint-disable');
+      const btnStop = document.getElementById('btn-maint-shutdown');
+      const shutdownNotice = document.getElementById('maint-shutdown-notice');
+
+      if (badge) {
+        if (d.isShuttingDown) {
+          badge.textContent = '停止処理中';
+          badge.style.borderColor = '#ef4444';
+          badge.style.color = '#fecaca';
+          badge.style.background = 'rgba(127,29,29,0.45)';
+        } else if (d.isMaintenanceMode) {
+          badge.textContent = 'メンテナンス中';
+          badge.style.borderColor = '#f59e0b';
+          badge.style.color = '#fde68a';
+          badge.style.background = 'rgba(120,53,15,0.45)';
+        } else {
+          badge.textContent = '通常稼働';
+          badge.style.borderColor = '#10b981';
+          badge.style.color = '#86efac';
+          badge.style.background = 'rgba(6,78,59,0.35)';
+        }
+      }
+
+      if (sessEl) sessEl.textContent = String(d.activeSessionCount ?? 0);
+      if (txEl) txEl.textContent = String(d.activeTransferCount ?? 0);
+      if (safeEl) {
+        if (d.canShutdownSafely) {
+          safeEl.textContent = '進行中転送なし: 安全に停止可能';
+          safeEl.style.color = '#86efac';
+        } else if ((d.activeTransferCount ?? 0) > 0) {
+          safeEl.textContent = '転送中のため待機推奨';
+          safeEl.style.color = '#fde68a';
+        } else {
+          safeEl.textContent = '通常稼働中(停止前にメンテナンス切替推奨)';
+          safeEl.style.color = '#cbd5e1';
+        }
+      }
+      if (enteredEl) {
+        enteredEl.textContent = d.enteredAtUtc ? formatDisplayDateTime(d.enteredAtUtc, 'datetime-sec') : '-';
+      }
+
+      if (btnEn && btnDis) {
+        btnEn.classList.toggle('hidden', !!d.isMaintenanceMode || !!d.isShuttingDown);
+        btnDis.classList.toggle('hidden', !d.isMaintenanceMode || !!d.isShuttingDown);
+      }
+      if (btnStop) {
+        btnStop.disabled = !!d.isShuttingDown;
+      }
+      if (shutdownNotice) {
+        shutdownNotice.classList.toggle('hidden', !d.isShuttingDown);
+      }
+    }
+
+    /**
+     * [loadMaintenanceStatus] SuperAdmin 向けにサーバーのメンテナンス状態・ドレイン状況を取得します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadMaintenanceStatus() {
+      if (!isAuthenticated || currentRole !== 'SuperAdmin') return;
+      const r = await api('/api/v1/system/maintenance');
+      if (!r.ok || !r.data) {
+        renderInlineErrorBox('maint-error-box', extractApiErrorList(r));
+        return;
+      }
+      cachedMaintenanceStatus = r.data;
+      renderMaintenanceStatus();
+    }
+
+    /**
+     * [requestEnableMaintenanceMode] メンテナンスモード有効化の確認ダイアログを開きます。
+     * @returns {void} なし
+     */
+    function requestEnableMaintenanceMode() {
+      renderInlineErrorBox('maint-error-box', []);
+      renderInlineFeedbackBox('maint-feedback-box', '');
+      document.getElementById('maint-shutdown-confirm-box')?.classList.add('hidden');
+      document.getElementById('maint-enable-confirm-box')?.classList.remove('hidden');
+    }
+
+    /**
+     * [cancelEnableMaintenanceMode] メンテナンスモード有効化の確認ダイアログを閉じます。
+     * @returns {void} なし
+     */
+    function cancelEnableMaintenanceMode() {
+      document.getElementById('maint-enable-confirm-box')?.classList.add('hidden');
+    }
+
+    /**
+     * [confirmEnableMaintenanceMode] メンテナンスモードを有効化する API を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmEnableMaintenanceMode() {
+      renderInlineErrorBox('maint-error-box', []);
+      renderInlineFeedbackBox('maint-feedback-box', '');
+      const reason = (document.getElementById('maint-reason-input')?.value || '').trim();
+      const btn = document.getElementById('btn-maint-enable-confirm');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/system/maintenance', 'POST', { enabled: true, reason: reason || null });
+        document.getElementById('maint-enable-confirm-box')?.classList.add('hidden');
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('maint-error-box', extractApiErrorList(r));
+          return;
+        }
+        cachedMaintenanceStatus = r.data;
+        renderMaintenanceStatus();
+        renderInlineFeedbackBox('maint-feedback-box', r.data.message || 'メンテナンスモードを有効にしました。');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [disableMaintenanceMode] メンテナンスモードを解除する API を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function disableMaintenanceMode() {
+      renderInlineErrorBox('maint-error-box', []);
+      renderInlineFeedbackBox('maint-feedback-box', '');
+      const btn = document.getElementById('btn-maint-disable');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/system/maintenance', 'POST', { enabled: false, reason: null });
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('maint-error-box', extractApiErrorList(r));
+          return;
+        }
+        cachedMaintenanceStatus = r.data;
+        renderMaintenanceStatus();
+        renderInlineFeedbackBox('maint-feedback-box', r.data.message || 'メンテナンスモードを解除しました。');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [requestGracefulShutdown] グレースフル停止の確認ダイアログを開きます。
+     * @returns {void} なし
+     */
+    function requestGracefulShutdown() {
+      renderInlineErrorBox('maint-error-box', []);
+      renderInlineFeedbackBox('maint-feedback-box', '');
+      document.getElementById('maint-enable-confirm-box')?.classList.add('hidden');
+      const timeoutVal = Number(document.getElementById('maint-shutdown-timeout')?.value ?? 60);
+      if (!Number.isInteger(timeoutVal) || timeoutVal < 0 || timeoutVal > 600) {
+        renderInlineErrorBox('maint-error-box', ['最大待機時間は 0〜600 秒の範囲で入力してください。']);
+        return;
+      }
+      document.getElementById('maint-shutdown-confirm-box')?.classList.remove('hidden');
+    }
+
+    /**
+     * [cancelGracefulShutdown] グレースフル停止の確認ダイアログを閉じます。
+     * @returns {void} なし
+     */
+    function cancelGracefulShutdown() {
+      document.getElementById('maint-shutdown-confirm-box')?.classList.add('hidden');
+    }
+
+    /**
+     * [confirmGracefulShutdown] グレースフル停止 API を実行し、終了に伴う切断案内バナーを表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmGracefulShutdown() {
+      renderInlineErrorBox('maint-error-box', []);
+      renderInlineFeedbackBox('maint-feedback-box', '');
+      const timeoutSeconds = Number(document.getElementById('maint-shutdown-timeout')?.value ?? 60);
+      const reason = (document.getElementById('maint-reason-input')?.value || '').trim();
+      const btn = document.getElementById('btn-maint-shutdown-confirm');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/system/shutdown', 'POST', {
+          timeoutSeconds,
+          reason: reason || null
+        });
+        document.getElementById('maint-shutdown-confirm-box')?.classList.add('hidden');
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('maint-error-box', extractApiErrorList(r));
+          return;
+        }
+        if (r.data.status) {
+          cachedMaintenanceStatus = r.data.status;
+        }
+        renderMaintenanceStatus();
+        document.getElementById('maint-shutdown-notice')?.classList.remove('hidden');
+        renderInlineFeedbackBox('maint-feedback-box', r.data.message || 'グレースフル停止を開始しました。');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     let trafficTimer = null;
@@ -4539,6 +4882,9 @@
       if (Array.isArray(cachedIpBlocks)) {
         renderIpBlocksTable();
       }
+      if (cachedMaintenanceStatus) {
+        renderMaintenanceStatus();
+      }
       const scr043 = document.getElementById('SCR-043');
       if (isAuthenticated && scr043 && !scr043.classList.contains('hidden')) {
         loadAudits(auditCurrentPage);
@@ -4569,7 +4915,6 @@
       renderDashboardTree();
       renderDashboardInspector();
     }
-
     /**
      * [showDashContextMenu] クライアントノードの右クリック時にセッション操作用コンテキストメニューを表示します。
      * @param {MouseEvent} ev - 右クリック時のマウスイベント

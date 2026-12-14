@@ -32,5 +32,6 @@ Rust 側は `OperationStatus.code`（`ErrorCode` enum）のみに基づき以下
 | `ERROR_CODE_STORAGE_TIMEOUT` | `451` | `451 Requested action aborted: storage timeout.` |
 | `ERROR_CODE_TRANSFER_CANCELLED` | `426` | `426 Connection closed; transfer aborted.` |
 | `ERROR_CODE_HANDLE_EXPIRED` | `451` | `451 Transfer handle expired.` |
-| `ERROR_CODE_RATE_LIMITED` | `450` | `450 Too many concurrent requests, try again later.` |
+| `ERROR_CODE_RATE_LIMITED` | `450` | `450 Too many concurrent requests, try again later.`（認証時は `421` IPブロック切断） |
+| `ERROR_CODE_MAINTENANCE_MODE` | `421` | `421 Service not available, maintenance in progress.` |
 | `ERROR_CODE_INTERNAL_ERROR` | `451` | `451 Requested action aborted: local error in processing.` |

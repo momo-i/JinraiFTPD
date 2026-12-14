@@ -9,6 +9,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Core.Notifications;
 using VirtualFTP.Core.Security;
 
@@ -1116,7 +1117,48 @@ public sealed record SystemHealthResponse(
     string HostStatus,
     string EngineStatus,
     bool IsEngineConnected,
-    bool IsInitialized);
+    bool IsInitialized,
+    bool IsMaintenanceMode = false,
+    string? MaintenanceReason = null,
+    bool IsShuttingDown = false);
+
+/// <summary>
+/// [MaintenanceStatusResponse] メンテナンスモード状態および安全停止判定（<c>GET/POST /api/v1/system/maintenance</c>）の応答 DTO です。
+/// </summary>
+public sealed record MaintenanceStatusResponse(
+    bool IsMaintenanceMode,
+    string? Reason,
+    DateTimeOffset? EnteredAtUtc,
+    bool IsShuttingDown,
+    int ActiveSessionCount,
+    int ActiveTransferCount,
+    bool CanShutdownSafely,
+    int? ShutdownTimeoutSeconds = null,
+    DateTimeOffset? ShutdownRequestedAtUtc = null,
+    string? Message = null);
+
+/// <summary>
+/// [MaintenanceModeUpdateRequest] メンテナンスモード切替リクエスト DTO です。
+/// </summary>
+public sealed record MaintenanceModeUpdateRequest(
+    bool Enabled,
+    string? Reason = null);
+
+/// <summary>
+/// [SystemShutdownRequest] グレースフル停止実行リクエスト DTO です。
+/// </summary>
+public sealed record SystemShutdownRequest(
+    int? TimeoutSeconds = 60,
+    string? Reason = null);
+
+/// <summary>
+/// [SystemShutdownResponse] グレースフル停止受付応答 DTO（HTTP 202 Accepted）です。
+/// </summary>
+public sealed record SystemShutdownResponse(
+    bool Accepted,
+    int TimeoutSeconds,
+    string Message,
+    MaintenanceStatusResponse Status);
 
 /// <summary>
 /// [SystemInfoResponse] システム・バージョン情報エンドポイント（<c>GET /api/v1/system/info</c>）の応答 DTO です。

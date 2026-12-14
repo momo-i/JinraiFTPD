@@ -3,7 +3,7 @@
 // 機能概要   : 読み取り・書き込みファイルハンドルの生存期間管理および冪等性キャッシュを提供するテーブル。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-11-21
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Buffers.Text;
@@ -152,6 +152,9 @@ public sealed class HandleTable(
     private readonly ConcurrentDictionary<string, StorageEntryInfo> _commitIdempotencyCache = new(StringComparer.Ordinal);
     private readonly HandleTableOptions _options = options ?? HandleTableOptions.Default;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    /// <summary>現在開かれているアクティブなファイルハンドル数を取得します。</summary>
+    public int ActiveHandleCount => _handles.Count;
 
     /// <summary>
     /// [RegisterReadHandle] 読み取り用ストレージハンドルを登録し、生成されたハンドル ID を返します。

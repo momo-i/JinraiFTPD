@@ -17,8 +17,10 @@ using VirtualFTP.Application.Quota;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Core.Notifications;
 using VirtualFTP.Core.Security;
+using VirtualFTP.Engine.Ipc;
 using VirtualFTP.Infrastructure.BackgroundServices;
 using VirtualFTP.Infrastructure.Persistence;
 using VirtualFTP.Infrastructure.Persistence.Entities;
@@ -49,7 +51,8 @@ internal sealed class DbUserAuthenticator(
     TimeProvider? timeProvider = null,
     ILogger<DbUserAuthenticator>? logger = null,
     INotificationService? notificationService = null,
-    IIpBlockService? ipBlockService = null) : IUserAuthenticator
+    IIpBlockService? ipBlockService = null,
+    IMaintenanceCoordinator? maintenanceCoordinator = null) : IUserAuthenticator
 {
     /// <summary>
     /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
@@ -87,6 +90,14 @@ internal sealed class DbUserAuthenticator(
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
         {
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Missing credentials.");
+        }
+
+        if (maintenanceCoordinator?.IsMaintenanceMode == true)
+        {
+            string maintMsg = $"メンテナンスモード稼働中のため新規 FTP ログインを拒否しました(ユーザー名={username.Trim()}, IP={clientIp})";
+            logger?.LogWarning("{Message}", maintMsg);
+            telemetry?.AppendLog(VirtualFtpLogLevel.Warn, "SYSTEM", maintMsg);
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.MaintenanceMode, "Service not available, maintenance in progress.");
         }
 
         if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
@@ -551,5 +562,29 @@ internal sealed class DbMountStorageAccessor(IVfsContextProvider vfsContextProvi
         return mounts
             .SelectMany(m => m.AllProviders.Select(p => new TempFileGcMountTarget(m.MountId, p)))
             .ToList();
+    }
+}
+
+/// <summary>
+/// [HostMaintenanceMetricsProvider] 実行中セッション数およびファイル転送ハンドル数のライブ値を <see cref="IMaintenanceCoordinator"/> へ供給します。
+/// </summary>
+/// <param name="sessionManager">アクティブセッションマネージャー。</param>
+/// <param name="handleTable">アクティブファイルハンドル管理テーブル。</param>
+/// <param name="telemetry">エンジン報告メトリクス保持用テレメトリー(任意)。</param>
+internal sealed class HostMaintenanceMetricsProvider(
+    ISessionManager sessionManager,
+    HandleTable handleTable,
+    IDashboardTelemetryService? telemetry = null) : IMaintenanceMetricsProvider
+{
+    /// <summary>
+    /// [GetLiveCounts] 現在のアクティブセッション数と進行中ファイル転送数を返却します。
+    /// </summary>
+    /// <returns>セッション数と進行中転送数のタプル。</returns>
+    public (int ActiveSessions, int ActiveTransfers) GetLiveCounts()
+    {
+        EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
+        int sessions = Math.Max(sessionManager.GetActiveSessions().Count, eng?.ActiveConnections ?? 0);
+        int transfers = Math.Max(handleTable.ActiveHandleCount, eng?.ActiveTransfers ?? 0);
+        return (sessions, transfers);
     }
 }

@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Core.Notifications;
 using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.Persistence;
@@ -53,10 +54,18 @@ public static class AuthEndpoints
         {
             bool initialized = await db.AdminUsers.AsNoTracking().AnyAsync(ct);
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+            IMaintenanceCoordinator? maintenance = http.RequestServices.GetService<IMaintenanceCoordinator>();
             EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
             bool engineConnected = eng?.IsEngineConnected ?? false;
             string engineStatus = engineConnected ? "Connected" : "Disconnected";
-            return Results.Ok(new SystemHealthResponse("Running", engineStatus, engineConnected, initialized));
+            return Results.Ok(new SystemHealthResponse(
+                "Running",
+                engineStatus,
+                engineConnected,
+                initialized,
+                IsMaintenanceMode: maintenance?.IsMaintenanceMode ?? false,
+                MaintenanceReason: maintenance?.Reason,
+                IsShuttingDown: maintenance?.IsShuttingDown ?? false));
         });
 
         group.MapPost("/auth/bootstrap", async (

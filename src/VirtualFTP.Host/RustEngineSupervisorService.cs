@@ -3,7 +3,7 @@
 // 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Diagnostics;
@@ -16,6 +16,7 @@ using VirtualFTP.Application.Auth;
 using VirtualFTP.Application.Settings;
 using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Engine.Ipc;
 
 namespace VirtualFTP.Host;
@@ -55,8 +56,9 @@ public sealed record EngineSupervisorOptions(
 /// <param name="eventHub">シャットダウン要求をエンジンへ通知するためのイベントハブ。null の場合は事前通知を省略します。</param>
 /// <param name="telemetry">エンジンの起動・切断・ログを記録するテレメトリーサービス。null の場合は記録を省略します。</param>
 /// <param name="settingsNotifier">サーバー実行時設定（待受 IP ファミリ・モード等）を参照する通知ストア（任意）。</param>
+/// <param name="maintenanceCoordinator">グレースフル停止時のドレイン待機を行うメンテナンスコーディネーター（任意）。</param>
 /// <remarks>
-/// 注意点：停止時にはグレースフルシャットダウン通知を送信した後、猶予時間経過後にプロセスツリーを強制終了します。
+/// 注意点：停止時にはメンテナンスモードを有効化して新規接続を遮断し、進行中の転送完了（またはタイムアウト）を待ってからプロセスツリーを終了します。
 /// </remarks>
 public sealed class RustEngineSupervisorService(
     HandleTable handleTable,
@@ -66,7 +68,8 @@ public sealed class RustEngineSupervisorService(
     EngineSupervisorOptions? options = null,
     EngineEventHub? eventHub = null,
     IDashboardTelemetryService? telemetry = null,
-    IServerSettingsRuntimeNotifier? settingsNotifier = null) : BackgroundService
+    IServerSettingsRuntimeNotifier? settingsNotifier = null,
+    IMaintenanceCoordinator? maintenanceCoordinator = null) : BackgroundService
 {
     private readonly EngineSupervisorOptions _options = options ?? new EngineSupervisorOptions();
     private volatile bool _isShuttingDown;
@@ -83,6 +86,64 @@ public sealed class RustEngineSupervisorService(
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _isShuttingDown = true;
+
+        if (maintenanceCoordinator is not null)
+        {
+            if (!maintenanceCoordinator.IsMaintenanceMode)
+            {
+                await maintenanceCoordinator.SetMaintenanceModeAsync(
+                    enabled: true,
+                    reason: maintenanceCoordinator.Reason ?? "サーバー停止処理中",
+                    CancellationToken.None);
+            }
+
+            if (!maintenanceCoordinator.IsDrainCompleted)
+            {
+                int timeoutSec = maintenanceCoordinator.PendingShutdownTimeoutSeconds
+                    ?? maintenanceCoordinator.DefaultShutdownTimeoutSeconds;
+                logger.LogInformation("Waiting up to {TimeoutSeconds}s for active FTP transfers to drain...", timeoutSec);
+                telemetry?.AppendLog(VirtualFtpLogLevel.Notice, "SYSTEM", $"進行中の FTP 転送完了を待機しています(最大 {timeoutSec} 秒)...");
+                DrainWaitResult drain = await maintenanceCoordinator.WaitForDrainAsync(
+                    TimeSpan.FromSeconds(timeoutSec),
+                    cancellationToken);
+                if (drain.CompletedCleanly)
+                {
+                    logger.LogInformation("FTP transfer drain completed cleanly in {ElapsedMs}ms.", (long)drain.Elapsed.TotalMilliseconds);
+                    telemetry?.AppendLog(VirtualFtpLogLevel.Info, "SYSTEM", "すべての FTP 転送が完了したため安全停止へ進みます。");
+                }
+                else
+                {
+                    logger.LogWarning(
+                        "FTP transfer drain timed out after {ElapsedMs}ms ({RemainingTransfers} transfer(s) remaining).",
+                        (long)drain.Elapsed.TotalMilliseconds,
+                        drain.RemainingTransfers);
+                    telemetry?.AppendLog(
+                        VirtualFtpLogLevel.Warn,
+                        "SYSTEM",
+                        $"ドレイン待機がタイムアウトしたため残存転送({drain.RemainingTransfers} 件)を中断して終了します。");
+                }
+            }
+        }
+
+        IReadOnlyList<ActiveSession> remainingSessions = sessionManager.GetActiveSessions();
+        if (eventHub is not null && remainingSessions.Count > 0)
+        {
+            foreach (ActiveSession sess in remainingSessions)
+            {
+                try
+                {
+                    await eventHub.PublishRevokeSessionAsync(_options.EngineId, sess.SessionToken, "サーバー停止のため切断", CancellationToken.None);
+                }
+                catch
+                {
+                    // Best-effort session disconnect notice
+                }
+            }
+        }
+
+        sessionManager.RevokeEngineSessions(_options.EngineId);
+        await handleTable.InvalidateByEngineAsync(_options.EngineId, CancellationToken.None);
+
         if (eventHub is not null)
         {
             await eventHub.PublishShutdownAsync(_options.EngineId, graceful: true, drainTimeoutSeconds: 1, CancellationToken.None);

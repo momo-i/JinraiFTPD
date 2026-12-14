@@ -92,6 +92,8 @@ message RuntimeLimits {
   string ipv6_bind_mode = 48;
   string ipv6_custom_address = 49;
   repeated string resolved_bind_ips = 50;
+  bool maintenance_mode = 51;
+  string maintenance_reason = 52;
 }
 
 message RegisterEngineRequest {

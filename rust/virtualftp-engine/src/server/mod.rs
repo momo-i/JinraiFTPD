@@ -465,6 +465,11 @@ impl FtpServer {
                             match res {
                                 Ok((stream, peer_addr)) => {
                                     let cur_limits = imp_limits_rx.borrow().clone();
+                                    if cur_limits.maintenance_mode {
+                                        let mut s = stream;
+                                        let _ = s.write_all(b"421 Service not available, maintenance in progress.\r\n").await;
+                                        continue;
+                                    }
                                     if !check_client_ip_policy(&imp_ips, peer_addr.ip(), &cur_limits) {
                                         let mut s = stream;
                                         let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
@@ -522,6 +527,11 @@ impl FtpServer {
                             match accept_res {
                                 Ok((stream, peer_addr)) => {
                                     let cur_limits = l_limits_rx.borrow().clone();
+                                    if cur_limits.maintenance_mode {
+                                        let mut s = stream;
+                                        let _ = s.write_all(b"421 Service not available, maintenance in progress.\r\n").await;
+                                        continue;
+                                    }
                                     if !check_client_ip_policy(&l_ips, peer_addr.ip(), &cur_limits) {
                                         let mut s = stream;
                                         let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
@@ -887,6 +897,14 @@ async fn handle_control_connection(tcp_stream: TcpStream, ctx: ConnectionContext
                                 &mut writer,
                                 421,
                                 "Connection rejected: IP address is temporarily blocked.",
+                            )
+                            .await;
+                            break;
+                        } else if code == ErrorCode::MaintenanceMode {
+                            let _ = send_reply(
+                                &mut writer,
+                                421,
+                                "Service not available, maintenance in progress.",
                             )
                             .await;
                             break;

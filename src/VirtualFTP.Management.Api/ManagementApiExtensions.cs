@@ -10,6 +10,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VirtualFTP.Application.Auditing;
 using VirtualFTP.Application.Telemetry;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Core.Notifications;
 using VirtualFTP.Core.Security;
 using VirtualFTP.Infrastructure.Auditing;
@@ -64,6 +65,8 @@ public static class ManagementApiExtensions
         services.AddHostedService(sp => sp.GetRequiredService<EventNotificationService>());
         services.TryAddSingleton<IpBlockService>();
         services.TryAddSingleton<IIpBlockService>(sp => sp.GetRequiredService<IpBlockService>());
+        services.TryAddSingleton<MaintenanceCoordinator>();
+        services.TryAddSingleton<IMaintenanceCoordinator>(sp => sp.GetRequiredService<MaintenanceCoordinator>());
         services.AddHostedService<AcmeAutoRenewalHostedService>();
         services.AddHostedService<TrafficMetricsSamplerHostedService>();
         services.AddScoped<IAuditLogService, AuditLogService>();

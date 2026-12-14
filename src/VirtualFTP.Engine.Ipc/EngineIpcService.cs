@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Buffers;
@@ -20,6 +20,7 @@ using VirtualFTP.Application.Telemetry;
 using VirtualFTP.Application.Vfs;
 using VirtualFTP.Contracts.Ipc.V1;
 using VirtualFTP.Core;
+using VirtualFTP.Core.Maintenance;
 using VirtualFTP.Storage.Abstractions;
 using VirtualFTP.Vfs;
 using CoreErrorCode = VirtualFTP.Core.ErrorCode;
@@ -71,6 +72,7 @@ public sealed record EngineIpcOptions(
 /// <param name="appLifetime">ホストアプリケーションのライフサイクル通知。null の場合は要求キャンセルのみに連動します。</param>
 /// <param name="settingsStore">ランタイム設定スナップショットを保持するストア。null の場合は固定の初期制限値を使用します。</param>
 /// <param name="telemetry">ダッシュボード向けテレメトリーおよびログ記録サービス。null の場合は記録を省略します。</param>
+/// <param name="maintenanceCoordinator">メンテナンスモードおよび転送ドレイン待機を管理するコーディネーター(任意)。</param>
 /// <remarks>
 /// 注意点：gRPC サーバーによってリクエストごとにスレッドセーフに呼び出されます。
 /// </remarks>
@@ -88,7 +90,8 @@ public sealed class EngineIpcService(
     IUserTransferStatsRecorder? statsRecorder = null,
     IHostApplicationLifetime? appLifetime = null,
     EngineRuntimeSettingsStore? settingsStore = null,
-    IDashboardTelemetryService? telemetry = null) : EngineControlService.EngineControlServiceBase
+    IDashboardTelemetryService? telemetry = null,
+    IMaintenanceCoordinator? maintenanceCoordinator = null) : EngineControlService.EngineControlServiceBase
 {
     private readonly EngineIpcOptions _options = options ?? new EngineIpcOptions();
     private ulong _activeConfigGeneration = 1;
@@ -173,6 +176,7 @@ public sealed class EngineIpcService(
             (long)request.BytesSentTotal,
             (long)request.BytesReceivedTotal,
             (long)request.MemoryRssBytes);
+        maintenanceCoordinator?.NotifyTransferCountChanged();
 
         return Task.FromResult(new ReportEngineStatusResponse
         {
@@ -295,6 +299,18 @@ public sealed class EngineIpcService(
         AuthenticateRequest request,
         ServerCallContext context)
     {
+        if (maintenanceCoordinator?.IsMaintenanceMode == true)
+        {
+            telemetry?.AppendLog(
+                VirtualFtpLogLevel.Warn,
+                "SYSTEM",
+                $"メンテナンスモード稼働中のため新規 FTP ログインを拒否しました(ユーザー名={request.Username}, IP={request.ClientIp})");
+            return new AuthenticateResponse
+            {
+                Status = FailureStatus(CoreErrorCode.MaintenanceMode, "Service not available, maintenance in progress."),
+            };
+        }
+
         VfsResult<ActiveSession> result = await sessionManager.AuthenticateAsync(
             request.EngineId,
             request.Username,
@@ -374,6 +390,7 @@ public sealed class EngineIpcService(
         await handleTable.InvalidateBySessionAsync(request.EngineId, request.SessionToken, context.CancellationToken);
         sessionManager.CloseSession(request.EngineId, request.SessionToken);
         telemetry?.RecordSessionClosed(request.SessionToken, string.IsNullOrWhiteSpace(request.Reason) ? "QUIT" : request.Reason);
+        maintenanceCoordinator?.NotifyTransferCountChanged();
 
         return new CloseSessionResponse
         {
@@ -1051,6 +1068,7 @@ public sealed class EngineIpcService(
         }
 
         await handleTable.RemoveAndDisposeHandleAsync(request.ReadHandle, abortWrite: false, context.CancellationToken);
+        maintenanceCoordinator?.NotifyTransferCountChanged();
         if (request.Completed && validation.Value is not null)
         {
             telemetry?.RecordTransferCompleted(request.SessionToken, isDownload: true, (long)request.BytesSent);
@@ -1266,6 +1284,7 @@ public sealed class EngineIpcService(
             context.CancellationToken);
 
         await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: !commitRes.IsSuccess, context.CancellationToken);
+        maintenanceCoordinator?.NotifyTransferCountChanged();
 
         if (commitRes.IsSuccess && commitRes.Value is not null)
         {
@@ -1326,6 +1345,7 @@ public sealed class EngineIpcService(
         }
 
         await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: true, context.CancellationToken);
+        maintenanceCoordinator?.NotifyTransferCountChanged();
         telemetry?.RecordTransferCompleted(request.SessionToken, isDownload: false, 0, succeeded: false);
         return new AbortWriteResponse
         {
