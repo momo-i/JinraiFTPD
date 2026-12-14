@@ -3126,16 +3126,28 @@
 
         <!-- SCR-044 -->
         <StackPanel Spacing="12" IsVisible="{Binding IsScr044}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
+          <WrapPanel Orientation="Horizontal">
             <Button Content="バックアップ作成"
                     Command="{Binding SelectBackupTabCommand}"
                     CommandParameter="export"
+                    Margin="0,0,8,4"
+                    FontWeight="SemiBold" />
+            <Button Content="定期自動バックアップ"
+                    Command="{Binding SelectBackupTabCommand}"
+                    CommandParameter="auto"
+                    Margin="0,0,8,4"
+                    FontWeight="SemiBold" />
+            <Button Content="サーバー内バックアップ一覧"
+                    Command="{Binding SelectBackupTabCommand}"
+                    CommandParameter="files"
+                    Margin="0,0,8,4"
                     FontWeight="SemiBold" />
             <Button Content="リストア"
                     Command="{Binding SelectBackupTabCommand}"
                     CommandParameter="restore"
+                    Margin="0,0,8,4"
                     FontWeight="SemiBold" />
-          </StackPanel>
+          </WrapPanel>
 
           <!-- タブ 1: バックアップ作成 -->
           <StackPanel Spacing="12" IsVisible="{Binding IsBackupExportTab}">
@@ -3167,8 +3179,8 @@
 
             <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
               <StackPanel Spacing="8">
-                <TextBlock Text="2. 暗号化パスフレーズ設定(AES-256-GCM + PBKDF2-HMAC-SHA256)" FontWeight="SemiBold" FontSize="14" />
-                <TextBlock Text="秘密鍵やパスワードハッシュを含むため平文では出力されません。12 文字以上のパスフレーズを設定してください(リストア時に同じパスフレーズが必要です)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="2. 暗号化パスフレーズ設定(GZip 圧縮 + AES-256-GCM + PBKDF2-HMAC-SHA256)" FontWeight="SemiBold" FontSize="14" />
+                <TextBlock Text="秘密鍵やパスワードハッシュを含むため平文では出力されません。GZip 圧縮後に認証付き暗号化を行います(リストア時に同じパスフレーズが必要です)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                   <TextBox Grid.Column="0" Watermark="暗号化パスフレーズ (12 文字以上)" PasswordChar="*" Text="{Binding BackupExportPassphrase}" />
                   <TextBox Grid.Column="1" Watermark="確認用パスフレーズ" PasswordChar="*" Text="{Binding BackupExportPassphraseConfirm}" />
@@ -3180,7 +3192,256 @@
             </Border>
           </StackPanel>
 
-          <!-- タブ 2: リストア -->
+          <!-- タブ 2: 定期自動バックアップ -->
+          <StackPanel Spacing="12" IsVisible="{Binding IsBackupAutoTab}">
+            <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasBackupAutoError}">
+              <TextBlock Text="{Binding BackupAutoErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+            <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasBackupAutoFeedback}">
+              <TextBlock Text="{Binding BackupAutoFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="1. 保存先ドライブ容量と最終実行状態" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Content="最新状態に更新" Command="{Binding LoadAutoBackupSettingsCommand}" />
+                </Grid>
+                <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding AutoBackupDriveSummaryText}" FontSize="12" Foreground="#E2E8F0" />
+                      <TextBlock Grid.Column="1" Text="{Binding AutoBackupDrivePercentText}" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding AutoBackupDriveUsagePercent}" Foreground="{Binding AutoBackupDriveBarForeground}" Height="8" />
+                    <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="8,4" IsVisible="{Binding HasAutoBackupDriveWarning}">
+                      <TextBlock Text="{Binding AutoBackupDriveWarningText}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                    <TextBlock Text="{Binding AutoBackupLastRunDisplayText}" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+              <StackPanel Spacing="10">
+                <TextBlock Text="2. 定期自動バックアップ設定" FontWeight="SemiBold" FontSize="14" />
+                <CheckBox Content="定期自動バックアップを有効にする" IsChecked="{Binding AutoBackupEnabled}" />
+
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="実行スケジュール:" FontSize="12" Foreground="#94A3B8" />
+                    <ComboBox ItemsSource="{Binding AutoBackupFrequencyOptions}" SelectedItem="{Binding SelectedAutoBackupFrequency}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BackupScheduleOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding IsAutoBackupWeeklySelected}">
+                    <TextBlock Text="曜日:" FontSize="12" Foreground="#94A3B8" />
+                    <ComboBox ItemsSource="{Binding AutoBackupDayOfWeekOptions}" SelectedItem="{Binding SelectedAutoBackupDayOfWeek}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BackupScheduleOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Text="実行時刻(HH:mm):" FontSize="12" Foreground="#94A3B8" />
+                    <TextBox Text="{Binding AutoBackupTimeOfDay}" Watermark="03:00" />
+                  </StackPanel>
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="保存先ディレクトリ(未作成時は自動作成 / 使用率 80% 以上時は安全のため中断):" FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                  <TextBox Text="{Binding AutoBackupDirectory}" Watermark="未入力時はデータディレクトリの backups/auto" />
+                </StackPanel>
+
+                <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="バックアップ対象" FontWeight="SemiBold" FontSize="12" />
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                      <RadioButton GroupName="Scr044AutoMode" Content="一括(ログ以外の全項目)" IsChecked="{Binding IsAutoBackupAllMode}" />
+                      <RadioButton GroupName="Scr044AutoMode" Content="項目を個別選択" IsChecked="{Binding IsAutoBackupCustomMode}" />
+                    </StackPanel>
+                    <CheckBox Content="サーバー設定" IsChecked="{Binding AutoBackupServerSettings}" IsEnabled="{Binding IsAutoBackupCustomMode}" />
+                    <CheckBox Content="FTPユーザー &amp; グループ" IsChecked="{Binding AutoBackupFtpUsersAndGroups}" IsEnabled="{Binding IsAutoBackupCustomMode}" />
+                    <CheckBox Content="VFS &amp; マウント・ACL" IsChecked="{Binding AutoBackupVfsAndAcl}" IsEnabled="{Binding IsAutoBackupCustomMode}" />
+                    <CheckBox Content="TLS 証明書" IsChecked="{Binding AutoBackupTlsCertificates}" IsEnabled="{Binding IsAutoBackupCustomMode}" />
+                    <CheckBox Content="管理者アカウント" IsChecked="{Binding AutoBackupAdminAccounts}" IsEnabled="{Binding IsAutoBackupCustomMode}" />
+                  </StackPanel>
+                </Border>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding AutoBackupPassphraseStatusText}" Foreground="#94A3B8" FontSize="12" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <TextBox Grid.Column="0" PasswordChar="*" Text="{Binding AutoBackupPassphrase}" Watermark="暗号化パスフレーズ (12 文字以上 / 変更なしは空欄)" />
+                    <TextBox Grid.Column="1" PasswordChar="*" Text="{Binding AutoBackupPassphraseConfirm}" Watermark="確認用パスフレーズ" />
+                  </Grid>
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="保持日数(世代管理):" FontSize="12" Foreground="#94A3B8" />
+                    <ComboBox ItemsSource="{Binding AutoBackupRetentionPresetOptions}" SelectedItem="{Binding SelectedAutoBackupRetentionPreset}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BackupRetentionPresetOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding IsAutoBackupCustomRetentionSelected}">
+                    <TextBlock Text="指定日数(1〜3650 日):" FontSize="12" Foreground="#94A3B8" />
+                    <NumericUpDown Value="{Binding AutoBackupCustomRetentionDays}" Minimum="1" Maximum="3650" Increment="1" FormatString="0" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="2" Content="最低 1 世代を保護する" IsChecked="{Binding AutoBackupKeepAtLeastOne}" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Button Content="設定を保存" Command="{Binding SaveAutoBackupSettingsCommand}" Background="#0284C7" Foreground="#FFFFFF" />
+                  <Button Content="今すぐバックアップを実行" Command="{Binding RunAutoBackupNowCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- タブ 3: サーバー内バックアップ一覧 & 手動削除 -->
+          <StackPanel Spacing="12" IsVisible="{Binding IsBackupFilesTab}">
+            <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasBackupFilesError}">
+              <TextBlock Text="{Binding BackupFilesErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+            <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasBackupFilesFeedback}">
+              <TextBlock Text="{Binding BackupFilesFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="2">
+                    <TextBlock Text="1. 手動クリーンアップ(古いバックアップ削除)" FontWeight="SemiBold" FontSize="14" />
+                    <TextBlock Text="{Binding BackupFilesDriveSummaryText}" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="再読込" Command="{Binding LoadBackupFilesCommand}" />
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <NumericUpDown Value="{Binding BackupFilesPruneDays}" Minimum="1" Maximum="3650" Increment="1" FormatString="0" Width="110" Margin="0,0,8,4" />
+                  <TextBlock Text="日より前のバックアップを削除" VerticalAlignment="Center" Margin="0,0,12,4" />
+                  <CheckBox Content="最低 1 世代を保護する" IsChecked="{Binding BackupFilesPruneKeepAtLeastOne}" Margin="0,0,12,4" />
+                  <Button Content="削除実行" Command="{Binding RequestPruneBackupFilesCommand}" Background="#991B1B" Foreground="#FFFFFF" Margin="0,0,0,4" />
+                </WrapPanel>
+
+                <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsBackupPruneConfirmVisible}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding BackupPruneConfirmMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="はい、削除を実行" Command="{Binding ConfirmPruneBackupFilesCommand}" Background="#DC2626" Foreground="#FFFFFF" />
+                      <Button Content="キャンセル" Command="{Binding CancelPruneBackupFilesCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+              <StackPanel Spacing="8">
+                <TextBlock Text="2. サーバー内バックアップ一覧(1 ページ 20 件 / 新しい順)" FontWeight="SemiBold" FontSize="14" />
+
+                <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsServerBackupDeleteConfirmVisible}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding ServerBackupDeleteConfirmMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="はい、削除する" Command="{Binding ConfirmDeleteServerBackupFileCommand}" Background="#DC2626" Foreground="#FFFFFF" />
+                      <Button Content="キャンセル" Command="{Binding CancelDeleteServerBackupFileCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+
+                <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
+                  <Grid RowDefinitions="Auto,Auto,Auto">
+                    <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,6">
+                      <Grid ColumnDefinitions="50,*,150,90,90,150">
+                        <TextBlock Grid.Column="0" Text="選択" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="ファイル名" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Grid.Column="2" Text="作成日時" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Grid.Column="3" Text="サイズ" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Grid.Column="4" Text="種別" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Grid.Column="5" Text="操作" FontWeight="SemiBold" FontSize="12" />
+                      </Grid>
+                    </Border>
+                    <ScrollViewer Grid.Row="1" MaxHeight="320">
+                      <ItemsControl ItemsSource="{Binding ServerBackupFileRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:BackupFileRowItem">
+                            <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,6">
+                              <Grid ColumnDefinitions="50,*,150,90,90,150" VerticalAlignment="Center">
+                                <RadioButton Grid.Column="0"
+                                             GroupName="Scr044ServerBackupSelect"
+                                             IsChecked="{Binding IsSelected}"
+                                             Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectServerBackupFileCommand}"
+                                             CommandParameter="{Binding}"
+                                             HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding FileName}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding CreatedAtDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="{Binding SizeDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <Border Grid.Column="4" Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding KindDisplay}" Foreground="{Binding BadgeForeground}" FontSize="11" />
+                                </Border>
+                                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                  <Button Content="DL"
+                                          ToolTip.Tip="ダウンロード"
+                                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DownloadServerBackupFileCommand}"
+                                          CommandParameter="{Binding}" />
+                                  <Button Content="削除"
+                                          Background="#991B1B"
+                                          Foreground="#FFFFFF"
+                                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteServerBackupFileCommand}"
+                                          CommandParameter="{Binding}" />
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="2"
+                               Text="サーバー内にバックアップファイルはありません。"
+                               Foreground="#94A3B8"
+                               FontSize="12"
+                               HorizontalAlignment="Center"
+                               Margin="0,12"
+                               IsVisible="{Binding HasEmptyServerBackupFiles}" />
+                  </Grid>
+                </Border>
+
+                <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                  <TextBlock Grid.Column="0" Text="{Binding BackupFilesPageSummaryText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="前へ" Command="{Binding BackupFilesPrevPageCommand}" IsEnabled="{Binding CanBackupFilesPrevPage}" />
+                    <Button Content="次へ" Command="{Binding BackupFilesNextPageCommand}" IsEnabled="{Binding CanBackupFilesNextPage}" />
+                  </StackPanel>
+                </Grid>
+
+                <Border BorderBrush="#334155" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding SelectedServerBackupFileName, StringFormat='選択中: {0}'}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Content="選択したバックアップをプレビュー・リストア"
+                            Command="{Binding ProceedSelectedServerBackupToRestoreCommand}"
+                            IsEnabled="{Binding CanProceedSelectedServerBackupToRestore}"
+                            Background="#0284C7"
+                            Foreground="#FFFFFF" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- タブ 4: リストア -->
           <StackPanel Spacing="12" IsVisible="{Binding IsBackupRestoreTab}">
             <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasBackupRestoreError}">
               <TextBlock Text="{Binding BackupRestoreErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
@@ -3192,12 +3453,21 @@
             <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
               <StackPanel Spacing="8">
                 <TextBlock Text="1. バックアップファイル(.jfbak)の選択と内容確認" FontWeight="SemiBold" FontSize="14" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Border Background="#082F49" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding IsBackupRestoreFromServerFile}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="{Binding BackupRestoreSourceServerFileName, StringFormat='復元元: サーバー内バックアップ ({0})'}" Foreground="#BAE6FD" FontSize="12" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="ローカルファイル選択へ切替" Command="{Binding SwitchRestoreToLocalFileModeCommand}" />
+                  </Grid>
+                </Border>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding IsBackupRestoreFromLocalFile}">
                   <TextBox Grid.Column="0" IsReadOnly="True" Watermark=".jfbak ファイルを選択してください" Text="{Binding BackupRestoreFileName}" />
                   <Button Grid.Column="1" Content="ファイルを選択 (.jfbak)" Command="{Binding PickBackupFileAsyncCommandCommand}" />
                 </Grid>
+                <CheckBox Content="自動バックアップ用の保存済みパスフレーズを使用する"
+                          IsChecked="{Binding BackupRestoreUseStoredPassphrase}"
+                          IsVisible="{Binding CanUseStoredPassphraseForRestore}" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <TextBox Grid.Column="0" Watermark="復号パスフレーズ" PasswordChar="*" Text="{Binding BackupRestorePassphrase}" />
+                  <TextBox Grid.Column="0" Watermark="復号パスフレーズ" PasswordChar="*" Text="{Binding BackupRestorePassphrase}" IsEnabled="{Binding IsManualBackupRestorePassphraseEnabled}" />
                   <Button Grid.Column="1" Content="内容を確認(プレビュー)" Command="{Binding PreviewBackupCommand}" Background="#0284C7" Foreground="#FFFFFF" />
                 </Grid>
               </StackPanel>

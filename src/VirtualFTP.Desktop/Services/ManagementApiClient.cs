@@ -799,6 +799,103 @@ public sealed record DesktopBackupRestoreResult(
     IReadOnlyList<string> Notices);
 
 /// <summary>
+/// 定期自動バックアップ設定および保存先ドライブ容量状況の Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopAutoBackupSettings(
+    bool Enabled,
+    string ScheduleFrequency,
+    int DayOfWeek,
+    string TimeOfDay,
+    string BackupDirectory,
+    string DefaultBackupDirectory,
+    string Mode,
+    IReadOnlyList<string> Categories,
+    bool PassphraseConfigured,
+    int RetentionDays,
+    bool KeepAtLeastOne,
+    DateTimeOffset? LastRunAtUtc,
+    string? LastRunStatus,
+    string? LastRunMessage,
+    string? LastRunFileName,
+    string DriveName,
+    double DriveUsagePercent,
+    long DriveAvailableBytes,
+    long DriveTotalBytes,
+    bool DriveCapacityWarning);
+
+/// <summary>
+/// 定期自動バックアップ設定更新リクエストの Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopAutoBackupSettingsUpdate(
+    bool Enabled,
+    string ScheduleFrequency,
+    int DayOfWeek,
+    string TimeOfDay,
+    string? BackupDirectory,
+    string Mode,
+    IReadOnlyList<string> Categories,
+    string? Passphrase,
+    string? ConfirmPassphrase,
+    int RetentionDays,
+    bool KeepAtLeastOne);
+
+/// <summary>
+/// 手動即時バックアップ実行応答の Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopAutoBackupRunResult(
+    string FileName,
+    long SizeBytes,
+    DateTimeOffset CreatedAtUtc,
+    int PrunedCount,
+    long FreedBytes,
+    string Message);
+
+/// <summary>
+/// サーバー内バックアップ一覧行の Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopBackupFileItem(
+    string FileName,
+    DateTimeOffset CreatedAtUtc,
+    long SizeBytes,
+    string Kind,
+    string KindDisplay);
+
+/// <summary>
+/// ページ分割されたサーバー内バックアップ一覧応答の Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopBackupFileList(
+    IReadOnlyList<DesktopBackupFileItem> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage,
+    string BackupDirectory,
+    string DriveName,
+    double DriveUsagePercent,
+    long DriveAvailableBytes,
+    long DriveTotalBytes,
+    bool DriveCapacityWarning,
+    bool PassphraseConfigured);
+
+/// <summary>
+/// バックアップ手動一括削除応答の Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopBackupFilesPruneResult(
+    int DeletedCount,
+    long FreedBytes,
+    IReadOnlyList<string> DeletedFileNames,
+    string Message);
+
+/// <summary>
+/// バックアップ個別削除応答の Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopBackupFileDeleteResult(
+    string DeletedFileName,
+    string Message);
+
+/// <summary>
 /// VirtualFTP 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
 /// </summary>
 /// <param name="httpClient">API リクエスト送信に使用する HttpClient インスタンス。</param>
@@ -2949,6 +3046,267 @@ public sealed class ManagementApiClient(HttpClient httpClient)
                 "/api/v1/backup/restore",
                 new { backupFileContent, passphrase, mode, categories },
                 ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupRestoreResult>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [GetAutoBackupSettingsAsync] 定期自動バックアップ設定およびドライブ容量状況を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>設定情報。失敗時は null。</returns>
+    public async Task<DesktopAutoBackupSettings?> GetAutoBackupSettingsAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.GetAsync("/api/v1/backup/auto/settings", ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopAutoBackupSettings>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [UpdateAutoBackupSettingsAsync] 定期自動バックアップ設定を保存します。
+    /// </summary>
+    /// <param name="req">更新内容。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>保存後の設定情報。失敗時は null。</returns>
+    public async Task<DesktopAutoBackupSettings?> UpdateAutoBackupSettingsAsync(
+        DesktopAutoBackupSettingsUpdate req,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PutAsJsonAsync("/api/v1/backup/auto/settings", req, ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopAutoBackupSettings>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [RunAutoBackupNowAsync] 現在の定期バックアップ設定で即時バックアップを実行します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>実行結果。容量超過(507)などの失敗時は null。</returns>
+    public async Task<DesktopAutoBackupRunResult?> RunAutoBackupNowAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsync("/api/v1/backup/auto/run", null, ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopAutoBackupRunResult>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [GetBackupFilesAsync] サーバー内バックアップ一覧を指定ページ・件数で取得します。
+    /// </summary>
+    /// <param name="page">1 始まりのページ番号。</param>
+    /// <param name="pageSize">1 ページあたりの件数(既定 20)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>一覧応答。失敗時は null。</returns>
+    public async Task<DesktopBackupFileList?> GetBackupFilesAsync(
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string url = $"/api/v1/backup/files?page={Math.Max(1, page)}&pageSize={Math.Clamp(pageSize, 1, 100)}";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync(url, ct), ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupFileList>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [PruneBackupFilesAsync] 指定日数より古いサーバー内バックアップを手動一括削除します。
+    /// </summary>
+    /// <param name="olderThanDays">削除対象日数。</param>
+    /// <param name="keepAtLeastOne">最低 1 世代を保護するか。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除結果。失敗時は null。</returns>
+    public async Task<DesktopBackupFilesPruneResult?> PruneBackupFilesAsync(
+        int olderThanDays,
+        bool keepAtLeastOne,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/backup/files/prune",
+                new { olderThanDays, keepAtLeastOne },
+                ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupFilesPruneResult>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [DownloadServerBackupFileAsync] サーバー内バックアップファイルの UTF-8 本文をダウンロードします。
+    /// </summary>
+    /// <param name="fileName">対象ファイル名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ファイル名と UTF-8 本文。失敗時は null。</returns>
+    public async Task<DesktopBackupExportResult?> DownloadServerBackupFileAsync(
+        string fileName,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string url = $"/api/v1/backup/files/{Uri.EscapeDataString(fileName)}/download";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync(url, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        string? headerFileName = resp.Content.Headers.ContentDisposition?.FileNameStar
+            ?? resp.Content.Headers.ContentDisposition?.FileName;
+        string resolvedName = string.IsNullOrWhiteSpace(headerFileName)
+            ? fileName
+            : headerFileName.Trim().Trim('"');
+        string contentUtf8 = await resp.Content.ReadAsStringAsync(ct);
+        return new DesktopBackupExportResult(resolvedName, contentUtf8);
+    }
+
+    /// <summary>
+    /// [DeleteServerBackupFileAsync] サーバー内バックアップファイルを個別削除します。
+    /// </summary>
+    /// <param name="fileName">削除対象ファイル名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>削除結果。失敗時は null。</returns>
+    public async Task<DesktopBackupFileDeleteResult?> DeleteServerBackupFileAsync(
+        string fileName,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string url = $"/api/v1/backup/files/{Uri.EscapeDataString(fileName)}";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.DeleteAsync(url, ct), ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupFileDeleteResult>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [PreviewServerBackupFileAsync] サーバー内バックアップファイルをプレビューします。
+    /// </summary>
+    /// <param name="fileName">対象ファイル名。</param>
+    /// <param name="passphrase">復号パスフレーズ(保存済み使用時は null 可)。</param>
+    /// <param name="useStoredPassphrase">保存済みパスフレーズを使用する場合は true。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>プレビュー応答。失敗時は null。</returns>
+    public async Task<DesktopBackupPreview?> PreviewServerBackupFileAsync(
+        string fileName,
+        string? passphrase,
+        bool useStoredPassphrase,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string url = $"/api/v1/backup/files/{Uri.EscapeDataString(fileName)}/preview";
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(url, new { passphrase, useStoredPassphrase }, ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopBackupPreview>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [RestoreServerBackupFileAsync] サーバー内バックアップファイルからリストアを実行します。
+    /// </summary>
+    /// <param name="fileName">対象ファイル名。</param>
+    /// <param name="passphrase">復号パスフレーズ(保存済み使用時は null 可)。</param>
+    /// <param name="useStoredPassphrase">保存済みパスフレーズを使用する場合は true。</param>
+    /// <param name="mode">リストア範囲(<c>all</c> または <c>custom</c>)。</param>
+    /// <param name="categories">対象カテゴリ一覧。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>リストア完了応答。失敗時は null。</returns>
+    public async Task<DesktopBackupRestoreResult?> RestoreServerBackupFileAsync(
+        string fileName,
+        string? passphrase,
+        bool useStoredPassphrase,
+        string mode,
+        IReadOnlyList<string> categories,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string url = $"/api/v1/backup/files/{Uri.EscapeDataString(fileName)}/restore";
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(url, new { passphrase, useStoredPassphrase, mode, categories }, ct),
             ct);
         string body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)

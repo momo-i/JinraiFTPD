@@ -1434,5 +1434,125 @@ public sealed record BackupRestoreResponse(
     string Message,
     IReadOnlyList<string> Notices);
 
+/// <summary>
+/// [AutoBackupSettingsResponse] 定期自動バックアップ設定および保存先ドライブ容量状況の応答 DTO です。
+/// </summary>
+public sealed record AutoBackupSettingsResponse(
+    bool Enabled,
+    string ScheduleFrequency,
+    int DayOfWeek,
+    string TimeOfDay,
+    string BackupDirectory,
+    string DefaultBackupDirectory,
+    string Mode,
+    IReadOnlyList<string> Categories,
+    bool PassphraseConfigured,
+    int RetentionDays,
+    bool KeepAtLeastOne,
+    DateTimeOffset? LastRunAtUtc,
+    string? LastRunStatus,
+    string? LastRunMessage,
+    string? LastRunFileName,
+    string DriveName,
+    double DriveUsagePercent,
+    long DriveAvailableBytes,
+    long DriveTotalBytes,
+    bool DriveCapacityWarning);
+
+/// <summary>
+/// [AutoBackupSettingsUpdateRequest] 定期自動バックアップ設定の更新リクエスト DTO です。
+/// </summary>
+public sealed record AutoBackupSettingsUpdateRequest(
+    bool Enabled,
+    string ScheduleFrequency,
+    int DayOfWeek,
+    string TimeOfDay,
+    string? BackupDirectory,
+    string Mode,
+    IReadOnlyList<string>? Categories,
+    string? Passphrase,
+    string? ConfirmPassphrase,
+    int RetentionDays,
+    bool KeepAtLeastOne);
+
+/// <summary>
+/// [AutoBackupRunResponse] 手動即時バックアップ実行の応答 DTO です。
+/// </summary>
+public sealed record AutoBackupRunResponse(
+    string FileName,
+    long SizeBytes,
+    DateTimeOffset CreatedAtUtc,
+    int PrunedCount,
+    long FreedBytes,
+    string Message);
+
+/// <summary>
+/// [BackupFileItemDto] サーバー内に保存されている個別バックアップファイルの概要 DTO です。
+/// </summary>
+public sealed record BackupFileItemDto(
+    string FileName,
+    DateTimeOffset CreatedAtUtc,
+    long SizeBytes,
+    string Kind,
+    string KindDisplay);
+
+/// <summary>
+/// [BackupFileListResponse] ページ分割されたサーバー内バックアップ一覧およびドライブ容量情報 DTO です。
+/// </summary>
+public sealed record BackupFileListResponse(
+    IReadOnlyList<BackupFileItemDto> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage,
+    string BackupDirectory,
+    string DriveName,
+    double DriveUsagePercent,
+    long DriveAvailableBytes,
+    long DriveTotalBytes,
+    bool DriveCapacityWarning,
+    bool PassphraseConfigured);
+
+/// <summary>
+/// [BackupFilesPruneRequest] 指定日数より前のバックアップ手動一括削除リクエスト DTO です。
+/// </summary>
+public sealed record BackupFilesPruneRequest(
+    int OlderThanDays,
+    bool KeepAtLeastOne = true);
+
+/// <summary>
+/// [BackupFilesPruneResponse] バックアップ手動一括削除の完了応答 DTO です。
+/// </summary>
+public sealed record BackupFilesPruneResponse(
+    int DeletedCount,
+    long FreedBytes,
+    IReadOnlyList<string> DeletedFileNames,
+    string Message);
+
+/// <summary>
+/// [BackupFileDeleteResponse] バックアップ個別削除の完了応答 DTO です。
+/// </summary>
+public sealed record BackupFileDeleteResponse(
+    string DeletedFileName,
+    string Message);
+
+/// <summary>
+/// [ServerBackupFilePreviewRequest] サーバー内バックアップファイルのプレビューリクエスト DTO です。
+/// </summary>
+public sealed record ServerBackupFilePreviewRequest(
+    string? Passphrase,
+    bool UseStoredPassphrase = false);
+
+/// <summary>
+/// [ServerBackupFileRestoreRequest] サーバー内バックアップファイルからのリストア実行リクエスト DTO です。
+/// </summary>
+public sealed record ServerBackupFileRestoreRequest(
+    string? Passphrase,
+    bool UseStoredPassphrase,
+    string Mode,
+    IReadOnlyList<string>? Categories);
+
 
 

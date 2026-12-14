@@ -2122,6 +2122,8 @@
         <h2>SCR-044 バックアップ &amp; リストア</h2>
         <div class="cert-tab-bar" style="margin-bottom:12px;">
           <button id="backup-tab-btn-export" type="button" class="cert-tab-btn active" onclick="switchBackupTab('export')">バックアップ作成</button>
+          <button id="backup-tab-btn-auto" type="button" class="cert-tab-btn" onclick="switchBackupTab('auto')">定期自動バックアップ</button>
+          <button id="backup-tab-btn-files" type="button" class="cert-tab-btn" onclick="switchBackupTab('files')">サーバー内バックアップ一覧</button>
           <button id="backup-tab-btn-restore" type="button" class="cert-tab-btn" onclick="switchBackupTab('restore')">リストア</button>
         </div>
 
@@ -2146,9 +2148,9 @@
           </div>
 
           <div class="card" style="background:#0f172a;margin-bottom:0;">
-            <strong>2. 暗号化パスフレーズ設定(AES-256-GCM + PBKDF2-HMAC-SHA256)</strong>
+            <strong>2. 暗号化パスフレーズ設定(GZip 圧縮 + AES-256-GCM + PBKDF2-HMAC-SHA256)</strong>
             <div class="muted" style="font-size:12px;margin:6px 0 10px 0;">
-              秘密鍵やパスワードハッシュを含むため平文では出力されません。12 文字以上のパスフレーズを設定してください(リストア時に同じパスフレーズが必要です)。
+              秘密鍵やパスワードハッシュを含むため平文では出力されません。GZip 圧縮後に認証付き暗号化を行います(リストア時に同じパスフレーズが必要です)。
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:12px;">
               <label>暗号化パスフレーズ:<br />
@@ -2162,20 +2164,201 @@
           </div>
         </div>
 
-        <!-- タブ 2: リストア -->
+        <!-- タブ 2: 定期自動バックアップ -->
+        <div id="backup-tab-auto" class="hidden">
+          <div id="backup-auto-error" class="hidden" role="alert" style="margin-bottom:10px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
+          <div id="backup-auto-feedback" class="hidden" role="status" style="margin-bottom:10px;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
+
+          <div class="card" style="background:#0f172a;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <strong>1. 保存先ドライブ容量と最終実行状態</strong>
+              <button type="button" class="small" onclick="loadAutoBackupSettings()">最新状態に更新</button>
+            </div>
+            <div style="padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(2,6,23,0.45);font-size:13px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <span id="bk-auto-drive-label">ドライブ容量: 読み込み中...</span>
+                <span id="bk-auto-drive-pct" class="muted">-</span>
+              </div>
+              <div style="width:100%;height:10px;background:#1e293b;border-radius:999px;overflow:hidden;border:1px solid #334155;">
+                <div id="bk-auto-drive-bar" style="width:0%;height:100%;background:#10b981;transition:width 0.2s;"></div>
+              </div>
+              <div id="bk-auto-drive-warn" class="hidden" style="margin-top:8px;padding:8px 10px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:12px;"></div>
+              <div id="bk-auto-last-run" class="muted" style="margin-top:8px;font-size:12px;">最終実行: 未実行</div>
+            </div>
+          </div>
+
+          <div class="card" style="background:#0f172a;margin-bottom:0;">
+            <strong>2. 定期自動バックアップ設定</strong>
+            <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px;">
+              <label><input id="bk-auto-enabled" type="checkbox" /> 定期自動バックアップを有効にする</label>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end;">
+                <label>実行スケジュール:<br />
+                  <select id="bk-auto-freq" onchange="onAutoBackupScheduleChanged()" style="width:100%;">
+                    <option value="Daily">毎日</option>
+                    <option value="Weekly">毎週</option>
+                  </select>
+                </label>
+                <label id="bk-auto-dow-wrap" class="hidden">曜日:<br />
+                  <select id="bk-auto-dow" style="width:100%;">
+                    <option value="0">日曜日</option>
+                    <option value="1">月曜日</option>
+                    <option value="2">火曜日</option>
+                    <option value="3">水曜日</option>
+                    <option value="4">木曜日</option>
+                    <option value="5">金曜日</option>
+                    <option value="6">土曜日</option>
+                  </select>
+                </label>
+                <label>実行時刻(HH:mm):<br />
+                  <input id="bk-auto-time" type="time" value="03:00" style="width:100%;" />
+                </label>
+              </div>
+
+              <label>保存先ディレクトリ(未作成時は自動作成 / 使用率 80% 以上時は安全のため中断):<br />
+                <input id="bk-auto-dir" type="text" placeholder="未入力時はデータディレクトリの backups/auto" style="width:100%;" />
+              </label>
+
+              <div style="padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(2,6,23,0.45);">
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px;">バックアップ対象</div>
+                <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:8px;">
+                  <label><input type="radio" name="backup-auto-mode" value="all" checked onchange="onAutoBackupModeChanged()" /> 一括(ログ以外の全項目)</label>
+                  <label><input type="radio" name="backup-auto-mode" value="custom" onchange="onAutoBackupModeChanged()" /> 項目を個別選択</label>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;">
+                  <label><input type="checkbox" id="bk-auto-cat-serverSettings" checked disabled /> サーバー設定</label>
+                  <label><input type="checkbox" id="bk-auto-cat-ftpUsersAndGroups" checked disabled /> FTPユーザー &amp; グループ</label>
+                  <label><input type="checkbox" id="bk-auto-cat-vfsAndAcl" checked disabled /> VFS &amp; マウント・ACL</label>
+                  <label><input type="checkbox" id="bk-auto-cat-tlsCertificates" checked disabled /> TLS 証明書</label>
+                  <label><input type="checkbox" id="bk-auto-cat-adminAccounts" checked disabled /> 管理者アカウント</label>
+                </div>
+              </div>
+
+              <div>
+                <div id="bk-auto-pass-status" class="muted" style="font-size:12px;margin-bottom:6px;">暗号化パスフレーズ: 未設定</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+                  <label>暗号化パスフレーズ(変更しない場合は空欄):<br />
+                    <input id="bk-auto-pass" type="password" autocomplete="new-password" placeholder="12 文字以上(設定済み時は空欄で維持)" style="width:100%;" />
+                  </label>
+                  <label>確認用パスフレーズ:<br />
+                    <input id="bk-auto-pass-confirm" type="password" autocomplete="new-password" placeholder="同じパスフレーズを再入力" style="width:100%;" />
+                  </label>
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;">
+                <label>保持日数(世代管理):<br />
+                  <select id="bk-auto-ret-preset" onchange="onAutoBackupRetentionPresetChanged()" style="width:100%;">
+                    <option value="0">0日(無制限)</option>
+                    <option value="7">7日</option>
+                    <option value="14">14日</option>
+                    <option value="30" selected>30日</option>
+                    <option value="365">365日</option>
+                    <option value="custom">指定日数</option>
+                  </select>
+                </label>
+                <label id="bk-auto-ret-custom-wrap" class="hidden">指定日数(1〜3650 日):<br />
+                  <input id="bk-auto-ret-custom" type="number" min="1" max="3650" value="30" style="width:100%;" />
+                </label>
+                <label style="padding-bottom:6px;">
+                  <input id="bk-auto-keep-one" type="checkbox" checked /> 最低 1 世代を保護する
+                </label>
+              </div>
+
+              <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">
+                <button id="btn-backup-auto-save" type="button" class="primary" onclick="saveAutoBackupSettings()">設定を保存</button>
+                <button id="btn-backup-auto-run" type="button" onclick="runAutoBackupNow()">今すぐバックアップを実行</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ 3: サーバー内バックアップ一覧 & 手動削除 -->
+        <div id="backup-tab-files" class="hidden">
+          <div id="backup-files-error" class="hidden" role="alert" style="margin-bottom:10px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
+          <div id="backup-files-feedback" class="hidden" role="status" style="margin-bottom:10px;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
+
+          <div class="card" style="background:#0f172a;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <strong>1. 手動クリーンアップ(古いバックアップ削除)</strong>
+                <div id="bk-files-drive-summary" class="muted" style="font-size:12px;margin-top:2px;">保存先ドライブ: 読み込み中...</div>
+              </div>
+              <button id="btn-backup-files-reload" type="button" class="small" onclick="loadBackupFiles(backupFilesPage)">再読込</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px;">
+              <input id="bk-prune-days" type="number" min="1" max="3650" value="30" style="width:90px;" />
+              <span>日より前のバックアップを削除</span>
+              <label><input id="bk-prune-keep-one" type="checkbox" checked /> 最低 1 世代を保護する</label>
+              <button id="btn-backup-prune-req" type="button" class="danger" onclick="requestPruneBackupFiles()">削除実行</button>
+            </div>
+            <div id="bk-prune-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);">
+              <div id="bk-prune-confirm-msg" style="color:#fecaca;font-size:13px;margin-bottom:8px;"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btn-backup-prune-exec" type="button" class="danger" onclick="confirmPruneBackupFiles()">はい、削除を実行</button>
+                <button type="button" class="small" onclick="cancelPruneBackupFiles()">キャンセル</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="background:#0f172a;margin-bottom:0;">
+            <strong>2. サーバー内バックアップ一覧(1 ページ 20 件 / 新しい順)</strong>
+            <div id="bk-file-del-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);">
+              <div id="bk-file-del-confirm-msg" style="color:#fecaca;font-size:13px;margin-bottom:8px;"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btn-backup-file-del-exec" type="button" class="danger" onclick="confirmDeleteServerBackupFile()">はい、削除する</button>
+                <button type="button" class="small" onclick="cancelDeleteServerBackupFile()">キャンセル</button>
+              </div>
+            </div>
+            <div class="sticky-table-wrap" style="margin-top:10px;max-height:360px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:52px;">選択</th>
+                    <th>ファイル名</th>
+                    <th>作成日時</th>
+                    <th>サイズ</th>
+                    <th>種別</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="bk-files-tbody">
+                  <tr><td colspan="6" class="muted">読み込み中...</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
+              <div id="bk-files-page-summary" class="muted" style="font-size:12px;">0 件</div>
+              <div id="bk-files-pagination" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+              <div class="muted" style="font-size:13px;">選択中: <strong id="bk-files-selected-name">なし</strong></div>
+              <button id="btn-backup-files-to-restore" type="button" class="primary" onclick="proceedSelectedServerBackupToRestore()" disabled>選択したバックアップをプレビュー・リストア</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ 4: リストア -->
         <div id="backup-tab-restore" class="hidden">
           <div id="backup-restore-error" class="hidden" role="alert" style="margin-bottom:10px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
           <div id="backup-restore-feedback" class="hidden" role="status" style="margin-bottom:10px;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
 
           <div class="card" style="background:#0f172a;margin-bottom:12px;">
             <strong>1. バックアップファイル(.jfbak)の選択と内容確認</strong>
+            <div id="bk-res-server-banner" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #38bdf8;border-radius:6px;background:rgba(14,165,233,0.12);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="font-size:13px;">復元元: サーバー内バックアップ <code id="bk-res-server-filename">-</code></div>
+              <button type="button" class="small" onclick="switchRestoreToLocalFileMode()">ローカルファイル選択へ切替</button>
+            </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;margin-bottom:10px;">
-              <label>バックアップファイル (.jfbak):<br />
+              <label id="bk-res-local-file-wrap">バックアップファイル (.jfbak):<br />
                 <input id="bk-res-file" type="file" accept=".jfbak,.json" onchange="onBackupFileSelected()" style="width:100%;" />
               </label>
               <label>復号パスフレーズ:<br />
                 <input id="bk-res-pass" type="password" autocomplete="off" placeholder="作成時に設定したパスフレーズ" style="width:100%;" />
               </label>
+            </div>
+            <div id="bk-res-use-stored-wrap" class="hidden" style="margin-bottom:10px;">
+              <label><input id="bk-res-use-stored" type="checkbox" onchange="onUseStoredRestorePassphraseChanged()" /> 自動バックアップ用の保存済みパスフレーズを使用する</label>
             </div>
             <button id="btn-backup-preview" type="button" class="primary" onclick="previewBackupFile()">内容を確認(プレビュー)</button>
           </div>
@@ -2217,7 +2400,6 @@
           </div>
         </div>
       </section>
-
       <section id="SCR-050" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
@@ -4347,6 +4529,12 @@
       renderAcmeWizardTimestampIndicators();
       if (cachedBackupPreview) {
         renderBackupPreviewMetadata();
+      }
+      if (cachedAutoBackupSettings) {
+        renderAutoBackupLastRun();
+      }
+      if (cachedBackupFileList) {
+        renderBackupFilesTable();
       }
       if (Array.isArray(cachedIpBlocks)) {
         renderIpBlocksTable();
@@ -7675,6 +7863,12 @@
       if (cachedBackupPreview) {
         renderBackupPreviewMetadata();
       }
+      if (cachedAutoBackupSettings) {
+        renderAutoBackupLastRun();
+      }
+      if (cachedBackupFileList) {
+        renderBackupFilesTable();
+      }
         return;
       }
 
@@ -7736,6 +7930,12 @@
         renderAcmeWizardTimestampIndicators();
       if (cachedBackupPreview) {
         renderBackupPreviewMetadata();
+      }
+      if (cachedAutoBackupSettings) {
+        renderAutoBackupLastRun();
+      }
+      if (cachedBackupFileList) {
+        renderBackupFilesTable();
       }
       } finally {
         suppressAcmeDraftAutoSave = false;
@@ -7805,6 +8005,12 @@
       if (cachedBackupPreview) {
         renderBackupPreviewMetadata();
       }
+      if (cachedAutoBackupSettings) {
+        renderAutoBackupLastRun();
+      }
+      if (cachedBackupFileList) {
+        renderBackupFilesTable();
+      }
       } finally {
         suppressAcmeDraftAutoSave = false;
       }
@@ -7826,6 +8032,12 @@
         renderAcmeWizardTimestampIndicators();
       if (cachedBackupPreview) {
         renderBackupPreviewMetadata();
+      }
+      if (cachedAutoBackupSettings) {
+        renderAutoBackupLastRun();
+      }
+      if (cachedBackupFileList) {
+        renderBackupFilesTable();
       }
       }
     }
@@ -11098,31 +11310,48 @@
     ];
     let cachedBackupFileText = '';
     let cachedBackupPreview = null;
+    let cachedAutoBackupSettings = null;
+    let cachedBackupFileList = null;
+    let backupFilesPage = 1;
+    let selectedServerBackupFileName = '';
+    let pendingDeleteServerBackupFileName = '';
+    let restoreSourceServerFileName = '';
 
     /**
-     * [initBackupRestoreScreen] SCR-044 画面を開いた際にメッセージ枠と入力状態を整理します。
+     * [initBackupRestoreScreen] SCR-044 画面を開いた際にメッセージ枠・入力状態・自動バックアップ設定・一覧を初期化します。
      * @returns {void} なし
      */
     function initBackupRestoreScreen() {
       renderInlineErrorBox('backup-export-error', []);
       renderInlineFeedbackBox('backup-export-feedback', '');
+      renderInlineErrorBox('backup-auto-error', []);
+      renderInlineFeedbackBox('backup-auto-feedback', '');
+      renderInlineErrorBox('backup-files-error', []);
+      renderInlineFeedbackBox('backup-files-feedback', '');
       renderInlineErrorBox('backup-restore-error', []);
       renderInlineFeedbackBox('backup-restore-feedback', '');
       onBackupExportModeChanged();
       onBackupRestoreModeChanged();
+      loadAutoBackupSettings();
+      loadBackupFiles(1);
     }
 
     /**
-     * [switchBackupTab] SCR-044 内の「バックアップ作成」と「リストア」タブを切り替えます。
-     * @param {'export'|'restore'} tab - 表示するタブ名
+     * [switchBackupTab] SCR-044 内のタブ(バックアップ作成 / 定期自動バックアップ / サーバー内バックアップ一覧 / リストア)を切り替えます。
+     * @param {'export'|'auto'|'files'|'restore'} tab - 表示するタブ名
      * @returns {void} なし
      */
     function switchBackupTab(tab) {
-      const isExport = tab !== 'restore';
-      document.getElementById('backup-tab-export')?.classList.toggle('hidden', !isExport);
-      document.getElementById('backup-tab-restore')?.classList.toggle('hidden', isExport);
-      document.getElementById('backup-tab-btn-export')?.classList.toggle('active', isExport);
-      document.getElementById('backup-tab-btn-restore')?.classList.toggle('active', !isExport);
+      const normalized = ['export', 'auto', 'files', 'restore'].includes(tab) ? tab : 'export';
+      for (const key of ['export', 'auto', 'files', 'restore']) {
+        document.getElementById(`backup-tab-${key}`)?.classList.toggle('hidden', key !== normalized);
+        document.getElementById(`backup-tab-btn-${key}`)?.classList.toggle('active', key === normalized);
+      }
+      if (normalized === 'auto') {
+        loadAutoBackupSettings();
+      } else if (normalized === 'files') {
+        loadBackupFiles(backupFilesPage || 1);
+      }
     }
 
     /**
@@ -11231,16 +11460,613 @@
     }
 
     /**
-     * [onBackupFileSelected] ファイル入力変更時に既存プレビュー表示をリセットして .jfbak 本文を読み込みます。
+     * [onAutoBackupScheduleChanged] 実行スケジュール(毎日/毎週)に応じて曜日セレクトの表示を切り替えます。
+     * @returns {void} なし
+     */
+    function onAutoBackupScheduleChanged() {
+      const freq = document.getElementById('bk-auto-freq')?.value || 'Daily';
+      document.getElementById('bk-auto-dow-wrap')?.classList.toggle('hidden', freq !== 'Weekly');
+    }
+
+    /**
+     * [onAutoBackupModeChanged] 定期自動バックアップの対象選択モード(一括/個別)を更新します。
+     * @returns {void} なし
+     */
+    function onAutoBackupModeChanged() {
+      const mode = document.querySelector('input[name="backup-auto-mode"]:checked')?.value || 'all';
+      const isAll = mode === 'all';
+      for (const cat of BACKUP_CATEGORIES) {
+        const cb = document.getElementById(`bk-auto-cat-${cat.key}`);
+        if (!cb) continue;
+        if (isAll) cb.checked = true;
+        cb.disabled = isAll;
+      }
+    }
+
+    /**
+     * [onAutoBackupRetentionPresetChanged] 保持日数プリセット選択に応じて任意入力欄を表示・同期します。
+     * @returns {void} なし
+     */
+    function onAutoBackupRetentionPresetChanged() {
+      const preset = document.getElementById('bk-auto-ret-preset')?.value || '30';
+      const isCustom = preset === 'custom';
+      document.getElementById('bk-auto-ret-custom-wrap')?.classList.toggle('hidden', !isCustom);
+    }
+
+    /**
+     * [renderAutoBackupLastRun] 最終自動バックアップ実行結果とドライブ容量表示を更新します。
+     * @returns {void} なし
+     */
+    function renderAutoBackupLastRun() {
+      const d = cachedAutoBackupSettings;
+      if (!d) return;
+
+      const labelEl = document.getElementById('bk-auto-drive-label');
+      const pctEl = document.getElementById('bk-auto-drive-pct');
+      const barEl = document.getElementById('bk-auto-drive-bar');
+      const warnEl = document.getElementById('bk-auto-drive-warn');
+      const lastEl = document.getElementById('bk-auto-last-run');
+
+      const pct = Number(d.driveUsagePercent || 0);
+      const availStr = formatBytes(d.driveAvailableBytes || 0);
+      const totalStr = formatBytes(d.driveTotalBytes || 0);
+      if (labelEl) {
+        labelEl.textContent = `保存先ドライブ(${d.driveName || '-'})空き容量: ${availStr} / ${totalStr}`;
+      }
+      if (pctEl) {
+        pctEl.textContent = `使用率 ${pct.toFixed(1)}%`;
+      }
+      if (barEl) {
+        barEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+        barEl.style.background = pct >= 80 ? '#ef4444' : (pct >= 65 ? '#f59e0b' : '#10b981');
+      }
+      if (warnEl) {
+        if (d.driveCapacityWarning) {
+          warnEl.textContent = `保存先ドライブの使用率が 80% 以上(現在 ${pct.toFixed(1)}%)のため、自動・即時バックアップは停止されます。古いバックアップを削除してください。`;
+          warnEl.classList.remove('hidden');
+        } else {
+          warnEl.textContent = '';
+          warnEl.classList.add('hidden');
+        }
+      }
+      if (lastEl) {
+        if (d.lastRunAtUtc) {
+          const dt = formatDisplayDateTime(d.lastRunAtUtc, 'datetime-sec');
+          lastEl.textContent = `最終実行(${dt}) / 状態: ${d.lastRunStatus || '-'} - ${d.lastRunMessage || ''}`;
+        } else {
+          lastEl.textContent = '最終実行: 未実行';
+        }
+      }
+    }
+
+    /**
+     * [loadAutoBackupSettings] 定期自動バックアップ設定とドライブ使用率を API から読み込みフォームへ反映します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
-    async function onBackupFileSelected() {
+    async function loadAutoBackupSettings() {
+      const r = await api('/api/v1/backup/auto/settings');
+      if (!r.ok || !r.data) {
+        renderInlineErrorBox('backup-auto-error', extractApiErrorList(r));
+        return;
+      }
+
+      const d = r.data;
+      cachedAutoBackupSettings = d;
+
+      const enabledEl = document.getElementById('bk-auto-enabled');
+      const freqEl = document.getElementById('bk-auto-freq');
+      const dowEl = document.getElementById('bk-auto-dow');
+      const timeEl = document.getElementById('bk-auto-time');
+      const dirEl = document.getElementById('bk-auto-dir');
+      const passStatusEl = document.getElementById('bk-auto-pass-status');
+      const retPresetEl = document.getElementById('bk-auto-ret-preset');
+      const retCustomEl = document.getElementById('bk-auto-ret-custom');
+      const keepOneEl = document.getElementById('bk-auto-keep-one');
+
+      if (enabledEl) enabledEl.checked = !!d.enabled;
+      if (freqEl) freqEl.value = d.scheduleFrequency === 'Weekly' ? 'Weekly' : 'Daily';
+      if (dowEl) dowEl.value = String(d.dayOfWeek ?? 0);
+      if (timeEl) timeEl.value = d.timeOfDay || '03:00';
+      if (dirEl) dirEl.value = d.backupDirectory || d.defaultBackupDirectory || '';
+
+      const modeVal = d.mode === 'custom' ? 'custom' : 'all';
+      const radio = document.querySelector(`input[name="backup-auto-mode"][value="${modeVal}"]`);
+      if (radio) radio.checked = true;
+      const selectedSet = new Set(Array.isArray(d.categories) ? d.categories : []);
+      for (const cat of BACKUP_CATEGORIES) {
+        const cb = document.getElementById(`bk-auto-cat-${cat.key}`);
+        if (cb) cb.checked = modeVal === 'all' || selectedSet.has(cat.key);
+      }
+
+      if (passStatusEl) {
+        passStatusEl.textContent = d.passphraseConfigured
+          ? '暗号化パスフレーズ: 設定済み(変更しない場合は空欄)'
+          : '暗号化パスフレーズ: 未設定(有効化時に 12 文字以上必須)';
+      }
+
+      const retDays = Number(d.retentionDays ?? 30);
+      if ([0, 7, 14, 30, 365].includes(retDays)) {
+        if (retPresetEl) retPresetEl.value = String(retDays);
+      } else {
+        if (retPresetEl) retPresetEl.value = 'custom';
+        if (retCustomEl) retCustomEl.value = String(retDays > 0 ? retDays : 30);
+      }
+      if (keepOneEl) keepOneEl.checked = d.keepAtLeastOne !== false;
+
+      onAutoBackupScheduleChanged();
+      onAutoBackupModeChanged();
+      onAutoBackupRetentionPresetChanged();
+      renderAutoBackupLastRun();
+      updateRestoreStoredPassphraseVisibility();
+    }
+
+    /**
+     * [saveAutoBackupSettings] 定期自動バックアップ設定を検証し API へ保存します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function saveAutoBackupSettings() {
+      renderInlineErrorBox('backup-auto-error', []);
+      renderInlineFeedbackBox('backup-auto-feedback', '');
+
+      const enabled = !!document.getElementById('bk-auto-enabled')?.checked;
+      const scheduleFrequency = document.getElementById('bk-auto-freq')?.value || 'Daily';
+      const dayOfWeek = Number(document.getElementById('bk-auto-dow')?.value || 0);
+      const timeOfDay = (document.getElementById('bk-auto-time')?.value || '03:00').trim();
+      const backupDirectory = (document.getElementById('bk-auto-dir')?.value || '').trim();
+      const mode = document.querySelector('input[name="backup-auto-mode"]:checked')?.value || 'all';
+      const categories = mode === 'all'
+        ? BACKUP_CATEGORIES.map(c => c.key)
+        : BACKUP_CATEGORIES.filter(c => document.getElementById(`bk-auto-cat-${c.key}`)?.checked).map(c => c.key);
+      const passphrase = document.getElementById('bk-auto-pass')?.value || '';
+      const confirmPassphrase = document.getElementById('bk-auto-pass-confirm')?.value || '';
+      const preset = document.getElementById('bk-auto-ret-preset')?.value || '30';
+      const retentionDays = preset === 'custom'
+        ? Number(document.getElementById('bk-auto-ret-custom')?.value || 0)
+        : Number(preset);
+      const keepAtLeastOne = !!document.getElementById('bk-auto-keep-one')?.checked;
+
+      const errors = [];
+      if (mode === 'custom' && categories.length === 0) {
+        errors.push('バックアップ対象カテゴリを 1 つ以上選択してください。');
+      }
+      if (preset === 'custom' && (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650)) {
+        errors.push('保持日数は 1〜3650 日の範囲で入力してください。');
+      }
+      if (passphrase || confirmPassphrase) {
+        if (passphrase.length < 12) errors.push('暗号化パスフレーズは 12 文字以上で入力してください。');
+        if (passphrase !== confirmPassphrase) errors.push('確認用パスフレーズが一致しません。');
+      }
+      if (errors.length > 0) {
+        renderInlineErrorBox('backup-auto-error', errors);
+        return;
+      }
+
+      const btn = document.getElementById('btn-backup-auto-save');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/backup/auto/settings', 'PUT', {
+          enabled,
+          scheduleFrequency,
+          dayOfWeek,
+          timeOfDay,
+          backupDirectory: backupDirectory || null,
+          mode,
+          categories,
+          passphrase: passphrase || null,
+          confirmPassphrase: confirmPassphrase || null,
+          retentionDays,
+          keepAtLeastOne
+        });
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('backup-auto-error', extractApiErrorList(r));
+          return;
+        }
+
+        document.getElementById('bk-auto-pass').value = '';
+        document.getElementById('bk-auto-pass-confirm').value = '';
+        cachedAutoBackupSettings = r.data;
+        await loadAutoBackupSettings();
+        renderInlineFeedbackBox('backup-auto-feedback', '定期自動バックアップ設定を保存しました。');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [runAutoBackupNow] 現在の設定で即時バックアップを実行し、容量チェックと結果表示を行います。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function runAutoBackupNow() {
+      renderInlineErrorBox('backup-auto-error', []);
+      renderInlineFeedbackBox('backup-auto-feedback', '');
+      const btn = document.getElementById('btn-backup-auto-run');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '実行中...';
+      }
+      try {
+        const r = await api('/api/v1/backup/auto/run', 'POST');
+        await loadAutoBackupSettings();
+        await loadBackupFiles(1);
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('backup-auto-error', extractApiErrorList(r));
+          return;
+        }
+        renderInlineFeedbackBox('backup-auto-feedback', r.data.message || 'バックアップを作成しました。');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '今すぐバックアップを実行';
+        }
+      }
+    }
+
+    /**
+     * [renderBackupFilesTable] キャッシュ済みサーバー内バックアップ一覧およびページネーションを描画します。
+     * @returns {void} なし
+     */
+    function renderBackupFilesTable() {
+      const data = cachedBackupFileList;
+      const tbody = document.getElementById('bk-files-tbody');
+      const driveSummaryEl = document.getElementById('bk-files-drive-summary');
+      const pageSummaryEl = document.getElementById('bk-files-page-summary');
+      const pageNavEl = document.getElementById('bk-files-pagination');
+      if (!data || !tbody) return;
+
+      const pct = Number(data.driveUsagePercent || 0);
+      if (driveSummaryEl) {
+        driveSummaryEl.textContent = `保存先(${data.backupDirectory || '-'}) / ドライブ ${data.driveName || '-'} 使用率 ${pct.toFixed(1)}% (空き: ${formatBytes(data.driveAvailableBytes || 0)})`;
+      }
+
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">サーバー内にバックアップファイルはありません。</td></tr>';
+      } else {
+        tbody.innerHTML = items.map(item => {
+          const checked = selectedServerBackupFileName === item.fileName ? 'checked' : '';
+          const badgeColor = item.kind === 'PreRestore' ? '#f59e0b' : '#38bdf8';
+          const dt = formatDisplayDateTime(item.createdAtUtc, 'datetime-sec');
+          const encodedName = encodeURIComponent(item.fileName);
+          return `<tr>
+            <td style="text-align:center;"><input type="radio" name="bk-server-file-radio" value="${esc(item.fileName)}" ${checked} onchange="selectServerBackupFile(this.value)" /></td>
+            <td><code>${esc(item.fileName)}</code></td>
+            <td>${esc(dt)}</td>
+            <td>${esc(formatBytes(item.sizeBytes))}</td>
+            <td><span style="padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid ${badgeColor};color:${badgeColor};">${esc(item.kindDisplay)}</span></td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="small" onclick="downloadServerBackupFile(decodeURIComponent('${esc(encodedName)}'))">ダウンロード</button>
+              <button type="button" class="small danger" onclick="requestDeleteServerBackupFile(decodeURIComponent('${esc(encodedName)}'))">削除</button>
+            </td>
+          </tr>`;
+        }).join('');
+      }
+
+      const total = Number(data.totalCount || 0);
+      const totalPages = Number(data.totalPages || 0);
+      const current = Number(data.page || 1);
+      const pageSize = Number(data.pageSize || 20);
+      if (pageSummaryEl) {
+        if (total === 0) {
+          pageSummaryEl.textContent = '全 0 件';
+        } else {
+          const from = (current - 1) * pageSize + 1;
+          const to = Math.min(total, current * pageSize);
+          pageSummaryEl.textContent = `全 ${total} 件中 ${from}〜${to} 件を表示(ページ ${current} / ${totalPages})`;
+        }
+      }
+
+      if (pageNavEl) {
+        if (totalPages <= 1) {
+          pageNavEl.innerHTML = '';
+        } else {
+          const btns = [];
+          btns.push(`<button type="button" class="small" onclick="loadBackupFiles(${current - 1})" ${current <= 1 ? 'disabled' : ''}>前へ</button>`);
+          const startP = Math.max(1, current - 2);
+          const endP = Math.min(totalPages, current + 2);
+          if (startP > 1) {
+            btns.push(`<button type="button" class="small" onclick="loadBackupFiles(1)">1</button>`);
+            if (startP > 2) btns.push('<span class="muted">...</span>');
+          }
+          for (let p = startP; p <= endP; p++) {
+            const cls = p === current ? 'small primary' : 'small';
+            btns.push(`<button type="button" class="${cls}" onclick="loadBackupFiles(${p})">${p}</button>`);
+          }
+          if (endP < totalPages) {
+            if (endP < totalPages - 1) btns.push('<span class="muted">...</span>');
+            btns.push(`<button type="button" class="small" onclick="loadBackupFiles(${totalPages})">${totalPages}</button>`);
+          }
+          btns.push(`<button type="button" class="small" onclick="loadBackupFiles(${current + 1})" ${current >= totalPages ? 'disabled' : ''}>次へ</button>`);
+          pageNavEl.innerHTML = btns.join('');
+        }
+      }
+
+      updateSelectedServerBackupControls();
+    }
+
+    /**
+     * [loadBackupFiles] 指定ページのサーバー内バックアップ一覧を API から取得します。
+     * @param {number} page - 取得対象ページ番号(1 始まり)
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadBackupFiles(page = 1) {
+      renderInlineErrorBox('backup-files-error', []);
+      const btn = document.getElementById('btn-backup-files-reload');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '読込中...';
+      }
+      try {
+        const targetPage = Math.max(1, Number(page || 1));
+        const r = await api(`/api/v1/backup/files?page=${targetPage}&pageSize=20`);
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('backup-files-error', extractApiErrorList(r));
+          return;
+        }
+        cachedBackupFileList = r.data;
+        backupFilesPage = Number(r.data.page || 1);
+        const visibleNames = new Set((r.data.items || []).map(i => i.fileName));
+        if (selectedServerBackupFileName && !visibleNames.has(selectedServerBackupFileName)) {
+          selectedServerBackupFileName = '';
+        }
+        renderBackupFilesTable();
+        updateRestoreStoredPassphraseVisibility();
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '再読込';
+        }
+      }
+    }
+
+    /**
+     * [selectServerBackupFile] 一覧テーブルでラジオ選択されたファイル名を記録します。
+     * @param {string} fileName - 選択された .jfbak ファイル名
+     * @returns {void} なし
+     */
+    function selectServerBackupFile(fileName) {
+      selectedServerBackupFileName = fileName || '';
+      updateSelectedServerBackupControls();
+    }
+
+    /**
+     * [updateSelectedServerBackupControls] 選択中ファイル表示と「選択したバックアップをプレビュー・リストア」ボタン活性状態を更新します。
+     * @returns {void} なし
+     */
+    function updateSelectedServerBackupControls() {
+      const lbl = document.getElementById('bk-files-selected-name');
+      const btn = document.getElementById('btn-backup-files-to-restore');
+      if (lbl) lbl.textContent = selectedServerBackupFileName || 'なし';
+      if (btn) btn.disabled = !selectedServerBackupFileName;
+    }
+
+    /**
+     * [proceedSelectedServerBackupToRestore] 一覧で選択したサーバー内バックアップをリストアタブへ引き継ぎます。
+     * @returns {void} なし
+     */
+    function proceedSelectedServerBackupToRestore() {
+      if (!selectedServerBackupFileName) {
+        renderInlineErrorBox('backup-files-error', ['リストア対象のバックアップを一覧から選択してください。']);
+        return;
+      }
+      restoreSourceServerFileName = selectedServerBackupFileName;
       cachedBackupFileText = '';
       cachedBackupPreview = null;
       document.getElementById('bk-res-preview-panel')?.classList.add('hidden');
       document.getElementById('bk-res-confirm-box')?.classList.add('hidden');
+      document.getElementById('bk-res-server-filename').textContent = restoreSourceServerFileName;
+      document.getElementById('bk-res-server-banner')?.classList.remove('hidden');
+      document.getElementById('bk-res-local-file-wrap')?.classList.add('hidden');
       renderInlineErrorBox('backup-restore-error', []);
       renderInlineFeedbackBox('backup-restore-feedback', '');
+      updateRestoreStoredPassphraseVisibility();
+      switchBackupTab('restore');
+    }
+
+    /**
+     * [switchRestoreToLocalFileMode] リストアタブをローカルファイルアップロード選択モードへ戻します。
+     * @returns {void} なし
+     */
+    function switchRestoreToLocalFileMode() {
+      restoreSourceServerFileName = '';
+      cachedBackupPreview = null;
+      document.getElementById('bk-res-server-banner')?.classList.add('hidden');
+      document.getElementById('bk-res-local-file-wrap')?.classList.remove('hidden');
+      document.getElementById('bk-res-preview-panel')?.classList.add('hidden');
+      document.getElementById('bk-res-confirm-box')?.classList.add('hidden');
+      const useStored = document.getElementById('bk-res-use-stored');
+      if (useStored) useStored.checked = false;
+      onUseStoredRestorePassphraseChanged();
+      updateRestoreStoredPassphraseVisibility();
+    }
+
+    /**
+     * [updateRestoreStoredPassphraseVisibility] サーバー内バックアップ選択時かつ自動バックアップパスフレーズ設定済み時に保存済みパスフレーズ使用チェックを表示します。
+     * @returns {void} なし
+     */
+    function updateRestoreStoredPassphraseVisibility() {
+      const configured = !!(cachedBackupFileList?.passphraseConfigured || cachedAutoBackupSettings?.passphraseConfigured);
+      const wrap = document.getElementById('bk-res-use-stored-wrap');
+      const cb = document.getElementById('bk-res-use-stored');
+      const show = !!restoreSourceServerFileName && configured;
+      wrap?.classList.toggle('hidden', !show);
+      if (!show && cb) {
+        cb.checked = false;
+        onUseStoredRestorePassphraseChanged();
+      }
+    }
+
+    /**
+     * [onUseStoredRestorePassphraseChanged] 「保存済みパスフレーズを使用する」チェック状態に応じてパスフレーズ入力欄を切り替えます。
+     * @returns {void} なし
+     */
+    function onUseStoredRestorePassphraseChanged() {
+      const useStored = !!document.getElementById('bk-res-use-stored')?.checked;
+      const passEl = document.getElementById('bk-res-pass');
+      if (passEl) {
+        passEl.disabled = useStored;
+        if (useStored) passEl.value = '';
+      }
+    }
+
+    /**
+     * [downloadServerBackupFile] サーバー内バックアップファイルをブラウザへダウンロードします。
+     * @param {string} fileName - 対象ファイル名
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function downloadServerBackupFile(fileName) {
+      renderInlineErrorBox('backup-files-error', []);
+      try {
+        const headers = { 'X-Requested-With': 'JinraiFTPD' };
+        if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
+        const resp = await fetch(`/api/v1/backup/files/${encodeURIComponent(fileName)}/download`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers
+        });
+        if (resp.status === 401) {
+          handleSessionExpired('セッションがタイムアウトしました。再度ログインしてください。');
+          return;
+        }
+        if (!resp.ok) {
+          const text = await resp.text();
+          let data = null;
+          try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+          renderInlineErrorBox('backup-files-error', extractApiErrorList({ status: resp.status, statusText: resp.statusText, data }));
+          return;
+        }
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        renderInlineErrorBox('backup-files-error', [err?.message || 'ダウンロード中に通信エラーが発生しました。']);
+      }
+    }
+
+    /**
+     * [requestDeleteServerBackupFile] 個別バックアップファイル削除の確認パネルを表示します。
+     * @param {string} fileName - 削除対象ファイル名
+     * @returns {void} なし
+     */
+    function requestDeleteServerBackupFile(fileName) {
+      pendingDeleteServerBackupFileName = fileName;
+      document.getElementById('bk-file-del-confirm-msg').textContent =
+        `バックアップファイル '${fileName}' を削除しますか？この操作は取り消せません。`;
+      document.getElementById('bk-file-del-confirm-box')?.classList.remove('hidden');
+    }
+
+    /**
+     * [cancelDeleteServerBackupFile] 個別バックアップファイル削除確認パネルを閉じます。
+     * @returns {void} なし
+     */
+    function cancelDeleteServerBackupFile() {
+      pendingDeleteServerBackupFileName = '';
+      document.getElementById('bk-file-del-confirm-box')?.classList.add('hidden');
+    }
+
+    /**
+     * [confirmDeleteServerBackupFile] 個別バックアップファイル削除 API を実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmDeleteServerBackupFile() {
+      const fileName = pendingDeleteServerBackupFileName;
+      if (!fileName) return;
+      renderInlineErrorBox('backup-files-error', []);
+      renderInlineFeedbackBox('backup-files-feedback', '');
+      const btn = document.getElementById('btn-backup-file-del-exec');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api(`/api/v1/backup/files/${encodeURIComponent(fileName)}`, 'DELETE');
+        document.getElementById('bk-file-del-confirm-box')?.classList.add('hidden');
+        pendingDeleteServerBackupFileName = '';
+        if (!r.ok) {
+          renderInlineErrorBox('backup-files-error', extractApiErrorList(r));
+          return;
+        }
+        if (selectedServerBackupFileName === fileName) {
+          selectedServerBackupFileName = '';
+        }
+        renderInlineFeedbackBox('backup-files-feedback', r.data?.message || `'${fileName}' を削除しました。`);
+        await loadBackupFiles(backupFilesPage);
+        await loadAutoBackupSettings();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [requestPruneBackupFiles] 古いバックアップ手動一括削除の確認パネルを表示します。
+     * @returns {void} なし
+     */
+    function requestPruneBackupFiles() {
+      renderInlineErrorBox('backup-files-error', []);
+      renderInlineFeedbackBox('backup-files-feedback', '');
+      const days = Number(document.getElementById('bk-prune-days')?.value || 0);
+      if (!Number.isInteger(days) || days < 1 || days > 3650) {
+        renderInlineErrorBox('backup-files-error', ['削除対象の日数は 1〜3650 日の範囲で入力してください。']);
+        return;
+      }
+      const keepOne = !!document.getElementById('bk-prune-keep-one')?.checked;
+      document.getElementById('bk-prune-confirm-msg').textContent = keepOne
+        ? `${days} 日より古いバックアップファイルを一括削除しますか？(最新の 1 世代は保護されます)`
+        : `${days} 日より古いバックアップファイルをすべて一括削除しますか？この操作は取り消せません。`;
+      document.getElementById('bk-prune-confirm-box')?.classList.remove('hidden');
+    }
+
+    /**
+     * [cancelPruneBackupFiles] 手動一括削除の確認パネルを閉じます。
+     * @returns {void} なし
+     */
+    function cancelPruneBackupFiles() {
+      document.getElementById('bk-prune-confirm-box')?.classList.add('hidden');
+    }
+
+    /**
+     * [confirmPruneBackupFiles] 手動一括削除 API を呼び出し、削除件数・解放容量を表示します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function confirmPruneBackupFiles() {
+      const days = Number(document.getElementById('bk-prune-days')?.value || 0);
+      const keepOne = !!document.getElementById('bk-prune-keep-one')?.checked;
+      const btn = document.getElementById('btn-backup-prune-exec');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await api('/api/v1/backup/files/prune', 'POST', {
+          olderThanDays: days,
+          keepAtLeastOne: keepOne
+        });
+        document.getElementById('bk-prune-confirm-box')?.classList.add('hidden');
+        if (!r.ok || !r.data) {
+          renderInlineErrorBox('backup-files-error', extractApiErrorList(r));
+          return;
+        }
+        renderInlineFeedbackBox('backup-files-feedback', r.data.message || '古いバックアップを削除しました。');
+        await loadBackupFiles(1);
+        await loadAutoBackupSettings();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [onBackupFileSelected] ファイル入力変更時に既存プレビュー表示をリセットして .jfbak 本文を読み込みます。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function onBackupFileSelected() {
+      restoreSourceServerFileName = '';
+      cachedBackupFileText = '';
+      cachedBackupPreview = null;
+      document.getElementById('bk-res-server-banner')?.classList.add('hidden');
+      document.getElementById('bk-res-preview-panel')?.classList.add('hidden');
+      document.getElementById('bk-res-confirm-box')?.classList.add('hidden');
+      renderInlineErrorBox('backup-restore-error', []);
+      renderInlineFeedbackBox('backup-restore-feedback', '');
+      updateRestoreStoredPassphraseVisibility();
       const file = document.getElementById('bk-res-file')?.files?.[0];
       if (file) {
         cachedBackupFileText = await file.text();
@@ -11262,7 +12088,7 @@
     }
 
     /**
-     * [previewBackupFile] 選択された .jfbak ファイルとパスフレーズを検証・復号し、含まれるカテゴリ・件数を表示します。
+     * [previewBackupFile] 選択されたローカルまたはサーバー内 .jfbak ファイルとパスフレーズを検証・復号し、含まれるカテゴリ・件数を表示します。
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function previewBackupFile() {
@@ -11270,16 +12096,20 @@
       renderInlineFeedbackBox('backup-restore-feedback', '');
       document.getElementById('bk-res-confirm-box')?.classList.add('hidden');
 
-      const fileEl = document.getElementById('bk-res-file');
-      if (!cachedBackupFileText && fileEl?.files?.[0]) {
-        cachedBackupFileText = await fileEl.files[0].text();
-      }
+      const useStored = !!restoreSourceServerFileName && !!document.getElementById('bk-res-use-stored')?.checked;
       const passphrase = document.getElementById('bk-res-pass')?.value || '';
       const errors = [];
-      if (!cachedBackupFileText) {
-        errors.push('バックアップファイル(.jfbak)を選択してください。');
+
+      if (!restoreSourceServerFileName) {
+        const fileEl = document.getElementById('bk-res-file');
+        if (!cachedBackupFileText && fileEl?.files?.[0]) {
+          cachedBackupFileText = await fileEl.files[0].text();
+        }
+        if (!cachedBackupFileText) {
+          errors.push('バックアップファイル(.jfbak)を選択してください。');
+        }
       }
-      if (!passphrase) {
+      if (!useStored && !passphrase) {
         errors.push('復号パスフレーズを入力してください。');
       }
       if (errors.length > 0) {
@@ -11290,10 +12120,15 @@
       const btn = document.getElementById('btn-backup-preview');
       if (btn) btn.disabled = true;
       try {
-        const r = await api('/api/v1/backup/preview', 'POST', {
-          backupFileContent: cachedBackupFileText,
-          passphrase
-        });
+        const r = restoreSourceServerFileName
+          ? await api(`/api/v1/backup/files/${encodeURIComponent(restoreSourceServerFileName)}/preview`, 'POST', {
+              passphrase: useStored ? null : passphrase,
+              useStoredPassphrase: useStored
+            })
+          : await api('/api/v1/backup/preview', 'POST', {
+              backupFileContent: cachedBackupFileText,
+              passphrase
+            });
         if (!r.ok || !r.data) {
           cachedBackupPreview = null;
           document.getElementById('bk-res-preview-panel')?.classList.add('hidden');
@@ -11412,16 +12247,24 @@
         ? BACKUP_CATEGORIES.filter(c => available.has(c.key)).map(c => c.key)
         : BACKUP_CATEGORIES.filter(c => available.has(c.key) && document.getElementById(`bk-res-cat-${c.key}`)?.checked).map(c => c.key);
 
+      const useStored = !!restoreSourceServerFileName && !!document.getElementById('bk-res-use-stored')?.checked;
       const passphrase = document.getElementById('bk-res-pass')?.value || '';
       const execBtn = document.getElementById('btn-backup-restore-exec');
       if (execBtn) execBtn.disabled = true;
       try {
-        const r = await api('/api/v1/backup/restore', 'POST', {
-          backupFileContent: cachedBackupFileText,
-          passphrase,
-          mode,
-          categories: targetKeys
-        });
+        const r = restoreSourceServerFileName
+          ? await api(`/api/v1/backup/files/${encodeURIComponent(restoreSourceServerFileName)}/restore`, 'POST', {
+              passphrase: useStored ? null : passphrase,
+              useStoredPassphrase: useStored,
+              mode,
+              categories: targetKeys
+            })
+          : await api('/api/v1/backup/restore', 'POST', {
+              backupFileContent: cachedBackupFileText,
+              passphrase,
+              mode,
+              categories: targetKeys
+            });
         document.getElementById('bk-res-confirm-box')?.classList.add('hidden');
         if (!r.ok || !r.data) {
           renderInlineErrorBox('backup-restore-error', extractApiErrorList(r));
@@ -11432,14 +12275,15 @@
         const text = notices ? `${r.data.message} - ${notices}` : r.data.message;
         renderInlineFeedbackBox('backup-restore-feedback', text);
 
+        loadBackupFiles(1);
         if (Array.isArray(r.data.restoredCategories) && r.data.restoredCategories.includes('serverSettings')) {
           loadDisplayTimeZonePreference().then(() => refreshAllTimeDisplays());
+          loadAutoBackupSettings();
         }
       } finally {
         if (execBtn) execBtn.disabled = false;
       }
     }
-
     let isSettingsSubmenuExpanded = false;
     let activeSettingsSectionId = 'scr040-sec-1';
 

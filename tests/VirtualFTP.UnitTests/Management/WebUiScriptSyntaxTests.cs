@@ -271,6 +271,20 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function addManualIpBlock(");
         combined.Should().Contain("async function unblockIpAddress(");
         combined.Should().Contain("async function confirmClearAllIpBlocks(");
+
+        // SCR-044 定期自動バックアップ・ドライブ容量チェック・一覧ページング・手動クリーンアップ
+        html.Should().Contain("id=\"backup-tab-btn-auto\"");
+        html.Should().Contain("id=\"backup-tab-btn-files\"");
+        html.Should().Contain("id=\"bk-auto-ret-preset\"");
+        html.Should().Contain("id=\"bk-auto-drive-bar\"");
+        html.Should().Contain("id=\"bk-files-tbody\"");
+        html.Should().Contain("id=\"bk-res-use-stored\"");
+        combined.Should().Contain("async function loadAutoBackupSettings(");
+        combined.Should().Contain("async function saveAutoBackupSettings(");
+        combined.Should().Contain("async function runAutoBackupNow(");
+        combined.Should().Contain("async function loadBackupFiles(");
+        combined.Should().Contain("async function confirmPruneBackupFiles(");
+        combined.Should().Contain("function proceedSelectedServerBackupToRestore(");
     }
 
     /// <summary>

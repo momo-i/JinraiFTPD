@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ (.jfbak)・プレビュー・選択的リストア・事前退避・SuperAdmin 保護を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Text;
@@ -246,6 +246,62 @@ public sealed class BackupRestoreTests
         // 既存の SuperAdmin が無傷のまま残っていること
         (await env.Db.AdminUsers.AsNoTracking().Select(a => a.Username).ToListAsync())
             .Should().BeEquivalentTo(["active_super"]);
+    }
+
+    /// <summary>
+    /// [UT_BACKUP_004_GzipCompressionRoundTripAndLegacyUncompressedCompatibility]
+    /// 新規作成の .jfbak が GZip 圧縮 + AES-256-GCM で往復復元でき、かつ既存の非圧縮 .jfbak とも後方互換復号できることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_BACKUP_004_GzipCompressionRoundTripAndLegacyUncompressedCompatibility()
+    {
+        const string passphrase = "GzipBackupCompat#2026";
+        string largeRepetitiveJson = JsonSerializer.Serialize(new
+        {
+            entries = Enumerable.Range(0, 200).Select(i => new
+            {
+                id = i,
+                name = $"user_{i:D4}",
+                path = $"/home/archive/department/project/user_{i:D4}",
+            }),
+        });
+        var createdAt = new DateTimeOffset(2026, 12, 14, 2, 0, 0, TimeSpan.Zero);
+
+        // 1) 既定の GZip 圧縮暗号化でサイズ削減され往復復元できること
+        string compressedJfbak = BackupEncryptionService.Encrypt(largeRepetitiveJson, passphrase, "0.1.0-test", createdAt, compress: true);
+        string legacyUncompressedJfbak = BackupEncryptionService.Encrypt(largeRepetitiveJson, passphrase, "0.1.0-test", createdAt, compress: false);
+
+        BackupFileEnvelope? compEnv = JsonSerializer.Deserialize<BackupFileEnvelope>(compressedJfbak, JsonOpts);
+        compEnv.Should().NotBeNull();
+        compEnv!.Compression.Should().Be(BackupEncryptionService.CompressionGzip);
+        compressedJfbak.Length.Should().BeLessThan(legacyUncompressedJfbak.Length);
+
+        BackupEncryptionService.TryDecrypt(compressedJfbak, passphrase, out BackupDecryptedEnvelope? compDecrypted, out string? compErr)
+            .Should().BeTrue();
+        compErr.Should().BeNull();
+        compDecrypted!.Compression.Should().Be(BackupEncryptionService.CompressionGzip);
+        compDecrypted.PlaintextJson.Should().Be(largeRepetitiveJson);
+
+        // 2) compression ヘッダ改ざん時は認証タグ不一致で拒否されること
+        string tamperedCompJson = JsonSerializer.Serialize(compEnv with { Compression = null }, JsonOpts);
+        BackupEncryptionService.TryDecrypt(tamperedCompJson, passphrase, out _, out string? tamperCompErr)
+            .Should().BeFalse();
+        tamperCompErr.Should().Be(BackupEncryptionService.DecryptFailedMessage);
+
+        // 3) 既存非圧縮 .jfbak (compression 未指定および "none") の双方が後方互換で復号できること
+        BackupFileEnvelope? legacyEnv = JsonSerializer.Deserialize<BackupFileEnvelope>(legacyUncompressedJfbak, JsonOpts);
+        legacyEnv.Should().NotBeNull();
+        legacyEnv!.Compression.Should().BeNull();
+
+        BackupEncryptionService.TryDecrypt(legacyUncompressedJfbak, passphrase, out BackupDecryptedEnvelope? legDecrypted, out _)
+            .Should().BeTrue();
+        legDecrypted!.Compression.Should().Be(BackupEncryptionService.CompressionNone);
+        legDecrypted.PlaintextJson.Should().Be(largeRepetitiveJson);
+
+        string explicitNoneJson = JsonSerializer.Serialize(legacyEnv with { Compression = "none" }, JsonOpts);
+        BackupEncryptionService.TryDecrypt(explicitNoneJson, passphrase, out BackupDecryptedEnvelope? noneDecrypted, out _)
+            .Should().BeTrue();
+        noneDecrypted!.PlaintextJson.Should().Be(largeRepetitiveJson);
     }
 
     private static async Task SeedAllFiveCategoriesAsync(TestBackupEnv env)

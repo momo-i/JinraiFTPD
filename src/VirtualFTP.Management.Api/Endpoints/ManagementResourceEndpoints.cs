@@ -144,6 +144,158 @@ public static class ManagementResourceEndpoints
             return ToAdminOperationResult(res, Results.Ok);
         });
 
+        // Auto Backup & Server Backup File Management (SuperAdmin only)
+        group.MapGet("/backup/auto/settings", async (
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AutoBackupSettingsResponse settings = await autoBackup.GetSettingsAsync(ct);
+            return Results.Ok(settings);
+        });
+
+        group.MapPut("/backup/auto/settings", async (
+            AutoBackupSettingsUpdateRequest req,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<AutoBackupSettingsResponse> res = await autoBackup.UpdateSettingsAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapPost("/backup/auto/run", async (
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<AutoBackupRunResponse> res = await autoBackup.RunBackupNowAsync(
+                isManualTrigger: true,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                scheduledSlotKey: null,
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapGet("/backup/files", async (
+            int? page,
+            int? pageSize,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            BackupFileListResponse res = await autoBackup.ListBackupFilesAsync(page ?? 1, pageSize ?? 20, ct);
+            return Results.Ok(res);
+        });
+
+        group.MapPost("/backup/files/prune", async (
+            BackupFilesPruneRequest req,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupFilesPruneResponse> res = await autoBackup.PruneBackupFilesAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapGet("/backup/files/{fileName}/download", async (
+            string fileName,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<(string FileName, byte[] ContentBytes)> res = await autoBackup.DownloadBackupFileAsync(
+                fileName,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(
+                res,
+                file => Results.File(file.ContentBytes, "application/octet-stream", file.FileName));
+        });
+
+        group.MapDelete("/backup/files/{fileName}", async (
+            string fileName,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupFileDeleteResponse> res = await autoBackup.DeleteBackupFileAsync(
+                fileName,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapPost("/backup/files/{fileName}/preview", async (
+            string fileName,
+            ServerBackupFilePreviewRequest req,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupPreviewResponse> res = await autoBackup.PreviewServerBackupFileAsync(
+                fileName,
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
+        group.MapPost("/backup/files/{fileName}/restore", async (
+            string fileName,
+            ServerBackupFileRestoreRequest req,
+            AutoBackupService autoBackup,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<BackupRestoreResponse> res = await autoBackup.RestoreServerBackupFileAsync(
+                fileName,
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(res, Results.Ok);
+        });
+
         group.MapGet("/system/filesystem/browse", (string? path, HttpContext http) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
@@ -2613,6 +2765,7 @@ public static class ManagementResourceEndpoints
             StatusCodes.Status204NoContent => Results.NoContent(),
             StatusCodes.Status404NotFound => Results.NotFound(new { error = string.Join(" / ", result.Errors), errors = result.Errors }),
             StatusCodes.Status409Conflict => Results.Conflict(new { error = string.Join(" / ", result.Errors), errors = result.Errors }),
+            _ when result.StatusCode >= 400 => Results.Json(new { error = string.Join(" / ", result.Errors), errors = result.Errors }, statusCode: result.StatusCode),
             _ => Results.BadRequest(new { error = string.Join(" / ", result.Errors), errors = result.Errors }),
         };
 

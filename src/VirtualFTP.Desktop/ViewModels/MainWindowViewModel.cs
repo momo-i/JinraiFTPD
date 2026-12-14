@@ -3428,8 +3428,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             BackupExportErrorMessage = string.Empty;
             BackupExportFeedbackMessage = string.Empty;
+            BackupAutoErrorMessage = string.Empty;
+            BackupAutoFeedbackMessage = string.Empty;
+            BackupFilesErrorMessage = string.Empty;
+            BackupFilesFeedbackMessage = string.Empty;
             BackupRestoreErrorMessage = string.Empty;
             BackupRestoreFeedbackMessage = string.Empty;
+            _ = LoadAutoBackupSettingsAsync();
+            _ = LoadBackupFilesAsync(1);
         }
     }
 
@@ -3447,13 +3453,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     ];
 
     private DesktopBackupPreview? _lastBackupPreview;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBackupRestoreTab))]
-    private bool _isBackupExportTab = true;
-
-    /// <summary>SCR-044 の「リストア」タブがアクティブかどうかを取得します。</summary>
-    public bool IsBackupRestoreTab => !IsBackupExportTab;
 
     [ObservableProperty] private bool _isBackupExportAllMode = true;
     [ObservableProperty] private bool _isBackupExportCustomMode;
@@ -3592,15 +3591,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(CanSelectBackupRestoreAdminAccounts));
     }
 
-    /// <summary>
-    /// [SelectBackupTab] SCR-044 内の「バックアップ作成」または「リストア」タブを切り替えます。
-    /// </summary>
-    /// <param name="tabKey">タブ識別子（export または restore）。</param>
-    [RelayCommand]
-    public void SelectBackupTab(string? tabKey)
-    {
-        IsBackupExportTab = !string.Equals(tabKey, "restore", StringComparison.OrdinalIgnoreCase);
-    }
+    // SCR-044 タブ切替および自動バックアップ管理コマンドは MainWindowViewModel.AutoBackup.cs へ定義
 
     /// <summary>
     /// [ExportBackupAsync] 選択カテゴリとパスフレーズを検証し、暗号化 .jfbak を API 経由で生成・保存します。
@@ -3685,6 +3676,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         BackupRestoreErrorMessage = string.Empty;
         BackupRestoreFeedbackMessage = string.Empty;
+        BackupRestoreSourceServerFileName = string.Empty;
+        BackupRestoreUseStoredPassphrase = false;
         BackupRestoreFileName = picked.Value.FileName;
         BackupRestoreFileContent = picked.Value.Content;
         HasBackupPreview = false;
@@ -3705,11 +3698,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsBackupRestoreConfirmVisible = false;
 
         var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(BackupRestoreFileContent))
+        if (!IsBackupRestoreFromServerFile && string.IsNullOrWhiteSpace(BackupRestoreFileContent))
         {
             errors.Add("バックアップファイル(.jfbak)を選択してください。");
         }
-        if (string.IsNullOrEmpty(BackupRestorePassphrase))
+        if (!(IsBackupRestoreFromServerFile && BackupRestoreUseStoredPassphrase) && string.IsNullOrEmpty(BackupRestorePassphrase))
         {
             errors.Add("復号パスフレーズを入力してください。");
         }
@@ -3721,10 +3714,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        DesktopBackupPreview? preview = await _apiClient.PreviewBackupAsync(
-            BackupRestoreFileContent,
-            BackupRestorePassphrase,
-            ct);
+        DesktopBackupPreview? preview = IsBackupRestoreFromServerFile
+            ? await _apiClient.PreviewServerBackupFileAsync(
+                BackupRestoreSourceServerFileName,
+                BackupRestoreUseStoredPassphrase ? null : BackupRestorePassphrase,
+                BackupRestoreUseStoredPassphrase,
+                ct)
+            : await _apiClient.PreviewBackupAsync(
+                BackupRestoreFileContent,
+                BackupRestorePassphrase,
+                ct);
         if (preview is null)
         {
             HasBackupPreview = false;
@@ -3816,12 +3815,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         string mode = IsBackupRestoreAllMode ? "all" : "custom";
         List<string> keys = CollectSelectedBackupRestoreCategories();
-        DesktopBackupRestoreResult? res = await _apiClient.RestoreBackupAsync(
-            BackupRestoreFileContent,
-            BackupRestorePassphrase,
-            mode,
-            keys,
-            ct);
+        DesktopBackupRestoreResult? res = IsBackupRestoreFromServerFile
+            ? await _apiClient.RestoreServerBackupFileAsync(
+                BackupRestoreSourceServerFileName,
+                BackupRestoreUseStoredPassphrase ? null : BackupRestorePassphrase,
+                BackupRestoreUseStoredPassphrase,
+                mode,
+                keys,
+                ct)
+            : await _apiClient.RestoreBackupAsync(
+                BackupRestoreFileContent,
+                BackupRestorePassphrase,
+                mode,
+                keys,
+                ct);
         IsBackupRestoreConfirmVisible = false;
 
         if (res is null)
@@ -3839,9 +3846,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         BackupRestoreFeedbackMessage = summary;
         OperationFeedback = res.Message;
 
+        await LoadBackupFilesInternalAsync(1, ct);
         if (res.RestoredCategories.Contains("serverSettings", StringComparer.Ordinal))
         {
             await LoadDisplayTimeZonePreferenceAsync();
+            DesktopAutoBackupSettings? latestAuto = await _apiClient.GetAutoBackupSettingsAsync(ct);
+            if (latestAuto is not null)
+            {
+                ApplyAutoBackupSettingsToUi(latestAuto);
+            }
         }
     });
 
@@ -11204,6 +11217,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         RefreshIpBlockTimestamps();
         RefreshBackupPreviewTimestamp();
+        RefreshAutoBackupTimestamps();
         RefreshAcmeWizardTimestampTexts();
     }
 

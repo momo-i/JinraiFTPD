@@ -71,6 +71,10 @@ public static class ManagementApiExtensions
         services.AddScoped<FtpGroupManagementService>();
         services.AddScoped<VfsAclManagementService>();
         services.AddScoped<BackupRestoreService>();
+        services.TryAddSingleton<IDriveCapacityChecker, SystemDriveCapacityChecker>();
+        services.TryAddSingleton<AutoBackupRunLock>();
+        services.AddScoped<AutoBackupService>();
+        services.AddHostedService<AutoBackupSchedulerHostedService>();
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();

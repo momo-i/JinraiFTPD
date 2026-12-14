@@ -1872,6 +1872,172 @@ public sealed class DesktopViewModelTests
         lastSavedSettingsJson.Should().Contain("\"10.0.0.0/8\"");
     }
 
+    /// <summary>
+    /// [UI024_Scr044_AutoBackupSettingsServerFileListPruneAndSelectRestore]
+    /// SCR-044 の定期自動バックアップ設定・80%容量警告・ページ分割一覧・手動削除・選択リストア引き継ぎを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI024_Scr044_AutoBackupSettingsServerFileListPruneAndSelectRestore()
+    {
+        string? savedAutoPayload = null;
+        string? restoreReqPayload = null;
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            string query = req.RequestUri.Query;
+
+            if (path == "/api/v1/backup/auto/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopAutoBackupSettings(
+                    Enabled: true,
+                    ScheduleFrequency: "Daily",
+                    DayOfWeek: 0,
+                    TimeOfDay: "03:00",
+                    BackupDirectory: "D:\\data\\backups\\auto",
+                    DefaultBackupDirectory: "D:\\data\\backups\\auto",
+                    Mode: "all",
+                    Categories: ["serverSettings", "ftpUsersAndGroups", "vfsAndAcl", "tlsCertificates", "adminAccounts"],
+                    PassphraseConfigured: true,
+                    RetentionDays: 30,
+                    KeepAtLeastOne: true,
+                    LastRunAtUtc: new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero),
+                    LastRunStatus: "Success",
+                    LastRunMessage: "定期自動バックアップを作成しました",
+                    LastRunFileName: "jinraiftpd-auto-20261214-010000.jfbak",
+                    DriveName: "D:\\",
+                    DriveUsagePercent: 45.2,
+                    DriveAvailableBytes: 548_000_000_000L,
+                    DriveTotalBytes: 1_000_000_000_000L,
+                    DriveCapacityWarning: false));
+            }
+
+            if (path == "/api/v1/backup/auto/settings" && req.Method == HttpMethod.Put)
+            {
+                savedAutoPayload = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopAutoBackupSettings(
+                    Enabled: true,
+                    ScheduleFrequency: "Weekly",
+                    DayOfWeek: 1,
+                    TimeOfDay: "04:15",
+                    BackupDirectory: "D:\\data\\backups\\auto",
+                    DefaultBackupDirectory: "D:\\data\\backups\\auto",
+                    Mode: "all",
+                    Categories: ["serverSettings", "ftpUsersAndGroups", "vfsAndAcl", "tlsCertificates", "adminAccounts"],
+                    PassphraseConfigured: true,
+                    RetentionDays: 90,
+                    KeepAtLeastOne: true,
+                    LastRunAtUtc: null,
+                    LastRunStatus: null,
+                    LastRunMessage: null,
+                    LastRunFileName: null,
+                    DriveName: "D:\\",
+                    DriveUsagePercent: 45.2,
+                    DriveAvailableBytes: 548_000_000_000L,
+                    DriveTotalBytes: 1_000_000_000_000L,
+                    DriveCapacityWarning: false));
+            }
+
+            if (path == "/api/v1/backup/files" && req.Method == HttpMethod.Get)
+            {
+                int page = query.Contains("page=2", StringComparison.Ordinal) ? 2 : 1;
+                var items = page == 1
+                    ? new[]
+                    {
+                        new DesktopBackupFileItem("jinraiftpd-auto-20261214-010000.jfbak", new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero), 4096, "Auto", "自動"),
+                    }
+                    : new[]
+                    {
+                        new DesktopBackupFileItem("pre-restore-20261201-010000.jfbak", new DateTimeOffset(2026, 12, 1, 1, 0, 0, TimeSpan.Zero), 2048, "PreRestore", "手動退避"),
+                    };
+                return JsonResponse(HttpStatusCode.OK, new DesktopBackupFileList(
+                    Items: items,
+                    TotalCount: 21,
+                    Page: page,
+                    PageSize: 20,
+                    TotalPages: 2,
+                    HasPreviousPage: page > 1,
+                    HasNextPage: page < 2,
+                    BackupDirectory: "D:\\data\\backups\\auto",
+                    DriveName: "D:\\",
+                    DriveUsagePercent: 45.2,
+                    DriveAvailableBytes: 548_000_000_000L,
+                    DriveTotalBytes: 1_000_000_000_000L,
+                    DriveCapacityWarning: false,
+                    PassphraseConfigured: true));
+            }
+
+            if (path == "/api/v1/backup/files/prune" && req.Method == HttpMethod.Post)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopBackupFilesPruneResult(1, 2048, ["pre-restore-20261201-010000.jfbak"], "30 日より前のバックアップを 1 件削除しました(解放容量: 2.0 KB)"));
+            }
+
+            if (path.EndsWith("/preview", StringComparison.Ordinal) && req.Method == HttpMethod.Post)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopBackupPreview(
+                    1, "0.1.0", new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero),
+                    [new DesktopBackupCategorySummary("ftpUsersAndGroups", "FTPユーザー & グループ", "FTPユーザー: 1 件 / グループ: 1 件", 2)]));
+            }
+
+            if (path.EndsWith("/restore", StringComparison.Ordinal) && req.Method == HttpMethod.Post)
+            {
+                restoreReqPayload = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopBackupRestoreResult(
+                    ["ftpUsersAndGroups"], "pre-restore-now.jfbak", false, false, false, false, "リストアが完了しました", []));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 自動バックアップ設定と一覧の読込
+        await vm.LoadAutoBackupSettingsCommand.ExecuteAsync(null);
+        await vm.LoadBackupFilesCommand.ExecuteAsync(1);
+        vm.AutoBackupEnabled.Should().BeTrue();
+        vm.IsAutoBackupPassphraseConfigured.Should().BeTrue();
+        vm.ServerBackupFileRows.Should().ContainSingle(r => r.FileName == "jinraiftpd-auto-20261214-010000.jfbak");
+        vm.CanBackupFilesNextPage.Should().BeTrue();
+
+        // 2) 任意日数プリセット選択と保存
+        vm.SelectedAutoBackupFrequency = vm.AutoBackupFrequencyOptions.Single(o => o.Value == "Weekly");
+        vm.SelectedAutoBackupDayOfWeek = vm.AutoBackupDayOfWeekOptions.Single(o => o.Value == "1");
+        vm.AutoBackupTimeOfDay = "04:15";
+        vm.SelectedAutoBackupRetentionPreset = vm.AutoBackupRetentionPresetOptions.Single(o => o.Key == "custom");
+        vm.AutoBackupCustomRetentionDays = 90;
+        await vm.SaveAutoBackupSettingsCommand.ExecuteAsync(null);
+        savedAutoPayload.Should().Contain("\"retentionDays\":90");
+
+        // 3) ページ移動・手動クリーンアップ確認フロー
+        await vm.BackupFilesNextPageCommand.ExecuteAsync(null);
+        vm.BackupFilesCurrentPage.Should().Be(2);
+        vm.RequestPruneBackupFilesCommand.Execute(null);
+        vm.IsBackupPruneConfirmVisible.Should().BeTrue();
+        await vm.ConfirmPruneBackupFilesCommand.ExecuteAsync(null);
+        vm.IsBackupPruneConfirmVisible.Should().BeFalse();
+        vm.BackupFilesFeedbackMessage.Should().Contain("削除しました");
+
+        // 4) 一覧から行を選択して保存済みパスフレーズでプレビュー・リストアへ引き継ぐこと
+        vm.SelectServerBackupFileCommand.Execute(vm.ServerBackupFileRows[0]);
+        vm.ProceedSelectedServerBackupToRestoreCommand.Execute(null);
+        vm.IsBackupRestoreTab.Should().BeTrue();
+        vm.IsBackupRestoreFromServerFile.Should().BeTrue();
+        vm.CanUseStoredPassphraseForRestore.Should().BeTrue();
+
+        vm.BackupRestoreUseStoredPassphrase = true;
+        await vm.PreviewBackupCommand.ExecuteAsync(null);
+        vm.HasBackupPreview.Should().BeTrue();
+
+        vm.RequestRestoreBackupCommand.Execute(null);
+        vm.IsBackupRestoreConfirmVisible.Should().BeTrue();
+        await vm.ConfirmRestoreBackupCommand.ExecuteAsync(null);
+        restoreReqPayload.Should().Contain("\"useStoredPassphrase\":true");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

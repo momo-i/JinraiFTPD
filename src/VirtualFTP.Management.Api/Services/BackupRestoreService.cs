@@ -84,6 +84,9 @@ public sealed class BackupRestoreService(
     INotificationService? notificationService = null,
     IIpBlockService? ipBlockService = null)
 {
+    /// <summary>自動バックアップ設定の DB 設定キー。</summary>
+    public const string AutoBackupSettingsKey = "backup.auto.settings";
+
     private const string ServerSettingsKey = "ftp.settings";
     private const string ActiveCertificatesKey = "tls.active_certificates";
     private const string ZeroSslLastEabKey = "acme.zerossl_last_eab";
@@ -129,6 +132,35 @@ public sealed class BackupRestoreService(
             StatusCodes.Status200OK,
             new BackupExportArtifact(fileName, jfbak, selected),
             []);
+    }
+
+    /// <summary>
+    /// [CreateEncryptedBackupContentAsync] 指定カテゴリを DB から抽出し、指定日時・パスフレーズで圧縮暗号化済み .jfbak 本文を生成します。
+    /// </summary>
+    /// <param name="mode">バックアップ範囲(<c>all</c> または <c>custom</c>)。</param>
+    /// <param name="categories">対象カテゴリ一覧(<c>custom</c> 時)。</param>
+    /// <param name="passphrase">暗号化パスフレーズ。</param>
+    /// <param name="nowUtc">作成日時(UTC)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>生成された .jfbak 文字列・アプリバージョン・実際に含まれたカテゴリ一覧。</returns>
+    internal async Task<(string ContentUtf8, string AppVersion, IReadOnlyList<string> SelectedCategories)> CreateEncryptedBackupContentAsync(
+        string mode,
+        IReadOnlyList<string>? categories,
+        string passphrase,
+        DateTimeOffset nowUtc,
+        CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        IReadOnlyList<string> selected = ResolveRequestedCategories(mode, categories, availableCategories: null, errors)
+            ?? BackupCategoryIds.All;
+        BackupPayloadDocument payload = await BuildPayloadFromDbAsync(selected, ct);
+        string appVersion = ResolveAppVersion();
+        string jfbak = BackupEncryptionService.Encrypt(
+            JsonSerializer.Serialize(payload, PayloadJsonOpts),
+            passphrase,
+            appVersion,
+            nowUtc);
+        return (jfbak, appVersion, selected);
     }
 
     /// <summary>
@@ -358,6 +390,27 @@ public sealed class BackupRestoreService(
                     existing.Value = settingsJsonToStore;
                     existing.Generation = Math.Max(nextGen, payload.ServerSettings.Generation);
                     existing.RequiresRestart = payload.ServerSettings.RequiresRestart;
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.ServerSettings.AutoBackupSettingsJson))
+                {
+                    string autoJsonToStore = ReprotectAutoBackupSettingsForRestore(payload.ServerSettings.AutoBackupSettingsJson);
+                    SettingEntity? existingAuto = await db.Settings.FirstOrDefaultAsync(s => s.Key == AutoBackupSettingsKey, ct);
+                    if (existingAuto is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = AutoBackupSettingsKey,
+                            Value = autoJsonToStore,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingAuto.Value = autoJsonToStore;
+                        existingAuto.Generation++;
+                    }
                 }
             }
 
@@ -808,16 +861,22 @@ public sealed class BackupRestoreService(
         if (categories.Contains(BackupCategoryIds.ServerSettings, StringComparer.Ordinal))
         {
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
+            SettingEntity? autoSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == AutoBackupSettingsKey, ct);
+            string? autoBackupJson = autoSetting is not null && !string.IsNullOrWhiteSpace(autoSetting.Value)
+                ? UnprotectAutoBackupSettingsForBackup(autoSetting.Value)
+                : null;
+
             if (setting is not null)
             {
                 serverSettings = new BackupServerSettingsSection(
                     UnprotectSettingsSecretsForBackup(setting.Value),
                     setting.Generation,
-                    setting.RequiresRestart);
+                    setting.RequiresRestart,
+                    autoBackupJson);
             }
             else
             {
-                serverSettings = new BackupServerSettingsSection("{}", 1, false);
+                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson);
             }
         }
 
@@ -898,6 +957,71 @@ public sealed class BackupRestoreService(
         }
 
         return new BackupPayloadDocument(serverSettings, ftpUsers, vfsAcl, tlsCerts, adminAccounts);
+    }
+
+    private string UnprotectAutoBackupSettingsForBackup(string autoJson)
+    {
+        if (string.IsNullOrWhiteSpace(autoJson))
+        {
+            return autoJson;
+        }
+
+        try
+        {
+            AutoBackupSettingsStored? parsed = JsonSerializer.Deserialize<AutoBackupSettingsStored>(autoJson, PayloadJsonOpts);
+            if (parsed is null)
+            {
+                return autoJson;
+            }
+
+            string? plainPass = !string.IsNullOrEmpty(parsed.PassphraseEnc)
+                ? SafeUnprotect(parsed.PassphraseEnc)
+                : parsed.PassphrasePlain;
+            AutoBackupSettingsStored sanitized = parsed with
+            {
+                PassphrasePlain = string.IsNullOrEmpty(plainPass) ? null : plainPass,
+                PassphraseEnc = null,
+            };
+            return JsonSerializer.Serialize(sanitized, PayloadJsonOpts);
+        }
+        catch
+        {
+            return autoJson;
+        }
+    }
+
+    private string ReprotectAutoBackupSettingsForRestore(string autoJson)
+    {
+        if (string.IsNullOrWhiteSpace(autoJson))
+        {
+            return autoJson;
+        }
+
+        try
+        {
+            AutoBackupSettingsStored? parsed = JsonSerializer.Deserialize<AutoBackupSettingsStored>(autoJson, PayloadJsonOpts);
+            if (parsed is null)
+            {
+                return autoJson;
+            }
+
+            string? plainOrEnc = !string.IsNullOrEmpty(parsed.PassphrasePlain)
+                ? parsed.PassphrasePlain
+                : parsed.PassphraseEnc;
+            string? reprotected = string.IsNullOrEmpty(plainOrEnc)
+                ? null
+                : secretProtector.Protect(plainOrEnc);
+            AutoBackupSettingsStored updated = parsed with
+            {
+                PassphrasePlain = null,
+                PassphraseEnc = reprotected,
+            };
+            return JsonSerializer.Serialize(updated, PayloadJsonOpts);
+        }
+        catch
+        {
+            return autoJson;
+        }
     }
 
     private string SafeUnprotect(string? maybeProtected)
@@ -1163,7 +1287,8 @@ public sealed class BackupRestoreService(
     private sealed record BackupServerSettingsSection(
         string ValueJson,
         long Generation,
-        bool RequiresRestart);
+        bool RequiresRestart,
+        string? AutoBackupSettingsJson = null);
 
     private sealed record BackupFtpUsersSection(
         IReadOnlyList<BackupFtpUserRecord> Users,
