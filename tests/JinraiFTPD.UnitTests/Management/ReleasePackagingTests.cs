@@ -1,0 +1,171 @@
+// ============================================================================
+// ファイル名 : ReleasePackagingTests.cs
+// 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
+// 作成者     : momo-i
+// 作成日     : 2026-12-14
+// 更新日     : 2026-12-14
+// ============================================================================
+
+using FluentAssertions;
+
+namespace JinraiFTPD.UnitTests.Management;
+
+/// <summary>
+/// [ReleasePackagingTests] リリース自動化基盤ファイル（Windows / Linux / GitHub Actions）の構成および CRLF/LF 改行コード規約を検証します。
+/// </summary>
+public sealed class ReleasePackagingTests
+{
+    /// <summary>
+    /// [UT_REL_001_LinuxScriptsAndSystemdUnit_UseStrictLfWithoutCr]
+    /// Linux 実行対象（<c>*.sh</c>・<c>*.service</c>）が CR を一切含まない厳密な LF 改行であることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_001_LinuxScriptsAndSystemdUnit_UseStrictLfWithoutCr()
+    {
+        string repoRoot = FindRepoRoot();
+        string[] lfFiles =
+        [
+            "packaging/jinraiftpd.service",
+            "packaging/scripts/postinstall.sh",
+            "packaging/scripts/preremove.sh",
+            "scripts/publish.sh",
+        ];
+
+        foreach (string relPath in lfFiles)
+        {
+            string fullPath = Path.Combine(repoRoot, relPath.Replace('/', Path.DirectorySeparatorChar));
+            File.Exists(fullPath).Should().BeTrue($"{relPath} が存在する必要があります");
+            byte[] bytes = File.ReadAllBytes(fullPath);
+            bytes.Should().NotContain((byte)'\r', $"{relPath} は Linux 実行互換性のため厳密に LF とし CR を含めてはいけません");
+            bytes.Should().Contain((byte)'\n', $"{relPath} には LF 改行が含まれている必要があります");
+        }
+    }
+
+    /// <summary>
+    /// [UT_REL_002_WindowsAndWorkflowFiles_UseStrictCrLfWithoutBareLf]
+    /// 通常テキストおよび Windows/YAML リリース設定ファイルが CRLF 統一され単独 LF を含まないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_002_WindowsAndWorkflowFiles_UseStrictCrLfWithoutBareLf()
+    {
+        string repoRoot = FindRepoRoot();
+        string[] crlfFiles =
+        [
+            ".gitattributes",
+            ".editorconfig",
+            "scripts/publish.ps1",
+            "installer/jinraiftpd.iss",
+            "packaging/nfpm.yaml",
+            ".github/workflows/release.yml",
+        ];
+
+        foreach (string relPath in crlfFiles)
+        {
+            string fullPath = Path.Combine(repoRoot, relPath.Replace('/', Path.DirectorySeparatorChar));
+            File.Exists(fullPath).Should().BeTrue($"{relPath} が存在する必要があります");
+            byte[] bytes = File.ReadAllBytes(fullPath);
+            AssertStrictCrLf(bytes, relPath);
+        }
+
+        string gitAttributes = File.ReadAllText(Path.Combine(repoRoot, ".gitattributes"));
+        gitAttributes.Should().Contain("*.sh text eol=lf");
+        gitAttributes.Should().Contain("*.service text eol=lf");
+        gitAttributes.Should().Contain("*.iss text eol=crlf");
+    }
+
+    /// <summary>
+    /// [UT_REL_003_InstallerNfpmAndWorkflow_ContainRequiredReleaseSettings]
+    /// Inno Setup・nFPM・systemd・GitHub Actions ワークフロー・publish.ps1 に必須の設定項目が含まれることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_003_InstallerNfpmAndWorkflow_ContainRequiredReleaseSettings()
+    {
+        string repoRoot = FindRepoRoot();
+
+        string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
+        publishPs1.Should().Contain("[string]$Version = \"0.1.0\"");
+        publishPs1.Should().Contain("[switch]$SingleFile");
+        publishPs1.Should().Contain("-p:Version=$Version");
+        publishPs1.Should().Contain("-p:PublishSingleFile=true");
+
+        string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
+        iss.Should().Contain("#define AppVersion \"0.1.0\"");
+        iss.Should().Contain("DefaultDirName={autopf}\\JinraiFTPD");
+        iss.Should().Contain("PrivilegesRequired=admin");
+        iss.Should().Contain("OutputBaseFilename=JinraiFTPD-Setup-v{#AppVersion}");
+        iss.Should().Contain("PrepareToInstall");
+        iss.Should().Contain("service install");
+        iss.Should().Contain("service start");
+        iss.Should().Contain("service uninstall");
+        iss.Should().Contain("uninsneveruninstall");
+
+        string service = File.ReadAllText(Path.Combine(repoRoot, "packaging", "jinraiftpd.service"));
+        service.Should().Contain("Type=notify");
+        service.Should().Contain("User=jinraiftpd");
+        service.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --contentRoot /opt/jinraiftpd");
+        service.Should().Contain("AmbientCapabilities=CAP_NET_BIND_SERVICE");
+        service.Should().Contain("ProtectSystem=strict");
+        service.Should().Contain("ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /run/jinraiftpd /srv/ftp_mounts");
+        service.Should().Contain("Restart=always");
+
+        string nfpm = File.ReadAllText(Path.Combine(repoRoot, "packaging", "nfpm.yaml"));
+        nfpm.Should().Contain("name: jinraiftpd");
+        nfpm.Should().Contain("version: \"${APP_VERSION}\"");
+        nfpm.Should().Contain("postinstall: ./packaging/scripts/postinstall.sh");
+        nfpm.Should().Contain("preremove: ./packaging/scripts/preremove.sh");
+        nfpm.Should().Contain("compression: xz");
+
+        string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        workflow.Should().Contain("build-windows:");
+        workflow.Should().Contain("build-linux:");
+        workflow.Should().Contain("publish-release:");
+        workflow.Should().Contain("x86_64-unknown-linux-musl");
+        workflow.Should().Contain("softprops/action-gh-release@v2");
+        workflow.Should().Contain("SHA256SUMS.txt");
+    }
+
+    /// <summary>
+    /// [AssertStrictCrLf] バイト配列が単独 LF および単独 CR を含まない厳密な CRLF 改行であることを検証します。
+    /// </summary>
+    /// <param name="bytes">検証対象のファイルバイト列。</param>
+    /// <param name="relPath">エラーメッセージ表示用のリポジトリ相対パス。</param>
+    private static void AssertStrictCrLf(byte[] bytes, string relPath)
+    {
+        int crlfCount = 0;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            if (bytes[i] == (byte)'\n')
+            {
+                (i > 0 && bytes[i - 1] == (byte)'\r').Should().BeTrue($"{relPath} に単独 LF が混在してはいけません");
+                crlfCount++;
+            }
+            else if (bytes[i] == (byte)'\r')
+            {
+                (i + 1 < bytes.Length && bytes[i + 1] == (byte)'\n').Should().BeTrue($"{relPath} に単独 CR が混在してはいけません");
+            }
+        }
+
+        crlfCount.Should().BeGreaterThan(0, $"{relPath} には CRLF 改行が存在する必要があります");
+    }
+
+    /// <summary>
+    /// [FindRepoRoot] 実行ディレクトリから <c>JinraiFTPD.slnx</c> を含むリポジトリルートパスを探索します。
+    /// </summary>
+    /// <returns>リポジトリルートの絶対パス。</returns>
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "JinraiFTPD.slnx")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return Path.GetFullPath(Directory.GetCurrentDirectory());
+    }
+}
+

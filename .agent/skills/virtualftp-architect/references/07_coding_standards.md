@@ -115,7 +115,7 @@
 
 - **基本原則**：
   - リポジトリ内のテキストファイル（`.cs`, `.html`, `.js`, `.css`, `.json`, `.xaml`, `.axaml`, `.md`, `.ps1`, `.csproj`, `.props`, `.slnx`, `.proto`, `.rs`, `.toml`, `.yml`, `.yaml`, `.txt`, `.editorconfig`, `.gitattributes`, `.gitignore` 等）の改行コードは **`CRLF`（`\r\n`）** に統一し、LF との混在を残さないこと。
-  - **例外**：Linux 向け POSIX シェルスクリプト（`*.sh`）のみ **`LF`（`\n`）** を維持する。
+  - **例外**：Linux 向け POSIX シェルスクリプト（`*.sh`）および systemd ユニットファイル（`*.service`）のみ **`LF`（`\n`）** を維持する。
 - **恒久対策 ＆ 自動検証**：
   - リポジトリ直下の `.editorconfig`（`end_of_line = crlf`）および `.gitattributes`（`* text=auto eol=crlf` および拡張子別指定）によって改行コードを強制する。
   - `JinraiFTPD.UnitTests`（`UT_WEBUI_EOL_001`）にて `wwwroot/index.html` に単独の LF（`\r` を伴わない `\n`）および単独 CR が混在していないことを自動検証する。

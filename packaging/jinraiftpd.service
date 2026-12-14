@@ -1,0 +1,27 @@
+[Unit]
+Description=JinraiFTPD Hybrid FTP/FTPS Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=jinraiftpd
+Group=jinraiftpd
+WorkingDirectory=/opt/jinraiftpd
+RuntimeDirectory=jinraiftpd
+RuntimeDirectoryMode=0750
+ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --contentRoot /opt/jinraiftpd
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /run/jinraiftpd /srv/ftp_mounts
+Restart=always
+RestartSec=5
+TimeoutStopSec=630
+
+[Install]
+WantedBy=multi-user.target
+

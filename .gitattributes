@@ -23,6 +23,7 @@
 *.md text eol=crlf
 *.txt text eol=crlf
 *.ps1 text eol=crlf
+*.iss text eol=crlf
 *.proto text eol=crlf
 *.rs text eol=crlf
 *.toml text eol=crlf
@@ -34,9 +35,10 @@
 .gitignore text eol=crlf
 
 ###############################################################################
-# Keep LF for POSIX shell scripts.
+# Keep LF for POSIX shell scripts and systemd unit files.
 ###############################################################################
 *.sh text eol=lf
+*.service text eol=lf
 
 ###############################################################################
 # Binary files must not undergo line ending conversion.
@@ -53,3 +55,6 @@
 *.pdf binary
 *.pfx binary
 *.der binary
+*.exe binary
+*.deb binary
+*.rpm binary

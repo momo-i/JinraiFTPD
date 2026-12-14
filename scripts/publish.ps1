@@ -2,11 +2,17 @@ param(
     [string]$Version = "0.1.0",
     [ValidateSet("win-x64", "linux-x64", "linux-arm64", "all")]
     [string]$Runtime = "win-x64",
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$SingleFile
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+$Version = $Version.Trim() -replace '^[vV]+', ''
+if ([string]::IsNullOrWhiteSpace($Version) -or ($Version -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
+    throw "Invalid -Version '$Version'. Expected semantic version such as '0.1.0' or 'v0.1.0'."
+}
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $ArtifactsDir = Join-Path $RepoRoot "artifacts"
@@ -43,9 +49,7 @@ $TargetRids = if ($Runtime -eq "all") {
 }
 
 $StagingBase = Join-Path $ArtifactsDir "_staging"
-if (Test-Path $StagingBase) {
-    Remove-Item -Recurse -Force $StagingBase
-}
+New-Item -ItemType Directory -Force -Path $StagingBase | Out-Null
 
 foreach ($rid in $TargetRids) {
     $rustTriple = switch ($rid) {
@@ -56,8 +60,18 @@ foreach ($rid in $TargetRids) {
     $isWin = $rid.StartsWith("win-")
     $exeExt = if ($isWin) { ".exe" } else { "" }
 
-    $serverStage = Join-Path $StagingBase "server-$rid"
-    $desktopStage = Join-Path $StagingBase "desktop-$rid"
+    if ($SingleFile) {
+        $ridStageRoot = Join-Path $StagingBase "singlefile-$rid"
+        $serverStage = Join-Path $ridStageRoot "server"
+        $desktopStage = Join-Path $ridStageRoot "desktop"
+    } else {
+        $ridStageRoot = $null
+        $serverStage = Join-Path $StagingBase "server-$rid"
+        $desktopStage = Join-Path $StagingBase "desktop-$rid"
+    }
+
+    if (Test-Path $serverStage) { Remove-Item -Recurse -Force $serverStage }
+    if (Test-Path $desktopStage) { Remove-Item -Recurse -Force $desktopStage }
     New-Item -ItemType Directory -Force -Path $serverStage | Out-Null
     New-Item -ItemType Directory -Force -Path $desktopStage | Out-Null
 
@@ -65,8 +79,13 @@ foreach ($rid in $TargetRids) {
         cargo build --release --manifest-path (Join-Path $RustDir "Cargo.toml") --target $rustTriple
     }
 
-    Invoke-Checked "Publishing JinraiFTPD.Host ($rid)" {
-        dotnet publish $HostProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -o $serverStage
+    $publishModeLabel = if ($SingleFile) { "SingleFile" } else { "Framework-Included" }
+    Invoke-Checked "Publishing JinraiFTPD.Host ($rid, $publishModeLabel, v$Version)" {
+        if ($SingleFile) {
+            dotnet publish $HostProj -c Release -r $rid --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$Version -o $serverStage
+        } else {
+            dotnet publish $HostProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -p:Version=$Version -o $serverStage
+        }
     }
 
     # Bundle Rust engine binary alongside JinraiFTPD.Host
@@ -84,21 +103,26 @@ foreach ($rid in $TargetRids) {
     }
     Copy-Item -Force $ProdSettingsExample (Join-Path $serverStage "appsettings.Production.json.example")
 
-    Invoke-Checked "Publishing JinraiFTPD.Desktop ($rid)" {
-        dotnet publish $DesktopProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -o $desktopStage
+    Invoke-Checked "Publishing JinraiFTPD.Desktop ($rid, $publishModeLabel, v$Version)" {
+        if ($SingleFile) {
+            dotnet publish $DesktopProj -c Release -r $rid --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$Version -o $desktopStage
+        } else {
+            dotnet publish $DesktopProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -p:Version=$Version -o $desktopStage
+        }
     }
 
+    $singleFileSuffix = if ($SingleFile) { "-singlefile" } else { "" }
     if ($isWin) {
-        $serverArchive = Join-Path $ArtifactsDir "jinraiftpd-server-$rid-v$Version.zip"
-        $desktopArchive = Join-Path $ArtifactsDir "jinraiftpd-desktop-$rid-v$Version.zip"
+        $serverArchive = Join-Path $ArtifactsDir "jinraiftpd-server-$rid$singleFileSuffix-v$Version.zip"
+        $desktopArchive = Join-Path $ArtifactsDir "jinraiftpd-desktop-$rid$singleFileSuffix-v$Version.zip"
         if (Test-Path $serverArchive) { Remove-Item -Force $serverArchive }
         if (Test-Path $desktopArchive) { Remove-Item -Force $desktopArchive }
 
         Compress-Archive -Path (Join-Path $serverStage "*") -DestinationPath $serverArchive -CompressionLevel Optimal
         Compress-Archive -Path (Join-Path $desktopStage "*") -DestinationPath $desktopArchive -CompressionLevel Optimal
     } else {
-        $serverArchive = Join-Path $ArtifactsDir "jinraiftpd-server-$rid-v$Version.tar.gz"
-        $desktopArchive = Join-Path $ArtifactsDir "jinraiftpd-desktop-$rid-v$Version.tar.gz"
+        $serverArchive = Join-Path $ArtifactsDir "jinraiftpd-server-$rid$singleFileSuffix-v$Version.tar.gz"
+        $desktopArchive = Join-Path $ArtifactsDir "jinraiftpd-desktop-$rid$singleFileSuffix-v$Version.tar.gz"
         if (Test-Path $serverArchive) { Remove-Item -Force $serverArchive }
         if (Test-Path $desktopArchive) { Remove-Item -Force $desktopArchive }
 
@@ -109,18 +133,21 @@ foreach ($rid in $TargetRids) {
             tar -czf $desktopArchive -C $desktopStage .
         }
     }
+
+    if (-not $SingleFile) {
+        Remove-Item -Recurse -Force $serverStage
+        Remove-Item -Recurse -Force $desktopStage
+    }
 }
 
-Remove-Item -Recurse -Force $StagingBase
-
 $checksumFile = Join-Path $ArtifactsDir "SHA256SUMS.txt"
-$archives = Get-ChildItem -Path $ArtifactsDir -File | Where-Object { $_.Name -like "*.zip" -or $_.Name -like "*.tar.gz" } | Sort-Object Name
+$archives = Get-ChildItem -Path $ArtifactsDir -File | Where-Object { $_.Name -like "*.zip" -or $_.Name -like "*.tar.gz" -or $_.Name -like "*.exe" } | Sort-Object Name
 $lines = foreach ($file in $archives) {
     $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $($file.Name)"
 }
 Set-Content -Path $checksumFile -Value $lines -Encoding UTF8
 
-Write-Host "==> Packaging complete. Checksums written to $checksumFile" -ForegroundColor Green
+Write-Host "==> Packaging complete (v$Version). Checksums written to $checksumFile" -ForegroundColor Green
 Get-Content $checksumFile
 

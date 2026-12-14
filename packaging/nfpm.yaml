@@ -1,0 +1,47 @@
+name: jinraiftpd
+arch: amd64
+platform: linux
+version: "${APP_VERSION}"
+section: net
+priority: optional
+maintainer: "JinraiFTPD Contributors <webmaster@momo-i.org>"
+description: "JinraiFTPD hybrid C# .NET 10 + Rust FTP/FTPS server and management console"
+homepage: "https://github.com/momo-i/JinraiFTPD"
+license: "MIT"
+
+contents:
+  - src: ./artifacts/linux-stage/JinraiFTPD.Host
+    dst: /opt/jinraiftpd/JinraiFTPD.Host
+    file_info:
+      mode: 0755
+
+  - src: ./artifacts/linux-stage/jinraiftpd-engine
+    dst: /opt/jinraiftpd/jinraiftpd-engine
+    file_info:
+      mode: 0755
+
+  - src: ./artifacts/linux-stage/wwwroot
+    dst: /opt/jinraiftpd/wwwroot
+    type: tree
+
+  - src: ./deploy/appsettings.Production.json.example
+    dst: /etc/jinraiftpd/appsettings.Production.json.example
+    type: config|noreplace
+    file_info:
+      mode: 0640
+
+  - src: ./packaging/jinraiftpd.service
+    dst: /etc/systemd/system/jinraiftpd.service
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: ./packaging/scripts/postinstall.sh
+  preremove: ./packaging/scripts/preremove.sh
+
+rpm:
+  compression: xz
+
+deb:
+  compression: xz
+
