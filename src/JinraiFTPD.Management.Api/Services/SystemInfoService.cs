@@ -26,7 +26,7 @@ public static class SystemInfoService
     /// <param name="assembly">対象アセンブリ（null 可）。</param>
     /// <param name="fallback">取得できない場合の既定バージョン文字列。</param>
     /// <returns>クリーンなバージョン文字列。</returns>
-    public static string ResolveAssemblyVersion(Assembly? assembly, string fallback = "0.2.0")
+    public static string ResolveAssemblyVersion(Assembly? assembly, string fallback = "0.2.1")
     {
         if (assembly is null)
         {

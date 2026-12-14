@@ -86,19 +86,32 @@ public sealed class ReleasePackagingTests
         string repoRoot = FindRepoRoot();
 
         string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
-        publishPs1.Should().Contain("[string]$Version = \"0.2.0\"");
+        publishPs1.Should().Contain("[string]$Version = \"0.2.1\"");
         publishPs1.Should().Contain("[switch]$SingleFile");
         publishPs1.Should().Contain("-p:Version=$Version");
         publishPs1.Should().Contain("-p:PublishSingleFile=true");
 
         string cargoToml = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "Cargo.toml"));
-        cargoToml.Should().Contain("version = \"0.2.0\"");
+        cargoToml.Should().Contain("version = \"0.2.1\"");
 
         string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
-        iss.Should().Contain("#define AppVersion \"0.2.0\"");
+        iss.Should().Contain("#define AppVersion \"0.2.1\"");
         iss.Should().Contain("WizardImageFile=assets\\wizard-banner.bmp");
         iss.Should().Contain("WizardSmallImageFile=assets\\wizard-small.bmp");
         iss.Should().Contain("WizardImageStretch=yes");
+        iss.Should().Contain("IsExistingInstall");
+        iss.Should().Contain("HasExistingService");
+        iss.Should().Contain("HasExistingFirewall");
+        iss.Should().Contain("HasExistingShortcut");
+        iss.Should().Contain("AreAllApplicableTasksExisting");
+        iss.Should().Contain("wpSelectTasks");
+        iss.Should().Contain("ItemEnabled");
+        iss.Should().Contain("wpReady");
+        iss.Should().Contain("更新(&U)");
+        iss.Should().Contain("ShouldRestartExistingService");
+        iss.Should().Contain("ServiceWasRunningBeforeInstall");
+        iss.Should().Contain("ShouldShowOpenWebUi");
+        iss.Should().Contain("CurPageChanged");
         iss.Should().Contain("DefaultDirName={autopf}\\JinraiFTPD");
         iss.Should().Contain("PrivilegesRequired=admin");
         iss.Should().Contain("OutputBaseFilename=JinraiFTPD-Setup-v{#AppVersion}");
@@ -183,6 +196,11 @@ public sealed class ReleasePackagingTests
 
         Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-banner.bmp"), expectedWidth: 328, expectedHeight: 628);
         Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-small.bmp"), expectedWidth: 110, expectedHeight: 110);
+
+        string readme = File.ReadAllText(Path.Combine(repoRoot, "README.md"));
+        readme.Should().Contain("0.2.1");
+        readme.Should().Contain(@"C:\ProgramData\JinraiFTPD\data");
+        readme.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host setup");
     }
 
     /// <summary>

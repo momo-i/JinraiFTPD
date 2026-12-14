@@ -41,31 +41,35 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 [Releases](../../releases) ページから環境に応じたパッケージをダウンロードできます（`SHA256SUMS.txt` で改ざん検証可能）。
 
 - **Windows**
-  - `JinraiFTPD-Setup-v<version>.exe`：Inno Setup インストーラー（Windows サービス登録・自動起動・上書きバージョンアップ対応）
-  - `jinraiftpd-server-win-x64-v<version>-singlefile.zip` / `jinraiftpd-server-win-x64-v<version>.zip`：ポータブル版
-  - `jinraiftpd-desktop-win-x64-v<version>.zip`：デスクトップ管理アプリ
+  - `JinraiFTPD-Setup-v<version>.exe`：Inno Setup インストーラー（初回セットアップウィザード・Windows サービス登録/自動起動・上書き更新対応）
+  - `jinraiftpd-server-win-x64-singlefile-v<version>.zip` / `jinraiftpd-server-win-x64-v<version>.zip`：ポータブル版サーバー
+  - `jinraiftpd-desktop-win-x64-singlefile-v<version>.zip` / `jinraiftpd-desktop-win-x64-v<version>.zip`：デスクトップ管理アプリ
 - **Linux**
-  - `jinraiftpd_<version>_amd64.rpm`：RHEL / Fedora 向け RPM パッケージ（`systemd` 登録・`setcap` 自動設定）
+  - `jinraiftpd-<version>-1.x86_64.rpm`：RHEL / Fedora 向け RPM パッケージ（`systemd` 登録・`setcap` 自動設定）
   - `jinraiftpd_<version>_amd64.deb`：Debian / Ubuntu 向け DEB パッケージ
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`：ポータブル版（Rust エンジンは `musl` 静的リンク）
 
 ## クイックスタート
 
-### 1. 起動・サービス登録
-- **Windows（インストーラー利用時）**：インストール時のオプションで Windows サービス登録・自動起動が完了します。
-- **Windows（ポータブル版）**：展開後に `JinraiFTPD.Host.exe` を直接起動するか、管理者権限のターミナルで以下を実行してサービス登録します。
+### 1. 初回導入・ポート設定・サービス登録
+- **Windows（インストーラー利用時）**：
+  - **初回インストール**：カスタムウィザードで FTP / Implicit FTPS / 管理 Web UI / PASV ポートを設定でき、次画面遷移時に待受ポートの競合（Listen 状態・OS 予約ポート）を自動チェックします。Windows サービス登録および「Windows 起動時に自動起動し、インストール直後に開始する」が親子タスクで連動し、完了画面から設定した管理ポートの動的 URL で Web 管理 UI や Desktop アプリをそのまま起動できます。
+  - **データ・ログ保存先**：インストーラー／Windows サービス（および `Program Files` 配下）稼働時は `C:\ProgramData\JinraiFTPD\data` および `C:\ProgramData\JinraiFTPD\logs` に分離保存されます（ポータブル ZIP 版は実行ディレクトリ配下の `./data` および `./logs` を使用）。
+  - **上書きバージョンアップ**：「更新」モードとして動作し、既存の設定（`server-config.json` / DB / 証明書）および登録済みのサービス・ファイアウォール・ショートカットは保護されます（既登録タスクはグレーアウトまたは自動スキップ）。更新前に稼働していたサービスは更新完了後に自動で安全に再起動されます。
+- **Windows（ポータブル版）**：展開後に `JinraiFTPD.Host.exe setup` で初回ポート設定を行ってから起動するか、管理者権限のターミナルで以下を実行してサービス登録します（`--start-mode auto|manual` 指定可）。
   ```powershell
-  .\JinraiFTPD.Host.exe service install
+  .\JinraiFTPD.Host.exe setup
+  .\JinraiFTPD.Host.exe service install --start-mode auto
   .\JinraiFTPD.Host.exe service start
   ```
-- **Linux（RPM / DEB 利用時）**：パッケージ導入後にサービスを開始します。
+- **Linux（RPM / DEB 利用時）**：パッケージ導入後に対話型セットアップウィザードを実行してポート設定・空きポート確認・`/etc/jinraiftpd/server-config.json` への永続保存および `systemd` サービスの有効化・起動を行います（すでに設定ファイルがあるアップグレード時は既存設定を保持して稼働中サービスを自動再起動します）。
   ```bash
-  sudo systemctl enable --now jinraiftpd
+  sudo /opt/jinraiftpd/JinraiFTPD.Host setup
   ```
 
-### 2. 初回セットアップ
-1. ブラウザで管理 Web UI（既定：`https://127.0.0.1:8443`）へアクセスするか、`JinraiFTPD.Desktop` からローカルサーバーへ接続します。
-2. データディレクトリ配下に生成されたワンタイムトークン（`bootstrap.token`）を用いて初回ブートストラップを実施し、`SuperAdmin` アカウント・TOTP MFA・仮想マウント・FTP ユーザーを作成してください。
+### 2. 管理画面への初回ログイン
+1. ウィザードで設定したポートを用いてブラウザから Web 管理 UI（既定：`https://localhost:8443`、Windows インストーラー完了画面からも起動可）へアクセスするか、`JinraiFTPD.Desktop`（`server-config.json` の管理ポートを自動追従）からローカルサーバーへ接続します。
+2. データディレクトリ配下（Windows サービス時は `C:\ProgramData\JinraiFTPD\data\bootstrap.token`、Linux パッケージ時は `/var/lib/jinraiftpd/bootstrap.token`、ポータブル時は `./data/bootstrap.token`）に生成されたワンタイムトークンを用いて初回ブートストラップを実施し、`SuperAdmin` アカウント・TOTP MFA・パスキー・仮想マウント・FTP ユーザーを作成してください。
 
 ## 開発ビルド & テスト
 
@@ -90,25 +94,25 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "0.1.0" -Runtime win-x64
+./scripts/publish.ps1 -Version "0.2.1" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "0.1.0" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "0.2.1" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "0.1.0" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "0.2.1" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 0.1.0 --runtime linux-x64
+./scripts/publish.sh --version 0.2.1 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
-バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により Windows / Linux の全パッケージおよび `SHA256SUMS.txt` が自動ビルドされ、GitHub Releases へ公開されます。
+バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により Windows / Linux の全パッケージおよび `SHA256SUMS.txt` が自動ビルドされ、GitHub Releases へ公開されます（`v0.*` タグは自動的にプレリリース／Beta として公開）。
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.1
+git push origin v0.2.1
 ```

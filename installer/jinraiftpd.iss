@@ -7,7 +7,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 
 #ifndef ServerSourceDir
@@ -119,18 +119,19 @@ Source: "{#DesktopSourceDir}\JinraiFTPD.Desktop.exe"; DestDir: "{app}"; Componen
 [Icons]
 Name: "{group}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop
 Name: "{group}\{cm:UninstallProgram,JinraiFTPD}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop; Tasks: desktopicon
+Name: "{autodesktop}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop; Tasks: desktopicon; Check: ShouldCreateDesktopShortcut
 
 [Run]
 Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "setup --non-interactive --ftp-port {code:GetFtpPort} --ftps-port {code:GetFtpsPort} --mgmt-port {code:GetMgmtPort} --pasv-min {code:GetPasvMinPort} --pasv-max {code:GetPasvMaxPort} --data-dir ""{commonappdata}\JinraiFTPD\data"""; Check: ShouldRunInitialSetup; StatusMsg: "{cm:SavingConfigStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode auto --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service\autostart; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Tasks: service\autostart; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode manual --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service and not service\autostart; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Control"""; Tasks: firewall; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Control"" dir=in action=allow protocol=TCP localport={code:GetFirewallControlPorts}"; Tasks: firewall; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Passive"""; Tasks: firewall; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport={code:GetFirewallPasvRange}"; Tasks: firewall; Flags: runhidden waituntilterminated
-Filename: "{code:GetWebUiUrl}"; Description: "{cm:LaunchWebUiDesc}"; Check: IsServiceAutoStartSelected; Flags: postinstall shellexec skipifsilent
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode auto --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service\autostart; Check: ShouldInstallNewServiceAuto; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Tasks: service\autostart; Check: ShouldInstallNewServiceAuto; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode manual --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service and not service\autostart; Check: ShouldInstallNewServiceManual; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Check: ShouldRestartExistingService; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Control"""; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Control"" dir=in action=allow protocol=TCP localport={code:GetFirewallControlPorts}"; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Passive"""; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport={code:GetFirewallPasvRange}"; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
+Filename: "{code:GetWebUiUrl}"; Description: "{cm:LaunchWebUiDesc}"; Check: ShouldShowOpenWebUi; Flags: postinstall shellexec skipifsilent
 Filename: "{app}\JinraiFTPD.Desktop.exe"; Description: "{cm:LaunchDesktopDesc}"; Components: desktop; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
@@ -145,6 +146,7 @@ const
   SERVICE_STOP = $0020;
   SERVICE_CONTROL_STOP = $00000001;
   SERVICE_STOPPED = $00000001;
+  SERVICE_START_PENDING = $00000002;
   SERVICE_STOP_PENDING = $00000003;
   SERVICE_RUNNING = $00000004;
 
@@ -162,6 +164,11 @@ type
 var
   PortConfigPage: TInputQueryWizardPage;
   ExistingServerConfigFound: Boolean;
+  CachedIsExistingInstall: Boolean;
+  CachedHasExistingService: Boolean;
+  CachedHasExistingFirewall: Boolean;
+  CachedHasExistingShortcut: Boolean;
+  ServiceWasRunningBeforeInstall: Boolean;
   SelectedFtpPort: Integer;
   SelectedFtpsPort: Integer;
   SelectedMgmtPort: Integer;
@@ -178,6 +185,35 @@ function ControlService(hService: THandle; dwControl: DWORD; var lpServiceStatus
   external 'ControlService@advapi32.dll stdcall';
 function CloseServiceHandle(hSCObject: THandle): BOOL;
   external 'CloseServiceHandle@advapi32.dll stdcall';
+
+function IsJinraiServiceRunning(const ServiceName: string): Boolean;
+var
+  hSCM: THandle;
+  hSvc: THandle;
+  Status: TServiceStatus;
+begin
+  Result := False;
+  hSCM := OpenSCManagerW('', '', SC_MANAGER_CONNECT);
+  if hSCM = 0 then
+    Exit;
+
+  try
+    hSvc := OpenServiceW(hSCM, ServiceName, SERVICE_QUERY_STATUS);
+    if hSvc = 0 then
+      Exit;
+
+    try
+      if QueryServiceStatus(hSvc, Status) then
+      begin
+        Result := (Status.dwCurrentState = SERVICE_RUNNING) or (Status.dwCurrentState = SERVICE_START_PENDING);
+      end;
+    finally
+      CloseServiceHandle(hSvc);
+    end;
+  finally
+    CloseServiceHandle(hSCM);
+  end;
+end;
 
 function StopJinraiServiceIfRunning(const ServiceName: string): Boolean;
 var
@@ -377,6 +413,77 @@ begin
   end;
 end;
 
+function DetectExistingService: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\JinraiFTPD');
+end;
+
+function DetectExistingFirewall: Boolean;
+var
+  ResultCodeControl: Integer;
+  ResultCodePassive: Integer;
+begin
+  Result := False;
+  if Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall show rule name="JinraiFTPD FTPS Control"', '', SW_HIDE, ewWaitUntilTerminated, ResultCodeControl) then
+  begin
+    if ResultCodeControl = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+
+  if Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall show rule name="JinraiFTPD FTPS Passive"', '', SW_HIDE, ewWaitUntilTerminated, ResultCodePassive) then
+  begin
+    if ResultCodePassive = 0 then
+      Result := True;
+  end;
+end;
+
+function DetectExistingShortcut: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{commondesktop}\JinraiFTPD Management Console.lnk'))
+    or FileExists(ExpandConstant('{userdesktop}\JinraiFTPD Management Console.lnk'));
+end;
+
+function DetectExistingInstall: Boolean;
+begin
+  Result := ExistingServerConfigFound
+    or RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7D5A8E2-6C4E-4B1B-9F2D-8A3F1C5E7D90}_is1')
+    or FileExists(ExpandConstant('{autopf}\JinraiFTPD\JinraiFTPD.Host.exe'));
+end;
+
+function IsExistingInstall: Boolean;
+begin
+  Result := CachedIsExistingInstall;
+  if (not Result) and (WizardForm <> nil) then
+  begin
+    Result := FileExists(AddBackslash(WizardDirValue) + 'JinraiFTPD.Host.exe');
+  end;
+end;
+
+function HasExistingService: Boolean;
+begin
+  Result := CachedHasExistingService;
+end;
+
+function HasExistingFirewall: Boolean;
+begin
+  Result := CachedHasExistingFirewall;
+end;
+
+function HasExistingShortcut: Boolean;
+begin
+  Result := CachedHasExistingShortcut;
+end;
+
+function AreAllApplicableTasksExisting: Boolean;
+begin
+  Result := HasExistingService
+    and HasExistingFirewall
+    and ((not WizardIsComponentSelected('desktop')) or HasExistingShortcut);
+end;
+
 procedure InitializeWizard;
 var
   CfgPath: string;
@@ -386,6 +493,7 @@ begin
   SelectedMgmtPort := 8443;
   SelectedPasvMin := 50000;
   SelectedPasvMax := 50100;
+  ServiceWasRunningBeforeInstall := False;
 
   CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
   ExistingServerConfigFound := FileExists(CfgPath);
@@ -393,6 +501,11 @@ begin
   begin
     SelectedMgmtPort := ReadManagementPortFromServerConfig;
   end;
+
+  CachedHasExistingService := DetectExistingService;
+  CachedHasExistingFirewall := DetectExistingFirewall;
+  CachedHasExistingShortcut := DetectExistingShortcut;
+  CachedIsExistingInstall := DetectExistingInstall;
 
   PortConfigPage := CreateInputQueryPage(
     wpSelectComponents,
@@ -410,9 +523,91 @@ begin
   PortConfigPage.Values[3] := '50000-50100';
 end;
 
+procedure ApplyExistingTaskStates;
+var
+  I: Integer;
+  CaptionText: string;
+  SvcCaption: string;
+  AutoStartCaption: string;
+  FwCaption: string;
+  ShortcutCaption: string;
+begin
+  if (WizardForm = nil) or (WizardForm.TasksList = nil) then
+    Exit;
+
+  SvcCaption := ExpandConstant('{cm:TaskRegisterService}');
+  AutoStartCaption := ExpandConstant('{cm:TaskAutoStartService}');
+  FwCaption := ExpandConstant('{cm:TaskAllowFirewall}');
+  ShortcutCaption := ExpandConstant('{cm:TaskCreateDesktopIcon}');
+
+  for I := 0 to WizardForm.TasksList.Items.Count - 1 do
+  begin
+    CaptionText := WizardForm.TasksList.ItemCaption[I];
+    if HasExistingService and ((CaptionText = SvcCaption) or (CaptionText = AutoStartCaption)) then
+    begin
+      WizardForm.TasksList.Checked[I] := False;
+      WizardForm.TasksList.ItemEnabled[I] := False;
+    end
+    else if HasExistingFirewall and (CaptionText = FwCaption) then
+    begin
+      WizardForm.TasksList.Checked[I] := False;
+      WizardForm.TasksList.ItemEnabled[I] := False;
+    end
+    else if HasExistingShortcut and (CaptionText = ShortcutCaption) then
+    begin
+      WizardForm.TasksList.Checked[I] := False;
+      WizardForm.TasksList.ItemEnabled[I] := False;
+    end;
+  end;
+end;
+
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PortConfigPage <> nil) and (PageID = PortConfigPage.ID) and ExistingServerConfigFound;
+  Result := False;
+  if (PortConfigPage <> nil) and (PageID = PortConfigPage.ID) and ExistingServerConfigFound then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  if (PageID = wpSelectTasks) and AreAllApplicableTasksExisting then
+  begin
+    Result := True;
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpSelectTasks then
+  begin
+    ApplyExistingTaskStates;
+    Exit;
+  end;
+
+  if CurPageID = wpReady then
+  begin
+    if IsExistingInstall then
+    begin
+      if ActiveLanguage = 'english' then
+      begin
+        WizardForm.NextButton.Caption := '&Update';
+        WizardForm.PageNameLabel.Caption := 'Ready to Update';
+        WizardForm.PageDescriptionLabel.Caption := 'Setup is now ready to update JinraiFTPD on your computer.';
+        WizardForm.ReadyLabel.Caption := 'Existing configuration, database, and certificates will be preserved. Click Update to overwrite the existing installation.';
+      end
+      else
+      begin
+        WizardForm.NextButton.Caption := '更新(&U)';
+        WizardForm.PageNameLabel.Caption := '更新の準備完了';
+        WizardForm.PageDescriptionLabel.Caption := 'JinraiFTPD を最新バージョンへ上書き更新する準備が整いました。';
+        WizardForm.ReadyLabel.Caption := '既存の設定・データベース・証明書・登録済みタスクは保持されます。「更新」をクリックすると上書き更新を開始します。';
+      end;
+    end
+    else
+    begin
+      WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+    end;
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -501,9 +696,34 @@ begin
   Result := not ExistingServerConfigFound;
 end;
 
-function IsServiceAutoStartSelected: Boolean;
+function ShouldInstallNewServiceAuto: Boolean;
 begin
-  Result := WizardIsTaskSelected('service\autostart');
+  Result := (not HasExistingService) and WizardIsTaskSelected('service\autostart');
+end;
+
+function ShouldInstallNewServiceManual: Boolean;
+begin
+  Result := (not HasExistingService) and WizardIsTaskSelected('service') and (not WizardIsTaskSelected('service\autostart'));
+end;
+
+function ShouldRestartExistingService: Boolean;
+begin
+  Result := HasExistingService and ServiceWasRunningBeforeInstall;
+end;
+
+function ShouldConfigureFirewall: Boolean;
+begin
+  Result := (not HasExistingFirewall) and WizardIsTaskSelected('firewall');
+end;
+
+function ShouldCreateDesktopShortcut: Boolean;
+begin
+  Result := (not HasExistingShortcut) and WizardIsTaskSelected('desktopicon');
+end;
+
+function ShouldShowOpenWebUi: Boolean;
+begin
+  Result := ShouldInstallNewServiceAuto or ShouldRestartExistingService;
 end;
 
 function GetFtpPort(Param: string): string;
@@ -557,6 +777,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  ServiceWasRunningBeforeInstall := HasExistingService and IsJinraiServiceRunning('JinraiFTPD');
   if not StopAndTerminateJinraiProcesses(False) then
   begin
     Result := 'Existing JinraiFTPD Windows Service could not be stopped within 15 seconds. Please stop the service manually and retry.';
