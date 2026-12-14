@@ -1,5 +1,9 @@
 # JinraiFTPD
 
+> [!NOTE]
+> **AI 駆動開発について**
+> JinraiFTPD は、要件定義・設計および実装指示を **Gemini** で策定し、その指示をもとに **Antigravity** がコード・テスト・ビルドパイプラインをゼロから実装して作り上げたプロジェクトです。
+
 Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッド型 FTP / FTPS サーバー** およびクロスプラットフォーム管理コンソール（組み込み Web UI / Avalonia Desktop GUI）です。
 
 ## アーキテクチャ概要
