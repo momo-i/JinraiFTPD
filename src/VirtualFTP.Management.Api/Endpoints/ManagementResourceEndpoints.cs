@@ -1435,11 +1435,12 @@ public static class ManagementResourceEndpoints
                     normalized.LogDirectory,
                     normalized.FileLogLevel,
                     normalized.MaxLogFileSizeMb,
-                    normalized.LogRetentionDays);
+                    normalized.LogRetentionDays,
+                    normalized.LogCompressArchive ?? true);
                 telemetry.AppendLog(
                     VirtualFtpLogLevel.Notice,
                     "SETTINGS",
-                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}, AdminSessionTimeoutSeconds={normalized.AdminSessionTimeoutSeconds}, MgmtPort={nextMgmtPort}, MgmtBind=[{string.Join(", ", nextAddrs)}]).");
+                    $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}, LogCompressArchive={normalized.LogCompressArchive}, AdminSessionTimeoutSeconds={normalized.AdminSessionTimeoutSeconds}, MgmtPort={nextMgmtPort}, MgmtBind=[{string.Join(", ", nextAddrs)}]).");
             }
 
             var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
@@ -2868,6 +2869,72 @@ public static class ManagementResourceEndpoints
             int count = await db.AuditLogs.AsNoTracking().CountAsync(ct);
             return Results.Ok(new AuditIntegrityResponse(valid.IsSuccess && valid.Value, count, DateTimeOffset.UtcNow));
         });
+
+        group.MapGet("/audit-logs/export", async (
+            HttpContext http,
+            VirtualFtpDbContext db,
+            LogExportService logExport,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            string? format = http.Request.Query.TryGetValue("format", out Microsoft.Extensions.Primitives.StringValues rawFmt)
+                ? rawFmt.ToString()
+                : "csv";
+            string? from = http.Request.Query.TryGetValue("from", out Microsoft.Extensions.Primitives.StringValues rawFrom)
+                ? rawFrom.ToString()
+                : (http.Request.Query.TryGetValue("fromUtc", out Microsoft.Extensions.Primitives.StringValues rawFromUtc) ? rawFromUtc.ToString() : null);
+            string? to = http.Request.Query.TryGetValue("to", out Microsoft.Extensions.Primitives.StringValues rawTo)
+                ? rawTo.ToString()
+                : (http.Request.Query.TryGetValue("toUtc", out Microsoft.Extensions.Primitives.StringValues rawToUtc) ? rawToUtc.ToString() : null);
+
+            AdminOperationResult<ExportFileResult> res = await logExport.ExportAuditLogsAsync(db, format, from, to, ct);
+            if (res.StatusCode == StatusCodes.Status200OK && res.Value is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "AUDIT_LOG_EXPORT",
+                    "audit_logs",
+                    "Success",
+                    JsonSerializer.Serialize(new { format = format?.Trim().ToLowerInvariant() ?? "csv", from, to, count = res.Value.ExportedCount })), ct);
+                return Results.File(res.Value.ContentBytes, res.Value.ContentType, res.Value.FileName);
+            }
+
+            return ToAdminOperationResult(res, _ => Results.Ok());
+        });
+
+        group.MapGet("/logs/files", async (
+            HttpContext http,
+            VirtualFtpDbContext db,
+            LogExportService logExport,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            LogFileListResponse list = await logExport.ListLogFilesAsync(db, ct);
+            return Results.Ok(list);
+        });
+
+        group.MapGet("/logs/files/{fileName}/download", async (
+            string fileName,
+            HttpContext http,
+            VirtualFtpDbContext db,
+            LogExportService logExport,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<ExportFileResult> res = await logExport.ReadLogFileForDownloadAsync(db, fileName, ct);
+            return ToAdminOperationResult(
+                res,
+                file => Results.File(file.ContentBytes, file.ContentType, file.FileName));
+        });
     }
 
     /// <summary>
@@ -3286,7 +3353,7 @@ public static class ManagementResourceEndpoints
         LogDirectory: "logs",
         FileLogLevel: "INFO",
         MaxLogFileSizeMb: 50,
-        LogRetentionDays: 0,
+        LogRetentionDays: 30,
         AdminSessionTimeoutSeconds: 0,
         ManagementBindAddresses: DefaultManagementBindAddresses,
         ManagementPort: 8443,
@@ -3329,7 +3396,8 @@ public static class ManagementResourceEndpoints
         AutoIpBlockDurationMinutes: 30,
         AutoIpBlockMonitorFtp: true,
         AutoIpBlockMonitorManagement: true,
-        AutoIpBlockWhitelist: IpAddressCidrHelper.DefaultWhitelist);
+        AutoIpBlockWhitelist: IpAddressCidrHelper.DefaultWhitelist,
+        LogCompressArchive: true);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -3406,7 +3474,8 @@ public static class ManagementResourceEndpoints
             LogDirectory = string.IsNullOrWhiteSpace(req.LogDirectory) ? "logs" : req.LogDirectory.Trim(),
             FileLogLevel = VirtualFtpLogLevelParser.ToLabel(parsedFileLevel),
             MaxLogFileSizeMb = Math.Clamp(req.MaxLogFileSizeMb, 1, 10_240),
-            LogRetentionDays = req.LogRetentionDays is 7 or 30 or 365 ? req.LogRetentionDays : 0,
+            LogRetentionDays = Math.Clamp(req.LogRetentionDays, 0, 3650),
+            LogCompressArchive = req.LogCompressArchive ?? true,
             AdminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds <= 0 ? 0 : Math.Clamp(req.AdminSessionTimeoutSeconds, 30, 31_536_000),
             AdminLockoutEnabled = req.AdminLockoutEnabled ?? true,
             AdminMaxFailedAttempts = Math.Clamp(req.AdminMaxFailedAttempts ?? 5, 1, 1000),
@@ -3557,7 +3626,8 @@ public static class ManagementResourceEndpoints
             AutoIpBlockDurationMinutes: req.AutoIpBlockDurationMinutes ?? 30,
             AutoIpBlockMonitorFtp: req.AutoIpBlockMonitorFtp ?? true,
             AutoIpBlockMonitorManagement: req.AutoIpBlockMonitorManagement ?? true,
-            AutoIpBlockWhitelist: req.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist);
+            AutoIpBlockWhitelist: req.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist,
+            LogCompressArchive: req.LogCompressArchive ?? true);
     }
 
     /// <summary>
@@ -3776,7 +3846,8 @@ public static class ManagementResourceEndpoints
             Ipv4BindMode: IpBindModes.Normalize(req.Ipv4BindMode),
             Ipv4CustomAddress: req.Ipv4CustomAddress,
             Ipv6BindMode: IpBindModes.Normalize(req.Ipv6BindMode),
-            Ipv6CustomAddress: req.Ipv6CustomAddress);
+            Ipv6CustomAddress: req.Ipv6CustomAddress,
+            LogCompressArchive: req.LogCompressArchive ?? true);
     }
 
     /// <summary>

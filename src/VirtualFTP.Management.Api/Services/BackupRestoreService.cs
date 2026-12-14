@@ -757,7 +757,8 @@ public sealed class BackupRestoreService(
                     parsed.LogDirectory,
                     parsed.FileLogLevel,
                     parsed.MaxLogFileSizeMb,
-                    parsed.LogRetentionDays);
+                    parsed.LogRetentionDays,
+                    parsed.LogCompressArchive ?? true);
             }
         }
         catch

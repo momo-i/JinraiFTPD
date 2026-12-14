@@ -278,7 +278,8 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
                 snapshot.LogDirectory,
                 snapshot.FileLogLevel,
                 snapshot.MaxLogFileSizeMb,
-                snapshot.LogRetentionDays);
+                snapshot.LogRetentionDays,
+                snapshot.LogCompressArchive);
         }
         else
         {
@@ -287,7 +288,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(AdminConcurrentSessionPolicies.Allow);
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
-            telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 0);
+            telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 30, true);
         }
 
         if (ipBlockSvcForStartup is not null)

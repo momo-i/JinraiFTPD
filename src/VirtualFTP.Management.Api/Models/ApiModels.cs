@@ -523,7 +523,7 @@ public sealed record ServerSettingsDto(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0,
+    int LogRetentionDays = 30,
     int AdminSessionTimeoutSeconds = 0,
     IReadOnlyList<string>? ManagementBindAddresses = null,
     int ManagementPort = 8443,
@@ -567,7 +567,8 @@ public sealed record ServerSettingsDto(
     int AutoIpBlockDurationMinutes = 30,
     bool AutoIpBlockMonitorFtp = true,
     bool AutoIpBlockMonitorManagement = true,
-    IReadOnlyList<string>? AutoIpBlockWhitelist = null);
+    IReadOnlyList<string>? AutoIpBlockWhitelist = null,
+    bool LogCompressArchive = true);
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -623,7 +624,7 @@ public sealed record ServerSettingsUpdateRequest(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0,
+    int LogRetentionDays = 30,
     int AdminSessionTimeoutSeconds = 0,
     IReadOnlyList<string>? ManagementBindAddresses = null,
     int? ManagementPort = null,
@@ -666,7 +667,8 @@ public sealed record ServerSettingsUpdateRequest(
     int? AutoIpBlockDurationMinutes = null,
     bool? AutoIpBlockMonitorFtp = null,
     bool? AutoIpBlockMonitorManagement = null,
-    IReadOnlyList<string>? AutoIpBlockWhitelist = null);
+    IReadOnlyList<string>? AutoIpBlockWhitelist = null,
+    bool? LogCompressArchive = null);
 
 /// <summary>
 /// [NotificationWebhookTestRequest] Webhook テスト送信 API のリクエスト DTO です。
@@ -1595,6 +1597,24 @@ public sealed record ServerBackupFileRestoreRequest(
     bool UseStoredPassphrase,
     string Mode,
     IReadOnlyList<string>? Categories);
+
+/// <summary>
+/// [LogFileItemDto] ログディレクトリ内のアクセスログまたはシステムログファイル情報を表す DTO です。
+/// </summary>
+public sealed record LogFileItemDto(
+    string FileName,
+    string Category,
+    string CategoryDisplay,
+    DateTimeOffset LastModifiedUtc,
+    long SizeBytes,
+    bool IsCompressed);
+
+/// <summary>
+/// [LogFileListResponse] ログディレクトリ内のファイル一覧取得 API レスポンス DTO です。
+/// </summary>
+public sealed record LogFileListResponse(
+    string LogDirectory,
+    IReadOnlyList<LogFileItemDto> Files);
 
 
 

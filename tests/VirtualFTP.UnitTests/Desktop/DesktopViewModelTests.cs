@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Net;
@@ -2140,6 +2140,149 @@ public sealed class DesktopViewModelTests
         vm.IsMaintenanceShuttingDown.Should().BeTrue();
         vm.IsServerShutdownNoticeVisible.Should().BeTrue();
         vm.CanExecuteGracefulShutdown.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// [UI026_Scr040LogRotationAndScr043LogExport_Parity]
+    /// Desktop ViewModel で SCR-040 セクション 10(ログローテーション設定)の読込・保存・サブメニュー遷移と、SCR-043 ログエクスポート・ログファイルダウンロードが動作することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UI026_Scr040LogRotationAndScr043LogExport_Parity()
+    {
+        string? capturedSavePayload = null;
+        string? downloadedLogName = null;
+        string? exportedAuditName = null;
+        byte[]? exportedAuditBytes = null;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21,
+                    ImplicitFtpsPort: 990,
+                    ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000,
+                    PasvPortMax: 50100,
+                    AllowPlaintextFtp: false,
+                    RequireProtP: true,
+                    MaxConnections: 100,
+                    MaxConnectionsPerIp: 10,
+                    Generation: 4,
+                    MaxLogFileSizeMb: 64,
+                    LogRetentionDays: 45,
+                    LogCompressArchive: true));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Put)
+            {
+                capturedSavePayload = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21,
+                    ImplicitFtpsPort: 990,
+                    ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000,
+                    PasvPortMax: 50100,
+                    AllowPlaintextFtp: false,
+                    RequireProtP: true,
+                    MaxConnections: 100,
+                    MaxConnectionsPerIp: 10,
+                    Generation: 5,
+                    MaxLogFileSizeMb: 128,
+                    LogRetentionDays: 0,
+                    LogCompressArchive: false));
+            }
+
+            if (path == "/api/v1/logs/files")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLogFileList(
+                    LogDirectory: "logs",
+                    Files:
+                    [
+                        new DesktopLogFileItem("jinraiftpd-access-20261213.log.gz", "Access", "アクセス", DateTimeOffset.UtcNow.AddDays(-1), 2048, true),
+                        new DesktopLogFileItem("jinraiftpd-20261214.log", "System", "システム", DateTimeOffset.UtcNow, 4096, false),
+                    ]));
+            }
+
+            if (path == "/api/v1/logs/files/jinraiftpd-access-20261213.log.gz/download")
+            {
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([0x1F, 0x8B, 0x08, 0x00]),
+                };
+                resp.Content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+                {
+                    FileName = "jinraiftpd-access-20261213.log.gz",
+                };
+                return resp;
+            }
+
+            if (path == "/api/v1/audit-logs/export")
+            {
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([0xEF, 0xBB, 0xBF, (byte)'a', (byte)',', (byte)'b']),
+                };
+                resp.Content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+                {
+                    FileName = "jinraiftpd-audit-logs-20261214-090000.csv",
+                };
+                return resp;
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(client);
+        vm.ApplyAuthenticatedSession("superadmin", "SuperAdmin");
+        vm.SaveBinaryFileAsync = (name, bytes) =>
+        {
+            if (name.StartsWith("jinraiftpd-audit-logs-", StringComparison.Ordinal))
+            {
+                exportedAuditName = name;
+                exportedAuditBytes = bytes;
+            }
+            else
+            {
+                downloadedLogName = name;
+            }
+            return Task.FromResult(true);
+        };
+
+        vm.SettingsSectionItems.Should().Contain(s => s.SectionId == "scr040-sec-10");
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingLogRetentionDays.Should().Be(45);
+        vm.SettingLogCompressArchive.Should().BeTrue();
+        vm.SettingMaxLogFileSizeMb.Should().Be(64);
+
+        vm.SettingLogRetentionDays = 0;
+        vm.SettingLogCompressArchive = false;
+        vm.SettingMaxLogFileSizeMb = 128;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        capturedSavePayload.Should().Contain("\"logRetentionDays\":0");
+        capturedSavePayload.Should().Contain("\"logCompressArchive\":false");
+        capturedSavePayload.Should().Contain("\"maxLogFileSizeMb\":128");
+
+        // 開始日 > 終了日のバリデーション拒否
+        vm.AuditExportStartDate = new DateTime(2026, 12, 15);
+        vm.AuditExportEndDate = new DateTime(2026, 12, 10);
+        await vm.ExportAuditLogsCommand.ExecuteAsync(null);
+        vm.HasLogExportError.Should().BeTrue();
+
+        // 正常エクスポート ＆ ログファイル一覧・ダウンロード
+        vm.ClearAuditExportRangeCommand.Execute(null);
+        await vm.ExportAuditLogsCommand.ExecuteAsync(null);
+        vm.HasLogExportError.Should().BeFalse();
+        exportedAuditName.Should().Be("jinraiftpd-audit-logs-20261214-090000.csv");
+        exportedAuditBytes.Should().NotBeNull();
+        exportedAuditBytes!.Take(3).Should().Equal(0xEF, 0xBB, 0xBF);
+
+        await vm.LoadLogFilesCommand.ExecuteAsync(null);
+        vm.LogFileRows.Should().HaveCount(2);
+        await vm.DownloadLogFileCommand.ExecuteAsync(vm.LogFileRows[0]);
+        downloadedLogName.Should().Be("jinraiftpd-access-20261213.log.gz");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

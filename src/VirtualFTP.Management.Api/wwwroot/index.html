@@ -157,11 +157,12 @@
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-7" onclick="jumpToSettingsSection('scr040-sec-7')">7. 表示タイムゾーン</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-8" onclick="jumpToSettingsSection('scr040-sec-8')">8. イベント通知(Webhook / メール)</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-9" onclick="jumpToSettingsSection('scr040-sec-9')">9. 自動 IP ブロック</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-10" onclick="jumpToSettingsSection('scr040-sec-10')">10. ログローテーション設定</button>
         </div>
       </div>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
       <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者 &amp; 資格情報</button>
-      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits();">SCR-043 監査ログ &amp; 検証</button>
+      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">SCR-043 監査ログ &amp; 検証</button>
       <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">SCR-044 バックアップ &amp; リストア</button>
       <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ &amp; バージョン情報</button>
     </nav>
@@ -1160,22 +1161,13 @@
           </div>
         </div>
 
-        <!-- セクション4: ログファイル分離出力・ローテーション・保持設定 -->
+        <!-- セクション4: ログファイル分離出力設定 -->
         <div id="scr040-sec-4" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
-          <h3 style="margin-top:0;">4. ログファイル分離出力・ローテーション・保持設定</h3>
+          <h3 style="margin-top:0;">4. ログファイル分離出力設定</h3>
           <div class="grid-2">
             <div>
               <div><label><input type="checkbox" id="s-log-enabled" checked /> ファイルログ出力を有効にする</label></div>
               <div>出力先ディレクトリ: <input id="s-log-dir" value="logs" style="width:200px;" /></div>
-              <div>
-                ログ保持期間(古いログの自動削除):
-                <select id="s-log-retention">
-                  <option value="0" selected>無効 (削除しない)</option>
-                  <option value="7">1週間 (7日)</option>
-                  <option value="30">1か月 (30日)</option>
-                  <option value="365">1年 (365日)</option>
-                </select>
-              </div>
             </div>
             <div>
               <div>
@@ -1190,8 +1182,7 @@
                   <option value="FATAL">FATAL</option>
                 </select>
               </div>
-              <div>ローテーション上限 (MB, 既定 50): <input id="s-log-maxmb" type="number" value="50" style="width:100px;" /></div>
-              <div class="muted" style="margin-top:4px;">INFO〜FATAL は <code>jinraiftpd-YYYYMMDD.log</code>、DEBUG/TRACE 指定時の詳細ログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次自動切替で分離出力されます。同日中の上限超過時は <code>.1.log</code> 連番で退避されます。</div>
+              <div class="muted" style="margin-top:6px;">通常ログは <code>jinraiftpd-YYYYMMDD.log</code>、アクセスログは <code>jinraiftpd-access-YYYYMMDD.log</code>、詳細デバッグログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次切替で出力されます。保持日数・GZip 圧縮・最大サイズは下部の「10. ログローテーション設定」で管理します。</div>
             </div>
           </div>
         </div>
@@ -1471,6 +1462,36 @@
                 </thead>
                 <tbody id="ipblock-tbody"></tbody>
               </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- セクション10: ログローテーション設定 -->
+        <div id="scr040-sec-10" class="card scr040-section" style="background:#0f172a; margin-bottom:14px;">
+          <h3 style="margin-top:0;">10. ログローテーション設定</h3>
+          <div class="grid-2">
+            <div>
+              <div>
+                <label>アクセスログ・システムログの保持日数(日):<br />
+                  <input id="s-log-retention" type="number" min="0" max="3650" value="30" style="width:120px;" />
+                </label>
+              </div>
+              <div class="muted" style="margin-top:4px;">設定範囲は 0〜3650 日です。0 を指定した場合は期限による自動削除を行わず無期限で保持します。</div>
+              <div style="margin-top:10px;">
+                <label><input type="checkbox" id="s-log-compress" checked /> 古いログを GZip 圧縮してアーカイブする</label>
+              </div>
+              <div class="muted" style="margin-top:4px;">当日以外の過去ログを自動的に <code>.gz</code> 形式で圧縮してディスク容量を節約します。</div>
+            </div>
+            <div>
+              <div>
+                <label>1 ファイルあたりの最大サイズ(MB):<br />
+                  <input id="s-log-maxmb" type="number" min="1" max="10240" value="50" style="width:120px;" />
+                </label>
+              </div>
+              <div class="muted" style="margin-top:4px;">上限を超過した場合は同日内でも <code>.1.log</code> 形式で連番ローテーションを行います。</div>
+              <div style="margin-top:10px;padding:8px 10px;border:1px solid #334155;border-radius:6px;background:rgba(15,23,42,0.7);font-size:12px;color:#cbd5e1;">
+                監査ログ(データベースのハッシュチェーン)は改ざん検証の整合性を維持するため自動削除の対象外です。
+              </div>
             </div>
           </div>
         </div>
@@ -2184,6 +2205,60 @@
           <summary style="cursor:pointer;color:var(--muted);font-size:13px;">Raw JSON レスポンスを表示</summary>
           <pre id="audit-out" style="margin-top:8px;max-height:240px;overflow:auto;"></pre>
         </details>
+
+        <div id="scr043-log-export-card" class="card" style="background:#0f172a;margin-top:14px;margin-bottom:0;">
+          <h3 style="margin-top:0;margin-bottom:10px;">ログエクスポート</h3>
+          <div id="log-export-error" class="danger-box hidden" role="alert" style="margin-bottom:10px;"></div>
+          <div id="log-export-feedback" class="hidden" role="status" style="margin-bottom:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:12px;"></div>
+
+          <div style="border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:12px;background:rgba(2,6,23,0.45);">
+            <h4 style="margin-top:0;margin-bottom:8px;color:#38bdf8;">1. 監査ログのエクスポート</h4>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+              <label style="font-size:12px;">開始日(任意):
+                <input type="date" id="audit-export-from" />
+              </label>
+              <span class="muted">〜</span>
+              <label style="font-size:12px;">終了日(任意):
+                <input type="date" id="audit-export-to" />
+              </label>
+              <button type="button" class="small" onclick="clearAuditExportRange()">クリア</button>
+              <label style="font-size:12px;">出力形式:
+                <select id="audit-export-format">
+                  <option value="csv" selected>CSV(UTF-8 BOM 付き)</option>
+                  <option value="json">JSON</option>
+                </select>
+              </label>
+              <button id="btn-audit-export" type="button" class="primary" style="margin:0;" onclick="exportAuditLogs()">監査ログをダウンロード</button>
+            </div>
+            <div class="muted" style="margin-top:6px;font-size:12px;">CSV は Excel 文字化け防止のため UTF-8(BOM 付き)で出力し、日時は表示タイムゾーン基準で整形します。</div>
+          </div>
+
+          <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(2,6,23,0.45);">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+              <div>
+                <h4 style="margin:0;color:#38bdf8;">2. アクセスログ・システムログファイル一覧</h4>
+                <div id="log-files-dir-label" class="muted" style="font-size:12px;margin-top:2px;">保存先: logs</div>
+              </div>
+              <button id="btn-log-files-reload" type="button" class="small" style="padding:6px 12px;" onclick="loadLogFiles({ manualRefresh: true })">再読込</button>
+            </div>
+            <div class="sticky-table-wrap compact">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ファイル名</th>
+                    <th>種別</th>
+                    <th>最終更新日時</th>
+                    <th>サイズ</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="log-files-tbody">
+                  <tr><td colspan="5" class="muted">ログファイルを読み込んでください。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="SCR-044" class="card screen hidden">
@@ -4856,6 +4931,9 @@
       }
       if (Array.isArray(cachedAudits) && cachedAudits.length > 0) {
         renderAuditsView();
+      }
+      if (Array.isArray(cachedLogFiles) && cachedLogFiles.length > 0) {
+        renderLogFilesTable();
       }
       if (Array.isArray(cachedQuotas) && cachedQuotas.length > 0) {
         renderQuotasTable();
@@ -7557,7 +7635,8 @@
         document.getElementById('s-log-dir').value = d.logDirectory || 'logs';
         document.getElementById('s-log-level').value = (d.fileLogLevel || 'INFO').toUpperCase();
         document.getElementById('s-log-maxmb').value = d.maxLogFileSizeMb ?? 50;
-        document.getElementById('s-log-retention').value = String(d.logRetentionDays ?? 0);
+        document.getElementById('s-log-retention').value = String(d.logRetentionDays ?? 30);
+        document.getElementById('s-log-compress').checked = d.logCompressArchive ?? true;
         document.getElementById('s-admin-lock-en').checked = d.adminLockoutEnabled ?? true;
         document.getElementById('s-admin-lock-max').value = d.adminMaxFailedAttempts ?? 5;
         document.getElementById('s-admin-lock-hours').value = d.adminLockoutDurationHours ?? 0;
@@ -7654,7 +7733,8 @@
         logDirectory: v('s-log-dir').trim() || 'logs',
         fileLogLevel: v('s-log-level') || 'INFO',
         maxLogFileSizeMb: Number(v('s-log-maxmb') || 50),
-        logRetentionDays: Number(v('s-log-retention') || 0),
+        logRetentionDays: Number(document.getElementById('s-log-retention').value === '' ? 30 : document.getElementById('s-log-retention').value),
+        logCompressArchive: document.getElementById('s-log-compress').checked,
         adminSessionTimeoutSeconds: sessionTimeoutSec,
         adminLockoutEnabled: document.getElementById('s-admin-lock-en').checked,
         adminMaxFailedAttempts: Number(v('s-admin-lock-max') || 5),
@@ -13056,6 +13136,201 @@
       }
       renderInlineFeedbackBox('ipblock-feedback', r.data?.message || 'すべての IP ブロックを解除しました。');
       await loadIpBlocks();
+    }
+
+    let cachedLogFiles = [];
+
+    /**
+     * [clearAuditExportRange] 監査ログエクスポートの開始日・終了日入力欄をクリアします。
+     * @returns {void} なし
+     */
+    function clearAuditExportRange() {
+      const fromEl = document.getElementById('audit-export-from');
+      const toEl = document.getElementById('audit-export-to');
+      if (fromEl) fromEl.value = '';
+      if (toEl) toEl.value = '';
+      renderInlineErrorBox('log-export-error', []);
+      renderInlineFeedbackBox('log-export-feedback', '');
+    }
+
+    /**
+     * [exportAuditLogs] 指定された期間・形式で監査ログ(CSV / JSON)をダウンロードします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 開始日 &gt; 終了日の場合は API 送信前にエラーを表示して中断します
+     */
+    async function exportAuditLogs() {
+      renderInlineErrorBox('log-export-error', []);
+      renderInlineFeedbackBox('log-export-feedback', '');
+      const fromVal = (v('audit-export-from') || '').trim();
+      const toVal = (v('audit-export-to') || '').trim();
+      const format = (v('audit-export-format') || 'csv').trim().toLowerCase();
+      if (fromVal && toVal && fromVal > toVal) {
+        renderInlineErrorBox('log-export-error', ['開始日は終了日以前を指定してください。']);
+        return;
+      }
+
+      const params = new URLSearchParams();
+      params.set('format', format);
+      if (fromVal) params.set('from', fromVal);
+      if (toVal) params.set('to', toVal);
+
+      const btn = document.getElementById('btn-audit-export');
+      if (btn) btn.disabled = true;
+      try {
+        const headers = { 'X-Requested-With': 'JinraiFTPD' };
+        if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
+        const resp = await fetch(`/api/v1/audit-logs/export?${params.toString()}`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers
+        });
+        if (resp.status === 401) {
+          handleSessionExpired('セッションがタイムアウトしました。再度ログインしてください。');
+          return;
+        }
+        if (!resp.ok) {
+          const text = await resp.text();
+          let data = null;
+          try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+          renderInlineErrorBox('log-export-error', extractApiErrorList({ status: resp.status, statusText: resp.statusText, data }));
+          return;
+        }
+
+        const blob = await resp.blob();
+        const disp = resp.headers.get('content-disposition') || '';
+        const match = disp.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+        const fileName = match ? decodeURIComponent(match[1]) : `jinraiftpd-audit-logs.${format}`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        const okMsg = `監査ログ(${fileName})を ${format.toUpperCase()} 形式でエクスポートしました。`;
+        renderInlineFeedbackBox('log-export-feedback', okMsg);
+        if (typeof showToast === 'function') showToast(okMsg);
+      } catch (err) {
+        renderInlineErrorBox('log-export-error', [err?.message || '監査ログのエクスポート中に通信エラーが発生しました。']);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /**
+     * [renderLogFilesTable] 取得済みのアクセスログ・システムログファイル一覧をテーブルへ描画します。
+     * @returns {void} なし
+     */
+    function renderLogFilesTable() {
+      const tbody = document.getElementById('log-files-tbody');
+      if (!tbody) return;
+      if (!Array.isArray(cachedLogFiles) || cachedLogFiles.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">ログファイルはありません。</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = cachedLogFiles.map(f => {
+        const badgeStyle = f.category === 'Access'
+          ? 'background:rgba(14,165,233,0.18);border:1px solid #0284c7;color:#7dd3fc;'
+          : 'background:rgba(148,163,184,0.18);border:1px solid #64748b;color:#e2e8f0;';
+        const modifiedStr = f.lastModifiedUtc ? formatDisplayDateTime(f.lastModifiedUtc, 'datetime-sec') : '-';
+        return `<tr>
+          <td><code>${esc(f.fileName || '')}</code></td>
+          <td><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${badgeStyle}">${esc(f.categoryDisplay || 'システム')}</span></td>
+          <td>${esc(modifiedStr)}</td>
+          <td>${esc(formatBytes(f.sizeBytes ?? 0))}</td>
+          <td><button type="button" class="small" onclick="downloadLogFile(${esc(JSON.stringify(f.fileName || ''))})">ダウンロード</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    /**
+     * [loadLogFiles] ログディレクトリ内のアクセスログ・システムログファイル一覧を取得します。
+     * @param {{ manualRefresh?: boolean }} [options] - 手動再読込フィードバックオプション
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadLogFiles(options = {}) {
+      renderInlineErrorBox('log-export-error', []);
+      if (options.manualRefresh) {
+        renderInlineFeedbackBox('log-export-feedback', '');
+      }
+      const btn = document.getElementById('btn-log-files-reload');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '読込中...';
+      }
+      try {
+        const r = await api('/api/v1/logs/files');
+        if (!r.ok || !r.data) {
+          cachedLogFiles = [];
+          renderLogFilesTable();
+          renderInlineErrorBox('log-export-error', extractApiErrorList(r));
+          return;
+        }
+        const dirLabel = document.getElementById('log-files-dir-label');
+        if (dirLabel) {
+          dirLabel.textContent = `保存先: ${r.data.logDirectory || 'logs'} (${Array.isArray(r.data.files) ? r.data.files.length : 0} 件)`;
+        }
+        cachedLogFiles = Array.isArray(r.data.files) ? r.data.files : [];
+        renderLogFilesTable();
+        if (options.manualRefresh) {
+          const ts = formatDisplayDateTime(new Date().toISOString(), 'time');
+          renderInlineFeedbackBox('log-export-feedback', `ログファイル一覧を更新しました(${ts})`);
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '再読込';
+        }
+      }
+    }
+
+    /**
+     * [downloadLogFile] 指定したアクセスログまたはシステムログファイル(.log / .gz)をダウンロードします。
+     * @param {string} fileName - ダウンロード対象のファイル名
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function downloadLogFile(fileName) {
+      renderInlineErrorBox('log-export-error', []);
+      renderInlineFeedbackBox('log-export-feedback', '');
+      try {
+        const headers = { 'X-Requested-With': 'JinraiFTPD' };
+        if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
+        const resp = await fetch(`/api/v1/logs/files/${encodeURIComponent(fileName)}/download`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers
+        });
+        if (resp.status === 401) {
+          handleSessionExpired('セッションがタイムアウトしました。再度ログインしてください。');
+          return;
+        }
+        if (!resp.ok) {
+          const text = await resp.text();
+          let data = null;
+          try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+          renderInlineErrorBox('log-export-error', extractApiErrorList({ status: resp.status, statusText: resp.statusText, data }));
+          return;
+        }
+
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        const okMsg = `ログファイル '${fileName}' をダウンロードしました。`;
+        renderInlineFeedbackBox('log-export-feedback', okMsg);
+        if (typeof showToast === 'function') showToast(okMsg);
+      } catch (err) {
+        renderInlineErrorBox('log-export-error', [err?.message || 'ログファイルのダウンロード中に通信エラーが発生しました。']);
+      }
     }  </script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API バリデータ・設定ストア・テレメトリ・ログローテーション・管理セッションを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-08
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using FluentAssertions;
@@ -482,7 +482,7 @@ public sealed class ManagementValidationTests
     }
 
     /// <summary>
-    /// [MON005_ServerSettingsValidator_ValidatesLogRetentionDays] ログ保持日数（0, 7, 30, 365 日および不正値）のバリデーション結果を検証します。
+    /// [MON005_ServerSettingsValidator_ValidatesLogRetentionDays] ログ保持日数(0〜3650 日および境界外値)のバリデーション結果を検証します。
     /// </summary>
     /// <param name="retentionDays">検証対象のログ保持日数。</param>
     /// <param name="expectedValid">期待されるバリデーション成否。</param>
@@ -492,11 +492,13 @@ public sealed class ManagementValidationTests
     [Theory]
     [InlineData(0, true)]
     [InlineData(7, true)]
+    [InlineData(14, true)]
     [InlineData(30, true)]
+    [InlineData(90, true)]
     [InlineData(365, true)]
+    [InlineData(3650, true)]
     [InlineData(-1, false)]
-    [InlineData(14, false)]
-    [InlineData(90, false)]
+    [InlineData(3651, false)]
     public void MON005_ServerSettingsValidator_ValidatesLogRetentionDays(int retentionDays, bool expectedValid)
     {
         var validator = new ServerSettingsValidator();

@@ -127,6 +127,22 @@ public sealed partial class MainWindow : Window
                     await writer.FlushAsync();
                     return true;
                 };
+                vm.SaveBinaryFileAsync = async (suggestedFileName, contentBytes) =>
+                {
+                    if (!StorageProvider.CanSave) return false;
+                    IStorageFile? file = await StorageProvider.SaveFilePickerAsync(
+                        new FilePickerSaveOptions
+                        {
+                            Title = "保存先ファイルを選択",
+                            SuggestedFileName = suggestedFileName,
+                        });
+                    if (file is null) return false;
+                    await using Stream stream = await file.OpenWriteAsync();
+                    stream.SetLength(0);
+                    await stream.WriteAsync(contentBytes);
+                    await stream.FlushAsync();
+                    return true;
+                };
                 vm.ScrollToSettingsSection = sectionId => Dispatcher.UIThread.Post(
                     () => SmoothScrollToSettingsSection(sectionId),
                     DispatcherPriority.Loaded);
@@ -145,6 +161,7 @@ public sealed partial class MainWindow : Window
         "scr040-sec-7" => Scr040Sec7,
         "scr040-sec-8" => Scr040Sec8,
         "scr040-sec-9" => Scr040Sec9,
+        "scr040-sec-10" => Scr040Sec10,
         _ => null,
     };
 
@@ -219,6 +236,7 @@ public sealed partial class MainWindow : Window
             ("scr040-sec-7", Scr040Sec7),
             ("scr040-sec-8", Scr040Sec8),
             ("scr040-sec-9", Scr040Sec9),
+            ("scr040-sec-10", Scr040Sec10),
         ];
 
         string currentId = "scr040-sec-1";

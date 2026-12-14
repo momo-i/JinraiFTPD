@@ -311,7 +311,7 @@ public sealed record DesktopServerSettings(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0,
+    int LogRetentionDays = 30,
     int AdminSessionTimeoutSeconds = 0,
     IReadOnlyList<string>? ManagementBindAddresses = null,
     int ManagementPort = 8443,
@@ -356,7 +356,33 @@ public sealed record DesktopServerSettings(
     int AutoIpBlockDurationMinutes = 30,
     bool AutoIpBlockMonitorFtp = true,
     bool AutoIpBlockMonitorManagement = true,
-    IReadOnlyList<string>? AutoIpBlockWhitelist = null);
+    IReadOnlyList<string>? AutoIpBlockWhitelist = null,
+    bool LogCompressArchive = true);
+
+/// <summary>
+/// ログディレクトリ内のアクセスログ・システムログファイル情報を表すレコードです。
+/// </summary>
+public sealed record DesktopLogFileItem(
+    string FileName,
+    string Category,
+    string CategoryDisplay,
+    DateTimeOffset LastModifiedUtc,
+    long SizeBytes,
+    bool IsCompressed);
+
+/// <summary>
+/// ログディレクトリ内のファイル一覧取得結果を表すレコードです。
+/// </summary>
+public sealed record DesktopLogFileList(
+    string LogDirectory,
+    IReadOnlyList<DesktopLogFileItem> Files);
+
+/// <summary>
+/// 監査ログまたはログファイル等のバイナリダウンロード結果を表すレコードです。
+/// </summary>
+public sealed record DesktopBinaryDownloadResult(
+    string FileName,
+    byte[] ContentBytes);
 
 /// <summary>
 /// ブロック中の IP アドレス一覧 API で返却される個別エントリを表すレコードです。
@@ -2787,6 +2813,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             fileLogLevel = req.FileLogLevel,
             maxLogFileSizeMb = req.MaxLogFileSizeMb,
             logRetentionDays = req.LogRetentionDays,
+            logCompressArchive = req.LogCompressArchive,
             adminSessionTimeoutSeconds = req.AdminSessionTimeoutSeconds,
             managementAllowedClients = req.ManagementAllowedClients ?? ["127.0.0.1", "::1"],
             managementAlwaysAllowLocalhost = req.ManagementAlwaysAllowLocalhost,
@@ -4374,6 +4401,100 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         byte[] buffer = new byte[4096];
         WebSocketReceiveResult result = await ws.ReceiveAsync(buffer, ct);
         return Encoding.UTF8.GetString(buffer, 0, result.Count);
+    }
+
+    /// <summary>
+    /// [ExportAuditLogsAsync] 指定された期間・形式で監査ログファイル(CSV / JSON)をダウンロードします。
+    /// </summary>
+    /// <param name="format">出力形式(<c>csv</c> または <c>json</c>)。</param>
+    /// <param name="from">開始日または開始日時(任意)。</param>
+    /// <param name="to">終了日または終了日時(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ファイル名とバイト列。失敗時は null。</returns>
+    public async Task<DesktopBinaryDownloadResult?> ExportAuditLogsAsync(
+        string format = "csv",
+        string? from = null,
+        string? to = null,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        List<string> q = [$"format={Uri.EscapeDataString(string.IsNullOrWhiteSpace(format) ? "csv" : format.Trim().ToLowerInvariant())}"];
+        if (!string.IsNullOrWhiteSpace(from)) q.Add($"from={Uri.EscapeDataString(from.Trim())}");
+        if (!string.IsNullOrWhiteSpace(to)) q.Add($"to={Uri.EscapeDataString(to.Trim())}");
+        string url = $"/api/v1/audit-logs/export?{string.Join("&", q)}";
+
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync(url, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        string? headerFileName = resp.Content.Headers.ContentDisposition?.FileNameStar
+            ?? resp.Content.Headers.ContentDisposition?.FileName;
+        string resolvedName = string.IsNullOrWhiteSpace(headerFileName)
+            ? $"jinraiftpd-audit-logs.{(string.Equals(format, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "csv")}"
+            : headerFileName.Trim().Trim('"');
+        byte[] content = await resp.Content.ReadAsByteArrayAsync(ct);
+        return new DesktopBinaryDownloadResult(resolvedName, content);
+    }
+
+    /// <summary>
+    /// [GetLogFilesAsync] サーバー側ログディレクトリ内のアクセスログ・システムログファイル一覧を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ログファイル一覧。失敗時は null。</returns>
+    public async Task<DesktopLogFileList?> GetLogFilesAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/logs/files", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopLogFileList>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [DownloadLogFileAsync] 指定したログファイル(.log / .gz)のバイト列をダウンロードします。
+    /// </summary>
+    /// <param name="fileName">ダウンロード対象のファイル名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ファイル名とバイト列。失敗時は null。</returns>
+    public async Task<DesktopBinaryDownloadResult?> DownloadLogFileAsync(
+        string fileName,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string url = $"/api/v1/logs/files/{Uri.EscapeDataString(fileName)}/download";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync(url, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        string? headerFileName = resp.Content.Headers.ContentDisposition?.FileNameStar
+            ?? resp.Content.Headers.ContentDisposition?.FileName;
+        string resolvedName = string.IsNullOrWhiteSpace(headerFileName)
+            ? fileName
+            : headerFileName.Trim().Trim('"');
+        byte[] content = await resp.Content.ReadAsByteArrayAsync(ct);
+        return new DesktopBinaryDownloadResult(resolvedName, content);
     }
 
     /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>

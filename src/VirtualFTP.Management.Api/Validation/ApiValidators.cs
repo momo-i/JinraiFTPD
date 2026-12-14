@@ -317,11 +317,11 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
         RuleFor(x => x.MaxLogFileSizeMb)
             .InclusiveBetween(1, 10_240)
-            .WithMessage("ログローテーションサイズ上限 (maxLogFileSizeMb) は 1〜10240 MB で指定してください。");
+            .WithMessage("1 ファイルあたりの最大サイズ(MB)は 1〜10240 MB の範囲で指定してください。");
 
         RuleFor(x => x.LogRetentionDays)
-            .Must(v => v is 0 or 7 or 30 or 365)
-            .WithMessage("ログ保持期間 (logRetentionDays) は 0（無効）、7（1週間）、30（1か月）、365（1年）のいずれかを指定してください。");
+            .InclusiveBetween(0, 3650)
+            .WithMessage("アクセスログ・システムログの保持日数(日)は 0(無期限)〜3650 日の範囲で指定してください。");
 
         RuleFor(x => x.AdminSessionTimeoutSeconds)
             .Must(v => v == 0 || v is >= 30 and <= 31_536_000)

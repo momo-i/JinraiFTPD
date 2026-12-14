@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-06
+// 更新日     : 2026-12-14
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -71,14 +71,33 @@ public interface IDashboardTelemetryService
     /// [ConfigureFileLogging] ファイルログ出力の有効化・出力先・ログレベル・ローテーション設定を構成します。
     /// </summary>
     /// <param name="enabled">ファイルログ出力を有効にする場合は true。</param>
-    /// <param name="logDirectory">ログファイルの出力先ディレクトリパス（null 可）。</param>
-    /// <param name="fileLogLevel">記録対象とする最小ログレベル文字列（null 可）。</param>
-    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ（MB）。</param>
-    /// <param name="logRetentionDays">ログファイルの保持日数（0 の場合は自動削除なし）。</param>
+    /// <param name="logDirectory">ログファイルの出力先ディレクトリパス(null 可)。</param>
+    /// <param name="fileLogLevel">記録対象とする最小ログレベル文字列(null 可)。</param>
+    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ(MB)。</param>
+    /// <param name="logRetentionDays">ログファイルの保持日数(0 の場合は自動削除なし)。</param>
+    /// <param name="compressOldLogs">当日以外の過去ログを GZip 圧縮する場合は true。</param>
     /// <remarks>
     /// 注意点：<paramref name="logDirectory"/> および <paramref name="fileLogLevel"/> は null を許容します。
     /// </remarks>
-    void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0);
+    void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0, bool compressOldLogs = false);
+
+    /// <summary>
+    /// [RunLogMaintenance] ログディレクトリの過去ログ GZip 圧縮および保持期限超過ファイル削除を実行します。
+    /// </summary>
+    /// <returns>処理結果を表す <see cref="LogMaintenanceResult"/>。</returns>
+    /// <remarks>
+    /// 注意点：実装はスレッドセーフであり、当日分・オープン中ファイルは対象外とします。
+    /// </remarks>
+    LogMaintenanceResult RunLogMaintenance();
+
+    /// <summary>
+    /// [GetConfiguredLogDirectory] 現在設定されているログ出力先ディレクトリパスを取得します。
+    /// </summary>
+    /// <returns>出力先ディレクトリパス文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    string GetConfiguredLogDirectory();
 
     /// <summary>
     /// [AppendLog] カテゴリからログレベルを推定してログエントリを追加します。
@@ -341,15 +360,34 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// [ConfigureFileLogging] ファイルログ出力の設定を内部の <see cref="RollingLogFileSink"/> へ反映します。
     /// </summary>
     /// <param name="enabled">ファイルログ出力を有効にする場合は true。</param>
-    /// <param name="logDirectory">ログファイルの出力先ディレクトリパス（null 可）。</param>
-    /// <param name="fileLogLevel">記録対象とする最小ログレベル文字列（null 可）。</param>
-    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ（MB）。</param>
-    /// <param name="logRetentionDays">ログファイルの保持日数（0 の場合は自動削除なし）。</param>
+    /// <param name="logDirectory">ログファイルの出力先ディレクトリパス(null 可)。</param>
+    /// <param name="fileLogLevel">記録対象とする最小ログレベル文字列(null 可)。</param>
+    /// <param name="maxLogFileSizeMb">1 ファイルあたりの最大サイズ(MB)。</param>
+    /// <param name="logRetentionDays">ログファイルの保持日数(0 の場合は自動削除なし)。</param>
+    /// <param name="compressOldLogs">当日以外の過去ログを GZip 圧縮する場合は true。</param>
     /// <remarks>
-    /// 注意点：スレッドセーフ。保持期間を超過した過去ログの削除が即座に実行される場合があります。
+    /// 注意点：スレッドセーフ。過去ログ圧縮および保持期間を超過した過去ログの削除が即座に実行される場合があります。
     /// </remarks>
-    public void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0) =>
-        _fileSink.Configure(enabled, logDirectory, fileLogLevel, maxLogFileSizeMb, logRetentionDays);
+    public void ConfigureFileLogging(bool enabled, string? logDirectory, string? fileLogLevel, int maxLogFileSizeMb, int logRetentionDays = 0, bool compressOldLogs = false) =>
+        _fileSink.Configure(enabled, logDirectory, fileLogLevel, maxLogFileSizeMb, logRetentionDays, compressOldLogs);
+
+    /// <summary>
+    /// [RunLogMaintenance] 内部の <see cref="RollingLogFileSink"/> を用いて過去ログ圧縮と保持期限超過ファイル削除を実行します。
+    /// </summary>
+    /// <returns>処理結果を表す <see cref="LogMaintenanceResult"/>。</returns>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。
+    /// </remarks>
+    public LogMaintenanceResult RunLogMaintenance() => _fileSink.RunMaintenance();
+
+    /// <summary>
+    /// [GetConfiguredLogDirectory] 現在のログ出力先ディレクトリパスを取得します。
+    /// </summary>
+    /// <returns>出力先ディレクトリパス文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    public string GetConfiguredLogDirectory() => _fileSink.LogDirectory;
 
     /// <summary>
     /// [RecordInternalWarning] ログシンク内部で発生した警告メッセージをインメモリログキューへ記録します。

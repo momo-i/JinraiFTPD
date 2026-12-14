@@ -296,6 +296,61 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function confirmEnableMaintenanceMode(");
         combined.Should().Contain("async function disableMaintenanceMode(");
         combined.Should().Contain("async function confirmGracefulShutdown(");
+
+        // SCR-040 セクション 10 (ログローテーション設定) ＆ SCR-043 ログエクスポート
+        html.Should().Contain("id=\"scr040-sec-10\"");
+        html.Should().Contain("data-scr040-section=\"scr040-sec-10\"");
+        html.Should().Contain("id=\"s-log-compress\"");
+        html.Should().Contain("id=\"scr043-log-export-card\"");
+        html.Should().Contain("id=\"log-export-error\"");
+        html.Should().Contain("id=\"log-export-feedback\"");
+        html.Should().Contain("id=\"log-files-tbody\"");
+        combined.Should().Contain("async function exportAuditLogs(");
+        combined.Should().Contain("async function loadLogFiles(");
+        combined.Should().Contain("async function downloadLogFile(");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf]
+    /// <c>wwwroot/index.html</c> の改行コードが CRLF に統一されており、単独の LF や単独の CR が混在していないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        byte[] bytes = File.ReadAllBytes(indexPath);
+
+        int crlfCount = 0;
+        int bareLfLine = -1;
+        int bareCrLine = -1;
+        int line = 1;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            byte b = bytes[i];
+            if (b == (byte)'\n')
+            {
+                if (i == 0 || bytes[i - 1] != (byte)'\r')
+                {
+                    bareLfLine = line;
+                    break;
+                }
+
+                crlfCount++;
+                line++;
+            }
+            else if (b == (byte)'\r')
+            {
+                if (i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n')
+                {
+                    bareCrLine = line;
+                    break;
+                }
+            }
+        }
+
+        crlfCount.Should().BeGreaterThan(0, "wwwroot/index.html には CRLF 改行が存在する必要があります");
+        bareLfLine.Should().Be(-1, "wwwroot/index.html に \\r を伴わない単独の LF が混在してはいけません");
+        bareCrLine.Should().Be(-1, "wwwroot/index.html に \\n を伴わない単独の CR が混在してはいけません");
     }
 
     /// <summary>

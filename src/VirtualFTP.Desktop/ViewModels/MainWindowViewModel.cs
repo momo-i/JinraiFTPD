@@ -256,6 +256,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _selectedTrafficRange = TrafficRangeOptions[1];
         _selectedTlsPolicyOption = TlsPolicyOptions[0];
         _selectedLogRetentionOption = LogRetentionOptions[0];
+        _selectedAuditExportFormat = AuditExportFormatOptions[0];
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
         _selectedConcurrentPolicyOption = ConcurrentPolicyOptions[0];
         _selectedAcmeHookTemplateOption = AcmeHookTemplateOptions[0];
@@ -3427,6 +3428,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-043")
         {
             _ = LoadAuditLogsAsync();
+            _ = LoadLogFilesAsync();
         }
         else if (item.ScreenId == "SCR-050")
         {
@@ -7541,6 +7543,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SettingLogDirectory = string.IsNullOrWhiteSpace(d.LogDirectory) ? "logs" : d.LogDirectory;
         SettingFileLogLevel = string.IsNullOrWhiteSpace(d.FileLogLevel) ? "INFO" : d.FileLogLevel.ToUpperInvariant();
         SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
+        SettingLogRetentionDays = Math.Clamp(d.LogRetentionDays, 0, 3650);
+        SettingLogCompressArchive = d.LogCompressArchive;
         SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
         SelectedConcurrentPolicyOption = ConcurrentPolicyOptions.FirstOrDefault(o => o.Value == d.AdminConcurrentSessionPolicy)
             ?? ConcurrentPolicyOptions[0];
@@ -7646,7 +7650,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             LogDirectory: string.IsNullOrWhiteSpace(SettingLogDirectory) ? "logs" : SettingLogDirectory.Trim(),
             FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
             MaxLogFileSizeMb: SettingMaxLogFileSizeMb,
-            LogRetentionDays: SelectedLogRetentionOption?.Days ?? 0,
+            LogRetentionDays: Math.Clamp(SettingLogRetentionDays, 0, 3650),
             AdminSessionTimeoutSeconds: sessionTimeoutSec,
             ManagementBindAddresses: mgmtBindAddrs,
             ManagementPort: SettingHttpsPort,
@@ -7664,7 +7668,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Ipv4BindMode: bindCfg.Ipv4BindMode,
             Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
             Ipv6BindMode: bindCfg.Ipv6BindMode,
-            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress))), ct);
+            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
+            LogCompressArchive: SettingLogCompressArchive))), ct);
 
         if (saved is null)
         {
@@ -11230,6 +11235,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RefreshAutoBackupTimestamps();
         RefreshMaintenanceTimestampDisplay();
         RefreshAcmeWizardTimestampTexts();
+        RefreshLogFileRowTimestamps();
     }
 
     /// <summary>

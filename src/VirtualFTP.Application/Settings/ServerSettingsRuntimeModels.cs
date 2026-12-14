@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定のランタイムスナップショットおよび更新通知インターフェースを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-07
+// 更新日     : 2026-12-14
 // ============================================================================
 
 namespace VirtualFTP.Application.Settings;
@@ -53,7 +53,7 @@ public sealed record ServerSettingsRuntimeSnapshot(
     string LogDirectory = "logs",
     string FileLogLevel = "INFO",
     int MaxLogFileSizeMb = 50,
-    int LogRetentionDays = 0,
+    int LogRetentionDays = 30,
     int AdminSessionTimeoutSeconds = 0,
     bool AdminLockoutEnabled = true,
     int AdminMaxFailedAttempts = 5,
@@ -67,7 +67,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
     string Ipv4BindMode = "All",
     string? Ipv4CustomAddress = null,
     string Ipv6BindMode = "All",
-    string? Ipv6CustomAddress = null)
+    string? Ipv6CustomAddress = null,
+    bool LogCompressArchive = true)
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
@@ -119,7 +120,7 @@ public sealed record ServerSettingsRuntimeSnapshot(
         LogDirectory: "logs",
         FileLogLevel: "INFO",
         MaxLogFileSizeMb: 50,
-        LogRetentionDays: 0,
+        LogRetentionDays: 30,
         AdminSessionTimeoutSeconds: 0,
         AdminLockoutEnabled: true,
         AdminMaxFailedAttempts: 5,
@@ -133,7 +134,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
         Ipv4BindMode: "All",
         Ipv4CustomAddress: null,
         Ipv6BindMode: "All",
-        Ipv6CustomAddress: null);
+        Ipv6CustomAddress: null,
+        LogCompressArchive: true);
 }
 
 /// <summary>
