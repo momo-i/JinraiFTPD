@@ -57,6 +57,8 @@ public sealed class ReleasePackagingTests
             "installer/jinraiftpd.iss",
             "packaging/nfpm.yaml",
             ".github/workflows/release.yml",
+            "rust/jinraiftpd-engine/build.rs",
+            "src/JinraiFTPD.Host/JinraiFTPD.Host.csproj",
         ];
 
         foreach (string relPath in crlfFiles)
@@ -122,6 +124,14 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("x86_64-unknown-linux-musl");
         workflow.Should().Contain("softprops/action-gh-release@v2");
         workflow.Should().Contain("SHA256SUMS.txt");
+
+        string buildRs = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "build.rs"));
+        int vendoredIdx = buildRs.IndexOf("protoc_bin_vendored::protoc_bin_path()", StringComparison.Ordinal);
+        int nugetIdx = buildRs.IndexOf("find_nuget_protoc()", StringComparison.Ordinal);
+        vendoredIdx.Should().BeGreaterThan(0);
+        nugetIdx.Should().BeGreaterThan(vendoredIdx, "protoc_bin_vendored を NuGet キャッシュより優先する必要があります");
+        buildRs.Should().Contain("cfg!(windows)");
+        buildRs.Should().Contain("cfg!(target_os = \"linux\")");
     }
 
     /// <summary>

@@ -14,14 +14,22 @@ use std::path::PathBuf;
 /// ビルド処理に成功した場合は `Ok(())`、protoc 検出やコンパイルに失敗した場合は `Err` を返します。
 ///
 /// # 注意点
-/// `PROTOC` 環境変数が未設定の場合、NuGet キャッシュまたは同梱バイナリを参照します。
+/// `PROTOC` 環境変数が未設定の場合、まず `protoc_bin_vendored::protoc_bin_path()` を最優先で使用し、
+/// 失敗時のみビルドホスト OS に一致する NuGet キャッシュ（`Grpc.Tools`）へフォールバックします。
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("PROTOC").is_none() {
-        if let Some(nuget_protoc) = find_nuget_protoc() {
-            std::env::set_var("PROTOC", nuget_protoc);
-        } else {
-            let protoc_path = protoc_bin_vendored::protoc_bin_path()?;
-            std::env::set_var("PROTOC", protoc_path);
+        match protoc_bin_vendored::protoc_bin_path() {
+            Ok(protoc_path) if protoc_path.is_file() => {
+                std::env::set_var("PROTOC", protoc_path);
+            }
+            Ok(_) | Err(_) => {
+                if let Some(nuget_protoc) = find_nuget_protoc() {
+                    std::env::set_var("PROTOC", nuget_protoc);
+                } else {
+                    let protoc_path = protoc_bin_vendored::protoc_bin_path()?;
+                    std::env::set_var("PROTOC", protoc_path);
+                }
+            }
         }
     }
 
@@ -41,19 +49,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// [find_nuget_protoc] ユーザーの NuGet パッケージキャッシュから `Grpc.Tools` の `protoc.exe` を検索します。
+/// [find_nuget_protoc] ユーザーの NuGet パッケージキャッシュから現在のビルドホスト OS に対応する `Grpc.Tools` の `protoc` を検索します。
 ///
 /// # 戻り値
-/// 検出できた場合はそのパスを `Some(PathBuf)`、見つからない場合は `None` を返します。
+/// 検出できた場合はそのパスを `Some(PathBuf)`、見つからない場合や非対応 OS の場合は `None` を返します。
 ///
 /// # 注意点
-/// Windows x64 用のツールパス（`tools/windows_x64/protoc.exe`）のみを対象とします。
+/// OS 別に厳密分岐し、Linux 環境で Windows 用 `protoc.exe` を誤選択しないようにします。
 fn find_nuget_protoc() -> Option<PathBuf> {
+    let rel_tool_path = if cfg!(windows) {
+        "tools/windows_x64/protoc.exe"
+    } else if cfg!(target_os = "linux") {
+        if cfg!(target_arch = "aarch64") {
+            "tools/linux_arm64/protoc"
+        } else {
+            "tools/linux_x64/protoc"
+        }
+    } else if cfg!(target_os = "macos") {
+        "tools/macosx_x64/protoc"
+    } else {
+        return None;
+    };
+
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let grpc_tools_dir = PathBuf::from(home).join(".nuget/packages/grpc.tools");
     let entries = std::fs::read_dir(grpc_tools_dir).ok()?;
     for entry in entries.flatten() {
-        let candidate = entry.path().join("tools/windows_x64/protoc.exe");
+        let candidate = entry.path().join(rel_tool_path);
         if candidate.is_file() {
             return Some(candidate);
         }
