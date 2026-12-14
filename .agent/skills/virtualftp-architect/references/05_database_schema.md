@@ -3,7 +3,7 @@
 ## 1. 永続化方針と既存 SQLite スキーマ自動補完
 - アプリ組み込みの **SQLite（WALモード有効）** を初期標準とし、設定ファイル（`Database:Provider = "PostgreSQL"`）の切替のみで**外部独立 PostgreSQL サーバー**へ接続できる EF Core 抽象化層を実装する。
 - 主キーは **UUIDv7**、日時はすべて **UTC**（`TIMESTAMPTZ` / `DateTimeOffset`）で統一し、業務クエリにおけるDB方言依存の生SQLは禁止する。
-- **既存 SQLite DB の起動時カラム・テーブル自動補完 (`EnsureSqliteSchemaColumnsAsync`)**：`VirtualFTP.Host` および `VirtualFTP.Management.Api` 起動時に `EnsureCreatedAsync()` と `EnsureSqliteWalModeAsync()` 実行後、SQLite プロバイダーの場合に `PRAGMA table_info("ftp_users")` / `PRAGMA table_info("admin_users")` / `PRAGMA table_info("mounts")` / `PRAGMA table_info("certificates")` を検査して不足拡張カラム（ロックアウト関連カラム `failed_login_count`, `is_locked`, `locked_until`, `last_failed_login_at` および ACME/証明書管理拡張カラム）を `ALTER TABLE ... ADD COLUMN` で補完するとともに、`CREATE TABLE IF NOT EXISTS "admin_webauthn_credentials"`・`CREATE TABLE IF NOT EXISTS "acme_wizard_drafts"` および関連インデックスを自動作成する。
+- **既存 SQLite DB の起動時カラム・テーブル自動補完 (`EnsureSqliteSchemaColumnsAsync`)**：`JinraiFTPD.Host` および `JinraiFTPD.Management.Api` 起動時に `EnsureCreatedAsync()` と `EnsureSqliteWalModeAsync()` 実行後、SQLite プロバイダーの場合に `PRAGMA table_info("ftp_users")` / `PRAGMA table_info("admin_users")` / `PRAGMA table_info("mounts")` / `PRAGMA table_info("certificates")` を検査して不足拡張カラム（ロックアウト関連カラム `failed_login_count`, `is_locked`, `locked_until`, `last_failed_login_at` および ACME/証明書管理拡張カラム）を `ALTER TABLE ... ADD COLUMN` で補完するとともに、`CREATE TABLE IF NOT EXISTS "admin_webauthn_credentials"`・`CREATE TABLE IF NOT EXISTS "acme_wizard_drafts"` および関連インデックスを自動作成する。
 
 ## 2. 全14テーブル定義概要
 

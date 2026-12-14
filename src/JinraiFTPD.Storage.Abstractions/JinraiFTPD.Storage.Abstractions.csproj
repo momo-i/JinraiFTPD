@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
+  </ItemGroup>
+</Project>
+

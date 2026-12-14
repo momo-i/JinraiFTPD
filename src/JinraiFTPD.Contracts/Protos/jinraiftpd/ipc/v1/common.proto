@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package jinraiftpd.ipc.v1;
+
+option csharp_namespace = "JinraiFTPD.Contracts.Ipc.V1";
+
+import "google/protobuf/timestamp.proto";
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_OK = 1;
+  ERROR_CODE_AUTH_INVALID_CREDENTIALS = 2;
+  ERROR_CODE_SESSION_EXPIRED = 3;
+  ERROR_CODE_ACCESS_DENIED = 4;
+  ERROR_CODE_PATH_INVALID = 5;
+  ERROR_CODE_PATH_NOT_FOUND = 6;
+  ERROR_CODE_PATH_CONFLICT = 7;
+  ERROR_CODE_QUOTA_EXCEEDED = 8;
+  ERROR_CODE_STORAGE_UNAVAILABLE = 9;
+  ERROR_CODE_STORAGE_TIMEOUT = 10;
+  ERROR_CODE_TRANSFER_CANCELLED = 11;
+  ERROR_CODE_HANDLE_EXPIRED = 12;
+  ERROR_CODE_ENGINE_VERSION_UNSUPPORTED = 13;
+  ERROR_CODE_RATE_LIMITED = 14;
+  ERROR_CODE_INTERNAL_ERROR = 15;
+  ERROR_CODE_MAINTENANCE_MODE = 16;
+}
+
+message OperationStatus {
+  ErrorCode code = 1;
+  string debug_message = 2; // ログ出力専用。Rust側での文字列パース分岐は厳禁
+}
+
+message VfsEntry {
+  string name = 1;
+  string virtual_path = 2;
+  bool is_directory = 3;
+  int64 size_bytes = 4;
+  google.protobuf.Timestamp modified_at = 5;
+  uint32 display_permissions = 6; // 例: 0644, 0755
+  string owner_name = 7;
+  string group_name = 8;
+}
+
+enum WriteMode {
+  WRITE_MODE_UNSPECIFIED = 0;
+  WRITE_MODE_CREATE_NEW = 1; // STOU
+  WRITE_MODE_OVERWRITE = 2;  // STOR
+  WRITE_MODE_APPEND = 3;     // APPE
+  WRITE_MODE_RESUME = 4;     // REST + STOR
+}
+
+enum PathOperation {
+  PATH_OPERATION_UNSPECIFIED = 0;
+  PATH_OPERATION_LIST = 1;
+  PATH_OPERATION_STAT = 2;
+  PATH_OPERATION_READ = 3;
+  PATH_OPERATION_WRITE = 4;
+  PATH_OPERATION_DELETE = 5;
+  PATH_OPERATION_MKDIR = 6;
+  PATH_OPERATION_RMDIR = 7;
+  PATH_OPERATION_RENAME = 8;
+}
+

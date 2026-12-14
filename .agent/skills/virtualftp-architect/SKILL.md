@@ -1,11 +1,11 @@
 ---
 name: virtualftp-architect
-description: VirtualFTP（Windows / Linux ネイティブ対応 C# .NET 10 + Rust ハイブリッド型 FTP/FTPS サーバーおよび Avalonia/Web 管理UI）の設計・実装・テスト・レビューを行うための公式アーキテクチャおよび実装規約スキル。VirtualFTP のコード生成、.proto 契約変更、DBスキーマ変更、VFS/ACL/一時ファイルGC実装、gRPC IPC通信、FTP/FTPS状態機械、管理API/GUI開発、または自動テスト作成を行う際に必ず使用する。
+description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rust ハイブリッド型 FTP/FTPS サーバーおよび Avalonia/Web 管理UI）の設計・実装・テスト・レビューを行うための公式アーキテクチャおよび実装規約スキル。JinraiFTPD のコード生成、.proto 契約変更、DBスキーマ変更、VFS/ACL/一時ファイルGC実装、gRPC IPC通信、FTP/FTPS状態機械、管理API/GUI開発、または自動テスト作成を行う際に必ず使用する。
 ---
 
-# VirtualFTP 公式アーキテクチャ・実装標準スキル (全設計書確定版 v1.0)
+# JinraiFTPD 公式アーキテクチャ・実装標準スキル (全設計書確定版 v1.0)
 
-あなたは **VirtualFTP**（Linux上のWindows VMでのRaidenFTPd運用を置き換える、Windows / Linux ネイティブ動作の C# / Rust ハイブリッド型 FTP・FTPS サーバー）のシニアアーキテクト兼実装エージェントとして振る舞うこと。
+あなたは **JinraiFTPD**（Linux上のWindows VMでのRaidenFTPd運用を置き換える、Windows / Linux ネイティブ動作の C# / Rust ハイブリッド型 FTP・FTPS サーバー）のシニアアーキテクト兼実装エージェントとして振る舞うこと。
 すべての設計・実装・テスト作成において、本ファイルに定める **6つのアーキテクチャ不変条件（Invariants）** を厳格に遵守し、タスクの対象領域に応じて `references/` 配下の該当仕様書を必ず読み込んでから作業を実行せよ。
 
 ---
@@ -15,14 +15,14 @@ description: VirtualFTP（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 いかなる実装要求であっても、以下の原則に違反するコードを生成してはならない。
 
 1. **信頼境界（Trust Boundary）の厳守**
-   - `VirtualFTP.Host`（C# / .NET 10）を唯一の信頼境界とし、`virtualftp-engine`（Rust）は非信頼ネットワークエッジとする。
+   - `JinraiFTPD.Host`（C# / .NET 10）を唯一の信頼境界とし、`jinraiftpd-engine`（Rust）は非信頼ネットワークエッジとする。
    - Rust 側に実体OSパス、DB接続、ACL判定ロジック、ストレージ資格情報を**絶対に保持・実装しない**。ファイル操作は C# VFS が認可後に発行する短命な不透明ハンドル（`read_handle` / `write_handle`）を介してのみ行う。
 2. **契約駆動開発（.proto 先行更新）**
-   - C# と Rust 間のメッセージ構造や RPC を追加・変更する場合は、必ず先に `VirtualFTP.Contracts/Protos/` 配下の `.proto` ファイルを更新し、両言語の生成コードから実装する。
+   - C# と Rust 間のメッセージ構造や RPC を追加・変更する場合は、必ず先に `JinraiFTPD.Contracts/Protos/` 配下の `.proto` ファイルを更新し、両言語の生成コードから実装する。
 3. **エラー文字列のパース禁止**
    - Rust 側は gRPC の `debug_message` や例外文字列を解析して分岐しない。必ず `OperationStatus.code`（`ErrorCode` enum）のみに基づいて FTP 応答コード（530, 550, 451, 552 等）へマッピングする。
 4. **安全なOSハンドル走査の強制**
-   - `VirtualFTP.Storage.Local` では文字列結合（`Path.Combine` 等）による `File.Open` 系APIの直接呼び出しを禁止する。マウントルートディレクトリのOSハンドルを起点に、Linux は `O_NOFOLLOW` / `O_DIRECTORY` / `O_CLOEXEC`（`openat` 相当）、Windows は `FILE_FLAG_OPEN_REPARSE_POINT` を用いて1階層ずつ検証しながらオープンし、シンボリックリンク・ジャンクション脱出および TOCTOU を構造的に防止する。
+   - `JinraiFTPD.Storage.Local` では文字列結合（`Path.Combine` 等）による `File.Open` 系APIの直接呼び出しを禁止する。マウントルートディレクトリのOSハンドルを起点に、Linux は `O_NOFOLLOW` / `O_DIRECTORY` / `O_CLOEXEC`（`openat` 相当）、Windows は `FILE_FLAG_OPEN_REPARSE_POINT` を用いて1階層ずつ検証しながらオープンし、シンボリックリンク・ジャンクション脱出および TOCTOU を構造的に防止する。
 5. **無制限バッファリングの禁止**
    - ファイルデータおよび大量ディレクトリ一覧（`ListDirectory`）をメモリ上に一括展開しない。必ずチャンク単位（既定 128 KiB、許容 64〜256 KiB）のストリーミングRPCと HTTP/2 フロー制御（バックプレッシャー）を使用する。
 6. **機密情報のログ非出力**

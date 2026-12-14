@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <Product>JinraiFTPD</Product>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>JinraiFTPD Server Host</AssemblyTitle>
+    <ApplicationIcon>..\..\assets\app-icon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="JinraiFTPD.IntegrationTests" />
+    <InternalsVisibleTo Include="JinraiFTPD.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JinraiFTPD.Application\JinraiFTPD.Application.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Engine.Ipc\JinraiFTPD.Engine.Ipc.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Infrastructure\JinraiFTPD.Infrastructure.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Management.Api\JinraiFTPD.Management.Api.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Storage.Local\JinraiFTPD.Storage.Local.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Vfs\JinraiFTPD.Vfs.csproj" />
+  </ItemGroup>
+</Project>

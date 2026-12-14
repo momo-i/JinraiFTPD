@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JinraiFTPD.Application\JinraiFTPD.Application.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

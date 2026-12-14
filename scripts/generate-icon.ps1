@@ -17,8 +17,8 @@ if (-not (Test-Path $SourcePng)) {
 }
 
 $TargetIco = Join-Path $RepoRoot "assets\app-icon.ico"
-$WwwRootDir = Join-Path $RepoRoot "src\VirtualFTP.Management.Api\wwwroot"
-$DesktopAssetsDir = Join-Path $RepoRoot "src\VirtualFTP.Desktop\Assets"
+$WwwRootDir = Join-Path $RepoRoot "src\JinraiFTPD.Management.Api\wwwroot"
+$DesktopAssetsDir = Join-Path $RepoRoot "src\JinraiFTPD.Desktop\Assets"
 
 New-Item -ItemType Directory -Force -Path $WwwRootDir | Out-Null
 New-Item -ItemType Directory -Force -Path $DesktopAssetsDir | Out-Null

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore.Server" Version="2.67.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JinraiFTPD.Application\JinraiFTPD.Application.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Contracts\JinraiFTPD.Contracts.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Vfs\JinraiFTPD.Vfs.csproj" />
+  </ItemGroup>
+</Project>

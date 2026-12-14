@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Vfs\JinraiFTPD.Vfs.csproj" />
+  </ItemGroup>
+</Project>
+

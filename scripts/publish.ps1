@@ -10,10 +10,10 @@ Set-StrictMode -Version Latest
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $ArtifactsDir = Join-Path $RepoRoot "artifacts"
-$RustDir = Join-Path $RepoRoot "rust\virtualftp-engine"
-$HostProj = Join-Path $RepoRoot "src\VirtualFTP.Host\VirtualFTP.Host.csproj"
-$DesktopProj = Join-Path $RepoRoot "src\VirtualFTP.Desktop\VirtualFTP.Desktop.csproj"
-$WwwRootSrc = Join-Path $RepoRoot "src\VirtualFTP.Management.Api\wwwroot"
+$RustDir = Join-Path $RepoRoot "rust\jinraiftpd-engine"
+$HostProj = Join-Path $RepoRoot "src\JinraiFTPD.Host\JinraiFTPD.Host.csproj"
+$DesktopProj = Join-Path $RepoRoot "src\JinraiFTPD.Desktop\JinraiFTPD.Desktop.csproj"
+$WwwRootSrc = Join-Path $RepoRoot "src\JinraiFTPD.Management.Api\wwwroot"
 $ProdSettingsExample = Join-Path $RepoRoot "deploy\appsettings.Production.json.example"
 
 function Invoke-Checked {
@@ -27,7 +27,7 @@ function Invoke-Checked {
 
 if (-not $SkipTests) {
     Invoke-Checked "Running C# Release tests" {
-        dotnet test (Join-Path $RepoRoot "VirtualFTP.slnx") -c Release
+        dotnet test (Join-Path $RepoRoot "JinraiFTPD.slnx") -c Release
     }
     Invoke-Checked "Running Rust Release tests" {
         cargo test --release --manifest-path (Join-Path $RustDir "Cargo.toml")
@@ -65,16 +65,16 @@ foreach ($rid in $TargetRids) {
         cargo build --release --manifest-path (Join-Path $RustDir "Cargo.toml") --target $rustTriple
     }
 
-    Invoke-Checked "Publishing VirtualFTP.Host ($rid)" {
+    Invoke-Checked "Publishing JinraiFTPD.Host ($rid)" {
         dotnet publish $HostProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -o $serverStage
     }
 
-    # Bundle Rust engine binary alongside VirtualFTP.Host
-    $rustBin = Join-Path $RustDir "target\$rustTriple\release\virtualftp-engine$exeExt"
+    # Bundle Rust engine binary alongside JinraiFTPD.Host
+    $rustBin = Join-Path $RustDir "target\$rustTriple\release\jinraiftpd-engine$exeExt"
     if (-not (Test-Path $rustBin)) {
         throw "Expected Rust binary not found at $rustBin"
     }
-    Copy-Item -Force $rustBin (Join-Path $serverStage "virtualftp-engine$exeExt")
+    Copy-Item -Force $rustBin (Join-Path $serverStage "jinraiftpd-engine$exeExt")
 
     # Ensure wwwroot and production config template are included
     if (Test-Path $WwwRootSrc) {
@@ -84,7 +84,7 @@ foreach ($rid in $TargetRids) {
     }
     Copy-Item -Force $ProdSettingsExample (Join-Path $serverStage "appsettings.Production.json.example")
 
-    Invoke-Checked "Publishing VirtualFTP.Desktop ($rid)" {
+    Invoke-Checked "Publishing JinraiFTPD.Desktop ($rid)" {
         dotnet publish $DesktopProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -o $desktopStage
     }
 

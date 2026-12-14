@@ -118,6 +118,6 @@
   - **例外**：Linux 向け POSIX シェルスクリプト（`*.sh`）のみ **`LF`（`\n`）** を維持する。
 - **恒久対策 ＆ 自動検証**：
   - リポジトリ直下の `.editorconfig`（`end_of_line = crlf`）および `.gitattributes`（`* text=auto eol=crlf` および拡張子別指定）によって改行コードを強制する。
-  - `VirtualFTP.UnitTests`（`UT_WEBUI_EOL_001`）にて `wwwroot/index.html` に単独の LF（`\r` を伴わない `\n`）および単独 CR が混在していないことを自動検証する。
+  - `JinraiFTPD.UnitTests`（`UT_WEBUI_EOL_001`）にて `wwwroot/index.html` に単独の LF（`\r` を伴わない `\n`）および単独 CR が混在していないことを自動検証する。
 
 

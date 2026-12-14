@@ -1,0 +1,921 @@
+// ============================================================================
+// ファイル名 : WebUiScriptSyntaxTests.cs
+// 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-12-06
+// 更新日     : 2026-12-14
+// ============================================================================
+
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using FluentAssertions;
+
+namespace JinraiFTPD.UnitTests.Management;
+
+/// <summary>
+/// [WebUiScriptSyntaxTests] <c>wwwroot/index.html</c> に埋め込まれた &lt;script&gt; ブロックの構文整合性を自動検証します。
+/// </summary>
+public sealed partial class WebUiScriptSyntaxTests
+{
+    private static readonly HashSet<string> RegexPrecedingKeywords = new(StringComparer.Ordinal)
+    {
+        "return", "throw", "case", "delete", "void", "typeof", "in",
+        "instanceof", "new", "else", "do", "yield", "await", "export", "default",
+    };
+
+    /// <summary>
+    /// [UT_WEBUI_JS_001_IndexHtmlScriptBlocks_HaveValidJavaScriptSyntaxAndBalancedDelimiters]
+    /// <c>wwwroot/index.html</c> の全 &lt;script&gt; ブロックで構文エラー・括弧不整合・未閉鎖リテラル・トップレベル重複関数が存在しないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_JS_001_IndexHtmlScriptBlocks_HaveValidJavaScriptSyntaxAndBalancedDelimiters()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        File.Exists(indexPath).Should().BeTrue($"index.html must exist at {indexPath}");
+
+        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        IReadOnlyList<ScriptBlock> scripts = ExtractInlineScriptBlocks(html);
+        scripts.Should().NotBeEmpty("index.html には少なくとも 1 つの <script> ブロックが必要です");
+
+        foreach (ScriptBlock block in scripts)
+        {
+            IReadOnlyList<string> errors = ValidateJavaScript(block.Content, block.StartLineInHtml);
+            errors.Should().BeEmpty(
+                $"index.html (HTML line {block.StartLineInHtml}) の <script> ブロックに JS 構文エラーが存在します:\n{string.Join("\n", errors)}");
+
+            if (TryRunNodeSyntaxCheck(block.Content, out string? nodeError))
+            {
+                nodeError.Should().BeNullOrWhiteSpace("node --check で構文エラーが検出されてはいけません");
+            }
+        }
+
+        string combined = string.Join("\n", scripts.Select(s => s.Content));
+        combined.Should().Contain("function showCertFeedback(");
+        combined.Should().Contain("function getDisplayTimeZoneLabel(");
+        combined.Should().Contain("async function api(");
+        combined.Should().Contain("function showScreen(");
+        combined.Should().Contain("async function doLogin(");
+        combined.Should().Contain("async function loadCerts(");
+        combined.Should().Contain("async function completeAcmeDns01(");
+        combined.Should().Contain("async function refreshAcmeVerificationProgress(");
+        combined.Should().Contain("async function clearAcmeVerificationProgress(");
+        combined.Should().Contain("function renderAcmeProgressPanel(");
+        combined.Should().Contain("function startAcmeProgressPolling(");
+        combined.Should().Contain("function pauseAcmeProgressPolling(");
+        combined.Should().Contain("function showManagementTlsReloadNotice(");
+        combined.Should().Contain("function reloadForNewManagementCert(");
+        combined.Should().Contain("function updateAcmeStep4ManagementNotice(");
+        combined.Should().Contain("function showCertReloadInlineMessage(");
+        combined.Should().Contain("async function selectCertProgress(");
+        combined.Should().Contain("function closeAcmeProgressPanel(");
+        combined.Should().Contain("async function recheckAcmeCertificate(");
+        combined.Should().Contain("async function recheckActivePendingDns(");
+        combined.Should().Contain("function updateHeaderUserStatus(");
+        html.Should().NotContain("id=\"status-role\"");
+        html.Should().NotContain("id=\"status-health\"");
+        html.Should().Contain("<span id=\"status-user\">未ログイン</span>");
+        combined.Should().Contain("`ID: ${resolved}`");
+
+        // UI 文言調整（第 2 回）: 画面タイトルの不要なカッコ補足削除および設定ラベル内の内部キー名非表示
+        html.Should().Contain("<h2 style=\"margin:0;\">SCR-010 ダッシュボード</h2>");
+        html.Should().Contain("<h2>SCR-020 FTPユーザー管理</h2>");
+        html.Should().Contain("<h2>SCR-030 VFS &amp; マウント管理</h2>");
+        html.Should().Contain("<h2 style=\"margin:0;\">SCR-041 TLS証明書管理</h2>");
+        html.Should().NotContain("SCR-010 ダッシュボード(3ペイン");
+        html.Should().NotContain("SCR-020 FTPユーザー管理(全ユーザー");
+        html.Should().NotContain("SCR-030 VFS &amp; マウント管理(RaidenFTPD");
+        html.Should().NotContain("SCR-041 TLS証明書管理 (SuperAdmin)");
+        html.Should().NotContain("(<code>bindIpFamily</code>)");
+        html.Should().NotContain("(<code>serverName</code>)");
+        html.Should().NotContain("(<code>pasvExternalIp</code>)");
+        html.Should().NotContain("(<code>adminSessionTimeoutSeconds</code>)");
+        html.Should().NotContain("(<code>managementBindAddresses</code>)");
+        html.Should().NotContain("(<code>adminConcurrentSessionPolicy</code>)");
+        html.Should().Contain("物理的なパス(<code>;</code> 区切りで複数指定可):");
+
+        // Tera Term v5 getpassword / passwdfile 対応
+        html.Should().Contain("id=\"acme-hb-tt-passfile\"");
+        combined.Should().Contain("function escapeTtlSingleQuote(");
+        combined.Should().Contain("getpassword passwdfile");
+        combined.Should().Contain("hookTeraTermPasswordFilePath");
+
+        // SCR-041 適用済みボタン個別非活性化・ウィザード中止ボタン制御・バナー自動クリア
+        html.Should().Contain("button:disabled");
+        html.Should().Contain("id=\"btn-acme-wiz-abort\" class=\"danger hidden\"");
+        combined.Should().Contain("btn-acme-wiz-abort");
+        combined.Should().Contain("dismissManagementTlsReloadNotice()");
+        combined.Should().Contain("isAppliedFtps");
+        combined.Should().Contain("isAppliedMgmt");
+
+        // UI 文言・レイアウト調整（第 3 回）: タブ名簡素化・手動インポートタブ内エラー枠・事前日本語バリデーション
+        html.Should().Contain(">無料証明書を取得</button>");
+        html.Should().NotContain("無料証明書を取得(Let's Encrypt / ZeroSSL)");
+        html.Should().Contain("id=\"cert-manual-error\"");
+        combined.Should().Contain("function extractApiErrorList(");
+        combined.Should().Contain("function showManualCertError(");
+        combined.Should().Contain("function validateManualCertInput(");
+
+        // SCR-042 管理者パスワード変更・削除・日本語ロール表記・パスワードポリシー・インラインエラー表示
+        html.Should().Contain("<option value=\"Operator\">運用管理者</option>");
+        html.Should().Contain("<option value=\"Auditor\">監査閲覧者</option>");
+        html.Should().Contain("<option value=\"SuperAdmin\">最高管理者</option>");
+        html.Should().Contain("id=\"admin-users-error\"");
+        html.Should().Contain("id=\"admin-password-modal\"");
+        combined.Should().Contain("function formatAdminRoleLabel(");
+        combined.Should().Contain("function validateAdminPasswordPolicy(");
+        combined.Should().Contain("function showAdminUsersError(");
+        combined.Should().Contain("function openAdminPasswordModal(");
+        combined.Should().Contain("function submitAdminPasswordChange(");
+        combined.Should().Contain("function deleteAdminUser(");
+
+        // UI 文言・操作性調整（第 4 回）: SCR-020 日本語ヘッダ/値・再読込ボタン制御・テーブル直上メッセージ領域
+        html.Should().Contain("id=\"users-error-box\"");
+        html.Should().Contain("id=\"users-feedback-box\"");
+        html.Should().Contain("id=\"btn-users-reload\"");
+        html.Should().Contain(">ユーザー名</th>");
+        html.Should().Contain(">権限レベル</th>");
+        html.Should().Contain(">アップロード量</th>");
+        html.Should().Contain(">ダウンロード量</th>");
+        html.Should().Contain(">ロック状態 / 操作</th>");
+        html.Should().NotContain("id=\"user-op-msg\"");
+        html.Should().NotContain(">last online</th>");
+        combined.Should().Contain("function showUsersError(");
+        combined.Should().Contain("function showUsersFeedback(");
+        combined.Should().Contain("FTPユーザー一覧を更新しました(");
+        combined.Should().NotContain("選択中: ");
+        combined.Should().NotContain("(yes)");
+        combined.Should().NotContain("(no)");
+
+        // UI 文言・操作性調整（第 5 回）: 詳細編集「FTPユーザー詳細編集」「自動」「保存」・グループ説明列・モーダル内通知
+        html.Should().Contain("<h3>FTPユーザー詳細編集</h3>");
+        html.Should().NotContain("<h3>ユーザーマネージメント詳細画面</h3>");
+        html.Should().Contain("onclick=\"autoGenerateDetailPassword()\"");
+        html.Should().Contain("onclick=\"saveDetailModal()\">保存</button>");
+        html.Should().NotContain("OK(保存)</button>");
+        html.Should().Contain("<thead><tr><th>グループ名</th><th>説明</th><th>メンバー数</th><th>操作</th></tr></thead>");
+        html.Should().NotContain("<th>GUID</th>");
+        html.Should().Contain("id=\"group-modal-error\"");
+        html.Should().Contain("id=\"group-modal-feedback\"");
+        combined.Should().Contain("function generateRandomFtpPassword(");
+        combined.Should().Contain("function autoGenerateDetailPassword(");
+        combined.Should().Contain("function showGroupModalError(");
+        combined.Should().Contain("function showGroupModalFeedback(");
+
+        // UI 文言・操作性調整（第 6 回）: SCR-030 仮想パス・保存・対象ユーザー・グループ（GUID非表示）・追加
+        html.Should().Contain("<strong>登録済み仮想パス</strong>");
+        html.Should().NotContain("登録済み virtual path");
+        html.Should().Contain("onclick=\"saveSelectedMount()\">保存</button>");
+        html.Should().NotContain("保存(適用)</button>");
+        html.Should().Contain("対象ユーザー・グループ: <select id=\"acl-principal-select\"");
+        html.Should().Contain("<th>対象ユーザー・グループ</th>");
+        html.Should().NotContain("プリンシパル選択:");
+        html.Should().NotContain("<th>対象プリンシパル</th>");
+        html.Should().NotContain("Principal GUID (手入力フォールバック可)");
+        html.Should().Contain("<input type=\"hidden\" id=\"acl-ptype\"");
+        html.Should().Contain("<input type=\"hidden\" id=\"acl-pid\"");
+        html.Should().Contain("id=\"fb-btn-ok\" type=\"button\" class=\"primary\" onclick=\"confirmFolderBrowser()\" disabled>追加</button>");
+        html.Should().NotContain("OK(追加)");
+        combined.Should().Contain("[ユーザー] ${esc(u.username)}</option>");
+        combined.Should().Contain("[グループ] ${esc(g.name)}</option>");
+        combined.Should().Contain("現在のフォルダを追加する場合は「追加」を押してください");
+
+        // UI 文言・機能調整（第 7 回）: SCR-030 接続テストカード上部バナー・ACL 生 JSON 廃止・編集/削除操作列
+        html.Should().NotContain("id=\"vfs-op-msg\"");
+        html.Should().NotContain("id=\"acl-save-out\"");
+        html.Should().Contain("id=\"vfs-detail-error\"");
+        html.Should().Contain("id=\"vfs-detail-feedback\"");
+        html.Should().Contain("id=\"acl-form-error\"");
+        html.Should().Contain("id=\"acl-form-feedback\"");
+        html.Should().Contain("id=\"btn-acl-submit\"");
+        html.Should().Contain(">ACL 追加</button>");
+        html.Should().NotContain(">ACL 保存</button>");
+        html.Should().Contain("<thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th><th>操作</th></tr></thead>");
+        combined.Should().Contain("function showVfsDetailError(");
+        combined.Should().Contain("function showVfsDetailFeedback(");
+        combined.Should().Contain("function startEditAcl(");
+        combined.Should().Contain("function cancelEditAcl(");
+        combined.Should().Contain("function deleteAclEntry(");
+        combined.Should().Contain("ACL 更新");
+
+        // UI 調整（第 8 回）: SCR-010 右上数値バッジ削除・SYSTEM LOG 直下の転送トラフィックグラフ・履歴 API 連携
+        html.Should().NotContain("id=\"dash-speed-badge\"");
+        html.Should().Contain("id=\"dash-traffic-card\"");
+        html.Should().Contain("id=\"traffic-chart-canvas\"");
+        html.Should().Contain("id=\"traffic-auto\"");
+        html.Should().Contain("id=\"traffic-interval\"");
+        html.Should().Contain("id=\"traffic-range\"");
+        html.Should().Contain("id=\"traffic-chart-tooltip\"");
+        combined.Should().Contain("async function loadTrafficHistory(");
+        combined.Should().Contain("function renderTrafficChart(");
+        combined.Should().Contain("function toggleTrafficAuto(");
+        combined.Should().Contain("function stopTrafficAuto(");
+        combined.Should().Contain("/api/v1/dashboard/traffic-history");
+
+        // UI 文言調整（第 9 回）: サイドバーメニュー名・画面タイトル統一（SCR-003 / 032 / 040 / 042 / 043 / 050）
+        html.Should().Contain(">SCR-003 管理者ログイン</button>");
+        html.Should().Contain("<h2>SCR-003 管理者ログイン</h2>");
+        html.Should().NotContain("SCR-003 管理者ログイン/MFA");
+        html.Should().NotContain("SCR-003 管理者ログイン / MFA");
+        html.Should().Contain(">SCR-032 ストレージ管理</button>");
+        html.Should().Contain(">SCR-032 ストレージ管理</h2>");
+        html.Should().Contain("一時ファイル手動 GC");
+        html.Should().NotContain("SCR-032 Quota &amp; 手動GC");
+        html.Should().NotContain("SCR-032 ストレージ Quota 管理");
+        html.Should().Contain(">SCR-040 サーバー設定</button>");
+        html.Should().Contain("<h2>SCR-040 サーバー設定</h2>");
+        html.Should().NotContain("SCR-040 FTP/FTPS サーバー全体設定");
+        html.Should().Contain(">SCR-042 管理者 &amp; 資格情報</button>");
+        html.Should().NotContain(">SCR-042 管理者&amp;資格情報</button>");
+        html.Should().Contain("<h2>SCR-042 管理者・認証資格情報・アクティブセッション管理</h2>");
+        html.Should().Contain(">SCR-043 監査ログ &amp; 検証</button>");
+        html.Should().Contain(">SCR-043 監査ログ &amp; 検証</h2>");
+        html.Should().NotContain("SCR-043 監査ログ&amp;検証");
+        html.Should().NotContain("SCR-043 監査ログビューア &amp; ハッシュチェーン検証");
+        html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</button>");
+        html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</h2>");
+        html.Should().NotContain("SCR-050 ヘルプ / バージョン情報");
+        html.Should().NotContain("SCR-050 バージョン &amp; システム情報");
+        html.Should().Contain("data-scr=\"SCR-044\"");
+        html.Should().Contain(">SCR-044 バックアップ &amp; リストア</button>");
+        html.Should().Contain(">SCR-044 バックアップ &amp; リストア</h2>");
+        html.Should().Contain("id=\"backup-export-error\"");
+        html.Should().Contain("id=\"backup-restore-error\"");
+        html.Should().Contain("executeBackupExport");
+        html.Should().Contain("previewBackupFile");
+        html.Should().Contain("confirmBackupRestore");
+        html.Should().Contain("scr !== 'SCR-044'");
+
+        // イベント通知(SCR-040 セクション 8) & サーバー設定サイドバーサブメニュー
+        html.Should().Contain("id=\"scr040-submenu\"");
+        html.Should().Contain("id=\"btn-scr040-submenu-toggle\"");
+        html.Should().Contain("id=\"scr040-sec-8\"");
+        html.Should().Contain("id=\"s-notify-wh-en\"");
+        html.Should().Contain("id=\"s-notify-mail-en\"");
+        html.Should().Contain("id=\"btn-test-webhook\"");
+        html.Should().Contain("id=\"btn-test-email\"");
+        combined.Should().Contain("function jumpToSettingsSection(");
+        combined.Should().Contain("function toggleSettingsSubmenu(");
+        combined.Should().Contain("async function sendTestWebhookNotification(");
+        combined.Should().Contain("async function sendTestEmailNotification(");
+
+        // 自動 IP ブロック(SCR-040 セクション 9)
+        html.Should().Contain("id=\"scr040-sec-9\"");
+        html.Should().Contain("data-scr040-section=\"scr040-sec-9\"");
+        html.Should().Contain("id=\"s-ipblock-en\"");
+        html.Should().Contain("id=\"ipblock-error\"");
+        html.Should().Contain("id=\"ipblock-feedback\"");
+        html.Should().Contain("id=\"btn-ipblock-add\"");
+        html.Should().Contain("id=\"btn-ipblock-clear-all\"");
+        combined.Should().Contain("async function loadIpBlocks(");
+        combined.Should().Contain("async function addManualIpBlock(");
+        combined.Should().Contain("async function unblockIpAddress(");
+        combined.Should().Contain("async function confirmClearAllIpBlocks(");
+
+        // SCR-044 定期自動バックアップ・ドライブ容量チェック・一覧ページング・手動クリーンアップ
+        html.Should().Contain("id=\"backup-tab-btn-auto\"");
+        html.Should().Contain("id=\"backup-tab-btn-files\"");
+        html.Should().Contain("id=\"bk-auto-ret-preset\"");
+        html.Should().Contain("id=\"bk-auto-drive-bar\"");
+        html.Should().Contain("id=\"bk-files-tbody\"");
+        html.Should().Contain("id=\"bk-res-use-stored\"");
+        combined.Should().Contain("async function loadAutoBackupSettings(");
+        combined.Should().Contain("async function saveAutoBackupSettings(");
+        combined.Should().Contain("async function runAutoBackupNow(");
+        combined.Should().Contain("async function loadBackupFiles(");
+        combined.Should().Contain("async function confirmPruneBackupFiles(");
+        combined.Should().Contain("function proceedSelectedServerBackupToRestore(");
+
+        // メンテナンスモード(ドレイン) & グレースフル停止(グローバルバナー・SCR-010 パネル)
+        html.Should().Contain("id=\"global-maintenance-banner\"");
+        html.Should().Contain("id=\"dash-maintenance-card\"");
+        html.Should().Contain("id=\"maint-shutdown-confirm-box\"");
+        html.Should().Contain("id=\"maint-shutdown-notice\"");
+        combined.Should().Contain("function updateGlobalMaintenanceBanner(");
+        combined.Should().Contain("async function loadMaintenanceStatus(");
+        combined.Should().Contain("async function confirmEnableMaintenanceMode(");
+        combined.Should().Contain("async function disableMaintenanceMode(");
+        combined.Should().Contain("async function confirmGracefulShutdown(");
+
+        // SCR-040 セクション 10 (ログローテーション設定) ＆ SCR-043 ログエクスポート
+        html.Should().Contain("id=\"scr040-sec-10\"");
+        html.Should().Contain("data-scr040-section=\"scr040-sec-10\"");
+        html.Should().Contain("id=\"s-log-compress\"");
+        html.Should().Contain("id=\"scr043-log-export-card\"");
+        html.Should().Contain("id=\"log-export-error\"");
+        html.Should().Contain("id=\"log-export-feedback\"");
+        html.Should().Contain("id=\"log-files-tbody\"");
+        combined.Should().Contain("async function exportAuditLogs(");
+        combined.Should().Contain("async function loadLogFiles(");
+        combined.Should().Contain("async function downloadLogFile(");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf]
+    /// <c>wwwroot/index.html</c> の改行コードが CRLF に統一されており、単独の LF や単独の CR が混在していないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        byte[] bytes = File.ReadAllBytes(indexPath);
+
+        int crlfCount = 0;
+        int bareLfLine = -1;
+        int bareCrLine = -1;
+        int line = 1;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            byte b = bytes[i];
+            if (b == (byte)'\n')
+            {
+                if (i == 0 || bytes[i - 1] != (byte)'\r')
+                {
+                    bareLfLine = line;
+                    break;
+                }
+
+                crlfCount++;
+                line++;
+            }
+            else if (b == (byte)'\r')
+            {
+                if (i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n')
+                {
+                    bareCrLine = line;
+                    break;
+                }
+            }
+        }
+
+        crlfCount.Should().BeGreaterThan(0, "wwwroot/index.html には CRLF 改行が存在する必要があります");
+        bareLfLine.Should().Be(-1, "wwwroot/index.html に \\r を伴わない単独の LF が混在してはいけません");
+        bareCrLine.Should().Be(-1, "wwwroot/index.html に \\n を伴わない単独の CR が混在してはいけません");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs]
+    /// JS 構文検証器が未閉鎖波括弧・未閉鎖テンプレート文字列・括弧不一致・重複関数宣言を正確に検出し、複雑な正規表現や入れ子テンプレートを誤検知しないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs()
+    {
+        // 1) 未閉鎖の関数波括弧（SCR-041 で発生した実障害パターン）
+        const string unclosedBraceJs = """
+            function showCertFeedback(msg, isError = false) {
+            let x = 1;
+            function other() {
+              return x;
+            }
+            """;
+        ValidateJavaScript(unclosedBraceJs, 1).Should().Contain(e => e.Contains("未閉鎖") && e.Contains('{'));
+
+        // 2) 未閉鎖テンプレートリテラル
+        ValidateJavaScript("const s = `hello ${name;", 1)
+            .Should().NotBeEmpty();
+
+        // 3) 未閉鎖文字列リテラル
+        ValidateJavaScript("const s = 'unterminated\nconst y = 1;", 1)
+            .Should().NotBeEmpty();
+
+        // 4) 括弧の不一致
+        ValidateJavaScript("const a = ([1, 2)];", 1)
+            .Should().Contain(e => e.Contains("不一致") || e.Contains("対応"));
+
+        // 5) トップレベル関数名の重複宣言
+        const string duplicateFuncJs = """
+            function dup() { return 1; }
+            function dup() { return 2; }
+            """;
+        ValidateJavaScript(duplicateFuncJs, 1)
+            .Should().Contain(e => e.Contains("重複") && e.Contains("dup"));
+
+        // 6) 正常な複雑構文（コメント内 {、除算 /、文字クラス付き正規表現 /.../、入れ子テンプレートリテラル）
+        const string validComplexJs = """
+            // comment with unclosed { and 'quote'
+            /* block comment with `backtick` and ( */
+            function parseDomain(x, y) {
+              const ratio = x / y;
+              const re = /^[a-z0-9\/_-]+(?:\.[a-z]+)+$/i;
+              const msg = `outer ${`inner ${ratio > 0 ? re.test(x) : false}`}`;
+              return { msg, ratio };
+            }
+            """;
+        ValidateJavaScript(validComplexJs, 1).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// [FindWebUiIndexHtmlPath] テスト実行ディレクトリから上位ディレクトリを辿って <c>src/JinraiFTPD.Management.Api/wwwroot/index.html</c> を解決します。
+    /// </summary>
+    private static string FindWebUiIndexHtmlPath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "JinraiFTPD.Management.Api", "wwwroot", "index.html");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "JinraiFTPD.Management.Api", "wwwroot", "index.html"));
+    }
+
+    /// <summary>
+    /// [ExtractInlineScriptBlocks] HTML 文書からインライン &lt;script&gt;...&lt;/script&gt; ブロック群とその開始 HTML 行番号を抽出します。
+    /// </summary>
+    private static IReadOnlyList<ScriptBlock> ExtractInlineScriptBlocks(string html)
+    {
+        var result = new List<ScriptBlock>();
+        foreach (Match m in ScriptTagRegex().Matches(html))
+        {
+            string attrs = m.Groups["attrs"].Value;
+            if (Regex.IsMatch(attrs, @"\bsrc\s*=", RegexOptions.IgnoreCase))
+            {
+                continue;
+            }
+
+            string before = html[..m.Groups["body"].Index];
+            int startLine = 1 + before.Count(c => c == '\n');
+            result.Add(new ScriptBlock(m.Groups["body"].Value, startLine));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// [ValidateJavaScript] ECMAScript 字句規則（コメント・文字列・入れ子テンプレート式・正規表現・除算・括弧対・トップレベル重複関数）に基づき構文エラーを検出します。
+    /// </summary>
+    /// <param name="source">検証対象の JavaScript ソースコード。</param>
+    /// <param name="htmlStartLine">HTML 内での開始行番号（1 始まり）。</param>
+    /// <returns>検出された構文エラーメッセージ一覧。</returns>
+    private static IReadOnlyList<string> ValidateJavaScript(string source, int htmlStartLine)
+    {
+        var errors = new List<string>();
+        var stack = new Stack<DelimiterFrame>();
+        var topLevelFunctions = new HashSet<string>(StringComparer.Ordinal);
+
+        int len = source.Length;
+        int i = 0;
+        int line = htmlStartLine;
+        int col = 1;
+        bool canStartRegex = true;
+
+        void Advance(int count = 1)
+        {
+            for (int k = 0; k < count && i < len; k++)
+            {
+                if (source[i] == '\n')
+                {
+                    line++;
+                    col = 1;
+                }
+                else
+                {
+                    col++;
+                }
+
+                i++;
+            }
+        }
+
+        void ScanTemplateText()
+        {
+            int tplStartLine = line;
+            int tplStartCol = col;
+            while (i < len)
+            {
+                char ch = source[i];
+                if (ch == '\\')
+                {
+                    Advance();
+                    if (i < len)
+                    {
+                        if (source[i] == '\r' && i + 1 < len && source[i + 1] == '\n')
+                        {
+                            Advance(2);
+                        }
+                        else
+                        {
+                            Advance();
+                        }
+                    }
+                    continue;
+                }
+
+                if (ch == '`')
+                {
+                    Advance();
+                    canStartRegex = false;
+                    return;
+                }
+
+                if (ch == '$' && i + 1 < len && source[i + 1] == '{')
+                {
+                    int exprLine = line;
+                    int exprCol = col;
+                    Advance(2);
+                    stack.Push(new DelimiterFrame('{', exprLine, exprCol, IsTemplateExpr: true));
+                    canStartRegex = true;
+                    return;
+                }
+
+                Advance();
+            }
+
+            errors.Add($"line {tplStartLine}:{tplStartCol}: 未閉鎖のテンプレートリテラル (`) が検出されました。");
+        }
+
+        while (i < len)
+        {
+            char c = source[i];
+
+            if (char.IsWhiteSpace(c))
+            {
+                Advance();
+                continue;
+            }
+
+            // 行コメント
+            if (c == '/' && i + 1 < len && source[i + 1] == '/')
+            {
+                Advance(2);
+                while (i < len && source[i] != '\n')
+                {
+                    Advance();
+                }
+                continue;
+            }
+
+            // ブロックコメント
+            if (c == '/' && i + 1 < len && source[i + 1] == '*')
+            {
+                int startL = line;
+                int startC = col;
+                Advance(2);
+                bool closed = false;
+                while (i < len)
+                {
+                    if (source[i] == '*' && i + 1 < len && source[i + 1] == '/')
+                    {
+                        Advance(2);
+                        closed = true;
+                        break;
+                    }
+                    Advance();
+                }
+
+                if (!closed)
+                {
+                    errors.Add($"line {startL}:{startC}: 未閉鎖のブロックコメント (/* */) が検出されました。");
+                }
+                continue;
+            }
+
+            // 文字列リテラル
+            if (c is '\'' or '"')
+            {
+                char quote = c;
+                int startL = line;
+                int startC = col;
+                Advance();
+                bool closed = false;
+                while (i < len)
+                {
+                    char ch = source[i];
+                    if (ch == '\\')
+                    {
+                        Advance();
+                        if (i < len)
+                        {
+                            if (source[i] == '\r' && i + 1 < len && source[i + 1] == '\n')
+                            {
+                                Advance(2);
+                            }
+                            else
+                            {
+                                Advance();
+                            }
+                        }
+                        continue;
+                    }
+
+                    if (ch == '\r' || ch == '\n')
+                    {
+                        break;
+                    }
+
+                    if (ch == quote)
+                    {
+                        Advance();
+                        closed = true;
+                        break;
+                    }
+
+                    Advance();
+                }
+
+                if (!closed)
+                {
+                    errors.Add($"line {startL}:{startC}: 未閉鎖の文字列リテラル ({quote}) が検出されました。");
+                }
+
+                canStartRegex = false;
+                continue;
+            }
+
+            // テンプレートリテラル開始
+            if (c == '`')
+            {
+                Advance();
+                ScanTemplateText();
+                continue;
+            }
+
+            // 正規表現リテラルまたは除算演算子
+            if (c == '/')
+            {
+                if (canStartRegex)
+                {
+                    int startL = line;
+                    int startC = col;
+                    Advance();
+                    bool inCharClass = false;
+                    bool closed = false;
+                    while (i < len)
+                    {
+                        char ch = source[i];
+                        if (ch == '\\')
+                        {
+                            Advance();
+                            if (i < len && source[i] != '\n' && source[i] != '\r')
+                            {
+                                Advance();
+                            }
+                            continue;
+                        }
+
+                        if (ch == '\r' || ch == '\n')
+                        {
+                            break;
+                        }
+
+                        if (ch == '[' && !inCharClass)
+                        {
+                            inCharClass = true;
+                            Advance();
+                            continue;
+                        }
+
+                        if (ch == ']' && inCharClass)
+                        {
+                            inCharClass = false;
+                            Advance();
+                            continue;
+                        }
+
+                        if (ch == '/' && !inCharClass)
+                        {
+                            Advance();
+                            while (i < len && char.IsLetter(source[i]))
+                            {
+                                Advance();
+                            }
+                            closed = true;
+                            break;
+                        }
+
+                        Advance();
+                    }
+
+                    if (!closed)
+                    {
+                        errors.Add($"line {startL}:{startC}: 未閉鎖の正規表現リテラル (/.../) が検出されました。");
+                    }
+
+                    canStartRegex = false;
+                    continue;
+                }
+
+                Advance();
+                if (i < len && source[i] == '=')
+                {
+                    Advance();
+                }
+
+                canStartRegex = true;
+                continue;
+            }
+
+            // 開き括弧
+            if (c is '{' or '(' or '[')
+            {
+                stack.Push(new DelimiterFrame(c, line, col, IsTemplateExpr: false));
+                Advance();
+                canStartRegex = true;
+                continue;
+            }
+
+            // 閉じ括弧
+            if (c is '}' or ')' or ']')
+            {
+                int closeL = line;
+                int closeC = col;
+                char expectedOpen = c switch
+                {
+                    '}' => '{',
+                    ')' => '(',
+                    ']' => '[',
+                    _ => '\0',
+                };
+
+                if (stack.Count == 0)
+                {
+                    errors.Add($"line {closeL}:{closeC}: 対応する開き括弧のない '{c}' が検出されました。");
+                    Advance();
+                    canStartRegex = c == '}';
+                    continue;
+                }
+
+                DelimiterFrame top = stack.Pop();
+                if (top.OpenChar != expectedOpen)
+                {
+                    errors.Add($"line {closeL}:{closeC}: 括弧の不一致が検出されました。line {top.Line}:{top.Column} の '{top.OpenChar}' に対して '{c}' が閉じられています。");
+                    Advance();
+                    canStartRegex = c == '}';
+                    continue;
+                }
+
+                Advance();
+                if (top.IsTemplateExpr)
+                {
+                    ScanTemplateText();
+                }
+                else
+                {
+                    canStartRegex = c == '}';
+                }
+                continue;
+            }
+
+            // 識別子・キーワード（function 重複宣言検出を含む）
+            if (char.IsLetter(c) || c == '_' || c == '$')
+            {
+                int identStart = i;
+                int identLine = line;
+                int identCol = col;
+                while (i < len && (char.IsLetterOrDigit(source[i]) || source[i] is '_' or '$'))
+                {
+                    Advance();
+                }
+
+                string ident = source[identStart..i];
+                if (ident == "function" && stack.Count == 0)
+                {
+                    string? funcName = PeekDeclaredFunctionName(source, i);
+                    if (!string.IsNullOrEmpty(funcName) && !topLevelFunctions.Add(funcName))
+                    {
+                        errors.Add($"line {identLine}:{identCol}: トップレベル関数 '{funcName}' が重複宣言されています。");
+                    }
+                }
+
+                canStartRegex = RegexPrecedingKeywords.Contains(ident);
+                continue;
+            }
+
+            // 数値リテラル
+            if (char.IsDigit(c))
+            {
+                while (i < len && (char.IsLetterOrDigit(source[i]) || source[i] is '.' or '_'))
+                {
+                    Advance();
+                }
+
+                canStartRegex = false;
+                continue;
+            }
+
+            // その他演算子・区切り文字
+            if (c == '+' && i + 1 < len && source[i + 1] == '+')
+            {
+                Advance(2);
+                canStartRegex = false;
+                continue;
+            }
+
+            if (c == '-' && i + 1 < len && source[i + 1] == '-')
+            {
+                Advance(2);
+                canStartRegex = false;
+                continue;
+            }
+
+            if (c == '=' && i + 1 < len && source[i + 1] == '>')
+            {
+                Advance(2);
+                canStartRegex = true;
+                continue;
+            }
+
+            Advance();
+            canStartRegex = c != '.';
+        }
+
+        while (stack.Count > 0)
+        {
+            DelimiterFrame unclosed = stack.Pop();
+            string kind = unclosed.IsTemplateExpr ? "${...}" : $"'{unclosed.OpenChar}'";
+            errors.Add($"line {unclosed.Line}:{unclosed.Column}: EOF 到達時に未閉鎖の {kind} が残っています。");
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// [PeekDeclaredFunctionName] <c>function</c> キーワード直後から関数宣言名を読み取ります（無名関数の場合は null）。
+    /// </summary>
+    private static string? PeekDeclaredFunctionName(string source, int indexAfterFunctionKeyword)
+    {
+        int p = indexAfterFunctionKeyword;
+        int n = source.Length;
+        while (p < n && char.IsWhiteSpace(source[p])) p++;
+        if (p < n && source[p] == '*')
+        {
+            p++;
+            while (p < n && char.IsWhiteSpace(source[p])) p++;
+        }
+
+        if (p >= n || !(char.IsLetter(source[p]) || source[p] is '_' or '$'))
+        {
+            return null;
+        }
+
+        int start = p;
+        while (p < n && (char.IsLetterOrDigit(source[p]) || source[p] is '_' or '$'))
+        {
+            p++;
+        }
+
+        string name = source[start..p];
+        while (p < n && char.IsWhiteSpace(source[p])) p++;
+        return p < n && source[p] == '(' ? name : null;
+    }
+
+    /// <summary>
+    /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
+    /// </summary>
+    private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)
+    {
+        errorOutput = null;
+        string tempFile = Path.Combine(Path.GetTempPath(), $"vftp-js-check-{Guid.NewGuid():N}.js");
+        try
+        {
+            File.WriteAllText(tempFile, jsContent, new UTF8Encoding(false));
+            var psi = new ProcessStartInfo("node", $"--check \"{tempFile}\"")
+            {
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            using Process? proc = Process.Start(psi);
+            if (proc is null)
+            {
+                return false;
+            }
+
+            string stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit(10000);
+            if (proc.ExitCode != 0)
+            {
+                errorOutput = string.IsNullOrWhiteSpace(stderr) ? $"node --check exited with {proc.ExitCode}" : stderr.Trim();
+            }
+
+            return true;
+        }
+        catch
+        {
+            // Node.js 未導入環境では C# パーサ検証にフォールバック
+            return false;
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                try { File.Delete(tempFile); } catch { /* ignore cleanup errors */ }
+            }
+        }
+    }
+
+    [GeneratedRegex(@"<script(?<attrs>[^>]*)>(?<body>[\s\S]*?)</script>", RegexOptions.IgnoreCase)]
+    private static partial Regex ScriptTagRegex();
+
+    private sealed record ScriptBlock(string Content, int StartLineInHtml);
+
+    private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);
+}
+

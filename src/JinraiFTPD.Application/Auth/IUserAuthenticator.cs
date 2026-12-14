@@ -1,0 +1,98 @@
+// ============================================================================
+// ファイル名 : IUserAuthenticator.cs
+// 機能概要   : ユーザー認証および転送量統計記録のインターフェースを定義します。
+// 作成者     : momo-i
+// 作成日     : 2026-11-21
+// 更新日     : 2026-12-14
+// ============================================================================
+
+using JinraiFTPD.Core;
+
+namespace JinraiFTPD.Application.Auth;
+
+/// <summary>
+/// 認証に成功したユーザーの基本情報・権限属性・転送統計を表すレコード。
+/// </summary>
+public sealed record AuthenticatedUser(
+    Guid UserId,
+    string Username,
+    VirtualPath HomeVirtualPath,
+    long BandwidthLimitBps,
+    IReadOnlyList<Guid> GroupIds,
+    string UserLevel = "Normal",
+    string Memo = "",
+    IReadOnlyList<string>? GroupNames = null,
+    long UploadedBytes = 0,
+    long DownloadedBytes = 0,
+    int UploadSpeedLimitKbps = 0,
+    int DownloadSpeedLimitKbps = 0);
+
+/// <summary>
+/// ユーザー資格情報の認証を行う認証プロバイダーインターフェース。
+/// </summary>
+public interface IUserAuthenticator
+{
+    /// <summary>
+    /// [AuthenticateAsync] ユーザー名とパスワードを用いて認証を非同期で実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="password">平文パスワード。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>認証成功時はユーザー情報を含む <see cref="VfsResult{T}"/>、失敗時はエラーコード付きの結果。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
+        string username,
+        string password,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// [AuthenticateAsync] クライアント IP アドレスを考慮してユーザー認証を非同期で実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="password">平文パスワード。</param>
+    /// <param name="clientIp">接続元クライアント IP アドレス（省略または null 可）。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>認証成功時はユーザー情報を含む <see cref="VfsResult{T}"/>、失敗時はエラーコード付きの結果。</returns>
+    /// <remarks>
+    /// 注意点：既定実装では <paramref name="clientIp"/> を無視してオーバーロードメソッドへ委譲します。<paramref name="clientIp"/> は null を許容します。
+    /// </remarks>
+    Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
+        string username,
+        string password,
+        string? clientIp,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(username, password, ct);
+}
+
+/// <summary>
+/// ユーザーごとの累計アップロード／ダウンロード転送バイト数を記録するインターフェース。
+/// </summary>
+public interface IUserTransferStatsRecorder
+{
+    /// <summary>
+    /// [RecordUploadAsync] 指定ユーザーの累計アップロードバイト数を非同期で加算記録します。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="bytes">加算するアップロードバイト数。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>非同期記録処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    Task RecordUploadAsync(Guid userId, long bytes, CancellationToken ct = default);
+
+    /// <summary>
+    /// [RecordDownloadAsync] 指定ユーザーの累計ダウンロードバイト数を非同期で加算記録します。
+    /// </summary>
+    /// <param name="userId">対象ユーザーの識別子。</param>
+    /// <param name="bytes">加算するダウンロードバイト数。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>非同期記録処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    Task RecordDownloadAsync(Guid userId, long bytes, CancellationToken ct = default);
+}
+

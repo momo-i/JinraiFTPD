@@ -1,0 +1,525 @@
+// ============================================================================
+// ファイル名 : LogExportService.cs
+// 機能概要   : SCR-043 監査ログエクスポート(UTF-8 BOM 付き CSV / JSON)およびアクセスログ・システムログファイル一覧/ダウンロード機能
+// 作成者     : momo-i
+// 作成日     : 2026-12-14
+// 更新日     : 2026-12-14
+// ============================================================================
+
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Core;
+using JinraiFTPD.Infrastructure.Auditing;
+using JinraiFTPD.Infrastructure.Persistence;
+using JinraiFTPD.Infrastructure.Persistence.Entities;
+using JinraiFTPD.Management.Api.Models;
+
+namespace JinraiFTPD.Management.Api.Services;
+
+/// <summary>
+/// [ExportFileResult] エクスポートまたはダウンロード対象のバイト列・MIME 種別・ファイル名を表すレコードです。
+/// </summary>
+public sealed record ExportFileResult(
+    byte[] ContentBytes,
+    string ContentType,
+    string FileName,
+    int ExportedCount);
+
+/// <summary>
+/// [LogExportService] 監査ログの CSV/JSON エクスポートおよびログディレクトリ内ファイルの一覧・安全なダウンロードを提供します。
+/// </summary>
+public sealed class LogExportService(
+    IDashboardTelemetryService? telemetry = null,
+    TimeProvider? timeProvider = null)
+{
+    private static readonly JsonSerializerOptions PrettyJsonOptions = new()
+    {
+        WriteIndented = true,
+    };
+
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    /// <summary>
+    /// [ExportAuditLogsAsync] 指定された期間・形式で監査ログをエクスポートします。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="format">出力形式(<c>csv</c> または <c>json</c>)。</param>
+    /// <param name="rawFrom">開始日または開始日時文字列(任意)。</param>
+    /// <param name="rawTo">終了日または終了日時文字列(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>エクスポート結果(成功時はファイル内容、不正入力時は HTTP 400 エラー)。</returns>
+    /// <remarks>
+    /// 注意点：CSV 出力時は Excel 文字化け防止のため UTF-8 BOM 付きで出力し、日時はサーバーの <c>displayTimeZone</c> 設定基準で整形します。
+    /// </remarks>
+    public async Task<AdminOperationResult<ExportFileResult>> ExportAuditLogsAsync(
+        JinraiFtpdDbContext db,
+        string? format,
+        string? rawFrom,
+        string? rawTo,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        string normalizedFormat = string.IsNullOrWhiteSpace(format)
+            ? "csv"
+            : format.Trim().ToLowerInvariant();
+        if (normalizedFormat is not ("csv" or "json"))
+        {
+            return new AdminOperationResult<ExportFileResult>(
+                StatusCodes.Status400BadRequest,
+                null,
+                ["出力形式は CSV または JSON を指定してください。"]);
+        }
+
+        string displayTimeZone = await LoadDisplayTimeZoneAsync(db, ct);
+
+        if (!TryParseDateBoundary(rawFrom, displayTimeZone, isEndBoundary: false, out DateTimeOffset? fromUtc, out string? fromErr))
+        {
+            return new AdminOperationResult<ExportFileResult>(StatusCodes.Status400BadRequest, null, [fromErr!]);
+        }
+
+        if (!TryParseDateBoundary(rawTo, displayTimeZone, isEndBoundary: true, out DateTimeOffset? toUtc, out string? toErr))
+        {
+            return new AdminOperationResult<ExportFileResult>(StatusCodes.Status400BadRequest, null, [toErr!]);
+        }
+
+        if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value > toUtc.Value)
+        {
+            return new AdminOperationResult<ExportFileResult>(
+                StatusCodes.Status400BadRequest,
+                null,
+                ["開始日は終了日以前を指定してください。"]);
+        }
+
+        IQueryable<AuditLogEntity> query = db.AuditLogs.AsNoTracking();
+        if (fromUtc.HasValue)
+        {
+            DateTimeOffset f = fromUtc.Value.ToUniversalTime();
+            query = query.Where(x => x.OccurredAt >= f);
+        }
+
+        if (toUtc.HasValue)
+        {
+            DateTimeOffset t = toUtc.Value.ToUniversalTime();
+            query = query.Where(x => x.OccurredAt <= t);
+        }
+
+        List<AuditLogEntity> entities = await query
+            .OrderByDescending(x => x.OccurredAt)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(ct);
+
+        string stamp = _time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+
+        if (normalizedFormat == "csv")
+        {
+            var sb = new StringBuilder();
+            sb.Append("日時,ID,操作者種別,操作者ID,接続元IP,アクション,対象リソース,結果,詳細JSON,直前ハッシュ,エントリハッシュ\r\n");
+            foreach (AuditLogEntity l in entities)
+            {
+                string displayTime = DisplayTimeZoneHelper.FormatTimestamp(l.OccurredAt, displayTimeZone);
+                string entryHash = AuditLogService.ComputeEntryHash(l);
+                sb.Append(EscapeCsvCell(displayTime)).Append(',')
+                    .Append(EscapeCsvCell(l.Id.ToString("D"))).Append(',')
+                    .Append(EscapeCsvCell(l.ActorType)).Append(',')
+                    .Append(EscapeCsvCell(l.ActorId)).Append(',')
+                    .Append(EscapeCsvCell(l.SourceIp)).Append(',')
+                    .Append(EscapeCsvCell(l.Action)).Append(',')
+                    .Append(EscapeCsvCell(l.TargetResource)).Append(',')
+                    .Append(EscapeCsvCell(l.Result)).Append(',')
+                    .Append(EscapeCsvCell(l.DetailJson)).Append(',')
+                    .Append(EscapeCsvCell(l.PrevHash)).Append(',')
+                    .Append(EscapeCsvCell(entryHash)).Append("\r\n");
+            }
+
+            byte[] preamble = Encoding.UTF8.GetPreamble();
+            byte[] csvBody = Encoding.UTF8.GetBytes(sb.ToString());
+            byte[] bomUtf8 = new byte[preamble.Length + csvBody.Length];
+            Buffer.BlockCopy(preamble, 0, bomUtf8, 0, preamble.Length);
+            Buffer.BlockCopy(csvBody, 0, bomUtf8, preamble.Length, csvBody.Length);
+            return new AdminOperationResult<ExportFileResult>(
+                StatusCodes.Status200OK,
+                new ExportFileResult(bomUtf8, "text/csv; charset=utf-8", $"jinraiftpd-audit-logs-{stamp}.csv", entities.Count),
+                []);
+        }
+
+        var payload = new
+        {
+            exportedAtUtc = _time.GetUtcNow(),
+            displayTimeZone,
+            fromUtc,
+            toUtc,
+            totalCount = entities.Count,
+            items = entities.Select(l => new
+            {
+                id = l.Id,
+                occurredAtUtc = l.OccurredAt,
+                occurredAtDisplay = DisplayTimeZoneHelper.FormatTimestamp(l.OccurredAt, displayTimeZone),
+                actorType = l.ActorType,
+                actorId = l.ActorId,
+                sourceIp = l.SourceIp,
+                action = l.Action,
+                targetResource = l.TargetResource,
+                result = l.Result,
+                detailJson = l.DetailJson,
+                prevHash = l.PrevHash,
+                entryHash = AuditLogService.ComputeEntryHash(l),
+            }),
+        };
+
+        byte[] jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, PrettyJsonOptions));
+        return new AdminOperationResult<ExportFileResult>(
+            StatusCodes.Status200OK,
+            new ExportFileResult(jsonBytes, "application/json; charset=utf-8", $"jinraiftpd-audit-logs-{stamp}.json", entities.Count),
+            []);
+    }
+
+    /// <summary>
+    /// [ListLogFilesAsync] ログ出力先ディレクトリ内のアクセスログ・システムログファイル(.log / .gz)一覧を取得します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ログファイル一覧レスポンス。</returns>
+    /// <remarks>
+    /// 注意点：出力先ディレクトリが未作成の場合でもエラーとせず空の一覧を返却します。
+    /// </remarks>
+    public async Task<LogFileListResponse> ListLogFilesAsync(JinraiFtpdDbContext db, CancellationToken ct = default)
+    {
+        string logDir = await ResolveLogDirectoryAsync(db, ct);
+        if (!Directory.Exists(logDir))
+        {
+            return new LogFileListResponse(logDir, []);
+        }
+
+        List<LogFileItemDto> files = [];
+        foreach (string fullPath in Directory.EnumerateFiles(logDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            string fileName = Path.GetFileName(fullPath);
+            if (!IsAllowedLogFileName(fileName))
+            {
+                continue;
+            }
+
+            try
+            {
+                var info = new FileInfo(fullPath);
+                (string category, string categoryDisplay) = ClassifyLogCategory(fileName);
+                bool isCompressed = fileName.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+                files.Add(new LogFileItemDto(
+                    FileName: fileName,
+                    Category: category,
+                    CategoryDisplay: categoryDisplay,
+                    LastModifiedUtc: new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero),
+                    SizeBytes: info.Length,
+                    IsCompressed: isCompressed));
+            }
+            catch
+            {
+                // Skip transiently locked or disappearing files cleanly
+            }
+        }
+
+        List<LogFileItemDto> ordered = files
+            .OrderByDescending(f => f.LastModifiedUtc)
+            .ThenByDescending(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return new LogFileListResponse(logDir, ordered);
+    }
+
+    /// <summary>
+    /// [ReadLogFileForDownloadAsync] 指定されたログファイルをパストラバーサル検証付きで読み込み、ダウンロード用データを返却します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="fileName">ダウンロード対象の単一ファイル名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ファイル内容(不正ファイル名は HTTP 400、存在しない場合は HTTP 404)。</returns>
+    /// <remarks>
+    /// 注意点：<see cref="FileShare.ReadWrite"/> および <see cref="FileShare.Delete"/> を許可して開くため、書き込み中の当日ログも安全に取得できます。
+    /// </remarks>
+    public async Task<AdminOperationResult<ExportFileResult>> ReadLogFileForDownloadAsync(
+        JinraiFtpdDbContext db,
+        string? fileName,
+        CancellationToken ct = default)
+    {
+        string logDir = await ResolveLogDirectoryAsync(db, ct);
+        if (!TryResolveLogFilePath(logDir, fileName, out string fullPath, out string? errorMessage, out bool notFound))
+        {
+            int status = notFound ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
+            return new AdminOperationResult<ExportFileResult>(status, null, [errorMessage!]);
+        }
+
+        await using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var ms = new MemoryStream();
+        await fs.CopyToAsync(ms, ct);
+        string safeName = Path.GetFileName(fullPath);
+        string contentType = safeName.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+            ? "application/gzip"
+            : "text/plain; charset=utf-8";
+
+        return new AdminOperationResult<ExportFileResult>(
+            StatusCodes.Status200OK,
+            new ExportFileResult(ms.ToArray(), contentType, safeName, 1),
+            []);
+    }
+
+    /// <summary>
+    /// [TryResolveLogFilePath] 指定ファイル名に対してディレクトリトラバーサル検証を行い、安全な実体パスを解決します。
+    /// </summary>
+    /// <param name="baseDirectory">許可するログ基底ディレクトリ。</param>
+    /// <param name="requestedFileName">検証対象のファイル名。</param>
+    /// <param name="resolvedFullPath">解決された絶対パス。</param>
+    /// <param name="errorMessage">失敗時の日本語エラーメッセージ。</param>
+    /// <param name="notFound">構文は正当だがファイルが存在しない場合は true。</param>
+    /// <returns>安全に実ファイルを解決できた場合は true。</returns>
+    /// <remarks>
+    /// 注意点：スラッシュ・バックスラッシュ・<c>..</c>・制御文字・許可拡張子以外のファイル名はすべて拒否します。
+    /// </remarks>
+    public static bool TryResolveLogFilePath(
+        string baseDirectory,
+        string? requestedFileName,
+        out string resolvedFullPath,
+        out string? errorMessage,
+        out bool notFound)
+    {
+        resolvedFullPath = string.Empty;
+        errorMessage = null;
+        notFound = false;
+
+        if (string.IsNullOrWhiteSpace(requestedFileName))
+        {
+            errorMessage = "ログファイル名を指定してください。";
+            return false;
+        }
+
+        string trimmed = requestedFileName.Trim();
+        string unescaped = trimmed;
+        if (trimmed.Contains('%'))
+        {
+            try
+            {
+                unescaped = Uri.UnescapeDataString(trimmed);
+            }
+            catch
+            {
+                errorMessage = "不正なファイル名が指定されました。";
+                return false;
+            }
+        }
+
+        if (ContainsUnsafePathSegment(trimmed) || ContainsUnsafePathSegment(unescaped)
+            || !string.Equals(Path.GetFileName(trimmed), trimmed, StringComparison.Ordinal)
+            || !IsAllowedLogFileName(trimmed))
+        {
+            errorMessage = "不正なファイル名が指定されました。";
+            return false;
+        }
+
+        string baseFull = Path.GetFullPath(baseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string candidate = Path.GetFullPath(Path.Combine(baseFull, trimmed));
+        string expectedPrefix = baseFull + Path.DirectorySeparatorChar;
+        if (!candidate.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = "許可されていないパスへのアクセスが拒否されました。";
+            return false;
+        }
+
+        if (!File.Exists(candidate))
+        {
+            notFound = true;
+            errorMessage = "指定されたログファイルが見つかりません。";
+            return false;
+        }
+
+        resolvedFullPath = candidate;
+        return true;
+    }
+
+    /// <summary>
+    /// [ResolveLogDirectoryAsync] DB 設定またはテレメトリ設定からログ出力ディレクトリの絶対パスを決定します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>正規化された絶対ディレクトリパス。</returns>
+    private async Task<string> ResolveLogDirectoryAsync(JinraiFtpdDbContext db, CancellationToken ct)
+    {
+        SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+        if (setting is not null && !string.IsNullOrWhiteSpace(setting.Value))
+        {
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(setting.Value);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "logDirectory", StringComparison.OrdinalIgnoreCase)
+                            && prop.Value.ValueKind == JsonValueKind.String
+                            && !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                        {
+                            return Path.GetFullPath(prop.Value.GetString()!.Trim());
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fallback to telemetry or default
+            }
+        }
+
+        string? configured = telemetry?.GetConfiguredLogDirectory();
+        return Path.GetFullPath(string.IsNullOrWhiteSpace(configured) ? "logs" : configured.Trim());
+    }
+
+    /// <summary>
+    /// [LoadDisplayTimeZoneAsync] 現在の設定 JSON から UI 表示用タイムゾーン識別子を取得します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>正規化されたタイムゾーン識別子。</returns>
+    private static async Task<string> LoadDisplayTimeZoneAsync(JinraiFtpdDbContext db, CancellationToken ct)
+    {
+        SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+        if (setting is not null && !string.IsNullOrWhiteSpace(setting.Value))
+        {
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(setting.Value);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "displayTimeZone", StringComparison.OrdinalIgnoreCase)
+                            && prop.Value.ValueKind == JsonValueKind.String)
+                        {
+                            return DisplayTimeZoneHelper.Normalize(prop.Value.GetString());
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Use auto timezone if settings JSON is unreadable
+            }
+        }
+
+        return DisplayTimeZoneHelper.Auto;
+    }
+
+    /// <summary>
+    /// [TryParseDateBoundary] 日付(YYYY-MM-DD)または ISO 8601 日時文字列を UTC 境界時刻へ変換します。
+    /// </summary>
+    /// <param name="raw">入力文字列。</param>
+    /// <param name="displayTimeZone">YYYY-MM-DD 解釈時に使用するタイムゾーン識別子。</param>
+    /// <param name="isEndBoundary">終了境界(23:59:59.9999999)として解釈する場合は true。</param>
+    /// <param name="utcResult">変換後の UTC 日時。</param>
+    /// <param name="errorMessage">失敗時のエラーメッセージ。</param>
+    /// <returns>有効または未指定の場合は true。</returns>
+    private static bool TryParseDateBoundary(
+        string? raw,
+        string displayTimeZone,
+        bool isEndBoundary,
+        out DateTimeOffset? utcResult,
+        out string? errorMessage)
+    {
+        utcResult = null;
+        errorMessage = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        string trimmed = raw.Trim();
+        if (DateOnly.TryParseExact(trimmed, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly dateOnly))
+        {
+            TimeZoneInfo tz = DisplayTimeZoneHelper.ResolveTimeZone(displayTimeZone);
+            DateTime localWallClock = isEndBoundary
+                ? dateOnly.ToDateTime(new TimeOnly(23, 59, 59, 999).Add(TimeSpan.FromTicks(9_999)))
+                : dateOnly.ToDateTime(TimeOnly.MinValue);
+
+            TimeSpan offset = tz.GetUtcOffset(localWallClock);
+            utcResult = new DateTimeOffset(localWallClock, offset).ToUniversalTime();
+            return true;
+        }
+
+        if (DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset dto))
+        {
+            utcResult = dto.ToUniversalTime();
+            return true;
+        }
+
+        errorMessage = isEndBoundary
+            ? "終了日の形式が正しくありません。YYYY-MM-DD または ISO 8601 形式で指定してください。"
+            : "開始日の形式が正しくありません。YYYY-MM-DD または ISO 8601 形式で指定してください。";
+        return false;
+    }
+
+    /// <summary>
+    /// [IsAllowedLogFileName] ログファイルとして一覧表示・ダウンロードを許可する拡張子かどうかを判定します。
+    /// </summary>
+    /// <param name="fileName">判定対象のファイル名。</param>
+    /// <returns>.log または .gz(.tmp 除く)の場合は true。</returns>
+    private static bool IsAllowedLogFileName(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return fileName.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// [ContainsUnsafePathSegment] パストラバーサルや制御文字等の危険なパス文字列を含むかどうかを判定します。
+    /// </summary>
+    /// <param name="value">検査対象の文字列。</param>
+    /// <returns>危険な文字列を含む場合は true。</returns>
+    private static bool ContainsUnsafePathSegment(string value) =>
+        value.Contains('/')
+        || value.Contains('\\')
+        || value.Contains("..")
+        || value.Contains(':')
+        || value.IndexOf('\0') >= 0
+        || value.Any(char.IsControl);
+
+    /// <summary>
+    /// [ClassifyLogCategory] ファイル名からアクセスログまたはシステムログの種別を判定します。
+    /// </summary>
+    /// <param name="fileName">ログファイル名。</param>
+    /// <returns>英語種別キーと日本語表示名のタプル。</returns>
+    private static (string Category, string CategoryDisplay) ClassifyLogCategory(string fileName)
+    {
+        if (fileName.StartsWith("jinraiftpd-access-", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("access-", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("Access", "アクセス");
+        }
+
+        return ("System", "システム");
+    }
+
+    /// <summary>
+    /// [EscapeCsvCell] RFC 4180 に準拠して CSV セル文字列をエスケープします。
+    /// </summary>
+    /// <param name="value">元の文字列。</param>
+    /// <returns>必要に応じてダブルクォートで囲まれた CSV セル文字列。</returns>
+    private static string EscapeCsvCell(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
+        {
+            return $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+        }
+
+        return value;
+    }
+}

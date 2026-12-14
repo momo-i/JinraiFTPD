@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/JinraiFTPD.Application/JinraiFTPD.Application.csproj" />
+    <Project Path="src/JinraiFTPD.Contracts/JinraiFTPD.Contracts.csproj" />
+    <Project Path="src/JinraiFTPD.Core/JinraiFTPD.Core.csproj" />
+    <Project Path="src/JinraiFTPD.Desktop/JinraiFTPD.Desktop.csproj" />
+    <Project Path="src/JinraiFTPD.Engine.Ipc/JinraiFTPD.Engine.Ipc.csproj" />
+    <Project Path="src/JinraiFTPD.Host/JinraiFTPD.Host.csproj" />
+    <Project Path="src/JinraiFTPD.Infrastructure/JinraiFTPD.Infrastructure.csproj" />
+    <Project Path="src/JinraiFTPD.Management.Api/JinraiFTPD.Management.Api.csproj" />
+    <Project Path="src/JinraiFTPD.Storage.Abstractions/JinraiFTPD.Storage.Abstractions.csproj" />
+    <Project Path="src/JinraiFTPD.Storage.Local/JinraiFTPD.Storage.Local.csproj" />
+    <Project Path="src/JinraiFTPD.Vfs/JinraiFTPD.Vfs.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JinraiFTPD.IntegrationTests/JinraiFTPD.IntegrationTests.csproj" />
+    <Project Path="tests/JinraiFTPD.UnitTests/JinraiFTPD.UnitTests.csproj" />
+  </Folder>
+</Solution>

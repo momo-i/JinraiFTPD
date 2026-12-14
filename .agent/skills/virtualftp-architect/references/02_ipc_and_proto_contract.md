@@ -1,8 +1,8 @@
 # 02. IPC基本設計・gRPC (.proto) 契約仕様
 
 ## 1. トランスポートとアクセス制御
-- **Windows**：Named Pipe (`\\.\pipe\VirtualFTP.Engine.<InstanceId>`) を使用し、`PipeSecurity` ACL で LocalSystem / サービスアカウント / Administrators のみに接続許可。
-- **Linux**：Unix Domain Socket (`/run/virtualftp/ipc.sock`、ディレクトリ権限 `0750`、ソケット権限 `0660`、所有ユーザー `virtualftp`) を使用。
+- **Windows**：Named Pipe (`\\.\pipe\JinraiFTPD.Engine.<InstanceId>`) を使用し、`PipeSecurity` ACL で LocalSystem / サービスアカウント / Administrators のみに接続許可。
+- **Linux**：Unix Domain Socket (`/run/jinraiftpd/ipc.sock`、ディレクトリ権限 `0750`、ソケット権限 `0660`、所有ユーザー `jinraiftpd`) を使用。
 - **起動同期**：Rust Engine は起動直後に `RegisterEngine` を送信し、`protocol_major_version` 一致検証および `active_config_generation`・`RuntimeLimits` 取得完了まで外部 FTP ポートの accept を開始しない。
 
 ## 2. 規定値・タイムアウト

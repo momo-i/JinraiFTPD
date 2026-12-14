@@ -39,7 +39,7 @@
 - **一時ファイル管理**：アップロード中は `.vftp.part.<transfer_id>.tmp` へ書き込み、`ListDirectory` / `GetEntry` 応答では VFS 層で除外（完全隠蔽）。Quota計算には一時ファイルサイズも算入する。
 - **自動GC (`TempFileGarbageCollectorService`)**：Host起動10秒後および以降60分間隔で全マウント（Union Mount の全物理パスを含む）を走査し、アクティブハンドルに紐付かず最終更新から保持期間（既定24時間）を超過した一時ファイルを削除し `audit_logs` へ記録する。
 
-## 5. OSハンドルベース安全走査 (`VirtualFTP.Storage.Local`)
+## 5. OSハンドルベース安全走査 (`JinraiFTPD.Storage.Local`)
 - マウントルートディレクトリの `SafeFileHandle` を起点に、相対パスセグメントを1階層ずつオープンする：
   - **Linux**：`openat` with `O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC`。
   - **Windows**：`CreateFileW` with `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT` で再解析ポイントを検査し、マウント境界外へのリンク脱出・TOCTOUを遮断する。

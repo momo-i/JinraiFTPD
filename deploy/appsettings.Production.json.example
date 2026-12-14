@@ -8,19 +8,19 @@
   },
   "Database": {
     "Provider": "Sqlite",
-    "ConnectionString": "Data Source=data/virtualftp.db"
+    "ConnectionString": "Data Source=data/jinraiftpd.db"
   },
   "Database_PostgreSQL_Example": {
     "Provider": "PostgreSQL",
-    "ConnectionString": "Host=127.0.0.1;Port=5432;Database=virtualftp;Username=virtualftp;Password=CHANGE_ME;SSL Mode=Require"
+    "ConnectionString": "Host=127.0.0.1;Port=5432;Database=jinraiftpd;Username=jinraiftpd;Password=CHANGE_ME;SSL Mode=Require"
   },
   "Ipc": {
     "InstanceId": "prod",
-    "UnixSocketPath": "/run/virtualftp/ipc.sock"
+    "UnixSocketPath": "/run/jinraiftpd/ipc.sock"
   },
   "Engine": {
     "EngineId": "engine-01",
-    "ExecutablePath": "virtualftp-engine",
+    "ExecutablePath": "jinraiftpd-engine",
     "ExternalManualMode": false
   },
   "ManagementApi": {

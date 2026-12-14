@@ -29,15 +29,15 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ARTIFACTS_DIR="$REPO_ROOT/artifacts"
-RUST_DIR="$REPO_ROOT/rust/virtualftp-engine"
-HOST_PROJ="$REPO_ROOT/src/VirtualFTP.Host/VirtualFTP.Host.csproj"
-DESKTOP_PROJ="$REPO_ROOT/src/VirtualFTP.Desktop/VirtualFTP.Desktop.csproj"
-WWWROOT_SRC="$REPO_ROOT/src/VirtualFTP.Management.Api/wwwroot"
+RUST_DIR="$REPO_ROOT/rust/jinraiftpd-engine"
+HOST_PROJ="$REPO_ROOT/src/JinraiFTPD.Host/JinraiFTPD.Host.csproj"
+DESKTOP_PROJ="$REPO_ROOT/src/JinraiFTPD.Desktop/JinraiFTPD.Desktop.csproj"
+WWWROOT_SRC="$REPO_ROOT/src/JinraiFTPD.Management.Api/wwwroot"
 PROD_SETTINGS="$REPO_ROOT/deploy/appsettings.Production.json.example"
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
   echo "==> Running C# Release tests"
-  dotnet test "$REPO_ROOT/VirtualFTP.slnx" -c Release
+  dotnet test "$REPO_ROOT/JinraiFTPD.slnx" -c Release
   echo "==> Running Rust Release tests"
   cargo test --release --manifest-path "$RUST_DIR/Cargo.toml"
 fi
@@ -69,11 +69,11 @@ for rid in "${TARGET_RIDS[@]}"; do
   echo "==> Building Rust engine ($RUST_TRIPLE)"
   cargo build --release --manifest-path "$RUST_DIR/Cargo.toml" --target "$RUST_TRIPLE"
 
-  echo "==> Publishing VirtualFTP.Host ($rid)"
+  echo "==> Publishing JinraiFTPD.Host ($rid)"
   dotnet publish "$HOST_PROJ" -c Release -r "$rid" --self-contained true -p:PublishSingleFile=false -o "$SERVER_STAGE"
 
-  cp "$RUST_DIR/target/$RUST_TRIPLE/release/virtualftp-engine" "$SERVER_STAGE/virtualftp-engine"
-  chmod 0755 "$SERVER_STAGE/VirtualFTP.Host" "$SERVER_STAGE/virtualftp-engine"
+  cp "$RUST_DIR/target/$RUST_TRIPLE/release/jinraiftpd-engine" "$SERVER_STAGE/jinraiftpd-engine"
+  chmod 0755 "$SERVER_STAGE/JinraiFTPD.Host" "$SERVER_STAGE/jinraiftpd-engine"
 
   if [[ -d "$WWWROOT_SRC" ]]; then
     mkdir -p "$SERVER_STAGE/wwwroot"
@@ -81,9 +81,9 @@ for rid in "${TARGET_RIDS[@]}"; do
   fi
   cp "$PROD_SETTINGS" "$SERVER_STAGE/appsettings.Production.json.example"
 
-  echo "==> Publishing VirtualFTP.Desktop ($rid)"
+  echo "==> Publishing JinraiFTPD.Desktop ($rid)"
   dotnet publish "$DESKTOP_PROJ" -c Release -r "$rid" --self-contained true -p:PublishSingleFile=false -o "$DESKTOP_STAGE"
-  chmod 0755 "$DESKTOP_STAGE/VirtualFTP.Desktop"
+  chmod 0755 "$DESKTOP_STAGE/JinraiFTPD.Desktop"
 
   tar -czf "$ARTIFACTS_DIR/jinraiftpd-server-$rid-v$VERSION.tar.gz" -C "$SERVER_STAGE" .
   tar -czf "$ARTIFACTS_DIR/jinraiftpd-desktop-$rid-v$VERSION.tar.gz" -C "$DESKTOP_STAGE" .
