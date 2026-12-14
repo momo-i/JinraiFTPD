@@ -3322,6 +3322,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         [
             Path.Combine(Directory.GetCurrentDirectory(), "data", "bootstrap.token"),
             Path.Combine(AppContext.BaseDirectory, "data", "bootstrap.token"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "JinraiFTPD", "data", "bootstrap.token"),
+            "/var/lib/jinraiftpd/bootstrap.token",
         ];
 
         foreach (string path in candidates)

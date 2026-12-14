@@ -1197,14 +1197,15 @@ public sealed record SystemInfoResponse(
     DateTimeOffset ServerStartedAtUtc);
 
 /// <summary>
-/// [ManagementHostRuntimeInfo] Host プロセス起動時に構成された製品名・バージョン・データディレクトリ等のメタデータを保持する DI レコードです。
+/// [ManagementHostRuntimeInfo] Host プロセス起動時に構成された製品名・バージョン・データ/ログディレクトリ等のメタデータを保持する DI レコードです。
 /// </summary>
 public sealed record ManagementHostRuntimeInfo(
     string ProductName,
     string HostVersion,
     string DataDirectory,
     DateTimeOffset ServerStartedAtUtc,
-    string? FallbackEngineVersion = null);
+    string? FallbackEngineVersion = null,
+    string? DefaultLogDirectory = null);
 
 /// <summary>
 /// [FilesystemBrowseEntry] サーバー側ドライブまたはサブディレクトリの単一参照エントリ DTO です。

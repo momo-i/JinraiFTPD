@@ -1436,9 +1436,11 @@ public static class ManagementResourceEndpoints
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             if (telemetry is not null)
             {
+                var runtimeInfo = http.RequestServices.GetService<ManagementHostRuntimeInfo>();
+                string resolvedLogDir = ResolveEffectiveLogDirectory(normalized.LogDirectory, runtimeInfo);
                 telemetry.ConfigureFileLogging(
                     normalized.EnableFileLogging,
-                    normalized.LogDirectory,
+                    resolvedLogDir,
                     normalized.FileLogLevel,
                     normalized.MaxLogFileSizeMb,
                     normalized.LogRetentionDays,
@@ -2988,6 +2990,33 @@ public static class ManagementResourceEndpoints
             s.ShutdownTimeoutSeconds,
             s.ShutdownRequestedAtUtc,
             message);
+
+    internal static string ResolveEffectiveLogDirectory(string? configuredLogDir, ManagementHostRuntimeInfo? runtimeInfo)
+    {
+        string fallbackLogDir = !string.IsNullOrWhiteSpace(runtimeInfo?.DefaultLogDirectory)
+            ? runtimeInfo.DefaultLogDirectory
+            : Path.GetFullPath("logs", Directory.GetCurrentDirectory());
+        if (string.IsNullOrWhiteSpace(configuredLogDir))
+        {
+            return fallbackLogDir;
+        }
+
+        string trimmed = configuredLogDir.Trim();
+        if (string.Equals(trimmed, "logs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "./logs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, @".\logs", StringComparison.OrdinalIgnoreCase))
+        {
+            return fallbackLogDir;
+        }
+
+        if (Path.IsPathRooted(trimmed))
+        {
+            return Path.GetFullPath(trimmed);
+        }
+
+        string parentBase = Path.GetDirectoryName(Path.GetFullPath(fallbackLogDir)) ?? Directory.GetCurrentDirectory();
+        return Path.GetFullPath(trimmed, parentBase);
+    }
 
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";

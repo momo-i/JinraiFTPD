@@ -754,7 +754,7 @@ public sealed class BackupRestoreService(
 
                 telemetry?.ConfigureFileLogging(
                     parsed.EnableFileLogging,
-                    parsed.LogDirectory,
+                    Endpoints.ManagementResourceEndpoints.ResolveEffectiveLogDirectory(parsed.LogDirectory, runtimeInfo),
                     parsed.FileLogLevel,
                     parsed.MaxLogFileSizeMb,
                     parsed.LogRetentionDays,

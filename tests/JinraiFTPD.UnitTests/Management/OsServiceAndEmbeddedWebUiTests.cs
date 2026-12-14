@@ -316,6 +316,151 @@ public sealed class OsServiceAndEmbeddedWebUiTests
         vm.HasOsServiceFeedback.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [UT_SVC_007_RuntimeDirectoryResolution_ProgramFilesAndServiceUseProgramData_PortableUsesBaseDir]
+    /// Windows サービス稼働時・<c>Program Files</c> / <c>Program Files (x86)</c> 起動時は <c>ProgramData\JinraiFTPD</c>、
+    /// ポータブルディレクトリ起動時は実行ディレクトリ配下の <c>data</c>・<c>logs</c>、および CLI 引数 / 環境変数での上書き最優先を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_SVC_007_RuntimeDirectoryResolution_ProgramFilesAndServiceUseProgramData_PortableUsesBaseDir()
+    {
+        const string programData = @"C:\ProgramData";
+        const string pf64 = @"C:\Program Files";
+        const string pf86 = @"C:\Program Files (x86)";
+        string expectedPdData = Path.Combine(Path.GetFullPath(programData), "JinraiFTPD", "data");
+        string expectedPdLogs = Path.Combine(Path.GetFullPath(programData), "JinraiFTPD", "logs");
+
+        // 1) ポータブルディレクトリ起動(コンソール) -> 実行ディレクトリ配下の data / logs
+        (string pData, string pLogs, bool pUsePd) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: @"D:\Portable\JinraiFTPD",
+            appBaseDirectory: @"D:\Portable\JinraiFTPD\",
+            isWindowsOverride: true,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        pUsePd.Should().BeFalse();
+        pData.Should().Be(Path.GetFullPath(@"D:\Portable\JinraiFTPD\data"));
+        pLogs.Should().Be(Path.GetFullPath(@"D:\Portable\JinraiFTPD\logs"));
+
+        // 2) C:\Program Files2 (前方一致誤爆しないこと) -> ポータブル扱い
+        (string p2Data, string p2Logs, bool p2UsePd) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: @"C:\Program Files2\JinraiFTPD",
+            appBaseDirectory: @"C:\Program Files2\JinraiFTPD\",
+            isWindowsOverride: true,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        p2UsePd.Should().BeFalse();
+        p2Data.Should().Be(Path.GetFullPath(@"C:\Program Files2\JinraiFTPD\data"));
+        p2Logs.Should().Be(Path.GetFullPath(@"C:\Program Files2\JinraiFTPD\logs"));
+
+        // 3) Program Files 配下コンソール起動 -> ProgramData\JinraiFTPD
+        (string pfData, string pfLogs, bool pfUsePd) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: @"C:\Program Files\JinraiFTPD",
+            appBaseDirectory: @"C:\Program Files\JinraiFTPD\",
+            isWindowsOverride: true,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        pfUsePd.Should().BeTrue();
+        pfData.Should().Be(expectedPdData);
+        pfLogs.Should().Be(expectedPdLogs);
+
+        // 4) Program Files (x86) 配下起動 -> ProgramData\JinraiFTPD
+        (string pf86Data, string pf86Logs, bool pf86UsePd) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: @"C:\Program Files (x86)\JinraiFTPD",
+            appBaseDirectory: @"C:\Program Files (x86)\JinraiFTPD\",
+            isWindowsOverride: true,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        pf86UsePd.Should().BeTrue();
+        pf86Data.Should().Be(expectedPdData);
+        pf86Logs.Should().Be(expectedPdLogs);
+
+        // 5) Windows サービス稼働時(任意パス配下でも) -> ProgramData\JinraiFTPD
+        (string svcData, string svcLogs, bool svcUsePd) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: true,
+            contentRoot: @"D:\ServiceHost",
+            appBaseDirectory: @"D:\ServiceHost\",
+            isWindowsOverride: true,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        svcUsePd.Should().BeTrue();
+        svcData.Should().Be(expectedPdData);
+        svcLogs.Should().Be(expectedPdLogs);
+
+        // 6) 環境変数 JINRAIFTPD_DATA_DIR / JINRAIFTPD_LOG_DIR が ProgramData 既定より優先されること
+        (string envData, string envLogs, _) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: true,
+            contentRoot: @"C:\Program Files\JinraiFTPD",
+            appBaseDirectory: @"C:\Program Files\JinraiFTPD\",
+            isWindowsOverride: true,
+            envDataDirOverride: @"E:\JinraiEnvData",
+            envLogDirOverride: @"E:\JinraiEnvLogs",
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        envData.Should().Be(Path.GetFullPath(@"E:\JinraiEnvData"));
+        envLogs.Should().Be(Path.GetFullPath(@"E:\JinraiEnvLogs"));
+
+        // 7) CLI --data-dir / --log-dir が環境変数・ProgramData 既定すべてに最優先すること
+        HostCliParseResult cliParsed = HostCli.Parse(["--data-dir", @"F:\CliData", @"--log-dir=F:\CliLogs"]);
+        cliParsed.DataDir.Should().Be(Path.GetFullPath(@"F:\CliData"));
+        cliParsed.LogDir.Should().Be(Path.GetFullPath(@"F:\CliLogs"));
+
+        (string cliData, string cliLogs, _) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: cliParsed.DataDir,
+            cliLogDir: cliParsed.LogDir,
+            isWindowsService: true,
+            contentRoot: @"C:\Program Files\JinraiFTPD",
+            appBaseDirectory: @"C:\Program Files\JinraiFTPD\",
+            isWindowsOverride: true,
+            envDataDirOverride: @"E:\JinraiEnvData",
+            envLogDirOverride: @"E:\JinraiEnvLogs",
+            commonAppDataOverride: programData,
+            programFilesOverride: pf64,
+            programFilesX86Override: pf86);
+        cliData.Should().Be(Path.GetFullPath(@"F:\CliData"));
+        cliLogs.Should().Be(Path.GetFullPath(@"F:\CliLogs"));
+
+        // 8) OsServiceManager.BuildWindowsBinPath は省略時 ProgramData\JinraiFTPD\data & logs を採用すること
+        string defaultBinPath = OsServiceManager.BuildWindowsBinPath(
+            @"C:\Program Files\JinraiFTPD\JinraiFTPD.Host.exe",
+            dataDir: null,
+            logDir: null,
+            commonAppDataOverride: programData);
+        defaultBinPath.Should().Contain($"--data-dir \"{expectedPdData}\"");
+        defaultBinPath.Should().Contain($"--log-dir \"{expectedPdLogs}\"");
+    }
+
     private sealed class FakeOsCommandRunner(Func<string, OsServiceCommandResult> responder) : IOsServiceCommandRunner
     {
         public List<(string FileName, string[] Args)> Calls { get; } = [];

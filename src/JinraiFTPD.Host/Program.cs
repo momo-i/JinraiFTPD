@@ -60,15 +60,18 @@ string resolvedInstanceId = string.IsNullOrWhiteSpace(rawIpcOptions.InstanceId) 
     ? $"inst-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}"
     : rawIpcOptions.InstanceId;
 var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
-string effectiveDataDir = HostCli.ResolveEffectiveDataDirectory(cli.DataDir, effectiveContentRoot);
+(string effectiveDataDir, string effectiveLogDir, _) = HostCli.ResolveRuntimeDirectories(
+    cli.DataDir,
+    cli.LogDir,
+    isWindowsServiceHost,
+    effectiveContentRoot,
+    AppContext.BaseDirectory);
 var engineOptions = (bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions())
     with { DataDirectory = effectiveDataDir };
 var rawMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
 string resolvedMgmtCertPath = !string.IsNullOrWhiteSpace(cli.DataDir)
     ? Path.Combine(effectiveDataDir, "management-https.pfx")
-    : (Path.IsPathRooted(rawMgmtOptions.CertificatePath)
-        ? rawMgmtOptions.CertificatePath
-        : Path.GetFullPath(rawMgmtOptions.CertificatePath, effectiveContentRoot));
+    : ResolveCertificatePath(rawMgmtOptions.CertificatePath, effectiveDataDir, effectiveContentRoot);
 var baseMgmtOptions = rawMgmtOptions with { CertificatePath = resolvedMgmtCertPath };
 var dbProvider = Enum.TryParse<DatabaseProvider>(
     bootstrapConfig["Database:Provider"],
@@ -77,9 +80,9 @@ var dbProvider = Enum.TryParse<DatabaseProvider>(
     ? parsedProvider
     : DatabaseProvider.Sqlite;
 string rawConnectionString = bootstrapConfig["Database:ConnectionString"] ?? "Data Source=data/jinraiftpd.db";
-string connectionString = !string.IsNullOrWhiteSpace(cli.DataDir)
-    ? HostCli.ApplyDataDirToSqliteConnectionString(dbProvider, rawConnectionString, cli.DataDir)
-    : ResolveRelativeSqliteConnectionString(dbProvider, rawConnectionString, effectiveContentRoot);
+string connectionString = (!string.IsNullOrWhiteSpace(cli.DataDir) || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HostCli.DataDirEnvVarName)))
+    ? HostCli.ApplyDataDirToSqliteConnectionString(dbProvider, rawConnectionString, effectiveDataDir)
+    : ResolveRelativeSqliteConnectionString(dbProvider, rawConnectionString, effectiveDataDir, effectiveContentRoot);
 
 if (cli.Mode != HostCliMode.RunServer)
 {
@@ -102,6 +105,7 @@ WebApplication app = await BuildAndInitializeHostAsync(
     dbProvider,
     connectionString,
     effectiveDataDir,
+    effectiveLogDir,
     effectiveContentRoot,
     hostingMode,
     bindResolution);
@@ -124,6 +128,7 @@ catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureExceptio
         dbProvider,
         connectionString,
         effectiveDataDir,
+        effectiveLogDir,
         effectiveContentRoot,
         hostingMode,
         bindResolution);
@@ -194,6 +199,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     DatabaseProvider dbProvider,
     string connectionString,
     string dataDir,
+    string defaultLogDir,
     string contentRoot,
     string hostingMode,
     ManagementBindResolution bindResolution)
@@ -201,6 +207,11 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     if (!Directory.Exists(dataDir))
     {
         Directory.CreateDirectory(dataDir);
+    }
+
+    if (!Directory.Exists(defaultLogDir))
+    {
+        Directory.CreateDirectory(defaultLogDir);
     }
 
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -238,7 +249,8 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         HostVersion: SystemInfoService.ResolveAssemblyVersion(typeof(HostCli).Assembly),
         DataDirectory: Path.GetFullPath(dataDir),
         ServerStartedAtUtc: DateTimeOffset.UtcNow,
-        FallbackEngineVersion: HostCli.TryProbeRustEngineVersion(engineOptions.ExecutablePath)));
+        FallbackEngineVersion: HostCli.TryProbeRustEngineVersion(engineOptions.ExecutablePath),
+        DefaultLogDirectory: Path.GetFullPath(defaultLogDir)));
     builder.Services.AddSingleton<VfsPathNormalizer>();
     builder.Services.AddSingleton<AclEvaluator>();
     builder.Services.AddSingleton<VfsService>();
@@ -309,9 +321,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
                 lockPolicy.FtpLockoutEnabled,
                 lockPolicy.FtpMaxFailedAttempts,
                 lockPolicy.FtpLockoutDurationHours);
-            string resolvedLogDir = Path.IsPathRooted(snapshot.LogDirectory)
-                ? snapshot.LogDirectory
-                : Path.GetFullPath(snapshot.LogDirectory, contentRoot);
+            string resolvedLogDir = HostCli.ResolveConfiguredLogDirectory(snapshot.LogDirectory, defaultLogDir, contentRoot);
             telemetrySvc.ConfigureFileLogging(
                 snapshot.EnableFileLogging,
                 resolvedLogDir,
@@ -327,7 +337,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(AdminConcurrentSessionPolicies.Allow);
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
-            telemetrySvc.ConfigureFileLogging(true, Path.GetFullPath("logs", contentRoot), "INFO", 50, 30, true);
+            telemetrySvc.ConfigureFileLogging(true, Path.GetFullPath(defaultLogDir), "INFO", 50, 30, true);
         }
 
         if (ipBlockSvcForStartup is not null)
@@ -455,11 +465,37 @@ static bool IsBindFailureException(Exception ex)
 }
 
 /// <summary>
-/// [ResolveRelativeSqliteConnectionString] SQLite 接続文字列内の相対パスを基準コンテンツルートで絶対パスへ解決します。
+/// [ResolveCertificatePath] 相対設定された管理 HTTPS 証明書パスを data ディレクトリまたはコンテンツルート基準で解決します。
+/// </summary>
+static string ResolveCertificatePath(string configuredPath, string effectiveDataDir, string contentRoot)
+{
+    if (string.IsNullOrWhiteSpace(configuredPath))
+    {
+        return Path.Combine(effectiveDataDir, "management-https.pfx");
+    }
+
+    if (Path.IsPathRooted(configuredPath))
+    {
+        return Path.GetFullPath(configuredPath);
+    }
+
+    string trimmed = configuredPath.Trim().TrimStart('.', '/', '\\');
+    if (trimmed.StartsWith("data/", StringComparison.OrdinalIgnoreCase)
+        || trimmed.StartsWith(@"data\", StringComparison.OrdinalIgnoreCase))
+    {
+        return Path.GetFullPath(trimmed[5..], effectiveDataDir);
+    }
+
+    return Path.GetFullPath(configuredPath, contentRoot);
+}
+
+/// <summary>
+/// [ResolveRelativeSqliteConnectionString] SQLite 接続文字列内の相対パスをデータディレクトリまたは基準コンテンツルートで絶対パスへ解決します。
 /// </summary>
 static string ResolveRelativeSqliteConnectionString(
     DatabaseProvider provider,
     string connectionString,
+    string effectiveDataDir,
     string contentRoot)
 {
     if (provider != DatabaseProvider.Sqlite)
@@ -475,6 +511,16 @@ static string ResolveRelativeSqliteConnectionString(
         return connectionString;
     }
 
-    csb.DataSource = Path.GetFullPath(csb.DataSource, contentRoot);
+    string trimmed = csb.DataSource.Trim().TrimStart('.', '/', '\\');
+    if (trimmed.StartsWith("data/", StringComparison.OrdinalIgnoreCase)
+        || trimmed.StartsWith(@"data\", StringComparison.OrdinalIgnoreCase))
+    {
+        csb.DataSource = Path.GetFullPath(trimmed[5..], effectiveDataDir);
+    }
+    else
+    {
+        csb.DataSource = Path.GetFullPath(csb.DataSource, contentRoot);
+    }
+
     return csb.ConnectionString;
 }

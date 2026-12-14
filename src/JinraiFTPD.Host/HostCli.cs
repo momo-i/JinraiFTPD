@@ -94,6 +94,7 @@ public enum HostCliHelpTopic
 /// <param name="AssumeYes"><c>admin reset-mfa</c> 確認プロンプトを省略する <c>--yes</c> / <c>-y</c> が指定された場合 true。</param>
 /// <param name="ErrorMessage">解析エラー時のメッセージ。成功時は null。</param>
 /// <param name="ContentRoot"><c>--contentRoot</c> で明示指定されたアプリケーション基底ディレクトリパス。未指定時は null。</param>
+/// <param name="LogDir"><c>--log-dir</c> で上書きされた正規化済み絶対ログディレクトリパス。未指定時は null。</param>
 public sealed record HostCliParseResult(
     HostCliMode Mode,
     HostCliHelpTopic HelpTopic = HostCliHelpTopic.Root,
@@ -101,13 +102,20 @@ public sealed record HostCliParseResult(
     string? UserIdentifier = null,
     bool AssumeYes = false,
     string? ErrorMessage = null,
-    string? ContentRoot = null);
+    string? ContentRoot = null,
+    string? LogDir = null);
 
 /// <summary>
 /// [HostCli] <c>JinraiFTPD.Host.exe</c> の CLI 引数パース、Usage / バージョン出力、および保守サブコマンド実行を統括する静的クラスです。
 /// </summary>
 public static class HostCli
 {
+    /// <summary>データディレクトリ上書き用環境変数名。</summary>
+    public const string DataDirEnvVarName = "JINRAIFTPD_DATA_DIR";
+
+    /// <summary>ログディレクトリ上書き用環境変数名。</summary>
+    public const string LogDirEnvVarName = "JINRAIFTPD_LOG_DIR";
+
     /// <summary>
     /// [Parse] コマンドライン引数を解析し、サーバー起動・ヘルプ・バージョン・保守コマンド・解析エラーのいずれかを返します。
     /// </summary>
@@ -128,9 +136,10 @@ public static class HostCli
             ? Directory.GetCurrentDirectory()
             : baseDirectory;
 
-        // First pass: extract global --data-dir and --contentRoot options while keeping remaining tokens intact for subcommand parsing
+        // First pass: extract global --data-dir, --log-dir and --contentRoot options while keeping remaining tokens intact for subcommand parsing
         string? dataDir = null;
         string? contentRoot = null;
+        string? logDir = null;
         var tokens = new List<string>(args.Length);
         for (int i = 0; i < args.Length; i++)
         {
@@ -144,7 +153,8 @@ public static class HostCli
                         InferTopicFromTokens(tokens),
                         dataDir,
                         ErrorMessage: "--data-dir にはディレクトリパスを指定してください。",
-                        ContentRoot: contentRoot);
+                        ContentRoot: contentRoot,
+                        LogDir: logDir);
                 }
 
                 dataDir = NormalizeDataDir(args[++i], effectiveBase);
@@ -161,10 +171,46 @@ public static class HostCli
                         InferTopicFromTokens(tokens),
                         dataDir,
                         ErrorMessage: "--data-dir= には空でないディレクトリパスを指定してください。",
-                        ContentRoot: contentRoot);
+                        ContentRoot: contentRoot,
+                        LogDir: logDir);
                 }
 
                 dataDir = NormalizeDataDir(rawVal, effectiveBase);
+                continue;
+            }
+
+            if (string.Equals(token, "--log-dir", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith('-'))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        InferTopicFromTokens(tokens),
+                        dataDir,
+                        ErrorMessage: "--log-dir にはディレクトリパスを指定してください。",
+                        ContentRoot: contentRoot,
+                        LogDir: logDir);
+                }
+
+                logDir = NormalizeDataDir(args[++i], effectiveBase);
+                continue;
+            }
+
+            if (token.StartsWith("--log-dir=", StringComparison.OrdinalIgnoreCase))
+            {
+                string rawVal = token["--log-dir=".Length..].Trim();
+                if (string.IsNullOrWhiteSpace(rawVal))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        InferTopicFromTokens(tokens),
+                        dataDir,
+                        ErrorMessage: "--log-dir= には空でないディレクトリパスを指定してください。",
+                        ContentRoot: contentRoot,
+                        LogDir: logDir);
+                }
+
+                logDir = NormalizeDataDir(rawVal, effectiveBase);
                 continue;
             }
 
@@ -178,7 +224,8 @@ public static class HostCli
                         InferTopicFromTokens(tokens),
                         dataDir,
                         ErrorMessage: "--contentRoot にはディレクトリパスを指定してください。",
-                        ContentRoot: contentRoot);
+                        ContentRoot: contentRoot,
+                        LogDir: logDir);
                 }
 
                 contentRoot = NormalizeDataDir(args[++i], effectiveBase);
@@ -197,7 +244,8 @@ public static class HostCli
                         InferTopicFromTokens(tokens),
                         dataDir,
                         ErrorMessage: "--contentRoot= には空でないディレクトリパスを指定してください。",
-                        ContentRoot: contentRoot);
+                        ContentRoot: contentRoot,
+                        LogDir: logDir);
                 }
 
                 contentRoot = NormalizeDataDir(rawVal, effectiveBase);
@@ -209,7 +257,7 @@ public static class HostCli
 
         if (tokens.Count == 0)
         {
-            return new HostCliParseResult(HostCliMode.RunServer, DataDir: dataDir, ContentRoot: contentRoot);
+            return new HostCliParseResult(HostCliMode.RunServer, DataDir: dataDir, ContentRoot: contentRoot, LogDir: logDir);
         }
 
         string head = tokens[0].Trim();
@@ -217,22 +265,22 @@ public static class HostCli
 
         if (headLower is "help" or "-h" or "--help")
         {
-            return ParseHelpCommand(tokens, dataDir) with { ContentRoot = contentRoot };
+            return ParseHelpCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
         }
 
         if (headLower is "version" or "-v" or "--version")
         {
-            return ParseVersionCommand(tokens, dataDir) with { ContentRoot = contentRoot };
+            return ParseVersionCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
         }
 
         if (headLower == "admin")
         {
-            return ParseAdminCommand(tokens, dataDir) with { ContentRoot = contentRoot };
+            return ParseAdminCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
         }
 
         if (headLower == "service")
         {
-            return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot };
+            return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
         }
 
         return new HostCliParseResult(
@@ -240,7 +288,8 @@ public static class HostCli
             HostCliHelpTopic.Root,
             dataDir,
             ErrorMessage: $"未知のコマンドまたはオプション '{head}' です。",
-            ContentRoot: contentRoot);
+            ContentRoot: contentRoot,
+            LogDir: logDir);
     }
 
     /// <summary>
@@ -283,6 +332,197 @@ public static class HostCli
     }
 
     /// <summary>
+    /// [GetWindowsProgramDataDataDirectory] Windows の <c>ProgramData\JinraiFTPD\data</c> パスを返します。
+    /// </summary>
+    /// <param name="commonAppDataPath">テスト用に差し替え可能な CommonApplicationData パス。</param>
+    /// <returns>データディレクトリの絶対パス。</returns>
+    public static string GetWindowsProgramDataDataDirectory(string? commonAppDataPath = null)
+    {
+        string common = !string.IsNullOrWhiteSpace(commonAppDataPath)
+            ? commonAppDataPath
+            : Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (string.IsNullOrWhiteSpace(common))
+        {
+            common = @"C:\ProgramData";
+        }
+
+        return Path.Combine(Path.GetFullPath(common), "JinraiFTPD", "data");
+    }
+
+    /// <summary>
+    /// [GetWindowsProgramDataLogDirectory] Windows の <c>ProgramData\JinraiFTPD\logs</c> パスを返します。
+    /// </summary>
+    /// <param name="commonAppDataPath">テスト用に差し替え可能な CommonApplicationData パス。</param>
+    /// <returns>ログディレクトリの絶対パス。</returns>
+    public static string GetWindowsProgramDataLogDirectory(string? commonAppDataPath = null)
+    {
+        string common = !string.IsNullOrWhiteSpace(commonAppDataPath)
+            ? commonAppDataPath
+            : Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (string.IsNullOrWhiteSpace(common))
+        {
+            common = @"C:\ProgramData";
+        }
+
+        return Path.Combine(Path.GetFullPath(common), "JinraiFTPD", "logs");
+    }
+
+    /// <summary>
+    /// [IsUnderProgramFiles] 指定されたディレクトリが Windows の <c>Program Files</c> または <c>Program Files (x86)</c> 配下かどうかを境界一致で判定します。
+    /// </summary>
+    /// <param name="directoryPath">判定対象の実行ディレクトリパス。</param>
+    /// <param name="programFilesPath">テスト用に差し替え可能な ProgramFiles パス。</param>
+    /// <param name="programFilesX86Path">テスト用に差し替え可能な ProgramFilesX86 パス。</param>
+    /// <returns><c>Program Files</c> 配下の場合は true、それ以外は false。</returns>
+    public static bool IsUnderProgramFiles(
+        string? directoryPath,
+        string? programFilesPath = null,
+        string? programFilesX86Path = null)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return false;
+        }
+
+        string candidate = EnsureTrailingSeparator(Path.GetFullPath(directoryPath));
+        string pf = programFilesPath ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pfx86 = programFilesX86Path ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        return IsSameOrSubDirectory(candidate, pf) || IsSameOrSubDirectory(candidate, pfx86);
+    }
+
+    /// <summary>
+    /// [ShouldUseWindowsProgramDataDefault] Windows サービス稼働中または Program Files 配下起動のため ProgramData 既定を使用すべきか判定します。
+    /// </summary>
+    /// <param name="isWindows">Windows OS であるか。</param>
+    /// <param name="isWindowsService">Windows サービスとして稼働しているか。</param>
+    /// <param name="baseDirectory">アプリケーションの実行ディレクトリ。</param>
+    /// <param name="programFilesPath">テスト用に差し替え可能な ProgramFiles パス。</param>
+    /// <param name="programFilesX86Path">テスト用に差し替え可能な ProgramFilesX86 パス。</param>
+    /// <returns><c>ProgramData\JinraiFTPD</c> を既定とすべき場合は true。</returns>
+    public static bool ShouldUseWindowsProgramDataDefault(
+        bool isWindows,
+        bool isWindowsService,
+        string? baseDirectory = null,
+        string? programFilesPath = null,
+        string? programFilesX86Path = null)
+    {
+        if (!isWindows)
+        {
+            return false;
+        }
+
+        if (isWindowsService)
+        {
+            return true;
+        }
+
+        string resolvedBase = string.IsNullOrWhiteSpace(baseDirectory)
+            ? AppContext.BaseDirectory
+            : baseDirectory;
+        return IsUnderProgramFiles(resolvedBase, programFilesPath, programFilesX86Path);
+    }
+
+    /// <summary>
+    /// [ResolveRuntimeDirectories] CLI 引数・環境変数・OS/サービス稼働状況・実行ディレクトリから最終的なデータおよびログディレクトリを優先順位に従って決定します。
+    /// </summary>
+    /// <param name="cliDataDir">CLI の <c>--data-dir</c> 指定値。</param>
+    /// <param name="cliLogDir">CLI の <c>--log-dir</c> 指定値。</param>
+    /// <param name="isWindowsService">Windows サービスとして稼働中か。</param>
+    /// <param name="contentRoot">ポータブル時の基準ディレクトリ。</param>
+    /// <param name="appBaseDirectory">実行ファイル配置ディレクトリ（省略時は <see cref="AppContext.BaseDirectory"/>）。</param>
+    /// <param name="isWindowsOverride">テスト用 Windows 判定上書き。</param>
+    /// <param name="envDataDirOverride">テスト用 <c>JINRAIFTPD_DATA_DIR</c> 上書き。</param>
+    /// <param name="envLogDirOverride">テスト用 <c>JINRAIFTPD_LOG_DIR</c> 上書き。</param>
+    /// <param name="commonAppDataOverride">テスト用 CommonApplicationData パス上書き。</param>
+    /// <param name="programFilesOverride">テスト用 ProgramFiles パス上書き。</param>
+    /// <param name="programFilesX86Override">テスト用 ProgramFilesX86 パス上書き。</param>
+    /// <returns>解決済み DataDirectory、LogDirectory、および ProgramData 既定適用フラグ。</returns>
+    public static (string DataDirectory, string LogDirectory, bool UsesProgramDataDefault) ResolveRuntimeDirectories(
+        string? cliDataDir,
+        string? cliLogDir,
+        bool isWindowsService,
+        string? contentRoot = null,
+        string? appBaseDirectory = null,
+        bool? isWindowsOverride = null,
+        string? envDataDirOverride = null,
+        string? envLogDirOverride = null,
+        string? commonAppDataOverride = null,
+        string? programFilesOverride = null,
+        string? programFilesX86Override = null)
+    {
+        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        string baseDir = string.IsNullOrWhiteSpace(appBaseDirectory)
+            ? AppContext.BaseDirectory
+            : appBaseDirectory;
+        string portableBase = !string.IsNullOrWhiteSpace(contentRoot)
+            ? Path.GetFullPath(contentRoot)
+            : Path.GetFullPath(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        bool useProgramData = ShouldUseWindowsProgramDataDefault(
+            isWindows,
+            isWindowsService,
+            baseDir,
+            programFilesOverride,
+            programFilesX86Override);
+
+        string? envDataDir = envDataDirOverride ?? Environment.GetEnvironmentVariable(DataDirEnvVarName);
+        string? envLogDir = envLogDirOverride ?? Environment.GetEnvironmentVariable(LogDirEnvVarName);
+
+        string resolvedDataDir = !string.IsNullOrWhiteSpace(cliDataDir)
+            ? Path.GetFullPath(cliDataDir)
+            : (!string.IsNullOrWhiteSpace(envDataDir)
+                ? Path.GetFullPath(envDataDir.Trim())
+                : (useProgramData
+                    ? GetWindowsProgramDataDataDirectory(commonAppDataOverride)
+                    : Path.Combine(portableBase, "data")));
+
+        string resolvedLogDir = !string.IsNullOrWhiteSpace(cliLogDir)
+            ? Path.GetFullPath(cliLogDir)
+            : (!string.IsNullOrWhiteSpace(envLogDir)
+                ? Path.GetFullPath(envLogDir.Trim())
+                : (useProgramData
+                    ? GetWindowsProgramDataLogDirectory(commonAppDataOverride)
+                    : Path.Combine(portableBase, "logs")));
+
+        return (resolvedDataDir, resolvedLogDir, useProgramData);
+    }
+
+    /// <summary>
+    /// [ResolveConfiguredLogDirectory] DB 設定上の <c>logDirectory</c> 文字列を、既定 <c>logs</c> の場合は起動時解決先へマッピングして絶対パス化します。
+    /// </summary>
+    /// <param name="configuredLogDirectory">DB 設定に保存されたログディレクトリ文字列。</param>
+    /// <param name="effectiveLogDir">CLI・環境変数・ProgramData/Portable ルールで解決済みの既定ログディレクトリ。</param>
+    /// <param name="contentRoot">通常の基準コンテンツルート。</param>
+    /// <returns>ファイルロガーへ渡す絶対ログディレクトリパス。</returns>
+    public static string ResolveConfiguredLogDirectory(
+        string? configuredLogDirectory,
+        string effectiveLogDir,
+        string contentRoot)
+    {
+        if (string.IsNullOrWhiteSpace(configuredLogDirectory))
+        {
+            return Path.GetFullPath(effectiveLogDir);
+        }
+
+        string trimmed = configuredLogDirectory.Trim();
+        if (string.Equals(trimmed, "logs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "./logs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, @".\logs", StringComparison.OrdinalIgnoreCase))
+        {
+            return Path.GetFullPath(effectiveLogDir);
+        }
+
+        if (Path.IsPathRooted(trimmed))
+        {
+            return Path.GetFullPath(trimmed);
+        }
+
+        string parentBase = Path.GetDirectoryName(Path.GetFullPath(effectiveLogDir)) ?? Path.GetFullPath(contentRoot);
+        return Path.GetFullPath(trimmed, parentBase);
+    }
+
+    /// <summary>
     /// [ResolveEffectiveDataDirectory] CLI 引数と規定ディレクトリから実際に使用するデータディレクトリ（絶対パス）を解決します。
     /// </summary>
     /// <param name="cliDataDir"><see cref="HostCliParseResult.DataDir"/> で指定されたパス。未指定時は null。</param>
@@ -295,10 +535,38 @@ public static class HostCli
             return Path.GetFullPath(cliDataDir);
         }
 
+        string? envDataDir = Environment.GetEnvironmentVariable(DataDirEnvVarName);
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+        {
+            return Path.GetFullPath(envDataDir.Trim());
+        }
+
+        if (ShouldUseWindowsProgramDataDefault(OperatingSystem.IsWindows(), false, AppContext.BaseDirectory))
+        {
+            return GetWindowsProgramDataDataDirectory();
+        }
+
         string effectiveBase = string.IsNullOrWhiteSpace(baseDirectory)
             ? Directory.GetCurrentDirectory()
             : baseDirectory;
         return Path.GetFullPath("data", effectiveBase);
+    }
+
+    private static bool IsSameOrSubDirectory(string candidateWithTrailingSep, string? rootPath)
+    {
+        if (string.IsNullOrWhiteSpace(rootPath))
+        {
+            return false;
+        }
+
+        string normalizedRoot = EnsureTrailingSeparator(Path.GetFullPath(rootPath));
+        return candidateWithTrailingSep.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string EnsureTrailingSeparator(string path)
+    {
+        string trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return trimmed + Path.DirectorySeparatorChar;
     }
 
     /// <summary>
@@ -406,7 +674,7 @@ public static class HostCli
             case HostCliHelpTopic.Service:
                 sb.AppendLine("Usage:");
                 sb.AppendLine("  JinraiFTPD.Host.exe service status");
-                sb.AppendLine("  JinraiFTPD.Host.exe service install [--data-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe service install [--data-dir <パス>] [--log-dir <パス>]");
                 sb.AppendLine("  JinraiFTPD.Host.exe service uninstall");
                 sb.AppendLine("  JinraiFTPD.Host.exe service start");
                 sb.AppendLine("  JinraiFTPD.Host.exe service stop");
@@ -423,7 +691,7 @@ public static class HostCli
                 sb.AppendLine("JinraiFTPD (JinraiFTPD.Host) CLI");
                 sb.AppendLine();
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe [--contentRoot <パス>] [--data-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe [--contentRoot <パス>] [--data-dir <パス>] [--log-dir <パス>]");
                 sb.AppendLine("  JinraiFTPD.Host.exe <command> [options]");
                 sb.AppendLine();
                 sb.AppendLine("Commands:");
@@ -438,6 +706,7 @@ public static class HostCli
                 sb.AppendLine("Global Options:");
                 sb.AppendLine("  --contentRoot <パス>  設定ファイル・wwwroot を解決する基準ディレクトリを指定");
                 sb.AppendLine("  --data-dir <パス>     DB・証明書・トークンを格納するデータディレクトリを上書き指定（相対パスは絶対パスへ正規化）");
+                sb.AppendLine("  --log-dir <パス>      アクセス/システムログ出力先ディレクトリを上書き指定");
                 sb.AppendLine("  -h, --help            このヘルプを表示（各サブコマンド後ろでの指定も可）");
                 sb.AppendLine("  -v, --version         バージョン情報を表示");
                 break;
@@ -569,7 +838,8 @@ public static class HostCli
                     parsed.DataDir,
                     outWriter,
                     errWriter,
-                    ct);
+                    ct,
+                    parsed.LogDir);
 
             default:
                 return 0;

@@ -96,10 +96,12 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("PrivilegesRequired=admin");
         iss.Should().Contain("OutputBaseFilename=JinraiFTPD-Setup-v{#AppVersion}");
         iss.Should().Contain("PrepareToInstall");
-        iss.Should().Contain("service install");
+        iss.Should().Contain("service install --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
         iss.Should().Contain("service start");
         iss.Should().Contain("service uninstall");
         iss.Should().Contain("uninsneveruninstall");
+        iss.Should().Contain("Name: \"{commonappdata}\\JinraiFTPD\\data\"; Flags: uninsneveruninstall");
+        iss.Should().Contain("Name: \"{commonappdata}\\JinraiFTPD\\logs\"; Flags: uninsneveruninstall");
 
         string service = File.ReadAllText(Path.Combine(repoRoot, "packaging", "jinraiftpd.service"));
         service.Should().Contain("Type=notify");

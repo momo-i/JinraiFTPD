@@ -139,13 +139,15 @@ public sealed class OsServiceManager
     /// <param name="stdout">標準出力先。</param>
     /// <param name="stderr">標準エラー出力先。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="logDir">任意の <c>--log-dir</c> 上書きパス。</param>
     /// <returns>終了コード（0: 成功 / 1: 失敗）。</returns>
     public async Task<int> ExecuteAsync(
         HostCliMode mode,
         string? dataDir,
         TextWriter stdout,
         TextWriter stderr,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? logDir = null)
     {
         if (!_isWindows() && !_isLinux())
         {
@@ -167,8 +169,8 @@ public sealed class OsServiceManager
         }
 
         return _isWindows()
-            ? await ExecuteWindowsActionAsync(mode, dataDir, stdout, stderr, ct)
-            : await ExecuteLinuxActionAsync(mode, dataDir, stdout, stderr, ct);
+            ? await ExecuteWindowsActionAsync(mode, dataDir, logDir, stdout, stderr, ct)
+            : await ExecuteLinuxActionAsync(mode, dataDir, logDir, stdout, stderr, ct);
     }
 
     /// <summary>
@@ -220,7 +222,8 @@ public sealed class OsServiceManager
     public static string BuildSystemdUnitContent(
         string hostExecutablePath,
         string? dataDir,
-        string? workingDirectory = null)
+        string? workingDirectory = null,
+        string? logDir = null)
     {
         string exe = Path.GetFullPath(hostExecutablePath);
         string workDir = !string.IsNullOrWhiteSpace(workingDirectory)
@@ -244,6 +247,15 @@ public sealed class OsServiceManager
             if (!rwPaths.Contains(normData, StringComparer.Ordinal))
             {
                 rwPaths.Add(normData);
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(logDir))
+        {
+            string normLog = Path.GetFullPath(logDir);
+            execStartBuilder.Append(" --log-dir ").Append(normLog);
+            if (!rwPaths.Contains(normLog, StringComparer.Ordinal))
+            {
+                rwPaths.Add(normLog);
             }
         }
 
@@ -285,19 +297,29 @@ public sealed class OsServiceManager
     /// [BuildWindowsBinPath] Windows サービス登録用の <c>binPath</c> コマンドライン文字列を構築します。
     /// </summary>
     /// <param name="hostExecutablePath"><c>JinraiFTPD.Host.exe</c> の絶対パス。</param>
-    /// <param name="dataDir">任意の <c>--data-dir</c> パス。</param>
+    /// <param name="dataDir">任意の <c>--data-dir</c> パス（未指定時は <c>ProgramData\JinraiFTPD\data</c>）。</param>
+    /// <param name="logDir">任意の <c>--log-dir</c> パス（未指定時は <c>ProgramData\JinraiFTPD\logs</c>）。</param>
+    /// <param name="commonAppDataOverride">テスト用に差し替え可能な CommonApplicationData パス。</param>
     /// <returns>引用符エスケープ済みの <c>binPath</c> 値。</returns>
-    public static string BuildWindowsBinPath(string hostExecutablePath, string? dataDir)
+    public static string BuildWindowsBinPath(
+        string hostExecutablePath,
+        string? dataDir,
+        string? logDir = null,
+        string? commonAppDataOverride = null)
     {
         string exe = Path.GetFullPath(hostExecutablePath);
         string contentRoot = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory.TrimEnd('\\');
+        string effectiveDataDir = !string.IsNullOrWhiteSpace(dataDir)
+            ? Path.GetFullPath(dataDir)
+            : HostCli.GetWindowsProgramDataDataDirectory(commonAppDataOverride);
+        string effectiveLogDir = !string.IsNullOrWhiteSpace(logDir)
+            ? Path.GetFullPath(logDir)
+            : HostCli.GetWindowsProgramDataLogDirectory(commonAppDataOverride);
+
         var sb = new StringBuilder();
         sb.Append('"').Append(exe).Append("\" --contentRoot \"").Append(contentRoot).Append('"');
-        if (!string.IsNullOrWhiteSpace(dataDir))
-        {
-            sb.Append(" --data-dir \"").Append(Path.GetFullPath(dataDir)).Append('"');
-        }
-
+        sb.Append(" --data-dir \"").Append(effectiveDataDir).Append('"');
+        sb.Append(" --log-dir \"").Append(effectiveLogDir).Append('"');
         return sb.ToString();
     }
 
@@ -340,6 +362,7 @@ public sealed class OsServiceManager
     private async Task<int> ExecuteWindowsActionAsync(
         HostCliMode mode,
         string? dataDir,
+        string? logDir,
         TextWriter stdout,
         TextWriter stderr,
         CancellationToken ct)
@@ -349,7 +372,7 @@ public sealed class OsServiceManager
             case HostCliMode.ServiceInstall:
             {
                 string hostExe = _hostExecutableResolver();
-                string binPath = BuildWindowsBinPath(hostExe, dataDir);
+                string binPath = BuildWindowsBinPath(hostExe, dataDir, logDir);
                 OsServiceCommandResult existing = await _runner.RunAsync("sc.exe", ["query", WindowsServiceName], ct);
                 string verb = existing.ExitCode == 0 ? "config" : "create";
                 OsServiceCommandResult createOrConfig = await _runner.RunAsync(
@@ -436,6 +459,7 @@ public sealed class OsServiceManager
     private async Task<int> ExecuteLinuxActionAsync(
         HostCliMode mode,
         string? dataDir,
+        string? logDir,
         TextWriter stdout,
         TextWriter stderr,
         CancellationToken ct)
@@ -445,7 +469,7 @@ public sealed class OsServiceManager
             case HostCliMode.ServiceInstall:
             {
                 string hostExe = _hostExecutableResolver();
-                string unitContent = BuildSystemdUnitContent(hostExe, dataDir);
+                string unitContent = BuildSystemdUnitContent(hostExe, dataDir, logDir: logDir);
                 string? parent = Path.GetDirectoryName(LinuxUnitFilePath);
                 if (!string.IsNullOrWhiteSpace(parent) && !Directory.Exists(parent))
                 {

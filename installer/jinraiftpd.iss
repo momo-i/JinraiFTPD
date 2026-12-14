@@ -77,6 +77,8 @@ Name: "desktopicon"; Description: "{cm:TaskCreateDesktopIcon}"; Components: desk
 
 [Dirs]
 Name: "{commonappdata}\JinraiFTPD"; Flags: uninsneveruninstall
+Name: "{commonappdata}\JinraiFTPD\data"; Flags: uninsneveruninstall
+Name: "{commonappdata}\JinraiFTPD\logs"; Flags: uninsneveruninstall
 
 [Files]
 Source: "{#ServerSourceDir}\JinraiFTPD.Host.exe"; DestDir: "{app}"; Components: server; Flags: ignoreversion
@@ -91,7 +93,7 @@ Name: "{group}\{cm:UninstallProgram,JinraiFTPD}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install"; Tasks: installservice; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: installservice; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
 Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Tasks: installservice; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Control"""; Tasks: firewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Control"" dir=in action=allow protocol=TCP localport=21,990"; Tasks: firewall; Flags: runhidden waituntilterminated
