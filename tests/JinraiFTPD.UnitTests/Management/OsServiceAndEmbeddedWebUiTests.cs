@@ -461,6 +461,82 @@ public sealed class OsServiceAndEmbeddedWebUiTests
         defaultBinPath.Should().Contain($"--log-dir \"{expectedPdLogs}\"");
     }
 
+    /// <summary>
+    /// [UT_SVC_008_WindowsServiceStopAndUninstall_PollsUntilStoppedAndWaitsForEngineExit]
+    /// Windows の <c>service stop</c> および <c>service uninstall</c> が <c>STOPPED</c> 状態および
+    /// <c>jinraiftpd-engine</c> プロセス終了を待機してから完了・<c>sc.exe delete</c> することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SVC_008_WindowsServiceStopAndUninstall_PollsUntilStoppedAndWaitsForEngineExit()
+    {
+        int queryCount = 0;
+        int enginePollCount = 0;
+        var calls = new List<string>();
+        var runner = new FakeOsCommandRunner(cmd =>
+        {
+            calls.Add(cmd);
+            if (cmd.StartsWith("sc.exe query ", StringComparison.Ordinal))
+            {
+                queryCount++;
+                return queryCount switch
+                {
+                    1 => new OsServiceCommandResult(0, "        STATE              : 4  RUNNING", string.Empty),
+                    2 => new OsServiceCommandResult(0, "        STATE              : 3  STOP_PENDING", string.Empty),
+                    _ => new OsServiceCommandResult(0, "        STATE              : 1  STOPPED", string.Empty),
+                };
+            }
+
+            return new OsServiceCommandResult(0, string.Empty, string.Empty);
+        });
+
+        var mgr = new OsServiceManager(
+            runner: runner,
+            isWindows: () => true,
+            isLinux: () => false,
+            isElevated: () => true,
+            delayAsync: (_, _) => Task.CompletedTask,
+            isProcessRunning: _ => ++enginePollCount < 2,
+            stopTimeout: TimeSpan.FromSeconds(15),
+            engineExitTimeout: TimeSpan.FromSeconds(5));
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        int uninstallExit = await mgr.ExecuteAsync(HostCliMode.ServiceUninstall, null, stdout, stderr);
+        uninstallExit.Should().Be(0, stderr.ToString());
+
+        int stopIdx = calls.FindIndex(c => c == "sc.exe stop JinraiFTPD");
+        int lastStoppedQueryIdx = calls.FindLastIndex(c => c == "sc.exe query JinraiFTPD");
+        int deleteIdx = calls.FindIndex(c => c == "sc.exe delete JinraiFTPD");
+        stopIdx.Should().BeGreaterThanOrEqualTo(0);
+        lastStoppedQueryIdx.Should().BeGreaterThan(stopIdx);
+        deleteIdx.Should().BeGreaterThan(lastStoppedQueryIdx);
+        enginePollCount.Should().BeGreaterThanOrEqualTo(2);
+
+        // service stop も STOP_PENDING -> STOPPED までポーリング待機すること
+        queryCount = 0;
+        calls.Clear();
+        int stopExit = await mgr.ExecuteAsync(HostCliMode.ServiceStop, null, stdout, stderr);
+        stopExit.Should().Be(0, stderr.ToString());
+        calls.Count(c => c == "sc.exe query JinraiFTPD").Should().BeGreaterThanOrEqualTo(3);
+
+        // 停止タイムアウト時は失敗コード 1 を返すこと
+        var stuckRunner = new FakeOsCommandRunner(cmd =>
+            cmd.StartsWith("sc.exe query ", StringComparison.Ordinal)
+                ? new OsServiceCommandResult(0, "        STATE              : 3  STOP_PENDING", string.Empty)
+                : new OsServiceCommandResult(0, string.Empty, string.Empty));
+        var timeoutMgr = new OsServiceManager(
+            runner: stuckRunner,
+            isWindows: () => true,
+            isLinux: () => false,
+            isElevated: () => true,
+            delayAsync: (_, _) => Task.CompletedTask,
+            isProcessRunning: _ => false,
+            stopTimeout: TimeSpan.FromSeconds(1),
+            engineExitTimeout: TimeSpan.FromSeconds(1));
+        int timeoutExit = await timeoutMgr.ExecuteAsync(HostCliMode.ServiceStop, null, stdout, stderr);
+        timeoutExit.Should().Be(1);
+    }
+
     private sealed class FakeOsCommandRunner(Func<string, OsServiceCommandResult> responder) : IOsServiceCommandRunner
     {
         public List<(string FileName, string[] Args)> Calls { get; } = [];

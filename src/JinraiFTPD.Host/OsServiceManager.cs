@@ -99,6 +99,10 @@ public sealed class OsServiceManager
     private readonly Func<string, bool> _fileExists;
     private readonly Action<string, string> _writeAllTextLf;
     private readonly Action<string> _deleteFile;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+    private readonly Func<string, bool> _isProcessRunning;
+    private readonly TimeSpan _stopTimeout;
+    private readonly TimeSpan _engineExitTimeout;
 
     /// <summary>
     /// [OsServiceManager] 規定またはテスト差し替え依存関係を用いてインスタンスを初期化します。
@@ -111,6 +115,10 @@ public sealed class OsServiceManager
     /// <param name="fileExists">ファイル存在確認デリゲート。</param>
     /// <param name="writeAllTextLf">LF 改行でのファイル書き出しデリゲート。</param>
     /// <param name="deleteFile">ファイル削除デリゲート。</param>
+    /// <param name="delayAsync">テスト用に差し替え可能な非同期待機デリゲート。</param>
+    /// <param name="isProcessRunning">指定プロセス名の実行状態判定デリゲート。</param>
+    /// <param name="stopTimeout">サービス停止待機の最大タイムアウト。</param>
+    /// <param name="engineExitTimeout">エンジンプロセス終了待機の最大タイムアウト。</param>
     public OsServiceManager(
         IOsServiceCommandRunner? runner = null,
         Func<bool>? isWindows = null,
@@ -119,7 +127,11 @@ public sealed class OsServiceManager
         Func<string>? hostExecutableResolver = null,
         Func<string, bool>? fileExists = null,
         Action<string, string>? writeAllTextLf = null,
-        Action<string>? deleteFile = null)
+        Action<string>? deleteFile = null,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+        Func<string, bool>? isProcessRunning = null,
+        TimeSpan? stopTimeout = null,
+        TimeSpan? engineExitTimeout = null)
     {
         _runner = runner ?? new ProcessOsServiceCommandRunner();
         _isWindows = isWindows ?? OperatingSystem.IsWindows;
@@ -129,6 +141,10 @@ public sealed class OsServiceManager
         _fileExists = fileExists ?? File.Exists;
         _writeAllTextLf = writeAllTextLf ?? WriteUtf8NoBomLf;
         _deleteFile = deleteFile ?? File.Delete;
+        _delayAsync = delayAsync ?? Task.Delay;
+        _isProcessRunning = isProcessRunning ?? IsProcessActiveByName;
+        _stopTimeout = stopTimeout ?? TimeSpan.FromSeconds(15);
+        _engineExitTimeout = engineExitTimeout ?? TimeSpan.FromSeconds(5);
     }
 
     /// <summary>
@@ -409,13 +425,33 @@ public sealed class OsServiceManager
                 OsServiceCommandResult existing = await _runner.RunAsync("sc.exe", ["query", WindowsServiceName], ct);
                 if (existing.ExitCode != 0)
                 {
+                    await WaitForEngineProcessExitAsync(ct);
                     await stdout.WriteLineAsync($"Windows サービス '{WindowsServiceName}' は既に未登録です。");
                     return 0;
                 }
 
-                await _runner.RunAsync("sc.exe", ["stop", WindowsServiceName], ct);
+                string currentState = ParseWindowsScState(existing.StandardOutput);
+                if (!string.Equals(currentState, "Stopped", StringComparison.OrdinalIgnoreCase))
+                {
+                    OsServiceCommandResult stopRes = await _runner.RunAsync("sc.exe", ["stop", WindowsServiceName], ct);
+                    if (stopRes.ExitCode is not (0 or 1062))
+                    {
+                        await stderr.WriteLineAsync($"Windows サービスの停止要求に失敗しました: {CombineOutput(stopRes)}");
+                        return 1;
+                    }
+
+                    bool stopped = await WaitForWindowsServiceStoppedAsync(ct);
+                    if (!stopped)
+                    {
+                        await stderr.WriteLineAsync($"Windows サービス '{WindowsServiceName}' の停止待機がタイムアウトしました。");
+                        return 1;
+                    }
+                }
+
+                await WaitForEngineProcessExitAsync(ct);
+
                 OsServiceCommandResult del = await _runner.RunAsync("sc.exe", ["delete", WindowsServiceName], ct);
-                if (del.ExitCode != 0)
+                if (del.ExitCode is not (0 or 1060))
                 {
                     await stderr.WriteLineAsync($"Windows サービスの登録解除に失敗しました: {CombineOutput(del)}");
                     return 1;
@@ -440,13 +476,37 @@ public sealed class OsServiceManager
 
             case HostCliMode.ServiceStop:
             {
+                OsServiceCommandResult preQuery = await _runner.RunAsync("sc.exe", ["query", WindowsServiceName], ct);
+                if (preQuery.ExitCode == 0
+                    && string.Equals(ParseWindowsScState(preQuery.StandardOutput), "Stopped", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WaitForEngineProcessExitAsync(ct);
+                    await stdout.WriteLineAsync($"Windows サービス '{WindowsServiceName}' は既に停止しています。");
+                    return 0;
+                }
+
                 OsServiceCommandResult res = await _runner.RunAsync("sc.exe", ["stop", WindowsServiceName], ct);
+                if (res.ExitCode == 1062)
+                {
+                    await WaitForEngineProcessExitAsync(ct);
+                    await stdout.WriteLineAsync($"Windows サービス '{WindowsServiceName}' は既に停止しています。");
+                    return 0;
+                }
+
                 if (res.ExitCode != 0)
                 {
                     await stderr.WriteLineAsync($"Windows サービスの停止に失敗しました: {CombineOutput(res)}");
                     return 1;
                 }
 
+                bool stopped = await WaitForWindowsServiceStoppedAsync(ct);
+                if (!stopped)
+                {
+                    await stderr.WriteLineAsync($"Windows サービス '{WindowsServiceName}' の停止待機がタイムアウトしました。");
+                    return 1;
+                }
+
+                await WaitForEngineProcessExitAsync(ct);
                 await stdout.WriteLineAsync($"Windows サービス '{WindowsServiceName}' を停止しました。");
                 return 0;
             }
@@ -537,6 +597,72 @@ public sealed class OsServiceManager
 
             default:
                 return 1;
+        }
+    }
+
+    private async Task<bool> WaitForWindowsServiceStoppedAsync(CancellationToken ct)
+    {
+        TimeSpan pollInterval = TimeSpan.FromMilliseconds(500);
+        int maxAttempts = Math.Max(1, (int)Math.Ceiling(_stopTimeout.TotalMilliseconds / pollInterval.TotalMilliseconds));
+
+        for (int i = 0; i < maxAttempts; i++)
+        {
+            OsServiceCommandResult query = await _runner.RunAsync("sc.exe", ["query", WindowsServiceName], ct);
+            if (query.ExitCode != 0)
+            {
+                return true;
+            }
+
+            string state = ParseWindowsScState(query.StandardOutput);
+            if (string.Equals(state, "Stopped", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (i + 1 < maxAttempts)
+            {
+                await _delayAsync(pollInterval, ct);
+            }
+        }
+
+        return false;
+    }
+
+    private async Task WaitForEngineProcessExitAsync(CancellationToken ct)
+    {
+        TimeSpan pollInterval = TimeSpan.FromMilliseconds(250);
+        int maxAttempts = Math.Max(1, (int)Math.Ceiling(_engineExitTimeout.TotalMilliseconds / pollInterval.TotalMilliseconds));
+
+        for (int i = 0; i < maxAttempts; i++)
+        {
+            if (!_isProcessRunning("jinraiftpd-engine"))
+            {
+                return;
+            }
+
+            if (i + 1 < maxAttempts)
+            {
+                await _delayAsync(pollInterval, ct);
+            }
+        }
+    }
+
+    private static bool IsProcessActiveByName(string processName)
+    {
+        try
+        {
+            Process[] procs = Process.GetProcessesByName(processName);
+            bool any = procs.Length > 0;
+            foreach (Process p in procs)
+            {
+                p.Dispose();
+            }
+
+            return any;
+        }
+        catch
+        {
+            return false;
         }
     }
 

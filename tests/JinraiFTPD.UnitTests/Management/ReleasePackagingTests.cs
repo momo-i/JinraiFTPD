@@ -95,7 +95,15 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("DefaultDirName={autopf}\\JinraiFTPD");
         iss.Should().Contain("PrivilegesRequired=admin");
         iss.Should().Contain("OutputBaseFilename=JinraiFTPD-Setup-v{#AppVersion}");
+        iss.Should().Contain("CloseApplications=yes");
+        iss.Should().Contain("CloseApplicationsFilter=*.exe");
         iss.Should().Contain("PrepareToInstall");
+        iss.Should().Contain("CurUninstallStepChanged");
+        iss.Should().Contain("usUninstall");
+        iss.Should().Contain("StopAndTerminateJinraiProcesses");
+        iss.Should().Contain("KillResidualProcess('JinraiFTPD.Host.exe')");
+        iss.Should().Contain("KillResidualProcess('jinraiftpd-engine.exe')");
+        iss.Should().Contain("KillResidualProcess('JinraiFTPD.Desktop.exe')");
         iss.Should().Contain("service install --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
         iss.Should().Contain("service start");
         iss.Should().Contain("service uninstall");

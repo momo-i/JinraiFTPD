@@ -39,6 +39,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+CloseApplicationsFilter=*.exe
 RestartApplications=no
 
 [Languages]
@@ -143,6 +144,7 @@ var
   hSvc: THandle;
   Status: TServiceStatus;
   Retries: Integer;
+  ResultCode: Integer;
 begin
   Result := True;
   hSCM := OpenSCManagerW('', '', SC_MANAGER_CONNECT);
@@ -161,13 +163,16 @@ begin
       if Status.dwCurrentState = SERVICE_STOPPED then
         Exit;
 
-      if Status.dwCurrentState = SERVICE_RUNNING then
+      if (Status.dwCurrentState = SERVICE_RUNNING) or (Status.dwCurrentState <> SERVICE_STOP_PENDING) then
       begin
-        ControlService(hSvc, SERVICE_CONTROL_STOP, Status);
+        if not ControlService(hSvc, SERVICE_CONTROL_STOP, Status) then
+        begin
+          Exec(ExpandConstant('{sys}\sc.exe'), 'stop "' + ServiceName + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+        end;
       end;
 
       Retries := 0;
-      while Retries < 120 do
+      while Retries < 30 do
       begin
         if not QueryServiceStatus(hSvc, Status) then
           Break;
@@ -189,11 +194,45 @@ begin
   end;
 end;
 
+procedure KillResidualProcess(const ImageName: string);
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function StopAndTerminateJinraiProcesses(const DeleteService: Boolean): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := StopJinraiServiceIfRunning('JinraiFTPD');
+
+  // Ensure any lingering worker/child/desktop processes release file locks
+  KillResidualProcess('JinraiFTPD.Host.exe');
+  KillResidualProcess('jinraiftpd-engine.exe');
+  KillResidualProcess('JinraiFTPD.Desktop.exe');
+  Sleep(1000);
+
+  if DeleteService then
+  begin
+    Exec(ExpandConstant('{sys}\sc.exe'), 'delete JinraiFTPD', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(500);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if not StopJinraiServiceIfRunning('JinraiFTPD') then
+  if not StopAndTerminateJinraiProcesses(False) then
   begin
-    Result := 'Existing JinraiFTPD Windows Service could not be stopped within 60 seconds. Please stop the service manually and retry.';
+    Result := 'Existing JinraiFTPD Windows Service could not be stopped within 15 seconds. Please stop the service manually and retry.';
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    StopAndTerminateJinraiProcesses(True);
   end;
 end;
