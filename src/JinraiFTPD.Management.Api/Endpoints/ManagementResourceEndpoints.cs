@@ -60,6 +60,9 @@ public static class ManagementResourceEndpoints
             SettingEntity? genSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             ISessionManager? sessions = http.RequestServices.GetService<ISessionManager>();
+            ISystemServiceStatusProvider? svcProvider = http.RequestServices.GetService<ISystemServiceStatusProvider>();
+            SystemServiceStatusSnapshot svcStatus = svcProvider?.GetStatus()
+                ?? new SystemServiceStatusSnapshot("Console", false, OperatingSystem.IsWindows() ? "JinraiFTPD" : "jinraiftpd");
             EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
             int activeConn = Math.Max(eng?.ActiveConnections ?? 0, sessions?.GetActiveSessions().Count ?? 0);
 
@@ -69,7 +72,10 @@ public static class ManagementResourceEndpoints
                 ActiveConnections: activeConn,
                 ActiveTransfers: eng?.ActiveTransfers ?? 0,
                 MemoryBytes: eng is { MemoryRssBytes: > 0 } ? eng.MemoryRssBytes : GC.GetTotalMemory(false),
-                ConfigGeneration: genSetting?.Generation ?? 1));
+                ConfigGeneration: genSetting?.Generation ?? 1,
+                HostingMode: svcStatus.HostingMode,
+                IsServiceInstalled: svcStatus.IsServiceInstalled,
+                ServiceName: svcStatus.ServiceName));
         });
 
         group.MapGet("/system/info", (HttpContext http) =>

@@ -5296,6 +5296,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         });
 
         await LoadMaintenanceStatusInternalAsync(ct);
+        await LoadOsServiceStatusInternalAsync(ct);
     });
 
     /// <summary>

@@ -1,0 +1,347 @@
+// ============================================================================
+// ファイル名 : OsServiceAndEmbeddedWebUiTests.cs
+// 機能概要   : Windows サービス/systemd CLI・ユニット生成・動作モードAPI・wwwroot埋め込みフォールバック・Desktopサービス管理の単体テスト
+// 作成者     : momo-i
+// 作成日     : 2026-12-14
+// 更新日     : 2026-12-14
+// ============================================================================
+
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using JinraiFTPD.Desktop.Services;
+using JinraiFTPD.Desktop.ViewModels;
+using JinraiFTPD.Host;
+using JinraiFTPD.Infrastructure.Persistence;
+using JinraiFTPD.Management.Api;
+using JinraiFTPD.Management.Api.Auth;
+using JinraiFTPD.Management.Api.Models;
+using JinraiFTPD.Management.Api.Security;
+using JinraiFTPD.Management.Api.Services;
+
+namespace JinraiFTPD.UnitTests.Management;
+
+/// <summary>
+/// [OsServiceAndEmbeddedWebUiTests] サービス管理 CLI・systemd ユニット生成・ハイブリッド wwwroot 配信・動作モード API・Desktop 操作を検証します。
+/// </summary>
+public sealed class OsServiceAndEmbeddedWebUiTests
+{
+    /// <summary>
+    /// [UT_SVC_001_HostCli_ParsesServiceCommandsAndContentRoot]
+    /// <c>service status|install|uninstall|start|stop</c> および <c>--contentRoot</c> / <c>--data-dir</c> 引数解析を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_SVC_001_HostCli_ParsesServiceCommandsAndContentRoot()
+    {
+        HostCliParseResult rStatus = HostCli.Parse(["service", "status"], @"D:\base");
+        rStatus.Mode.Should().Be(HostCliMode.ServiceStatus);
+
+        HostCliParseResult rInstall = HostCli.Parse(["service", "install", "--data-dir", "custom-data"], @"D:\base");
+        rInstall.Mode.Should().Be(HostCliMode.ServiceInstall);
+        rInstall.DataDir.Should().Be(Path.GetFullPath("custom-data", @"D:\base"));
+
+        HostCli.Parse(["service", "uninstall"]).Mode.Should().Be(HostCliMode.ServiceUninstall);
+        HostCli.Parse(["service", "start"]).Mode.Should().Be(HostCliMode.ServiceStart);
+        HostCli.Parse(["service", "stop"]).Mode.Should().Be(HostCliMode.ServiceStop);
+        HostCli.Parse(["service", "--help"]).Mode.Should().Be(HostCliMode.Help);
+        HostCli.Parse(["service"]).Mode.Should().Be(HostCliMode.Error);
+        HostCli.Parse(["service", "unknown"]).Mode.Should().Be(HostCliMode.Error);
+
+        HostCliParseResult rRoot = HostCli.Parse(["--contentRoot", "srvroot", "--data-dir=mydata"], @"D:\base");
+        rRoot.Mode.Should().Be(HostCliMode.RunServer);
+        rRoot.ContentRoot.Should().Be(Path.GetFullPath("srvroot", @"D:\base"));
+        rRoot.DataDir.Should().Be(Path.GetFullPath("mydata", @"D:\base"));
+
+        string resolvedServiceRoot = HostCli.ResolveEffectiveContentRoot(null, isServiceHost: true, currentDirectory: @"C:\Windows\System32", baseDirectory: @"D:\JinraiFTPD\");
+        resolvedServiceRoot.Should().Be(Path.GetFullPath(@"D:\JinraiFTPD"));
+    }
+
+    /// <summary>
+    /// [UT_SVC_002_OsServiceManager_RejectsNonElevatedPrivilegeWithJapaneseError]
+    /// 管理者権限(Administrator / root)がない状態で install / uninstall / start / stop を実行した場合に明確な日本語エラーと終了コード 1 を返し、
+    /// status は非特権でも終了コード 0 で成功することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SVC_002_OsServiceManager_RejectsNonElevatedPrivilegeWithJapaneseError()
+    {
+        var runner = new FakeOsCommandRunner(_ => new OsServiceCommandResult(1060, string.Empty, "does not exist"));
+        var mgr = new OsServiceManager(
+            runner: runner,
+            isWindows: () => true,
+            isLinux: () => false,
+            isElevated: () => false);
+
+        using var outStatus = new StringWriter();
+        using var errStatus = new StringWriter();
+        int statusExit = await mgr.ExecuteAsync(HostCliMode.ServiceStatus, null, outStatus, errStatus);
+        statusExit.Should().Be(0);
+        outStatus.ToString().Should().Contain("未登録");
+
+        foreach (HostCliMode mode in new[]
+        {
+            HostCliMode.ServiceInstall,
+            HostCliMode.ServiceUninstall,
+            HostCliMode.ServiceStart,
+            HostCliMode.ServiceStop,
+        })
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int code = await HostCli.ExecuteAsync(
+                new HostCliParseResult(mode),
+                DatabaseProvider.Sqlite,
+                "Data Source=:memory:",
+                stdout: stdout,
+                stderr: stderr,
+                serviceManager: mgr);
+            code.Should().Be(1);
+            stderr.ToString().Should().Contain("管理者権限");
+        }
+    }
+
+    /// <summary>
+    /// [UT_SVC_003_OsServiceManager_GeneratesValidLinuxSystemdUnitWithLf]
+    /// Linux 向け systemd ユニット生成内容（<c>Type=notify</c>、<c>ExecStart</c>、<c>CAP_NET_BIND_SERVICE</c>、厳密な LF 改行）および
+    /// install / uninstall コマンド列を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SVC_003_OsServiceManager_GeneratesValidLinuxSystemdUnitWithLf()
+    {
+        string unit = OsServiceManager.BuildSystemdUnitContent("/opt/jinraiftpd/JinraiFTPD.Host", "/var/lib/jinraiftpd");
+        unit.Should().NotContain("\r", "systemd ユニットは LF 改行で生成される必要があります");
+        unit.Should().Contain("Type=notify");
+        unit.Should().Contain("User=jinraiftpd");
+        unit.Should().Contain("Group=jinraiftpd");
+        unit.Should().Contain("AmbientCapabilities=CAP_NET_BIND_SERVICE");
+        unit.Should().Contain("ProtectSystem=strict");
+        unit.Should().Contain("Restart=always");
+        unit.Should().Contain("--contentRoot");
+        unit.Should().Contain("--data-dir");
+
+        string? writtenPath = null;
+        string? writtenContent = null;
+        string? deletedPath = null;
+        var runner = new FakeOsCommandRunner(_ => new OsServiceCommandResult(0, "active", string.Empty));
+        var linuxMgr = new OsServiceManager(
+            runner: runner,
+            isWindows: () => false,
+            isLinux: () => true,
+            isElevated: () => true,
+            hostExecutableResolver: () => "/opt/jinraiftpd/JinraiFTPD.Host",
+            fileExists: p => string.Equals(p, writtenPath, StringComparison.Ordinal),
+            writeAllTextLf: (p, content) =>
+            {
+                writtenPath = p;
+                writtenContent = content;
+            },
+            deleteFile: p => deletedPath = p);
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        int installCode = await linuxMgr.ExecuteAsync(HostCliMode.ServiceInstall, null, stdout, stderr);
+        installCode.Should().Be(0);
+        writtenPath.Should().Be(OsServiceManager.LinuxUnitFilePath);
+        writtenContent.Should().Contain("Type=notify");
+        runner.Calls.Should().Contain(c => c.FileName == "systemctl" && c.Args.SequenceEqual(new[] { "daemon-reload" }));
+        runner.Calls.Should().Contain(c => c.FileName == "systemctl" && c.Args.SequenceEqual(new[] { "enable", "jinraiftpd" }));
+
+        int uninstallCode = await linuxMgr.ExecuteAsync(HostCliMode.ServiceUninstall, null, stdout, stderr);
+        uninstallCode.Should().Be(0);
+        deletedPath.Should().Be(OsServiceManager.LinuxUnitFilePath);
+        runner.Calls.Should().Contain(c => c.FileName == "systemctl" && c.Args.SequenceEqual(new[] { "disable", "--now", "jinraiftpd" }));
+    }
+
+    /// <summary>
+    /// [UT_SVC_004_HybridWebRootFileProvider_ServesEmbeddedIndexHtmlWhenPhysicalMissing]
+    /// 物理 <c>wwwroot</c> 不在時でも埋め込みリソースから <c>index.html</c> が HTTP 200 で配信され、
+    /// 物理ファイル存在時は物理側が優先されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SVC_004_HybridWebRootFileProvider_ServesEmbeddedIndexHtmlWhenPhysicalMissing()
+    {
+        string missingDir = Path.Combine(Path.GetTempPath(), $"jinraiftpd-no-wwwroot-{Guid.NewGuid():N}");
+        IFileProvider hybridMissing = ManagementApiExtensions.CreateHybridWebRootFileProvider(missingDir);
+        IFileInfo embeddedIndex = hybridMissing.GetFileInfo("index.html");
+        embeddedIndex.Exists.Should().BeTrue("物理 wwwroot が存在しない場合でも埋め込みリソースから index.html を解決できる必要があります");
+
+        string tempPhysDir = Path.Combine(Path.GetTempPath(), $"jinraiftpd-phys-wwwroot-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempPhysDir);
+        try
+        {
+            const string overrideMarker = "<!-- PHYSICAL_OVERRIDE_TEST -->";
+            await File.WriteAllTextAsync(Path.Combine(tempPhysDir, "override-test.html"), overrideMarker, Encoding.UTF8);
+            IFileProvider hybridPhys = ManagementApiExtensions.CreateHybridWebRootFileProvider(tempPhysDir);
+            IFileInfo physOverride = hybridPhys.GetFileInfo("override-test.html");
+            physOverride.Exists.Should().BeTrue();
+            using (var sr = new StreamReader(physOverride.CreateReadStream()))
+            {
+                (await sr.ReadToEndAsync()).Should().Be(overrideMarker);
+            }
+            hybridPhys.GetFileInfo("index.html").Exists.Should().BeTrue("物理側に存在しないファイルも埋め込みフォールバックで解決できる必要があります");
+
+            // WebApplication パイプライン経由で物理不在時にも GET / および GET /index.html が 200 OK を返すことを検証
+            await using var sqlite = new SqliteConnection("Data Source=:memory:");
+            await sqlite.OpenAsync();
+            WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                WebRootPath = missingDir,
+            });
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
+            builder.Services.AddSingleton<ISystemServiceStatusProvider>(_ =>
+                new DefaultSystemServiceStatusProvider("WindowsService", () => true));
+            builder.Services.AddJinraiFtpdManagementApi();
+
+            await using WebApplication app = builder.Build();
+            using (IServiceScope scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                await db.Database.EnsureCreatedAsync();
+            }
+
+            app.UseJinraiFtpdManagementApi();
+            await app.StartAsync();
+
+            using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+            HttpResponseMessage rootResp = await http.GetAsync("/");
+            rootResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            string html = await rootResp.Content.ReadAsStringAsync();
+            html.Should().Contain("<title>JinraiFTPD");
+
+            // UT_SVC_005: GET /api/v1/system/status に hostingMode / isServiceInstalled / serviceName が含まれること
+            var sessions = app.Services.GetRequiredService<ManagementSessionService>();
+            string token = sessions.CreateSession(Guid.CreateVersion7(), "super", ManagementRbac.RoleSuperAdmin).Token;
+            using var statusReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/status");
+            statusReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage statusResp = await http.SendAsync(statusReq);
+            statusResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            SystemStatusResponse? status = await statusResp.Content.ReadFromJsonAsync<SystemStatusResponse>();
+            status.Should().NotBeNull();
+            status!.HostingMode.Should().Be("WindowsService");
+            status.IsServiceInstalled.Should().BeTrue();
+            status.ServiceName.Should().Be(OperatingSystem.IsWindows() ? "JinraiFTPD" : "jinraiftpd");
+        }
+        finally
+        {
+            if (Directory.Exists(tempPhysDir))
+            {
+                Directory.Delete(tempPhysDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_SVC_006_DesktopViewModel_OsServicePanel_LocalAndRemoteGuards]
+    /// Desktop <see cref="MainWindowViewModel"/> がローカル接続時のみ OS サービス操作を有効化し、リモート接続時は無効化すること、
+    /// および確認後に昇格ランナーを実行して状態再読込することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SVC_006_DesktopViewModel_OsServicePanel_LocalAndRemoteGuards()
+    {
+        bool installedState = false;
+        string hostingState = "Console";
+        var handler = new DelegateHttpMessageHandler(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/v1/system/status")
+            {
+                string json = JsonSerializer.Serialize(new DesktopSystemStatus(
+                    HostStatus: "Running",
+                    EngineStatus: "Connected",
+                    ActiveConnections: 0,
+                    ActiveTransfers: 0,
+                    MemoryBytes: 1024,
+                    ConfigGeneration: 1,
+                    HostingMode: hostingState,
+                    IsServiceInstalled: installedState,
+                    ServiceName: "JinraiFTPD"));
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            ConnectedServerUrl = "https://127.0.0.1:8443",
+        };
+        var fakeRunner = new FakeElevatedRunner();
+        vm.SetOsServiceElevatedRunnerForTests(fakeRunner);
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+
+        await vm.RefreshOsServiceStatusCommand.ExecuteAsync(null);
+        vm.IsLocalServerConnection.Should().BeTrue();
+        vm.OsHostingModeDisplay.Should().Be("コンソール起動中");
+        vm.CanInstallOsService.Should().BeTrue();
+        vm.CanUninstallOsService.Should().BeFalse();
+
+        // リモート接続時は操作不可
+        vm.ConnectedServerUrl = "https://ftp.example.com:8443";
+        vm.IsLocalServerConnection.Should().BeFalse();
+        vm.IsRemoteServerConnection.Should().BeTrue();
+        vm.CanInstallOsService.Should().BeFalse();
+        vm.RequestOsServiceActionCommand.Execute("install");
+        vm.HasOsServiceError.Should().BeTrue();
+        vm.IsOsServiceConfirmVisible.Should().BeFalse();
+
+        // ローカル接続へ戻して登録確認 -> 確定実行 -> ステータス再読込
+        vm.ConnectedServerUrl = "https://localhost:8443";
+        vm.CanInstallOsService.Should().BeTrue();
+        vm.RequestOsServiceActionCommand.Execute("install");
+        vm.IsOsServiceConfirmVisible.Should().BeTrue();
+
+        installedState = true;
+        hostingState = "WindowsService";
+        await vm.ConfirmOsServiceActionCommand.ExecuteAsync(null);
+
+        fakeRunner.ExecutedSubcommands.Should().Equal("install");
+        vm.IsOsServiceInstalled.Should().BeTrue();
+        vm.OsHostingModeDisplay.Should().Be("Windows サービス稼働中");
+        vm.HasOsServiceFeedback.Should().BeTrue();
+    }
+
+    private sealed class FakeOsCommandRunner(Func<string, OsServiceCommandResult> responder) : IOsServiceCommandRunner
+    {
+        public List<(string FileName, string[] Args)> Calls { get; } = [];
+
+        public Task<OsServiceCommandResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken ct = default)
+        {
+            Calls.Add((fileName, arguments.ToArray()));
+            return Task.FromResult(responder($"{fileName} {string.Join(' ', arguments)}"));
+        }
+    }
+
+    private sealed class FakeElevatedRunner : IOsServiceElevatedRunner
+    {
+        public List<string> ExecutedSubcommands { get; } = [];
+
+        public Task<OsServiceElevationResult> RunServiceCommandAsync(string subcommand, CancellationToken ct = default)
+        {
+            ExecutedSubcommands.Add(subcommand);
+            return Task.FromResult(new OsServiceElevationResult(true, null));
+        }
+    }
+
+    private sealed class DelegateHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(handler(request));
+    }
+}
+

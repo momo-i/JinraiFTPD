@@ -297,7 +297,7 @@ public sealed record PubkeyVerifyRequest(
 public sealed record LocalBootstrapRequest(string LocalBootstrapToken);
 
 /// <summary>
-/// [SystemStatusResponse] ホスト・エンジン稼働状態および接続数等のシステムステータスレスポンスレコードです。
+/// [SystemStatusResponse] ホスト・エンジン稼働状態、接続数、および OS サービス動作モードのシステムステータスレスポンスレコードです。
 /// </summary>
 public sealed record SystemStatusResponse(
     string HostStatus,
@@ -305,7 +305,10 @@ public sealed record SystemStatusResponse(
     int ActiveConnections,
     int ActiveTransfers,
     long MemoryBytes,
-    long ConfigGeneration);
+    long ConfigGeneration,
+    string HostingMode = "Console",
+    bool IsServiceInstalled = false,
+    string ServiceName = "JinraiFTPD");
 
 /// <summary>
 /// [FtpUserDto] FTP ユーザー情報および転送統計・帯域制御設定を表す DTO レコードです。

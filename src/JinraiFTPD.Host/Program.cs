@@ -13,6 +13,9 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Systemd;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
@@ -37,8 +40,17 @@ using JinraiFTPD.Management.Api.Services;
 using JinraiFTPD.Vfs;
 
 HostCliParseResult cli = HostCli.Parse(args);
+bool isWindowsServiceHost = WindowsServiceHelpers.IsWindowsService();
+bool isSystemdServiceHost = SystemdHelpers.IsSystemdService();
+string hostingMode = isWindowsServiceHost
+    ? "WindowsService"
+    : (isSystemdServiceHost ? "Systemd" : "Console");
+string effectiveContentRoot = HostCli.ResolveEffectiveContentRoot(
+    cli.ContentRoot,
+    isWindowsServiceHost || isSystemdServiceHost);
+
 var bootstrapConfig = new ConfigurationBuilder()
-    .SetBasePath(Directory.GetCurrentDirectory())
+    .SetBasePath(effectiveContentRoot)
     .AddJsonFile("appsettings.json", optional: true)
     .AddEnvironmentVariables()
     .Build();
@@ -48,13 +60,16 @@ string resolvedInstanceId = string.IsNullOrWhiteSpace(rawIpcOptions.InstanceId) 
     ? $"inst-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}"
     : rawIpcOptions.InstanceId;
 var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
-string effectiveDataDir = HostCli.ResolveEffectiveDataDirectory(cli.DataDir);
+string effectiveDataDir = HostCli.ResolveEffectiveDataDirectory(cli.DataDir, effectiveContentRoot);
 var engineOptions = (bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions())
     with { DataDirectory = effectiveDataDir };
 var rawMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
-var baseMgmtOptions = !string.IsNullOrWhiteSpace(cli.DataDir)
-    ? rawMgmtOptions with { CertificatePath = Path.Combine(effectiveDataDir, "management-https.pfx") }
-    : rawMgmtOptions;
+string resolvedMgmtCertPath = !string.IsNullOrWhiteSpace(cli.DataDir)
+    ? Path.Combine(effectiveDataDir, "management-https.pfx")
+    : (Path.IsPathRooted(rawMgmtOptions.CertificatePath)
+        ? rawMgmtOptions.CertificatePath
+        : Path.GetFullPath(rawMgmtOptions.CertificatePath, effectiveContentRoot));
+var baseMgmtOptions = rawMgmtOptions with { CertificatePath = resolvedMgmtCertPath };
 var dbProvider = Enum.TryParse<DatabaseProvider>(
     bootstrapConfig["Database:Provider"],
     ignoreCase: true,
@@ -62,7 +77,9 @@ var dbProvider = Enum.TryParse<DatabaseProvider>(
     ? parsedProvider
     : DatabaseProvider.Sqlite;
 string rawConnectionString = bootstrapConfig["Database:ConnectionString"] ?? "Data Source=data/jinraiftpd.db";
-string connectionString = HostCli.ApplyDataDirToSqliteConnectionString(dbProvider, rawConnectionString, cli.DataDir);
+string connectionString = !string.IsNullOrWhiteSpace(cli.DataDir)
+    ? HostCli.ApplyDataDirToSqliteConnectionString(dbProvider, rawConnectionString, cli.DataDir)
+    : ResolveRelativeSqliteConnectionString(dbProvider, rawConnectionString, effectiveContentRoot);
 
 if (cli.Mode != HostCliMode.RunServer)
 {
@@ -85,6 +102,8 @@ WebApplication app = await BuildAndInitializeHostAsync(
     dbProvider,
     connectionString,
     effectiveDataDir,
+    effectiveContentRoot,
+    hostingMode,
     bindResolution);
 
 try
@@ -105,6 +124,8 @@ catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureExceptio
         dbProvider,
         connectionString,
         effectiveDataDir,
+        effectiveContentRoot,
+        hostingMode,
         bindResolution);
     await app.StartAsync();
 }
@@ -173,6 +194,8 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     DatabaseProvider dbProvider,
     string connectionString,
     string dataDir,
+    string contentRoot,
+    string hostingMode,
     ManagementBindResolution bindResolution)
 {
     if (!Directory.Exists(dataDir))
@@ -180,7 +203,15 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         Directory.CreateDirectory(dataDir);
     }
 
-    var builder = WebApplication.CreateBuilder(Array.Empty<string>());
+    var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        Args = Array.Empty<string>(),
+        ContentRootPath = contentRoot,
+        WebRootPath = Path.Combine(contentRoot, "wwwroot"),
+    });
+    builder.Host.UseWindowsService(o => o.ServiceName = OsServiceManager.WindowsServiceName);
+    builder.Host.UseSystemd();
+
     IpcTransportConfigurator.ConfigureIpcKestrel(
         builder,
         ipcOptions,
@@ -193,6 +224,11 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     });
     builder.Services.AddGrpc();
     builder.Services.AddJinraiFtpdPersistence(new DatabaseOptions(dbProvider, connectionString));
+    builder.Services.AddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider(
+        hostingMode,
+        () => OperatingSystem.IsWindows()
+            ? OsServiceManager.IsWindowsServiceInstalled()
+            : OsServiceManager.IsLinuxServiceInstalled()));
     builder.Services.AddJinraiFtpdManagementApi();
 
     builder.Services.AddSingleton(ipcOptions);
@@ -273,9 +309,12 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
                 lockPolicy.FtpLockoutEnabled,
                 lockPolicy.FtpMaxFailedAttempts,
                 lockPolicy.FtpLockoutDurationHours);
+            string resolvedLogDir = Path.IsPathRooted(snapshot.LogDirectory)
+                ? snapshot.LogDirectory
+                : Path.GetFullPath(snapshot.LogDirectory, contentRoot);
             telemetrySvc.ConfigureFileLogging(
                 snapshot.EnableFileLogging,
-                snapshot.LogDirectory,
+                resolvedLogDir,
                 snapshot.FileLogLevel,
                 snapshot.MaxLogFileSizeMb,
                 snapshot.LogRetentionDays,
@@ -288,7 +327,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             sessionSvcForStartup.ConfigureConcurrentSessionPolicy(AdminConcurrentSessionPolicies.Allow);
             accessControlForStartup.UpdatePolicy(ManagementAccessControlService.DefaultAllowedClients, true);
             lockoutPolicyForStartup.Update(true, 5, 0, true, 5, 0);
-            telemetrySvc.ConfigureFileLogging(true, "logs", "INFO", 50, 30, true);
+            telemetrySvc.ConfigureFileLogging(true, Path.GetFullPath("logs", contentRoot), "INFO", 50, 30, true);
         }
 
         if (ipBlockSvcForStartup is not null)
@@ -413,4 +452,29 @@ static bool IsBindFailureException(Exception ex)
     }
 
     return false;
+}
+
+/// <summary>
+/// [ResolveRelativeSqliteConnectionString] SQLite 接続文字列内の相対パスを基準コンテンツルートで絶対パスへ解決します。
+/// </summary>
+static string ResolveRelativeSqliteConnectionString(
+    DatabaseProvider provider,
+    string connectionString,
+    string contentRoot)
+{
+    if (provider != DatabaseProvider.Sqlite)
+    {
+        return connectionString;
+    }
+
+    var csb = new SqliteConnectionStringBuilder(connectionString);
+    if (string.IsNullOrWhiteSpace(csb.DataSource)
+        || string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase)
+        || Path.IsPathRooted(csb.DataSource))
+    {
+        return connectionString;
+    }
+
+    csb.DataSource = Path.GetFullPath(csb.DataSource, contentRoot);
+    return csb.ConnectionString;
 }

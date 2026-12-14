@@ -493,6 +493,22 @@
           </div>
         </div>
 
+        <!-- OS サービス登録案内 (コンソール起動中 ＆ 未登録 ＆ SuperAdmin のみ表示) -->
+        <div id="dash-service-install-guide" class="hidden" style="margin-top:12px;background:#0f172a;border:1px solid #38bdf8;border-radius:6px;padding:12px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <strong style="font-size:13px;color:#7dd3fc;">OS サービス登録案内(コンソール起動中)</strong>
+            <span id="dash-service-guide-status" style="font-size:12px;color:#94a3b8;">現在 OS サービス未登録</span>
+          </div>
+          <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">
+            常駐運用を行う場合は、管理者権限のターミナルから以下のサービス登録コマンドを実行してください(セキュリティ保護のため Web 管理画面からの直接登録は無効化されています)。
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+            <code id="dash-service-install-cmd" style="flex:1;min-width:260px;padding:6px 10px;background:#020617;border:1px solid var(--border);border-radius:4px;font-size:12px;">JinraiFTPD.Host.exe service install</code>
+            <button id="btn-copy-service-cmd" type="button" class="small" onclick="copyServiceInstallCommand()">コマンドをコピー</button>
+          </div>
+          <div id="dash-service-copy-msg" class="hidden" role="status" style="margin-top:6px;font-size:12px;color:#86efac;"></div>
+        </div>
+
         <!-- メンテナンスモード & グレースフル停止 (SuperAdmin のみ表示) -->
         <div id="dash-maintenance-card" class="hidden" style="margin-top:12px;background:#0f172a;border:1px solid var(--border);border-radius:6px;padding:12px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
@@ -2804,6 +2820,7 @@
     let principalNameMap = {};
     let currentLoginHasPasskeys = false;
     let serverHasPasskeys = false;
+    let dashSystemStatus = null;
 
     /**
      * [updateHeaderUserStatus] 画面右上の認証状態表示を更新します（未ログイン時は「未ログイン」、ログイン後は「ID: ユーザーID」）。
@@ -4329,8 +4346,17 @@
      * @note dashLastLogId 以降の差分ログを取得し、バッファ上限 200 件で古いログを切り捨てます
      */
     async function loadDashboard() {
-      const r = await api(`/api/v1/dashboard/snapshot?sinceLogId=${dashLastLogId}`);
-      if (!r.ok || !r.data) return;
+      const [r, sysRes] = await Promise.all([
+        api(`/api/v1/dashboard/snapshot?sinceLogId=${dashLastLogId}`),
+        api('/api/v1/system/status')
+      ]);
+      if (sysRes && sysRes.ok && sysRes.data) {
+        dashSystemStatus = sysRes.data;
+      }
+      if (!r.ok || !r.data) {
+        renderOsServiceInstallGuide();
+        return;
+      }
       dashSnapshot = r.data;
       const srv = r.data.server;
       if (srv) {
@@ -4350,6 +4376,7 @@
       }
       renderDashboardTree();
       renderDashboardInspector();
+      renderOsServiceInstallGuide();
       if (currentRole === 'SuperAdmin') {
         loadMaintenanceStatus();
       } else {
@@ -4404,7 +4431,9 @@
      */
     function resetMaintenanceUiOnLogout() {
       cachedMaintenanceStatus = null;
+      dashSystemStatus = null;
       updateGlobalMaintenanceBanner(false, '', false);
+      document.getElementById('dash-service-install-guide')?.classList.add('hidden');
       document.getElementById('dash-maintenance-card')?.classList.add('hidden');
       document.getElementById('maint-enable-confirm-box')?.classList.add('hidden');
       document.getElementById('maint-shutdown-confirm-box')?.classList.add('hidden');
@@ -5199,6 +5228,62 @@
     }
 
     /**
+     * [formatHostingModeLabel] ホストの動作モード識別子をユーザー表示用の日本語ラベルへ変換します。
+     * @param {string|undefined|null} mode - 動作モード("WindowsService" / "Systemd" / "Console")
+     * @returns {string} 日本語表示ラベル
+     */
+    function formatHostingModeLabel(mode) {
+      if (mode === 'WindowsService') return 'Windows サービス稼働中';
+      if (mode === 'Systemd') return 'systemd 稼働中';
+      return 'コンソール起動中';
+    }
+
+    /**
+     * [renderOsServiceInstallGuide] コンソール起動中かつ OS サービス未登録の場合に SuperAdmin 向けの登録コマンド案内を表示します。
+     * @returns {void} なし
+     */
+    function renderOsServiceInstallGuide() {
+      const box = document.getElementById('dash-service-install-guide');
+      const cmdEl = document.getElementById('dash-service-install-cmd');
+      if (!box || !cmdEl) return;
+      const d = dashSystemStatus;
+      const shouldShow = currentRole === 'SuperAdmin'
+        && d
+        && d.hostingMode === 'Console'
+        && d.isServiceInstalled === false;
+      box.classList.toggle('hidden', !shouldShow);
+      if (!shouldShow) return;
+
+      const isLinuxSvc = String(d.serviceName || '').toLowerCase() === 'jinraiftpd';
+      cmdEl.textContent = isLinuxSvc
+        ? 'sudo /opt/jinraiftpd/JinraiFTPD.Host service install'
+        : 'JinraiFTPD.Host.exe service install';
+    }
+
+    /**
+     * [copyServiceInstallCommand] ダッシュボードに表示中の OS サービス登録コマンドをクリップボードへコピーします。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function copyServiceInstallCommand() {
+      const cmdEl = document.getElementById('dash-service-install-cmd');
+      const msgEl = document.getElementById('dash-service-copy-msg');
+      if (!cmdEl) return;
+      const cmdText = (cmdEl.textContent || '').trim();
+      try {
+        await navigator.clipboard.writeText(cmdText);
+        if (msgEl) {
+          msgEl.textContent = 'サービス登録コマンドをコピーしました。';
+          msgEl.classList.remove('hidden');
+        }
+      } catch {
+        if (msgEl) {
+          msgEl.textContent = 'クリップボードへコピーできませんでした。コマンドを選択して手動でコピーしてください。';
+          msgEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    /**
      * [renderDashboardInspector] 選択中のサーバーまたはクライアントセッションの詳細情報テーブルを描画します。
      * @returns {void} なし
      * @note クライアント未選択時または該当セッションが見つからない場合はサーバー詳細ステータスを表示します
@@ -5237,8 +5322,16 @@
       }
       if (rows.length === 0) {
         const s = dashSnapshot.server;
+        const hostingLabel = formatHostingModeLabel(dashSystemStatus?.hostingMode);
+        const svcRegisteredText = dashSystemStatus
+          ? (dashSystemStatus.isServiceInstalled
+              ? `登録済み(${dashSystemStatus.serviceName || 'JinraiFTPD'})`
+              : '未登録')
+          : '-';
         title.textContent = `サーバー詳細ステータス: [${s.serverName}] FTP`;
         rows = [
+          ['動作モード', hostingLabel],
+          ['OS サービス登録', svcRegisteredText],
           ['アドレス', s.address || '0.0.0.0'],
           ['LAN IP', s.lanIps || '127.0.0.1'],
           ['ポート', s.portsDisplay || '21 (Explicit FTPS)'],

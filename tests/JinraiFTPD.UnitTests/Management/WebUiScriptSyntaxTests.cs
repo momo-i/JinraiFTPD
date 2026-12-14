@@ -318,6 +318,11 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function doPasswordlessPasskeyLogin(");
         combined.Should().Contain("/api/v1/auth/passkey/options");
         combined.Should().Contain("/api/v1/auth/passkey/verify");
+        html.Should().Contain("id=\"dash-service-install-guide\"");
+        html.Should().Contain("id=\"dash-service-install-cmd\"");
+        combined.Should().Contain("function formatHostingModeLabel(");
+        combined.Should().Contain("function renderOsServiceInstallGuide(");
+        combined.Should().Contain("async function copyServiceInstallCommand(");
         Regex.IsMatch(
             html,
             @"on[a-z]+\s*=\s*""[^""]*('\$\{|decodeURIComponent\('\$\{)",

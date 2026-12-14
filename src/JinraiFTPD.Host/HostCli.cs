@@ -40,6 +40,21 @@ public enum HostCliMode
 
     /// <summary>引数不足・不明なコマンド等の解析エラー（標準エラー出力へ Usage を出し終了コード 1 で終了）。</summary>
     Error = 6,
+
+    /// <summary>OS サービス登録状態および稼働状態を表示して終了コード 0 で終了するモード。</summary>
+    ServiceStatus = 7,
+
+    /// <summary>OS サービス(Windows サービス / Linux systemd)を登録するモード。</summary>
+    ServiceInstall = 8,
+
+    /// <summary>OS サービス(Windows サービス / Linux systemd)を停止して登録解除するモード。</summary>
+    ServiceUninstall = 9,
+
+    /// <summary>OS サービスを開始するモード。</summary>
+    ServiceStart = 10,
+
+    /// <summary>OS サービスを停止するモード。</summary>
+    ServiceStop = 11,
 }
 
 /// <summary>
@@ -64,6 +79,9 @@ public enum HostCliHelpTopic
 
     /// <summary><c>admin reset-mfa</c> コマンドの詳細。</summary>
     AdminResetMfa = 5,
+
+    /// <summary><c>service</c> サブコマンド群の詳細。</summary>
+    Service = 6,
 }
 
 /// <summary>
@@ -75,13 +93,15 @@ public enum HostCliHelpTopic
 /// <param name="UserIdentifier">対象管理者の ID（GUID）またはユーザー名。未指定時は null。</param>
 /// <param name="AssumeYes"><c>admin reset-mfa</c> 確認プロンプトを省略する <c>--yes</c> / <c>-y</c> が指定された場合 true。</param>
 /// <param name="ErrorMessage">解析エラー時のメッセージ。成功時は null。</param>
+/// <param name="ContentRoot"><c>--contentRoot</c> で明示指定されたアプリケーション基底ディレクトリパス。未指定時は null。</param>
 public sealed record HostCliParseResult(
     HostCliMode Mode,
     HostCliHelpTopic HelpTopic = HostCliHelpTopic.Root,
     string? DataDir = null,
     string? UserIdentifier = null,
     bool AssumeYes = false,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    string? ContentRoot = null);
 
 /// <summary>
 /// [HostCli] <c>JinraiFTPD.Host.exe</c> の CLI 引数パース、Usage / バージョン出力、および保守サブコマンド実行を統括する静的クラスです。
@@ -108,8 +128,9 @@ public static class HostCli
             ? Directory.GetCurrentDirectory()
             : baseDirectory;
 
-        // First pass: extract global --data-dir option while keeping remaining tokens intact for subcommand parsing
+        // First pass: extract global --data-dir and --contentRoot options while keeping remaining tokens intact for subcommand parsing
         string? dataDir = null;
+        string? contentRoot = null;
         var tokens = new List<string>(args.Length);
         for (int i = 0; i < args.Length; i++)
         {
@@ -122,7 +143,8 @@ public static class HostCli
                         HostCliMode.Error,
                         InferTopicFromTokens(tokens),
                         dataDir,
-                        ErrorMessage: "--data-dir にはディレクトリパスを指定してください。");
+                        ErrorMessage: "--data-dir にはディレクトリパスを指定してください。",
+                        ContentRoot: contentRoot);
                 }
 
                 dataDir = NormalizeDataDir(args[++i], effectiveBase);
@@ -138,10 +160,47 @@ public static class HostCli
                         HostCliMode.Error,
                         InferTopicFromTokens(tokens),
                         dataDir,
-                        ErrorMessage: "--data-dir= には空でないディレクトリパスを指定してください。");
+                        ErrorMessage: "--data-dir= には空でないディレクトリパスを指定してください。",
+                        ContentRoot: contentRoot);
                 }
 
                 dataDir = NormalizeDataDir(rawVal, effectiveBase);
+                continue;
+            }
+
+            if (string.Equals(token, "--contentRoot", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "--content-root", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith('-'))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        InferTopicFromTokens(tokens),
+                        dataDir,
+                        ErrorMessage: "--contentRoot にはディレクトリパスを指定してください。",
+                        ContentRoot: contentRoot);
+                }
+
+                contentRoot = NormalizeDataDir(args[++i], effectiveBase);
+                continue;
+            }
+
+            if (token.StartsWith("--contentRoot=", StringComparison.OrdinalIgnoreCase)
+                || token.StartsWith("--content-root=", StringComparison.OrdinalIgnoreCase))
+            {
+                int eqIdx = token.IndexOf('=');
+                string rawVal = token[(eqIdx + 1)..].Trim();
+                if (string.IsNullOrWhiteSpace(rawVal))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        InferTopicFromTokens(tokens),
+                        dataDir,
+                        ErrorMessage: "--contentRoot= には空でないディレクトリパスを指定してください。",
+                        ContentRoot: contentRoot);
+                }
+
+                contentRoot = NormalizeDataDir(rawVal, effectiveBase);
                 continue;
             }
 
@@ -150,7 +209,7 @@ public static class HostCli
 
         if (tokens.Count == 0)
         {
-            return new HostCliParseResult(HostCliMode.RunServer, DataDir: dataDir);
+            return new HostCliParseResult(HostCliMode.RunServer, DataDir: dataDir, ContentRoot: contentRoot);
         }
 
         string head = tokens[0].Trim();
@@ -158,24 +217,69 @@ public static class HostCli
 
         if (headLower is "help" or "-h" or "--help")
         {
-            return ParseHelpCommand(tokens, dataDir);
+            return ParseHelpCommand(tokens, dataDir) with { ContentRoot = contentRoot };
         }
 
         if (headLower is "version" or "-v" or "--version")
         {
-            return ParseVersionCommand(tokens, dataDir);
+            return ParseVersionCommand(tokens, dataDir) with { ContentRoot = contentRoot };
         }
 
         if (headLower == "admin")
         {
-            return ParseAdminCommand(tokens, dataDir);
+            return ParseAdminCommand(tokens, dataDir) with { ContentRoot = contentRoot };
+        }
+
+        if (headLower == "service")
+        {
+            return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot };
         }
 
         return new HostCliParseResult(
             HostCliMode.Error,
             HostCliHelpTopic.Root,
             dataDir,
-            ErrorMessage: $"未知のコマンドまたはオプション '{head}' です。");
+            ErrorMessage: $"未知のコマンドまたはオプション '{head}' です。",
+            ContentRoot: contentRoot);
+    }
+
+    /// <summary>
+    /// [ResolveEffectiveContentRoot] <c>--contentRoot</c>・OS サービス動作有無・実行ディレクトリから適切なコンテンツルートを解決します。
+    /// </summary>
+    /// <param name="cliContentRoot">CLI で指定されたルートパス（未指定時 null）。</param>
+    /// <param name="isServiceHost">Windows サービスまたは systemd 配下で起動された場合 true。</param>
+    /// <param name="currentDirectory">プロセスのカレントディレクトリ。</param>
+    /// <param name="baseDirectory">アプリケーション基底ディレクトリ。</param>
+    /// <returns>正規化済みの基底ディレクトリ絶対パス。</returns>
+    public static string ResolveEffectiveContentRoot(
+        string? cliContentRoot,
+        bool isServiceHost,
+        string? currentDirectory = null,
+        string? baseDirectory = null)
+    {
+        if (!string.IsNullOrWhiteSpace(cliContentRoot))
+        {
+            return Path.GetFullPath(cliContentRoot);
+        }
+
+        string normalizedBase = Path.GetFullPath(
+            (string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        if (isServiceHost)
+        {
+            return normalizedBase;
+        }
+
+        string normalizedCwd = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(currentDirectory) ? Directory.GetCurrentDirectory() : currentDirectory);
+        if (!File.Exists(Path.Combine(normalizedCwd, "appsettings.json"))
+            && File.Exists(Path.Combine(normalizedBase, "appsettings.json")))
+        {
+            return normalizedBase;
+        }
+
+        return normalizedCwd;
     }
 
     /// <summary>
@@ -299,25 +403,43 @@ public static class HostCli
                 sb.AppendLine("  -h, --help          このヘルプを表示します");
                 break;
 
+            case HostCliHelpTopic.Service:
+                sb.AppendLine("Usage:");
+                sb.AppendLine("  JinraiFTPD.Host.exe service status");
+                sb.AppendLine("  JinraiFTPD.Host.exe service install [--data-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe service uninstall");
+                sb.AppendLine("  JinraiFTPD.Host.exe service start");
+                sb.AppendLine("  JinraiFTPD.Host.exe service stop");
+                sb.AppendLine();
+                sb.AppendLine("Subcommands:");
+                sb.AppendLine("  status      現在の OS サービス登録状態および稼働状態を表示");
+                sb.AppendLine("  install     OS サービス(Windows サービス / Linux systemd)として登録・自動起動有効化(要管理者権限)");
+                sb.AppendLine("  uninstall   OS サービスを停止し登録解除(データディレクトリは保持、要管理者権限)");
+                sb.AppendLine("  start       OS サービスを開始(要管理者権限)");
+                sb.AppendLine("  stop        OS サービスを停止(要管理者権限)");
+                break;
+
             default:
                 sb.AppendLine("JinraiFTPD (JinraiFTPD.Host) CLI");
                 sb.AppendLine();
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe [--data-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe [--contentRoot <パス>] [--data-dir <パス>]");
                 sb.AppendLine("  JinraiFTPD.Host.exe <command> [options]");
                 sb.AppendLine();
                 sb.AppendLine("Commands:");
                 sb.AppendLine("  (引数なし / --data-dir のみ)    JinraiFTPD サーバー本体（管理 API・FTP/FTPS エンジン）を起動");
                 sb.AppendLine("  help [command]                  CLI ヘルプまたは指定コマンドの Usage を表示");
                 sb.AppendLine("  version                         JinraiFTPD / .NET / Rust エンジンのバージョンを表示");
+                sb.AppendLine("  service <status|install|...>    OS サービス(Windows サービス / systemd)を管理");
                 sb.AppendLine("  admin unlock                    管理者アカウントのロックを解除");
                 sb.AppendLine("  admin reset-password            管理者アカウントのパスワードを対話入力で再設定");
                 sb.AppendLine("  admin reset-mfa                 管理者の登録済みパスキー削除および TOTP シークレットを再発行");
                 sb.AppendLine();
                 sb.AppendLine("Global Options:");
-                sb.AppendLine("  --data-dir <パス>   DB・証明書・トークンを格納するデータディレクトリを上書き指定（相対パスは絶対パスへ正規化）");
-                sb.AppendLine("  -h, --help          このヘルプを表示（各サブコマンド後ろでの指定も可）");
-                sb.AppendLine("  -v, --version       バージョン情報を表示");
+                sb.AppendLine("  --contentRoot <パス>  設定ファイル・wwwroot を解決する基準ディレクトリを指定");
+                sb.AppendLine("  --data-dir <パス>     DB・証明書・トークンを格納するデータディレクトリを上書き指定（相対パスは絶対パスへ正規化）");
+                sb.AppendLine("  -h, --help            このヘルプを表示（各サブコマンド後ろでの指定も可）");
+                sb.AppendLine("  -v, --version         バージョン情報を表示");
                 break;
         }
 
@@ -385,6 +507,7 @@ public static class HostCli
     /// <param name="stdout">標準出力先。省略時は <see cref="Console.Out"/>。</param>
     /// <param name="stderr">標準エラー出力先。省略時は <see cref="Console.Error"/>。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="serviceManager">テスト用に差し替え可能な OS サービス管理マネージャー。</param>
     /// <returns>終了コード（0 または 1）。</returns>
     public static async Task<int> ExecuteAsync(
         HostCliParseResult parsed,
@@ -396,7 +519,8 @@ public static class HostCli
         Func<string, string?>? engineVersionResolver = null,
         TextWriter? stdout = null,
         TextWriter? stderr = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        OsServiceManager? serviceManager = null)
     {
         TextWriter outWriter = stdout ?? Console.Out;
         TextWriter errWriter = stderr ?? Console.Error;
@@ -435,6 +559,18 @@ public static class HostCli
                     errWriter,
                     ct);
 
+            case HostCliMode.ServiceStatus:
+            case HostCliMode.ServiceInstall:
+            case HostCliMode.ServiceUninstall:
+            case HostCliMode.ServiceStart:
+            case HostCliMode.ServiceStop:
+                return await (serviceManager ?? new OsServiceManager()).ExecuteAsync(
+                    parsed.Mode,
+                    parsed.DataDir,
+                    outWriter,
+                    errWriter,
+                    ct);
+
             default:
                 return 0;
         }
@@ -457,6 +593,11 @@ public static class HostCli
         if (target1 is "version" or "-v" or "--version")
         {
             return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Version, dataDir);
+        }
+
+        if (target1 == "service")
+        {
+            return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Service, dataDir);
         }
 
         if (target1 == "admin")
@@ -514,6 +655,68 @@ public static class HostCli
         }
 
         return new HostCliParseResult(HostCliMode.Version, HostCliHelpTopic.Version, dataDir);
+    }
+
+    /// <summary>
+    /// [ParseServiceCommand] <c>service</c> サブコマンド（status / install / uninstall / start / stop）を解析します。
+    /// </summary>
+    /// <param name="tokens">グローバルオプション除去後のトークン列。</param>
+    /// <param name="dataDir">指定されたデータディレクトリ。</param>
+    /// <returns>解析結果。</returns>
+    private static HostCliParseResult ParseServiceCommand(List<string> tokens, string? dataDir)
+    {
+        if (tokens.Count < 2)
+        {
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Service,
+                dataDir,
+                ErrorMessage: "service サブコマンドを指定してください（status / install / uninstall / start / stop）。");
+        }
+
+        string subRaw = tokens[1].Trim();
+        string subLower = subRaw.ToLowerInvariant();
+        if (subLower is "-h" or "--help" or "help")
+        {
+            return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Service, dataDir);
+        }
+
+        HostCliMode? mode = subLower switch
+        {
+            "status" => HostCliMode.ServiceStatus,
+            "install" => HostCliMode.ServiceInstall,
+            "uninstall" => HostCliMode.ServiceUninstall,
+            "start" => HostCliMode.ServiceStart,
+            "stop" => HostCliMode.ServiceStop,
+            _ => null,
+        };
+
+        if (!mode.HasValue)
+        {
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Service,
+                dataDir,
+                ErrorMessage: $"未知の service サブコマンド '{subRaw}' です（status / install / uninstall / start / stop のみ対応）。");
+        }
+
+        if (tokens.Count > 2)
+        {
+            if (tokens.Skip(2).Any(opt =>
+                string.Equals(opt.Trim(), "-h", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(opt.Trim(), "--help", StringComparison.OrdinalIgnoreCase)))
+            {
+                return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Service, dataDir);
+            }
+
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Service,
+                dataDir,
+                ErrorMessage: $"未知のオプション '{tokens[2].Trim()}' です。");
+        }
+
+        return new HostCliParseResult(mode.Value, HostCliHelpTopic.Service, dataDir);
     }
 
     /// <summary>

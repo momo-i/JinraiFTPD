@@ -749,6 +749,76 @@
               </Grid>
             </StackPanel>
           </Border>
+
+          <!-- OS サービス管理 (SuperAdmin かつローカル接続時のみ操作可) -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12" IsVisible="{Binding CanAdminister}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock Grid.Column="0" Text="OS サービス管理" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="10" Padding="10,3" Margin="0,0,8,0">
+                  <TextBlock Text="{Binding OsHostingModeDisplay}" Foreground="#7DD3FC" FontWeight="SemiBold" FontSize="12" />
+                </Border>
+                <Button Grid.Column="2" Content="状態更新" Command="{Binding RefreshOsServiceStatusCommand}" />
+              </Grid>
+
+              <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasOsServiceError}">
+                <TextBlock Text="{Binding OsServiceErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasOsServiceFeedback}">
+                <TextBlock Text="{Binding OsServiceFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Grid ColumnDefinitions="*,*,*" Background="#020617" Margin="0,2,0,2">
+                <StackPanel Grid.Column="0" Margin="8,6">
+                  <TextBlock Text="動作モード" Foreground="#94A3B8" FontSize="11" />
+                  <TextBlock Text="{Binding OsHostingModeDisplay}" FontWeight="SemiBold" FontSize="13" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="8,6">
+                  <TextBlock Text="OS サービス登録" Foreground="#94A3B8" FontSize="11" />
+                  <TextBlock Text="{Binding OsServiceRegisteredDisplay}" FontWeight="SemiBold" FontSize="13" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Margin="8,6">
+                  <TextBlock Text="接続先種別" Foreground="#94A3B8" FontSize="11" />
+                  <TextBlock Text="{Binding ConnectedServerUrl}" Foreground="#CBD5E1" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Grid>
+
+              <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding IsRemoteServerConnection}">
+                <TextBlock Text="リモートサーバーへ接続中のため、Desktop UI からの OS サービス登録・制御ボタンは無効化されています。対象サーバーの CLI(JinraiFTPD.Host service install)をご利用ください。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="サービスとして登録"
+                        Command="{Binding RequestOsServiceActionCommand}"
+                        CommandParameter="install"
+                        IsEnabled="{Binding CanInstallOsService}"
+                        Background="#0284C7"
+                        Foreground="#FFFFFF" />
+                <Button Content="サービス登録を解除"
+                        Command="{Binding RequestOsServiceActionCommand}"
+                        CommandParameter="uninstall"
+                        IsEnabled="{Binding CanUninstallOsService}" />
+                <Button Content="サービス開始"
+                        Command="{Binding RequestOsServiceActionCommand}"
+                        CommandParameter="start"
+                        IsEnabled="{Binding CanStartOsService}" />
+                <Button Content="サービス停止"
+                        Command="{Binding RequestOsServiceActionCommand}"
+                        CommandParameter="stop"
+                        IsEnabled="{Binding CanStopOsService}" />
+              </StackPanel>
+
+              <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsOsServiceConfirmVisible}">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding OsServiceConfirmMessage}" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="はい、実行する" Command="{Binding ConfirmOsServiceActionCommand}" Background="#0284C7" Foreground="#FFFFFF" />
+                    <Button Content="キャンセル" Command="{Binding CancelOsServiceActionCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <!-- SCR-020 (RaidenFTPD-style Integrated User Management) -->

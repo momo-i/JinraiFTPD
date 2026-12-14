@@ -8,6 +8,7 @@
 
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core.Maintenance;
@@ -80,6 +81,7 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<AutoBackupRunLock>();
         services.AddScoped<AutoBackupService>();
         services.AddHostedService<AutoBackupSchedulerHostedService>();
+        services.TryAddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider());
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();
@@ -110,14 +112,40 @@ public static class ManagementApiExtensions
                 : Results.NotFound();
         });
         app.UseWebSockets();
-        app.UseDefaultFiles();
-        app.UseStaticFiles();
+        IFileProvider webRootProvider = CreateHybridWebRootFileProvider(app.Environment.WebRootPath);
+        app.UseDefaultFiles(new DefaultFilesOptions
+        {
+            FileProvider = webRootProvider,
+        });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = webRootProvider,
+        });
         app.UseMiddleware<AdminAuthMiddleware>();
 
         app.MapAuthEndpoints();
         app.MapManagementResourceEndpoints();
 
         return app;
+    }
+
+    /// <summary>
+    /// [CreateHybridWebRootFileProvider] 物理 <c>wwwroot</c> ディレクトリを優先し、存在しないファイルまたは単一実行ファイル起動時は埋め込みリソースから配信するハイブリッド <see cref="IFileProvider"/> を生成します。
+    /// </summary>
+    /// <param name="physicalWebRootPath">物理 <c>wwwroot</c> ディレクトリパス（未存在または null 可）。</param>
+    /// <returns>物理優先・埋め込みフォールバック構成の <see cref="IFileProvider"/>。</returns>
+    /// <remarks>
+    /// 注意点：物理ディレクトリが存在しない場合も、アセンブリ埋め込みの <c>wwwroot</c> マニフェストから安全にフォールバック配信します。
+    /// </remarks>
+    public static IFileProvider CreateHybridWebRootFileProvider(string? physicalWebRootPath)
+    {
+        var embeddedProvider = new ManifestEmbeddedFileProvider(typeof(ManagementApiExtensions).Assembly, "wwwroot");
+        if (!string.IsNullOrWhiteSpace(physicalWebRootPath) && Directory.Exists(physicalWebRootPath))
+        {
+            return new CompositeFileProvider(new PhysicalFileProvider(physicalWebRootPath), embeddedProvider);
+        }
+
+        return embeddedProvider;
     }
 }
 

@@ -63,13 +63,19 @@ public sealed record DesktopBootstrapResult(
 /// <summary>
 /// サーバーホストおよびエンジンの稼働状態サマリを表すレコードです。
 /// </summary>
+/// <summary>
+/// サーバーおよびエンジンの現在ステータスおよび OS サービス動作モードを表すレコードです。
+/// </summary>
 public sealed record DesktopSystemStatus(
     string HostStatus,
     string EngineStatus,
     int ActiveConnections,
     int ActiveTransfers,
     long MemoryBytes,
-    long ConfigGeneration);
+    long ConfigGeneration,
+    string HostingMode = "Console",
+    bool IsServiceInstalled = false,
+    string ServiceName = "JinraiFTPD");
 
 /// <summary>
 /// 軽量ヘルスチェックエンドポイント（<c>/api/v1/system/health</c>）の応答を表すレコードです。
