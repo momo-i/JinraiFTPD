@@ -3083,6 +3083,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     IsServerConnected = true;
                     IsInitialized = false;
                     IsAuthenticated = false;
+                    ResetMaintenanceUiOnLogout();
                     CurrentUsername = "未ログイン";
                     CurrentRole = "Guest";
                     RefreshNavigationItems();

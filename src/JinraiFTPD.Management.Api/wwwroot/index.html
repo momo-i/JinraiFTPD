@@ -35,7 +35,7 @@
     .sticky-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: #0f172a; color: var(--muted); box-shadow: inset 0 -1px 0 var(--border); }
     code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
     pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
-    .hidden { display: none; }
+    .hidden, [hidden] { display: none !important; }
     tr.user-row { cursor: pointer; }
     tr.user-row:hover { background: rgba(56,189,248,0.10); }
     tr.user-row.selected { background: rgba(56,189,248,0.25); }
@@ -91,7 +91,11 @@
     pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; font-size: 11.5px; line-height: 1.5; white-space: pre; }
     .acme-wiz-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
     .tls-reload-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: rgba(2,132,199,0.24); border-bottom: 2px solid #38bdf8; color: #e0f2fe; padding: 10px 18px; font-size: 13px; }
-    .tls-reload-banner.hidden { display: none; }
+    .tls-reload-banner.hidden { display: none !important; }
+    .global-maintenance-banner { margin-bottom: 12px; padding: 10px 14px; border: 1px solid #f59e0b; border-radius: 8px; background: rgba(120,53,15,0.45); color: #fde68a; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .global-maintenance-banner.hidden { display: none !important; }
+    .bk-res-server-banner { margin-top: 10px; padding: 10px; border: 1px solid #38bdf8; border-radius: 6px; background: rgba(14,165,233,0.12); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .bk-res-server-banner.hidden { display: none !important; }
     .acme-prog-footer-actions { margin-top: 10px; display: flex; justify-content: flex-end; gap: 8px; }
     .acme-prog-footer-actions.hidden { display: none; }
     .cert-reload-inline-msg { font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid #22c55e; background: rgba(6,78,59,0.28); color: #86efac; }
@@ -167,8 +171,8 @@
       <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ &amp; バージョン情報</button>
     </nav>
     <main>
-      <div id="global-maintenance-banner" class="hidden" role="status" style="margin-bottom:12px;padding:10px 14px;border:1px solid #f59e0b;border-radius:8px;background:rgba(120,53,15,0.45);color:#fde68a;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <span id="global-maintenance-banner-text">メンテナンスモード稼働中: 新規 FTP 接続を停止しています</span>
+      <div id="global-maintenance-banner" class="global-maintenance-banner hidden" hidden role="status" aria-live="polite">
+        <span id="global-maintenance-banner-text"></span>
       </div>
       <section id="SCR-002" class="card screen hidden">
         <h2>SCR-002 初回セットアップウィザード</h2>
@@ -2488,7 +2492,7 @@
 
           <div class="card" style="background:#0f172a;margin-bottom:12px;">
             <strong>1. バックアップファイル(.jfbak)の選択と内容確認</strong>
-            <div id="bk-res-server-banner" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #38bdf8;border-radius:6px;background:rgba(14,165,233,0.12);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div id="bk-res-server-banner" class="bk-res-server-banner hidden">
               <div style="font-size:13px;">復元元: サーバー内バックアップ <code id="bk-res-server-filename">-</code></div>
               <button type="button" class="small" onclick="switchRestoreToLocalFileMode()">ローカルファイル選択へ切替</button>
             </div>
@@ -4245,8 +4249,11 @@
       const textEl = document.getElementById('global-maintenance-banner-text');
       if (!banner || !textEl) return;
 
-      if (!isAuthenticated || (!isMaintenance && !isShuttingDown)) {
+      const showBanner = Boolean(isAuthenticated) && (isMaintenance === true || isShuttingDown === true);
+      if (!showBanner) {
         banner.classList.add('hidden');
+        banner.hidden = true;
+        textEl.textContent = '';
         return;
       }
 
@@ -4265,6 +4272,7 @@
           ? `メンテナンスモード稼働中: 新規 FTP 接続を停止しています(理由: ${reason})`
           : 'メンテナンスモード稼働中: 新規 FTP 接続を停止しています';
       }
+      banner.hidden = false;
       banner.classList.remove('hidden');
     }
 
@@ -4274,7 +4282,7 @@
      */
     function resetMaintenanceUiOnLogout() {
       cachedMaintenanceStatus = null;
-      document.getElementById('global-maintenance-banner')?.classList.add('hidden');
+      updateGlobalMaintenanceBanner(false, '', false);
       document.getElementById('dash-maintenance-card')?.classList.add('hidden');
       document.getElementById('maint-enable-confirm-box')?.classList.add('hidden');
       document.getElementById('maint-shutdown-confirm-box')?.classList.add('hidden');

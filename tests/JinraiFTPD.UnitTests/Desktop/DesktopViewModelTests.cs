@@ -2107,6 +2107,7 @@ public sealed class DesktopViewModelTests
         {
             EnableBackgroundHealthPolling = false,
         };
+        vm.IsGlobalMaintenanceBannerVisible.Should().BeFalse();
         vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
 
         // 1) 通常稼働状態
@@ -2126,10 +2127,15 @@ public sealed class DesktopViewModelTests
         vm.GlobalMaintenanceBannerText.Should().Contain("アップグレード準備");
         vm.MaintenanceSafeShutdownText.Should().Contain("待機推奨");
 
-        // 3) 転送完了(0件)で安全停止可能判定になり、解除も可能
+        // 3) 転送完了(0件)で安全停止可能判定になり、解除も可能 -> OFF 時はバナー非表示へ戻る
         activeTransfers = 0;
         await vm.LoadMaintenanceStatusCommand.ExecuteAsync(null);
         vm.MaintenanceSafeShutdownText.Should().Contain("安全に停止可能");
+        await vm.DisableMaintenanceModeCommand.ExecuteAsync(null);
+        vm.IsMaintenanceModeActive.Should().BeFalse();
+        vm.IsGlobalMaintenanceBannerVisible.Should().BeFalse();
+        vm.GlobalMaintenanceBannerText.Should().BeEmpty();
+        vm.MaintenanceStateBadgeText.Should().Be("通常稼働");
 
         // 4) グレースフル停止確認 -> 実行 -> 切断案内バナー表示
         vm.MaintenanceShutdownTimeoutSeconds = 45;

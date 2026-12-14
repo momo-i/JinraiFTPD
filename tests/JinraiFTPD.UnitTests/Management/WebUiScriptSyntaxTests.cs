@@ -317,6 +317,15 @@ public sealed partial class WebUiScriptSyntaxTests
             @"on[a-z]+\s*=\s*""[^""]*('\$\{|decodeURIComponent\('\$\{)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Should().BeFalse("インラインイベントハンドラ内に単一クォート脱出可能な '${...}' / decodeURIComponent 補間を残してはいけません");
+
+        // グローバルメンテナンスバナー常時表示不具合修正: !important 非表示ルールおよびインライン display: 競合 0 件
+        html.Should().Contain(".hidden, [hidden] { display: none !important; }");
+        html.Should().Contain("<div id=\"global-maintenance-banner\" class=\"global-maintenance-banner hidden\" hidden role=\"status\" aria-live=\"polite\">");
+        Regex.IsMatch(
+            html,
+            @"class=""[^""]*\bhidden\b[^""]*""[^>]*style=""[^""]*\bdisplay\s*:",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("hidden クラスを持つ要素のインライン style に display: を指定して非表示制御を上書きしてはいけません");
     }
 
     /// <summary>
