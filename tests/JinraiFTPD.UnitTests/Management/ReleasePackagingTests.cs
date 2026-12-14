@@ -132,7 +132,19 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("build-linux:");
         workflow.Should().Contain("publish-release:");
         workflow.Should().Contain("x86_64-unknown-linux-musl");
-        workflow.Should().Contain("softprops/action-gh-release@v2");
+        workflow.Should().Contain("actions/checkout@v6");
+        workflow.Should().Contain("actions/setup-dotnet@v5");
+        workflow.Should().Contain("actions/upload-artifact@v7");
+        workflow.Should().Contain("actions/download-artifact@v8");
+        workflow.Should().Contain("gh release create");
+        workflow.Should().Contain("GH_TOKEN");
+        workflow.Should().Contain("--repo \"${{ github.repository }}\"");
+        workflow.Should().Contain("--generate-notes");
+        workflow.Should().NotContain("softprops/action-gh-release");
+        workflow.Should().NotContain("actions/checkout@v4");
+        workflow.Should().NotContain("actions/setup-dotnet@v4");
+        workflow.Should().NotContain("actions/upload-artifact@v4");
+        workflow.Should().NotContain("actions/download-artifact@v4");
         workflow.Should().Contain("SHA256SUMS.txt");
 
         string buildRs = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "build.rs"));
