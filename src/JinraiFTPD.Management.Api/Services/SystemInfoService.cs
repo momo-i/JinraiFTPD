@@ -3,7 +3,7 @@
 // 機能概要   : 管理画面 SCR-050 向けのサーバー製品・Host・Rust Engine・ランタイム環境情報を構築するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Reflection;
@@ -26,7 +26,7 @@ public static class SystemInfoService
     /// <param name="assembly">対象アセンブリ（null 可）。</param>
     /// <param name="fallback">取得できない場合の既定バージョン文字列。</param>
     /// <returns>クリーンなバージョン文字列。</returns>
-    public static string ResolveAssemblyVersion(Assembly? assembly, string fallback = "0.2.1")
+    public static string ResolveAssemblyVersion(Assembly? assembly, string fallback = "0.2.2")
     {
         if (assembly is null)
         {

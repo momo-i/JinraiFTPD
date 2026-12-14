@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ (.jfbak) 向けの PBKDF2-HMAC-SHA256 鍵導出および AES-256-GCM 認証付き暗号化・復号サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.IO.Compression;
@@ -172,7 +172,7 @@ public static class BackupEncryptionService
         byte[] passBytes = Encoding.UTF8.GetBytes(passphrase);
         byte[] key = new byte[KeySizeBytes];
 
-        string cleanAppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.2.1" : appVersion.Trim();
+        string cleanAppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.2.2" : appVersion.Trim();
         byte[] aad = BuildAssociatedData(
             CurrentFormatVersion,
             cleanAppVersion,

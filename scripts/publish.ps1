@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.2.1",
+    [string]$Version = "0.2.2",
     [ValidateSet("win-x64", "linux-x64", "linux-arm64", "all")]
     [string]$Runtime = "win-x64",
     [switch]$SkipTests,
@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 
 $Version = $Version.Trim() -replace '^[vV]+', ''
 if ([string]::IsNullOrWhiteSpace($Version) -or ($Version -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
-    throw "Invalid -Version '$Version'. Expected semantic version such as '0.2.1' or 'v0.2.1'."
+    throw "Invalid -Version '$Version'. Expected semantic version such as '0.2.2' or 'v0.2.2'."
 }
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -32,11 +32,14 @@ function Invoke-Checked {
 }
 
 if (-not $SkipTests) {
-    Invoke-Checked "Running C# Release tests" {
-        dotnet test (Join-Path $RepoRoot "JinraiFTPD.slnx") -c Release
+    Invoke-Checked "Building Rust engine (release)" {
+        cargo build --release --manifest-path (Join-Path $RustDir "Cargo.toml")
     }
     Invoke-Checked "Running Rust Release tests" {
         cargo test --release --manifest-path (Join-Path $RustDir "Cargo.toml")
+    }
+    Invoke-Checked "Running C# Release tests" {
+        dotnet test (Join-Path $RepoRoot "JinraiFTPD.slnx") -c Release -- xUnit.ParallelizeTestCollections=false
     }
 }
 

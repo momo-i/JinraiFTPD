@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using FluentAssertions;
@@ -86,16 +86,23 @@ public sealed class ReleasePackagingTests
         string repoRoot = FindRepoRoot();
 
         string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
-        publishPs1.Should().Contain("[string]$Version = \"0.2.1\"");
+        publishPs1.Should().Contain("[string]$Version = \"0.2.2\"");
         publishPs1.Should().Contain("[switch]$SingleFile");
         publishPs1.Should().Contain("-p:Version=$Version");
         publishPs1.Should().Contain("-p:PublishSingleFile=true");
+        publishPs1.IndexOf("cargo build --release", StringComparison.Ordinal)
+            .Should().BeLessThan(publishPs1.IndexOf("dotnet test", StringComparison.Ordinal));
+
+        string publishSh = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.sh"));
+        publishSh.Should().Contain("VERSION=\"0.2.2\"");
+        publishSh.IndexOf("cargo build --release", StringComparison.Ordinal)
+            .Should().BeLessThan(publishSh.IndexOf("dotnet test", StringComparison.Ordinal));
 
         string cargoToml = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "Cargo.toml"));
-        cargoToml.Should().Contain("version = \"0.2.1\"");
+        cargoToml.Should().Contain("version = \"0.2.2\"");
 
         string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
-        iss.Should().Contain("#define AppVersion \"0.2.1\"");
+        iss.Should().Contain("#define AppVersion \"0.2.2\"");
         iss.Should().Contain("WizardImageFile=assets\\wizard-banner.bmp");
         iss.Should().Contain("WizardSmallImageFile=assets\\wizard-small.bmp");
         iss.Should().Contain("WizardImageStretch=yes");
@@ -184,6 +191,11 @@ public sealed class ReleasePackagingTests
         workflow.Should().NotContain("actions/setup-dotnet@v4");
         workflow.Should().NotContain("actions/upload-artifact@v4");
         workflow.Should().NotContain("actions/download-artifact@v4");
+        workflow.Should().NotContain("continue-on-error: true");
+        workflow.Should().Contain("$PSNativeCommandUseErrorActionPreference = $true");
+        workflow.Should().Contain("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }");
+        workflow.IndexOf("cargo build --release", StringComparison.Ordinal)
+            .Should().BeLessThan(workflow.IndexOf("dotnet test", StringComparison.Ordinal));
         workflow.Should().Contain("SHA256SUMS.txt");
 
         string buildRs = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "build.rs"));
@@ -198,7 +210,7 @@ public sealed class ReleasePackagingTests
         Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-small.bmp"), expectedWidth: 110, expectedHeight: 110);
 
         string readme = File.ReadAllText(Path.Combine(repoRoot, "README.md"));
-        readme.Should().Contain("0.2.1");
+        readme.Should().Contain("0.2.2");
         readme.Should().Contain(@"C:\ProgramData\JinraiFTPD\data");
         readme.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host setup");
     }

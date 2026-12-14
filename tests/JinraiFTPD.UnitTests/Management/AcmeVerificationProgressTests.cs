@@ -3,7 +3,7 @@
 // 機能概要   : ACME バックグラウンド検証進捗サービス（180 秒上限・状態遷移・重複防止・クリア/キャンセル）と Desktop 遷移復帰・クリアを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -1155,6 +1155,78 @@ public sealed class AcmeVerificationProgressTests
         vm.CertificateRows[0].IsProgressSelected.Should().BeTrue();
         vm.HasAcmeProgress.Should().BeTrue();
         vm.AcmeProgressStatus.Should().Be("Running");
+    }
+
+    /// <summary>
+    /// [UT_ACME_PROG_009_ConcurrentPauseAndScreenTransitions_NeverThrowNullReference]
+    /// ACME 進捗ポーリング稼働中に <see cref="MainWindowViewModel.PauseAcmeProgressPolling"/> や画面遷移が高頻度で競合呼び出しされても
+    /// <see cref="NullReferenceException"/> や <see cref="ObjectDisposedException"/> が発生しないことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_ACME_PROG_009_ConcurrentPauseAndScreenTransitions_NeverThrowNullReference()
+    {
+        Guid certId = Guid.CreateVersion7();
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/acme/verification-progress")
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new DesktopAcmeVerificationProgress(
+                    HasProgress: true,
+                    JobId: "job-race",
+                    Status: "Running",
+                    OperationType: "Dns01Complete",
+                    CertificateId: certId,
+                    ElapsedSeconds: 1,
+                    TimeoutSeconds: 180,
+                    CurrentAttempt: 1,
+                    LastAcmeStatus: "pending",
+                    TargetDomain: "ftp.example.com",
+                    SummaryMessage: "Running...",
+                    DiagnosticLogs: ["polling"])));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/overview")
+            {
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    activeFtps = (object?)null,
+                    activeManagement = (object?)null,
+                    items = Array.Empty<object>(),
+                }));
+            }
+
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { }));
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            CurrentRole = "SuperAdmin",
+            IsAuthenticated = true,
+            ActiveScreenId = "SCR-041",
+            AcmeProgressPollInterval = TimeSpan.FromMilliseconds(1),
+        };
+
+        for (int round = 0; round < 25; round++)
+        {
+            await vm.RefreshAcmeVerificationProgressAsync(certId, allowEmptyPanel: false);
+            Task concurrentPause = Task.Run(() =>
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    vm.PauseAcmeProgressPolling();
+                }
+            });
+
+            vm.NavigateTo(new ScreenNavigationItem("SCR-010", "ダッシュボード"));
+            vm.PauseAcmeProgressPolling();
+            await concurrentPause;
+            vm.NavigateTo(new ScreenNavigationItem("SCR-041", "TLS証明書管理"));
+        }
+
+        vm.PauseAcmeProgressPolling();
     }
 
     private static byte[] DecodeBase64Url(string input)

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.2.1 or v0.2.1)"
+        description: "Release version (e.g. 0.2.2 or v0.2.2)"
         required: true
-        default: "0.2.1"
+        default: "0.2.2"
 
 jobs:
   build-windows:
@@ -31,6 +31,7 @@ jobs:
         id: meta
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $raw = "${{ github.event.inputs.version || github.ref_name }}"
           $ver = $raw.Trim() -replace '^[vV]+', ''
           if ([string]::IsNullOrWhiteSpace($ver) -or ($ver -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
@@ -38,21 +39,35 @@ jobs:
           }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Run C# and Rust Release tests
+      - name: Build Rust engine and run Release tests
         shell: pwsh
         run: |
-          dotnet test JinraiFTPD.slnx -c Release -- xUnit.ParallelizeTestCollections=false
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build JinraiFTPD.slnx -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test JinraiFTPD.slnx -c Release --no-build -- xUnit.ParallelizeTestCollections=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish standard and single-file Windows packages
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           .\scripts\publish.ps1 -Runtime win-x64 -Version "${{ steps.meta.outputs.version }}" -SkipTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\scripts\publish.ps1 -Runtime win-x64 -Version "${{ steps.meta.outputs.version }}" -SkipTests -SingleFile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Inno Setup installer
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
           if (-not $iscc) {
             $defaultPath = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -62,12 +77,14 @@ jobs:
           }
           if (-not $iscc) {
             choco install innosetup -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
           if (-not (Test-Path $iscc)) {
             throw "ISCC.exe not found after installation."
           }
           & $iscc "/DAppVersion=${{ steps.meta.outputs.version }}" "installer\jinraiftpd.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v7

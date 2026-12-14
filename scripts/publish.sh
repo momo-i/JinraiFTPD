@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.2.1"
+VERSION="0.2.2"
 RUNTIME="linux-x64"
 SKIP_TESTS=0
 
@@ -36,10 +36,12 @@ WWWROOT_SRC="$REPO_ROOT/src/JinraiFTPD.Management.Api/wwwroot"
 PROD_SETTINGS="$REPO_ROOT/deploy/appsettings.Production.json.example"
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
-  echo "==> Running C# Release tests"
-  dotnet test "$REPO_ROOT/JinraiFTPD.slnx" -c Release
+  echo "==> Building Rust engine (release)"
+  cargo build --release --manifest-path "$RUST_DIR/Cargo.toml"
   echo "==> Running Rust Release tests"
   cargo test --release --manifest-path "$RUST_DIR/Cargo.toml"
+  echo "==> Running C# Release tests"
+  dotnet test "$REPO_ROOT/JinraiFTPD.slnx" -c Release -- xUnit.ParallelizeTestCollections=false
 fi
 
 mkdir -p "$ARTIFACTS_DIR"

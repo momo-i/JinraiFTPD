@@ -3,7 +3,7 @@
 // 機能概要   : ZeroSSL REST API 経由で ACME EAB 認証情報（eab_kid / eab_hmac_key）を安全に自動取得する中継サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -61,7 +61,7 @@ public sealed class ZeroSslEabService : IDisposable
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.1");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.2");
         _ownsHttpClient = true;
     }
 
@@ -83,7 +83,7 @@ public sealed class ZeroSslEabService : IDisposable
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.1");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.2");
         _ownsHttpClient = true;
     }
 

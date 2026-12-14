@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <Product>JinraiFTPD</Product>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <AssemblyTitle>JinraiFTPD Management Console</AssemblyTitle>
     <ApplicationIcon>..\..\assets\app-icon.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>

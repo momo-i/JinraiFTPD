@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host CLI 引数パーサー（help / version / usage / --data-dir / admin reset-mfa）の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using FluentAssertions;
@@ -105,7 +105,7 @@ public sealed class HostCliTests
         exitCode.Should().Be(0);
         string output = stdout.ToString();
         output.Should().Contain("JinraiFTPD Host");
-        output.Should().Contain("0.2.1");
+        output.Should().Contain("0.2.2");
         output.Should().Contain(".NET Runtime");
         output.Should().Contain("jinraiftpd-engine 0.1.0");
         stderr.ToString().Should().BeEmpty();

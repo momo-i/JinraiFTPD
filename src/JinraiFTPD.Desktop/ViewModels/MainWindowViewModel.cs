@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -2398,8 +2398,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (_suppressAuditAutoReload) return;
         AuditCurrentPage = 1;
         if (!IsAuthenticated || !IsScr043) return;
-        _auditSearchDebounceCts?.Cancel();
-        _auditSearchDebounceCts?.Dispose();
+        CancelAndDisposeCts(ref _auditSearchDebounceCts);
         var cts = new CancellationTokenSource();
         _auditSearchDebounceCts = cts;
         _ = DebounceAuditSearchReloadAsync(cts.Token);
@@ -3136,9 +3135,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private void UpdateHealthPollingLoop()
     {
-        _healthPollingCts?.Cancel();
-        _healthPollingCts?.Dispose();
-        _healthPollingCts = null;
+        CancelAndDisposeCts(ref _healthPollingCts);
 
         if (!EnableBackgroundHealthPolling || (!IsServerConnected && !IsConnectionLost))
         {
@@ -4980,9 +4977,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </remarks>
     private void UpdateDashboardPollingLoop()
     {
-        _dashboardPollingCts?.Cancel();
-        _dashboardPollingCts?.Dispose();
-        _dashboardPollingCts = null;
+        CancelAndDisposeCts(ref _dashboardPollingCts);
 
         if (!IsAuthenticated || !DashboardAutoRefresh || !IsServerConnected || IsConnectionLost ||
             !string.Equals(ActiveScreenId, "SCR-010", StringComparison.Ordinal))
@@ -5033,9 +5028,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private void UpdateTrafficPollingLoop()
     {
-        _trafficPollingCts?.Cancel();
-        _trafficPollingCts?.Dispose();
-        _trafficPollingCts = null;
+        CancelAndDisposeCts(ref _trafficPollingCts);
 
         if (!IsAuthenticated || !TrafficAutoRefresh || !IsServerConnected || IsConnectionLost ||
             !string.Equals(ActiveScreenId, "SCR-010", StringComparison.Ordinal))
@@ -7848,19 +7841,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="isError">エラー表示時は true。</param>
     private void ShowCertReloadFeedback(string message, bool isError)
     {
-        if (_certReloadFeedbackCts is not null)
-        {
-            try
-            {
-                _certReloadFeedbackCts.Cancel();
-            }
-            catch
-            {
-                // Ignore cancellation exceptions
-            }
-            _certReloadFeedbackCts.Dispose();
-            _certReloadFeedbackCts = null;
-        }
+        CancelAndDisposeCts(ref _certReloadFeedbackCts);
 
         IsCertReloadFeedbackError = isError;
         CertReloadFeedback = message;
@@ -8578,8 +8559,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        _acmeDraftDebounceCts?.Cancel();
-        _acmeDraftDebounceCts?.Dispose();
+        CancelAndDisposeCts(ref _acmeDraftDebounceCts);
         var cts = new CancellationTokenSource();
         _acmeDraftDebounceCts = cts;
         CancellationToken token = cts.Token;
@@ -9582,23 +9562,42 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
+    /// [CancelAndDisposeCts] 指定された <see cref="CancellationTokenSource"/> フィールドをアトミックに取得・キャンセル・破棄します。
+    /// </summary>
+    /// <param name="ctsField">キャンセルおよび破棄対象の参照フィールド。</param>
+    private static void CancelAndDisposeCts(ref CancellationTokenSource? ctsField)
+    {
+        CancellationTokenSource? cts = Interlocked.Exchange(ref ctsField, null);
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch
+        {
+            // Ignore cancellation exceptions
+        }
+
+        try
+        {
+            cts.Dispose();
+        }
+        catch
+        {
+            // Ignore dispose exceptions
+        }
+    }
+
+    /// <summary>
     /// [PauseAcmeProgressPolling] メニュー遷移時にライブ進捗ポーリングのみを一時停止します（表示状態は維持します）。
     /// </summary>
     public void PauseAcmeProgressPolling()
     {
-        if (_acmeProgressPollCts is not null)
-        {
-            try
-            {
-                _acmeProgressPollCts.Cancel();
-            }
-            catch
-            {
-                // Ignore cancellation exceptions
-            }
-            _acmeProgressPollCts.Dispose();
-            _acmeProgressPollCts = null;
-        }
+        CancelAndDisposeCts(ref _acmeProgressPollCts);
     }
 
     /// <summary>
@@ -9606,20 +9605,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private void StartAcmeProgressPolling()
     {
-        if (_acmeProgressPollCts is not null)
+        var cts = new CancellationTokenSource();
+        if (Interlocked.CompareExchange(ref _acmeProgressPollCts, cts, null) is not null)
         {
+            cts.Dispose();
             return;
         }
 
-        var cts = new CancellationTokenSource();
-        _acmeProgressPollCts = cts;
-        _ = PollAcmeProgressLoopAsync(cts.Token);
+        _ = PollAcmeProgressLoopAsync(cts, cts.Token);
     }
 
     /// <summary>
     /// [PollAcmeProgressLoopAsync] SCR-041 表示かつ未切断・認証済み状態の間、一定間隔で選択中証明書の進捗を取得して UI を更新します。
     /// </summary>
-    private async Task PollAcmeProgressLoopAsync(CancellationToken ct)
+    /// <param name="ownerCts">このポーリングループに紐づく所有側 <see cref="CancellationTokenSource"/>。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    private async Task PollAcmeProgressLoopAsync(CancellationTokenSource ownerCts, CancellationToken ct)
     {
         try
         {
@@ -9665,7 +9666,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         finally
         {
-            PauseAcmeProgressPolling();
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _acmeProgressPollCts, null, ownerCts), ownerCts))
+            {
+                try
+                {
+                    ownerCts.Dispose();
+                }
+                catch
+                {
+                    // Ignore dispose exceptions
+                }
+            }
         }
     }
 
@@ -11571,7 +11582,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
         }
 
-        return asm.GetName().Version?.ToString(3) ?? "0.2.1";
+        return asm.GetName().Version?.ToString(3) ?? "0.2.2";
     }
 
     /// <summary>

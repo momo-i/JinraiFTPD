@@ -3,7 +3,7 @@
 // 機能概要   : RFC 8555 準拠 ACME v2 クライアント（ES256 JWS・EAB・CSR 生成・チャレンジ・失効対応）
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -131,7 +131,7 @@ public sealed class AcmeV2Client
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
         if (!_http.DefaultRequestHeaders.UserAgent.Any())
         {
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ACME/0.2.1");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ACME/0.2.2");
         }
     }
 

@@ -3,7 +3,7 @@
 // 機能概要   : C# Host と Rust Engine 実プロセスを起動・管理する E2E テスト用フィクスチャ
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Diagnostics;
@@ -263,19 +263,34 @@ public sealed class JinraiFtpdE2EFixture : IAsyncDisposable
     /// </remarks>
     public static string ResolveEngineBinaryPath()
     {
+        string binaryName = OperatingSystem.IsWindows() ? "jinraiftpd-engine.exe" : "jinraiftpd-engine";
+        string[] candidateSubPaths = OperatingSystem.IsWindows()
+            ?
+            [
+                Path.Combine("rust", "jinraiftpd-engine", "target", "release", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "x86_64-pc-windows-msvc", "release", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "debug", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "x86_64-pc-windows-msvc", "debug", binaryName),
+            ]
+            :
+            [
+                Path.Combine("rust", "jinraiftpd-engine", "target", "release", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "x86_64-unknown-linux-gnu", "release", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "x86_64-unknown-linux-musl", "release", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "debug", binaryName),
+                Path.Combine("rust", "jinraiftpd-engine", "target", "x86_64-unknown-linux-gnu", "debug", binaryName),
+            ];
+
         string dir = AppContext.BaseDirectory;
         for (int i = 0; i < 8; i++)
         {
-            string releaseCandidate = Path.Combine(dir, "rust", "jinraiftpd-engine", "target", "release", OperatingSystem.IsWindows() ? "jinraiftpd-engine.exe" : "jinraiftpd-engine");
-            if (File.Exists(releaseCandidate))
+            foreach (string subPath in candidateSubPaths)
             {
-                return releaseCandidate;
-            }
-
-            string debugCandidate = Path.Combine(dir, "rust", "jinraiftpd-engine", "target", "debug", OperatingSystem.IsWindows() ? "jinraiftpd-engine.exe" : "jinraiftpd-engine");
-            if (File.Exists(debugCandidate))
-            {
-                return debugCandidate;
+                string candidate = Path.Combine(dir, subPath);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
             }
 
             dir = Directory.GetParent(dir)?.FullName ?? dir;

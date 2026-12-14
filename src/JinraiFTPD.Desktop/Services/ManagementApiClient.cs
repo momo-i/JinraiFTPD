@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -1295,7 +1295,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         };
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "JinraiFTPD");
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Jinrai-Client", "Desktop");
-        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.2.1");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.2.2");
         return new ManagementApiClient(http);
     }
 

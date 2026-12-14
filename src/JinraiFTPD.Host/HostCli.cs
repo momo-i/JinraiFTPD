@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host.exe の CLI 引数パーサー・help/version 表示・--data-dir 解決・保守サブコマンド振り分け
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Diagnostics;
@@ -887,7 +887,7 @@ public static class HostCli
 
         string appVersion = !string.IsNullOrWhiteSpace(infoVer)
             ? infoVer
-            : hostAssembly.GetName().Version?.ToString(3) ?? "0.2.1";
+            : hostAssembly.GetName().Version?.ToString(3) ?? "0.2.2";
 
         string resolvedEngine = RustEngineSupervisorService.ResolveExecutablePath(configuredEngineExecutablePath);
         string? engineVer = engineVersionResolver is not null
