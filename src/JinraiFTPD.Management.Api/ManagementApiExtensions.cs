@@ -96,10 +96,12 @@ public static class ManagementApiExtensions
     /// <param name="app">WebApplication インスタンス。</param>
     /// <returns>構成後の WebApplication。</returns>
     /// <remarks>
-    /// 注意点：最前段で ManagementAccessControlMiddleware を適用し、その後静的配信・AdminAuthMiddleware を通過させて各エンドポイントを実行します。
+    /// 注意点：最前段で SecurityHeadersMiddleware と GlobalExceptionHandlingMiddleware、続けて ManagementAccessControlMiddleware を適用し、その後静的配信・AdminAuthMiddleware を通過させて各エンドポイントを実行します。
     /// </remarks>
     public static WebApplication UseJinraiFtpdManagementApi(this WebApplication app)
     {
+        app.UseMiddleware<SecurityHeadersMiddleware>();
+        app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
         app.UseMiddleware<ManagementAccessControlMiddleware>();
         app.MapGet("/.well-known/acme-challenge/{token}", (string token, AcmeChallengeStore store) =>
         {

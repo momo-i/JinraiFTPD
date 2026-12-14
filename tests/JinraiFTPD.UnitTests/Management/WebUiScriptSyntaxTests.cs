@@ -308,6 +308,15 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function exportAuditLogs(");
         combined.Should().Contain("async function loadLogFiles(");
         combined.Should().Contain("async function downloadLogFile(");
+
+        // セキュリティ監査（XSS / レガシー認証バイパス除去）: escJsAttr 定義と危険なインラインハンドラ補間 0 件
+        combined.Should().Contain("const escJsAttr =");
+        html.Should().NotContain("/api/v1/auth/passkey/");
+        Regex.IsMatch(
+            html,
+            @"on[a-z]+\s*=\s*""[^""]*('\$\{|decodeURIComponent\('\$\{)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("インラインイベントハンドラ内に単一クォート脱出可能な '${...}' / decodeURIComponent 補間を残してはいけません");
     }
 
     /// <summary>

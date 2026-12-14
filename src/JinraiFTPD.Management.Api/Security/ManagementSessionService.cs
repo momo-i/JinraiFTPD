@@ -152,7 +152,6 @@ public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
 
     private readonly ConcurrentDictionary<string, SessionEntry> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, PendingMfaChallenge> _mfaChallenges = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _passkeyChallenges = new(StringComparer.Ordinal);
     private readonly Lock _sessionPolicyLock = new();
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private int _sessionTimeoutSeconds;
@@ -327,34 +326,6 @@ public sealed class ManagementSessionService(TimeProvider? timeProvider = null)
         }
 
         return _timeProvider.GetUtcNow() <= challenge.ExpiresAtUtc;
-    }
-
-    /// <summary>
-    /// [IssuePasskeyChallenge] Passkey（WebAuthn）認証用のランダムチャレンジを発行し、有効期限 60 秒で登録します。
-    /// </summary>
-    /// <returns>Base64Url エンコードされたチャレンジ文字列。</returns>
-    /// <remarks>
-    /// 注意点：発行されたチャレンジは 60 秒で期限切れとなります。
-    /// </remarks>
-    public string IssuePasskeyChallenge()
-    {
-        string challenge = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        _passkeyChallenges[challenge] = _timeProvider.GetUtcNow().AddSeconds(60);
-        return challenge;
-    }
-
-    /// <summary>
-    /// [TryConsumePasskeyChallenge] Passkey チャレンジを単一使用として消費し、有効期限内であるかを検証します。
-    /// </summary>
-    /// <param name="challenge">検証対象のチャレンジ文字列。</param>
-    /// <returns>チャレンジが存在し有効期限内であれば true、それ以外は false。</returns>
-    /// <remarks>
-    /// 注意点：TryRemove により検証時にチャレンジは破棄されます。
-    /// </remarks>
-    public bool TryConsumePasskeyChallenge(string challenge)
-    {
-        return _passkeyChallenges.TryRemove(challenge, out DateTimeOffset exp)
-            && _timeProvider.GetUtcNow() <= exp;
     }
 
     /// <summary>

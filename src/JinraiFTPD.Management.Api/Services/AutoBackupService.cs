@@ -349,6 +349,10 @@ public sealed partial class AutoBackupService(
             {
                 errors.Add("暗号化パスフレーズは 12 文字以上で入力してください。");
             }
+            else if (pass.Length > BackupEncryptionService.MaxPassphraseLength)
+            {
+                errors.Add("暗号化パスフレーズは 128 文字以下で入力してください。");
+            }
             if (!string.Equals(pass, confirm, StringComparison.Ordinal))
             {
                 errors.Add("確認用パスフレーズが一致しません。");
@@ -835,11 +839,39 @@ public sealed partial class AutoBackupService(
         }
 
         string trimmed = fileName.Trim();
-        if (InputSanitizer.ContainsControlCharacters(trimmed)
-            || trimmed.Contains('/')
-            || trimmed.Contains('\\')
-            || trimmed.Contains(':')
-            || trimmed.Contains("..", StringComparison.Ordinal))
+        string probe = trimmed;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            if (InputSanitizer.ContainsControlCharacters(probe)
+                || probe.Contains('/')
+                || probe.Contains('\\')
+                || probe.Contains(':')
+                || probe.Contains("..", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!probe.Contains('%', StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            try
+            {
+                string decoded = Uri.UnescapeDataString(probe);
+                if (string.Equals(decoded, probe, StringComparison.Ordinal))
+                {
+                    break;
+                }
+                probe = decoded;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        if (probe.Contains('%', StringComparison.Ordinal) || trimmed.Contains('%', StringComparison.Ordinal))
         {
             return false;
         }
@@ -942,6 +974,13 @@ public sealed partial class AutoBackupService(
 
         if (File.Exists(fullPath))
         {
+            if (IsReparsePointOrSymlink(fullPath))
+            {
+                errorStatusCode = StatusCodes.Status400BadRequest;
+                errorMessage = "シンボリックリンクのバックアップファイルは操作できません。";
+                return false;
+            }
+
             errorStatusCode = StatusCodes.Status200OK;
             return true;
         }
@@ -951,6 +990,13 @@ public sealed partial class AutoBackupService(
         if (TryResolveSafeBackupFilePath(fileName, preRestoreDir, out string prePath, out _)
             && File.Exists(prePath))
         {
+            if (IsReparsePointOrSymlink(prePath))
+            {
+                errorStatusCode = StatusCodes.Status400BadRequest;
+                errorMessage = "シンボリックリンクのバックアップファイルは操作できません。";
+                return false;
+            }
+
             fullPath = prePath;
             errorStatusCode = StatusCodes.Status200OK;
             return true;
@@ -959,6 +1005,23 @@ public sealed partial class AutoBackupService(
         errorStatusCode = StatusCodes.Status404NotFound;
         errorMessage = "指定されたバックアップファイルが見つかりません。";
         return false;
+    }
+
+    private static bool IsReparsePointOrSymlink(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            {
+                return true;
+            }
+
+            return new FileInfo(path).LinkTarget is not null;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private List<DiscoveredBackupFile> DiscoverBackupFiles(string backupDir)
@@ -1053,6 +1116,12 @@ public sealed partial class AutoBackupService(
         if (string.IsNullOrEmpty(inputPassphrase))
         {
             errorMessage = "復号パスフレーズを入力してください。";
+            return null;
+        }
+
+        if (inputPassphrase.Length > BackupEncryptionService.MaxPassphraseLength)
+        {
+            errorMessage = BackupEncryptionService.PassphraseTooLongMessage;
             return null;
         }
 

@@ -18,6 +18,9 @@ namespace JinraiFTPD.Management.Api.Security;
 /// </summary>
 public sealed class PasswordHasher
 {
+    /// <summary>DoS 対策のためパスワード検証・ハッシュ生成で許容する最大文字数。</summary>
+    public const int MaxPasswordLength = 128;
+
     private const int SaltSize = 16;
     private const int HashSize = 32;
     private const int Iterations = 3;
@@ -35,6 +38,11 @@ public sealed class PasswordHasher
     public string HashPassword(string password)
     {
         ArgumentException.ThrowIfNullOrEmpty(password);
+        if (password.Length > MaxPasswordLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(password), $"パスワードは {MaxPasswordLength} 文字以下である必要があります。");
+        }
+
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] hash = DeriveKey(password, salt, Iterations, MemoryKb, Parallelism, HashSize);
         return $"$argon2id$v=19$m={MemoryKb},t={Iterations},p={Parallelism}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
@@ -51,7 +59,7 @@ public sealed class PasswordHasher
     /// </remarks>
     public bool VerifyPassword(string password, string encodedHash)
     {
-        if (string.IsNullOrEmpty(password) || string.IsNullOrWhiteSpace(encodedHash))
+        if (string.IsNullOrEmpty(password) || password.Length > MaxPasswordLength || string.IsNullOrWhiteSpace(encodedHash))
         {
             return false;
         }

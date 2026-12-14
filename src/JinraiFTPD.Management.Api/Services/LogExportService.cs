@@ -206,6 +206,11 @@ public sealed class LogExportService(
             try
             {
                 var info = new FileInfo(fullPath);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget is not null)
+                {
+                    continue;
+                }
+
                 (string category, string categoryDisplay) = ClassifyLogCategory(fileName);
                 bool isCompressed = fileName.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
                 files.Add(new LogFileItemDto(
@@ -296,12 +301,28 @@ public sealed class LogExportService(
         }
 
         string trimmed = requestedFileName.Trim();
-        string unescaped = trimmed;
-        if (trimmed.Contains('%'))
+        string probe = trimmed;
+        for (int pass = 0; pass < 3; pass++)
         {
+            if (ContainsUnsafePathSegment(probe))
+            {
+                errorMessage = "不正なファイル名が指定されました。";
+                return false;
+            }
+
+            if (!probe.Contains('%', StringComparison.Ordinal))
+            {
+                break;
+            }
+
             try
             {
-                unescaped = Uri.UnescapeDataString(trimmed);
+                string decoded = Uri.UnescapeDataString(probe);
+                if (string.Equals(decoded, probe, StringComparison.Ordinal))
+                {
+                    break;
+                }
+                probe = decoded;
             }
             catch
             {
@@ -310,7 +331,9 @@ public sealed class LogExportService(
             }
         }
 
-        if (ContainsUnsafePathSegment(trimmed) || ContainsUnsafePathSegment(unescaped)
+        if (ContainsUnsafePathSegment(probe)
+            || trimmed.Contains('%', StringComparison.Ordinal)
+            || probe.Contains('%', StringComparison.Ordinal)
             || !string.Equals(Path.GetFileName(trimmed), trimmed, StringComparison.Ordinal)
             || !IsAllowedLogFileName(trimmed))
         {
@@ -331,6 +354,21 @@ public sealed class LogExportService(
         {
             notFound = true;
             errorMessage = "指定されたログファイルが見つかりません。";
+            return false;
+        }
+
+        try
+        {
+            var candidateInfo = new FileInfo(candidate);
+            if ((candidateInfo.Attributes & FileAttributes.ReparsePoint) != 0 || candidateInfo.LinkTarget is not null)
+            {
+                errorMessage = "シンボリックリンクのログファイルはダウンロードできません。";
+                return false;
+            }
+        }
+        catch
+        {
+            errorMessage = "許可されていないパスへのアクセスが拒否されました。";
             return false;
         }
 

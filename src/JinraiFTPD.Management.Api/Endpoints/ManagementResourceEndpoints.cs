@@ -1710,7 +1710,7 @@ public static class ManagementResourceEndpoints
             return Results.Ok(new TempGcRunResponse(res.DeletedFiles, res.FreedBytes, res.ExecutedAtUtc));
         });
 
-        // Certificates (Private key is never returned)
+        // Certificates (Private key is never returned; SuperAdmin only)
         group.MapGet("/certificates", async (
             HttpContext http,
             JinraiFtpdDbContext db,
@@ -1718,7 +1718,7 @@ public static class ManagementResourceEndpoints
             IAuditLogService audit,
             CancellationToken ct) =>
         {
-            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
             try
@@ -1736,7 +1736,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"証明書一覧の取得に失敗しました: {ex.Message}",
+                    "証明書一覧の取得中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -1749,7 +1749,7 @@ public static class ManagementResourceEndpoints
             IAuditLogService audit,
             CancellationToken ct) =>
         {
-            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
             try
@@ -1767,7 +1767,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"証明書概要情報の取得に失敗しました: {ex.Message}",
+                    "証明書概要情報の取得中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -1798,7 +1798,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"証明書の整合性チェックに失敗しました: {ex.Message}",
+                    "証明書の整合性チェック中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -1990,7 +1990,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"証明書の適用処理に失敗しました: {ex.Message}",
+                    "証明書の適用処理中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -2083,7 +2083,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"ACME 証明書取得処理中にエラーが発生しました: {ex.Message}",
+                    "ACME 証明書取得処理中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2128,7 +2128,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"ZeroSSL EAB の自動取得中にエラーが発生しました: {ex.Message}",
+                    "ZeroSSL EAB の自動取得中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2152,7 +2152,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"ウィザードドラフトの取得に失敗しました: {ex.Message}",
+                    "ウィザードドラフトの取得中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -2177,7 +2177,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"ウィザードドラフトの保存に失敗しました: {ex.Message}",
+                    "ウィザードドラフトの保存中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -2210,7 +2210,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"ウィザードの中止処理に失敗しました: {ex.Message}",
+                    "ウィザードの中止処理中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -2232,7 +2232,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"ACME 検証進捗情報の取得に失敗しました: {ex.Message}",
+                    "ACME 検証進捗情報の取得中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -2255,7 +2255,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status500InternalServerError,
-                    $"ACME 検証進捗情報のクリアに失敗しました: {ex.Message}",
+                    "ACME 検証進捗情報のクリア中に内部エラーが発生しました。",
                     null,
                     ex);
             }
@@ -2320,7 +2320,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"認証状況の再確認ジョブ開始中にエラーが発生しました: {ex.Message}",
+                    "認証状況の再確認ジョブ開始中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2385,7 +2385,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"DNS-01 検証完了ジョブの開始中にエラーが発生しました: {ex.Message}",
+                    "DNS-01 検証完了ジョブの開始中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2422,7 +2422,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"証明書の失効処理中にエラーが発生しました: {ex.Message}",
+                    "証明書の失効処理中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2510,7 +2510,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"証明書の再取得処理中にエラーが発生しました: {ex.Message}",
+                    "証明書の再取得処理中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2548,7 +2548,7 @@ public static class ManagementResourceEndpoints
             {
                 return ToAcmeErrorResult(
                     StatusCodes.Status502BadGateway,
-                    $"証明書の更新処理中にエラーが発生しました: {ex.Message}",
+                    "証明書の更新処理中にエラーが発生しました。",
                     null,
                     ex);
             }
@@ -2593,10 +2593,10 @@ public static class ManagementResourceEndpoints
             return Results.NoContent();
         });
 
-        // Admin Users (protect last SuperAdmin)
+        // Admin Users (protect last SuperAdmin; SuperAdmin only)
         group.MapGet("/admin-users", async (HttpContext http, JinraiFtpdDbContext db, TimeProvider timeProvider, CancellationToken ct) =>
         {
-            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
             DateTimeOffset now = timeProvider.GetUtcNow();
@@ -3924,16 +3924,21 @@ public static class ManagementResourceEndpoints
         AcmeOperationErrorResponse? details,
         Exception? exception = null)
     {
-        string msg = !string.IsNullOrWhiteSpace(details?.Message)
-            ? details.Message
-            : (!string.IsNullOrWhiteSpace(fallbackMessage) ? fallbackMessage : "証明書管理操作に失敗しました。");
+        bool isServerError = statusCode >= StatusCodes.Status500InternalServerError;
+        string msg = details?.Message is { Length: > 0 } dm
+            ? dm
+            : (!string.IsNullOrWhiteSpace(fallbackMessage)
+                ? fallbackMessage
+                : (isServerError ? GlobalExceptionHandlingMiddleware.SafeInternalErrorMessage : "証明書管理操作に失敗しました。"));
 
+        // クライアントへ未処理例外の型名や生メッセージを露出させない
         AcmeOperationErrorResponse payload = details ?? new AcmeOperationErrorResponse(
             Message: msg,
             Error: msg,
-            AcmeErrorType: exception is not null ? $"local:{exception.GetType().Name}" : null,
-            AcmeErrorDetail: exception?.Message,
-            DiagnosticLogs: exception is not null ? [$"[API] 例外発生: {exception.GetType().Name}: {exception.Message}"] : null);
+            AcmeErrorType: null,
+            AcmeErrorDetail: null,
+            DiagnosticLogs: null);
+        _ = exception;
 
         return Results.Json(payload, statusCode: statusCode);
     }

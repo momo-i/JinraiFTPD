@@ -1076,6 +1076,10 @@ public sealed class BackupRestoreService(
         {
             errors.Add("復号パスフレーズを入力してください。");
         }
+        else if (passphrase.Length > BackupEncryptionService.MaxPassphraseLength)
+        {
+            errors.Add(BackupEncryptionService.PassphraseTooLongMessage);
+        }
         if (errors.Count > 0)
         {
             return false;
@@ -1122,6 +1126,10 @@ public sealed class BackupRestoreService(
         if (passphrase.Length < 12)
         {
             errors.Add("パスフレーズは 12 文字以上で入力してください。");
+        }
+        else if (passphrase.Length > BackupEncryptionService.MaxPassphraseLength)
+        {
+            errors.Add(BackupEncryptionService.PassphraseTooLongMessage);
         }
 
         if (confirmPassphrase is not null && !string.Equals(passphrase, confirmPassphrase, StringComparison.Ordinal))

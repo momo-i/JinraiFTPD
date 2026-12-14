@@ -154,6 +154,11 @@ public static class AuthEndpoints
                 return Results.BadRequest(new { error = "Invalid username." });
             }
 
+            if (string.IsNullOrEmpty(req.Password) || req.Password.Length > PasswordHasher.MaxPasswordLength)
+            {
+                return Results.BadRequest(new { error = $"パスワードは {PasswordHasher.MaxPasswordLength} 文字以下で入力してください。" });
+            }
+
             string clientIp = GetClientIp(http);
             IIpBlockService? ipBlockService = http.RequestServices.GetService<IIpBlockService>();
             if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
@@ -425,67 +430,6 @@ public static class AuthEndpoints
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", consumed.AdminUserId.ToString("D"), clientIp,
                 "ADMIN_LOGIN_MFA", $"admin:{consumed.Username}", "Success", "{}"), ct);
-
-            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
-        });
-
-        group.MapPost("/auth/passkey/options", async (
-            PasskeyOptionsRequest req,
-            JinraiFtpdDbContext db,
-            ManagementSessionService sessions,
-            HttpContext http,
-            CancellationToken ct) =>
-        {
-            string username = InputSanitizer.TrimText(req.Username);
-            bool exists = await db.AdminUsers.AsNoTracking().AnyAsync(a => a.Username == username, ct);
-            if (!exists)
-            {
-                return Results.Unauthorized();
-            }
-
-            string challenge = sessions.IssuePasskeyChallenge();
-            return Results.Ok(new PasskeyOptionsResponse(challenge, http.Request.Host.Host, 60_000));
-        });
-
-        group.MapPost("/auth/passkey/verify", async (
-            PasskeyVerifyRequest req,
-            JinraiFtpdDbContext db,
-            ManagementSessionService sessions,
-            IAuditLogService audit,
-            HttpContext http,
-            CancellationToken ct) =>
-        {
-            if (!sessions.TryConsumePasskeyChallenge(req.Challenge))
-            {
-                return Results.Unauthorized();
-            }
-
-            string username = InputSanitizer.TrimText(req.Username);
-            AdminCredentialEntity? cred = await db.AdminCredentials
-                .AsNoTracking()
-                .Include(c => c.AdminUser)
-                .FirstOrDefaultAsync(
-                    c => c.AdminUser.Username == username
-                        && c.CredentialType == "WebAuthnPasskey"
-                        && c.KeyIdentifier == req.CredentialId,
-                    ct);
-
-            if (cred is null || string.IsNullOrWhiteSpace(req.SignatureBase64))
-            {
-                return Results.Unauthorized();
-            }
-
-            string clientIp = GetClientIp(http);
-            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
-                http, sessions, audit, cred.AdminUser.Id, cred.AdminUser.Username, cred.AdminUser.Role, clientIp, ct);
-            if (conflictResult is not null)
-            {
-                return conflictResult;
-            }
-
-            await audit.RecordAsync(new AuditLogEntryInput(
-                "Admin", cred.AdminUser.Id.ToString("D"), clientIp,
-                "ADMIN_LOGIN_PASSKEY", $"admin:{cred.AdminUser.Username}", "Success", "{}"), ct);
 
             return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });

@@ -7,6 +7,8 @@
 // ============================================================================
 
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -172,9 +174,13 @@ internal sealed class DbUserAuthenticator(
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Client IP is not permitted.");
         }
 
-        bool valid = user.PasswordHash.StartsWith("$argon2id$", StringComparison.Ordinal)
-            ? passwordHasher.VerifyPassword(password, user.PasswordHash)
-            : string.Equals(user.PasswordHash, password, StringComparison.Ordinal);
+        bool valid = false;
+        if (password.Length <= PasswordHasher.MaxPasswordLength)
+        {
+            valid = user.PasswordHash.StartsWith("$argon2id$", StringComparison.Ordinal)
+                ? passwordHasher.VerifyPassword(password, user.PasswordHash)
+                : FixedTimeEqualsString(user.PasswordHash, password);
+        }
 
         if (!valid)
         {
@@ -266,6 +272,19 @@ internal sealed class DbUserAuthenticator(
             user.DownloadedBytes,
             user.UploadSpeedLimitKbps,
             user.DownloadSpeedLimitKbps));
+    }
+
+    /// <summary>
+    /// [FixedTimeEqualsString] 2 つの文字列を定数時間で比較します（タイミング攻撃対策）。
+    /// </summary>
+    /// <param name="a">比較対象文字列 1。</param>
+    /// <param name="b">比較対象文字列 2。</param>
+    /// <returns>一致する場合は true。</returns>
+    private static bool FixedTimeEqualsString(string a, string b)
+    {
+        byte[] bytesA = Encoding.UTF8.GetBytes(a);
+        byte[] bytesB = Encoding.UTF8.GetBytes(b);
+        return CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
     }
 
     /// <summary>

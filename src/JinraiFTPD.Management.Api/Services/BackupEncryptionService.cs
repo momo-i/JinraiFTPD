@@ -114,6 +114,12 @@ public static class BackupEncryptionService
     /// <summary>AES-256 鍵長（バイト）。</summary>
     public const int KeySizeBytes = 32;
 
+    /// <summary>PBKDF2 による 長大パスフレーズ DoS を防止するための許容最大文字数。</summary>
+    public const int MaxPassphraseLength = 128;
+
+    /// <summary>パスワード/パスフレーズ長上限超過時の統一日本語エラーメッセージ。</summary>
+    public const string PassphraseTooLongMessage = "パスフレーズは 128 文字以下で入力してください。";
+
     /// <summary>パスフレーズ誤りまたは改ざん・破損時の統一日本語エラーメッセージ。</summary>
     public const string DecryptFailedMessage =
         "パスフレーズが正しくないか、バックアップファイルが破損しています。";
@@ -146,6 +152,11 @@ public static class BackupEncryptionService
     {
         ArgumentException.ThrowIfNullOrEmpty(plaintextJson);
         ArgumentException.ThrowIfNullOrEmpty(passphrase);
+        if (passphrase.Length > MaxPassphraseLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(passphrase), PassphraseTooLongMessage);
+        }
+
         if (iterations < MinAcceptedIterations || iterations > MaxAcceptedIterations)
         {
             throw new ArgumentOutOfRangeException(nameof(iterations));
@@ -226,6 +237,12 @@ public static class BackupEncryptionService
         if (string.IsNullOrWhiteSpace(jfbakJson) || string.IsNullOrEmpty(passphrase))
         {
             errorMessage = DecryptFailedMessage;
+            return false;
+        }
+
+        if (passphrase.Length > MaxPassphraseLength)
+        {
+            errorMessage = PassphraseTooLongMessage;
             return false;
         }
 

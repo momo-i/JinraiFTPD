@@ -2839,6 +2839,19 @@
      */
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     /**
+     * [escJsAttr] HTML ダブルクォート属性内のインライン JS 引数へ安全に埋め込むための JSON 文字列＋HTML エスケープを行います。
+     * @param {unknown} s - エスケープ対象の値
+     * @returns {string} HTML 属性内にそのまま引数として配置可能な安全文字列(&quot;...&quot;)
+     * @note ブラウザは HTML エンティティ(&#39; 等)を JS 解釈前にデコードするため、単一クォート囲みではなく JSON 文字列化＋Unicode エスケープで脱出を防止します
+     */
+    const escJsAttr = s => esc(JSON.stringify(String(s ?? ''))
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+      .replace(/'/g, '\\u0027')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029'));
+    /**
      * [copyGuid] 指定した GUID 文字列をクリップボードへコピーします。
      * @param {string} id - コピー対象の GUID 文字列
      * @returns {void} なし
@@ -3370,7 +3383,6 @@
         || path === '/api/v1/auth/logout'
         || path === '/api/v1/auth/session'
         || path.startsWith('/api/v1/auth/passkeys/login/')
-        || path.startsWith('/api/v1/auth/passkey/')
         || path.startsWith('/api/v1/auth/pubkey/');
       if (res.status === 401 && isAuthenticated && !isPublicAuthPath) {
         handleSessionExpired('セッションが終了しました。タイムアウト、強制ログアウト、またはサーバー再起動が発生した可能性があります。');
@@ -5048,7 +5060,7 @@
       html += `<div style="padding:3px 8px 3px 22px; color:var(--muted); font-size:12px;">└ ${clients.length} clients</div>`;
       for (const c of clients) {
         const sel = dashSelectedType === 'client' && dashSelectedToken === c.sessionToken;
-        html += `<div onclick="selectDashboardNode('client', '${esc(c.sessionToken)}')" oncontextmenu="showDashContextMenu(event, '${esc(c.sessionToken)}')"
+        html += `<div onclick="selectDashboardNode('client', ${escJsAttr(c.sessionToken)})" oncontextmenu="showDashContextMenu(event, ${escJsAttr(c.sessionToken)})"
           style="padding:4px 8px 4px 36px; border-radius:4px; cursor:pointer; background:${sel ? 'rgba(56,189,248,0.25)' : 'transparent'}; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
           ├ ${esc(c.username)} : ${esc(c.lastCommand || 'IDLE')}
         </div>`;
@@ -5305,9 +5317,9 @@
         const expirationLabel = u.expiresAtUtc ? formatDateYmd(u.expiresAtUtc) : '無期限';
         const lastLoginLabel = u.lastOnlineAtUtc ? formatDateTimeYmdHm(u.lastOnlineAtUtc) : '-';
         const lockCell = u.isEnabled && u.isLocked
-          ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser('${esc(u.id)}', '${esc(u.username)}')">ロック解除</button>`
+          ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser(${escJsAttr(u.id)}, ${escJsAttr(u.username)})">ロック解除</button>`
           : formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc);
-        return `<tr class="user-row ${sel}" onclick="selectUserRow('${esc(u.id)}')" ondblclick="selectUserRow('${esc(u.id)}'); openDetailModal();">
+        return `<tr class="user-row ${sel}" onclick="selectUserRow(${escJsAttr(u.id)})" ondblclick="selectUserRow(${escJsAttr(u.id)}); openDetailModal();">
           <td>${esc(u.username)}</td>
           <td>${esc(u.userLevel || 'Normal')}</td>
           <td>${esc(resolveUserGroupLabel(u))}</td>
@@ -5705,7 +5717,7 @@
           <td>${esc(g.name)}</td>
           <td>${esc(descText)}</td>
           <td>${memberCounts[g.id] || 0}</td>
-          <td><button type="button" class="danger" onclick="deleteGroupFromModal('${esc(g.id)}', '${esc(g.name)}')">削除</button></td>
+          <td><button type="button" class="danger" onclick="deleteGroupFromModal(${escJsAttr(g.id)}, ${escJsAttr(g.name)})">削除</button></td>
         </tr>`;
       }).join('');
     }
@@ -6046,7 +6058,7 @@
     function renderMountList() {
       document.getElementById('vfs-mount-list').innerHTML = cachedMounts.map(m => {
         const bg = m.id === selectedMountId ? 'background:rgba(56,189,248,0.25);' : '';
-        return `<div onclick="selectMountRow('${esc(m.id)}')" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);${bg}"><strong>${esc(m.virtualPath)}</strong></div>`;
+        return `<div onclick="selectMountRow(${escJsAttr(m.id)})" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);${bg}"><strong>${esc(m.virtualPath)}</strong></div>`;
       }).join('');
     }
     /**
@@ -6273,8 +6285,7 @@
       }
       container.innerHTML = crumbs.map((c, idx) => {
         const sep = idx > 0 ? '<span class="muted">/</span>' : '';
-        const encoded = c.path === null ? '' : encodeURIComponent(c.path);
-        return `${sep}<button type="button" class="fb-crumb" onclick="browseServerFolder(${c.path === null ? 'null' : `decodeURIComponent('${encoded}')`})">${esc(c.label)}</button>`;
+        return `${sep}<button type="button" class="fb-crumb" onclick="browseServerFolder(${c.path === null ? 'null' : escJsAttr(c.path)})">${esc(c.label)}</button>`;
       }).join('');
     }
 
@@ -6733,7 +6744,7 @@
         const typeLabel = String(a.principalType || '').toLowerCase() === 'group' ? 'グループ' : 'ユーザー';
         const normType = String(a.principalType || '').toLowerCase() === 'group' ? 'Group' : 'User';
         const label = principalNameMap[`${normType}:${a.principalId}`] || principalNameMap[`${a.principalType}:${a.principalId}`] || `[${typeLabel}] ${a.principalId}`;
-        return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td><td style="white-space:nowrap;"><button type="button" class="small" onclick="startEditAcl('${esc(a.id)}')">編集</button> <button type="button" class="small danger" onclick="deleteAclEntry('${esc(a.id)}')">削除</button></td></tr>`;
+        return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td><td style="white-space:nowrap;"><button type="button" class="small" onclick="startEditAcl(${escJsAttr(a.id)})">編集</button> <button type="button" class="small danger" onclick="deleteAclEntry(${escJsAttr(a.id)})">削除</button></td></tr>`;
       }).join('');
     }
 
@@ -7075,8 +7086,8 @@
           <td>${usageHtml}</td>
           <td style="white-space:nowrap;">${esc(updatedStr)}</td>
           <td style="white-space:nowrap;">
-            <button type="button" class="small" ${disabledAttr} onclick="editQuotaRecord('${esc(q.id)}')">編集</button>
-            <button type="button" class="small" style="background:#991B1B;color:#fff;margin-left:4px;" ${disabledAttr} onclick="deleteQuotaRecord('${esc(q.id)}')">削除</button>
+            <button type="button" class="small" ${disabledAttr} onclick="editQuotaRecord(${escJsAttr(q.id)})">編集</button>
+            <button type="button" class="small" style="background:#991B1B;color:#fff;margin-left:4px;" ${disabledAttr} onclick="deleteQuotaRecord(${escJsAttr(q.id)})">削除</button>
           </td>
         </tr>`;
       }).join('');
@@ -7267,7 +7278,7 @@
     function renderSettingsIpLists() {
       const render = (arr, kind) => arr.length === 0
         ? '<span class="muted">なし</span>'
-        : arr.map((ip, i) => `<span style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 6px;margin:2px;"><code>${esc(ip)}</code><button class="small" type="button" onclick="removeSettingsIp('${kind}',${i})">×</button></span>`).join('');
+        : arr.map((ip, i) => `<span style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 6px;margin:2px;"><code>${esc(ip)}</code><button class="small" type="button" onclick="removeSettingsIp(${escJsAttr(kind)},${i})">×</button></span>`).join('');
       document.getElementById('s-add-ip-list').innerHTML = render(settingsAddIps, 'add');
       document.getElementById('s-ex-ip-list').innerHTML = render(settingsExIps, 'ex');
     }
@@ -8012,26 +8023,26 @@
                  ${isChecked ? 'checked' : ''}
                  ${canSelectProg ? '' : 'disabled'}
                  title="${canSelectProg ? '選択した証明書の検証進捗ログを表示します' : 'ACME 証明書以外には進捗ログはありません'}"
-                 onchange="selectCertProgress('${esc(c.id)}')" />
+                 onchange="selectCertProgress(${escJsAttr(c.id)})" />
           ${progMini}
         </td>`;
 
         const actions = [];
         if (c.status !== 'Revoked' && c.status !== 'PendingChallenge') {
-          actions.push(`<button type="button" class="small" ${isAppliedFtps ? 'disabled title="FTPS 用として適用済みです"' : ''} onclick="applyCertificate('${esc(c.id)}', 'Ftps')">FTPSへ適用</button>`);
-          actions.push(`<button type="button" class="small" ${isAppliedMgmt ? 'disabled title="管理画面用として適用済みです"' : ''} onclick="applyCertificate('${esc(c.id)}', 'ManagementHttps')">管理画面へ適用</button>`);
+          actions.push(`<button type="button" class="small" ${isAppliedFtps ? 'disabled title="FTPS 用として適用済みです"' : ''} onclick="applyCertificate(${escJsAttr(c.id)}, 'Ftps')">FTPSへ適用</button>`);
+          actions.push(`<button type="button" class="small" ${isAppliedMgmt ? 'disabled title="管理画面用として適用済みです"' : ''} onclick="applyCertificate(${escJsAttr(c.id)}, 'ManagementHttps')">管理画面へ適用</button>`);
         }
         if (c.sourceType === 'Acme' && c.status === 'PendingChallenge') {
-          actions.push(`<button type="button" class="primary" style="padding:3px 8px;font-size:11px;" onclick="completeAcmeDns01('${esc(c.id)}')">DNS検証完了</button>`);
-          actions.push(`<button type="button" class="small" style="background:#0284c7;padding:3px 8px;font-size:11px;" onclick="recheckAcmeCertificate('${esc(c.id)}')">認証状況を再確認</button>`);
+          actions.push(`<button type="button" class="primary" style="padding:3px 8px;font-size:11px;" onclick="completeAcmeDns01(${escJsAttr(c.id)})">DNS検証完了</button>`);
+          actions.push(`<button type="button" class="small" style="background:#0284c7;padding:3px 8px;font-size:11px;" onclick="recheckAcmeCertificate(${escJsAttr(c.id)})">認証状況を再確認</button>`);
         } else if (c.sourceType === 'Acme') {
-          actions.push(`<button type="button" class="small" onclick="reissueCertificate('${esc(c.id)}')">今すぐ更新/再取得</button>`);
+          actions.push(`<button type="button" class="small" onclick="reissueCertificate(${escJsAttr(c.id)})">今すぐ更新/再取得</button>`);
         }
         if (c.sourceType === 'Acme' && c.status !== 'Revoked') {
-          actions.push(`<button type="button" class="danger" style="padding:3px 8px;font-size:11px;" onclick="openRevokeCertModal('${esc(c.id)}')">失効 (Revoke)</button>`);
+          actions.push(`<button type="button" class="danger" style="padding:3px 8px;font-size:11px;" onclick="openRevokeCertModal(${escJsAttr(c.id)})">失効 (Revoke)</button>`);
         }
         if (!(c.isActiveForFtps || c.isActiveForManagement) || c.status === 'Revoked') {
-          actions.push(`<button type="button" class="small" onclick="deleteCertificate('${esc(c.id)}')">削除</button>`);
+          actions.push(`<button type="button" class="small" onclick="deleteCertificate(${escJsAttr(c.id)})">削除</button>`);
         }
 
         return `<tr>
@@ -8152,10 +8163,10 @@
         <div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:var(--bg);margin-bottom:6px;font-size:13px;">
           <div><strong>対象ドメイン:</strong> <code>${esc(ch.domain)}</code></div>
           <div style="margin-top:4px;"><strong>TXT レコード名:</strong> <code>${esc(ch.recordName)}</code>
-            <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback('${esc(ch.recordName)}'); showCertFeedback('レコード名をコピーしました');">コピー</button>
+            <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback(${escJsAttr(ch.recordName)}); showCertFeedback('レコード名をコピーしました');">コピー</button>
           </div>
           <div style="margin-top:4px;"><strong>TXT レコード値:</strong> <code>${esc(ch.txtValue)}</code>
-            <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback('${esc(ch.txtValue)}'); showCertFeedback('TXT 値をコピーしました');">コピー</button>
+            <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback(${escJsAttr(ch.txtValue)}); showCertFeedback('TXT 値をコピーしました');">コピー</button>
           </div>
         </div>
       `).join('');
@@ -10692,9 +10703,9 @@
           <td>${esc(String(a.failedLoginCount ?? 0))}</td>
           <td>${formatLockBadgeHtml(!!a.isLocked, a.lockedUntilUtc)}</td>
           <td style="white-space:nowrap;">
-            <button type="button" class="small" ${unlockAttr} onclick="unlockAdminUser('${esc(a.id)}', '${esc(username)}')">ロック解除</button>
-            <button type="button" class="small" style="margin-left:4px;" onclick="openAdminPasswordModal('${esc(a.id)}', '${esc(username)}')">パスワード変更</button>
-            <button type="button" class="small danger" style="margin-left:4px;" ${deleteAttr} onclick="deleteAdminUser('${esc(a.id)}', '${esc(username)}')">削除</button>
+            <button type="button" class="small" ${unlockAttr} onclick="unlockAdminUser(${escJsAttr(a.id)}, ${escJsAttr(username)})">ロック解除</button>
+            <button type="button" class="small" style="margin-left:4px;" onclick="openAdminPasswordModal(${escJsAttr(a.id)}, ${escJsAttr(username)})">パスワード変更</button>
+            <button type="button" class="small danger" style="margin-left:4px;" ${deleteAttr} onclick="deleteAdminUser(${escJsAttr(a.id)}, ${escJsAttr(username)})">削除</button>
           </td>
         </tr>`;
       }).join('');
@@ -10737,7 +10748,7 @@
         const lastAccess = s.lastAccessedAtUtc ? formatDisplayDateTime(s.lastAccessedAtUtc, 'datetime-sec') : '-';
         const actionHtml = s.isCurrentSession
           ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;font-size:12px;font-weight:600;">現在のセッション</span>'
-          : `<button class="small danger" onclick="revokeSessionById('${esc(s.sessionId)}', '${esc(s.username)}')">強制ログアウト</button>`;
+          : `<button class="small danger" onclick="revokeSessionById(${escJsAttr(s.sessionId)}, ${escJsAttr(s.username)})">強制ログアウト</button>`;
         return `<tr>
           <td>${esc(s.username || '')}<br /><span class="muted" style="font-size:11px;">${esc(s.sessionId || '')}</span></td>
           <td>${esc(formatAdminRoleLabel(s.role || ''))}</td>
@@ -11003,7 +11014,7 @@
           <td>${esc(String(p.signCount ?? 0))}</td>
           <td>${esc(p.createdAtUtc ? formatDisplayDateTime(p.createdAtUtc, 'datetime-sec') : '-')}</td>
           <td>${esc(p.lastUsedAtUtc ? formatDisplayDateTime(p.lastUsedAtUtc, 'datetime-sec') : '-')}</td>
-          <td><button class="danger" onclick="deletePasskey('${esc(p.id)}')">削除</button></td>
+          <td><button class="danger" onclick="deletePasskey(${escJsAttr(p.id)})">削除</button></td>
         </tr>`).join('');
       }
     }
@@ -11417,7 +11428,7 @@
         const cat = classifyAuditCategory(item.action);
         const shortHash = item.entryHash ? String(item.entryHash).slice(0, 12) + '…' : '-';
         const selClass = selectedAuditId && String(selectedAuditId) === String(item.id) ? 'selected' : '';
-        return `<tr data-id="${esc(item.id)}" class="${selClass}" style="cursor:pointer;" onclick="selectAuditRecord('${esc(item.id)}')">
+        return `<tr data-id="${esc(item.id)}" class="${selClass}" style="cursor:pointer;" onclick="selectAuditRecord(${escJsAttr(item.id)})">
           <td style="white-space:nowrap;">${esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))}</td>
           <td>${formatAuditCategoryBadgeHtml(cat)}</td>
           <td><code>${esc(item.action || '')}</code></td>
@@ -12151,7 +12162,6 @@
           const checked = selectedServerBackupFileName === item.fileName ? 'checked' : '';
           const badgeColor = item.kind === 'PreRestore' ? '#f59e0b' : '#38bdf8';
           const dt = formatDisplayDateTime(item.createdAtUtc, 'datetime-sec');
-          const encodedName = encodeURIComponent(item.fileName);
           return `<tr>
             <td style="text-align:center;"><input type="radio" name="bk-server-file-radio" value="${esc(item.fileName)}" ${checked} onchange="selectServerBackupFile(this.value)" /></td>
             <td><code>${esc(item.fileName)}</code></td>
@@ -12159,8 +12169,8 @@
             <td>${esc(formatBytes(item.sizeBytes))}</td>
             <td><span style="padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid ${badgeColor};color:${badgeColor};">${esc(item.kindDisplay)}</span></td>
             <td style="white-space:nowrap;">
-              <button type="button" class="small" onclick="downloadServerBackupFile(decodeURIComponent('${esc(encodedName)}'))">ダウンロード</button>
-              <button type="button" class="small danger" onclick="requestDeleteServerBackupFile(decodeURIComponent('${esc(encodedName)}'))">削除</button>
+              <button type="button" class="small" onclick="downloadServerBackupFile(${escJsAttr(item.fileName)})">ダウンロード</button>
+              <button type="button" class="small danger" onclick="requestDeleteServerBackupFile(${escJsAttr(item.fileName)})">削除</button>
             </td>
           </tr>`;
         }).join('');
@@ -13040,14 +13050,13 @@
         const blockedAt = formatDisplayDateTime(item.blockedAtUtc);
         const expiresAt = item.expiresAtUtc ? formatDisplayDateTime(item.expiresAtUtc) : '無期限';
         const safeIp = esc(item.ipAddress);
-        const encodedIp = encodeURIComponent(item.ipAddress || '');
         return `<tr>
           <td><code>${safeIp}</code></td>
           <td><span class="health-badge" style="${badgeStyle}">${typeLabel}</span></td>
           <td>${esc(item.reason || '-')}</td>
           <td>${esc(blockedAt)}</td>
           <td>${esc(expiresAt)}</td>
-          <td><button type="button" class="small" onclick="unblockIpAddress(decodeURIComponent('${encodedIp}'))">解除</button></td>
+          <td><button type="button" class="small" onclick="unblockIpAddress(${escJsAttr(item.ipAddress || '')})">解除</button></td>
         </tr>`;
       }).join('');
     }
@@ -13241,7 +13250,7 @@
           <td><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${badgeStyle}">${esc(f.categoryDisplay || 'システム')}</span></td>
           <td>${esc(modifiedStr)}</td>
           <td>${esc(formatBytes(f.sizeBytes ?? 0))}</td>
-          <td><button type="button" class="small" onclick="downloadLogFile(${esc(JSON.stringify(f.fileName || ''))})">ダウンロード</button></td>
+          <td><button type="button" class="small" onclick="downloadLogFile(${escJsAttr(f.fileName || '')})">ダウンロード</button></td>
         </tr>`;
       }).join('');
     }
