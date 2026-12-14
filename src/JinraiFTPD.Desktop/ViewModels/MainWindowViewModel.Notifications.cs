@@ -187,7 +187,7 @@ public sealed partial class MainWindowViewModel
         if (!string.Equals(ActiveScreenId, "SCR-040", StringComparison.Ordinal))
         {
             ScreenNavigationItem? settingsNav = NavigationItems.FirstOrDefault(n => n.ScreenId == "SCR-040")
-                ?? new ScreenNavigationItem("SCR-040", "SCR-040 サーバー設定");
+                ?? new ScreenNavigationItem("SCR-040", "サーバー設定");
             NavigateTo(settingsNav);
         }
 

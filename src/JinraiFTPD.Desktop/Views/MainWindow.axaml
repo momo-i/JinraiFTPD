@@ -116,7 +116,7 @@
             <CheckBox Content="自己署名 TLS 証明書を許可（ステージング・自己署名証明書用）" IsChecked="{Binding AllowSelfSignedSsl}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="再接続" Command="{Binding ReconnectAfterTlsSwitchCommand}" />
-              <Button Content="接続先設定（SCR-001）へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
+              <Button Content="接続先設定へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
               <Button Content="閉じる" Command="{Binding DismissManagementTlsSwitchBannerCommand}" />
             </StackPanel>
           </StackPanel>
@@ -132,7 +132,7 @@
             <TextBlock Text="サーバーとの接続が切断されました。再接続を待機しています…（3秒ごとに自動再試行）" Foreground="#F8FAFC" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="今すぐ再試行" Command="{Binding RetryConnectionCommand}" />
-              <Button Content="接続先設定（SCR-001）へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
+              <Button Content="接続先設定へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
             </StackPanel>
           </StackPanel>
         </Border>
@@ -250,7 +250,7 @@
                   <TextBox Watermark="6 桁の TOTP コード" Text="{Binding BootstrapVerifyTotpCode}" Width="240" HorizontalAlignment="Left" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Content="MFA を確認" Command="{Binding VerifyBootstrapMfaAndLoginCommand}" />
-                    <Button Content="検証をスキップしてログイン画面（SCR-003）へ移動" Command="{Binding ProceedToLoginFromBootstrapCommand}" />
+                    <Button Content="検証をスキップしてログイン画面へ移動" Command="{Binding ProceedToLoginFromBootstrapCommand}" />
                   </StackPanel>
                 </StackPanel>
                 <StackPanel Spacing="10" IsVisible="{Binding IsStep1Authenticated}">
@@ -981,7 +981,7 @@
                   <TextBox Watermark="ホーム仮想パス" Text="{Binding DetailHomePath}" IsEnabled="{Binding DetailUseCustomFs}" />
                   <TextBlock Text="仮想マウント・権限概要:" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding DetailVfsSummary}" TextWrapping="Wrap" />
-                  <Button Content="VFS &amp; ACL 管理(SCR-030)へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
+                  <Button Content="VFS &amp; マウント管理へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
                 </StackPanel>
               </Grid>
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
@@ -1389,9 +1389,6 @@
                     <TextBlock Grid.Column="1" Text="{Binding TempGcFreedSpaceDisplay, StringFormat='解放された容量: {0}'}" Foreground="#F8FAFC" FontWeight="SemiBold" />
                   </Grid>
                   <TextBlock Text="{Binding TempGcErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding TempGcErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                  <Expander Header="詳細（Raw JSON）を表示" IsExpanded="{Binding IsTempGcRawJsonExpanded}">
-                    <TextBox IsReadOnly="True" AcceptsReturn="True" Height="130" FontFamily="Consolas" FontSize="11" Text="{Binding TempGcRawJson}" />
-                  </Expander>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -3250,11 +3247,6 @@
             </StackPanel>
           </Border>
 
-          <!-- Raw JSON 折りたたみ表示 -->
-          <Expander Header="Raw JSON レスポンスを表示" IsExpanded="{Binding IsAuditRawJsonExpanded}">
-            <TextBox IsReadOnly="True" AcceptsReturn="True" Height="180" FontFamily="Consolas" FontSize="11" Text="{Binding AuditRawJsonText}" />
-          </Expander>
-
           <!-- ログエクスポート ＆ ログファイル一覧 -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">
             <StackPanel Spacing="10">
@@ -3854,7 +3846,7 @@
               <TextBlock Text="接続・セキュリティの注意点" FontSize="15" FontWeight="Bold" Foreground="#FDE68A" />
               <TextBlock Text="• パスキー（WebAuthn / FIDO2）はブラウザ仕様上 IP アドレス直打ち不可（https://localhost:8443/ または有効なドメイン名でアクセスが必要）です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
               <TextBlock Text="• FTPS 接続時は制御ポート（21 / 990 等）だけでなく、パッシブポート範囲（既定 50000〜50100）のファイアウォール開放が必要です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
-              <TextBlock Text="• 初回構築時はセキュリティ保護のため管理画面が 127.0.0.1 / ::1 限定バインドとなります。リモート管理時は自己署名証明書等のクライアント信頼設定と SCR-040 での待受・許可リスト構成を行ってください。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="• 初回構築時はセキュリティ保護のため管理画面が 127.0.0.1 / ::1 限定バインドとなります。リモート管理時は自己署名証明書等のクライアント信頼設定と「サーバー設定」での待受・許可リスト構成を行ってください。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 

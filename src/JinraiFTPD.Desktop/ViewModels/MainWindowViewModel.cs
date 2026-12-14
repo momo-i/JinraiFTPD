@@ -421,7 +421,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private string _activeScreenId = "SCR-001";
 
     [ObservableProperty]
-    private string _activeScreenTitle = "SCR-001 接続先サーバー選択";
+    private string _activeScreenTitle = "接続先サーバー選択";
 
     [ObservableProperty]
     private string _operationFeedback = string.Empty;
@@ -1323,12 +1323,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private string _tempGcErrorMessage = string.Empty;
-
-    [ObservableProperty]
-    private string _tempGcRawJson = string.Empty;
-
-    [ObservableProperty]
-    private bool _isTempGcRawJsonExpanded;
 
     private DesktopTempGcResult? _lastTempGcResult;
 
@@ -2374,12 +2368,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>監査ログ行が選択されているかどうかを返します。</summary>
     public bool HasSelectedAuditLog => SelectedAuditLogRow is not null;
 
-    [ObservableProperty]
-    private bool _isAuditRawJsonExpanded;
-
-    [ObservableProperty]
-    private string _auditRawJsonText = string.Empty;
-
     private IReadOnlyList<DesktopActiveAdminSession> _cachedActiveSessions = [];
     private DesktopAuditIntegrity? _lastAuditIntegrity;
     private DesktopSystemInfo? _lastSystemInfo;
@@ -2465,19 +2453,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private static readonly ScreenNavigationItem[] AllNavigationItems =
     [
-        new("SCR-001", "SCR-001 接続先サーバー選択"),
-        new("SCR-002", "SCR-002 初回ブートストラップ"),
-        new("SCR-003", "SCR-003 管理者ログイン"),
-        new("SCR-010", "SCR-010 ダッシュボード"),
-        new("SCR-020", "SCR-020 FTPユーザー管理"),
-        new("SCR-030", "SCR-030 VFS & マウント管理"),
-        new("SCR-032", "SCR-032 ストレージ管理"),
-        new("SCR-040", "SCR-040 サーバー設定"),
-        new("SCR-041", "SCR-041 TLS証明書管理"),
-        new("SCR-042", "SCR-042 管理者 & 資格情報"),
-        new("SCR-043", "SCR-043 監査ログ & 検証"),
-        new("SCR-044", "SCR-044 バックアップ & リストア"),
-        new("SCR-050", "SCR-050 ヘルプ & バージョン情報"),
+        new("SCR-001", "接続先サーバー選択"),
+        new("SCR-002", "初回ブートストラップ"),
+        new("SCR-003", "管理者ログイン"),
+        new("SCR-010", "ダッシュボード"),
+        new("SCR-020", "FTPユーザー管理"),
+        new("SCR-030", "VFS & マウント管理"),
+        new("SCR-032", "ストレージ管理"),
+        new("SCR-040", "サーバー設定"),
+        new("SCR-041", "TLS証明書管理"),
+        new("SCR-042", "管理者 & 資格情報"),
+        new("SCR-043", "監査ログ & 検証"),
+        new("SCR-044", "バックアップ & リストア"),
+        new("SCR-050", "ヘルプ & バージョン情報"),
     ];
 
     public ObservableCollection<ScreenNavigationItem> NavigationItems { get; } = [];
@@ -2527,22 +2515,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public IReadOnlyList<HelpTipItem> HelpTipItems { get; } =
     [
         new(
-            "SCR-010 ダッシュボード(ライブ監視・システムログ・切断制御)",
+            "ダッシュボード(ライブ監視・システムログ・切断制御)",
             "上部ペインで INFO 以上のシステムログをリアルタイム確認でき、DEBUG/TRACE はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、強制切断(Kick)も実行できます。"),
         new(
-            "SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント & ACL",
+            "FTP ユーザー・グループ・Union VFS マウント & ACL",
             "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3日間一時アカウント、ロック解除もここから操作します。"),
         new(
-            "SCR-032 ストレージ管理(Quota・一時ファイル手動 GC)",
+            "ストレージ管理(Quota・一時ファイル手動 GC)",
             "対象ユーザー/グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット(100 MB〜100 GB)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
         new(
-            "SCR-040 サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)",
+            "サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)",
             "管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。バインド失敗時は自動的に 127.0.0.1:8443 へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(Allow / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。"),
         new(
-            "SCR-042 管理者 & 資格情報(TOTP・パスキー・アクティブセッション)",
+            "管理者 & 資格情報(TOTP・パスキー・アクティブセッション)",
             "TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。"),
         new(
-            "SCR-043 監査ログ & 検証",
+            "監査ログ & 検証",
             "初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。"),
     ];
 
@@ -3273,7 +3261,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 TryPresetLocalBootstrapToken();
                 NavigateToScreenId("SCR-002");
                 ApplyHealthDisplay(true, true);
-                OperationFeedback = "未初期化のため SCR-002 初回ブートストラップへ遷移しました。";
+                OperationFeedback = "未初期化のため初回ブートストラップへ遷移しました。";
                 UpdateHealthPollingLoop();
             }
             else if (initialized == true)
@@ -4787,7 +4775,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsAuthenticated = false;
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
-        OperationFeedback = "SCR-003 管理者ログイン画面へ進みました。";
+        OperationFeedback = "管理者ログイン画面へ進みました。";
     }
 
     /// <summary>
@@ -7225,7 +7213,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 TempGcDeletedFilesDisplay = "0 件";
                 TempGcFreedSpaceDisplay = "0 B";
                 TempGcErrorMessage = _apiClient.LastErrorMessage ?? "手動 GC の実行に失敗しました。";
-                TempGcRawJson = JsonSerializer.Serialize(new { error = TempGcErrorMessage }, PrettyJsonOptions);
                 OperationFeedback = TempGcErrorMessage;
                 return;
             }
@@ -7359,7 +7346,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// [ApplyTempGcResultDisplay] 手動 GC 実行結果サマリーと Raw JSON 表示プロパティを更新します。
+    /// [ApplyTempGcResultDisplay] 手動 GC 実行結果サマリー表示プロパティを更新します。
     /// </summary>
     private void ApplyTempGcResultDisplay(DesktopTempGcResult res)
     {
@@ -7373,7 +7360,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         TempGcDeletedFilesDisplay = $"{res.DeletedTempFiles} 件";
         TempGcFreedSpaceDisplay = StorageSizeHelper.FormatBytes(res.FreedBytes);
         TempGcErrorMessage = string.Empty;
-        TempGcRawJson = JsonSerializer.Serialize(res, PrettyJsonOptions);
     }
 
     /// <summary>
@@ -10960,7 +10946,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         ApplyPagedAuditResponse(result);
-        AuditRawJsonText = JsonSerializer.Serialize(result, PrettyJsonOptions);
         OperationFeedback = AuditTotalCount == 0
             ? "指定された期間・条件に一致する監査ログはありません"
             : $"監査ログを読み込みました。{AuditPaginationSummaryText}です。";
@@ -10998,7 +10983,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DesktopAuditIntegrity? res = await _apiClient.VerifyAuditIntegrityAsync(ct);
         _lastAuditIntegrity = res;
         ApplyAuditIntegrityDisplay(res);
-        AuditRawJsonText = JsonSerializer.Serialize(new { integrity = res, logs = pageRes }, PrettyJsonOptions);
         OperationFeedback = $"Audit verification: {AuditIntegritySummary}";
     });
 

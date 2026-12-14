@@ -108,7 +108,7 @@
     <div style="display:flex;align-items:center;gap:8px;">
       <img src="/app-icon.png" alt="JinraiFTPD" width="24" height="24" style="border-radius:4px;display:block;" />
       <strong>JinraiFTPD</strong>
-      <span id="status-screen" class="muted">SCR-003</span>
+      <span id="status-screen" class="muted">管理者ログイン</span>
     </div>
     <div>
       <span id="status-user">未ログイン</span>
@@ -140,15 +140,15 @@
           <div class="muted" style="font-size:11px;">Management Console</div>
         </div>
       </div>
-      <button data-scr="SCR-002" onclick="showScreen('SCR-002')">SCR-002 初回ブートストラップ</button>
-      <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">SCR-003 管理者ログイン</button>
-      <button data-scr="SCR-010" onclick="showScreen('SCR-010'); loadDashboard();">SCR-010 ダッシュボード</button>
-      <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers({ clearMessages: true });">SCR-020 FTPユーザー管理</button>
-      <button data-scr="SCR-030" onclick="showScreen('SCR-030'); loadMounts(); loadAcls();">SCR-030 VFS &amp; マウント管理</button>
-      <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">SCR-032 ストレージ管理</button>
+      <button data-scr="SCR-002" onclick="showScreen('SCR-002')">初回ブートストラップ</button>
+      <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">管理者ログイン</button>
+      <button data-scr="SCR-010" onclick="showScreen('SCR-010'); loadDashboard();">ダッシュボード</button>
+      <button data-scr="SCR-020" onclick="showScreen('SCR-020'); loadUsers({ clearMessages: true });">FTPユーザー管理</button>
+      <button data-scr="SCR-030" onclick="showScreen('SCR-030'); loadMounts(); loadAcls();">VFS &amp; マウント管理</button>
+      <button data-scr="SCR-032" onclick="showScreen('SCR-032'); loadQuotas();">ストレージ管理</button>
       <div id="nav-scr040-wrap" class="sidebar-nav-group hidden">
         <div class="sidebar-settings-row">
-          <button data-scr="SCR-040" onclick="onSettingsNavClick()" style="flex:1;margin-bottom:0;">SCR-040 サーバー設定</button>
+          <button data-scr="SCR-040" onclick="onSettingsNavClick()" style="flex:1;margin-bottom:0;">サーバー設定</button>
           <button id="btn-scr040-submenu-toggle" type="button" class="sidebar-chevron-btn" aria-expanded="false" title="サーバー設定のセクション一覧を展開 / 折りたたみ" onclick="toggleSettingsSubmenu(event)">▸</button>
         </div>
         <div id="scr040-submenu" class="sidebar-submenu hidden">
@@ -164,18 +164,18 @@
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-10" onclick="jumpToSettingsSection('scr040-sec-10')">10. ログローテーション設定</button>
         </div>
       </div>
-      <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">SCR-041 TLS証明書管理</button>
-      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">SCR-042 管理者 &amp; 資格情報</button>
-      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">SCR-043 監査ログ &amp; 検証</button>
-      <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">SCR-044 バックアップ &amp; リストア</button>
-      <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">SCR-050 ヘルプ &amp; バージョン情報</button>
+      <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">TLS証明書管理</button>
+      <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">管理者 &amp; 資格情報</button>
+      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">監査ログ &amp; 検証</button>
+      <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">バックアップ &amp; リストア</button>
+      <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">ヘルプ &amp; バージョン情報</button>
     </nav>
     <main>
       <div id="global-maintenance-banner" class="global-maintenance-banner hidden" hidden role="status" aria-live="polite">
         <span id="global-maintenance-banner-text"></span>
       </div>
       <section id="SCR-002" class="card screen hidden">
-        <h2>SCR-002 初回セットアップウィザード</h2>
+        <h2>初回セットアップウィザード</h2>
         <div id="setup-indicator" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
           <span class="setup-pill" data-s="1" style="padding:4px 10px;border-radius:12px;background:#0284c7;font-size:12px;">Step 1/6: 管理者 &amp; MFA</span>
           <span class="setup-pill" data-s="2" style="padding:4px 10px;border-radius:12px;background:#334155;font-size:12px;">Step 2/6: FTPグループ</span>
@@ -220,7 +220,7 @@
               <strong>認証アプリに表示された 6 桁の TOTP コード:</strong><br />
               <input id="bs-verify-totp" placeholder="6 桁の TOTP コード" size="22" />
               <button class="primary" onclick="verifyBootstrapMfa()">MFA を確認</button>
-              <a href="#" onclick="proceedToLogin(); return false;" style="color:var(--accent);margin-left:10px;font-size:13px;">検証をスキップしてログイン画面(SCR-003)へ移動</a>
+              <a href="#" onclick="proceedToLogin(); return false;" style="color:var(--accent);margin-left:10px;font-size:13px;">検証をスキップしてログイン画面へ移動</a>
             </div>
             <div id="bs-step1-post-mfa" class="hidden" style="margin-top:12px;">
               <div style="padding:10px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(34,197,94,0.12);color:#86efac;font-weight:600;margin-bottom:12px;">
@@ -360,11 +360,10 @@
         </div>
 
         <div id="bs-err" style="color:var(--danger);margin-top:8px;"></div>
-        <pre id="bs-out"></pre>
       </section>
 
       <section id="SCR-003" class="card screen">
-        <h2>SCR-003 管理者ログイン</h2>
+        <h2>管理者ログイン</h2>
         <div id="login-notice" class="danger-box hidden"></div>
         <form id="login-form" onsubmit="event.preventDefault(); doLogin();">
           <input id="login-user" placeholder="Username" autocomplete="username" />
@@ -387,12 +386,11 @@
             <a id="link-back-passkey" class="hidden" href="#" onclick="showPasskeyPrimary(); return false;" style="color:var(--accent);font-size:13px;margin-left:10px;">パスキーで認証する</a>
           </form>
         </div>
-        <pre id="login-out"></pre>
       </section>
 
       <section id="SCR-010" class="card screen hidden">
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-          <h2 style="margin:0;">SCR-010 ダッシュボード</h2>
+          <h2 style="margin:0;">ダッシュボード</h2>
         </div>
         <div id="setup-summary-banner" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.12);"></div>
 
@@ -554,7 +552,7 @@
       </section>
 
       <section id="SCR-020" class="card screen hidden">
-        <h2>SCR-020 FTPユーザー管理</h2>
+        <h2>FTPユーザー管理</h2>
         <div id="users-error-box" class="danger-box hidden" role="alert" style="padding:8px 12px;font-size:13px;margin:8px 0;"></div>
         <div id="users-feedback-box" class="hidden" role="status" style="padding:8px 12px;border-radius:6px;border:1px solid #22c55e;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;margin:8px 0;"></div>
         <div class="sticky-table-wrap">
@@ -711,7 +709,7 @@
                 <div style="margin-top:12px;">
                   <strong>仮想マウント・ACL 確認</strong>
                   <pre id="det-vfs-summary" style="max-height:180px;"></pre>
-                  <button class="primary" onclick="jumpToAclFromDetail()">VFS &amp; ACL 管理(SCR-030)へ移動</button>
+                  <button class="primary" onclick="jumpToAclFromDetail()">VFS &amp; マウント管理へ移動</button>
                 </div>
               </div>
             </div>
@@ -725,7 +723,7 @@
       </section>
 
       <section id="SCR-030" class="card screen hidden">
-        <h2>SCR-030 VFS &amp; マウント管理</h2>
+        <h2>VFS &amp; マウント管理</h2>
         <div style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
           <!-- Left Pane: Registered Virtual Paths -->
           <div class="card" style="margin-bottom:0;">
@@ -906,7 +904,7 @@
       <section id="SCR-032" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-032 ストレージ管理</h2>
+            <h2 style="margin:0;">ストレージ管理</h2>
             <button type="button" class="primary" onclick="loadQuotas()">一覧更新</button>
           </div>
           <div id="quota-feedback" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:6px;font-size:13px;"></div>
@@ -981,16 +979,12 @@
               <div><span class="muted">解放された容量:</span> <strong id="gc-freed-space">0 B</strong></div>
             </div>
             <div id="gc-error-msg" class="hidden" style="color:#fecaca;font-size:12px;margin-bottom:8px;"></div>
-            <details>
-              <summary style="cursor:pointer;color:var(--muted);font-size:12px;">詳細(Raw JSON)を表示</summary>
-              <pre id="gc-raw-json" style="margin-top:6px;max-height:180px;overflow:auto;"></pre>
-            </details>
           </div>
         </div>
       </section>
 
       <section id="SCR-040" class="card screen hidden">
-        <h2>SCR-040 サーバー設定</h2>
+        <h2>サーバー設定</h2>
         <div id="plaintext-warn" class="danger-box hidden">
           <strong>セキュリティ警告:</strong> 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。
         </div>
@@ -1504,12 +1498,13 @@
           <button class="small" type="button" onclick="loadSettings()">キャンセル(再読み込み)</button>
           <button id="btn-save-settings" class="primary" type="button" onclick="saveSettings()">OK(保存して即時適用)</button>
         </div>
-        <pre id="settings-out"></pre>
+        <div id="settings-error-box" class="danger-box hidden" role="alert" style="margin-top:10px;padding:8px 12px;font-size:13px;"></div>
+        <div id="settings-feedback-box" class="hidden" role="status" style="margin-top:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
       </section>
 
       <section id="SCR-041" class="card screen hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-          <h2 style="margin:0;">SCR-041 TLS証明書管理</h2>
+          <h2 style="margin:0;">TLS証明書管理</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="cert-reload-inline-msg" class="cert-reload-inline-msg hidden" role="status"></span>
             <button type="button" id="btn-cert-reload" class="primary" style="margin:0;" onclick="loadCerts({ manualRefresh: true })">再読込</button>
@@ -2021,7 +2016,7 @@
       </section>
 
       <section id="SCR-042" class="card screen hidden">
-        <h2>SCR-042 管理者・認証資格情報・アクティブセッション管理</h2>
+        <h2>管理者・認証資格情報・アクティブセッション管理</h2>
         <div id="scr042-admin-users-panel">
           <h3>管理者アカウント管理</h3>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
@@ -2053,7 +2048,6 @@
               <tbody id="admins-tbody"></tbody>
             </table>
           </div>
-          <pre id="admins-out" class="hidden"></pre>
           <hr style="border-color:var(--border);margin:16px 0;" />
         </div>
         <h3>現在のアクティブセッション一覧</h3>
@@ -2108,7 +2102,7 @@
 
       <section id="SCR-043" class="card screen hidden">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-          <h2 style="margin:0;">SCR-043 監査ログ &amp; 検証</h2>
+          <h2 style="margin:0;">監査ログ &amp; 検証</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="primary" onclick="loadAudits()">ログ再読込</button>
             <button type="button" class="primary" onclick="verifyAudit()">ハッシュチェーン整合性検証を実行</button>
@@ -2205,11 +2199,6 @@
           <pre id="audit-detail-json" style="max-height:180px;overflow:auto;margin:0;"></pre>
         </div>
 
-        <details style="margin-top:12px;">
-          <summary style="cursor:pointer;color:var(--muted);font-size:13px;">Raw JSON レスポンスを表示</summary>
-          <pre id="audit-out" style="margin-top:8px;max-height:240px;overflow:auto;"></pre>
-        </details>
-
         <div id="scr043-log-export-card" class="card" style="background:#0f172a;margin-top:14px;margin-bottom:0;">
           <h3 style="margin-top:0;margin-bottom:10px;">ログエクスポート</h3>
           <div id="log-export-error" class="danger-box hidden" role="alert" style="margin-bottom:10px;"></div>
@@ -2266,7 +2255,7 @@
       </section>
 
       <section id="SCR-044" class="card screen hidden">
-        <h2>SCR-044 バックアップ &amp; リストア</h2>
+        <h2>バックアップ &amp; リストア</h2>
         <div class="cert-tab-bar" style="margin-bottom:12px;">
           <button id="backup-tab-btn-export" type="button" class="cert-tab-btn active" onclick="switchBackupTab('export')">バックアップ作成</button>
           <button id="backup-tab-btn-auto" type="button" class="cert-tab-btn" onclick="switchBackupTab('auto')">定期自動バックアップ</button>
@@ -2550,7 +2539,7 @@
       <section id="SCR-050" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">SCR-050 ヘルプ &amp; バージョン情報</h2>
+            <h2 style="margin:0;">ヘルプ &amp; バージョン情報</h2>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="small" onclick="loadSystemInfo()">最新情報に更新</button>
               <button type="button" class="primary" onclick="copySystemEnvironmentInfo()">環境情報をコピー</button>
@@ -2571,37 +2560,37 @@
         <div class="card">
           <h3 style="margin-top:0;">各メニューの使い方</h3>
           <details open style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-010 ダッシュボード(ライブ監視・システムログ・切断制御)</summary>
+            <summary style="cursor:pointer;font-weight:600;">ダッシュボード(ライブ監視・システムログ・切断制御)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               上部ペインで <code>INFO</code> 以上のシステムログをリアルタイム確認でき、<code>DEBUG/TRACE</code> はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、右クリックまたは操作ボタンから強制切断(Kick)できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-020 / SCR-030 FTP ユーザー・グループ・Union VFS マウント &amp; ACL</summary>
+            <summary style="cursor:pointer;font-weight:600;">FTP ユーザー・グループ・Union VFS マウント &amp; ACL</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3 日間一時アカウント、およびロック解除もここから操作できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-032 ストレージ管理(Quota・一時ファイル手動 GC)</summary>
+            <summary style="cursor:pointer;font-weight:600;">ストレージ管理(Quota・一時ファイル手動 GC)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               対象ユーザー/グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット(<code>100 MB</code>〜<code>100 GB</code>)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-040 サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)</summary>
+            <summary style="cursor:pointer;font-weight:600;">サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。起動時バインド失敗時は自動的に <code>127.0.0.1:8443</code> へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(<code>Allow</code> / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-042 管理者 &amp; 資格情報(TOTP・パスキー・アクティブセッション)</summary>
+            <summary style="cursor:pointer;font-weight:600;">管理者 &amp; 資格情報(TOTP・パスキー・アクティブセッション)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
             </p>
           </details>
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">SCR-043 監査ログ &amp; 検証</summary>
+            <summary style="cursor:pointer;font-weight:600;">監査ログ &amp; 検証</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
             </p>
@@ -2666,7 +2655,7 @@
           <ul style="margin:6px 0 0 18px;padding:0;line-height:1.7;font-size:13px;">
             <li><strong>パスキー(WebAuthn / FIDO2)のアクセス先制約:</strong> ブラウザ仕様上、IP アドレス直接指定(例: <code>https://127.0.0.1:8443/</code> や LAN IP)ではパスキーを利用できません。必ず <code>https://localhost:8443/</code> または有効なドメイン名(HTTPS)でアクセスしてください。</li>
             <li><strong>FTPS パッシブモード(PASV)ポートの開放:</strong> ファイアウォール/ルーターでは制御ポート(Explicit <code>21</code> / Implicit <code>990</code> 等)だけでなく、設定された PASV ポート範囲(既定 <code>50000〜50100</code>)の開放が必要です。</li>
-            <li><strong>自己署名証明書と初期ローカルホスト限定バインド:</strong> 初回構築時の管理画面はセキュリティ保護のため <code>127.0.0.1</code> / <code>::1</code> のみ待ち受けます。リモート管理を行う場合は自己署名証明書または正式な証明書をクライアントへ信頼登録した上で、<code>SCR-040</code> で待受アドレスおよび IP/CIDR アクセス許可リストを構成してください。</li>
+            <li><strong>自己署名証明書と初期ローカルホスト限定バインド:</strong> 初回構築時の管理画面はセキュリティ保護のため <code>127.0.0.1</code> / <code>::1</code> のみ待ち受けます。リモート管理を行う場合は自己署名証明書または正式な証明書をクライアントへ信頼登録した上で、「サーバー設定」で待受アドレスおよび IP/CIDR アクセス許可リストを構成してください。</li>
           </ul>
         </div>
 
@@ -2827,14 +2816,6 @@
      * @note 指定 ID の要素が DOM 上に存在することを前提とします
      */
     const v = id => document.getElementById(id).value;
-    /**
-     * [out] 指定した ID の DOM 要素へ文字列または整形済み JSON テキストを出力します。
-     * @param {string} id - 出力先要素の ID
-     * @param {unknown} data - 出力する文字列またはオブジェクト
-     * @returns {void} なし
-     * @note 指定 ID の要素が DOM 上に存在することを前提とします
-     */
-    const out = (id, data) => { document.getElementById(id).textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2); };
     /**
      * [esc] HTML 特殊文字をエスケープして XSS を防止します。
      * @param {unknown} s - エスケープ対象の値
@@ -3301,7 +3282,6 @@
       updateHeaderUserStatus();
       resetMfaUiState();
       document.getElementById('login-pass').value = '';
-      document.getElementById('login-out').textContent = '';
       showLoginNotice('');
       toggleDashboardAuto();
       stopTrafficAuto();
@@ -3440,6 +3420,20 @@
     }
 
     let currentActiveScreenId = 'SCR-003';
+    const SCREEN_TITLE_MAP = {
+      'SCR-002': '初回セットアップウィザード',
+      'SCR-003': '管理者ログイン',
+      'SCR-010': 'ダッシュボード',
+      'SCR-020': 'FTPユーザー管理',
+      'SCR-030': 'VFS & マウント管理',
+      'SCR-032': 'ストレージ管理',
+      'SCR-040': 'サーバー設定',
+      'SCR-041': 'TLS証明書管理',
+      'SCR-042': '管理者 & 資格情報',
+      'SCR-043': '監査ログ & 検証',
+      'SCR-044': 'バックアップ & リストア',
+      'SCR-050': 'ヘルプ & バージョン情報'
+    };
 
     /**
      * [showScreen] 指定した ID の画面セクションを表示し、サイドバーとステータスバーの表示を切り替えます。
@@ -3469,7 +3463,7 @@
       if (id !== 'SCR-040' && typeof setSettingsSubmenuExpanded === 'function') {
         setSettingsSubmenuExpanded(false);
       }
-      document.getElementById('status-screen').textContent = id;
+      document.getElementById('status-screen').textContent = SCREEN_TITLE_MAP[id] || '';
       if (id === 'SCR-010' && isAuthenticated) {
         if (typeof toggleDashboardAuto === 'function') toggleDashboardAuto();
         if (typeof loadTrafficHistory === 'function') loadTrafficHistory();
@@ -3523,7 +3517,6 @@
       setupStep1Authenticated = false;
       setupRegisteredPasskeys = [];
       const r = await api('/api/v1/auth/bootstrap', 'POST', { bootstrapToken: v('bs-token'), username: v('bs-user'), password: v('bs-pass') });
-      out('bs-out', r.data);
       if (!r.ok) { document.getElementById('bs-err').textContent = extractApiError(r); return; }
       if (r.data) {
         document.getElementById('bs-secret-text').textContent = r.data.totpSecretBase32 || '';
@@ -3999,8 +3992,11 @@
       showLoginNotice('');
       resetMfaUiState();
       const r = await api('/api/v1/auth/login', 'POST', { username: v('login-user'), password: v('login-pass') });
-      out('login-out', r.data);
-      if (r.ok && r.data.requiresMfa) {
+      if (!r.ok || !r.data) {
+        showLoginNotice(extractApiError(r) || 'ログインに失敗しました。');
+        return;
+      }
+      if (r.data.requiresMfa) {
         document.getElementById('login-mfa-token').value = r.data.mfaToken;
         currentLoginHasPasskeys = !!r.data.hasPasskeys;
         const canUsePasskey = currentLoginHasPasskeys && !!window.PublicKeyCredential && !isIpAccessHost();
@@ -4012,7 +4008,7 @@
             document.getElementById('mfa-box-ip-note').classList.remove('hidden');
           }
         }
-      } else if (r.ok && (r.data.accessToken || r.data.username)) {
+      } else if (r.data.accessToken || r.data.username) {
         accessToken = '';
         document.getElementById('login-pass').value = '';
         setAuth(r.data.username, r.data.role);
@@ -4038,7 +4034,6 @@
       try {
         const optRes = await api('/api/v1/auth/passkeys/login/options', 'POST', { mfaToken });
         if (!optRes.ok || !optRes.data || !optRes.data.options) {
-          out('login-out', optRes.data);
           showLoginNotice((optRes.data && optRes.data.error) || 'パスキー認証オプションの取得に失敗しました。');
           return;
         }
@@ -4075,7 +4070,6 @@
           mfaToken,
           assertionResponse
         });
-        out('login-out', verifyRes.data);
         if (verifyRes.ok && (verifyRes.data.accessToken || verifyRes.data.username)) {
           accessToken = '';
           document.getElementById('login-pass').value = '';
@@ -4098,8 +4092,11 @@
     async function doTotp() {
       showLoginNotice('');
       const r = await api('/api/v1/auth/totp', 'POST', { mfaToken: v('login-mfa-token'), code: v('login-totp') });
-      out('login-out', r.data);
-      if (r.ok && (r.data.accessToken || r.data.username)) {
+      if (!r.ok || !r.data) {
+        showLoginNotice(extractApiError(r) || 'MFA 検証に失敗しました。');
+        return;
+      }
+      if (r.data.accessToken || r.data.username) {
         accessToken = '';
         document.getElementById('login-pass').value = '';
         resetMfaUiState();
@@ -7215,7 +7212,6 @@
       const delEl = document.getElementById('gc-deleted-count');
       const freedEl = document.getElementById('gc-freed-space');
       const errEl = document.getElementById('gc-error-msg');
-      const rawEl = document.getElementById('gc-raw-json');
       if (!card || !lastTempGcResult) return;
 
       card.classList.remove('hidden');
@@ -7241,7 +7237,6 @@
           errEl.classList.remove('hidden');
         }
       }
-      if (rawEl) rawEl.textContent = JSON.stringify(d, null, 2);
     }
 
     /**
@@ -7596,14 +7591,19 @@
     /**
      * [loadSettings] サーバー設定 API を取得し、システム設定画面の各フォーム項目と世代バッジを更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note settings-out への生 JSON 出力と各種 IP リスト・タイムアウト・管理待受・デュアルスタック待受 UI の同期を行います
+     * @note 各種 IP リスト・タイムアウト・管理待受・デュアルスタック待受 UI の同期とエラー表示初期化を行います
      */
     async function loadSettings() {
+      renderInlineErrorBox('settings-error-box', []);
+      renderInlineFeedbackBox('settings-feedback-box', '');
       await loadLocalNetworkAddresses();
       const r = await api('/api/v1/settings');
-      out('settings-out', r.data);
       const restartNotice = document.getElementById('settings-restart-notice');
       if (restartNotice) restartNotice.classList.add('hidden');
+      if (!r.ok) {
+        renderInlineErrorBox('settings-error-box', extractApiErrorList(r));
+        return;
+      }
       if (r.ok && r.data) {
         const d = r.data;
         applyDualStackBindToUi(d);
@@ -7680,18 +7680,20 @@
      * @note 管理待受アドレスまたはポートが変更された場合はサーバー再起動が必要である旨を通知します
      */
     async function saveSettings() {
+      renderInlineErrorBox('settings-error-box', []);
+      renderInlineFeedbackBox('settings-feedback-box', '');
       const explicitPort = Number(v('s-ftp'));
       const plainEnabled = document.getElementById('s-plain').checked;
       const maxNormal = Number(v('s-maxc'));
       const checkedIp = document.querySelector('input[name="s-ipcheck"]:checked');
       const sessionTimeoutSec = readSessionTimeoutSecondsFromUi();
       if (sessionTimeoutSec < 0) {
-        out('settings-out', '管理画面セッションタイムアウトの任意分数は 1 分以上の数値を指定してください。');
+        renderInlineErrorBox('settings-error-box', ['管理画面セッションタイムアウトの任意分数は 1 分以上の数値を指定してください。']);
         return;
       }
       const mgmtBindAddresses = readManagementBindAddressesFromUi();
       if (mgmtBindAddresses.length === 0) {
-        out('settings-out', '管理画面の待受 IP アドレスを 1 件以上指定してください。');
+        renderInlineErrorBox('settings-error-box', ['管理画面の待受 IP アドレスを 1 件以上指定してください。']);
         return;
       }
       const mgmtPort = Number(v('s-https'));
@@ -7766,11 +7768,12 @@
         ...readNotificationSettingsFromUi(),
         ...readIpBlockSettingsFromUi()
       });
-      out('settings-out', r.ok ? r.data : extractApiError(r));
       if (!r.ok) {
+        renderInlineErrorBox('settings-error-box', extractApiErrorList(r));
         showDualStackBindValidationErrors(r.data);
         return;
       }
+      renderInlineFeedbackBox('settings-feedback-box', 'サーバー設定を保存しました。');
       if (r.ok && r.data) {
         applyDualStackBindToUi(r.data);
         applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
@@ -10679,7 +10682,6 @@
       if (panel) panel.classList.toggle('hidden', !isSuperAdmin);
       if (!isSuperAdmin) return;
       const r = await api('/api/v1/admin-users');
-      out('admins-out', r.data);
       const tbody = document.getElementById('admins-tbody');
       if (!tbody) return;
       if (!r.ok) {
@@ -10863,7 +10865,6 @@
         ed25519PublicKeyBase64: null,
         keyIdentifier: null
       });
-      out('admins-out', r.data);
       if (!r.ok) {
         showAdminUsersError(extractApiErrorList(r));
         return;
@@ -11453,7 +11454,7 @@
      * [loadAudits] 期間・フィルタ・ページング条件を検証して監査ログ一覧 API を呼び出し、一覧テーブルと Raw JSON を更新します。
      * @param {number} [targetPage] - 取得対象ページ番号（省略時は auditCurrentPage）
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note audit-tbody および audit-out 要素の存在を前提とします
+     * @note audit-tbody 要素の存在を前提とします
      */
     async function loadAudits(targetPage) {
       ensureAuditDefaultDateRange();
@@ -11491,7 +11492,6 @@
       if (keyword) params.set('keyword', keyword);
 
       const r = await api('/api/v1/audit-logs?' + params.toString());
-      out('audit-out', r.data);
       if (!r.ok || !r.data) {
         cachedAudits = [];
         auditTotalCount = 0;
@@ -11534,13 +11534,12 @@
     }
 
     /**
-     * [verifyAudit] 監査ログのハッシュチェーン整合性検証 API を実行し、検証ステータスカードと Raw JSON を更新します。
+     * [verifyAudit] 監査ログのハッシュチェーン整合性検証 API を実行し、検証ステータスカードを更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note audit-verify-card および audit-out 要素の存在を前提とします
+     * @note audit-verify-card 要素の存在を前提とします
      */
     async function verifyAudit() {
       const r = await api('/api/v1/audit-logs/verify-integrity', 'POST');
-      out('audit-out', r.data);
       const card = document.getElementById('audit-verify-card');
       const statusEl = document.getElementById('audit-verify-status');
       const metaEl = document.getElementById('audit-verify-meta');

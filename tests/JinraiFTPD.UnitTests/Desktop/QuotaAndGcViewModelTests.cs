@@ -213,7 +213,7 @@ public sealed class QuotaAndGcViewModelTests
         vm.TempGcDeletedFilesDisplay.Should().Be("4 件");
         vm.TempGcFreedSpaceDisplay.Should().Be("5 MB");
         vm.TempGcExecutedAtDisplay.Should().Be("2026/12/03 19:00:00");
-        vm.TempGcRawJson.Should().Contain("DeletedTempFiles");
+        vm.TempGcErrorMessage.Should().BeEmpty();
     }
 
     /// <summary>

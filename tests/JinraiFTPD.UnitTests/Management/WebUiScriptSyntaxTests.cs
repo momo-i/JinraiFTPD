@@ -77,15 +77,15 @@ public sealed partial class WebUiScriptSyntaxTests
         html.Should().Contain("<span id=\"status-user\">未ログイン</span>");
         combined.Should().Contain("`ID: ${resolved}`");
 
-        // UI 文言調整（第 2 回）: 画面タイトルの不要なカッコ補足削除および設定ラベル内の内部キー名非表示
-        html.Should().Contain("<h2 style=\"margin:0;\">SCR-010 ダッシュボード</h2>");
-        html.Should().Contain("<h2>SCR-020 FTPユーザー管理</h2>");
-        html.Should().Contain("<h2>SCR-030 VFS &amp; マウント管理</h2>");
-        html.Should().Contain("<h2 style=\"margin:0;\">SCR-041 TLS証明書管理</h2>");
-        html.Should().NotContain("SCR-010 ダッシュボード(3ペイン");
-        html.Should().NotContain("SCR-020 FTPユーザー管理(全ユーザー");
-        html.Should().NotContain("SCR-030 VFS &amp; マウント管理(RaidenFTPD");
-        html.Should().NotContain("SCR-041 TLS証明書管理 (SuperAdmin)");
+        // UI 文言調整（第 2 回）＆ 最終仕上げ（SCR-*** 削除）: 画面タイトルの簡素化および設定ラベル内の内部キー名非表示
+        html.Should().Contain("<h2 style=\"margin:0;\">ダッシュボード</h2>");
+        html.Should().Contain("<h2>FTPユーザー管理</h2>");
+        html.Should().Contain("<h2>VFS &amp; マウント管理</h2>");
+        html.Should().Contain("<h2 style=\"margin:0;\">TLS証明書管理</h2>");
+        html.Should().NotContain("SCR-010 ダッシュボード");
+        html.Should().NotContain("SCR-020 FTPユーザー管理");
+        html.Should().NotContain("SCR-030 VFS &amp; マウント管理");
+        html.Should().NotContain("SCR-041 TLS証明書管理");
         html.Should().NotContain("(<code>bindIpFamily</code>)");
         html.Should().NotContain("(<code>serverName</code>)");
         html.Should().NotContain("(<code>pasvExternalIp</code>)");
@@ -212,33 +212,33 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function stopTrafficAuto(");
         combined.Should().Contain("/api/v1/dashboard/traffic-history");
 
-        // UI 文言調整（第 9 回）: サイドバーメニュー名・画面タイトル統一（SCR-003 / 032 / 040 / 042 / 043 / 050）
-        html.Should().Contain(">SCR-003 管理者ログイン</button>");
-        html.Should().Contain("<h2>SCR-003 管理者ログイン</h2>");
-        html.Should().NotContain("SCR-003 管理者ログイン/MFA");
-        html.Should().NotContain("SCR-003 管理者ログイン / MFA");
-        html.Should().Contain(">SCR-032 ストレージ管理</button>");
-        html.Should().Contain(">SCR-032 ストレージ管理</h2>");
+        // UI 文言調整（第 9 回）＆ 本番仕上げ（SCR-*** 番号削除・生 JSON 撤廃）
+        html.Should().Contain(">管理者ログイン</button>");
+        html.Should().Contain("<h2>管理者ログイン</h2>");
+        html.Should().NotContain("SCR-003 管理者ログイン");
+        html.Should().Contain(">ストレージ管理</button>");
+        html.Should().Contain(">ストレージ管理</h2>");
         html.Should().Contain("一時ファイル手動 GC");
-        html.Should().NotContain("SCR-032 Quota &amp; 手動GC");
-        html.Should().NotContain("SCR-032 ストレージ Quota 管理");
-        html.Should().Contain(">SCR-040 サーバー設定</button>");
-        html.Should().Contain("<h2>SCR-040 サーバー設定</h2>");
-        html.Should().NotContain("SCR-040 FTP/FTPS サーバー全体設定");
-        html.Should().Contain(">SCR-042 管理者 &amp; 資格情報</button>");
-        html.Should().NotContain(">SCR-042 管理者&amp;資格情報</button>");
-        html.Should().Contain("<h2>SCR-042 管理者・認証資格情報・アクティブセッション管理</h2>");
-        html.Should().Contain(">SCR-043 監査ログ &amp; 検証</button>");
-        html.Should().Contain(">SCR-043 監査ログ &amp; 検証</h2>");
-        html.Should().NotContain("SCR-043 監査ログ&amp;検証");
-        html.Should().NotContain("SCR-043 監査ログビューア &amp; ハッシュチェーン検証");
-        html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</button>");
-        html.Should().Contain(">SCR-050 ヘルプ &amp; バージョン情報</h2>");
-        html.Should().NotContain("SCR-050 ヘルプ / バージョン情報");
-        html.Should().NotContain("SCR-050 バージョン &amp; システム情報");
+        html.Should().NotContain("SCR-032 ストレージ管理");
+        html.Should().Contain(">サーバー設定</button>");
+        html.Should().Contain("<h2>サーバー設定</h2>");
+        html.Should().NotContain("SCR-040 サーバー設定");
+        html.Should().Contain(">管理者 &amp; 資格情報</button>");
+        html.Should().NotContain(">SCR-042 管理者 &amp; 資格情報</button>");
+        html.Should().Contain("<h2>管理者・認証資格情報・アクティブセッション管理</h2>");
+        html.Should().Contain(">監査ログ &amp; 検証</button>");
+        html.Should().Contain(">監査ログ &amp; 検証</h2>");
+        html.Should().NotContain("SCR-043 監査ログ &amp; 検証");
+        html.Should().Contain(">ヘルプ &amp; バージョン情報</button>");
+        html.Should().Contain(">ヘルプ &amp; バージョン情報</h2>");
+        html.Should().NotContain("SCR-050 ヘルプ &amp; バージョン情報");
         html.Should().Contain("data-scr=\"SCR-044\"");
-        html.Should().Contain(">SCR-044 バックアップ &amp; リストア</button>");
-        html.Should().Contain(">SCR-044 バックアップ &amp; リストア</h2>");
+        html.Should().Contain(">バックアップ &amp; リストア</button>");
+        html.Should().Contain(">バックアップ &amp; リストア</h2>");
+        html.Should().Contain("id=\"settings-error-box\"");
+        html.Should().Contain("id=\"settings-feedback-box\"");
+        html.Should().NotContain("id=\"settings-out\"");
+        combined.Should().NotContain("const out =");
         html.Should().Contain("id=\"backup-export-error\"");
         html.Should().Contain("id=\"backup-restore-error\"");
         html.Should().Contain("executeBackupExport");
@@ -369,6 +369,76 @@ public sealed partial class WebUiScriptSyntaxTests
         crlfCount.Should().BeGreaterThan(0, "wwwroot/index.html には CRLF 改行が存在する必要があります");
         bareLfLine.Should().Be(-1, "wwwroot/index.html に \\r を伴わない単独の LF が混在してはいけません");
         bareCrLine.Should().Be(-1, "wwwroot/index.html に \\n を伴わない単独の CR が混在してはいけません");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_NO_SCR_001_IndexHtmlAndMainWindowAxaml_HaveNoUserFacingScrIdsOrRawJsonDumps]
+    /// <c>wwwroot/index.html</c> および <c>MainWindow.axaml</c> のユーザー向け表示テキストに <c>SCR-***</c> 識別子および残存生 JSON ダンプ要素が含まれないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_NO_SCR_001_IndexHtmlAndMainWindowAxaml_HaveNoUserFacingScrIdsOrRawJsonDumps()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+
+        // 1) HTML テキストノード（<script>/<style>/HTML コメント/HTML タグ除外後）に SCR-\d{3} が 0 件であること
+        string withoutScriptAndStyle = Regex.Replace(
+            html,
+            @"<(script|style)\b[^>]*>[\s\S]*?</\1>",
+            string.Empty,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        string withoutHtmlComments = Regex.Replace(
+            withoutScriptAndStyle,
+            @"<!--[\s\S]*?-->",
+            string.Empty,
+            RegexOptions.CultureInvariant);
+        string visibleHtmlText = Regex.Replace(
+            withoutHtmlComments,
+            @"<[^>]+>",
+            " ",
+            RegexOptions.CultureInvariant);
+
+        MatchCollection htmlMatches = Regex.Matches(visibleHtmlText, @"SCR-\d{3}", RegexOptions.CultureInvariant);
+        htmlMatches.Count.Should().Be(
+            0,
+            $"Web UI の表示テキストに開発用識別子 SCR-*** が残存しています: {string.Join(", ", htmlMatches.Select(m => m.Value))}");
+
+        // 2) <script> ブロック内の UI 文言リテラル（コメント除く）にも "SCR-*** <名称>" / "(SCR-***)" が含まれないこと
+        IReadOnlyList<ScriptBlock> scripts = ExtractInlineScriptBlocks(html);
+        string jsCombined = string.Join("\n", scripts.Select(s => s.Content));
+        string jsNoComments = Regex.Replace(jsCombined, @"/\*[\s\S]*?\*/|//[^\r\n]*", string.Empty, RegexOptions.CultureInvariant);
+        Regex.IsMatch(jsNoComments, @"['""`][^'""`]*SCR-\d{3}\s+|['""`][^'""`]*[（(]SCR-\d{3}[）)]", RegexOptions.CultureInvariant)
+            .Should().BeFalse("JavaScript の UI 文言リテラル内に SCR-*** 表記を残してはいけません");
+
+        // 3) 撤廃済み生 JSON 表示要素・出力関数が残存しないこと
+        foreach (string obsolete in new[]
+        {
+            "id=\"bs-out\"",
+            "id=\"login-out\"",
+            "id=\"gc-raw-json\"",
+            "id=\"settings-out\"",
+            "id=\"admins-out\"",
+            "id=\"audit-out\"",
+            "Raw JSON レスポンスを表示",
+            "詳細(Raw JSON)を表示",
+            "const out =",
+        })
+        {
+            html.Should().NotContain(obsolete, $"廃止した生 JSON 表示要素 '{obsolete}' が残存しています");
+        }
+
+        // 4) Desktop MainWindow.axaml の XAML コメント除外後の表示テキストにも SCR-*** や Raw JSON が含まれないこと
+        string axamlPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(indexPath)!,
+            "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        File.Exists(axamlPath).Should().BeTrue($"MainWindow.axaml must exist at {axamlPath}");
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        string axamlNoComments = Regex.Replace(axaml, @"<!--[\s\S]*?-->", string.Empty, RegexOptions.CultureInvariant);
+        MatchCollection axamlScrMatches = Regex.Matches(axamlNoComments, @"SCR-\d{3}", RegexOptions.CultureInvariant);
+        axamlScrMatches.Count.Should().Be(
+            0,
+            $"Desktop XAML の表示要素に SCR-*** が残存しています: {string.Join(", ", axamlScrMatches.Select(m => m.Value))}");
+        axamlNoComments.Should().NotContain("Raw JSON");
     }
 
     /// <summary>
