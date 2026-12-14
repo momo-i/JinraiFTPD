@@ -4498,7 +4498,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>
-    private sealed record BootstrapStatusPayload(bool IsInitialized);
+    private sealed record BootstrapStatusPayload(bool IsInitialized, bool HasPasskeys = false);
 
     /// <summary>ブートストラップ実行 API のレスポンスデシリアライズ用内部レコードです。</summary>
     private sealed record BootstrapApiPayload(string TotpSecretBase32, string? OtpauthUri, string? QrCodeDataUrl, IReadOnlyList<string> RecoveryCodes);

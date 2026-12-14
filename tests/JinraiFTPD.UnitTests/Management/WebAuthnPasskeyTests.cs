@@ -163,15 +163,146 @@ public sealed class WebAuthnPasskeyTests
     }
 
     /// <summary>
+    /// [CreateRegistrationOptions_SetsRequiredResidentKeyAndUserIdBytes]
+    /// パスキー登録オプションが Discoverable Credential 用に <c>residentKey = "required"</c> および管理者 UUID バイト列の <c>user.id</c> を設定することを検証します。
+    /// </summary>
+    [Fact]
+    public void CreateRegistrationOptions_SetsRequiredResidentKeyAndUserIdBytes()
+    {
+        var service = new WebAuthnPasskeyService(TimeProvider.System);
+        Guid adminUserId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        (_, JsonElement regOptions) = service.CreateRegistrationOptions(
+            adminUserId,
+            "superadmin",
+            "localhost",
+            "https://localhost:8443",
+            Array.Empty<byte[]>());
+
+        JsonElement authSel = regOptions.GetProperty("authenticatorSelection");
+        authSel.GetProperty("residentKey").GetString().Should().Be("required");
+        authSel.GetProperty("userVerification").GetString().Should().Be("preferred");
+
+        string userIdB64 = regOptions.GetProperty("user").GetProperty("id").GetString()!;
+        Base64Url.DecodeFromChars(userIdB64).Should().Equal(adminUserId.ToByteArray());
+    }
+
+    /// <summary>
+    /// [DiscoverableAssertion_VerifiesSignature_RejectsReplayExpiredAndUserHandleMismatch]
+    /// Discoverable Credential の認証オプション発行(allowCredentials 空配列・32バイト以上チャレンジ・60秒TTL)、署名検証成功、単回消費リプレイ拒否、userHandle 不一致拒否、および 60 秒超過期限切れ拒否を検証します。
+    /// </summary>
+    [Fact]
+    public async Task DiscoverableAssertion_VerifiesSignature_RejectsReplayExpiredAndUserHandleMismatch()
+    {
+        var clock = new MutablePasskeyTimeProvider(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
+        var service = new WebAuthnPasskeyService(clock);
+        Guid adminUserId = Guid.Parse("22222222-3333-4444-5555-666666666666");
+        const string rpId = "localhost";
+        const string origin = "https://localhost:8443";
+
+        using var auth = new SoftwareWebAuthnAuthenticator(Guid.Parse("9a65f678-4a8e-4c11-8899-aabbccddeeff"));
+        (string regChallengeId, JsonElement regOptions) = service.CreateRegistrationOptions(
+            adminUserId,
+            "superadmin",
+            rpId,
+            origin,
+            Array.Empty<byte[]>());
+        JsonElement attestation = auth.CreateAttestationResponse(regOptions, origin, initialSignCount: 0);
+        var regResult = await service.VerifyRegistrationAsync(
+            regChallengeId,
+            adminUserId,
+            rpId,
+            origin,
+            attestation,
+            (_, _) => Task.FromResult(true),
+            CancellationToken.None);
+        regResult.Success.Should().BeTrue(regResult.ErrorMessage);
+        byte[] storedCredId = regResult.Credential!.Id;
+        byte[] storedPublicKey = regResult.Credential.PublicKey;
+
+        // 1) オプション検証（allowCredentials 空配列、32 バイト以上チャレンジ）
+        (string chal1, JsonElement opt1) = service.CreateDiscoverableAssertionOptions(rpId, origin);
+        opt1.GetProperty("allowCredentials").GetArrayLength().Should().Be(0);
+        byte[] challengeBytes = Base64Url.DecodeFromChars(opt1.GetProperty("challenge").GetString()!);
+        challengeBytes.Length.Should().BeGreaterThanOrEqualTo(32);
+
+        // 2) userHandle 不一致は拒否
+        JsonElement badHandleAssertion = auth.CreateAssertionResponse(opt1, origin, signCount: 1, userHandle: Guid.NewGuid().ToByteArray());
+        var badHandleRes = await service.VerifyDiscoverableAssertionAsync(
+            chal1,
+            rpId,
+            origin,
+            badHandleAssertion,
+            (cid, _, _) => Task.FromResult(cid.AsSpan().SequenceEqual(storedCredId)
+                ? (true, adminUserId, storedPublicKey, 0u)
+                : (false, Guid.Empty, Array.Empty<byte>(), 0u)),
+            CancellationToken.None);
+        badHandleRes.Success.Should().BeFalse();
+
+        // 3) 同一チャレンジ ID の再利用（リプレイ）は拒否
+        JsonElement validAssertion = auth.CreateAssertionResponse(opt1, origin, signCount: 1, userHandle: adminUserId.ToByteArray());
+        var replayRes = await service.VerifyDiscoverableAssertionAsync(
+            chal1,
+            rpId,
+            origin,
+            validAssertion,
+            (cid, _, _) => Task.FromResult(cid.AsSpan().SequenceEqual(storedCredId)
+                ? (true, adminUserId, storedPublicKey, 0u)
+                : (false, Guid.Empty, Array.Empty<byte>(), 0u)),
+            CancellationToken.None);
+        replayRes.Success.Should().BeFalse();
+
+        // 4) 正常署名で検証成功
+        (string chal2, JsonElement opt2) = service.CreateDiscoverableAssertionOptions(rpId, origin);
+        JsonElement validAssertion2 = auth.CreateAssertionResponse(opt2, origin, signCount: 2, userHandle: adminUserId.ToByteArray());
+        var okRes = await service.VerifyDiscoverableAssertionAsync(
+            chal2,
+            rpId,
+            origin,
+            validAssertion2,
+            (cid, _, _) => Task.FromResult(cid.AsSpan().SequenceEqual(storedCredId)
+                ? (true, adminUserId, storedPublicKey, 0u)
+                : (false, Guid.Empty, Array.Empty<byte>(), 0u)),
+            CancellationToken.None);
+        okRes.Success.Should().BeTrue(okRes.ErrorMessage);
+        okRes.AdminUserId.Should().Be(adminUserId);
+        okRes.NewSignCount.Should().Be(2u);
+
+        // 5) 60 秒 TTL 超過後は期限切れ拒否
+        (string chal3, JsonElement opt3) = service.CreateDiscoverableAssertionOptions(rpId, origin);
+        JsonElement assertion3 = auth.CreateAssertionResponse(opt3, origin, signCount: 3, userHandle: adminUserId.ToByteArray());
+        clock.Advance(TimeSpan.FromSeconds(61));
+        var expiredRes = await service.VerifyDiscoverableAssertionAsync(
+            chal3,
+            rpId,
+            origin,
+            assertion3,
+            (cid, _, _) => Task.FromResult(cid.AsSpan().SequenceEqual(storedCredId)
+                ? (true, adminUserId, storedPublicKey, 2u)
+                : (false, Guid.Empty, Array.Empty<byte>(), 0u)),
+            CancellationToken.None);
+        expiredRes.Success.Should().BeFalse();
+        expiredRes.ErrorMessage.Should().Contain("60秒");
+    }
+
+    private sealed class MutablePasskeyTimeProvider(DateTimeOffset initialUtc) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = initialUtc;
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+    }
+
+    /// <summary>
     /// [SoftwareWebAuthnAuthenticator] FIDO2 単体テスト用に none アテステーションおよび ECDSA P-256 アサーションを生成する擬似認証器です。
     /// </summary>
-    private sealed class SoftwareWebAuthnAuthenticator : IDisposable
+    internal sealed class SoftwareWebAuthnAuthenticator : IDisposable
     {
         private readonly ECDsa _ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         private readonly byte[] _credentialId = RandomNumberGenerator.GetBytes(32);
         private readonly Guid _aaguid;
 
         public SoftwareWebAuthnAuthenticator(Guid aaguid) => _aaguid = aaguid;
+
+        public byte[] CredentialId => _credentialId;
 
         /// <summary>
         /// [CreateAttestationResponse] 登録オプションから有効な <c>AuthenticatorAttestationRawResponse</c> JSON を生成します。

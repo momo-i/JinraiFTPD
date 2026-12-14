@@ -28,6 +28,7 @@ namespace JinraiFTPD.Management.Api.Security;
 public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
 {
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DiscoverableChallengeLifetime = TimeSpan.FromSeconds(60);
 
     private sealed record PendingRegistrationChallenge(
         Guid AdminUserId,
@@ -41,7 +42,8 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
         string RpId,
         string Origin,
         AssertionOptions Options,
-        DateTimeOffset ExpiresAtUtc);
+        DateTimeOffset ExpiresAtUtc,
+        bool IsDiscoverable);
 
     private readonly ConcurrentDictionary<string, PendingRegistrationChallenge> _registrationChallenges = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, PendingAssertionChallenge> _assertionChallenges = new(StringComparer.Ordinal);
@@ -157,7 +159,7 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
             ExcludeCredentials = exclude,
             AuthenticatorSelection = new AuthenticatorSelection
             {
-                ResidentKey = ResidentKeyRequirement.Preferred,
+                ResidentKey = ResidentKeyRequirement.Required,
                 UserVerification = UserVerificationRequirement.Preferred,
             },
             AttestationPreference = AttestationConveyancePreference.None,
@@ -297,12 +299,173 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
             rpId,
             origin,
             options,
-            expiresAt);
+            expiresAt,
+            IsDiscoverable: false);
 
         JsonElement optionsJson = JsonSerializer.SerializeToElement(
             options,
             FidoModelSerializerContext.Default.AssertionOptions);
         return (challengeId, optionsJson);
+    }
+
+    /// <summary>
+    /// [CreateDiscoverableAssertionOptions] ユーザー名未指定のパスワードレスログイン用 Discoverable Credential チャレンジおよび AssertionOptions を生成し、60 秒間保持します。
+    /// </summary>
+    /// <param name="rpId">検証済み RP ID。</param>
+    /// <param name="origin">検証済み Origin。</param>
+    /// <param name="allowedCredentials">任意指定の許可資格情報一覧（null または空の場合は allowCredentials を空配列として発行）。</param>
+    /// <returns>チャレンジ ID と W3C WebAuthn JSON 形式にシリアライズされた認証要求オプション。</returns>
+    /// <remarks>
+    /// 注意点：ユーザー名省略時は allowCredentials を空配列（[]）で発行し、有効期限 60 秒・単回使用の 32 バイト乱数チャレンジを保持します。
+    /// </remarks>
+    public (string ChallengeId, JsonElement OptionsJson) CreateDiscoverableAssertionOptions(
+        string rpId,
+        string origin,
+        IReadOnlyList<(byte[] CredentialId, string Transports)>? allowedCredentials = null)
+    {
+        PruneExpiredChallenges();
+
+        var fido2 = CreateFido2(rpId, origin);
+        List<PublicKeyCredentialDescriptor> allowed = allowedCredentials is { Count: > 0 }
+            ? allowedCredentials
+                .Select(c => new PublicKeyCredentialDescriptor(
+                    PublicKeyCredentialType.PublicKey,
+                    c.CredentialId,
+                    ParseTransports(c.Transports)))
+                .ToList()
+            : [];
+
+        AssertionOptions options = fido2.GetAssertionOptions(new GetAssertionOptionsParams
+        {
+            AllowedCredentials = allowed,
+            UserVerification = UserVerificationRequirement.Preferred,
+        });
+
+        string challengeId = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24));
+        DateTimeOffset expiresAt = _timeProvider.GetUtcNow().Add(DiscoverableChallengeLifetime);
+        _assertionChallenges[challengeId] = new PendingAssertionChallenge(
+            Guid.Empty,
+            rpId,
+            origin,
+            options,
+            expiresAt,
+            IsDiscoverable: true);
+
+        JsonElement optionsJson = JsonSerializer.SerializeToElement(
+            options,
+            FidoModelSerializerContext.Default.AssertionOptions);
+        return (challengeId, optionsJson);
+    }
+
+    /// <summary>
+    /// [VerifyDiscoverableAssertionAsync] パスワードレスログイン用チャレンジを単回消費し、CredentialId・userHandle・暗号署名・署名カウンタ（クローン検知）を検証します。
+    /// </summary>
+    /// <param name="challengeId">認証開始時に発行されたチャレンジ ID。</param>
+    /// <param name="rpId">現在のリクエストの検証済み RP ID。</param>
+    /// <param name="origin">現在のリクエストの検証済み Origin。</param>
+    /// <param name="assertionJson">クライアントから送信された Assertion 応答 JSON。</param>
+    /// <param name="findStoredCredentialAsync">CredentialId および任意 userHandle から登録済み資格情報と管理者 ID を検索する非同期デリゲート。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>検証結果（成否、特定された管理者 ID、CredentialId、新しい SignCount、エラーメッセージ）。</returns>
+    /// <remarks>
+    /// 注意点：リプレイ防止のためチャレンジは検証開始時に即座に消費されます。SignCount が増加していない場合はクローン検知として拒否します。
+    /// </remarks>
+    public async Task<(bool Success, Guid AdminUserId, byte[]? CredentialId, uint NewSignCount, string? ErrorMessage)> VerifyDiscoverableAssertionAsync(
+        string challengeId,
+        string rpId,
+        string origin,
+        JsonElement assertionJson,
+        Func<byte[], byte[]?, CancellationToken, Task<(bool Found, Guid AdminUserId, byte[] PublicKey, uint SignCount)>> findStoredCredentialAsync,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(challengeId)
+            || !_assertionChallenges.TryRemove(challengeId, out PendingAssertionChallenge? pending)
+            || !pending.IsDiscoverable)
+        {
+            return (false, Guid.Empty, null, 0, "パスキー認証チャレンジが見つからないか、既に使用されています。");
+        }
+
+        if (_timeProvider.GetUtcNow() > pending.ExpiresAtUtc)
+        {
+            return (false, Guid.Empty, null, 0, "パスキー認証チャレンジの有効期限(60秒)が切れました。再度お試しください。");
+        }
+
+        if (!string.Equals(pending.RpId, rpId, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(pending.Origin, origin, StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, Guid.Empty, null, 0, "パスキー認証要求の Origin が一致しません。");
+        }
+
+        AuthenticatorAssertionRawResponse? rawResponse;
+        try
+        {
+            rawResponse = JsonSerializer.Deserialize(
+                assertionJson.GetRawText(),
+                FidoModelSerializerContext.Default.AuthenticatorAssertionRawResponse);
+        }
+        catch
+        {
+            return (false, Guid.Empty, null, 0, "パスキー認証応答の形式が不正です。");
+        }
+
+        if (rawResponse is null || rawResponse.RawId is null || rawResponse.RawId.Length == 0)
+        {
+            return (false, Guid.Empty, null, 0, "パスキー認証応答に資格情報 ID が含まれていません。");
+        }
+
+        (bool found, Guid resolvedAdminUserId, byte[] storedPublicKey, uint storedSignCount) =
+            await findStoredCredentialAsync(rawResponse.RawId, rawResponse.Response?.UserHandle, ct);
+        if (!found || resolvedAdminUserId == Guid.Empty || storedPublicKey.Length == 0)
+        {
+            return (false, Guid.Empty, rawResponse.RawId, 0, "一致する有効なパスキーが見つかりません。ID・パスワードでログインするか、パスキーを再登録してください。");
+        }
+
+        byte[] expectedUserHandle = resolvedAdminUserId.ToByteArray();
+        if (rawResponse.Response?.UserHandle is { Length: > 0 } submittedHandle
+            && !submittedHandle.AsSpan().SequenceEqual(expectedUserHandle))
+        {
+            return (false, resolvedAdminUserId, rawResponse.RawId, storedSignCount, "パスキーのユーザー識別子が一致しないため認証を拒否しました。");
+        }
+
+        try
+        {
+            var fido2 = CreateFido2(pending.RpId, pending.Origin);
+            VerifyAssertionResult result = await fido2.MakeAssertionAsync(
+                new MakeAssertionParams
+                {
+                    AssertionResponse = rawResponse,
+                    OriginalOptions = pending.Options,
+                    StoredPublicKey = storedPublicKey,
+                    StoredSignatureCounter = storedSignCount,
+                    IsUserHandleOwnerOfCredentialIdCallback = (args, _) =>
+                    {
+                        bool ownsCred = args.CredentialId.AsSpan().SequenceEqual(rawResponse.RawId);
+                        if (!ownsCred)
+                        {
+                            return Task.FromResult(false);
+                        }
+
+                        if (args.UserHandle is { Length: > 0 } handle)
+                        {
+                            return Task.FromResult(handle.AsSpan().SequenceEqual(expectedUserHandle));
+                        }
+
+                        return Task.FromResult(true);
+                    },
+                },
+                ct);
+
+            if (storedSignCount > 0 && result.SignCount <= storedSignCount)
+            {
+                return (false, resolvedAdminUserId, rawResponse.RawId, storedSignCount, "パスキーの署名カウンタ不整合（クローンまたはリプレイの疑い）を検出したため認証を拒否しました。");
+            }
+
+            return (true, resolvedAdminUserId, rawResponse.RawId, result.SignCount, null);
+        }
+        catch
+        {
+            return (false, resolvedAdminUserId, rawResponse.RawId, storedSignCount, "パスキー認証の署名検証に失敗しました。再度お試しいただくか、ID・パスワードでログインしてください。");
+        }
     }
 
     /// <summary>
@@ -339,7 +502,8 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
             return (false, null, 0, "パスキー認証チャレンジの有効期限（5分）が切れました。再度認証してください。");
         }
 
-        if (pending.AdminUserId != adminUserId
+        if (pending.IsDiscoverable
+            || pending.AdminUserId != adminUserId
             || !string.Equals(pending.RpId, rpId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(pending.Origin, origin, StringComparison.OrdinalIgnoreCase))
         {

@@ -309,9 +309,15 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function loadLogFiles(");
         combined.Should().Contain("async function downloadLogFile(");
 
-        // セキュリティ監査（XSS / レガシー認証バイパス除去）: escJsAttr 定義と危険なインラインハンドラ補間 0 件
+        // セキュリティ監査（XSS / パスワードレスパスキー対応）: escJsAttr 定義・パスキー UI・危険なインラインハンドラ補間 0 件
         combined.Should().Contain("const escJsAttr =");
-        html.Should().NotContain("/api/v1/auth/passkey/");
+        html.Should().Contain("id=\"passkey-login-section\"");
+        html.Should().Contain("id=\"btn-passkey-login\"");
+        html.Should().Contain("または ID・パスワードでログイン");
+        combined.Should().Contain("function updatePasswordlessPasskeyLoginUi(");
+        combined.Should().Contain("async function doPasswordlessPasskeyLogin(");
+        combined.Should().Contain("/api/v1/auth/passkey/options");
+        combined.Should().Contain("/api/v1/auth/passkey/verify");
         Regex.IsMatch(
             html,
             @"on[a-z]+\s*=\s*""[^""]*('\$\{|decodeURIComponent\('\$\{)",

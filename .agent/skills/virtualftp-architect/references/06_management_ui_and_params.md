@@ -81,8 +81,13 @@ Web管理画面（`wwwroot/index.html`）と Avalonia Desktop GUI（`JinraiFTPD.
     5. **Step 5（任意・スキップ可）**：FTPS サーバー証明書設定（`自動生成された自己署名 TLS 証明書を使用する（規定）` または `独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする`）。
     6. **Step 6（任意・スキップ可）**：Explicit FTPS 待受ポート（`21`）、PASV ポート範囲（`50000`〜`50100`）、PASV 外部公開 IP、最大同時接続数（`100`）、アイドルタイムアウト秒数（`300`）を保存後、`SCR-002` を非表示化して `SCR-010` へ遷移し完了サマリーを通知表示。
   - `SCR-003` **管理者ログイン**：
+    - **パスワードレス認証（WebAuthn Discoverable Credential / Resident Key）**：
+      - 未認証で取得可能な `GET /api/v1/system/bootstrap-status` に `hasPasskeys: boolean`（1 件以上登録済みかどうかの真偽値のみ公開し、登録件数や管理者名は一切含めない）を追加。
+      - `hasPasskeys === true` かつ `window.PublicKeyCredential` 対応ブラウザの場合、Web UI の ID・パスワード入力フォームの**上**へプライマリボタン **「パスキーでログイン」** と区切り線（`または ID・パスワードでログイン`）を表示し、従来の ID・パスワード欄もフォールバックとして常に維持する。
+      - 登録オプション（`CreateRegistrationOptions`）は `residentKey: "required"`・`userVerification: "preferred"`・`user.id = adminUserId.ToByteArray()` で発行する。
+      - 認証 API：`POST /api/v1/auth/passkey/options`（`username` 空または省略時は `allowCredentials: []`、32 バイト暗号学的乱数チャレンジ、TTL 60 秒・単回使用）および `POST /api/v1/auth/passkey/verify`（`credentialId`＋`userHandle` から対象管理者を解決し、`Fido2NetLib` 署名検証・チャレンジ消費・クローン検知・ロックアウト確認後に通常セッション＆Cookie 発行＋`ADMIN_LOGIN_PASSKEY_PASSWORDLESS` 監査ログ記録。失敗時は `ADMIN_LOGIN_PASSKEY_FAILED` 監査ログおよび `IIpBlockService` 失敗加算と連携）。
     - **キーボード操作 UX**：Web UI（`wwwroot/index.html` の `<form onsubmit="event.preventDefault(); ...">`）および Desktop GUI（`KeyDown` Enter 送信）の双方で、ID / パスワード入力欄のどちらからでも Enter キーで一次認証を実行可能。一次認証通過後、`hasPasskeys == false`（TOTP のみ）の場合は 6 桁 TOTP 入力欄へ自動フォーカス（Enter で MFA 検証送信）、`hasPasskeys == true` の場合は「パスキーで認証」ボタンへ自動フォーカス（Enter で認証ダイアログ起動、TOTP へ切替時は TOTP 入力欄へ自動フォーカス）する。
-    - **多要素認証フロー**：`hasPasskeys == true` かつ非 IP HTTPS / `localhost` アクセス時は **「パスキーで認証（Windows Hello / セキュリティキー）」**（Web UI は `navigator.credentials.get()`、Desktop は `WindowsWebAuthnService` によるネイティブ `webauthn.dll` P/Invoke）をプライマリ提示し、常に **TOTP 6桁コード / リカバリーコード** へのフォールバック切替を許可。IP 直接アクセス時は案内バナーを表示。
+    - **多要素認証フロー**：`hasPasskeys == true` かつ非 IP HTTPS / `localhost` アクセス時は **「パスキーで認証(Windows Hello / セキュリティキー)」**（Web UI は `navigator.credentials.get()`、Desktop は `WindowsWebAuthnService` によるネイティブ `webauthn.dll` P/Invoke）をプライマリ提示し、常に **TOTP 6桁コード / リカバリーコード** へのフォールバック切替を許可。IP 直接アクセス時は案内バナーを表示。
 - **監視・運用（旧 `SCR-011`・`SCR-012` をダッシュボードへ統合し左メニューを整理）**：
   - `SCR-010` **ダッシュボード（RaidenFTPD 3ペイン監視コンソール、`GET /api/v1/dashboard/snapshot` ＆ `GET /api/v1/dashboard/traffic-history`）**：
     - **ヘッダー制御バー**：`リアルタイム更新` ON/OFF（OFF時は自動通信・再描画を完全停止、`2秒`/`5秒`/`10秒`間隔選択）、`更新`手動取得ボタン、`ログクリア`ボタン（見出し右上の `Out / In / 総送信 / 総受信` 数値バッジは廃止し、SYSTEM LOG 直下の「転送トラフィック」カードへ集約）。

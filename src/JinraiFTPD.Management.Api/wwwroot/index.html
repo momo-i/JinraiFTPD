@@ -365,6 +365,14 @@
       <section id="SCR-003" class="card screen">
         <h2>管理者ログイン</h2>
         <div id="login-notice" class="danger-box hidden"></div>
+        <div id="passkey-login-section" class="hidden" style="margin:10px 0 14px 0;">
+          <button id="btn-passkey-login" type="button" class="primary" onclick="doPasswordlessPasskeyLogin()" style="width:100%;padding:11px 16px;font-size:15px;font-weight:600;">パスキーでログイン</button>
+          <div style="display:flex;align-items:center;gap:10px;margin:14px 0 6px 0;color:var(--muted);font-size:12px;">
+            <span style="flex:1;height:1px;background:var(--border);"></span>
+            <span>または ID・パスワードでログイン</span>
+            <span style="flex:1;height:1px;background:var(--border);"></span>
+          </div>
+        </div>
         <form id="login-form" onsubmit="event.preventDefault(); doLogin();">
           <input id="login-user" placeholder="Username" autocomplete="username" />
           <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
@@ -2795,6 +2803,7 @@
     let currentRole = 'Guest';
     let principalNameMap = {};
     let currentLoginHasPasskeys = false;
+    let serverHasPasskeys = false;
 
     /**
      * [updateHeaderUserStatus] 画面右上の認証状態表示を更新します（未ログイン時は「未ログイン」、ログイン後は「ID: ユーザーID」）。
@@ -3131,6 +3140,7 @@
         updateSidebar();
         showScreen('SCR-003');
         showLoginNotice('サーバーへ再接続しました。ログインしてください。');
+        void refreshBootstrapPasskeyFlag();
       }
 
       scheduleHealthCheck();
@@ -3220,6 +3230,7 @@
       isAuthenticated = false;
       updateSidebar();
       showScreen('SCR-003');
+      void refreshBootstrapPasskeyFlag();
     }
 
     /**
@@ -3261,6 +3272,7 @@
       updateSidebar();
       showScreen('SCR-003');
       showLoginNotice(reason);
+      void refreshBootstrapPasskeyFlag();
     }
 
     /**
@@ -3288,6 +3300,7 @@
       resetMaintenanceUiOnLogout();
       updateSidebar();
       showScreen('SCR-003');
+      void refreshBootstrapPasskeyFlag();
     }
 
     /**
@@ -3366,6 +3379,7 @@
         || path === '/api/v1/auth/bootstrap'
         || path === '/api/v1/auth/logout'
         || path === '/api/v1/auth/session'
+        || path.startsWith('/api/v1/auth/passkey/')
         || path.startsWith('/api/v1/auth/passkeys/login/')
         || path.startsWith('/api/v1/auth/pubkey/');
       if (res.status === 401 && isAuthenticated && !isPublicAuthPath) {
@@ -3981,6 +3995,117 @@
       const backLink = document.getElementById('link-back-passkey');
       backLink.classList.toggle('hidden', !showBackLink || !currentLoginHasPasskeys || !window.PublicKeyCredential || isIpAccessHost());
       setTimeout(() => document.getElementById('login-totp')?.focus(), 0);
+    }
+
+    /**
+     * [updatePasswordlessPasskeyLoginUi] サーバー側のパスキー登録有無とブラウザ対応状況に応じてログイン画面の「パスキーでログイン」ボタン表示を切り替えます。
+     * @returns {void} なし
+     */
+    function updatePasswordlessPasskeyLoginUi() {
+      const section = document.getElementById('passkey-login-section');
+      if (!section) return;
+      const supported = typeof window !== 'undefined' && !!window.PublicKeyCredential;
+      section.classList.toggle('hidden', !(serverHasPasskeys === true && supported));
+    }
+
+    /**
+     * [refreshBootstrapPasskeyFlag] bootstrap-status API からパスキー登録有無を再取得し、ログイン画面のパスワードレス認証ボタン表示を更新します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function refreshBootstrapPasskeyFlag() {
+      try {
+        const r = await api('/api/v1/system/bootstrap-status');
+        if (r.ok && r.data && typeof r.data === 'object') {
+          serverHasPasskeys = !!r.data.hasPasskeys;
+        }
+      } catch {
+        // Keep current flag on transient failure
+      }
+      updatePasswordlessPasskeyLoginUi();
+    }
+
+    /**
+     * [doPasswordlessPasskeyLogin] ユーザー名入力なしで Discoverable Credential（Resident Key）を用いたパスキーログインを実行します。
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note ID・パスワード認証をスキップし、署名検証成功後に管理セッションを確立します
+     */
+    async function doPasswordlessPasskeyLogin() {
+      showLoginNotice('');
+      resetMfaUiState();
+
+      if (typeof window === 'undefined' || !window.PublicKeyCredential || isIpAccessHost()) {
+        showLoginNotice('パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。ID・パスワードでログインしてください。');
+        return;
+      }
+
+      const btn = document.getElementById('btn-passkey-login');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '認証中...';
+      }
+
+      try {
+        const optRes = await api('/api/v1/auth/passkey/options', 'POST', {});
+        if (!optRes.ok || !optRes.data || !optRes.data.options) {
+          showLoginNotice(extractApiError(optRes) || 'パスキー認証オプションの取得に失敗しました。');
+          return;
+        }
+
+        const challengeId = optRes.data.challengeId;
+        const publicKey = { ...optRes.data.options };
+        publicKey.challenge = base64UrlToBuffer(publicKey.challenge);
+        if (Array.isArray(publicKey.allowCredentials)) {
+          publicKey.allowCredentials = publicKey.allowCredentials.map(c => ({
+            ...c,
+            id: base64UrlToBuffer(c.id)
+          }));
+        }
+
+        const credential = await navigator.credentials.get({ publicKey });
+        if (!credential) {
+          showLoginNotice('パスキー認証がキャンセルされました。再度お試しいただくか、ID・パスワードでログインしてください。');
+          return;
+        }
+
+        const assertionResponse = {
+          id: credential.id,
+          rawId: bufferToBase64Url(credential.rawId),
+          type: credential.type,
+          response: {
+            authenticatorData: bufferToBase64Url(credential.response.authenticatorData),
+            clientDataJSON: bufferToBase64Url(credential.response.clientDataJSON),
+            signature: bufferToBase64Url(credential.response.signature),
+            userHandle: credential.response.userHandle ? bufferToBase64Url(credential.response.userHandle) : null
+          }
+        };
+
+        const verifyRes = await api('/api/v1/auth/passkey/verify', 'POST', {
+          challengeId,
+          assertionResponse
+        });
+
+        if (verifyRes.ok && verifyRes.data && (verifyRes.data.accessToken || verifyRes.data.username)) {
+          accessToken = '';
+          document.getElementById('login-pass').value = '';
+          resetMfaUiState();
+          setAuth(verifyRes.data.username, verifyRes.data.role);
+        } else {
+          showLoginNotice(extractApiError(verifyRes) || 'パスキー認証に失敗しました。再度お試しいただくか、ID・パスワードでログインしてください。');
+        }
+      } catch (err) {
+        if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+          showLoginNotice('パスキー認証がキャンセルされたか、タイムアウトしました。再度お試しいただくか、ID・パスワードでログインしてください。');
+        } else if (err && err.name === 'SecurityError') {
+          showLoginNotice('現在の接続先ではパスキーを利用できません。ドメイン名または localhost で接続するか、ID・パスワードでログインしてください。');
+        } else {
+          showLoginNotice('パスキー認証に失敗しました。再度お試しいただくか、ID・パスワードでログインしてください。');
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'パスキーでログイン';
+        }
+      }
     }
 
     /**
@@ -11588,6 +11713,10 @@
         const r = await api('/api/v1/system/bootstrap-status');
         if (!isServerConnected) {
           return;
+        }
+        if (r.ok && r.data) {
+          serverHasPasskeys = !!r.data.hasPasskeys;
+          updatePasswordlessPasskeyLoginUi();
         }
         if (r.ok && r.data && r.data.isInitialized === false) {
           isInitialized = false;

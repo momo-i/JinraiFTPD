@@ -108,9 +108,9 @@ public sealed class EmptyStringToNullableDateTimeOffsetConverter : JsonConverter
 }
 
 /// <summary>
-/// [BootstrapStatusResponse] システムの初期セットアップ済み状態を表すレスポンスレコードです。
+/// [BootstrapStatusResponse] システムの初期セットアップ済み状態およびパスキー登録有無を表すレスポンスレコードです。
 /// </summary>
-public sealed record BootstrapStatusResponse(bool IsInitialized);
+public sealed record BootstrapStatusResponse(bool IsInitialized, bool HasPasskeys = false);
 
 /// <summary>
 /// [BootstrapRequest] 初回管理者アカウント作成（ブートストラップ）のリクエストレコードです。
@@ -210,6 +210,25 @@ public sealed record PasskeyLoginOptionsResponse(
 public sealed record PasskeyLoginVerifyRequest(
     string ChallengeId,
     string MfaToken,
+    JsonElement AssertionResponse);
+
+/// <summary>
+/// [PasswordlessPasskeyOptionsRequest] ユーザー名未指定でパスキーログイン用の Discoverable Credential オプションを発行するリクエストレコードです。
+/// </summary>
+public sealed record PasswordlessPasskeyOptionsRequest(string? Username = null);
+
+/// <summary>
+/// [PasswordlessPasskeyOptionsResponse] パスワードレスパスキーログイン用の AssertionOptions およびチャレンジ識別子を返すレスポンスレコードです。
+/// </summary>
+public sealed record PasswordlessPasskeyOptionsResponse(
+    string ChallengeId,
+    JsonElement Options);
+
+/// <summary>
+/// [PasswordlessPasskeyVerifyRequest] Discoverable Credential によるパスワードレスパスキー署名応答を検証するリクエストレコードです。
+/// </summary>
+public sealed record PasswordlessPasskeyVerifyRequest(
+    string ChallengeId,
     JsonElement AssertionResponse);
 
 /// <summary>

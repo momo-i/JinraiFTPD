@@ -47,7 +47,8 @@ public static class AuthEndpoints
         group.MapGet("/system/bootstrap-status", async (JinraiFtpdDbContext db, CancellationToken ct) =>
         {
             bool initialized = await db.AdminUsers.AsNoTracking().AnyAsync(ct);
-            return Results.Ok(new BootstrapStatusResponse(initialized));
+            bool hasPasskeys = initialized && await db.AdminWebAuthnCredentials.AsNoTracking().AnyAsync(ct);
+            return Results.Ok(new BootstrapStatusResponse(initialized, hasPasskeys));
         });
 
         group.MapGet("/system/health", async (JinraiFtpdDbContext db, HttpContext http, CancellationToken ct) =>
@@ -1029,6 +1030,258 @@ public static class AuthEndpoints
                 "Admin", consumed.AdminUserId.ToString("D"), clientIp,
                 "ADMIN_LOGIN_PASSKEY", $"admin:{consumed.Username}", "Success",
                 $"{{\"deviceName\":{JsonSerializer.Serialize(matchedEntity.DeviceName)}}}"), ct);
+
+            return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
+        });
+
+        // WebAuthn / FIDO2 Passkeys (Passwordless Discoverable Credential Login Ceremony)
+        group.MapPost("/auth/passkey/options", async (
+            WebAuthnPasskeyService passkeys,
+            JinraiFtpdDbContext db,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            const string ipBlockedMsg = "ログイン失敗が規定回数に達したため、この IP アドレスは一時的にブロックされています。";
+            string clientIp = GetClientIp(http);
+            IIpBlockService? ipBlockService = http.RequestServices.GetService<IIpBlockService>();
+            if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
+            {
+                return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
+            if (!WebAuthnPasskeyService.TryResolveRpAndOrigin(http.Request, out string rpId, out string origin, out string errMsg))
+            {
+                return Results.BadRequest(new { error = errMsg });
+            }
+
+            string? requestedUsername = null;
+            if ((http.Request.ContentLength ?? 0) > 0 || http.Request.HasJsonContentType())
+            {
+                try
+                {
+                    PasswordlessPasskeyOptionsRequest? body = await JsonSerializer.DeserializeAsync<PasswordlessPasskeyOptionsRequest>(
+                        http.Request.Body,
+                        new JsonSerializerOptions(JsonSerializerDefaults.Web),
+                        ct);
+                    if (body is not null && !string.IsNullOrWhiteSpace(body.Username))
+                    {
+                        requestedUsername = InputSanitizer.TrimText(body.Username);
+                    }
+                }
+                catch (JsonException)
+                {
+                    return Results.BadRequest(new { error = "リクエストの形式が不正です。" });
+                }
+            }
+
+            IReadOnlyList<(byte[] CredentialId, string Transports)>? allowedCreds = null;
+            if (!string.IsNullOrEmpty(requestedUsername) && !InputSanitizer.ContainsControlCharacters(requestedUsername))
+            {
+                AdminUserEntity? targetAdmin = await db.AdminUsers
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Username == requestedUsername, ct);
+                if (targetAdmin is not null)
+                {
+                    List<(byte[] CredentialId, string Transports)> userCreds = (await db.AdminWebAuthnCredentials
+                        .AsNoTracking()
+                        .Where(c => c.AdminUserId == targetAdmin.Id)
+                        .Select(c => new { c.CredentialId, c.Transports })
+                        .ToListAsync(ct))
+                        .Select(c => (c.CredentialId, c.Transports))
+                        .ToList();
+                    if (userCreds.Count > 0)
+                    {
+                        allowedCreds = userCreds;
+                    }
+                }
+            }
+
+            (string challengeId, JsonElement optionsJson) = passkeys.CreateDiscoverableAssertionOptions(
+                rpId,
+                origin,
+                allowedCreds);
+
+            return Results.Ok(new PasswordlessPasskeyOptionsResponse(challengeId, optionsJson));
+        });
+
+        group.MapPost("/auth/passkey/verify", async (
+            PasswordlessPasskeyVerifyRequest req,
+            ManagementSessionService sessions,
+            WebAuthnPasskeyService passkeys,
+            AccountLockoutPolicyService lockoutPolicy,
+            JinraiFtpdDbContext db,
+            IAuditLogService audit,
+            TimeProvider timeProvider,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            const string ipBlockedMsg = "ログイン失敗が規定回数に達したため、この IP アドレスは一時的にブロックされています。";
+            string clientIp = GetClientIp(http);
+            IIpBlockService? ipBlockService = http.RequestServices.GetService<IIpBlockService>();
+            if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
+            {
+                return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
+            if (!WebAuthnPasskeyService.TryResolveRpAndOrigin(http.Request, out string rpId, out string origin, out string errMsg))
+            {
+                return Results.BadRequest(new { error = errMsg });
+            }
+
+            if (string.IsNullOrWhiteSpace(req.ChallengeId) || req.AssertionResponse.ValueKind != JsonValueKind.Object)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", "unknown", clientIp,
+                    "ADMIN_LOGIN_PASSKEY_FAILED", "admin:passkey", "Failure",
+                    "{\"reason\":\"invalid request\"}"), ct);
+
+                if (ipBlockService is not null)
+                {
+                    IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                        clientIp,
+                        IpBlockLoginSource.Management,
+                        "passkey",
+                        ct);
+                    if (blockRes.IsBlocked)
+                    {
+                        return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+                    }
+                }
+
+                return Results.Json(
+                    new { error = "パスキー認証情報が不正です。再度お試しいただくか、ID・パスワードでログインしてください。" },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            List<AdminWebAuthnCredentialEntity> allCreds = await db.AdminWebAuthnCredentials
+                .Include(c => c.AdminUser)
+                .ToListAsync(ct);
+
+            AdminWebAuthnCredentialEntity? matchedEntity = null;
+            (bool ok, Guid resolvedAdminId, byte[]? _, uint newSignCount, string? verifyErr) = await passkeys.VerifyDiscoverableAssertionAsync(
+                req.ChallengeId,
+                rpId,
+                origin,
+                req.AssertionResponse,
+                (credId, userHandle, _) =>
+                {
+                    matchedEntity = allCreds.FirstOrDefault(c => c.CredentialId.AsSpan().SequenceEqual(credId));
+                    if (matchedEntity is null)
+                    {
+                        return Task.FromResult<(bool, Guid, byte[], uint)>((false, Guid.Empty, [], 0));
+                    }
+
+                    if (userHandle is { Length: > 0 }
+                        && !userHandle.AsSpan().SequenceEqual(matchedEntity.AdminUserId.ToByteArray()))
+                    {
+                        return Task.FromResult<(bool, Guid, byte[], uint)>((false, matchedEntity.AdminUserId, [], 0));
+                    }
+
+                    return Task.FromResult((true, matchedEntity.AdminUserId, matchedEntity.PublicKey, matchedEntity.SignCount));
+                },
+                ct);
+
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            AccountLockoutPolicySnapshot policy = lockoutPolicy.Current;
+            AdminUserEntity? matchedAdmin = matchedEntity?.AdminUser
+                ?? (resolvedAdminId != Guid.Empty ? await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == resolvedAdminId, ct) : null);
+
+            if (!ok || matchedEntity is null || matchedAdmin is null)
+            {
+                if (matchedAdmin is not null && policy.AdminLockoutEnabled && !AccountLockoutPolicyService.IsCurrentlyLocked(matchedAdmin.IsLocked, matchedAdmin.LockedUntil, now))
+                {
+                    matchedAdmin.FailedLoginCount++;
+                    matchedAdmin.LastFailedLoginAt = now;
+                    if (matchedAdmin.FailedLoginCount >= policy.AdminMaxFailedAttempts)
+                    {
+                        matchedAdmin.IsLocked = true;
+                        matchedAdmin.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.AdminLockoutDurationHours);
+                        await db.SaveChangesAsync(ct);
+                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました（パスキー失敗, ユーザー名={matchedAdmin.Username}, 失敗回数={matchedAdmin.FailedLoginCount}, IP={clientIp}）");
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "Admin", matchedAdmin.Id.ToString("D"), clientIp,
+                            "ADMIN_LOCKOUT", $"admin:{matchedAdmin.Username}", "Locked",
+                            $"{{\"stage\":\"PasskeyPasswordless\",\"failedCount\":{matchedAdmin.FailedLoginCount}}}"), ct);
+                        INotificationService? notificationService = http.RequestServices.GetService<INotificationService>();
+                        notificationService?.Publish(new NotificationEvent(
+                            EventType: NotificationEventType.LoginBruteForceDetected,
+                            Severity: NotificationSeverity.Warning,
+                            Title: "管理者ログイン連続失敗を検知",
+                            Message: $"管理者アカウント '{matchedAdmin.Username}' がパスキー連続認証失敗({matchedAdmin.FailedLoginCount} 回, IP={clientIp})によりロックされました。",
+                            TimestampUtc: now,
+                            ServerName: notificationService.GetConfiguration().ServerName,
+                            CooldownKey: $"BruteForce:Admin:{matchedAdmin.Username}"));
+                    }
+                    else
+                    {
+                        await db.SaveChangesAsync(ct);
+                    }
+                }
+
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    matchedAdmin?.Id.ToString("D") ?? "unknown",
+                    clientIp,
+                    "ADMIN_LOGIN_PASSKEY_FAILED",
+                    matchedAdmin is not null ? $"admin:{matchedAdmin.Username}" : "admin:passkey",
+                    "Failure",
+                    JsonSerializer.Serialize(new { mode = "passwordless", reason = verifyErr ?? "assertion failed" })), ct);
+
+                if (ipBlockService is not null)
+                {
+                    IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+                        clientIp,
+                        IpBlockLoginSource.Management,
+                        matchedAdmin?.Username ?? "passkey",
+                        ct);
+                    if (blockRes.IsBlocked)
+                    {
+                        return Results.Json(new { error = ipBlockedMsg }, statusCode: StatusCodes.Status429TooManyRequests);
+                    }
+                }
+
+                return Results.Json(
+                    new { error = verifyErr ?? "パスキー認証に失敗しました。再度お試しいただくか、ID・パスワードでログインしてください。" },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            if (AccountLockoutPolicyService.IsExpiredLock(matchedAdmin.IsLocked, matchedAdmin.LockedUntil, now))
+            {
+                matchedAdmin.IsLocked = false;
+                matchedAdmin.LockedUntil = null;
+                matchedAdmin.FailedLoginCount = 0;
+            }
+            else if (policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(matchedAdmin.IsLocked, matchedAdmin.LockedUntil, now))
+            {
+                RecordAdminLockWarnAndTelemetry(http, $"パスキーアカウントロックによる拒否（ユーザー名={matchedAdmin.Username}, IP={clientIp}）");
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", matchedAdmin.Id.ToString("D"), clientIp,
+                    "ADMIN_LOGIN_LOCKED", $"admin:{matchedAdmin.Username}", "Denied",
+                    "{\"stage\":\"PasskeyPasswordless\"}"), ct);
+                return Results.Json(
+                    new { error = "パスキー認証に失敗しました。アカウントがロックされているか、認証情報が無効です。" },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            matchedEntity.SignCount = newSignCount;
+            matchedEntity.LastUsedAt = now;
+            matchedAdmin.FailedLoginCount = 0;
+            matchedAdmin.IsLocked = false;
+            matchedAdmin.LockedUntil = null;
+            await db.SaveChangesAsync(ct);
+
+            (AdminSessionInfo? session, IResult? conflictResult) = await IssueSessionWithPolicyAsync(
+                http, sessions, audit, matchedAdmin.Id, matchedAdmin.Username, matchedAdmin.Role, clientIp, ct);
+            if (conflictResult is not null)
+            {
+                return conflictResult;
+            }
+
+            ipBlockService?.ResetFailures(clientIp);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin", matchedAdmin.Id.ToString("D"), clientIp,
+                "ADMIN_LOGIN_PASSKEY_PASSWORDLESS", $"admin:{matchedAdmin.Username}", "Success",
+                JsonSerializer.Serialize(new { mode = "passwordless", deviceName = matchedEntity.DeviceName })), ct);
 
             return Results.Ok(new AuthTokenResponse(session!.Token, session.Username, session.Role, session.ExpiresAtUtc));
         });

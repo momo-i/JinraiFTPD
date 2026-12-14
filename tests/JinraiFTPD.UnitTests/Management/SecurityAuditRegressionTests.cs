@@ -39,7 +39,7 @@ public sealed class SecurityAuditRegressionTests
 {
     /// <summary>
     /// [UT_SEC_001_UnauthenticatedAndLowPrivilegeRbac_AndLegacyPasskeyRemoved]
-    /// 未認証(401)、低権限ロール(Auditor / Operator -&gt; 403)、およびレガシー無検証パスキー認証(404)の拒否を検証します。
+    /// 未認証(401)、低権限ロール(Auditor / Operator -&gt; 403)、および偽造パスキー認証応答(401)の拒否を検証します。
     /// </summary>
     [Fact]
     public async Task UT_SEC_001_UnauthenticatedAndLowPrivilegeRbac_AndLegacyPasskeyRemoved()
@@ -102,10 +102,10 @@ public sealed class SecurityAuditRegressionTests
             (await host.Client.SendAsync(audAclReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        // 4) レガシー無検証パスキーログインバイパス (/api/v1/auth/passkey/verify) が削除済み(404)であること
-        using (var legacyPasskeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkey/verify"))
+        // 4) パスワードレスパスキー検証 (/api/v1/auth/passkey/verify) が偽造・未検証ペイロードを拒否(401/400)すること
+        using (var forgedPasskeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkey/verify"))
         {
-            legacyPasskeyReq.Content = JsonContent.Create(new
+            forgedPasskeyReq.Content = JsonContent.Create(new
             {
                 username = "sec-super",
                 credentialId = "any",
@@ -114,8 +114,8 @@ public sealed class SecurityAuditRegressionTests
                 clientDataJsonBase64 = "any",
                 signatureBase64 = "forged",
             });
-            HttpResponseMessage legacyResp = await host.Client.SendAsync(legacyPasskeyReq);
-            legacyResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            HttpResponseMessage forgedResp = await host.Client.SendAsync(forgedPasskeyReq);
+            forgedResp.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.BadRequest);
         }
     }
 
