@@ -7,7 +7,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 #ifndef ServerSourceDir
@@ -32,6 +32,9 @@ PrivilegesRequired=admin
 OutputDir=..\artifacts
 OutputBaseFilename=JinraiFTPD-Setup-v{#AppVersion}
 SetupIconFile=..\assets\app-icon.ico
+WizardImageFile=assets\wizard-banner.bmp
+WizardSmallImageFile=assets\wizard-small.bmp
+WizardImageStretch=yes
 UninstallDisplayIcon={app}\JinraiFTPD.Host.exe
 UninstallDisplayName=JinraiFTPD v{#AppVersion}
 LicenseFile=..\LICENSE.txt

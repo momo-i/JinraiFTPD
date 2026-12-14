@@ -45,6 +45,7 @@
 ###############################################################################
 *.png binary
 *.ico binary
+*.bmp binary
 *.jpg binary
 *.jpeg binary
 *.gif binary

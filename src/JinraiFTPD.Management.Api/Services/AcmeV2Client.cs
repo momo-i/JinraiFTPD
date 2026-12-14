@@ -131,7 +131,7 @@ public sealed class AcmeV2Client
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
         if (!_http.DefaultRequestHeaders.UserAgent.Any())
         {
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ACME/0.1.0");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ACME/0.2.0");
         }
     }
 

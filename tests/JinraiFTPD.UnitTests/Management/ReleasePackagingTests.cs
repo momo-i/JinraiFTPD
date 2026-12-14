@@ -73,6 +73,7 @@ public sealed class ReleasePackagingTests
         gitAttributes.Should().Contain("*.sh text eol=lf");
         gitAttributes.Should().Contain("*.service text eol=lf");
         gitAttributes.Should().Contain("*.iss text eol=crlf");
+        gitAttributes.Should().Contain("*.bmp binary");
     }
 
     /// <summary>
@@ -85,13 +86,19 @@ public sealed class ReleasePackagingTests
         string repoRoot = FindRepoRoot();
 
         string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
-        publishPs1.Should().Contain("[string]$Version = \"0.1.0\"");
+        publishPs1.Should().Contain("[string]$Version = \"0.2.0\"");
         publishPs1.Should().Contain("[switch]$SingleFile");
         publishPs1.Should().Contain("-p:Version=$Version");
         publishPs1.Should().Contain("-p:PublishSingleFile=true");
 
+        string cargoToml = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "Cargo.toml"));
+        cargoToml.Should().Contain("version = \"0.2.0\"");
+
         string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
-        iss.Should().Contain("#define AppVersion \"0.1.0\"");
+        iss.Should().Contain("#define AppVersion \"0.2.0\"");
+        iss.Should().Contain("WizardImageFile=assets\\wizard-banner.bmp");
+        iss.Should().Contain("WizardSmallImageFile=assets\\wizard-small.bmp");
+        iss.Should().Contain("WizardImageStretch=yes");
         iss.Should().Contain("DefaultDirName={autopf}\\JinraiFTPD");
         iss.Should().Contain("PrivilegesRequired=admin");
         iss.Should().Contain("OutputBaseFilename=JinraiFTPD-Setup-v{#AppVersion}");
@@ -156,6 +163,8 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("gh release create");
         workflow.Should().Contain("GH_TOKEN");
         workflow.Should().Contain("--repo \"${{ github.repository }}\"");
+        workflow.Should().Contain("--prerelease");
+        workflow.Should().Contain("(Beta)");
         workflow.Should().Contain("--generate-notes");
         workflow.Should().NotContain("softprops/action-gh-release");
         workflow.Should().NotContain("actions/checkout@v4");
@@ -171,6 +180,27 @@ public sealed class ReleasePackagingTests
         nugetIdx.Should().BeGreaterThan(vendoredIdx, "protoc_bin_vendored を NuGet キャッシュより優先する必要があります");
         buildRs.Should().Contain("cfg!(windows)");
         buildRs.Should().Contain("cfg!(target_os = \"linux\")");
+
+        Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-banner.bmp"), expectedWidth: 328, expectedHeight: 628);
+        Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-small.bmp"), expectedWidth: 110, expectedHeight: 110);
+    }
+
+    /// <summary>
+    /// [Assert24BitBmp] 指定パスの BMP 画像が存在し、24-bit 非圧縮 DIB ヘッダおよび期待サイズであることを検証します。
+    /// </summary>
+    /// <param name="bmpPath">検証対象 BMP ファイルの絶対パス。</param>
+    /// <param name="expectedWidth">期待する幅（px）。</param>
+    /// <param name="expectedHeight">期待する高さ（px）。</param>
+    private static void Assert24BitBmp(string bmpPath, int expectedWidth, int expectedHeight)
+    {
+        File.Exists(bmpPath).Should().BeTrue($"{bmpPath} が存在する必要があります");
+        byte[] bytes = File.ReadAllBytes(bmpPath);
+        bytes.Length.Should().BeGreaterThan(54);
+        bytes[0].Should().Be((byte)'B');
+        bytes[1].Should().Be((byte)'M');
+        BitConverter.ToInt32(bytes, 18).Should().Be(expectedWidth);
+        BitConverter.ToInt32(bytes, 22).Should().Be(expectedHeight);
+        BitConverter.ToInt16(bytes, 28).Should().Be(24);
     }
 
     /// <summary>

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.1.0 or v0.1.0)"
+        description: "Release version (e.g. 0.2.0 or v0.2.0)"
         required: true
-        default: "0.1.0"
+        default: "0.2.0"
 
 jobs:
   build-windows:
@@ -208,8 +208,14 @@ jobs:
             exit 1
           fi
           ls -la dist/
-          gh release create "${{ github.ref_name }}" "${files[@]}" \
-            --repo "${{ github.repository }}" \
-            --title "${{ github.ref_name }}" \
+          release_args=(
+            --repo "${{ github.repository }}"
             --generate-notes
+          )
+          if [[ "${{ github.ref_name }}" == v0.* ]]; then
+            release_args+=(--title "${{ github.ref_name }} (Beta)" --prerelease)
+          else
+            release_args+=(--title "${{ github.ref_name }}")
+          fi
+          gh release create "${{ github.ref_name }}" "${files[@]}" "${release_args[@]}"
 

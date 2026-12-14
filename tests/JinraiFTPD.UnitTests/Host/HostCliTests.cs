@@ -105,7 +105,7 @@ public sealed class HostCliTests
         exitCode.Should().Be(0);
         string output = stdout.ToString();
         output.Should().Contain("JinraiFTPD Host");
-        output.Should().Contain("0.1.0");
+        output.Should().Contain("0.2.0");
         output.Should().Contain(".NET Runtime");
         output.Should().Contain("jinraiftpd-engine 0.1.0");
         stderr.ToString().Should().BeEmpty();

@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.2.0",
     [ValidateSet("win-x64", "linux-x64", "linux-arm64", "all")]
     [string]$Runtime = "win-x64",
     [switch]$SkipTests,
@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 
 $Version = $Version.Trim() -replace '^[vV]+', ''
 if ([string]::IsNullOrWhiteSpace($Version) -or ($Version -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
-    throw "Invalid -Version '$Version'. Expected semantic version such as '0.1.0' or 'v0.1.0'."
+    throw "Invalid -Version '$Version'. Expected semantic version such as '0.2.0' or 'v0.2.0'."
 }
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
