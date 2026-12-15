@@ -11424,17 +11424,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// [ResolveDesktopAppVersion] Desktop アセンブリのバージョン文字列を解決します。
     /// </summary>
     private static string ResolveDesktopAppVersion()
-    {
-        Assembly asm = typeof(MainWindowViewModel).Assembly;
-        string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(infoVer))
-        {
-            int plusIdx = infoVer.IndexOf('+');
-            return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
-        }
-
-        return asm.GetName().Version?.ToString(3) ?? "0.2.4";
-    }
+        => AppVersionInfo.Resolve(typeof(MainWindowViewModel).Assembly);
 
     /// <summary>
     /// [OnFolderBrowserSelectedEntryChanged] フォルダ参照一覧で行が選択された際に下部「選択中のパス」を同期更新します。

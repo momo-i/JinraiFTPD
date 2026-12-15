@@ -13,6 +13,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JinraiFTPD.Core;
 
 namespace JinraiFTPD.Management.Api.Services;
 
@@ -131,7 +132,7 @@ public sealed class AcmeV2Client
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
         if (!_http.DefaultRequestHeaders.UserAgent.Any())
         {
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ACME/0.2.4");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd($"JinraiFTPD-ACME/{AppVersionInfo.Current}");
         }
     }
 

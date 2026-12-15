@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.2.4",
+    [string]$Version = "",
     [ValidateSet("win-x64", "linux-x64", "linux-arm64", "all")]
     [string]$Runtime = "win-x64",
     [switch]$SkipTests,
@@ -9,12 +9,20 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
-$Version = $Version.Trim() -replace '^[vV]+', ''
-if ([string]::IsNullOrWhiteSpace($Version) -or ($Version -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
-    throw "Invalid -Version '$Version'. Expected semantic version such as '0.2.4' or 'v0.2.4'."
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$VersionFile = Join-Path $RepoRoot "VERSION"
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    if (-not (Test-Path -LiteralPath $VersionFile)) {
+        throw "VERSION file not found at '$VersionFile'."
+    }
+    $Version = Get-Content -LiteralPath $VersionFile -Raw
 }
 
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$Version = $Version.Trim() -replace '^[vV]+', ''
+if ([string]::IsNullOrWhiteSpace($Version) -or ($Version -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
+    throw "Invalid -Version '$Version'. Expected semantic version such as '1.0.0' or 'v1.0.0'."
+}
+
 $ArtifactsDir = Join-Path $RepoRoot "artifacts"
 $RustDir = Join-Path $RepoRoot "rust\jinraiftpd-engine"
 $HostProj = Join-Path $RepoRoot "src\JinraiFTPD.Host\JinraiFTPD.Host.csproj"

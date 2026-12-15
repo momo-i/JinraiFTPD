@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JinraiFTPD.Core;
 
 namespace JinraiFTPD.Management.Api.Services;
 
@@ -172,7 +173,7 @@ public static class BackupEncryptionService
         byte[] passBytes = Encoding.UTF8.GetBytes(passphrase);
         byte[] key = new byte[KeySizeBytes];
 
-        string cleanAppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.2.4" : appVersion.Trim();
+        string cleanAppVersion = string.IsNullOrWhiteSpace(appVersion) ? AppVersionInfo.Current : appVersion.Trim();
         byte[] aad = BuildAssociatedData(
             CurrentFormatVersion,
             cleanAppVersion,

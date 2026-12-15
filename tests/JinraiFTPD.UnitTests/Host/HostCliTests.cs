@@ -9,6 +9,7 @@
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using JinraiFTPD.Core;
 using JinraiFTPD.Host;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -105,7 +106,7 @@ public sealed class HostCliTests
         exitCode.Should().Be(0);
         string output = stdout.ToString();
         output.Should().Contain("JinraiFTPD Host");
-        output.Should().Contain("0.2.4");
+        output.Should().Contain(AppVersionInfo.Current);
         output.Should().Contain(".NET Runtime");
         output.Should().Contain("jinraiftpd-engine 0.1.0");
         stderr.ToString().Should().BeEmpty();

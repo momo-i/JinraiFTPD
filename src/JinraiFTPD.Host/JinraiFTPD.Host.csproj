@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <PropertyGroup>
     <Product>JinraiFTPD</Product>
-    <Version>0.2.4</Version>
     <AssemblyTitle>JinraiFTPD Server Host</AssemblyTitle>
     <ApplicationIcon>..\..\assets\app-icon.ico</ApplicationIcon>
   </PropertyGroup>

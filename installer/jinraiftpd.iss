@@ -7,7 +7,9 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.2.4"
+  #define VersionFile FileOpen("..\VERSION")
+  #define AppVersion Trim(FileRead(VersionFile))
+  #expr FileClose(VersionFile)
 #endif
 
 #ifndef ServerSourceDir

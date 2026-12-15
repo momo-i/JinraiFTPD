@@ -12,6 +12,7 @@ using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
+using JinraiFTPD.Core;
 
 namespace JinraiFTPD.Desktop.Services;
 
@@ -1298,7 +1299,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         };
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "JinraiFTPD");
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Jinrai-Client", "Desktop");
-        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.2.4");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", $"JinraiFTPD-Desktop/{AppVersionInfo.Current}");
         return new ManagementApiClient(http);
     }
 

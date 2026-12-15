@@ -94,25 +94,25 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "0.2.4" -Runtime win-x64
+./scripts/publish.ps1 -Version "0.2.5" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "0.2.4" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "0.2.5" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "0.2.4" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "0.2.5" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 0.2.4 --runtime linux-x64
+./scripts/publish.sh --version 0.2.5 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により Windows / Linux の全パッケージおよび `SHA256SUMS.txt` が自動ビルドされ、GitHub Releases へ公開されます（`v0.*` タグは自動的にプレリリース／Beta として公開）。
 
 ```powershell
-git tag v0.2.4
-git push origin v0.2.4
+git tag v0.2.5
+git push origin v0.2.5
 ```

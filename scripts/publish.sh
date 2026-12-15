@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.2.4"
+VERSION=""
 RUNTIME="linux-x64"
 SKIP_TESTS=0
 
@@ -28,6 +28,20 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+VERSION_FILE="$REPO_ROOT/VERSION"
+if [[ -z "$VERSION" ]]; then
+  if [[ ! -f "$VERSION_FILE" ]]; then
+    echo "VERSION file not found: $VERSION_FILE" >&2
+    exit 1
+  fi
+  VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
+fi
+VERSION="${VERSION#v}"
+VERSION="${VERSION#V}"
+if [[ -z "$VERSION" || ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+  echo "Invalid version: '$VERSION'" >&2
+  exit 1
+fi
 ARTIFACTS_DIR="$REPO_ROOT/artifacts"
 RUST_DIR="$REPO_ROOT/rust/jinraiftpd-engine"
 HOST_PROJ="$REPO_ROOT/src/JinraiFTPD.Host/JinraiFTPD.Host.csproj"

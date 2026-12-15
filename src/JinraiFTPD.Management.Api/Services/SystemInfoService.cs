@@ -9,6 +9,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Core;
 using JinraiFTPD.Management.Api.Models;
 
 namespace JinraiFTPD.Management.Api.Services;
@@ -26,22 +27,8 @@ public static class SystemInfoService
     /// <param name="assembly">対象アセンブリ（null 可）。</param>
     /// <param name="fallback">取得できない場合の既定バージョン文字列。</param>
     /// <returns>クリーンなバージョン文字列。</returns>
-    public static string ResolveAssemblyVersion(Assembly? assembly, string fallback = "0.2.4")
-    {
-        if (assembly is null)
-        {
-            return fallback;
-        }
-
-        string? infoVer = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(infoVer))
-        {
-            int plusIdx = infoVer.IndexOf('+');
-            return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
-        }
-
-        return assembly.GetName().Version?.ToString(3) ?? fallback;
-    }
+    public static string ResolveAssemblyVersion(Assembly? assembly, string fallback = AppVersionInfo.UnknownVersionFallback)
+        => AppVersionInfo.Resolve(assembly, fallback);
 
     /// <summary>
     /// [BuildSystemInfo] 起動時ホスト情報とライブテレメトリーから認証済み管理者向けの環境情報 DTO を構築します。

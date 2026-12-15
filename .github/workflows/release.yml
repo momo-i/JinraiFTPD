@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.2.4 or v0.2.4)"
-        required: true
-        default: "0.2.4"
+        description: "Release version (optional; defaults to VERSION file)"
+        required: false
+        default: ""
 
 jobs:
   build-windows:
@@ -32,7 +32,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $raw = "${{ github.event.inputs.version || github.ref_name }}"
+          $raw = "${{ github.event.inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($raw) -and "${{ github.ref }}" -like "refs/tags/*") {
+            $raw = "${{ github.ref_name }}"
+          }
+          if ([string]::IsNullOrWhiteSpace($raw)) {
+            $raw = Get-Content -LiteralPath "VERSION" -Raw
+          }
           $ver = $raw.Trim() -replace '^[vV]+', ''
           if ([string]::IsNullOrWhiteSpace($ver) -or ($ver -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z\.\-]+)?$')) {
             throw "Invalid release version: '$raw'"
@@ -137,7 +143,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          raw="${{ github.event.inputs.version || github.ref_name }}"
+          raw="${{ github.event.inputs.version }}"
+          if [[ -z "$raw" && "${{ github.ref }}" == refs/tags/* ]]; then
+            raw="${{ github.ref_name }}"
+          fi
+          if [[ -z "$raw" ]]; then
+            raw="$(tr -d '[:space:]' < VERSION)"
+          fi
           ver="${raw#v}"
           ver="${ver#V}"
           if [[ -z "$ver" || ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then

@@ -20,6 +20,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -360,7 +361,7 @@ public sealed class LogRotationAndExportTests
 
             var runtimeInfo = new ManagementHostRuntimeInfo(
                 ProductName: "JinraiFTPD",
-                HostVersion: "0.2.4",
+                HostVersion: AppVersionInfo.Current,
                 DataDirectory: Path.Combine(tempRoot, "ProgramDataStyle", "data"),
                 ServerStartedAtUtc: DateTimeOffset.UtcNow,
                 DefaultLogDirectory: serviceLogDir);

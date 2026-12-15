@@ -12,6 +12,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using JinraiFTPD.Core;
 using JinraiFTPD.Core.Configuration;
 using JinraiFTPD.Infrastructure.Persistence;
 
@@ -1042,20 +1043,7 @@ public static class HostCli
         string configuredEngineExecutablePath = "jinraiftpd-engine",
         Func<string, string?>? engineVersionResolver = null)
     {
-        Assembly hostAssembly = typeof(HostCli).Assembly;
-        string? infoVer = hostAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(infoVer))
-        {
-            int plusIdx = infoVer.IndexOf('+');
-            if (plusIdx > 0)
-            {
-                infoVer = infoVer[..plusIdx];
-            }
-        }
-
-        string appVersion = !string.IsNullOrWhiteSpace(infoVer)
-            ? infoVer
-            : hostAssembly.GetName().Version?.ToString(3) ?? "0.2.4";
+        string appVersion = AppVersionInfo.Resolve(typeof(HostCli).Assembly);
 
         string resolvedEngine = RustEngineSupervisorService.ResolveExecutablePath(configuredEngineExecutablePath);
         string? engineVer = engineVersionResolver is not null

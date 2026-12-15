@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.Mail;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using JinraiFTPD.Core;
 using JinraiFTPD.Management.Api.Models;
 
 namespace JinraiFTPD.Management.Api.Services;
@@ -61,7 +62,7 @@ public sealed class ZeroSslEabService : IDisposable
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.4");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"JinraiFTPD-ZeroSSL-EAB/{AppVersionInfo.Current}");
         _ownsHttpClient = true;
     }
 
@@ -83,7 +84,7 @@ public sealed class ZeroSslEabService : IDisposable
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.4");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"JinraiFTPD-ZeroSSL-EAB/{AppVersionInfo.Current}");
         _ownsHttpClient = true;
     }
 

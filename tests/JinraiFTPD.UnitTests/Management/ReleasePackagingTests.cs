@@ -6,7 +6,9 @@
 // 更新日     : 2026-12-15
 // ============================================================================
 
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using JinraiFTPD.Core;
 
 namespace JinraiFTPD.UnitTests.Management;
 
@@ -53,11 +55,14 @@ public sealed class ReleasePackagingTests
         [
             ".gitattributes",
             ".editorconfig",
+            "Directory.Build.props",
             "scripts/publish.ps1",
             "installer/jinraiftpd.iss",
             "packaging/nfpm.yaml",
             ".github/workflows/release.yml",
             "rust/jinraiftpd-engine/build.rs",
+            "src/JinraiFTPD.Core/AppVersionInfo.cs",
+            "src/JinraiFTPD.Desktop/JinraiFTPD.Desktop.csproj",
             "src/JinraiFTPD.Host/JinraiFTPD.Host.csproj",
         ];
 
@@ -85,8 +90,27 @@ public sealed class ReleasePackagingTests
     {
         string repoRoot = FindRepoRoot();
 
+        string versionFilePath = Path.Combine(repoRoot, "VERSION");
+        File.Exists(versionFilePath).Should().BeTrue("リポジトリルートに VERSION ファイルが存在する必要があります");
+        string expectedVersion = File.ReadAllText(versionFilePath);
+        Regex.IsMatch(expectedVersion, @"^\d+\.\d+\.\d+$")
+            .Should().BeTrue("VERSION ファイルは余分な空白や改行を含まない x.y.z 形式である必要があります");
+        AppVersionInfo.Current.Should().Be(expectedVersion);
+
+        string directoryBuildProps = File.ReadAllText(Path.Combine(repoRoot, "Directory.Build.props"));
+        directoryBuildProps.Should().Contain("VERSION");
+        directoryBuildProps.Should().Contain("ReadAllText");
+        directoryBuildProps.Should().Contain("<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>");
+
+        string hostCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Host", "JinraiFTPD.Host.csproj"));
+        hostCsproj.Should().NotContain("<Version>");
+
+        string desktopCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Desktop", "JinraiFTPD.Desktop.csproj"));
+        desktopCsproj.Should().NotContain("<Version>");
+
         string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
-        publishPs1.Should().Contain("[string]$Version = \"0.2.4\"");
+        publishPs1.Should().Contain("[string]$Version = \"\"");
+        publishPs1.Should().Contain("Join-Path $RepoRoot \"VERSION\"");
         publishPs1.Should().Contain("[switch]$SingleFile");
         publishPs1.Should().Contain("-p:Version=$Version");
         publishPs1.Should().Contain("-p:PublishSingleFile=true");
@@ -94,15 +118,18 @@ public sealed class ReleasePackagingTests
             .Should().BeLessThan(publishPs1.IndexOf("dotnet test", StringComparison.Ordinal));
 
         string publishSh = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.sh"));
-        publishSh.Should().Contain("VERSION=\"0.2.4\"");
+        publishSh.Should().Contain("VERSION=\"\"");
+        publishSh.Should().Contain("VERSION_FILE=\"$REPO_ROOT/VERSION\"");
         publishSh.IndexOf("cargo build --release", StringComparison.Ordinal)
             .Should().BeLessThan(publishSh.IndexOf("dotnet test", StringComparison.Ordinal));
 
         string cargoToml = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "Cargo.toml"));
-        cargoToml.Should().Contain("version = \"0.2.4\"");
+        cargoToml.Should().Contain($"version = \"{expectedVersion}\"");
 
         string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
-        iss.Should().Contain("#define AppVersion \"0.2.4\"");
+        iss.Should().Contain("#define VersionFile FileOpen(\"..\\VERSION\")");
+        iss.Should().Contain("#define AppVersion Trim(FileRead(VersionFile))");
+        iss.Should().NotContain("#define AppVersion \"0.");
         iss.Should().Contain("WizardImageFile=assets\\wizard-banner.bmp");
         iss.Should().Contain("WizardSmallImageFile=assets\\wizard-small.bmp");
         iss.Should().Contain("WizardImageStretch=yes");
@@ -219,6 +246,8 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }");
         workflow.IndexOf("cargo build --release", StringComparison.Ordinal)
             .Should().BeLessThan(workflow.IndexOf("dotnet test", StringComparison.Ordinal));
+        workflow.Should().Contain("Get-Content -LiteralPath \"VERSION\"");
+        workflow.Should().Contain("tr -d '[:space:]' < VERSION");
         workflow.Should().Contain("SHA256SUMS.txt");
 
         string buildRs = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "build.rs"));
@@ -233,9 +262,12 @@ public sealed class ReleasePackagingTests
         Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-small.bmp"), expectedWidth: 110, expectedHeight: 110);
 
         string readme = File.ReadAllText(Path.Combine(repoRoot, "README.md"));
-        readme.Should().Contain("0.2.4");
+        readme.Should().Contain(expectedVersion);
         readme.Should().Contain(@"C:\ProgramData\JinraiFTPD\data");
         readme.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host setup");
+
+        string readmeEn = File.ReadAllText(Path.Combine(repoRoot, "README_en.md"));
+        readmeEn.Should().Contain(expectedVersion);
     }
 
     /// <summary>
