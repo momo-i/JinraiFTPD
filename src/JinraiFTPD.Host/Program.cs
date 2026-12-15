@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -42,7 +42,7 @@ using JinraiFTPD.Vfs;
 
 HostCliParseResult cli = HostCli.Parse(args);
 bool isWindowsServiceHost = WindowsServiceHelpers.IsWindowsService();
-bool isSystemdServiceHost = SystemdHelpers.IsSystemdService();
+bool isSystemdServiceHost = HostCli.IsSystemdInvocation(SystemdHelpers.IsSystemdService());
 string hostingMode = isWindowsServiceHost
     ? "WindowsService"
     : (isSystemdServiceHost ? "Systemd" : "Console");
@@ -66,7 +66,8 @@ var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
     cli.LogDir,
     isWindowsServiceHost,
     effectiveContentRoot,
-    AppContext.BaseDirectory);
+    AppContext.BaseDirectory,
+    isSystemdService: isSystemdServiceHost);
 string serverConfigPath = HostCli.ResolveServerConfigPath(
     cli.DataDir,
     effectiveDataDir,
@@ -101,7 +102,13 @@ if (cli.Mode != HostCliMode.RunServer)
     return;
 }
 
-ServerPortConfig? filePortConfig = ServerPortConfigStore.TryLoad(serverConfigPath, out ServerPortConfig? loadedFilePorts)
+string loadServerConfigPath = HostCli.ResolveServerConfigPathForLoad(
+    cli.DataDir,
+    effectiveDataDir,
+    isWindowsServiceHost,
+    isSystemdServiceHost,
+    AppContext.BaseDirectory);
+ServerPortConfig? filePortConfig = ServerPortConfigStore.TryLoad(loadServerConfigPath, out ServerPortConfig? loadedFilePorts)
     ? loadedFilePorts
     : null;
 var appSettingsDefaults = new ServerPortConfig(
@@ -118,7 +125,7 @@ ServerPortResolutionResult resolvedPorts = ServerPortConfigStore.ResolveWithPrio
     cliPasvMaxPort: cli.PasvMaxPort,
     fileConfig: filePortConfig,
     appSettingsDefaults: appSettingsDefaults,
-    serverConfigFilePath: serverConfigPath);
+    serverConfigFilePath: loadServerConfigPath);
 
 var engineOptions = rawEngineOptions with
 {

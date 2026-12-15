@@ -138,6 +138,18 @@ public static class HostCli
     /// <summary>ログディレクトリ上書き用環境変数名。</summary>
     public const string LogDirEnvVarName = "JINRAIFTPD_LOG_DIR";
 
+    /// <summary>systemd 配下起動時に渡される環境変数名。</summary>
+    public const string SystemdInvocationEnvVarName = "INVOCATION_ID";
+
+    /// <summary>Linux システム稼働時（パッケージ導入 / systemd）の既定データディレクトリ。</summary>
+    public const string LinuxSystemDataDirectory = "/var/lib/jinraiftpd";
+
+    /// <summary>Linux システム稼働時（パッケージ導入 / systemd）の既定ログディレクトリ。</summary>
+    public const string LinuxSystemLogDirectory = "/var/log/jinraiftpd";
+
+    /// <summary>Linux システム稼働時（systemd）のキャッシュディレクトリ。</summary>
+    public const string LinuxSystemCacheDirectory = "/var/cache/jinraiftpd";
+
     /// <summary>
     /// [Parse] コマンドライン引数を解析し、サーバー起動・ヘルプ・バージョン・保守コマンド・解析エラーのいずれかを返します。
     /// </summary>
@@ -456,6 +468,53 @@ public static class HostCli
     }
 
     /// <summary>
+    /// [IsSystemdInvocation] systemd からの起動（ホスト通知または <c>INVOCATION_ID</c> 環境変数）であるかを判定します。
+    /// </summary>
+    /// <param name="isSystemdService"><see cref="Microsoft.Extensions.Hosting.Systemd.SystemdHelpers.IsSystemdService"/> による判定結果。</param>
+    /// <param name="invocationIdOverride">テスト用 <c>INVOCATION_ID</c> 上書き値。</param>
+    /// <returns>systemd 配下起動と判定された場合は true。</returns>
+    public static bool IsSystemdInvocation(bool isSystemdService, string? invocationIdOverride = null)
+    {
+        if (isSystemdService)
+        {
+            return true;
+        }
+
+        string? inv = invocationIdOverride ?? Environment.GetEnvironmentVariable(SystemdInvocationEnvVarName);
+        return !string.IsNullOrWhiteSpace(inv);
+    }
+
+    /// <summary>
+    /// [ShouldUseLinuxSystemDefault] Linux systemd 稼働中または <c>/opt/jinraiftpd</c> 配下起動のため <c>/var/lib/jinraiftpd</c>・<c>/var/log/jinraiftpd</c> を既定とすべきか判定します。
+    /// </summary>
+    /// <param name="isLinux">Linux OS であるか。</param>
+    /// <param name="isSystemdService">systemd サービスとして稼働中か。</param>
+    /// <param name="baseDirectory">アプリケーションの実行ディレクトリ。</param>
+    /// <param name="invocationIdOverride">テスト用 <c>INVOCATION_ID</c> 上書き値。</param>
+    /// <returns>Linux システム標準ディレクトリを既定とすべき場合は true。</returns>
+    public static bool ShouldUseLinuxSystemDefault(
+        bool isLinux,
+        bool isSystemdService,
+        string? baseDirectory = null,
+        string? invocationIdOverride = null)
+    {
+        if (!isLinux)
+        {
+            return false;
+        }
+
+        if (IsSystemdInvocation(isSystemdService, invocationIdOverride))
+        {
+            return true;
+        }
+
+        string resolvedBase = string.IsNullOrWhiteSpace(baseDirectory)
+            ? AppContext.BaseDirectory
+            : baseDirectory;
+        return IsUnderLinuxPackageInstallDir(resolvedBase);
+    }
+
+    /// <summary>
     /// [ResolveRuntimeDirectories] CLI 引数・環境変数・OS/サービス稼働状況・実行ディレクトリから最終的なデータおよびログディレクトリを優先順位に従って決定します。
     /// </summary>
     /// <param name="cliDataDir">CLI の <c>--data-dir</c> 指定値。</param>
@@ -469,7 +528,10 @@ public static class HostCli
     /// <param name="commonAppDataOverride">テスト用 CommonApplicationData パス上書き。</param>
     /// <param name="programFilesOverride">テスト用 ProgramFiles パス上書き。</param>
     /// <param name="programFilesX86Override">テスト用 ProgramFilesX86 パス上書き。</param>
-    /// <returns>解決済み DataDirectory、LogDirectory、および ProgramData 既定適用フラグ。</returns>
+    /// <param name="isSystemdService">Linux systemd サービスとして稼働中か。</param>
+    /// <param name="isLinuxOverride">テスト用 Linux 判定上書き。</param>
+    /// <param name="invocationIdOverride">テスト用 <c>INVOCATION_ID</c> 上書き。</param>
+    /// <returns>解決済み DataDirectory、LogDirectory、および OS 標準ディレクトリ既定適用フラグ。</returns>
     public static (string DataDirectory, string LogDirectory, bool UsesProgramDataDefault) ResolveRuntimeDirectories(
         string? cliDataDir,
         string? cliLogDir,
@@ -481,15 +543,19 @@ public static class HostCli
         string? envLogDirOverride = null,
         string? commonAppDataOverride = null,
         string? programFilesOverride = null,
-        string? programFilesX86Override = null)
+        string? programFilesX86Override = null,
+        bool isSystemdService = false,
+        bool? isLinuxOverride = null,
+        string? invocationIdOverride = null)
     {
         bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        bool isLinux = isLinuxOverride ?? (isWindowsOverride.HasValue ? !isWindowsOverride.Value : OperatingSystem.IsLinux());
         string baseDir = string.IsNullOrWhiteSpace(appBaseDirectory)
             ? AppContext.BaseDirectory
             : appBaseDirectory;
         string portableBase = !string.IsNullOrWhiteSpace(contentRoot)
-            ? Path.GetFullPath(contentRoot)
-            : Path.GetFullPath(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            ? NormalizeRuntimePath(contentRoot, isLinux)
+            : NormalizeRuntimePath(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), isLinux);
 
         bool useProgramData = ShouldUseWindowsProgramDataDefault(
             isWindows,
@@ -497,27 +563,36 @@ public static class HostCli
             baseDir,
             programFilesOverride,
             programFilesX86Override);
+        bool useLinuxSystemDefault = ShouldUseLinuxSystemDefault(
+            isLinux,
+            isSystemdService,
+            baseDir,
+            invocationIdOverride);
 
         string? envDataDir = envDataDirOverride ?? Environment.GetEnvironmentVariable(DataDirEnvVarName);
         string? envLogDir = envLogDirOverride ?? Environment.GetEnvironmentVariable(LogDirEnvVarName);
 
         string resolvedDataDir = !string.IsNullOrWhiteSpace(cliDataDir)
-            ? Path.GetFullPath(cliDataDir)
+            ? NormalizeRuntimePath(cliDataDir, isLinux)
             : (!string.IsNullOrWhiteSpace(envDataDir)
-                ? Path.GetFullPath(envDataDir.Trim())
+                ? NormalizeRuntimePath(envDataDir.Trim(), isLinux)
                 : (useProgramData
                     ? GetWindowsProgramDataDataDirectory(commonAppDataOverride)
-                    : Path.Combine(portableBase, "data")));
+                    : (useLinuxSystemDefault
+                        ? LinuxSystemDataDirectory
+                        : CombineRuntimePath(portableBase, "data", isLinux))));
 
         string resolvedLogDir = !string.IsNullOrWhiteSpace(cliLogDir)
-            ? Path.GetFullPath(cliLogDir)
+            ? NormalizeRuntimePath(cliLogDir, isLinux)
             : (!string.IsNullOrWhiteSpace(envLogDir)
-                ? Path.GetFullPath(envLogDir.Trim())
+                ? NormalizeRuntimePath(envLogDir.Trim(), isLinux)
                 : (useProgramData
                     ? GetWindowsProgramDataLogDirectory(commonAppDataOverride)
-                    : Path.Combine(portableBase, "logs")));
+                    : (useLinuxSystemDefault
+                        ? LinuxSystemLogDirectory
+                        : CombineRuntimePath(portableBase, "logs", isLinux))));
 
-        return (resolvedDataDir, resolvedLogDir, useProgramData);
+        return (resolvedDataDir, resolvedLogDir, useProgramData || useLinuxSystemDefault);
     }
 
     /// <summary>
@@ -596,26 +671,28 @@ public static class HostCli
         string? envDataDirOverride = null,
         string? commonAppDataOverride = null,
         string? programFilesOverride = null,
-        string? programFilesX86Override = null)
+        string? programFilesX86Override = null,
+        string? invocationIdOverride = null)
     {
+        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        bool isLinux = isLinuxOverride ?? (isWindowsOverride.HasValue ? !isWindowsOverride.Value : OperatingSystem.IsLinux());
+
         if (!string.IsNullOrWhiteSpace(cliDataDir))
         {
-            return Path.Combine(Path.GetFullPath(cliDataDir), ServerPortConfigStore.FileName);
+            return CombineRuntimePath(NormalizeRuntimePath(cliDataDir, isLinux), ServerPortConfigStore.FileName, isLinux);
         }
 
         string? envDataDir = envDataDirOverride ?? Environment.GetEnvironmentVariable(DataDirEnvVarName);
         if (!string.IsNullOrWhiteSpace(envDataDir))
         {
-            return Path.Combine(Path.GetFullPath(envDataDir.Trim()), ServerPortConfigStore.FileName);
+            return CombineRuntimePath(NormalizeRuntimePath(envDataDir.Trim(), isLinux), ServerPortConfigStore.FileName, isLinux);
         }
 
-        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
-        bool isLinux = isLinuxOverride ?? OperatingSystem.IsLinux();
         string baseDir = string.IsNullOrWhiteSpace(appBaseDirectory)
             ? AppContext.BaseDirectory
             : appBaseDirectory;
 
-        if (isLinux && (isSystemdService || IsUnderLinuxPackageInstallDir(baseDir)))
+        if (ShouldUseLinuxSystemDefault(isLinux, isSystemdService, baseDir, invocationIdOverride))
         {
             return ServerPortConfigStore.LinuxDefaultConfigPath;
         }
@@ -630,7 +707,70 @@ public static class HostCli
             return Path.Combine(GetWindowsProgramDataDataDirectory(commonAppDataOverride), ServerPortConfigStore.FileName);
         }
 
-        return Path.Combine(Path.GetFullPath(effectiveDataDir), ServerPortConfigStore.FileName);
+        return CombineRuntimePath(NormalizeRuntimePath(effectiveDataDir, isLinux), ServerPortConfigStore.FileName, isLinux);
+    }
+
+    /// <summary>
+    /// [ResolveServerConfigPathForLoad] サーバー起動時の <c>server-config.json</c> 読み込み先パスを解決します。
+    /// Linux 環境でデータディレクトリ配下に設定ファイルが存在しない場合は、<c>/etc/jinraiftpd/server-config.json</c> へフォールバックします。
+    /// </summary>
+    /// <param name="cliDataDir">CLI の <c>--data-dir</c> 指定値。</param>
+    /// <param name="effectiveDataDir">解決済みのデータディレクトリパス。</param>
+    /// <param name="isWindowsService">Windows サービスとして稼働中か。</param>
+    /// <param name="isSystemdService">Linux systemd 配下で稼働中か。</param>
+    /// <param name="appBaseDirectory">実行ファイル配置ディレクトリ。</param>
+    /// <param name="isWindowsOverride">テスト用 Windows 判定上書き。</param>
+    /// <param name="isLinuxOverride">テスト用 Linux 判定上書き。</param>
+    /// <param name="envDataDirOverride">テスト用 <c>JINRAIFTPD_DATA_DIR</c> 上書き。</param>
+    /// <param name="commonAppDataOverride">テスト用 CommonApplicationData パス上書き。</param>
+    /// <param name="programFilesOverride">テスト用 ProgramFiles パス上書き。</param>
+    /// <param name="programFilesX86Override">テスト用 ProgramFilesX86 パス上書き。</param>
+    /// <param name="invocationIdOverride">テスト用 <c>INVOCATION_ID</c> 上書き。</param>
+    /// <param name="fileExistsOverride">テスト用ファイル存在判定デリゲート。</param>
+    /// <returns>読み込みに使用する <c>server-config.json</c> のパス。</returns>
+    public static string ResolveServerConfigPathForLoad(
+        string? cliDataDir,
+        string effectiveDataDir,
+        bool isWindowsService,
+        bool isSystemdService,
+        string? appBaseDirectory = null,
+        bool? isWindowsOverride = null,
+        bool? isLinuxOverride = null,
+        string? envDataDirOverride = null,
+        string? commonAppDataOverride = null,
+        string? programFilesOverride = null,
+        string? programFilesX86Override = null,
+        string? invocationIdOverride = null,
+        Func<string, bool>? fileExistsOverride = null)
+    {
+        bool isLinux = isLinuxOverride ?? (isWindowsOverride.HasValue ? !isWindowsOverride.Value : OperatingSystem.IsLinux());
+        Func<string, bool> exists = fileExistsOverride ?? File.Exists;
+
+        string primaryPath = ResolveServerConfigPath(
+            cliDataDir: cliDataDir,
+            effectiveDataDir: effectiveDataDir,
+            isWindowsService: isWindowsService,
+            isSystemdService: isSystemdService,
+            appBaseDirectory: appBaseDirectory,
+            isWindowsOverride: isWindowsOverride,
+            isLinuxOverride: isLinuxOverride,
+            envDataDirOverride: envDataDirOverride,
+            commonAppDataOverride: commonAppDataOverride,
+            programFilesOverride: programFilesOverride,
+            programFilesX86Override: programFilesX86Override,
+            invocationIdOverride: invocationIdOverride);
+
+        if (exists(primaryPath))
+        {
+            return primaryPath;
+        }
+
+        if (isLinux && exists(ServerPortConfigStore.LinuxDefaultConfigPath))
+        {
+            return ServerPortConfigStore.LinuxDefaultConfigPath;
+        }
+
+        return primaryPath;
     }
 
     /// <summary>
@@ -672,10 +812,38 @@ public static class HostCli
             return GetWindowsProgramDataDataDirectory();
         }
 
+        if (ShouldUseLinuxSystemDefault(OperatingSystem.IsLinux(), false, AppContext.BaseDirectory))
+        {
+            return LinuxSystemDataDirectory;
+        }
+
         string effectiveBase = string.IsNullOrWhiteSpace(baseDirectory)
             ? Directory.GetCurrentDirectory()
             : baseDirectory;
         return Path.GetFullPath("data", effectiveBase);
+    }
+
+    private static string NormalizeRuntimePath(string rawPath, bool preservePosixPath)
+    {
+        string trimmed = rawPath.Trim();
+        if (preservePosixPath && trimmed.Replace('\\', '/').StartsWith('/'))
+        {
+            string normalized = trimmed.Replace('\\', '/').TrimEnd('/');
+            return string.IsNullOrEmpty(normalized) ? "/" : normalized;
+        }
+
+        return Path.GetFullPath(trimmed);
+    }
+
+    private static string CombineRuntimePath(string basePath, string childName, bool preservePosixPath)
+    {
+        if (preservePosixPath && basePath.Replace('\\', '/').StartsWith('/'))
+        {
+            string cleanBase = basePath.Replace('\\', '/').TrimEnd('/');
+            return $"{cleanBase}/{childName}";
+        }
+
+        return Path.Combine(basePath, childName);
     }
 
     private static bool IsSameOrSubDirectory(string candidateWithTrailingSep, string? rootPath)

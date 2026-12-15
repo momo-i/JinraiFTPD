@@ -3,7 +3,7 @@
 // 機能概要   : Windows サービス(sc.exe) および Linux systemd の登録・解除・起動・停止・状態確認とユニット生成を行う管理クラス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Diagnostics;
@@ -246,8 +246,9 @@ public sealed class OsServiceManager
     /// [BuildSystemdUnitContent] Linux 向けの <c>jinraiftpd.service</c> ユニットファイル本文を LF 改行で生成します。
     /// </summary>
     /// <param name="hostExecutablePath"><c>JinraiFTPD.Host</c> バイナリの絶対パス。</param>
-    /// <param name="dataDir">任意のカスタム <c>--data-dir</c> パス。</param>
+    /// <param name="dataDir">任意のカスタム <c>--data-dir</c> パス（未指定時は <c>/var/lib/jinraiftpd</c>）。</param>
     /// <param name="workingDirectory">作業ディレクトリ（通常はバイナリ親ディレクトリ）。</param>
+    /// <param name="logDir">任意のカスタム <c>--log-dir</c> パス（未指定時は <c>/var/log/jinraiftpd</c>）。</param>
     /// <returns>LF 改行に統一されたユニット定義文字列。</returns>
     public static string BuildSystemdUnitContent(
         string hostExecutablePath,
@@ -255,38 +256,46 @@ public sealed class OsServiceManager
         string? workingDirectory = null,
         string? logDir = null)
     {
-        string exe = Path.GetFullPath(hostExecutablePath);
+        string exe = NormalizeLinuxUnitPath(hostExecutablePath);
+        string exeDir = GetLinuxDirectoryName(exe, "/opt/jinraiftpd");
         string workDir = !string.IsNullOrWhiteSpace(workingDirectory)
-            ? Path.GetFullPath(workingDirectory)
-            : (Path.GetDirectoryName(exe) ?? "/opt/jinraiftpd");
+            ? NormalizeLinuxUnitPath(workingDirectory)
+            : exeDir;
+
+        string effectiveDataDir = !string.IsNullOrWhiteSpace(dataDir)
+            ? NormalizeLinuxUnitPath(dataDir)
+            : HostCli.LinuxSystemDataDirectory;
+        string effectiveLogDir = !string.IsNullOrWhiteSpace(logDir)
+            ? NormalizeLinuxUnitPath(logDir)
+            : HostCli.LinuxSystemLogDirectory;
 
         var execStartBuilder = new StringBuilder();
         execStartBuilder.Append(exe);
-        execStartBuilder.Append(" --contentRoot ").Append(workDir);
+        if (!string.IsNullOrWhiteSpace(workingDirectory)
+            && !string.Equals(workDir, exeDir, StringComparison.Ordinal))
+        {
+            execStartBuilder.Append(" --contentRoot ").Append(workDir);
+        }
+
+        execStartBuilder.Append(" --data-dir ").Append(effectiveDataDir);
+        execStartBuilder.Append(" --log-dir ").Append(effectiveLogDir);
+
         var rwPaths = new List<string>
         {
-            "/var/lib/jinraiftpd",
-            "/var/log/jinraiftpd",
+            HostCli.LinuxSystemDataDirectory,
+            HostCli.LinuxSystemLogDirectory,
+            HostCli.LinuxSystemCacheDirectory,
             "/run/jinraiftpd",
             "/srv/ftp_mounts",
         };
-        if (!string.IsNullOrWhiteSpace(dataDir))
+        if (!rwPaths.Contains(effectiveDataDir, StringComparer.Ordinal))
         {
-            string normData = Path.GetFullPath(dataDir);
-            execStartBuilder.Append(" --data-dir ").Append(normData);
-            if (!rwPaths.Contains(normData, StringComparer.Ordinal))
-            {
-                rwPaths.Add(normData);
-            }
+            rwPaths.Add(effectiveDataDir);
         }
-        if (!string.IsNullOrWhiteSpace(logDir))
+
+        if (!rwPaths.Contains(effectiveLogDir, StringComparer.Ordinal))
         {
-            string normLog = Path.GetFullPath(logDir);
-            execStartBuilder.Append(" --log-dir ").Append(normLog);
-            if (!rwPaths.Contains(normLog, StringComparer.Ordinal))
-            {
-                rwPaths.Add(normLog);
-            }
+            rwPaths.Add(effectiveLogDir);
         }
 
         string[] lines =
@@ -301,8 +310,12 @@ public sealed class OsServiceManager
             "User=jinraiftpd",
             "Group=jinraiftpd",
             $"WorkingDirectory={workDir}",
+            "CacheDirectory=jinraiftpd",
+            "StateDirectory=jinraiftpd",
+            "LogsDirectory=jinraiftpd",
             "RuntimeDirectory=jinraiftpd",
             "RuntimeDirectoryMode=0750",
+            $"Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR={HostCli.LinuxSystemCacheDirectory}",
             $"ExecStart={execStartBuilder}",
             "AmbientCapabilities=CAP_NET_BIND_SERVICE",
             "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
@@ -321,6 +334,29 @@ public sealed class OsServiceManager
         ];
 
         return string.Join('\n', lines);
+    }
+
+    private static string NormalizeLinuxUnitPath(string rawPath)
+    {
+        string normalized = rawPath.Trim().Replace('\\', '/');
+        if (normalized.StartsWith('/'))
+        {
+            string trimmed = normalized.TrimEnd('/');
+            return string.IsNullOrEmpty(trimmed) ? "/" : trimmed;
+        }
+
+        return Path.GetFullPath(rawPath).Replace('\\', '/');
+    }
+
+    private static string GetLinuxDirectoryName(string path, string fallback)
+    {
+        if (path.StartsWith('/'))
+        {
+            int lastSlash = path.LastIndexOf('/');
+            return lastSlash > 0 ? path[..lastSlash] : fallback;
+        }
+
+        return Path.GetDirectoryName(path)?.Replace('\\', '/') ?? fallback;
     }
 
     /// <summary>

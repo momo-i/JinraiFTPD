@@ -3,7 +3,7 @@
 // 機能概要   : setup サブコマンド(対話/非対話)・server-config.json 優先順位・空きポート検査・--start-mode・Desktop ポート自動追従の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -477,6 +477,69 @@ public sealed class SetupWizardAndPortCheckTests
 
         string linuxMsg = HostCli.FormatConsolePortConflictGuidance(false, "Address already in use", isWindows: false);
         linuxMsg.Should().Contain("JinraiFTPD.Host setup");
+    }
+
+    /// <summary>
+    /// [UT_SETUP_008_LinuxServerConfigFallback_LoadsEtcConfigWhenDataDirHasNoConfig]
+    /// Linux systemd 経由で <c>--data-dir /var/lib/jinraiftpd</c> が渡された際、同ディレクトリに <c>server-config.json</c> が存在しなければ
+    /// <c>/etc/jinraiftpd/server-config.json</c> へフォールバックし、ローカル設定が存在する場合はローカル側を優先することを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_SETUP_008_LinuxServerConfigFallback_LoadsEtcConfigWhenDataDirHasNoConfig()
+    {
+        // 1) --data-dir /var/lib/jinraiftpd 配下に設定がなく /etc/jinraiftpd/server-config.json がある場合 -> /etc 側を参照
+        string fallbackPath = HostCli.ResolveServerConfigPathForLoad(
+            cliDataDir: "/var/lib/jinraiftpd",
+            effectiveDataDir: "/var/lib/jinraiftpd",
+            isWindowsService: false,
+            isSystemdService: true,
+            appBaseDirectory: "/opt/jinraiftpd/",
+            isWindowsOverride: false,
+            isLinuxOverride: true,
+            envDataDirOverride: string.Empty,
+            fileExistsOverride: p => string.Equals(p, "/etc/jinraiftpd/server-config.json", StringComparison.Ordinal));
+        fallbackPath.Should().Be("/etc/jinraiftpd/server-config.json");
+
+        // 2) --data-dir 配下に直接 server-config.json がある場合 -> --data-dir 配下を優先
+        string dataDirPreferred = HostCli.ResolveServerConfigPathForLoad(
+            cliDataDir: "/var/lib/jinraiftpd",
+            effectiveDataDir: "/var/lib/jinraiftpd",
+            isWindowsService: false,
+            isSystemdService: true,
+            appBaseDirectory: "/opt/jinraiftpd/",
+            isWindowsOverride: false,
+            isLinuxOverride: true,
+            envDataDirOverride: string.Empty,
+            fileExistsOverride: p => p is "/var/lib/jinraiftpd/server-config.json" or "/etc/jinraiftpd/server-config.json");
+        dataDirPreferred.Should().Be("/var/lib/jinraiftpd/server-config.json");
+
+        // 3) ポータブル Linux 起動でローカル ./data/server-config.json がある場合 -> ローカル側を優先
+        string portablePreferred = HostCli.ResolveServerConfigPathForLoad(
+            cliDataDir: null,
+            effectiveDataDir: "/home/dev/jinraiftpd/data",
+            isWindowsService: false,
+            isSystemdService: false,
+            appBaseDirectory: "/home/dev/jinraiftpd/",
+            isWindowsOverride: false,
+            isLinuxOverride: true,
+            envDataDirOverride: string.Empty,
+            invocationIdOverride: string.Empty,
+            fileExistsOverride: p => p is "/home/dev/jinraiftpd/data/server-config.json" or "/etc/jinraiftpd/server-config.json");
+        portablePreferred.Should().Be("/home/dev/jinraiftpd/data/server-config.json");
+
+        // 4) Linux INVOCATION_ID あり・--data-dir 未指定 -> 直接 /etc/jinraiftpd/server-config.json を返すこと
+        string systemdDefault = HostCli.ResolveServerConfigPathForLoad(
+            cliDataDir: null,
+            effectiveDataDir: "/var/lib/jinraiftpd",
+            isWindowsService: false,
+            isSystemdService: false,
+            appBaseDirectory: "/srv/jinraiftpd/",
+            isWindowsOverride: false,
+            isLinuxOverride: true,
+            envDataDirOverride: string.Empty,
+            invocationIdOverride: "inv-42",
+            fileExistsOverride: _ => false);
+        systemdDefault.Should().Be("/etc/jinraiftpd/server-config.json");
     }
 
     private sealed class StubPortChecker(Func<int, PortCheckResult> checkFunc) : IPortAvailabilityChecker

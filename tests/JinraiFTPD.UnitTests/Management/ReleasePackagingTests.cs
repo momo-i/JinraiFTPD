@@ -167,6 +167,9 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("server-config.json");
 
         string postinstall = File.ReadAllText(Path.Combine(repoRoot, "packaging", "scripts", "postinstall.sh"));
+        postinstall.Should().Contain("useradd -r -M -g jinraiftpd -d /var/lib/jinraiftpd -s /usr/sbin/nologin jinraiftpd");
+        postinstall.Should().Contain("--home /var/lib/jinraiftpd");
+        postinstall.Should().Contain("/var/cache/jinraiftpd");
         postinstall.Should().Contain("/etc/jinraiftpd/server-config.json");
         postinstall.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host setup");
         postinstall.Should().Contain("systemctl try-restart jinraiftpd.service");
@@ -174,10 +177,14 @@ public sealed class ReleasePackagingTests
         string service = File.ReadAllText(Path.Combine(repoRoot, "packaging", "jinraiftpd.service"));
         service.Should().Contain("Type=notify");
         service.Should().Contain("User=jinraiftpd");
-        service.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --contentRoot /opt/jinraiftpd");
+        service.Should().Contain("CacheDirectory=jinraiftpd");
+        service.Should().Contain("StateDirectory=jinraiftpd");
+        service.Should().Contain("LogsDirectory=jinraiftpd");
+        service.Should().Contain("Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/cache/jinraiftpd");
+        service.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
         service.Should().Contain("AmbientCapabilities=CAP_NET_BIND_SERVICE");
         service.Should().Contain("ProtectSystem=strict");
-        service.Should().Contain("ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /run/jinraiftpd /srv/ftp_mounts");
+        service.Should().Contain("ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /var/cache/jinraiftpd /run/jinraiftpd /srv/ftp_mounts");
         service.Should().Contain("Restart=always");
 
         string nfpm = File.ReadAllText(Path.Combine(repoRoot, "packaging", "nfpm.yaml"));

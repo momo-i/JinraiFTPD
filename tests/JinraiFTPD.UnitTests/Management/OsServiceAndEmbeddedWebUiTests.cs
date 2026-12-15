@@ -116,16 +116,20 @@ public sealed class OsServiceAndEmbeddedWebUiTests
     [Fact]
     public async Task UT_SVC_003_OsServiceManager_GeneratesValidLinuxSystemdUnitWithLf()
     {
-        string unit = OsServiceManager.BuildSystemdUnitContent("/opt/jinraiftpd/JinraiFTPD.Host", "/var/lib/jinraiftpd");
+        string unit = OsServiceManager.BuildSystemdUnitContent("/opt/jinraiftpd/JinraiFTPD.Host", null);
         unit.Should().NotContain("\r", "systemd ユニットは LF 改行で生成される必要があります");
         unit.Should().Contain("Type=notify");
         unit.Should().Contain("User=jinraiftpd");
         unit.Should().Contain("Group=jinraiftpd");
+        unit.Should().Contain("CacheDirectory=jinraiftpd");
+        unit.Should().Contain("StateDirectory=jinraiftpd");
+        unit.Should().Contain("LogsDirectory=jinraiftpd");
+        unit.Should().Contain("Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/cache/jinraiftpd");
+        unit.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
         unit.Should().Contain("AmbientCapabilities=CAP_NET_BIND_SERVICE");
         unit.Should().Contain("ProtectSystem=strict");
+        unit.Should().Contain("ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /var/cache/jinraiftpd /run/jinraiftpd /srv/ftp_mounts");
         unit.Should().Contain("Restart=always");
-        unit.Should().Contain("--contentRoot");
-        unit.Should().Contain("--data-dir");
 
         string? writtenPath = null;
         string? writtenContent = null;
@@ -486,6 +490,81 @@ public sealed class OsServiceAndEmbeddedWebUiTests
             commonAppDataOverride: programData);
         defaultBinPath.Should().Contain($"--data-dir \"{expectedPdData}\"");
         defaultBinPath.Should().Contain($"--log-dir \"{expectedPdLogs}\"");
+    }
+
+    /// <summary>
+    /// [UT_SVC_009_RuntimeDirectoryResolution_LinuxPackageAndSystemdUseVarLibAndVarLog_PortableUsesBaseDir]
+    /// Linux 環境で <c>/opt/jinraiftpd</c> 配下または systemd(<c>INVOCATION_ID</c> 含む)から引数なしで起動した場合は <c>/var/lib/jinraiftpd</c>・<c>/var/log/jinraiftpd</c> が選ばれ、
+    /// ポータブルディレクトリ実行時は実行ディレクトリ配下の <c>data</c>・<c>logs</c> が選ばれることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_SVC_009_RuntimeDirectoryResolution_LinuxPackageAndSystemdUseVarLibAndVarLog_PortableUsesBaseDir()
+    {
+        // 1) Linux /opt/jinraiftpd 配下起動(引数なし・systemd なし) -> /var/lib/jinraiftpd & /var/log/jinraiftpd
+        (string optData, string optLogs, bool optUseSystem) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: "/opt/jinraiftpd",
+            appBaseDirectory: "/opt/jinraiftpd/",
+            isWindowsOverride: false,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            isSystemdService: false,
+            isLinuxOverride: true,
+            invocationIdOverride: string.Empty);
+        optUseSystem.Should().BeTrue();
+        optData.Should().Be("/var/lib/jinraiftpd");
+        optLogs.Should().Be("/var/log/jinraiftpd");
+
+        // 2) Linux systemd 起動(INVOCATION_ID 経由・任意パス配下でも) -> /var/lib/jinraiftpd & /var/log/jinraiftpd
+        (string invData, string invLogs, bool invUseSystem) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: "/srv/custom-host",
+            appBaseDirectory: "/srv/custom-host/",
+            isWindowsOverride: false,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            isSystemdService: false,
+            isLinuxOverride: true,
+            invocationIdOverride: "systemd-unit-invocation-123");
+        invUseSystem.Should().BeTrue();
+        invData.Should().Be("/var/lib/jinraiftpd");
+        invLogs.Should().Be("/var/log/jinraiftpd");
+
+        // 3) Linux ポータブルディレクトリ手動起動(systemd/INVOCATION_ID なし) -> 実行ディレクトリ配下の data / logs
+        (string portData, string portLogs, bool portUseSystem) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: null,
+            cliLogDir: null,
+            isWindowsService: false,
+            contentRoot: "/home/dev/jinraiftpd",
+            appBaseDirectory: "/home/dev/jinraiftpd/",
+            isWindowsOverride: false,
+            envDataDirOverride: string.Empty,
+            envLogDirOverride: string.Empty,
+            isSystemdService: false,
+            isLinuxOverride: true,
+            invocationIdOverride: string.Empty);
+        portUseSystem.Should().BeFalse();
+        portData.Should().Be("/home/dev/jinraiftpd/data");
+        portLogs.Should().Be("/home/dev/jinraiftpd/logs");
+
+        // 4) Linux 明示 CLI 引数指定時 -> CLI 指定が最優先
+        (string cliData, string cliLogs, _) = HostCli.ResolveRuntimeDirectories(
+            cliDataDir: "/mnt/fast-data",
+            cliLogDir: "/mnt/fast-logs",
+            isWindowsService: false,
+            contentRoot: "/opt/jinraiftpd",
+            appBaseDirectory: "/opt/jinraiftpd/",
+            isWindowsOverride: false,
+            envDataDirOverride: "/tmp/env-data",
+            envLogDirOverride: "/tmp/env-logs",
+            isSystemdService: true,
+            isLinuxOverride: true);
+        cliData.Should().Be("/mnt/fast-data");
+        cliLogs.Should().Be("/mnt/fast-logs");
     }
 
     /// <summary>

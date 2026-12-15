@@ -3,7 +3,7 @@
 // 機能概要   : server-config.json の永続化・バリデーション・優先順位解決(CLI / 環境変数 / server-config.json / appsettings.json)を提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Globalization;
@@ -189,6 +189,21 @@ public static class ServerPortConfigStore
         if (!string.IsNullOrWhiteSpace(parentDir) && !Directory.Exists(parentDir))
         {
             Directory.CreateDirectory(parentDir);
+            if (OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    File.SetUnixFileMode(
+                        parentDir,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                        | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+                        | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                }
+                catch
+                {
+                    // Best-effort directory permission update
+                }
+            }
         }
 
         string json = JsonSerializer.Serialize(config, JsonOptions)
