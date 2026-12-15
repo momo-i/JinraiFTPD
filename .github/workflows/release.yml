@@ -281,17 +281,15 @@ jobs:
         with:
           targets: x86_64-unknown-linux-musl
 
-      - name: Install musl-tools
+      - name: Install musl-tools and nFPM
         if: matrix.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
+          echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
           sudo apt-get update
-          sudo apt-get install -y musl-tools
-
-      - name: Install nFPM
-        if: matrix.platform == 'linux'
-        uses: taiki-e/install-action@nfpm
+          sudo apt-get install -y musl-tools nfpm
+          nfpm --version
 
       - name: Resolve release version (Linux)
         if: matrix.platform == 'linux'
