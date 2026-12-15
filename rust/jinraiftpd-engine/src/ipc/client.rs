@@ -3,7 +3,7 @@
 //! 機能概要   : ホストプロセスとの gRPC IPC クライアント接続・エンジン登録・双方向イベント監視
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-14
+//! 更新日     : 2026-12-16
 //! ============================================================================
 
 use hyper_util::rt::TokioIo;
@@ -59,11 +59,27 @@ pub enum IpcError {
     #[error("IPC transport connection failed: {0}")]
     Transport(String),
     #[error("gRPC RPC failed: {0}")]
-    Rpc(#[from] tonic::Status),
+    Rpc(#[source] Box<tonic::Status>),
     #[error("protocol version mismatch: expected {expected}, got {actual}")]
     ProtocolVersionMismatch { expected: u32, actual: u32 },
     #[error("engine registration rejected with error code {0:?}")]
     RegistrationRejected(ErrorCode),
+}
+
+impl From<tonic::Status> for IpcError {
+    /// [from] `tonic::Status` をヒープ確保した `IpcError::Rpc` へ変換します。
+    ///
+    /// # 引数
+    /// * `status` - gRPC 呼び出しから返却された `tonic::Status`
+    ///
+    /// # 戻り値
+    /// `Box<tonic::Status>` を内包する `IpcError::Rpc` を返します。
+    ///
+    /// # 注意点
+    /// `IpcError` のスタックサイズ肥大化（`clippy::result_large_err`）を防ぐため `Box` 化しています。
+    fn from(status: tonic::Status) -> Self {
+        Self::Rpc(Box::new(status))
+    }
 }
 
 #[derive(Clone)]
