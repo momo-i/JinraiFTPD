@@ -75,7 +75,10 @@ public sealed record DesktopSystemStatus(
     long ConfigGeneration,
     string HostingMode = "Console",
     bool IsServiceInstalled = false,
-    string ServiceName = "JinraiFTPD");
+    string ServiceName = "JinraiFTPD",
+    string OsPlatform = "Unknown",
+    string HostExecutablePath = "",
+    string ServiceInstallCommand = "");
 
 /// <summary>
 /// 軽量ヘルスチェックエンドポイント（<c>/api/v1/system/health</c>）の応答を表すレコードです。

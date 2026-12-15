@@ -3,7 +3,7 @@
 // 機能概要   : Windows サービス/systemd CLI・ユニット生成・動作モードAPI・wwwroot埋め込みフォールバック・Desktopサービス管理の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Net;
@@ -229,6 +229,8 @@ public sealed class OsServiceAndEmbeddedWebUiTests
             status!.HostingMode.Should().Be("WindowsService");
             status.IsServiceInstalled.Should().BeTrue();
             status.ServiceName.Should().Be(OperatingSystem.IsWindows() ? "JinraiFTPD" : "jinraiftpd");
+            status.OsPlatform.Should().Be(OperatingSystem.IsWindows() ? "Windows" : "Linux");
+            status.ServiceInstallCommand.Should().Contain("service install");
         }
         finally
         {
@@ -249,6 +251,9 @@ public sealed class OsServiceAndEmbeddedWebUiTests
     {
         bool installedState = false;
         string hostingState = "Console";
+        string osPlatformState = "Windows";
+        string serviceNameState = "JinraiFTPD";
+        string installCmdState = "\"C:\\Program Files\\JinraiFTPD\\JinraiFTPD.Host.exe\" service install";
         var handler = new DelegateHttpMessageHandler(req =>
         {
             if (req.RequestUri!.AbsolutePath == "/api/v1/system/status")
@@ -262,7 +267,10 @@ public sealed class OsServiceAndEmbeddedWebUiTests
                     ConfigGeneration: 1,
                     HostingMode: hostingState,
                     IsServiceInstalled: installedState,
-                    ServiceName: "JinraiFTPD"));
+                    ServiceName: serviceNameState,
+                    OsPlatform: osPlatformState,
+                    HostExecutablePath: @"C:\Program Files\JinraiFTPD\JinraiFTPD.Host.exe",
+                    ServiceInstallCommand: installCmdState));
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(json, Encoding.UTF8, "application/json"),
@@ -288,8 +296,27 @@ public sealed class OsServiceAndEmbeddedWebUiTests
         await vm.RefreshOsServiceStatusCommand.ExecuteAsync(null);
         vm.IsLocalServerConnection.Should().BeTrue();
         vm.OsHostingModeDisplay.Should().Be("コンソール起動中");
+        vm.IsOsServiceConsoleGuideVisible.Should().BeTrue();
+        vm.OsServiceInstallCommandDisplay.Should().Be("\"C:\\Program Files\\JinraiFTPD\\JinraiFTPD.Host.exe\" service install");
+        vm.OsServiceConsoleGuideDesc.Should().Contain("PowerShell");
+        vm.OsServiceRemoteGuideText.Should().Contain("PowerShell");
         vm.CanInstallOsService.Should().BeTrue();
         vm.CanUninstallOsService.Should().BeFalse();
+
+        // リモート Linux サーバー接続時は Linux 向け案内とコマンドが表示されること
+        osPlatformState = "Linux";
+        serviceNameState = "jinraiftpd";
+        installCmdState = "sudo /opt/jinraiftpd/JinraiFTPD.Host service install";
+        await vm.RefreshOsServiceStatusCommand.ExecuteAsync(null);
+        vm.OsServiceInstallCommandDisplay.Should().Be("sudo /opt/jinraiftpd/JinraiFTPD.Host service install");
+        vm.OsServiceConsoleGuideDesc.Should().Contain("ターミナル");
+        vm.OsServiceRemoteGuideText.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host service install");
+
+        // Windows 状態へ戻してリモート/ローカルガード検証
+        osPlatformState = "Windows";
+        serviceNameState = "JinraiFTPD";
+        installCmdState = "\"C:\\Program Files\\JinraiFTPD\\JinraiFTPD.Host.exe\" service install";
+        await vm.RefreshOsServiceStatusCommand.ExecuteAsync(null);
 
         // リモート接続時は操作不可
         vm.ConnectedServerUrl = "https://ftp.example.com:8443";
@@ -535,6 +562,41 @@ public sealed class OsServiceAndEmbeddedWebUiTests
             engineExitTimeout: TimeSpan.FromSeconds(1));
         int timeoutExit = await timeoutMgr.ExecuteAsync(HostCliMode.ServiceStop, null, stdout, stderr);
         timeoutExit.Should().Be(1);
+    }
+
+    /// <summary>
+    /// [UT_SVC_008_ServiceInstallCommand_ResolvesByOsPlatformAndExecutablePath]
+    /// <see cref="DefaultSystemServiceStatusProvider"/> が実行 OS(Windows / Linux)とホストバイナリパスに応じて適切なサービス登録コマンド・プラットフォーム識別子を返すことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_SVC_008_ServiceInstallCommand_ResolvesByOsPlatformAndExecutablePath()
+    {
+        DefaultSystemServiceStatusProvider.BuildServiceInstallCommand(true, @"C:\Program Files\JinraiFTPD\JinraiFTPD.Host.exe")
+            .Should().Be("\"C:\\Program Files\\JinraiFTPD\\JinraiFTPD.Host.exe\" service install");
+        DefaultSystemServiceStatusProvider.BuildServiceInstallCommand(true, null)
+            .Should().Be(@".\JinraiFTPD.Host.exe service install");
+        DefaultSystemServiceStatusProvider.BuildServiceInstallCommand(false, "/opt/jinraiftpd/JinraiFTPD.Host")
+            .Should().Be("sudo /opt/jinraiftpd/JinraiFTPD.Host service install");
+        DefaultSystemServiceStatusProvider.BuildServiceInstallCommand(false, null)
+            .Should().Be("sudo /opt/jinraiftpd/JinraiFTPD.Host service install");
+
+        SystemServiceStatusSnapshot winSnap = new DefaultSystemServiceStatusProvider(
+            hostingMode: "Console",
+            installedDetector: () => false,
+            isWindowsOverride: true,
+            hostExecutablePathOverride: @"D:\app\JinraiFTPD.Host.exe").GetStatus();
+        winSnap.OsPlatform.Should().Be("Windows");
+        winSnap.ServiceName.Should().Be("JinraiFTPD");
+        winSnap.ServiceInstallCommand.Should().Be("\"D:\\app\\JinraiFTPD.Host.exe\" service install");
+
+        SystemServiceStatusSnapshot linuxSnap = new DefaultSystemServiceStatusProvider(
+            hostingMode: "Console",
+            installedDetector: () => false,
+            isWindowsOverride: false,
+            hostExecutablePathOverride: "/opt/jinraiftpd/JinraiFTPD.Host").GetStatus();
+        linuxSnap.OsPlatform.Should().Be("Linux");
+        linuxSnap.ServiceName.Should().Be("jinraiftpd");
+        linuxSnap.ServiceInstallCommand.Should().Be("sudo /opt/jinraiftpd/JinraiFTPD.Host service install");
     }
 
     private sealed class FakeOsCommandRunner(Func<string, OsServiceCommandResult> responder) : IOsServiceCommandRunner

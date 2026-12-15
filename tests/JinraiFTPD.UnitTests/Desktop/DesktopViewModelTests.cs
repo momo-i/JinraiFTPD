@@ -2115,7 +2115,7 @@ public sealed class DesktopViewModelTests
         vm.MaintenanceStateBadgeText.Should().Be("通常稼働");
         vm.CanEnableMaintenanceButton.Should().BeTrue();
 
-        // 2) メンテナンスモード有効化(転送中なので待機推奨表示)
+        // 2) メンテナンスモード有効化(転送中なので転送完了待ち表示)
         vm.MaintenanceReasonInput = "アップグレード準備";
         vm.RequestEnableMaintenanceModeCommand.Execute(null);
         vm.IsMaintenanceEnableConfirmVisible.Should().BeTrue();
@@ -2124,19 +2124,20 @@ public sealed class DesktopViewModelTests
         vm.IsMaintenanceModeActive.Should().BeTrue();
         vm.IsGlobalMaintenanceBannerVisible.Should().BeTrue();
         vm.GlobalMaintenanceBannerText.Should().Contain("アップグレード準備");
-        vm.MaintenanceSafeShutdownText.Should().Contain("待機推奨");
+        vm.MaintenanceSafeShutdownText.Should().Be("転送完了待ち");
 
-        // 3) 転送完了(0件)で安全停止可能判定になり、解除も可能 -> OFF 時はバナー非表示へ戻る
+        // 3) 転送完了(0件)で安全停止可能判定になり、解除も可能 -> OFF 時は通常稼働中＆バナー非表示へ戻る
         activeTransfers = 0;
         await vm.LoadMaintenanceStatusCommand.ExecuteAsync(null);
-        vm.MaintenanceSafeShutdownText.Should().Contain("安全に停止可能");
+        vm.MaintenanceSafeShutdownText.Should().Be("安全に停止可能");
         await vm.DisableMaintenanceModeCommand.ExecuteAsync(null);
         vm.IsMaintenanceModeActive.Should().BeFalse();
         vm.IsGlobalMaintenanceBannerVisible.Should().BeFalse();
         vm.GlobalMaintenanceBannerText.Should().BeEmpty();
         vm.MaintenanceStateBadgeText.Should().Be("通常稼働");
+        vm.MaintenanceSafeShutdownText.Should().Be("通常稼働中");
 
-        // 4) グレースフル停止確認 -> 実行 -> 切断案内バナー表示
+        // 4) 安全なサーバー停止確認 -> 実行 -> 切断案内バナー表示
         vm.MaintenanceShutdownTimeoutSeconds = 45;
         vm.RequestGracefulShutdownCommand.Execute(null);
         vm.IsMaintenanceShutdownConfirmVisible.Should().BeTrue();
@@ -2145,6 +2146,9 @@ public sealed class DesktopViewModelTests
         vm.IsMaintenanceShuttingDown.Should().BeTrue();
         vm.IsServerShutdownNoticeVisible.Should().BeTrue();
         vm.CanExecuteGracefulShutdown.Should().BeFalse();
+        vm.MaintenanceSafeShutdownText.Should().Be("サーバー停止処理中");
+        vm.MaintenanceFeedbackMessage.Should().Contain("安全なサーバー停止を開始しました");
+        vm.GlobalMaintenanceBannerText.Should().Contain("サーバー停止処理中");
     }
 
     /// <summary>

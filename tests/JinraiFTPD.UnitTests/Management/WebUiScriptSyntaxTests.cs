@@ -480,6 +480,49 @@ public sealed partial class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_DASH_001_OsServiceAndMaintenanceWording]
+    /// ダッシュボードの OS サービス登録案内が OS 種別・推奨コマンドに基づいて切り替わり、メンテナンス／停止セクションの文言が分かりやすい表現へ統一されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_DASH_001_OsServiceAndMaintenanceWording()
+    {
+        string indexPath = FindWebUiIndexHtmlPath();
+        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+
+        html.Should().Contain("id=\"dash-service-install-desc\"");
+        html.Should().Contain("d.osPlatform");
+        html.Should().Contain("d.serviceInstallCommand");
+        html.Should().Contain("PowerShell");
+        html.Should().NotContain(".toLowerCase() === 'jinraiftpd'");
+
+        html.Should().Contain("メンテナンスモード &amp; サーバー停止");
+        html.Should().Contain("メンテナンスモード切替");
+        html.Should().Contain("安全なサーバー停止");
+        html.Should().Contain("サーバーを安全に停止");
+        html.Should().Contain("サーバー停止処理中");
+        html.Should().NotContain("メンテナンスモード &amp; グレースフル停止");
+        html.Should().NotContain("メンテナンスモード切替(ドレイン)");
+        html.Should().NotContain("グレースフル停止を実行");
+        html.Should().NotContain("安全停止判定");
+        html.Should().NotContain("通常稼働中(停止前にメンテナンス切替推奨)");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(indexPath)!,
+            "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("OS サービス登録案内(コンソール起動中)");
+        axaml.Should().Contain("OsServiceInstallCommandDisplay");
+        axaml.Should().Contain("メンテナンスモード &amp; サーバー停止");
+        axaml.Should().Contain("メンテナンスモード切替");
+        axaml.Should().Contain("安全なサーバー停止");
+        axaml.Should().Contain("サーバーを安全に停止");
+        axaml.Should().NotContain("メンテナンスモード &amp; グレースフル停止");
+        axaml.Should().NotContain("メンテナンスモード切替(ドレイン)");
+        axaml.Should().NotContain("グレースフル停止を実行");
+        axaml.Should().NotContain("安全停止判定");
+    }
+
+    /// <summary>
     /// [UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs]
     /// JS 構文検証器が未閉鎖波括弧・未閉鎖テンプレート文字列・括弧不一致・重複関数宣言を正確に検出し、複雑な正規表現や入れ子テンプレートを誤検知しないことを検証します。
     /// </summary>

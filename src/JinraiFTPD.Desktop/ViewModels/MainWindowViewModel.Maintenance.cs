@@ -1,9 +1,9 @@
 // ============================================================================
 // ファイル名 : MainWindowViewModel.Maintenance.cs
-// 機能概要   : メンテナンスモード(ドレイン)およびグレースフル停止のグローバルバナー・SCR-010 パネル制御
+// 機能概要   : メンテナンスモードおよび安全なサーバー停止のグローバルバナー・SCR-010 パネル制御
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -27,7 +27,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _maintenanceStateBadgeForeground = "#86EFAC";
     [ObservableProperty] private string _maintenanceActiveSessionsText = "0";
     [ObservableProperty] private string _maintenanceActiveTransfersText = "0";
-    [ObservableProperty] private string _maintenanceSafeShutdownText = "通常稼働中(停止前にメンテナンス切替推奨)";
+    [ObservableProperty] private string _maintenanceSafeShutdownText = "通常稼働中";
     [ObservableProperty] private string _maintenanceSafeShutdownForeground = "#CBD5E1";
     [ObservableProperty] private string _maintenanceEnteredAtDisplay = "-";
 
@@ -48,7 +48,7 @@ public sealed partial class MainWindowViewModel
     /// <summary>「メンテナンスモードを解除する」ボタンを表示可能かどうかを取得します。</summary>
     public bool CanDisableMaintenanceButton => IsMaintenanceModeActive && !IsMaintenanceShuttingDown;
 
-    /// <summary>「グレースフル停止を実行」ボタンが押下可能かどうかを取得します。</summary>
+    /// <summary>「サーバーを安全に停止」ボタンが押下可能かどうかを取得します。</summary>
     public bool CanExecuteGracefulShutdown => !IsMaintenanceShuttingDown;
 
     [ObservableProperty] private string _maintenanceReasonInput = string.Empty;
@@ -148,7 +148,7 @@ public sealed partial class MainWindowViewModel
     });
 
     /// <summary>
-    /// [RequestGracefulShutdown] グレースフル停止の確認パネルを表示します。
+    /// [RequestGracefulShutdown] 安全なサーバー停止の確認パネルを表示します。
     /// </summary>
     [RelayCommand]
     public void RequestGracefulShutdown()
@@ -167,13 +167,13 @@ public sealed partial class MainWindowViewModel
     }
 
     /// <summary>
-    /// [CancelGracefulShutdown] グレースフル停止の確認パネルを閉じます。
+    /// [CancelGracefulShutdown] 安全なサーバー停止の確認パネルを閉じます。
     /// </summary>
     [RelayCommand]
     public void CancelGracefulShutdown() => IsMaintenanceShutdownConfirmVisible = false;
 
     /// <summary>
-    /// [ConfirmGracefulShutdownAsync] グレースフル停止 API を実行し、終了に伴う切断案内バナーを表示します。
+    /// [ConfirmGracefulShutdownAsync] サーバー停止 API を実行し、終了に伴う切断案内バナーを表示します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
     [RelayCommand]
@@ -192,15 +192,16 @@ public sealed partial class MainWindowViewModel
         {
             IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
                 ? _apiClient.LastErrorMessages
-                : [_apiClient.LastErrorMessage ?? "グレースフル停止の開始に失敗しました。"];
+                : [_apiClient.LastErrorMessage ?? "安全なサーバー停止の開始に失敗しました。"];
             MaintenanceErrorMessage = FormatBulletLines(apiErrors);
             return;
         }
 
         ApplyMaintenanceStatusToUi(res.Status);
         IsServerShutdownNoticeVisible = true;
-        MaintenanceFeedbackMessage = res.Message;
-        OperationFeedback = res.Message;
+        const string shutdownFeedback = "安全なサーバー停止を開始しました。進行中の転送完了後、サーバーを終了します。";
+        MaintenanceFeedbackMessage = shutdownFeedback;
+        OperationFeedback = shutdownFeedback;
     });
 
     private async Task LoadMaintenanceStatusInternalAsync(CancellationToken ct = default)
@@ -239,8 +240,8 @@ public sealed partial class MainWindowViewModel
             GlobalMaintenanceBannerBorder = "#EF4444";
             GlobalMaintenanceBannerForeground = "#FECACA";
             GlobalMaintenanceBannerText = string.IsNullOrWhiteSpace(reason)
-                ? "グレースフル停止処理中: 進行中の FTP 転送完了後にサーバーを終了します"
-                : $"グレースフル停止処理中: 進行中の FTP 転送完了後に終了します(理由: {reason})";
+                ? "サーバー停止処理中: 進行中の FTP 転送完了後にサーバーを終了します"
+                : $"サーバー停止処理中: 進行中の FTP 転送完了後に終了します(理由: {reason})";
         }
         else
         {
@@ -288,19 +289,24 @@ public sealed partial class MainWindowViewModel
 
         MaintenanceActiveSessionsText = status.ActiveSessionCount.ToString();
         MaintenanceActiveTransfersText = status.ActiveTransferCount.ToString();
-        if (status.CanShutdownSafely)
+        if (status.IsShuttingDown)
         {
-            MaintenanceSafeShutdownText = "進行中転送なし: 安全に停止可能";
+            MaintenanceSafeShutdownText = "サーバー停止処理中";
+            MaintenanceSafeShutdownForeground = "#FECACA";
+        }
+        else if (status.CanShutdownSafely)
+        {
+            MaintenanceSafeShutdownText = "安全に停止可能";
             MaintenanceSafeShutdownForeground = "#86EFAC";
         }
         else if (status.ActiveTransferCount > 0)
         {
-            MaintenanceSafeShutdownText = "転送中のため待機推奨";
+            MaintenanceSafeShutdownText = "転送完了待ち";
             MaintenanceSafeShutdownForeground = "#FDE68A";
         }
         else
         {
-            MaintenanceSafeShutdownText = "通常稼働中(停止前にメンテナンス切替推奨)";
+            MaintenanceSafeShutdownText = "通常稼働中";
             MaintenanceSafeShutdownForeground = "#CBD5E1";
         }
 

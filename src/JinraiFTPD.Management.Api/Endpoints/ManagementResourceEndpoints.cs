@@ -62,7 +62,7 @@ public static class ManagementResourceEndpoints
             ISessionManager? sessions = http.RequestServices.GetService<ISessionManager>();
             ISystemServiceStatusProvider? svcProvider = http.RequestServices.GetService<ISystemServiceStatusProvider>();
             SystemServiceStatusSnapshot svcStatus = svcProvider?.GetStatus()
-                ?? new SystemServiceStatusSnapshot("Console", false, OperatingSystem.IsWindows() ? "JinraiFTPD" : "jinraiftpd");
+                ?? DefaultSystemServiceStatusProvider.CreateFallbackSnapshot();
             EngineTelemetrySnapshot? eng = telemetry?.GetEngineSnapshot();
             int activeConn = Math.Max(eng?.ActiveConnections ?? 0, sessions?.GetActiveSessions().Count ?? 0);
 
@@ -75,7 +75,10 @@ public static class ManagementResourceEndpoints
                 ConfigGeneration: genSetting?.Generation ?? 1,
                 HostingMode: svcStatus.HostingMode,
                 IsServiceInstalled: svcStatus.IsServiceInstalled,
-                ServiceName: svcStatus.ServiceName));
+                ServiceName: svcStatus.ServiceName,
+                OsPlatform: svcStatus.OsPlatform,
+                HostExecutablePath: svcStatus.HostExecutablePath,
+                ServiceInstallCommand: svcStatus.ServiceInstallCommand));
         });
 
         group.MapGet("/system/info", (HttpContext http) =>

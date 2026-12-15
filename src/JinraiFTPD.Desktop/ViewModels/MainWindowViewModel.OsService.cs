@@ -3,7 +3,7 @@
 // 機能概要   : Desktop ダッシュボードの「OS サービス管理」パネル状態・コマンドおよび昇格操作制御
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -19,6 +19,7 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OsHostingModeDisplay))]
+    [NotifyPropertyChangedFor(nameof(IsOsServiceConsoleGuideVisible))]
     [NotifyPropertyChangedFor(nameof(CanInstallOsService))]
     [NotifyPropertyChangedFor(nameof(CanUninstallOsService))]
     [NotifyPropertyChangedFor(nameof(CanStartOsService))]
@@ -27,6 +28,7 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OsServiceRegisteredDisplay))]
+    [NotifyPropertyChangedFor(nameof(IsOsServiceConsoleGuideVisible))]
     [NotifyPropertyChangedFor(nameof(CanInstallOsService))]
     [NotifyPropertyChangedFor(nameof(CanUninstallOsService))]
     [NotifyPropertyChangedFor(nameof(CanStartOsService))]
@@ -34,7 +36,24 @@ public sealed partial class MainWindowViewModel
     private bool _isOsServiceInstalled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OsServiceRegisteredDisplay))]
+    [NotifyPropertyChangedFor(nameof(IsWindowsServerHost))]
+    [NotifyPropertyChangedFor(nameof(OsServiceInstallCommandDisplay))]
+    [NotifyPropertyChangedFor(nameof(OsServiceConsoleGuideDesc))]
+    [NotifyPropertyChangedFor(nameof(OsServiceRemoteGuideText))]
     private string _osServiceName = "JinraiFTPD";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWindowsServerHost))]
+    [NotifyPropertyChangedFor(nameof(OsServiceInstallCommandDisplay))]
+    [NotifyPropertyChangedFor(nameof(OsServiceConsoleGuideDesc))]
+    [NotifyPropertyChangedFor(nameof(OsServiceRemoteGuideText))]
+    private string _osPlatform = OperatingSystem.IsWindows() ? "Windows" : (OperatingSystem.IsLinux() ? "Linux" : "Unknown");
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OsServiceInstallCommandDisplay))]
+    [NotifyPropertyChangedFor(nameof(OsServiceRemoteGuideText))]
+    private string _osServiceInstallCommand = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanInstallOsService))]
@@ -74,6 +93,33 @@ public sealed partial class MainWindowViewModel
     /// <summary>OS サービス登録状態の表示テキスト。</summary>
     public string OsServiceRegisteredDisplay =>
         IsOsServiceInstalled ? $"登録済み({OsServiceName})" : "未登録";
+
+    /// <summary>接続先サーバーが Windows OS で稼働しているかどうかを返します。</summary>
+    public bool IsWindowsServerHost =>
+        string.Equals(OsPlatform, "Windows", StringComparison.OrdinalIgnoreCase)
+        || (string.Equals(OsPlatform, "Unknown", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(OsServiceName, "JinraiFTPD", StringComparison.Ordinal));
+
+    /// <summary>コンソール起動中にサービス未登録の案内カードを表示するかどうかを返します。</summary>
+    public bool IsOsServiceConsoleGuideVisible => OsHostingMode == "Console" && !IsOsServiceInstalled;
+
+    /// <summary>対象サーバーの OS に応じたサービス登録推奨コマンドを返します。</summary>
+    public string OsServiceInstallCommandDisplay =>
+        !string.IsNullOrWhiteSpace(OsServiceInstallCommand)
+            ? OsServiceInstallCommand
+            : (IsWindowsServerHost
+                ? @".\JinraiFTPD.Host.exe service install"
+                : "sudo /opt/jinraiftpd/JinraiFTPD.Host service install");
+
+    /// <summary>コンソール起動中のサービス登録案内テキスト(OS 別)を返します。</summary>
+    public string OsServiceConsoleGuideDesc => IsWindowsServerHost
+        ? "常駐運用を行う場合は、下の「サービスとして登録」ボタン、または管理者権限の PowerShell・コマンドプロンプトから以下のコマンドを実行してください。"
+        : "常駐運用を行う場合は、下の「サービスとして登録」ボタン、または管理者権限のターミナルから以下のコマンドを実行してください。";
+
+    /// <summary>リモート接続時の OS サービス登録案内テキスト(OS 別)を返します。</summary>
+    public string OsServiceRemoteGuideText => IsWindowsServerHost
+        ? $"リモートサーバーへ接続中のため、Desktop UI からの OS サービス登録・制御ボタンは無効化されています。対象サーバーの管理者権限 PowerShell またはコマンドプロンプトで {OsServiceInstallCommandDisplay} を実行してください。"
+        : $"リモートサーバーへ接続中のため、Desktop UI からの OS サービス登録・制御ボタンは無効化されています。対象サーバーのターミナルで {OsServiceInstallCommandDisplay} を実行してください。";
 
     /// <summary>成功メッセージが表示可能かどうか。</summary>
     public bool HasOsServiceFeedback => !string.IsNullOrWhiteSpace(OsServiceFeedbackMessage);
@@ -253,6 +299,13 @@ public sealed partial class MainWindowViewModel
             OsServiceName = string.IsNullOrWhiteSpace(status.ServiceName)
                 ? (OperatingSystem.IsWindows() ? "JinraiFTPD" : "jinraiftpd")
                 : status.ServiceName;
+            OsPlatform = !string.IsNullOrWhiteSpace(status.OsPlatform)
+                && !string.Equals(status.OsPlatform, "Unknown", StringComparison.OrdinalIgnoreCase)
+                ? status.OsPlatform
+                : (string.Equals(OsServiceName, "JinraiFTPD", StringComparison.Ordinal)
+                    ? "Windows"
+                    : (string.Equals(OsServiceName, "jinraiftpd", StringComparison.Ordinal) ? "Linux" : "Unknown"));
+            OsServiceInstallCommand = (status.ServiceInstallCommand ?? string.Empty).Trim();
             NotifyOsServiceCapabilityProperties();
         });
     }
@@ -263,6 +316,11 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(IsRemoteServerConnection));
         OnPropertyChanged(nameof(OsHostingModeDisplay));
         OnPropertyChanged(nameof(OsServiceRegisteredDisplay));
+        OnPropertyChanged(nameof(IsWindowsServerHost));
+        OnPropertyChanged(nameof(IsOsServiceConsoleGuideVisible));
+        OnPropertyChanged(nameof(OsServiceInstallCommandDisplay));
+        OnPropertyChanged(nameof(OsServiceConsoleGuideDesc));
+        OnPropertyChanged(nameof(OsServiceRemoteGuideText));
         OnPropertyChanged(nameof(CanInstallOsService));
         OnPropertyChanged(nameof(CanUninstallOsService));
         OnPropertyChanged(nameof(CanStartOsService));

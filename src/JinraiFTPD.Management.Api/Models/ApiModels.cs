@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-15
 // ============================================================================
 
 using System.Text.Json;
@@ -308,7 +308,10 @@ public sealed record SystemStatusResponse(
     long ConfigGeneration,
     string HostingMode = "Console",
     bool IsServiceInstalled = false,
-    string ServiceName = "JinraiFTPD");
+    string ServiceName = "JinraiFTPD",
+    string OsPlatform = "Unknown",
+    string HostExecutablePath = "",
+    string ServiceInstallCommand = "");
 
 /// <summary>
 /// [FtpUserDto] FTP ユーザー情報および転送統計・帯域制御設定を表す DTO レコードです。
