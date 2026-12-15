@@ -1,9 +1,16 @@
-name: Release JinraiFTPD
+name: CI & Release JinraiFTPD
 
 on:
   push:
+    branches:
+      - master
+      - main
     tags:
       - "v*"
+  pull_request:
+    branches:
+      - master
+      - main
   workflow_dispatch:
     inputs:
       version:
@@ -11,9 +18,119 @@ on:
         required: false
         default: ""
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
-  build-windows:
-    name: Build Windows (ZIP + Inno Setup)
+  quality-check:
+    name: Quality & Security Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Rust toolchain (fmt & clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Restore and build .NET solution (-warnaserror)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore JinraiFTPD.slnx
+          dotnet build JinraiFTPD.slnx -c Release --no-restore -warnaserror
+
+      - name: Check Rust formatting and Clippy warnings
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path rust/jinraiftpd-engine/Cargo.toml --check
+          cargo clippy --manifest-path rust/jinraiftpd-engine/Cargo.toml --all-targets -- -D warnings
+
+      - name: Check .NET NuGet vulnerabilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet list JinraiFTPD.slnx package --vulnerable --include-transitive --format json > dotnet-vuln.json
+          total_vulns="$(jq '[(.projects // [])[] | (.frameworks // [])[] | ((.topLevelPackages // [])[], (.transitivePackages // [])[]) | (.vulnerabilities // [])[]] | length' dotnet-vuln.json)"
+          high_crit="$(jq '[(.projects // [])[] | (.frameworks // [])[] | ((.topLevelPackages // [])[], (.transitivePackages // [])[]) | (.vulnerabilities // [])[] | select((.severity // "") | test("^(Critical|High)$"; "i"))] | length' dotnet-vuln.json)"
+
+          {
+            echo "### .NET NuGet Vulnerability Check"
+            echo "- Total advisories: ${total_vulns}"
+            echo "- Critical / High advisories: ${high_crit}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$total_vulns" -gt 0 ]]; then
+            jq -r '(.projects // [])[] | .path as $proj | (.frameworks // [])[] | ((.topLevelPackages // [])[], (.transitivePackages // [])[]) | . as $pkg | (.vulnerabilities // [])[] | "\($proj)\t\($pkg.id)\t\($pkg.resolvedVersion)\t\(.severity)\t\(.advisoryurl)"' dotnet-vuln.json | while IFS=$'\t' read -r proj pkg ver sev url; do
+              echo "::warning::NuGet vulnerability [$sev] $pkg $ver ($proj) - $url"
+            done
+          fi
+
+          if [[ "$high_crit" -gt 0 ]]; then
+            echo "Critical or High NuGet vulnerabilities detected ($high_crit)." >&2
+            exit 1
+          fi
+
+      - name: Check Rust crate vulnerabilities (cargo audit)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            AUDIT_URL="https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.21.2/cargo-audit-x86_64-unknown-linux-gnu-v0.21.2.tgz"
+            mkdir -p /tmp/cargo-audit-bin
+            if curl -fsSL "$AUDIT_URL" -o /tmp/cargo-audit.tgz && tar -xzf /tmp/cargo-audit.tgz -C /tmp/cargo-audit-bin; then
+              AUDIT_BIN="$(find /tmp/cargo-audit-bin -name cargo-audit -type f | head -n 1 || true)"
+              if [[ -n "$AUDIT_BIN" ]]; then
+                chmod +x "$AUDIT_BIN"
+                export PATH="$(dirname "$AUDIT_BIN"):$PATH"
+              fi
+            fi
+          fi
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            cargo install cargo-audit --locked
+          fi
+
+          audit_exit=0
+          cargo audit --file rust/jinraiftpd-engine/Cargo.lock --json > rust-audit.json || audit_exit=$?
+
+          if [[ ! -s rust-audit.json ]]; then
+            echo "cargo audit failed to produce JSON output (exit=$audit_exit)." >&2
+            exit 1
+          fi
+
+          vuln_count="$(jq '(.vulnerabilities.list // []) | length' rust-audit.json)"
+          warn_count="$(jq '[(.warnings // {}) | to_entries[] | .value[]] | length' rust-audit.json)"
+          high_crit_count="$(jq '[(.vulnerabilities.list // [])[] | select(((.advisory.cvss // "") | test("AV:N")) and ((.advisory.cvss // "") | test("(C:H|I:H|A:H)")))] | length' rust-audit.json)"
+
+          {
+            echo "### Rust Crate Security Check (cargo audit)"
+            echo "- Reported vulnerabilities: ${vuln_count}"
+            echo "- Critical / High (network-reachable) vulnerabilities: ${high_crit_count}"
+            echo "- Informational warnings (unmaintained/yanked/unsound): ${warn_count}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$vuln_count" -gt 0 ]]; then
+            jq -r '(.vulnerabilities.list // [])[] | "\(.advisory.id)\t\(.package.name)\t\(.package.version)\t\(.advisory.cvss // "N/A")\t\(.advisory.title)"' rust-audit.json | while IFS=$'\t' read -r id pkg ver cvss title; do
+              echo "::warning::RustSec $id ($pkg $ver, CVSS=$cvss): $title"
+            done
+          fi
+
+          if [[ "$high_crit_count" -gt 0 ]]; then
+            echo "Critical or High Rust crate vulnerabilities detected ($high_crit_count)." >&2
+            exit 1
+          fi
+
+  test:
+    name: Automated Tests (.NET + Rust)
+    needs: quality-check
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -27,8 +144,80 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Resolve release version
-        id: meta
+      - name: Build Rust engine and run Rust Release tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Restore and run .NET Unit & Integration tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet restore JinraiFTPD.slnx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test JinraiFTPD.slnx -c Release --no-restore --results-directory TestResults --logger "trx" -- xUnit.ParallelizeTestCollections=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish .NET test result summary
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $trxFiles = Get-ChildItem -Path "TestResults" -Filter "*.trx" -ErrorAction SilentlyContinue | Sort-Object Name
+          if (-not $trxFiles) {
+            "### .NET Test Results`nNo TRX files found." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            exit 0
+          }
+          $summary = New-Object System.Text.StringBuilder
+          [void]$summary.AppendLine("### .NET Test Results")
+          [void]$summary.AppendLine("| Test Suite | Total | Passed | Failed | Skipped |")
+          [void]$summary.AppendLine("| :--- | ---: | ---: | ---: | ---: |")
+          foreach ($f in $trxFiles) {
+            [xml]$doc = Get-Content -LiteralPath $f.FullName -Raw
+            $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+            $ns.AddNamespace("t", "http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
+            $counters = $doc.SelectSingleNode("//t:ResultSummary/t:Counters", $ns)
+            if ($counters) {
+              [void]$summary.AppendLine("| $($f.BaseName) | $($counters.total) | $($counters.passed) | $($counters.failed) | $($counters.notExecuted) |")
+            }
+          }
+          $summary.ToString() | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  build-and-package:
+    name: Build & Package (${{ matrix.platform }})
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+          - platform: linux
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Rust toolchain (Windows)
+        if: matrix.platform == 'windows'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve release version (Windows)
+        if: matrix.platform == 'windows'
+        id: meta_win
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -45,31 +234,19 @@ jobs:
           }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Build Rust engine and run Release tests
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo build --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build JinraiFTPD.slnx -c Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test JinraiFTPD.slnx -c Release --no-build -- xUnit.ParallelizeTestCollections=false
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Publish standard and single-file Windows packages
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          .\scripts\publish.ps1 -Runtime win-x64 -Version "${{ steps.meta.outputs.version }}" -SkipTests
+          .\scripts\publish.ps1 -Runtime win-x64 -Version "${{ steps.meta_win.outputs.version }}" -SkipTests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\scripts\publish.ps1 -Runtime win-x64 -Version "${{ steps.meta.outputs.version }}" -SkipTests -SingleFile
+          .\scripts\publish.ps1 -Runtime win-x64 -Version "${{ steps.meta_win.outputs.version }}" -SkipTests -SingleFile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Inno Setup installer
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -97,10 +274,11 @@ jobs:
           if (-not (Test-Path $iscc)) {
             throw "ISCC.exe not found after installation."
           }
-          & $iscc "/DAppVersion=${{ steps.meta.outputs.version }}" "installer\jinraiftpd.iss"
+          & $iscc "/DAppVersion=${{ steps.meta_win.outputs.version }}" "installer\jinraiftpd.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows artifacts
+        if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v7
         with:
           name: windows-artifacts
@@ -109,24 +287,14 @@ jobs:
             artifacts/*.exe
           if-no-files-found: error
 
-  build-linux:
-    name: Build Linux (tar.gz + DEB + RPM)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Setup Rust toolchain (musl)
+      - name: Setup Rust toolchain (Linux musl)
+        if: matrix.platform == 'linux'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
 
       - name: Install musl-tools and nFPM
+        if: matrix.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -138,8 +306,9 @@ jobs:
           rm -f /tmp/nfpm.deb
           nfpm --version
 
-      - name: Resolve release version
-        id: meta
+      - name: Resolve release version (Linux)
+        if: matrix.platform == 'linux'
+        id: meta_lin
         shell: bash
         run: |
           set -euo pipefail
@@ -159,10 +328,11 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Publish JinraiFTPD.Host (linux-x64 SingleFile) and Rust engine (musl)
+        if: matrix.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
-          VER="${{ steps.meta.outputs.version }}"
+          VER="${{ steps.meta_lin.outputs.version }}"
           rm -rf artifacts/linux-stage
           mkdir -p artifacts/linux-stage
 
@@ -197,6 +367,7 @@ jobs:
           APP_VERSION="${VER}" nfpm package -f packaging/nfpm.yaml -p rpm -t "artifacts/jinraiftpd-${VER}-1.x86_64.rpm"
 
       - name: Upload Linux artifacts
+        if: matrix.platform == 'linux'
         uses: actions/upload-artifact@v7
         with:
           name: linux-artifacts
@@ -206,29 +377,137 @@ jobs:
             artifacts/*.rpm
           if-no-files-found: error
 
-  publish-release:
-    name: Publish GitHub Release
-    needs: [build-windows, build-linux]
+  verify-release:
+    name: Pre-Release Verification
+    needs: build-and-package
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - name: Download all build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
+      - name: Checkout repository
+        uses: actions/checkout@v6
 
-      - name: Generate SHA256SUMS.txt
+      - name: Install rpm verification tools
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Download Windows and Linux artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*-artifacts"
+          path: dist
+          merge-multiple: true
+
+      - name: Verify versions, expected files, metadata, and SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VER_FILE="$(tr -d '[:space:]' < VERSION)"
+          CARGO_VER="$(sed -nE 's/^version = "([^"]+)"/\1/p' rust/jinraiftpd-engine/Cargo.toml | head -n 1)"
+          if [[ -z "$VER_FILE" || -z "$CARGO_VER" || "$VER_FILE" != "$CARGO_VER" ]]; then
+            echo "Version mismatch between VERSION ('$VER_FILE') and Cargo.toml ('$CARGO_VER')." >&2
+            exit 1
+          fi
+
+          INPUT_VER="${{ github.event.inputs.version }}"
+          INPUT_VER="${INPUT_VER#v}"
+          INPUT_VER="${INPUT_VER#V}"
+          VER="${INPUT_VER:-$VER_FILE}"
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VER="${{ github.ref_name }}"
+            TAG_VER="${TAG_VER#v}"
+            TAG_VER="${TAG_VER#V}"
+            if [[ "$TAG_VER" != "$VER_FILE" || "$TAG_VER" != "$CARGO_VER" ]]; then
+              echo "Git tag version ('$TAG_VER') does not match VERSION ('$VER_FILE') / Cargo.toml ('$CARGO_VER')." >&2
+              exit 1
+            fi
+            VER="$TAG_VER"
+          fi
+
+          expected_files=(
+            "JinraiFTPD-Setup-v${VER}.exe"
+            "jinraiftpd-server-win-x64-v${VER}.zip"
+            "jinraiftpd-desktop-win-x64-v${VER}.zip"
+            "jinraiftpd-server-win-x64-singlefile-v${VER}.zip"
+            "jinraiftpd-desktop-win-x64-singlefile-v${VER}.zip"
+            "jinraiftpd-server-linux-x64-v${VER}.tar.gz"
+            "jinraiftpd_${VER}_amd64.deb"
+            "jinraiftpd-${VER}-1.x86_64.rpm"
+          )
+
           cd dist
-          sha256sum *.zip *.exe *.tar.gz *.deb *.rpm > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          for f in "${expected_files[@]}"; do
+            if [[ ! -f "$f" ]]; then
+              echo "Missing expected release artifact: dist/$f" >&2
+              exit 1
+            fi
+            if [[ ! -s "$f" ]]; then
+              echo "Release artifact is empty (0 bytes): dist/$f" >&2
+              exit 1
+            fi
+          done
+
+          DEB_FILE="jinraiftpd_${VER}_amd64.deb"
+          RPM_FILE="jinraiftpd-${VER}-1.x86_64.rpm"
+
+          echo "=== DEB metadata ==="
+          dpkg-deb -I "$DEB_FILE"
+          DEB_VER="$(dpkg-deb -f "$DEB_FILE" Version)"
+          if [[ "$DEB_VER" != "$VER" ]]; then
+            echo "DEB version '$DEB_VER' does not match expected '$VER'." >&2
+            exit 1
+          fi
+
+          echo "=== RPM metadata ==="
+          rpm -qip "$RPM_FILE"
+          RPM_VER="$(rpm -qp --qf '%{VERSION}' "$RPM_FILE")"
+          if [[ "$RPM_VER" != "$VER" ]]; then
+            echo "RPM version '$RPM_VER' does not match expected '$VER'." >&2
+            exit 1
+          fi
+
+          LC_ALL=C sha256sum "${expected_files[@]}" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+          {
+            echo "### Pre-Release Verification Passed (v${VER})"
+            echo "- Version consistency: \`VERSION=$VER_FILE\`, \`Cargo.toml=$CARGO_VER\`, \`DEB=$DEB_VER\`, \`RPM=$RPM_VER\`"
+            echo ""
+            echo "| Artifact | Size (bytes) |"
+            echo "| :--- | ---: |"
+            for f in "${expected_files[@]}"; do
+              sz="$(wc -c < "$f" | tr -d '[:space:]')"
+              echo "| \`$f\` | $sz |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verified release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-release-dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: verify-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # environment: production-release  # 将来パブリック化時にコメント解除して承認ゲートを有効化
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: verified-release-dist
+          path: dist
 
       - name: Create GitHub Release on tag push
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -237,7 +516,7 @@ jobs:
           shopt -s nullglob
           files=(dist/*)
           if [[ ${#files[@]} -eq 0 ]]; then
-            echo "No release artifacts found in dist/" >&2
+            echo "No verified release artifacts found in dist/" >&2
             exit 1
           fi
           if [[ ! -f dist/SHA256SUMS.txt ]]; then
@@ -249,10 +528,11 @@ jobs:
             --repo "${{ github.repository }}"
             --generate-notes
           )
-          if [[ "${{ github.ref_name }}" == v0.* ]]; then
+          if [[ "${{ github.ref_name }}" == v0.9.* ]]; then
+            release_args+=(--title "${{ github.ref_name }} (RC)" --prerelease)
+          elif [[ "${{ github.ref_name }}" == v0.* ]]; then
             release_args+=(--title "${{ github.ref_name }} (Beta)" --prerelease)
           else
             release_args+=(--title "${{ github.ref_name }}")
           fi
           gh release create "${{ github.ref_name }}" "${files[@]}" "${release_args[@]}"
-
