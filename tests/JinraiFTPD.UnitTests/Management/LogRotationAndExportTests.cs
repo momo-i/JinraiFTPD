@@ -360,7 +360,7 @@ public sealed class LogRotationAndExportTests
 
             var runtimeInfo = new ManagementHostRuntimeInfo(
                 ProductName: "JinraiFTPD",
-                HostVersion: "0.2.2",
+                HostVersion: "0.2.3",
                 DataDirectory: Path.Combine(tempRoot, "ProgramDataStyle", "data"),
                 ServerStartedAtUtc: DateTimeOffset.UtcNow,
                 DefaultLogDirectory: serviceLogDir);

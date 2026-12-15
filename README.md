@@ -30,7 +30,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - **暗号化 + 圧縮バックアップ & リストア（`.jfbak`）**：GZip + PBKDF2 / AES-256-GCM、定期自動バックアップ、世代管理、保存先ドライブ使用率 80% 超過時の安全中断ガード
   - **イベント通知**：Discord / Slack / 汎用 JSON Webhook および SMTP（STARTTLS / SSL/TLS）通知
   - **自動 IP ブロック**：FTP・管理画面の連続ログイン失敗検知、CIDR ホワイトリスト、手動追加・解除
-  - **メンテナンスモード & グレースフル停止**：管理画面を維持したまま新規 FTP 接続を `421` 拒否し、進行中転送完了後に安全停止
+  - **メンテナンスモード & サーバー停止**：管理画面を維持したまま新規 FTP 接続を `421` 拒否し、進行中転送完了後に安全停止
   - **監査ログ & ログ保守**：SHA-256 ハッシュチェーンによる改ざん検証、CSV（UTF-8 BOM 付）/ JSON エクスポート、アクセス・システムログの保持日数管理・`.gz` 圧縮ローテーション
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
@@ -55,7 +55,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **Windows（インストーラー利用時）**：
   - **初回インストール**：カスタムウィザードで FTP / Implicit FTPS / 管理 Web UI / PASV ポートを設定でき、次画面遷移時に待受ポートの競合（Listen 状態・OS 予約ポート）を自動チェックします。Windows サービス登録および「Windows 起動時に自動起動し、インストール直後に開始する」が親子タスクで連動し、完了画面から設定した管理ポートの動的 URL で Web 管理 UI や Desktop アプリをそのまま起動できます。
   - **データ・ログ保存先**：インストーラー／Windows サービス（および `Program Files` 配下）稼働時は `C:\ProgramData\JinraiFTPD\data` および `C:\ProgramData\JinraiFTPD\logs` に分離保存されます（ポータブル ZIP 版は実行ディレクトリ配下の `./data` および `./logs` を使用）。
-  - **上書きバージョンアップ**：「更新」モードとして動作し、既存の設定（`server-config.json` / DB / 証明書）および登録済みのサービス・ファイアウォール・ショートカットは保護されます（既登録タスクはグレーアウトまたは自動スキップ）。更新前に稼働していたサービスは更新完了後に自動で安全に再起動されます。
+  - **上書き更新・再インストール・ダウングレード防止・アンインストール**：既存インストール検出時はバージョン比較を行い、上位バージョンは「更新」、同一バージョンは「再インストール」、下位バージョンへのダウングレードは警告表示のうえ中止します。更新／再インストール時は既存設定（`server-config.json` / DB / 証明書）および既登録タスクを保護し、更新前に稼働していたサービスは完了後に自動で再起動します。アンインストール後もデータ保護のため `C:\ProgramData\JinraiFTPD` は残され、完了時にフォルダ案内とエクスプローラー起動確認を表示します（アンインストール後の再インストール時は「インストール」として動作し既存設定を保護します）。
 - **Windows（ポータブル版）**：展開後に `JinraiFTPD.Host.exe setup` で初回ポート設定を行ってから起動するか、管理者権限のターミナルで以下を実行してサービス登録します（`--start-mode auto|manual` 指定可）。
   ```powershell
   .\JinraiFTPD.Host.exe setup
@@ -69,7 +69,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 
 ### 2. 管理画面への初回ログイン
 1. ウィザードで設定したポートを用いてブラウザから Web 管理 UI（既定：`https://localhost:8443`、Windows インストーラー完了画面からも起動可）へアクセスするか、`JinraiFTPD.Desktop`（`server-config.json` の管理ポートを自動追従）からローカルサーバーへ接続します。
-2. データディレクトリ配下（Windows サービス時は `C:\ProgramData\JinraiFTPD\data\bootstrap.token`、Linux パッケージ時は `/var/lib/jinraiftpd/bootstrap.token`、ポータブル時は `./data/bootstrap.token`）に生成されたワンタイムトークンを用いて初回ブートストラップを実施し、`SuperAdmin` アカウント・TOTP MFA・パスキー・仮想マウント・FTP ユーザーを作成してください。
+2. データディレクトリ配下（Windows サービス時は `C:\ProgramData\JinraiFTPD\data\bootstrap.token`、Linux パッケージ時は `/var/lib/jinraiftpd/bootstrap.token`、ポータブル時は `./data/bootstrap.token`）に生成されたワンタイムトークンを用いて初回セットアップを実施し、`SuperAdmin` アカウント・TOTP MFA・仮想マウント・FTP ユーザーを作成してください（パスキーは本番の接続先ドメイン確定後に、管理画面の「管理者 & 資格情報」から登録できます）。
 
 ## 開発ビルド & テスト
 
@@ -94,25 +94,25 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "0.2.2" -Runtime win-x64
+./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "0.2.2" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "0.2.2" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 0.2.2 --runtime linux-x64
+./scripts/publish.sh --version 0.2.3 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により Windows / Linux の全パッケージおよび `SHA256SUMS.txt` が自動ビルドされ、GitHub Releases へ公開されます（`v0.*` タグは自動的にプレリリース／Beta として公開）。
 
 ```powershell
-git tag v0.2.2
-git push origin v0.2.2
+git tag v0.2.3
+git push origin v0.2.3
 ```

@@ -61,7 +61,7 @@ public sealed class ZeroSslEabService : IDisposable
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.2");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.3");
         _ownsHttpClient = true;
     }
 
@@ -83,7 +83,7 @@ public sealed class ZeroSslEabService : IDisposable
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.2");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("JinraiFTPD-ZeroSSL-EAB/0.2.3");
         _ownsHttpClient = true;
     }
 

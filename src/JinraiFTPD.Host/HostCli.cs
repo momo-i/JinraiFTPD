@@ -887,7 +887,7 @@ public static class HostCli
 
         string appVersion = !string.IsNullOrWhiteSpace(infoVer)
             ? infoVer
-            : hostAssembly.GetName().Version?.ToString(3) ?? "0.2.2";
+            : hostAssembly.GetName().Version?.ToString(3) ?? "0.2.3";
 
         string resolvedEngine = RustEngineSupervisorService.ResolveExecutablePath(configuredEngineExecutablePath);
         string? engineVer = engineVersionResolver is not null

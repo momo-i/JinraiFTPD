@@ -86,7 +86,7 @@ public sealed class ReleasePackagingTests
         string repoRoot = FindRepoRoot();
 
         string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
-        publishPs1.Should().Contain("[string]$Version = \"0.2.2\"");
+        publishPs1.Should().Contain("[string]$Version = \"0.2.3\"");
         publishPs1.Should().Contain("[switch]$SingleFile");
         publishPs1.Should().Contain("-p:Version=$Version");
         publishPs1.Should().Contain("-p:PublishSingleFile=true");
@@ -94,15 +94,15 @@ public sealed class ReleasePackagingTests
             .Should().BeLessThan(publishPs1.IndexOf("dotnet test", StringComparison.Ordinal));
 
         string publishSh = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.sh"));
-        publishSh.Should().Contain("VERSION=\"0.2.2\"");
+        publishSh.Should().Contain("VERSION=\"0.2.3\"");
         publishSh.IndexOf("cargo build --release", StringComparison.Ordinal)
             .Should().BeLessThan(publishSh.IndexOf("dotnet test", StringComparison.Ordinal));
 
         string cargoToml = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "Cargo.toml"));
-        cargoToml.Should().Contain("version = \"0.2.2\"");
+        cargoToml.Should().Contain("version = \"0.2.3\"");
 
         string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
-        iss.Should().Contain("#define AppVersion \"0.2.2\"");
+        iss.Should().Contain("#define AppVersion \"0.2.3\"");
         iss.Should().Contain("WizardImageFile=assets\\wizard-banner.bmp");
         iss.Should().Contain("WizardSmallImageFile=assets\\wizard-small.bmp");
         iss.Should().Contain("WizardImageStretch=yes");
@@ -226,7 +226,7 @@ public sealed class ReleasePackagingTests
         Assert24BitBmp(Path.Combine(repoRoot, "installer", "assets", "wizard-small.bmp"), expectedWidth: 110, expectedHeight: 110);
 
         string readme = File.ReadAllText(Path.Combine(repoRoot, "README.md"));
-        readme.Should().Contain("0.2.2");
+        readme.Should().Contain("0.2.3");
         readme.Should().Contain(@"C:\ProgramData\JinraiFTPD\data");
         readme.Should().Contain("sudo /opt/jinraiftpd/JinraiFTPD.Host setup");
     }

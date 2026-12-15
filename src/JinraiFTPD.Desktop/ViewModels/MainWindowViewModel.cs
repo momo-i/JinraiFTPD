@@ -11433,7 +11433,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
         }
 
-        return asm.GetName().Version?.ToString(3) ?? "0.2.2";
+        return asm.GetName().Version?.ToString(3) ?? "0.2.3";
     }
 
     /// <summary>
