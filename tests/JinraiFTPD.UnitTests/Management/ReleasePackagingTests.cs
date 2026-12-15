@@ -108,6 +108,15 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("WizardImageStretch=yes");
         iss.Should().Contain("IsExistingInstall");
         iss.Should().NotContain("Result := ExistingServerConfigFound");
+        iss.Should().Contain("GetInstalledVersion");
+        iss.Should().Contain("CompareInstallVersions");
+        iss.Should().Contain("StrToVersion");
+        iss.Should().Contain("ComparePackedVersion");
+        iss.Should().Contain("InitializeSetup");
+        iss.Should().Contain("VER_CMP_DOWNGRADE");
+        iss.Should().Contain("ダウングレードはできません");
+        iss.Should().Contain("再インストール(&R)");
+        iss.Should().Contain("&Reinstall");
         iss.Should().Contain("HasExistingService");
         iss.Should().Contain("HasExistingFirewall");
         iss.Should().Contain("HasExistingShortcut");

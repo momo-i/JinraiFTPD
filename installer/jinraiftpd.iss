@@ -149,6 +149,10 @@ const
   SERVICE_START_PENDING = $00000002;
   SERVICE_STOP_PENDING = $00000003;
   SERVICE_RUNNING = $00000004;
+  VER_CMP_UNKNOWN = -99;
+  VER_CMP_DOWNGRADE = -1;
+  VER_CMP_SAME = 0;
+  VER_CMP_UPGRADE = 1;
 
 type
   TServiceStatus = record
@@ -168,6 +172,8 @@ var
   CachedHasExistingService: Boolean;
   CachedHasExistingFirewall: Boolean;
   CachedHasExistingShortcut: Boolean;
+  CachedInstalledVersion: string;
+  CachedVersionCompareResult: Integer;
   ServiceWasRunningBeforeInstall: Boolean;
   SelectedFtpPort: Integer;
   SelectedFtpsPort: Integer;
@@ -446,6 +452,109 @@ begin
     or FileExists(ExpandConstant('{userdesktop}\JinraiFTPD Management Console.lnk'));
 end;
 
+function NormalizeVersionString(const Raw: string): string;
+var
+  S: string;
+  DashPos: Integer;
+  PlusPos: Integer;
+begin
+  S := Trim(Raw);
+  if (Length(S) > 0) and ((S[1] = 'v') or (S[1] = 'V')) then
+  begin
+    Delete(S, 1, 1);
+    S := Trim(S);
+  end;
+
+  DashPos := Pos('-', S);
+  if DashPos > 0 then
+    S := Copy(S, 1, DashPos - 1);
+
+  PlusPos := Pos('+', S);
+  if PlusPos > 0 then
+    S := Copy(S, 1, PlusPos - 1);
+
+  Result := Trim(S);
+end;
+
+function GetInstalledVersion: string;
+var
+  RawVer: string;
+  ExePath: string;
+begin
+  Result := '';
+  if RegQueryStringValue(
+    HKLM,
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7D5A8E2-6C4E-4B1B-9F2D-8A3F1C5E7D90}_is1',
+    'DisplayVersion',
+    RawVer) then
+  begin
+    Result := NormalizeVersionString(RawVer);
+    if Result <> '' then
+      Exit;
+  end;
+
+  ExePath := ExpandConstant('{autopf}\JinraiFTPD\JinraiFTPD.Host.exe');
+  if FileExists(ExePath) and GetVersionNumbersString(ExePath, RawVer) then
+  begin
+    Result := NormalizeVersionString(RawVer);
+  end;
+end;
+
+function CompareInstallVersions(const NewVer, InstalledVer: string): Integer;
+var
+  NormNew: string;
+  NormInstalled: string;
+  NewPacked: Int64;
+  InstalledPacked: Int64;
+  Cmp: Integer;
+begin
+  Result := VER_CMP_UNKNOWN;
+  NormNew := NormalizeVersionString(NewVer);
+  NormInstalled := NormalizeVersionString(InstalledVer);
+  if (NormNew = '') or (NormInstalled = '') then
+    Exit;
+
+  if not StrToVersion(NormNew, NewPacked) then
+    Exit;
+  if not StrToVersion(NormInstalled, InstalledPacked) then
+    Exit;
+
+  Cmp := ComparePackedVersion(NewPacked, InstalledPacked);
+  if Cmp < 0 then
+    Result := VER_CMP_DOWNGRADE
+  else if Cmp = 0 then
+    Result := VER_CMP_SAME
+  else
+    Result := VER_CMP_UPGRADE;
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Msg: string;
+begin
+  Result := True;
+  CachedInstalledVersion := GetInstalledVersion;
+  CachedVersionCompareResult := CompareInstallVersions('{#AppVersion}', CachedInstalledVersion);
+
+  if CachedVersionCompareResult = VER_CMP_DOWNGRADE then
+  begin
+    if not WizardSilent then
+    begin
+      if ActiveLanguage = 'english' then
+        Msg :=
+          'A newer version of JinraiFTPD (v' + CachedInstalledVersion + ') is already installed. Downgrading to v{#AppVersion} is not supported.' + #13#10 + #13#10 +
+          'To install an older version, please uninstall the current version first.'
+      else
+        Msg :=
+          'より新しいバージョンの JinraiFTPD (v' + CachedInstalledVersion + ') がすでにインストールされているため、v{#AppVersion} へのダウングレードはできません。' + #13#10 + #13#10 +
+          '古いバージョンをインストールする場合は、先に現在のバージョンをアンインストールしてください。';
+
+      MsgBox(Msg, mbError, MB_OK);
+    end;
+    Result := False;
+  end;
+end;
+
 function DetectExistingInstall: Boolean;
 begin
   Result := RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7D5A8E2-6C4E-4B1B-9F2D-8A3F1C5E7D90}_is1')
@@ -576,6 +685,10 @@ begin
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
+var
+  InstalledVer: string;
+  FallbackVer: string;
+  VerCmp: Integer;
 begin
   if CurPageID = wpSelectTasks then
   begin
@@ -587,24 +700,63 @@ begin
   begin
     if IsExistingInstall then
     begin
-      if ActiveLanguage = 'english' then
+      InstalledVer := CachedInstalledVersion;
+      VerCmp := CachedVersionCompareResult;
+      if (VerCmp = VER_CMP_UNKNOWN) and (WizardForm <> nil) then
       begin
-        WizardForm.NextButton.Caption := '&Update';
-        WizardForm.PageNameLabel.Caption := 'Ready to Update';
-        WizardForm.PageDescriptionLabel.Caption := 'Setup is now ready to update JinraiFTPD on your computer.';
-        WizardForm.ReadyLabel.Caption := 'Existing configuration, database, and certificates will be preserved. Click Update to overwrite the existing installation.';
+        if GetVersionNumbersString(AddBackslash(WizardDirValue) + 'JinraiFTPD.Host.exe', FallbackVer) then
+        begin
+          InstalledVer := NormalizeVersionString(FallbackVer);
+          VerCmp := CompareInstallVersions('{#AppVersion}', InstalledVer);
+        end;
+      end;
+
+      if VerCmp = VER_CMP_SAME then
+      begin
+        if ActiveLanguage = 'english' then
+        begin
+          WizardForm.NextButton.Caption := '&Reinstall';
+          WizardForm.PageNameLabel.Caption := 'Ready to Reinstall';
+          WizardForm.PageDescriptionLabel.Caption := 'The same version (v{#AppVersion}) is already installed. Setup is ready to reinstall (repair) JinraiFTPD.';
+          WizardForm.ReadyLabel.Caption := 'Existing configuration, database, certificates, and registered tasks will be preserved. Click Reinstall to repair the existing installation.';
+        end
+        else
+        begin
+          WizardForm.NextButton.Caption := '再インストール(&R)';
+          WizardForm.PageNameLabel.Caption := '再インストールの準備完了';
+          WizardForm.PageDescriptionLabel.Caption := 'すでに同じバージョン (v{#AppVersion}) がインストールされています。再インストール(修復)を行う準備が整いました。';
+          WizardForm.ReadyLabel.Caption := '既存の設定・データベース・証明書・登録済みタスクは保持されます。「再インストール」をクリックすると実行ファイルの修復・再配置を開始します。';
+        end;
       end
       else
       begin
-        WizardForm.NextButton.Caption := '更新(&U)';
-        WizardForm.PageNameLabel.Caption := '更新の準備完了';
-        WizardForm.PageDescriptionLabel.Caption := 'JinraiFTPD を最新バージョンへ上書き更新する準備が整いました。';
-        WizardForm.ReadyLabel.Caption := '既存の設定・データベース・証明書・登録済みタスクは保持されます。「更新」をクリックすると上書き更新を開始します。';
+        if ActiveLanguage = 'english' then
+        begin
+          WizardForm.NextButton.Caption := '&Update';
+          WizardForm.PageNameLabel.Caption := 'Ready to Update';
+          if InstalledVer <> '' then
+            WizardForm.PageDescriptionLabel.Caption := 'Setup is now ready to update JinraiFTPD on your computer (v' + InstalledVer + ' -> v{#AppVersion}).'
+          else
+            WizardForm.PageDescriptionLabel.Caption := 'Setup is now ready to update JinraiFTPD on your computer.';
+          WizardForm.ReadyLabel.Caption := 'Existing configuration, database, and certificates will be preserved. Click Update to overwrite the existing installation.';
+        end
+        else
+        begin
+          WizardForm.NextButton.Caption := '更新(&U)';
+          WizardForm.PageNameLabel.Caption := '更新の準備完了';
+          if InstalledVer <> '' then
+            WizardForm.PageDescriptionLabel.Caption := 'JinraiFTPD (v' + InstalledVer + ' → v{#AppVersion}) へ上書き更新する準備が整いました。'
+          else
+            WizardForm.PageDescriptionLabel.Caption := 'JinraiFTPD を最新バージョンへ上書き更新する準備が整いました。';
+          WizardForm.ReadyLabel.Caption := '既存の設定・データベース・証明書・登録済みタスクは保持されます。「更新」をクリックすると上書き更新を開始します。';
+        end;
       end;
     end
     else
     begin
       WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+      WizardForm.PageNameLabel.Caption := SetupMessage(msgWizardReady);
+      WizardForm.PageDescriptionLabel.Caption := FmtMessage(SetupMessage(msgReadyLabel1), ['JinraiFTPD']);
     end;
   end;
 end;
