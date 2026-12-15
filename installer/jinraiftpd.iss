@@ -174,6 +174,8 @@ var
   CachedHasExistingService: Boolean;
   CachedHasExistingFirewall: Boolean;
   CachedHasExistingShortcut: Boolean;
+  CachedIsWindowsFirewallAvailable: Boolean;
+  CachedExternalFirewallName: string;
   CachedInstalledVersion: string;
   CachedVersionCompareResult: Integer;
   ServiceWasRunningBeforeInstall: Boolean;
@@ -354,24 +356,14 @@ begin
   Result := True;
 end;
 
-function ReadManagementPortFromServerConfig: Integer;
+function ReadPortFromServerConfigText(const TextLower, JsonKey: string; const DefaultPort: Integer): Integer;
 var
-  CfgPath: string;
-  RawAnsi: AnsiString;
-  TextLower: string;
   KeyPos, ColonPos, NumStart, NumEnd: Integer;
   NumStr: string;
   Parsed: Integer;
 begin
-  Result := 8443;
-  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
-  if not FileExists(CfgPath) then
-    Exit;
-  if not LoadStringFromFile(CfgPath, RawAnsi) then
-    Exit;
-
-  TextLower := Lowercase(String(RawAnsi));
-  KeyPos := Pos('"managementport"', TextLower);
+  Result := DefaultPort;
+  KeyPos := Pos('"' + Lowercase(JsonKey) + '"', TextLower);
   if KeyPos <= 0 then
     Exit;
 
@@ -392,6 +384,51 @@ begin
     NumStr := Copy(TextLower, NumStart, NumEnd - NumStart);
     if TryParsePortString(NumStr, Parsed) then
       Result := Parsed;
+  end;
+end;
+
+function ReadManagementPortFromServerConfig: Integer;
+var
+  CfgPath: string;
+  RawAnsi: AnsiString;
+begin
+  Result := 8443;
+  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  if not FileExists(CfgPath) then
+    Exit;
+  if not LoadStringFromFile(CfgPath, RawAnsi) then
+    Exit;
+
+  Result := ReadPortFromServerConfigText(Lowercase(String(RawAnsi)), 'managementport', 8443);
+end;
+
+procedure LoadPortsFromServerConfig;
+var
+  CfgPath: string;
+  RawAnsi: AnsiString;
+  TextLower: string;
+  FtpP, FtpsP, MgmtP, PasvMinP, PasvMaxP: Integer;
+begin
+  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  if not FileExists(CfgPath) then
+    Exit;
+  if not LoadStringFromFile(CfgPath, RawAnsi) then
+    Exit;
+
+  TextLower := Lowercase(String(RawAnsi));
+  FtpP := ReadPortFromServerConfigText(TextLower, 'ftpport', SelectedFtpPort);
+  FtpsP := ReadPortFromServerConfigText(TextLower, 'implicitftpsport', SelectedFtpsPort);
+  MgmtP := ReadPortFromServerConfigText(TextLower, 'managementport', SelectedMgmtPort);
+  PasvMinP := ReadPortFromServerConfigText(TextLower, 'pasvminport', SelectedPasvMin);
+  PasvMaxP := ReadPortFromServerConfigText(TextLower, 'pasvmaxport', SelectedPasvMax);
+
+  SelectedFtpPort := FtpP;
+  SelectedFtpsPort := FtpsP;
+  SelectedMgmtPort := MgmtP;
+  if PasvMinP <= PasvMaxP then
+  begin
+    SelectedPasvMin := PasvMinP;
+    SelectedPasvMax := PasvMaxP;
   end;
 end;
 
@@ -445,6 +482,56 @@ begin
   begin
     if ResultCodePassive = 0 then
       Result := True;
+  end;
+end;
+
+function DetectExternalFirewallProduct: string;
+var
+  WbemLocator: Variant;
+  WbemServices: Variant;
+  FWProducts: Variant;
+  FWProduct: Variant;
+  I: Integer;
+  Count: Integer;
+  StateVar: Variant;
+  StateVal: Integer;
+  NameVar: Variant;
+  DisplayName: string;
+  LowerName: string;
+begin
+  Result := '';
+  try
+    WbemLocator := CreateOleObject('WbemScripting.SWbemLocator');
+    WbemServices := WbemLocator.ConnectServer('.', 'root\SecurityCenter2');
+    FWProducts := WbemServices.ExecQuery('SELECT displayName, productState FROM FirewallProduct');
+    Count := FWProducts.Count;
+    for I := 0 to Count - 1 do
+    begin
+      FWProduct := FWProducts.ItemIndex(I);
+      StateVar := FWProduct.productState;
+      NameVar := FWProduct.displayName;
+      if (not VarIsNull(StateVar)) and (not VarIsEmpty(StateVar)) and
+         (not VarIsNull(NameVar)) and (not VarIsEmpty(NameVar)) then
+      begin
+        StateVal := StateVar;
+        if ((StateVal shr 12) and $0F) = $01 then
+        begin
+          DisplayName := Trim(String(NameVar));
+          LowerName := Lowercase(DisplayName);
+          if (DisplayName <> '') and
+             (Pos('windows defender', LowerName) = 0) and
+             (Pos('microsoft defender', LowerName) = 0) and
+             (Pos('windows firewall', LowerName) = 0) then
+          begin
+            Result := DisplayName;
+            Exit;
+          end;
+        end;
+      end;
+    end;
+  except
+    // Windows Server 等 root\SecurityCenter2 非対応環境では未検知として安全にフォールバック
+    Result := '';
   end;
 end;
 
@@ -587,10 +674,15 @@ begin
   Result := CachedHasExistingShortcut;
 end;
 
+function IsWindowsFirewallAvailable: Boolean;
+begin
+  Result := CachedIsWindowsFirewallAvailable;
+end;
+
 function AreAllApplicableTasksExisting: Boolean;
 begin
   Result := HasExistingService
-    and HasExistingFirewall
+    and (HasExistingFirewall or (not IsWindowsFirewallAvailable))
     and ((not WizardIsComponentSelected('desktop')) or HasExistingShortcut);
 end;
 
@@ -609,11 +701,16 @@ begin
   ExistingServerConfigFound := FileExists(CfgPath);
   if ExistingServerConfigFound then
   begin
-    SelectedMgmtPort := ReadManagementPortFromServerConfig;
+    LoadPortsFromServerConfig;
   end;
 
   CachedHasExistingService := DetectExistingService;
-  CachedHasExistingFirewall := DetectExistingFirewall;
+  CachedExternalFirewallName := DetectExternalFirewallProduct;
+  CachedIsWindowsFirewallAvailable := IsJinraiServiceRunning('MpsSvc') and (CachedExternalFirewallName = '');
+  if CachedIsWindowsFirewallAvailable then
+    CachedHasExistingFirewall := DetectExistingFirewall
+  else
+    CachedHasExistingFirewall := False;
   CachedHasExistingShortcut := DetectExistingShortcut;
   CachedIsExistingInstall := DetectExistingInstall;
 
@@ -658,7 +755,26 @@ begin
       WizardForm.TasksList.Checked[I] := False;
       WizardForm.TasksList.ItemEnabled[I] := False;
     end
-    else if HasExistingFirewall and (CaptionText = FwCaption) then
+    else if (not IsWindowsFirewallAvailable) and (Pos(FwCaption, CaptionText) = 1) then
+    begin
+      WizardForm.TasksList.Checked[I] := False;
+      WizardForm.TasksList.ItemEnabled[I] := False;
+      if ActiveLanguage = 'english' then
+      begin
+        if CachedExternalFirewallName <> '' then
+          WizardForm.TasksList.ItemCaption[I] := FwCaption + ' (Managed by ' + CachedExternalFirewallName + ' — manual configuration required)'
+        else
+          WizardForm.TasksList.ItemCaption[I] := FwCaption + ' (Windows Firewall is disabled — manual configuration required)';
+      end
+      else
+      begin
+        if CachedExternalFirewallName <> '' then
+          WizardForm.TasksList.ItemCaption[I] := FwCaption + ' (' + CachedExternalFirewallName + ' で管理中のため手動設定が必要)'
+        else
+          WizardForm.TasksList.ItemCaption[I] := FwCaption + ' (Windows ファイアウォール無効のため手動設定が必要)';
+      end;
+    end
+    else if HasExistingFirewall and (Pos(FwCaption, CaptionText) = 1) then
     begin
       WizardForm.TasksList.Checked[I] := False;
       WizardForm.TasksList.ItemEnabled[I] := False;
@@ -866,7 +982,7 @@ end;
 
 function ShouldConfigureFirewall: Boolean;
 begin
-  Result := (not HasExistingFirewall) and WizardIsTaskSelected('firewall');
+  Result := IsWindowsFirewallAvailable and (not HasExistingFirewall) and WizardIsTaskSelected('firewall');
 end;
 
 function ShouldCreateDesktopShortcut: Boolean;
@@ -925,6 +1041,86 @@ begin
   if (Port < 1) or (Port > 65535) then
     Port := 8443;
   Result := 'https://localhost:' + IntToStr(Port) + '/';
+end;
+
+function AppendReadyMemoSection(const Current, Section, NewLine: string): string;
+begin
+  if Section = '' then
+  begin
+    Result := Current;
+    Exit;
+  end;
+
+  if Current <> '' then
+    Result := Current + NewLine + NewLine + Section
+  else
+    Result := Section;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  Notice: string;
+  PortsLine: string;
+begin
+  Result := '';
+  Result := AppendReadyMemoSection(Result, MemoUserInfoInfo, NewLine);
+  Result := AppendReadyMemoSection(Result, MemoDirInfo, NewLine);
+  Result := AppendReadyMemoSection(Result, MemoTypeInfo, NewLine);
+  Result := AppendReadyMemoSection(Result, MemoComponentsInfo, NewLine);
+  Result := AppendReadyMemoSection(Result, MemoGroupInfo, NewLine);
+  Result := AppendReadyMemoSection(Result, MemoTasksInfo, NewLine);
+
+  if not IsWindowsFirewallAvailable then
+  begin
+    if ActiveLanguage = 'english' then
+    begin
+      PortsLine :=
+        Space + Space + 'FTP Control: ' + IntToStr(SelectedFtpPort) +
+        ' / Implicit FTPS: ' + IntToStr(SelectedFtpsPort) +
+        ' / PASV Range: ' + IntToStr(SelectedPasvMin) + '-' + IntToStr(SelectedPasvMax);
+      if CachedExternalFirewallName <> '' then
+      begin
+        Notice :=
+          '[Firewall Configuration Notice]' + NewLine +
+          Space + 'Firewall is managed by third-party security software (' + CachedExternalFirewallName + '), so automatic Windows Firewall configuration will be skipped.' + NewLine +
+          Space + 'To allow external connections, please manually open the following TCP ports in your security software:' + NewLine +
+          PortsLine;
+      end
+      else
+      begin
+        Notice :=
+          '[Firewall Configuration Notice]' + NewLine +
+          Space + 'Windows Firewall is disabled, so automatic Windows Firewall configuration will be skipped.' + NewLine +
+          Space + 'To allow external connections, please manually open the following TCP ports in your security software or firewall:' + NewLine +
+          PortsLine;
+      end;
+    end
+    else
+    begin
+      PortsLine :=
+        Space + Space + 'FTP 制御: ' + IntToStr(SelectedFtpPort) +
+        ' / Implicit FTPS: ' + IntToStr(SelectedFtpsPort) +
+        ' / PASV 範囲: ' + IntToStr(SelectedPasvMin) + '-' + IntToStr(SelectedPasvMax);
+      if CachedExternalFirewallName <> '' then
+      begin
+        Notice :=
+          '[ファイアウォール設定に関する注意]' + NewLine +
+          Space + '外部セキュリティソフト (' + CachedExternalFirewallName + ') で管理されているため、Windows ファイアウォールの自動設定はスキップされます。' + NewLine +
+          Space + '外部から接続する場合は、セキュリティソフト側で以下の TCP ポートを手動許可してください:' + NewLine +
+          PortsLine;
+      end
+      else
+      begin
+        Notice :=
+          '[ファイアウォール設定に関する注意]' + NewLine +
+          Space + 'Windows ファイアウォールが無効のため、Windows ファイアウォールの自動設定はスキップされます。' + NewLine +
+          Space + '外部から接続する場合は、セキュリティソフトまたはファイアウォール側で以下の TCP ポートを手動許可してください:' + NewLine +
+          PortsLine;
+      end;
+    end;
+
+    Result := AppendReadyMemoSection(Result, Notice, NewLine);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

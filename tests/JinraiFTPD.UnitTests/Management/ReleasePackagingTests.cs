@@ -192,6 +192,18 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("postinstall shellexec skipifsilent");
         iss.Should().Contain("postinstall nowait skipifsilent unchecked");
         iss.Should().Contain("server-config.json");
+        iss.Should().Contain("CachedIsWindowsFirewallAvailable");
+        iss.Should().Contain("CachedExternalFirewallName");
+        iss.Should().Contain("DetectExternalFirewallProduct");
+        iss.Should().Contain("IsJinraiServiceRunning('MpsSvc')");
+        iss.Should().Contain(@"root\SecurityCenter2");
+        iss.Should().Contain("SELECT displayName, productState FROM FirewallProduct");
+        iss.Should().Contain("IsWindowsFirewallAvailable");
+        iss.Should().Contain("ShouldConfigureFirewall");
+        iss.Should().Contain("LoadPortsFromServerConfig");
+        iss.Should().Contain("UpdateReadyMemo");
+        iss.Should().Contain("[ファイアウォール設定に関する注意]");
+        iss.Should().Contain("[Firewall Configuration Notice]");
 
         string postinstall = File.ReadAllText(Path.Combine(repoRoot, "packaging", "scripts", "postinstall.sh"));
         postinstall.Should().Contain("useradd -r -M -g jinraiftpd -d /var/lib/jinraiftpd -s /usr/sbin/nologin jinraiftpd");
