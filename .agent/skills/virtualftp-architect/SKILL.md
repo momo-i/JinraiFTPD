@@ -46,6 +46,7 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | C# (.NET 10 / EF Core / ASP.NET Core / Avalonia) コーディング規約 | `references/07_coding_standards_csharp.md` | 詳細設計 第7.1節 |
 | Rust (tokio / tonic / rustls) コーディング規約 | `references/08_coding_standards_rust.md` | 詳細設計 第7.2節 |
 | 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
+| モジュール拡張（`IJinraiModule` / `IFtpEventHook`）・プロセス外プラグイン基盤（v1.1 以降） | `references/10_module_plugin_design.md` | モジュール・プラグイン拡張設計書 v1.0 (Draft) |
 
 ---
 
