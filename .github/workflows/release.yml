@@ -79,25 +79,13 @@ jobs:
             exit 1
           fi
 
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
       - name: Check Rust crate vulnerabilities (cargo audit)
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v cargo-audit >/dev/null 2>&1; then
-            AUDIT_URL="https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.21.2/cargo-audit-x86_64-unknown-linux-gnu-v0.21.2.tgz"
-            mkdir -p /tmp/cargo-audit-bin
-            if curl -fsSL "$AUDIT_URL" -o /tmp/cargo-audit.tgz && tar -xzf /tmp/cargo-audit.tgz -C /tmp/cargo-audit-bin; then
-              AUDIT_BIN="$(find /tmp/cargo-audit-bin -name cargo-audit -type f | head -n 1 || true)"
-              if [[ -n "$AUDIT_BIN" ]]; then
-                chmod +x "$AUDIT_BIN"
-                export PATH="$(dirname "$AUDIT_BIN"):$PATH"
-              fi
-            fi
-          fi
-          if ! command -v cargo-audit >/dev/null 2>&1; then
-            cargo install cargo-audit --locked
-          fi
-
           audit_exit=0
           cargo audit --file rust/jinraiftpd-engine/Cargo.lock --json > rust-audit.json || audit_exit=$?
 
@@ -293,18 +281,17 @@ jobs:
         with:
           targets: x86_64-unknown-linux-musl
 
-      - name: Install musl-tools and nFPM
+      - name: Install musl-tools
         if: matrix.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y musl-tools
-          NFPM_VERSION="2.41.3"
-          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb" -o /tmp/nfpm.deb
-          sudo dpkg -i /tmp/nfpm.deb
-          rm -f /tmp/nfpm.deb
-          nfpm --version
+
+      - name: Install nFPM
+        if: matrix.platform == 'linux'
+        uses: taiki-e/install-action@nfpm
 
       - name: Resolve release version (Linux)
         if: matrix.platform == 'linux'

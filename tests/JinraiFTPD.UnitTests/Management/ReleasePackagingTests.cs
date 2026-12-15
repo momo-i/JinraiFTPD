@@ -251,6 +251,9 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("cargo fmt --manifest-path rust/jinraiftpd-engine/Cargo.toml --check");
         workflow.Should().Contain("cargo clippy --manifest-path rust/jinraiftpd-engine/Cargo.toml --all-targets -- -D warnings");
         workflow.Should().Contain("--vulnerable --include-transitive");
+        workflow.Should().Contain("taiki-e/install-action@cargo-audit");
+        workflow.Should().Contain("taiki-e/install-action@nfpm");
+        workflow.Should().NotContain("NFPM_VERSION=");
         workflow.Should().Contain("cargo audit");
         workflow.Should().Contain("x86_64-unknown-linux-musl");
         workflow.Should().Contain("dpkg-deb -I");
