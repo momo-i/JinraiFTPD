@@ -107,6 +107,7 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("WizardSmallImageFile=assets\\wizard-small.bmp");
         iss.Should().Contain("WizardImageStretch=yes");
         iss.Should().Contain("IsExistingInstall");
+        iss.Should().NotContain("Result := ExistingServerConfigFound");
         iss.Should().Contain("HasExistingService");
         iss.Should().Contain("HasExistingFirewall");
         iss.Should().Contain("HasExistingShortcut");
