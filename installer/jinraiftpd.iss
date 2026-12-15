@@ -3,7 +3,7 @@
 ; 機能概要   : JinraiFTPD Windows x64 用 Inno Setup 6 インストーラースクリプト
 ; 作成者     : momo-i
 ; 作成日     : 2026-12-14
-; 更新日     : 2026-12-14
+; 更新日     : 2026-12-15
 ; ============================================================================
 
 #ifndef AppVersion
@@ -785,9 +785,37 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: string;
+  Msg: string;
+  ErrorCode: Integer;
 begin
   if CurUninstallStep = usUninstall then
   begin
     StopAndTerminateJinraiProcesses(True);
+  end
+  else if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
+  begin
+    DataDir := ExpandConstant('{commonappdata}\JinraiFTPD');
+    if DirExists(DataDir) then
+    begin
+      if ActiveLanguage = 'english' then
+        Msg :=
+          'JinraiFTPD has been uninstalled.' + #13#10 + #13#10 +
+          'Configuration, database, and log files (' + DataDir + ') were preserved to protect your data.' + #13#10 +
+          'To completely remove JinraiFTPD, please delete this folder manually.' + #13#10 + #13#10 +
+          'Would you like to open the data folder in File Explorer now?'
+      else
+        Msg :=
+          'JinraiFTPD のアンインストールが完了しました。' + #13#10 + #13#10 +
+          '設定・データベース・ログ(' + DataDir + ')はデータ保護のため残されています。' + #13#10 +
+          '完全に削除する場合は、このフォルダを手動で削除してください。' + #13#10 + #13#10 +
+          '今すぐデータフォルダをエクスプローラーで開きますか？';
+
+      if MsgBox(Msg, mbConfirmation, MB_YESNO) = IDYES then
+      begin
+        ShellExec('open', 'explorer.exe', '"' + DataDir + '"', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+      end;
+    end;
   end;
 end;

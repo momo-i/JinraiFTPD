@@ -127,6 +127,12 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("PrepareToInstall");
         iss.Should().Contain("CurUninstallStepChanged");
         iss.Should().Contain("usUninstall");
+        iss.Should().Contain("usPostUninstall");
+        iss.Should().Contain("not UninstallSilent");
+        iss.Should().Contain("ExpandConstant('{commonappdata}\\JinraiFTPD')");
+        iss.Should().Contain("DirExists(DataDir)");
+        iss.Should().Contain("MsgBox(Msg, mbConfirmation, MB_YESNO) = IDYES");
+        iss.Should().Contain("ShellExec('open', 'explorer.exe', '\"' + DataDir + '\"', '', SW_SHOWNORMAL, ewNoWait, ErrorCode)");
         iss.Should().Contain("StopAndTerminateJinraiProcesses");
         iss.Should().Contain("KillResidualProcess('JinraiFTPD.Host.exe')");
         iss.Should().Contain("KillResidualProcess('jinraiftpd-engine.exe')");
