@@ -94,25 +94,25 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64
+./scripts/publish.ps1 -Version "0.2.4" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "0.2.4" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "0.2.4" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 0.2.3 --runtime linux-x64
+./scripts/publish.sh --version 0.2.4 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
 Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which automatically builds all Windows and Linux packages along with `SHA256SUMS.txt` and publishes them to GitHub Releases (`v0.*` tags are automatically published as Pre-release / Beta).
 
 ```powershell
-git tag v0.2.3
-git push origin v0.2.3
+git tag v0.2.4
+git push origin v0.2.4
 ```

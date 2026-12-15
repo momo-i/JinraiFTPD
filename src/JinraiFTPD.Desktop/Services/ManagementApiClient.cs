@@ -1298,7 +1298,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         };
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "JinraiFTPD");
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Jinrai-Client", "Desktop");
-        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.2.3");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JinraiFTPD-Desktop/0.2.4");
         return new ManagementApiClient(http);
     }
 

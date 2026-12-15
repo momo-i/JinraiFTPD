@@ -172,7 +172,7 @@ public static class BackupEncryptionService
         byte[] passBytes = Encoding.UTF8.GetBytes(passphrase);
         byte[] key = new byte[KeySizeBytes];
 
-        string cleanAppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.2.3" : appVersion.Trim();
+        string cleanAppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.2.4" : appVersion.Trim();
         byte[] aad = BuildAssociatedData(
             CurrentFormatVersion,
             cleanAppVersion,
