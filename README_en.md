@@ -1,0 +1,118 @@
+# JinraiFTPD
+
+> [!NOTE]
+> **About AI-Driven Development**
+> JinraiFTPD is a project built from scratch where requirements definition, design, and implementation instructions were formulated with **Gemini**, and **Antigravity** implemented the code, tests, and build pipelines based on those instructions.
+
+A native Windows / Linux **C# (.NET 10) + Rust hybrid FTP / FTPS server** with a cross-platform management console (embedded Web UI / Avalonia Desktop GUI).
+
+## Architecture Overview
+
+The untrusted edge handling network input (Rust) and the trust boundary handling authentication, authorization, VFS, and persistence (C#) are isolated at the OS process level, communicating via local-only gRPC (Windows Named Pipe / Linux Unix Domain Socket).
+
+![JinraiFTPD System Architecture](docs/images/architecture.jpg)
+
+## Key Features
+
+- **FTP / FTPS Protocol**
+  - Explicit FTPS (Port 21) and Implicit FTPS (Port 990) with TLS 1.2 / 1.3 support
+  - Enforced TLS Session Resumption between control and data connections, mandatory `PROT P`
+  - Protection against FTP Bounce attacks (`PORT` / `EPRT`) and PASV hijacking
+- **Virtual File System (VFS) & Storage**
+  - 6-stage virtual path normalization and safe OS handle traversal (`openat O_NOFOLLOW` / `OPEN_REPARSE_POINT`)
+  - Hierarchical per-user and per-group ACLs (Explicit Deny takes highest priority) and Quota management
+  - Upload temporary file management and automatic GC of orphaned temporary files
+- **Management Console & Multi-Factor Authentication**
+  - Embedded Web Management UI (with `wwwroot` embedding support) and Avalonia Desktop GUI (Windows / Linux / macOS)
+  - WebAuthn Passkeys (passwordless login via Discoverable Credentials), ID/Password + TOTP (MFA), Ed25519 public key authentication, and local OS privilege authentication
+  - Real-time transfer traffic graphs, live system logs, active session monitoring, and forced disconnection
+- **Operations & Security Features**
+  - **Encrypted + Compressed Backup & Restore (`.jfbak`)**: GZip + PBKDF2 / AES-256-GCM, scheduled automatic backups, retention/generation management, and safety abort guard when destination drive usage exceeds 80%
+  - **Event Notifications**: Discord / Slack / Generic JSON Webhook and SMTP (STARTTLS / SSL/TLS) notifications
+  - **Automatic IP Blocking**: Consecutive login failure detection for FTP and the management console, CIDR whitelisting, and manual add/remove controls
+  - **Maintenance Mode & Graceful Shutdown**: Rejects new FTP connections with `421` while keeping the management console accessible, and safely stops after ongoing transfers complete
+  - **Audit Logs & Log Maintenance**: Tamper verification via SHA-256 hash chain, CSV (with UTF-8 BOM) / JSON export, retention period management for access/system logs, and `.gz` compressed rotation
+- **OS Service Integration**
+  - Native Windows Service and Linux `systemd` (`Type=notify`) support
+  - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
+
+## Installation (GitHub Releases)
+
+Download the appropriate package for your environment from the [Releases](../../releases) page (integrity can be verified using `SHA256SUMS.txt`).
+
+- **Windows**
+  - `JinraiFTPD-Setup-v<version>.exe`: Inno Setup installer (supports initial setup wizard, Windows Service registration/auto-start, and in-place upgrades)
+  - `jinraiftpd-server-win-x64-singlefile-v<version>.zip` / `jinraiftpd-server-win-x64-v<version>.zip`: Portable server builds
+  - `jinraiftpd-desktop-win-x64-singlefile-v<version>.zip` / `jinraiftpd-desktop-win-x64-v<version>.zip`: Desktop management application
+- **Linux**
+  - `jinraiftpd-<version>-1.x86_64.rpm`: RPM package for RHEL / Fedora (automatic `systemd` registration and `setcap` configuration)
+  - `jinraiftpd_<version>_amd64.deb`: DEB package for Debian / Ubuntu
+  - `jinraiftpd-server-linux-x64-v<version>.tar.gz`: Portable build (Rust engine statically linked with `musl`)
+
+## Quick Start
+
+### 1. Initial Setup, Port Configuration & Service Registration
+- **Windows (Using the Installer)**:
+  - **Initial Installation**: The custom wizard allows configuring FTP, Implicit FTPS, Management Web UI, and PASV ports, automatically checking for port conflicts (listening sockets and OS-reserved ports) when proceeding to the next screen. Windows Service registration and the "Start automatically with Windows and launch immediately after installation" option are linked as parent-child tasks. From the completion screen, you can launch the Web Management UI directly using the dynamic URL with your configured port, or open the Desktop app.
+  - **Data & Log Storage**: When running via the installer/Windows Service (or under `Program Files`), data and logs are stored separately in `C:\ProgramData\JinraiFTPD\data` and `C:\ProgramData\JinraiFTPD\logs` (the portable ZIP version uses `./data` and `./logs` under the executable directory).
+  - **Upgrade, Reinstall, Downgrade Prevention & Uninstall**: When an existing installation is detected, versions are compared: newer versions perform an "Upgrade", identical versions perform a "Reinstall", and downgrading to an older version is aborted with a warning. During upgrades/reinstalls, existing configurations (`server-config.json` / DB / certificates) and registered tasks are preserved, and services that were running prior to the update are automatically restarted upon completion. After uninstallation, `C:\ProgramData\JinraiFTPD` is retained for data protection, with a folder notice and a prompt to open it in Explorer (reinstalling after an uninstall behaves as a fresh "Install" while preserving existing settings).
+- **Windows (Portable Version)**: After extracting, run `JinraiFTPD.Host.exe setup` to configure initial ports before launching, or run the following in an elevated (Administrator) terminal to register the service (`--start-mode auto|manual` is supported):
+  ```powershell
+  .\JinraiFTPD.Host.exe setup
+  .\JinraiFTPD.Host.exe service install --start-mode auto
+  .\JinraiFTPD.Host.exe service start
+  ```
+- **Linux (Using RPM / DEB)**: After installing the package, run the interactive setup wizard to configure ports, check port availability, persist settings to `/etc/jinraiftpd/server-config.json`, and enable/start the `systemd` service (on upgrades where a configuration file already exists, existing settings are preserved and running services are automatically restarted):
+  ```bash
+  sudo /opt/jinraiftpd/JinraiFTPD.Host setup
+  ```
+
+### 2. First Login to the Management Console
+1. Access the Web Management UI from your browser using the port configured in the wizard (default: `https://localhost:8443`, also launchable from the Windows installer completion screen), or connect to the local server using `JinraiFTPD.Desktop` (which automatically tracks the management port in `server-config.json`).
+2. Complete the initial setup using the one-time token generated in the data directory (`C:\ProgramData\JinraiFTPD\data\bootstrap.token` for Windows Service, `/var/lib/jinraiftpd/bootstrap.token` for Linux packages, or `./data/bootstrap.token` for portable builds) to create the `SuperAdmin` account, TOTP MFA, virtual mounts, and FTP users. (Passkeys can be registered from "Admins & Credentials" in the management console once your production domain is finalized.)
+
+## Development Build & Testing
+
+### Prerequisites
+- .NET 10 SDK (`net10.0`)
+- Rust Toolchain (`cargo` / `rustc`)
+
+### Running Builds & Tests
+```powershell
+# C# solution build & test
+dotnet build JinraiFTPD.slnx -c Release
+dotnet test JinraiFTPD.slnx -c Release
+
+# Rust engine check & test
+cargo fmt --manifest-path rust/jinraiftpd-engine/Cargo.toml --check
+cargo clippy --manifest-path rust/jinraiftpd-engine/Cargo.toml --all-targets -- -D warnings
+cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
+```
+
+### Distribution Packaging
+
+#### Windows (`scripts/publish.ps1`)
+```powershell
+# Generate standard ZIP package
+./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64
+
+# Generate single-file ZIP package (with embedded wwwroot)
+./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64 -SingleFile
+
+# Fast rebuild skipping tests
+./scripts/publish.ps1 -Version "0.2.3" -Runtime win-x64 -SkipTests -SingleFile
+```
+
+#### Linux (`scripts/publish.sh`)
+```bash
+chmod +x scripts/publish.sh
+./scripts/publish.sh --version 0.2.3 --runtime linux-x64
+```
+
+### Automated Releases (GitHub Actions)
+Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which automatically builds all Windows and Linux packages along with `SHA256SUMS.txt` and publishes them to GitHub Releases (`v0.*` tags are automatically published as Pre-release / Beta).
+
+```powershell
+git tag v0.2.3
+git push origin v0.2.3
+```
