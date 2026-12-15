@@ -1,6 +1,6 @@
 [package]
 name = "jinraiftpd-engine"
-version = "0.2.5"
+version = "0.9.0"
 edition = "2021"
 license = "Proprietary"
 
