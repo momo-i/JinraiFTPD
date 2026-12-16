@@ -1452,6 +1452,20 @@
 
         <!-- SCR-040 -->
         <StackPanel Spacing="12" IsVisible="{Binding IsScr040}">
+          <WrapPanel Orientation="Horizontal">
+            <Button Content="サーバー設定"
+                    Command="{Binding SelectSettingsTabCommand}"
+                    CommandParameter="general"
+                    Margin="0,0,8,4"
+                    FontWeight="SemiBold" />
+            <Button Content="モジュール管理"
+                    Command="{Binding SelectSettingsTabCommand}"
+                    CommandParameter="modules"
+                    Margin="0,0,8,4"
+                    FontWeight="SemiBold" />
+          </WrapPanel>
+
+          <StackPanel Spacing="12" IsVisible="{Binding IsSettingsGeneralTab}">
           <Border BorderBrush="#EF4444" BorderThickness="2" Background="#2A1215" CornerRadius="6" Padding="12" IsVisible="{Binding AllowPlaintextFtpWarning}">
             <TextBlock Text="セキュリティ警告: 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。" Foreground="#EF4444" FontWeight="Bold" TextWrapping="Wrap" />
           </Border>
@@ -2092,6 +2106,137 @@
             <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
             <Button Content="キャンセル（再読み込み）" Command="{Binding LoadSettingsCommand}" />
             <Button Content="OK（保存して即時適用）" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding CanAdminister}" />
+          </StackPanel>
+          </StackPanel>
+
+          <!-- モジュール管理タブ -->
+          <StackPanel Spacing="12" IsVisible="{Binding IsSettingsModulesTab}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Left" Spacing="2">
+                <TextBlock Text="モジュール管理" FontWeight="Bold" FontSize="15" />
+                <TextBlock Text="組み込み拡張モジュールの稼働状態・バージョン・依存関係・マスク済み設定を確認できます。"
+                           Foreground="#94A3B8"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel DockPanel.Dock="Right"
+                          Orientation="Horizontal"
+                          Spacing="10"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Center">
+                <TextBlock Text="{Binding ModulesSummaryText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                <Button Content="再読み込み"
+                        Command="{Binding ReloadModulesCommand}"
+                        IsEnabled="{Binding !IsModulesLoading}"
+                        Background="#0284C7"
+                        Foreground="White" />
+              </StackPanel>
+            </DockPanel>
+
+            <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasModulesError}">
+              <TextBlock Text="{Binding ModulesErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+            <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasModulesFeedback}">
+              <TextBlock Text="{Binding ModulesFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <TextBlock Text="モジュール一覧を読み込み中..."
+                       Foreground="#94A3B8"
+                       FontSize="13"
+                       IsVisible="{Binding IsModulesLoading}" />
+
+            <Border Background="#0F172A"
+                    BorderBrush="#334155"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14"
+                    IsVisible="{Binding HasNoModules}">
+              <TextBlock Text="組み込まれているモジュールはありません。"
+                         Foreground="#94A3B8"
+                         HorizontalAlignment="Center"
+                         FontSize="13" />
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding ModuleItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DesktopModuleRowItem">
+                  <Border Background="#0F172A"
+                          BorderBrush="#334155"
+                          BorderThickness="1"
+                          CornerRadius="8"
+                          Padding="14"
+                          Margin="0,0,0,10">
+                    <StackPanel Spacing="8">
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" />
+                          <Border Background="#082F49" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                            <TextBlock Text="{Binding VersionDisplay}" Foreground="#BAE6FD" FontSize="11" FontWeight="SemiBold" />
+                          </Border>
+                          <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                            <TextBlock Text="{Binding Category}" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" />
+                          </Border>
+                        </StackPanel>
+                        <Border DockPanel.Dock="Right"
+                                HorizontalAlignment="Right"
+                                Background="{Binding StateBadgeBackground}"
+                                BorderBrush="{Binding StateBadgeBorder}"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                Padding="10,3">
+                          <TextBlock Text="{Binding StateDisplay}" Foreground="{Binding StateBadgeForeground}" FontSize="12" FontWeight="Bold" />
+                        </Border>
+                      </DockPanel>
+
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Id, StringFormat='ID: {0}'}" Foreground="#94A3B8" FontSize="12" />
+                        <TextBlock Text="{Binding DefaultEnabledDisplay, StringFormat='既定状態: {0}'}" Foreground="#94A3B8" FontSize="12" />
+                      </StackPanel>
+
+                      <TextBlock Text="{Binding Description}" Foreground="#E2E8F0" FontSize="13" TextWrapping="Wrap" />
+
+                      <TextBlock Text="{Binding DependenciesText, StringFormat='依存モジュール: {0}'}"
+                                 Foreground="#94A3B8"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 IsVisible="{Binding HasDependencies}" />
+
+                      <Border Background="#450A0A"
+                              BorderBrush="#EF4444"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasErrorMessage}">
+                        <TextBlock Text="{Binding ErrorMessage, StringFormat='エラー詳細: {0}'}"
+                                   Foreground="#FECACA"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+
+                      <Expander Header="モジュール設定を表示(機密値はマスク済み)"
+                                IsExpanded="False"
+                                IsVisible="{Binding HasSettings}">
+                        <TextBox Text="{Binding SettingsJson}"
+                                 IsReadOnly="True"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 FontFamily="Consolas, Courier New, monospace"
+                                 FontSize="12"
+                                 Background="#020617"
+                                 Foreground="#E2E8F0"
+                                 BorderBrush="#334155"
+                                 Margin="0,6,0,0" />
+                      </Expander>
+
+                      <TextBlock Text="設定項目なし"
+                                 Foreground="#94A3B8"
+                                 FontSize="12"
+                                 IsVisible="{Binding HasNoSettings}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
           </StackPanel>
         </StackPanel>
 

@@ -35,6 +35,10 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
   - CLI サービス管理コマンド（`service install / uninstall / start / stop / status`）および Desktop GUI からのサービス登録（UAC / `pkexec`）
+- **拡張モジュール基盤（モジュラーモノリス / v1.1.0）**
+  - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
+  - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（FTP ログイン・アップロード・削除イベントの HMAC-SHA256 署名付き Webhook 通知）
+  - 管理 API `GET /api/v1/modules`（機密値自動マスキング）および Web / Desktop 管理 UI「モジュール管理」タブでの稼働状態可視化
 
 ## インストール（GitHub Releases）
 
@@ -94,25 +98,40 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "1.0.0" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "1.0.0" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "1.0.0" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.0.0 --runtime linux-x64
+./scripts/publish.sh --version 1.1.0 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により品質チェック・自動テスト・Windows / Linux の全パッケージ生成・リリース前検証・`SHA256SUMS.txt` 生成が自動実行され、GitHub Releases へ公開されます（`v1.0.0` 以降は正式版／Stable リリースとして公開）。
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
+
+## セキュリティ
+
+セキュリティ上の脆弱性を発見された場合は、公開の GitHub Issue や Pull Request には投稿せず、[`SECURITY.md`](SECURITY.md) に記載されている非公開の報告手順（GitHub Security Advisories）に従ってご報告ください。
+
+## 免責事項
+
+- 本ソフトウェアは個人開発かつ AI 支援（Gemini / Antigravity）を用いて開発されたオープンソースソフトウェアであり、商業性・特定目的への適合性・非侵害性等を含む明示・黙示を問わず一切の保証なく「**現状有姿（AS IS）**」で提供されます。
+- 本ソフトウェアの使用・誤用・設定不備・不具合・セキュリティ脆弱性・データ損失・業務停止その他に起因して発生したいかなる直接的・間接的・特別・付随的・結果的損害についても、開発者個人は一切の責任を負いません。
+- 本ソフトウェアは外部ネットワークに公開するサーバーソフトウェアであるため、本番環境へ導入する前に必ず利用者自身の責任において十分な動作検証・セキュリティ確認（ファイアウォール・TLS・ACL 設定等）および定期的なバックアップを実施してください。
+
+## ライセンス
+
+本ソフトウェアは [MIT License](LICENSE.txt) のもとで公開されています。法的効力を持つ正式なライセンス文面は、リポジトリ内の英語原文 [`LICENSE.txt`](LICENSE.txt) をご参照ください。
+

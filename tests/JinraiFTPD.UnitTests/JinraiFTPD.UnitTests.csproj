@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\JinraiFTPD.Application\JinraiFTPD.Application.csproj" />
+    <ProjectReference Include="..\..\src\JinraiFTPD.Contracts\JinraiFTPD.Contracts.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Desktop\JinraiFTPD.Desktop.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Engine.Ipc\JinraiFTPD.Engine.Ipc.csproj" />
@@ -30,5 +31,6 @@
     <ProjectReference Include="..\..\src\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Storage.Local\JinraiFTPD.Storage.Local.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Vfs\JinraiFTPD.Vfs.csproj" />
+    <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Notifications\JinraiFTPD.Module.Notifications.csproj" />
   </ItemGroup>
 </Project>

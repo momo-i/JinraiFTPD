@@ -35,6 +35,10 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
 - **OS Service Integration**
   - Native Windows Service and Linux `systemd` (`Type=notify`) support
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
+- **Extension Module Platform (Modular Monolith / v1.1.0)**
+  - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
+  - Reference official module `JinraiFTPD.Module.Notifications` (HMAC-SHA256 signed JSON Webhooks for FTP login, upload, and delete events)
+  - Management API `GET /api/v1/modules` (automatic secret/credential masking) and "Module Management" tab in Web / Desktop management consoles
 
 ## Installation (GitHub Releases)
 
@@ -94,25 +98,40 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "1.0.0" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "1.0.0" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "1.0.0" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.0.0 --runtime linux-x64
+./scripts/publish.sh --version 1.1.0 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
 Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases (`v1.0.0` and later are published as General Availability / Stable releases).
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
+
+## Security
+
+If you discover a security vulnerability, please do not report it in a public GitHub Issue or Pull Request. Follow the private reporting procedure (GitHub Security Advisories) described in [`SECURITY.md`](SECURITY.md).
+
+## Disclaimer
+
+- This software is an open-source project independently developed with AI assistance (Gemini / Antigravity) and is provided "**AS IS**", without warranty of any kind, express or implied, including but not limited to merchantability, fitness for a particular purpose, or non-infringement.
+- The developer bears no liability whatsoever for any direct, indirect, special, incidental, or consequential damages—including those arising from use, misuse, misconfiguration, defects, security vulnerabilities, data loss, or business interruption.
+- Because this is network-facing server software, users must thoroughly perform operational testing, security verification (such as firewall, TLS, and ACL settings), and backups at their own responsibility before deploying it to any production environment.
+
+## License
+
+This software is licensed under the [MIT License](LICENSE.txt). Please refer to the English original [`LICENSE.txt`](LICENSE.txt) in this repository for the authoritative and legally binding license terms.
+

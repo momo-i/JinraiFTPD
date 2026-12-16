@@ -191,6 +191,7 @@ public sealed partial class MainWindowViewModel
             NavigateTo(settingsNav);
         }
 
+        ActiveSettingsTab = "general";
         IsSettingsSubmenuExpanded = true;
         HighlightSettingsSection(sectionId);
         ScrollToSettingsSection?.Invoke(sectionId);

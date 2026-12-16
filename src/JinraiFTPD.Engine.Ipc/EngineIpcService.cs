@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-16
 // ============================================================================
 
 using System.Buffers;
@@ -18,6 +18,7 @@ using JinraiFTPD.Application.Quota;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
+using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Ipc.V1;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
@@ -73,6 +74,7 @@ public sealed record EngineIpcOptions(
 /// <param name="settingsStore">ランタイム設定スナップショットを保持するストア。null の場合は固定の初期制限値を使用します。</param>
 /// <param name="telemetry">ダッシュボード向けテレメトリーおよびログ記録サービス。null の場合は記録を省略します。</param>
 /// <param name="maintenanceCoordinator">メンテナンスモードおよび転送ドレイン待機を管理するコーディネーター(任意)。</param>
+/// <param name="hookDispatcher">FTP イベントフックのディスパッチャ(任意)。</param>
 /// <remarks>
 /// 注意点：gRPC サーバーによってリクエストごとにスレッドセーフに呼び出されます。
 /// </remarks>
@@ -91,7 +93,8 @@ public sealed class EngineIpcService(
     IHostApplicationLifetime? appLifetime = null,
     EngineRuntimeSettingsStore? settingsStore = null,
     IDashboardTelemetryService? telemetry = null,
-    IMaintenanceCoordinator? maintenanceCoordinator = null) : EngineControlService.EngineControlServiceBase
+    IMaintenanceCoordinator? maintenanceCoordinator = null,
+    IFtpEventHookDispatcher? hookDispatcher = null) : EngineControlService.EngineControlServiceBase
 {
     private readonly EngineIpcOptions _options = options ?? new EngineIpcOptions();
     private ulong _activeConfigGeneration = 1;
@@ -311,6 +314,33 @@ public sealed class EngineIpcService(
             };
         }
 
+        var loginHookCtx = new FtpLoginContext(
+            SessionId: null,
+            Username: request.Username,
+            RemoteIp: request.ClientIp,
+            IsTls: request.IsTls,
+            Succeeded: false,
+            Protocol: request.Protocol,
+            RemotePort: checked((int)request.ClientPort));
+
+        if (hookDispatcher is not null)
+        {
+            HookResult preLogin = await hookDispatcher.DispatchPreLoginAsync(loginHookCtx, context.CancellationToken);
+            if (!preLogin.Allow)
+            {
+                string denyMessage = string.IsNullOrWhiteSpace(preLogin.Message)
+                    ? "Login rejected by policy."
+                    : preLogin.Message;
+                telemetry?.AppendLog("WARN", $"Login rejected by hook for '{request.Username}' ({request.ClientIp}): {denyMessage}");
+                return new AuthenticateResponse
+                {
+                    Status = FailureStatus(
+                        MapHookDenialErrorCode(preLogin, CoreErrorCode.AuthInvalidCredentials),
+                        denyMessage),
+                };
+            }
+        }
+
         VfsResult<ActiveSession> result = await sessionManager.AuthenticateAsync(
             request.EngineId,
             request.Username,
@@ -324,6 +354,13 @@ public sealed class EngineIpcService(
         if (!result.IsSuccess || result.Value is null)
         {
             telemetry?.AppendLog("WARN", $"Login failed for '{request.Username}' ({request.ClientIp}): {result.DebugMessage}");
+            if (hookDispatcher is not null)
+            {
+                await hookDispatcher.DispatchPostLoginAsync(
+                    loginHookCtx with { Succeeded = false },
+                    context.CancellationToken);
+            }
+
             return new AuthenticateResponse
             {
                 Status = FailureStatus(result.ErrorCode, result.DebugMessage),
@@ -332,6 +369,13 @@ public sealed class EngineIpcService(
 
         ActiveSession session = result.Value;
         telemetry?.RecordSessionAuthenticated(session);
+        if (hookDispatcher is not null)
+        {
+            await hookDispatcher.DispatchPostLoginAsync(
+                loginHookCtx with { SessionId = session.SessionToken, Succeeded = true },
+                context.CancellationToken);
+        }
+
         return new AuthenticateResponse
         {
             Status = OkStatus(),
@@ -720,6 +764,32 @@ public sealed class EngineIpcService(
             };
         }
 
+        string normalizedVirtualPath = resolved.Value.ResolvedMount.NormalizedVirtualPath.Value;
+        var deleteHookCtx = new FtpPathContext(
+            SessionId: request.SessionToken,
+            Username: resolved.Value.Session.Username,
+            RemoteIp: resolved.Value.Session.ClientIp,
+            VirtualPath: normalizedVirtualPath,
+            Succeeded: false,
+            DirectoryOnly: request.DirectoryOnly);
+
+        if (hookDispatcher is not null)
+        {
+            HookResult preDelete = await hookDispatcher.DispatchPreDeleteAsync(deleteHookCtx, context.CancellationToken);
+            if (!preDelete.Allow)
+            {
+                string denyMessage = string.IsNullOrWhiteSpace(preDelete.Message)
+                    ? "Delete operation rejected by policy."
+                    : preDelete.Message;
+                return new DeleteEntryResponse
+                {
+                    Status = FailureStatus(
+                        MapHookDenialErrorCode(preDelete, CoreErrorCode.AccessDenied),
+                        denyMessage),
+                };
+            }
+        }
+
         VfsResult deleted = VfsResult.Failure(CoreErrorCode.PathNotFound, "Entry not found.");
         foreach (IStorageProvider provider in resolved.Value.Mount.AllProviders)
         {
@@ -743,7 +813,14 @@ public sealed class EngineIpcService(
             telemetry?.RecordVfsOperation(
                 request.SessionToken,
                 "DEL",
-                resolved.Value.ResolvedMount.NormalizedVirtualPath.Value);
+                normalizedVirtualPath);
+        }
+
+        if (hookDispatcher is not null)
+        {
+            await hookDispatcher.DispatchPostDeleteAsync(
+                deleteHookCtx with { Succeeded = deleted.IsSuccess },
+                context.CancellationToken);
         }
 
         return new DeleteEntryResponse
@@ -1137,6 +1214,33 @@ public sealed class EngineIpcService(
             }
         }
 
+        string normalizedUploadPath = access.ResolvedMount.NormalizedVirtualPath.Value;
+        if (hookDispatcher is not null)
+        {
+            var preUploadCtx = new FtpTransferContext(
+                SessionId: request.SessionToken,
+                Username: access.Session.Username,
+                RemoteIp: access.Session.ClientIp,
+                VirtualPath: normalizedUploadPath,
+                FileSizeBytes: checked((long)request.ResumeOffset),
+                TransferId: request.TransferId,
+                Succeeded: false,
+                PhysicalPath: null);
+            HookResult preUpload = await hookDispatcher.DispatchPreUploadAsync(preUploadCtx, context.CancellationToken);
+            if (!preUpload.Allow)
+            {
+                string denyMessage = string.IsNullOrWhiteSpace(preUpload.Message)
+                    ? "Upload rejected by policy."
+                    : preUpload.Message;
+                return new OpenWriteResponse
+                {
+                    Status = FailureStatus(
+                        MapHookDenialErrorCode(preUpload, CoreErrorCode.AccessDenied),
+                        denyMessage),
+                };
+            }
+        }
+
         VfsResult<IStorageWriteHandle> openResult = await access.Mount.StorageProvider.OpenWriteAsync(
             access.ResolvedMount.ProviderRelativePath,
             request.TransferId,
@@ -1161,7 +1265,10 @@ public sealed class EngineIpcService(
             access.ResolvedMount.ProviderRelativePath,
             openResult.Value.TempRelativePath,
             access.Mount.StorageProvider,
-            openResult.Value);
+            openResult.Value,
+            normalizedVirtualPath: normalizedUploadPath,
+            username: access.Session.Username,
+            clientIp: access.Session.ClientIp);
 
         telemetry?.RecordTransferStarted(
             request.SessionToken,
@@ -1293,6 +1400,36 @@ public sealed class EngineIpcService(
             {
                 await statsRecorder.RecordUploadAsync(ctx.UserId, commitRes.Value.SizeBytes, context.CancellationToken);
             }
+        }
+
+        if (hookDispatcher is not null)
+        {
+            string virtualPath = !string.IsNullOrWhiteSpace(ctx.NormalizedVirtualPath)
+                ? ctx.NormalizedVirtualPath
+                : "/" + ctx.TargetRelativePath.TrimStart('/');
+            string username = ctx.Username ?? string.Empty;
+            string remoteIp = ctx.ClientIp ?? string.Empty;
+            if (string.IsNullOrEmpty(username))
+            {
+                VfsResult<ActiveSession> sessLookup = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
+                if (sessLookup.IsSuccess && sessLookup.Value is not null)
+                {
+                    username = sessLookup.Value.Username;
+                    remoteIp = sessLookup.Value.ClientIp;
+                }
+            }
+
+            await hookDispatcher.DispatchPostUploadAsync(
+                new FtpTransferContext(
+                    SessionId: request.SessionToken,
+                    Username: username,
+                    RemoteIp: remoteIp,
+                    VirtualPath: virtualPath,
+                    FileSizeBytes: commitRes.IsSuccess && commitRes.Value is not null ? commitRes.Value.SizeBytes : 0,
+                    TransferId: ctx.TransferId,
+                    Succeeded: commitRes.IsSuccess && commitRes.Value is not null,
+                    PhysicalPath: null),
+                context.CancellationToken);
         }
 
         if (!commitRes.IsSuccess || commitRes.Value is null)
@@ -1651,6 +1788,29 @@ public sealed class EngineIpcService(
         Code = (ProtoErrorCode)(int)code,
         DebugMessage = debugMessage ?? string.Empty,
     };
+
+    /// <summary>
+    /// [MapHookDenialErrorCode] フック拒否結果の FTP ステータスコードを対応する既存の IPC エラーコードへ変換します。
+    /// </summary>
+    /// <param name="result">拒否を示す <see cref="HookResult"/>。</param>
+    /// <param name="defaultCode">FTP ステータスコード未指定または未知コード時に使用する既定エラーコード。</param>
+    /// <returns>マッピングされた <see cref="CoreErrorCode"/>。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    private static CoreErrorCode MapHookDenialErrorCode(HookResult result, CoreErrorCode defaultCode)
+        => result.FtpStatusCode switch
+        {
+            530 => CoreErrorCode.AuthInvalidCredentials,
+            550 => CoreErrorCode.AccessDenied,
+            552 => CoreErrorCode.QuotaExceeded,
+            553 => CoreErrorCode.PathInvalid,
+            421 => CoreErrorCode.MaintenanceMode,
+            426 => CoreErrorCode.TransferCancelled,
+            450 => CoreErrorCode.RateLimited,
+            451 => CoreErrorCode.InternalError,
+            _ => defaultCode,
+        };
 
     /// <summary>
     /// [ToProtoEntry] ストレージエントリ情報・セッション所有者情報・VFS 実効権限を gRPC 契約用の VfsEntry メッセージへ変換します。

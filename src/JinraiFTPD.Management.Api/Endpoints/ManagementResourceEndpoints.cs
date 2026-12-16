@@ -19,6 +19,7 @@ using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
@@ -89,6 +90,16 @@ public static class ManagementResourceEndpoints
             ManagementHostRuntimeInfo? runtimeInfo = http.RequestServices.GetService<ManagementHostRuntimeInfo>();
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
+        });
+
+        group.MapGet("/modules", (HttpContext http, IConfiguration configuration) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            IJinraiModuleRegistry? registry = http.RequestServices.GetService<IJinraiModuleRegistry>();
+            IReadOnlyList<ModuleStatusItemResponse> modules = ModuleStatusQueryService.BuildModuleList(registry, configuration);
+            return Results.Ok(modules);
         });
 
         // Maintenance mode (drain) & graceful shutdown (SuperAdmin only)

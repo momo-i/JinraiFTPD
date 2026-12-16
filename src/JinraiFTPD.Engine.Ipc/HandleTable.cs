@@ -3,7 +3,7 @@
 // 機能概要   : 読み取り・書き込みファイルハンドルの生存期間管理および冪等性キャッシュを提供するテーブル。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-16
 // ============================================================================
 
 using System.Buffers.Text;
@@ -68,7 +68,10 @@ public sealed class ActiveHandleContext
         IStorageReadHandle? readHandle,
         IStorageWriteHandle? writeHandle,
         DateTimeOffset createdAtUtc,
-        long initialReadOffset = 0)
+        long initialReadOffset = 0,
+        string? normalizedVirtualPath = null,
+        string? username = null,
+        string? clientIp = null)
     {
         HandleId = handleId;
         Kind = kind;
@@ -84,6 +87,9 @@ public sealed class ActiveHandleContext
         WriteHandle = writeHandle;
         CreatedAtUtc = createdAtUtc;
         InitialReadOffset = initialReadOffset;
+        NormalizedVirtualPath = normalizedVirtualPath;
+        Username = username;
+        ClientIp = clientIp;
         _lastAccessedTicks = createdAtUtc.UtcTicks;
         CancellationSource = new CancellationTokenSource();
     }
@@ -102,6 +108,9 @@ public sealed class ActiveHandleContext
     public IStorageWriteHandle? WriteHandle { get; }
     public DateTimeOffset CreatedAtUtc { get; }
     public long InitialReadOffset { get; }
+    public string? NormalizedVirtualPath { get; }
+    public string? Username { get; }
+    public string? ClientIp { get; }
     public CancellationTokenSource CancellationSource { get; }
 
     public DateTimeOffset LastAccessedAtUtc => new(Interlocked.Read(ref _lastAccessedTicks), TimeSpan.Zero);
@@ -229,7 +238,10 @@ public sealed class HandleTable(
         string targetRelativePath,
         string tempRelativePath,
         IStorageProvider storageProvider,
-        IStorageWriteHandle writeHandle)
+        IStorageWriteHandle writeHandle,
+        string? normalizedVirtualPath = null,
+        string? username = null,
+        string? clientIp = null)
     {
         string handleId = GenerateHandleId();
         var ctx = new ActiveHandleContext(
@@ -245,7 +257,10 @@ public sealed class HandleTable(
             storageProvider,
             readHandle: null,
             writeHandle,
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow(),
+            normalizedVirtualPath: normalizedVirtualPath,
+            username: username,
+            clientIp: clientIp);
 
         _handles[handleId] = ctx;
         return handleId;

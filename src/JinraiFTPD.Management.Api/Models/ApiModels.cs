@@ -1642,5 +1642,21 @@ public sealed record LogFileListResponse(
     string LogDirectory,
     IReadOnlyList<LogFileItemDto> Files);
 
+/// <summary>
+/// [ModuleStatusItemResponse] 組み込み拡張モジュール 1 件のメタデータ・稼働状態・マスク済み設定を表す応答 DTO です。
+/// </summary>
+public sealed record ModuleStatusItemResponse(
+    string Id,
+    string Name,
+    string Version,
+    string Category,
+    string Description,
+    bool DefaultEnabled,
+    IReadOnlyList<string> Dependencies,
+    string State,
+    string? ErrorMessage,
+    IReadOnlyDictionary<string, object?>? Settings);
+
+
 
 
