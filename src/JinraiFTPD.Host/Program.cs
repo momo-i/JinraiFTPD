@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-16
 // ============================================================================
 
 using System.Net;
@@ -24,12 +24,16 @@ using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Storage;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
+using JinraiFTPD.Contracts.Hooks;
+using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core.Configuration;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
 using JinraiFTPD.Engine.Ipc;
+using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host;
+using JinraiFTPD.Host.Modules;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.BackgroundServices;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -304,6 +308,19 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         ContentRootPath = contentRoot,
         WebRootPath = Path.Combine(contentRoot, "wwwroot"),
     });
+    if (!string.IsNullOrWhiteSpace(resolvedPorts.ServerConfigFilePath))
+    {
+        builder.Configuration.AddJsonFile(resolvedPorts.ServerConfigFilePath, optional: true, reloadOnChange: false);
+    }
+
+    builder.Configuration.AddJsonFile(Path.Combine(contentRoot, "modules.json"), optional: true, reloadOnChange: false);
+    string dataModulesPath = Path.Combine(dataDir, "modules.json");
+    if (!string.Equals(Path.GetFullPath(dataModulesPath), Path.GetFullPath(Path.Combine(contentRoot, "modules.json")), StringComparison.OrdinalIgnoreCase))
+    {
+        builder.Configuration.AddJsonFile(dataModulesPath, optional: true, reloadOnChange: false);
+    }
+
+    builder.Configuration.AddEnvironmentVariables();
     builder.Host.UseWindowsService(o => o.ServiceName = OsServiceManager.WindowsServiceName);
     builder.Host.UseSystemd();
 
@@ -352,11 +369,27 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IVfsContextProvider, DbVfsContextProvider>();
     builder.Services.AddSingleton<IMountStorageAccessor, DbMountStorageAccessor>();
     builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+    builder.Services.AddSingleton<IFtpEventHookDispatcher, FtpEventHookDispatcher>();
+
+    JinraiModuleLoadResult moduleLoadResult = JinraiModuleLoader.LoadAndConfigure(
+        DiscoverBuiltInModules(),
+        builder.Services,
+        builder.Configuration);
+    builder.Services.AddSingleton(moduleLoadResult);
+    builder.Services.AddSingleton<IJinraiModuleRegistry>(moduleLoadResult.Registry);
+    builder.Services.AddHostedService<JinraiModuleLifecycleService>();
 
     builder.Services.AddHostedService<TempFileGarbageCollectorService>();
     builder.Services.AddHostedService<RustEngineSupervisorService>();
 
     WebApplication app = builder.Build();
+    foreach (JinraiModuleStatus modStatus in moduleLoadResult.Registry.GetModules())
+    {
+        if (modStatus.State == ModuleState.Error)
+        {
+            app.Logger.LogError("JinraiFTPD module '{ModuleId}' failed during configuration: {Error}", modStatus.Manifest.Id, modStatus.ErrorMessage);
+        }
+    }
 
     using (IServiceScope scope = app.Services.CreateScope())
     {
@@ -553,9 +586,15 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     }
 
     app.UseJinraiFtpdManagementApi();
+    moduleLoadResult.MapAllEndpoints(app, app.Logger);
     app.MapGrpcService<EngineIpcService>();
     return app;
 }
+
+/// <summary>
+/// [DiscoverBuiltInModules] ホストに組み込まれた公式モジュール（モジュラーモノリス）の一覧を返します。
+/// </summary>
+static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() => Array.Empty<IJinraiModule>();
 
 /// <summary>
 /// [IsBindFailureException] 例外チェーン内にソケットバインド失敗（SocketException / IOException / AddressInUseException）が含まれるか判定します。

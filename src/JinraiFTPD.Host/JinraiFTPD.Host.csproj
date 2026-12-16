@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\JinraiFTPD.Application\JinraiFTPD.Application.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Contracts\JinraiFTPD.Contracts.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Engine.Ipc\JinraiFTPD.Engine.Ipc.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Infrastructure\JinraiFTPD.Infrastructure.csproj" />
