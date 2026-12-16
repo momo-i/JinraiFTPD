@@ -12,6 +12,9 @@
     <Project Path="src/JinraiFTPD.Storage.Local/JinraiFTPD.Storage.Local.csproj" />
     <Project Path="src/JinraiFTPD.Vfs/JinraiFTPD.Vfs.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/">
+    <Project Path="src/Modules/JinraiFTPD.Module.Notifications/JinraiFTPD.Module.Notifications.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/JinraiFTPD.IntegrationTests/JinraiFTPD.IntegrationTests.csproj" />
     <Project Path="tests/JinraiFTPD.UnitTests/JinraiFTPD.UnitTests.csproj" />

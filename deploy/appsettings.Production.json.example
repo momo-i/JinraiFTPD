@@ -27,6 +27,18 @@
     "HttpsPort": 8443,
     "CertificatePath": "data/management-https.pfx",
     "EnableLocalBootstrap": true
+  },
+  "Modules": {
+    "jinrai.notifications.webhook": {
+      "Enabled": false,
+      "Settings": {
+        "WebhookUrl": "https://hooks.example.com/services/CHANGE_ME",
+        "Events": ["PostLogin", "PostUpload", "PostDelete"],
+        "TimeoutSeconds": 5,
+        "SigningSecret": "",
+        "AllowInsecureHttp": false
+      }
+    }
   }
 }
 

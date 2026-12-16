@@ -31,5 +31,6 @@
     <ProjectReference Include="..\..\src\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Storage.Local\JinraiFTPD.Storage.Local.csproj" />
     <ProjectReference Include="..\..\src\JinraiFTPD.Vfs\JinraiFTPD.Vfs.csproj" />
+    <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Notifications\JinraiFTPD.Module.Notifications.csproj" />
   </ItemGroup>
 </Project>

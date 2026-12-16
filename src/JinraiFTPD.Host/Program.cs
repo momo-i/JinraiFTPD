@@ -33,6 +33,7 @@ using JinraiFTPD.Core.Security;
 using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host;
+using JinraiFTPD.Module.Notifications;
 using JinraiFTPD.Host.Modules;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.BackgroundServices;
@@ -594,7 +595,10 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 /// <summary>
 /// [DiscoverBuiltInModules] ホストに組み込まれた公式モジュール（モジュラーモノリス）の一覧を返します。
 /// </summary>
-static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() => Array.Empty<IJinraiModule>();
+static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() =>
+[
+    new NotificationsModule(),
+];
 
 /// <summary>
 /// [IsBindFailureException] 例外チェーン内にソケットバインド失敗（SocketException / IOException / AddressInUseException）が含まれるか判定します。
