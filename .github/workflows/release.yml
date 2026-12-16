@@ -5,12 +5,16 @@ on:
     branches:
       - master
       - main
+      - "release/*"
+      - "dev/*"
     tags:
       - "v*"
   pull_request:
     branches:
       - master
       - main
+      - "release/*"
+      - "dev/*"
   workflow_dispatch:
     inputs:
       version:

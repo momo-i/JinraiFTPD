@@ -240,6 +240,8 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("verify-release:");
         workflow.Should().Contain("publish-release:");
         workflow.Should().Contain("pull_request:");
+        workflow.Should().Contain("- \"release/*\"");
+        workflow.Should().Contain("- \"dev/*\"");
         workflow.Should().Contain("format('{0}-sha-{1}', github.workflow, github.sha)");
         workflow.Should().Contain("format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)");
         workflow.Should().Contain("format('{0}-dispatch-{1}', github.workflow, github.run_id)");
