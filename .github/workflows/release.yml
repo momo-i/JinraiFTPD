@@ -391,7 +391,7 @@ jobs:
           set -euo pipefail
 
           VER_FILE="$(tr -d '[:space:]' < VERSION)"
-          CARGO_VER="$(sed -nE 's/^version = "([^"]+)"/\1/p' rust/jinraiftpd-engine/Cargo.toml | head -n 1)"
+          CARGO_VER="$(sed -nE 's/^version = "([^"]+)".*/\1/p' rust/jinraiftpd-engine/Cargo.toml | head -n 1 | tr -d '[:space:]')"
           if [[ -z "$VER_FILE" || -z "$CARGO_VER" || "$VER_FILE" != "$CARGO_VER" ]]; then
             echo "Version mismatch between VERSION ('$VER_FILE') and Cargo.toml ('$CARGO_VER')." >&2
             exit 1
@@ -441,7 +441,7 @@ jobs:
 
           echo "=== DEB metadata ==="
           dpkg-deb -I "$DEB_FILE"
-          DEB_VER="$(dpkg-deb -f "$DEB_FILE" Version)"
+          DEB_VER="$(dpkg-deb -f "$DEB_FILE" Version | tr -d '[:space:]')"
           if [[ "$DEB_VER" != "$VER" ]]; then
             echo "DEB version '$DEB_VER' does not match expected '$VER'." >&2
             exit 1
@@ -449,7 +449,7 @@ jobs:
 
           echo "=== RPM metadata ==="
           rpm -qip "$RPM_FILE"
-          RPM_VER="$(rpm -qp --qf '%{VERSION}' "$RPM_FILE")"
+          RPM_VER="$(rpm -qp --qf '%{VERSION}' "$RPM_FILE" | tr -d '[:space:]')"
           if [[ "$RPM_VER" != "$VER" ]]; then
             echo "RPM version '$RPM_VER' does not match expected '$VER'." >&2
             exit 1

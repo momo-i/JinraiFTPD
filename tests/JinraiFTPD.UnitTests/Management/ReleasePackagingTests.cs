@@ -260,6 +260,9 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("x86_64-unknown-linux-musl");
         workflow.Should().Contain("dpkg-deb -I");
         workflow.Should().Contain("rpm -qip");
+        workflow.Should().Contain("sed -nE 's/^version = \"([^\"]+)\".*/\\1/p' rust/jinraiftpd-engine/Cargo.toml | head -n 1 | tr -d '[:space:]'");
+        workflow.Should().Contain("dpkg-deb -f \"$DEB_FILE\" Version | tr -d '[:space:]'");
+        workflow.Should().Contain("rpm -qp --qf '%{VERSION}' \"$RPM_FILE\" | tr -d '[:space:]'");
         workflow.Should().Contain("sha256sum -c SHA256SUMS.txt");
         workflow.Should().Contain("verified-release-dist");
         workflow.Should().Contain("# environment: production-release");
