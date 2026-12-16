@@ -120,3 +120,18 @@ Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which run
 git tag v1.1.0
 git push origin v1.1.0
 ```
+
+## Security
+
+If you discover a security vulnerability, please do not report it in a public GitHub Issue or Pull Request. Follow the private reporting procedure (GitHub Security Advisories) described in [`SECURITY.md`](SECURITY.md).
+
+## Disclaimer
+
+- This software is an open-source project independently developed with AI assistance (Gemini / Antigravity) and is provided "**AS IS**", without warranty of any kind, express or implied, including but not limited to merchantability, fitness for a particular purpose, or non-infringement.
+- The developer bears no liability whatsoever for any direct, indirect, special, incidental, or consequential damages—including those arising from use, misuse, misconfiguration, defects, security vulnerabilities, data loss, or business interruption.
+- Because this is network-facing server software, users must thoroughly perform operational testing, security verification (such as firewall, TLS, and ACL settings), and backups at their own responsibility before deploying it to any production environment.
+
+## License
+
+This software is licensed under the [MIT License](LICENSE.txt). Please refer to the English original [`LICENSE.txt`](LICENSE.txt) in this repository for the authoritative and legally binding license terms.
+

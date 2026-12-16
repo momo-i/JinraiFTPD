@@ -12,8 +12,9 @@
 
 | バージョン | サポート状況 |
 | :--- | :--- |
-| `0.2.x` (Beta) | :white_check_mark: サポート対象 |
-| `< 0.2.0` | :x: サポート終了 |
+| `1.1.x`（最新安定版） | :white_check_mark: サポート対象 |
+| `1.0.x`（保守ブランチ） | :white_check_mark: セキュリティ修正のみ |
+| `< 1.0.0`（Beta / RC） | :x: サポート終了 |
 
 ### 脆弱性の報告方法
 
@@ -30,7 +31,7 @@ JinraiFTPD のセキュリティ上の脆弱性を発見された場合は、**�
 
 ### 対応方針と目安
 
-- 個人開発プロジェクトのためベストエフォートでの対応となりますが、原則として **3〜5 営業日以内** に受領確認を行います。
+- 個人開発かつ AI ツールを活用した開発体制のため、原則として **3〜5 営業日以内** に受領確認を行いますが、利用している AI サービスの利用上限（クォータ）に達した場合や開発者の都合により、制限回復・調査・修正パッチの作成までに通常より時間を要する場合があります。あらかじめご了承ください。
 - 修正パッチおよびリリース準備が整うまで、脆弱性の詳細を第三者へ公開しないよう（Coordinated Vulnerability Disclosure）ご協力をお願いいたします。
 
 ---
@@ -43,8 +44,9 @@ The following versions of JinraiFTPD are currently receiving security updates:
 
 | Version | Supported |
 | :--- | :--- |
-| `0.2.x` (Beta) | :white_check_mark: Supported |
-| `< 0.2.0` | :x: Not supported |
+| `1.1.x` (Latest Stable) | :white_check_mark: Supported |
+| `1.0.x` (Maintenance) | :white_check_mark: Security fixes only |
+| `< 1.0.0` (Beta / RC) | :x: Not supported |
 
 ### Reporting a Vulnerability
 
@@ -61,5 +63,5 @@ If you discover a security vulnerability in JinraiFTPD, **please do NOT open a p
 
 ### Response & Disclosure Policy
 
-- As this is an independently maintained project, responses are handled on a best-effort basis, with an initial acknowledgment typically within **3–5 business days**.
+- Because this project is independently maintained with the assistance of AI development tools, responses are handled on a best-effort basis. While we aim to provide an initial acknowledgment within **3–5 business days**, investigation, remediation, and patch development may take longer than usual if AI service usage quotas are reached or due to maintainer availability. Thank you for your understanding.
 - We kindly ask that you follow Coordinated Vulnerability Disclosure and refrain from publicly disclosing details until a fix has been released.
