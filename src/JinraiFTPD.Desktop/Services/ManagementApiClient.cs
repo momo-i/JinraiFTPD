@@ -959,6 +959,21 @@ public sealed record DesktopBackupFileDeleteResult(
     string Message);
 
 /// <summary>
+/// 組み込み拡張モジュール 1 件の稼働状態・メタデータ・マスク済み設定を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopModuleStatusItem(
+    string Id,
+    string Name,
+    string Version,
+    string Category,
+    string Description,
+    bool DefaultEnabled,
+    IReadOnlyList<string> Dependencies,
+    string State,
+    string? ErrorMessage,
+    JsonElement? Settings);
+
+/// <summary>
 /// JinraiFTPD 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
 /// </summary>
 /// <param name="httpClient">API リクエスト送信に使用する HttpClient インスタンス。</param>
@@ -4505,6 +4520,29 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             : headerFileName.Trim().Trim('"');
         byte[] content = await resp.Content.ReadAsByteArrayAsync(ct);
         return new DesktopBinaryDownloadResult(resolvedName, content);
+    }
+
+    /// <summary>
+    /// [GetModulesAsync] 組み込み拡張モジュール一覧（マニフェスト・状態・マスク済み設定）を管理 API から取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>モジュール一覧。失敗時は <see langword="null"/>。</returns>
+    public async Task<IReadOnlyList<DesktopModuleStatusItem>?> GetModulesAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/modules", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        List<DesktopModuleStatusItem>? items = await resp.Content.ReadFromJsonAsync<List<DesktopModuleStatusItem>>(s_jsonOpts, ct);
+        return items ?? [];
     }
 
     /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>

@@ -998,6 +998,12 @@
 
       <section id="SCR-040" class="card screen hidden">
         <h2>サーバー設定</h2>
+        <div class="cert-tab-bar" style="margin-bottom:12px;">
+          <button id="settings-tab-btn-general" type="button" class="cert-tab-btn active" onclick="switchSettingsTab('general')">サーバー設定</button>
+          <button id="settings-tab-btn-modules" type="button" class="cert-tab-btn" onclick="switchSettingsTab('modules')">モジュール管理</button>
+        </div>
+
+        <div id="settings-tab-general">
         <div id="plaintext-warn" class="danger-box hidden">
           <strong>セキュリティ警告:</strong> 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。
         </div>
@@ -1513,6 +1519,25 @@
         </div>
         <div id="settings-error-box" class="danger-box hidden" role="alert" style="margin-top:10px;padding:8px 12px;font-size:13px;"></div>
         <div id="settings-feedback-box" class="hidden" role="status" style="margin-top:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
+        </div>
+
+        <div id="settings-tab-modules" class="hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0 0 4px 0;">モジュール管理</h3>
+              <div class="muted" style="font-size:12px;">組み込み拡張モジュールの稼働状態・バージョン・依存関係・マスク済み設定を確認できます。</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span id="modules-summary-text" class="muted" style="font-size:12px;"></span>
+              <button id="btn-modules-reload" type="button" class="primary" style="margin:0;" onclick="loadModules({ manualRefresh: true })">再読み込み</button>
+            </div>
+          </div>
+          <div id="modules-error-box" class="danger-box hidden" role="alert" style="margin-bottom:10px;padding:8px 12px;font-size:13px;"></div>
+          <div id="modules-feedback-box" class="hidden" role="status" style="margin-bottom:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
+          <div id="modules-loading" class="muted hidden" style="padding:12px 0;font-size:13px;">モジュール一覧を読み込み中...</div>
+          <div id="modules-empty" class="muted hidden" style="padding:14px;border:1px dashed var(--border);border-radius:8px;text-align:center;font-size:13px;">組み込まれているモジュールはありません。</div>
+          <div id="modules-list-container" style="display:flex;flex-direction:column;gap:12px;"></div>
+        </div>
       </section>
 
       <section id="SCR-041" class="card screen hidden">
@@ -12845,6 +12870,26 @@
       }
     }
 
+    let activeSettingsTab = 'general';
+    let modulesLoading = false;
+
+    /**
+     * [switchSettingsTab] サーバー設定画面内のタブ(サーバー設定 / モジュール管理)を切り替えます。
+     * @param {'general'|'modules'} tab - 表示対象タブ名
+     * @returns {void} なし
+     */
+    function switchSettingsTab(tab) {
+      activeSettingsTab = tab === 'modules' ? 'modules' : 'general';
+      const isModules = activeSettingsTab === 'modules';
+      document.getElementById('settings-tab-btn-general')?.classList.toggle('active', !isModules);
+      document.getElementById('settings-tab-btn-modules')?.classList.toggle('active', isModules);
+      document.getElementById('settings-tab-general')?.classList.toggle('hidden', isModules);
+      document.getElementById('settings-tab-modules')?.classList.toggle('hidden', !isModules);
+      if (isModules && isServerConnected) {
+        loadModules({ manualRefresh: false });
+      }
+    }
+
     /**
      * [onSettingsNavClick] サイドバーの SCR-040 メニュークリック時に設定画面表示とサブメニュー展開を同期します。
      * @returns {void} なし
@@ -12854,6 +12899,9 @@
       if (!wasActive) {
         showScreen('SCR-040');
         loadSettings();
+        if (activeSettingsTab === 'modules') {
+          loadModules({ manualRefresh: false });
+        }
         setSettingsSubmenuExpanded(true);
       } else {
         setSettingsSubmenuExpanded(!isSettingsSubmenuExpanded);
@@ -12890,6 +12938,7 @@
      */
     function jumpToSettingsSection(sectionId) {
       if (!isServerConnected) return;
+      switchSettingsTab('general');
       const needOpen = currentActiveScreenId !== 'SCR-040';
       if (needOpen) {
         showScreen('SCR-040');
@@ -12910,7 +12959,7 @@
       const mainEl = document.querySelector('main');
       if (!mainEl) return;
       mainEl.addEventListener('scroll', () => {
-        if (currentActiveScreenId !== 'SCR-040') return;
+        if (currentActiveScreenId !== 'SCR-040' || activeSettingsTab !== 'general') return;
         const sections = Array.from(document.querySelectorAll('.scr040-section'));
         if (sections.length === 0) return;
         const mainTop = mainEl.getBoundingClientRect().top;
@@ -13442,6 +13491,267 @@
       } catch (err) {
         renderInlineErrorBox('log-export-error', [err?.message || 'ログファイルのダウンロード中に通信エラーが発生しました。']);
       }
-    }  </script>
+    }
+
+    /**
+     * [formatModuleStateBadge] モジュール稼働状態文字列に応じたバッジ表示文言と配色を返します。
+     * @param {string} state - モジュール状態('Enabled'|'Disabled'|'Error')
+     * @returns {{ label: string, bg: string, border: string, color: string }} バッジ装飾情報
+     */
+    function formatModuleStateBadge(state) {
+      const normalized = String(state || '').toLowerCase();
+      if (normalized === 'enabled') {
+        return { label: '有効 (Enabled)', bg: 'rgba(6,78,59,0.55)', border: '#22c55e', color: '#86efac' };
+      }
+      if (normalized === 'error') {
+        return { label: '異常 (Error)', bg: 'rgba(127,29,29,0.55)', border: '#ef4444', color: '#fecaca' };
+      }
+      return { label: '無効 (Disabled)', bg: 'rgba(30,41,59,0.85)', border: '#64748b', color: '#cbd5e1' };
+    }
+
+    /**
+     * [createModuleSettingsViewerElement] 汎用的な折りたたみ可能設定 JSON プレビュー DOM 要素を構築します。
+     * @param {object|null|undefined} settings - マスク済みモジュール設定オブジェクト
+     * @returns {HTMLElement} 生成されたプレビュー要素
+     */
+    function createModuleSettingsViewerElement(settings) {
+      const hasSettings = settings && typeof settings === 'object' && !Array.isArray(settings) && Object.keys(settings).length > 0;
+      if (!hasSettings) {
+        const emptyNote = document.createElement('div');
+        emptyNote.className = 'muted';
+        emptyNote.style.fontSize = '12px';
+        emptyNote.textContent = '設定項目なし';
+        return emptyNote;
+      }
+
+      const details = document.createElement('details');
+      details.style.marginTop = '8px';
+
+      const summary = document.createElement('summary');
+      summary.style.cursor = 'pointer';
+      summary.style.fontSize = '12px';
+      summary.style.fontWeight = '600';
+      summary.style.color = '#7dd3fc';
+      summary.textContent = 'モジュール設定を表示(機密値はマスク済み)';
+      details.appendChild(summary);
+
+      const pre = document.createElement('pre');
+      pre.style.margin = '8px 0 0 0';
+      pre.style.padding = '10px';
+      pre.style.borderRadius = '6px';
+      pre.style.border = '1px solid #334155';
+      pre.style.background = '#020617';
+      pre.style.color = '#e2e8f0';
+      pre.style.fontSize = '12px';
+      pre.style.overflowX = 'auto';
+      pre.style.whiteSpace = 'pre-wrap';
+      pre.style.wordBreak = 'break-word';
+      pre.textContent = JSON.stringify(settings, null, 2);
+      details.appendChild(pre);
+
+      return details;
+    }
+
+    /**
+     * [renderModulesList] 取得したモジュール一覧を XSS 安全な DOM API のみでカード描画します。
+     * @param {Array<object>} modules - GET /api/v1/modules 応答配列
+     * @returns {void} なし
+     */
+    function renderModulesList(modules) {
+      const container = document.getElementById('modules-list-container');
+      const emptyEl = document.getElementById('modules-empty');
+      const summaryEl = document.getElementById('modules-summary-text');
+      if (!container) return;
+
+      container.replaceChildren();
+      const list = Array.isArray(modules) ? modules : [];
+      const enabledCount = list.filter(m => String(m?.state || '').toLowerCase() === 'enabled').length;
+      const disabledCount = list.filter(m => String(m?.state || '').toLowerCase() === 'disabled').length;
+      const errorCount = list.filter(m => String(m?.state || '').toLowerCase() === 'error').length;
+
+      if (summaryEl) {
+        summaryEl.textContent = `合計 ${list.length} 件 (有効: ${enabledCount} / 無効: ${disabledCount} / 異常: ${errorCount})`;
+      }
+
+      if (list.length === 0) {
+        emptyEl?.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl?.classList.add('hidden');
+      for (const mod of list) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.style.marginBottom = '0';
+        card.style.background = '#0f172a';
+        card.style.border = '1px solid #334155';
+
+        const header = document.createElement('div');
+        header.style.display = 'flex';
+        header.style.justifyContent = 'space-between';
+        header.style.alignItems = 'center';
+        header.style.flexWrap = 'wrap';
+        header.style.gap = '8px';
+
+        const titleWrap = document.createElement('div');
+        titleWrap.style.display = 'flex';
+        titleWrap.style.alignItems = 'center';
+        titleWrap.style.flexWrap = 'wrap';
+        titleWrap.style.gap = '8px';
+
+        const titleEl = document.createElement('strong');
+        titleEl.style.fontSize = '15px';
+        titleEl.textContent = String(mod?.name || mod?.id || '');
+        titleWrap.appendChild(titleEl);
+
+        const verBadge = document.createElement('span');
+        verBadge.style.padding = '2px 8px';
+        verBadge.style.borderRadius = '999px';
+        verBadge.style.fontSize = '11px';
+        verBadge.style.fontWeight = '600';
+        verBadge.style.background = 'rgba(2,132,199,0.22)';
+        verBadge.style.border = '1px solid #38bdf8';
+        verBadge.style.color = '#bae6fd';
+        verBadge.textContent = `v${String(mod?.version || '-')}`;
+        titleWrap.appendChild(verBadge);
+
+        const catBadge = document.createElement('span');
+        catBadge.style.padding = '2px 8px';
+        catBadge.style.borderRadius = '999px';
+        catBadge.style.fontSize = '11px';
+        catBadge.style.fontWeight = '600';
+        catBadge.style.background = 'rgba(51,65,85,0.65)';
+        catBadge.style.border = '1px solid #475569';
+        catBadge.style.color = '#e2e8f0';
+        catBadge.textContent = String(mod?.category || 'General');
+        titleWrap.appendChild(catBadge);
+
+        header.appendChild(titleWrap);
+
+        const stateStyle = formatModuleStateBadge(mod?.state);
+        const stateBadge = document.createElement('span');
+        stateBadge.style.padding = '3px 10px';
+        stateBadge.style.borderRadius = '999px';
+        stateBadge.style.fontSize = '12px';
+        stateBadge.style.fontWeight = '700';
+        stateBadge.style.background = stateStyle.bg;
+        stateBadge.style.border = `1px solid ${stateStyle.border}`;
+        stateBadge.style.color = stateStyle.color;
+        stateBadge.textContent = stateStyle.label;
+        header.appendChild(stateBadge);
+
+        card.appendChild(header);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'muted';
+        metaRow.style.fontSize = '12px';
+        metaRow.style.marginTop = '6px';
+        metaRow.appendChild(document.createTextNode('ID: '));
+        const idCode = document.createElement('code');
+        idCode.textContent = String(mod?.id || '');
+        metaRow.appendChild(idCode);
+        metaRow.appendChild(document.createTextNode(` / 既定状態: ${mod?.defaultEnabled ? '有効' : '無効'}`));
+        card.appendChild(metaRow);
+
+        if (mod?.description) {
+          const descEl = document.createElement('div');
+          descEl.style.marginTop = '6px';
+          descEl.style.fontSize = '13px';
+          descEl.style.color = '#e2e8f0';
+          descEl.textContent = String(mod.description);
+          card.appendChild(descEl);
+        }
+
+        if (Array.isArray(mod?.dependencies) && mod.dependencies.length > 0) {
+          const depRow = document.createElement('div');
+          depRow.className = 'muted';
+          depRow.style.marginTop = '6px';
+          depRow.style.fontSize = '12px';
+          depRow.appendChild(document.createTextNode('依存モジュール: '));
+          mod.dependencies.forEach((depId, idx) => {
+            if (idx > 0) depRow.appendChild(document.createTextNode(', '));
+            const depCode = document.createElement('code');
+            depCode.textContent = String(depId);
+            depRow.appendChild(depCode);
+          });
+          card.appendChild(depRow);
+        }
+
+        if (String(mod?.state || '').toLowerCase() === 'error' && mod?.errorMessage) {
+          const errBox = document.createElement('div');
+          errBox.className = 'danger-box';
+          errBox.style.marginTop = '8px';
+          errBox.style.padding = '8px 10px';
+          errBox.style.fontSize = '12px';
+          const errLabel = document.createElement('strong');
+          errLabel.textContent = 'エラー詳細: ';
+          errBox.appendChild(errLabel);
+          errBox.appendChild(document.createTextNode(String(mod.errorMessage)));
+          card.appendChild(errBox);
+        }
+
+        const settingsWrap = document.createElement('div');
+        settingsWrap.style.marginTop = '8px';
+        settingsWrap.appendChild(createModuleSettingsViewerElement(mod?.settings));
+        card.appendChild(settingsWrap);
+
+        container.appendChild(card);
+      }
+    }
+
+    /**
+     * [loadModules] サーバーの GET /api/v1/modules エンドポイントからモジュール一覧を取得して表示します。
+     * @param {{ manualRefresh?: boolean }} [options] - 手動再読み込みフィードバック表示オプション
+     * @returns {Promise<void>} 完了時に解決する Promise
+     */
+    async function loadModules(options = {}) {
+      if (modulesLoading) return;
+      modulesLoading = true;
+
+      const btn = document.getElementById('btn-modules-reload');
+      const loadingEl = document.getElementById('modules-loading');
+      const emptyEl = document.getElementById('modules-empty');
+      const container = document.getElementById('modules-list-container');
+      const summaryEl = document.getElementById('modules-summary-text');
+
+      renderInlineErrorBox('modules-error-box', []);
+      if (options.manualRefresh) {
+        renderInlineFeedbackBox('modules-feedback-box', '');
+      }
+      emptyEl?.classList.add('hidden');
+      loadingEl?.classList.remove('hidden');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '読込中...';
+      }
+
+      try {
+        const r = await api('/api/v1/modules');
+        if (!r.ok || !Array.isArray(r.data)) {
+          if (container) container.replaceChildren();
+          if (summaryEl) summaryEl.textContent = '';
+          const errs = extractApiErrorList(r);
+          renderInlineErrorBox('modules-error-box', errs.length > 0 ? errs : ['モジュール一覧の取得に失敗しました。']);
+          return;
+        }
+
+        renderModulesList(r.data);
+        if (options.manualRefresh) {
+          renderInlineFeedbackBox('modules-feedback-box', `モジュール一覧を更新しました(${r.data.length} 件)`);
+        }
+      } catch (err) {
+        if (container) container.replaceChildren();
+        if (summaryEl) summaryEl.textContent = '';
+        renderInlineErrorBox('modules-error-box', [err?.message || 'モジュール一覧の取得中に通信エラーが発生しました。']);
+      } finally {
+        modulesLoading = false;
+        loadingEl?.classList.add('hidden');
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '再読み込み';
+        }
+      }
+    }
+  </script>
 </body>
 </html>

@@ -3372,6 +3372,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-040")
         {
             _ = LoadSettingsAsync();
+            if (IsSettingsModulesTab)
+            {
+                _ = LoadModulesAsync();
+            }
         }
         else if (item.ScreenId == "SCR-041")
         {
