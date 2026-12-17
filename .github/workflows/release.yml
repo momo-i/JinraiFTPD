@@ -278,6 +278,7 @@ jobs:
             artifacts/*.zip
             artifacts/*.exe
           if-no-files-found: error
+          retention-days: 1
 
       - name: Setup Rust toolchain (Linux musl)
         if: matrix.platform == 'linux'
@@ -365,6 +366,7 @@ jobs:
             artifacts/*.deb
             artifacts/*.rpm
           if-no-files-found: error
+          retention-days: 1
 
   verify-release:
     name: Pre-Release Verification
@@ -480,6 +482,7 @@ jobs:
           name: verified-release-dist
           path: dist/
           if-no-files-found: error
+          retention-days: 3
 
   publish-release:
     name: Publish GitHub Release

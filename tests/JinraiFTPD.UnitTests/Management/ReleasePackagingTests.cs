@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -313,6 +313,84 @@ public sealed class ReleasePackagingTests
 
         string readmeEn = File.ReadAllText(Path.Combine(repoRoot, "README_en.md"));
         readmeEn.Should().Contain(expectedVersion);
+    }
+
+    /// <summary>
+    /// [UT_REL_004_WorkflowUploadArtifacts_ConfigureRetentionDays]
+    /// <c>.github/workflows/release.yml</c> 内のすべての <c>actions/upload-artifact</c> ステップに適切な <c>retention-days</c> が設定されていることを検証します。
+    /// </summary>
+    /// <remarks>
+    /// 注意点: ジョブ間受け渡し用の中間アーティファクトは 1 日、検証済みリリースバンドルは 3 日を期待値として検証します。
+    /// </remarks>
+    [Fact]
+    public void UT_REL_004_WorkflowUploadArtifacts_ConfigureRetentionDays()
+    {
+        string repoRoot = FindRepoRoot();
+        string[] lines = File.ReadAllLines(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+
+        var artifactRetentions = new Dictionary<string, int>(StringComparer.Ordinal);
+        int uploadStepCount = 0;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!Regex.IsMatch(lines[i], @"^\s+uses:\s*actions/upload-artifact@"))
+            {
+                continue;
+            }
+
+            uploadStepCount++;
+
+            int stepStart = i;
+            while (stepStart >= 0 && !Regex.IsMatch(lines[stepStart], @"^\s*-\s+(name|uses):"))
+            {
+                stepStart--;
+            }
+
+            stepStart.Should().BeGreaterThanOrEqualTo(0, "upload-artifact ステップの開始行を特定できる必要があります");
+            int stepIndent = lines[stepStart].TakeWhile(c => c == ' ').Count();
+
+            int stepEnd = i + 1;
+            while (stepEnd < lines.Length)
+            {
+                string line = lines[stepEnd];
+                if (!string.IsNullOrWhiteSpace(line) && line.TakeWhile(c => c == ' ').Count() <= stepIndent)
+                {
+                    break;
+                }
+
+                stepEnd++;
+            }
+
+            string? artifactName = null;
+            int? retentionDays = null;
+
+            for (int j = stepStart; j < stepEnd; j++)
+            {
+                Match nameMatch = Regex.Match(lines[j], @"^\s+name:\s*(\S+)\s*$");
+                if (nameMatch.Success && !Regex.IsMatch(lines[j], @"^\s*-\s+name:"))
+                {
+                    artifactName = nameMatch.Groups[1].Value;
+                }
+
+                Match retentionMatch = Regex.Match(lines[j], @"^\s+retention-days:\s*(\d+)\s*$");
+                if (retentionMatch.Success)
+                {
+                    retentionDays = int.Parse(retentionMatch.Groups[1].Value);
+                }
+            }
+
+            artifactName.Should().NotBeNullOrWhiteSpace("各 upload-artifact ステップには with.name が設定されている必要があります");
+            retentionDays.Should().NotBeNull($"Artifact '{artifactName}' に retention-days が設定されている必要があります");
+            retentionDays!.Value.Should().BeGreaterThan(0, $"Artifact '{artifactName}' の retention-days は正の整数である必要があります");
+
+            artifactRetentions[artifactName!] = retentionDays.Value;
+        }
+
+        uploadStepCount.Should().BeGreaterThanOrEqualTo(3);
+        artifactRetentions.Should().HaveCount(uploadStepCount);
+        artifactRetentions.Should().ContainKey("windows-artifacts").WhoseValue.Should().Be(1);
+        artifactRetentions.Should().ContainKey("linux-artifacts").WhoseValue.Should().Be(1);
+        artifactRetentions.Should().ContainKey("verified-release-dist").WhoseValue.Should().Be(3);
     }
 
     /// <summary>
