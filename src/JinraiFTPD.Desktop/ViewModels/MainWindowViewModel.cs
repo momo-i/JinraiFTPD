@@ -417,6 +417,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsScr041))]
     [NotifyPropertyChangedFor(nameof(IsScr042))]
     [NotifyPropertyChangedFor(nameof(IsScr043))]
+    [NotifyPropertyChangedFor(nameof(IsScr044))]
+    [NotifyPropertyChangedFor(nameof(IsScr045))]
     [NotifyPropertyChangedFor(nameof(IsScr050))]
     private string _activeScreenId = "SCR-001";
 
@@ -2449,6 +2451,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("SCR-042", "管理者 & 資格情報"),
         new("SCR-043", "監査ログ & 検証"),
         new("SCR-044", "バックアップ & リストア"),
+        new("SCR-045", "モジュール管理"),
         new("SCR-050", "ヘルプ & バージョン情報"),
     ];
 
@@ -2472,6 +2475,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsScr042 => ActiveScreenId == "SCR-042";
     public bool IsScr043 => ActiveScreenId == "SCR-043";
     public bool IsScr044 => ActiveScreenId == "SCR-044";
+    public bool IsScr045 => ActiveScreenId == "SCR-045";
     public bool IsScr050 => ActiveScreenId == "SCR-050";
 
     /// <summary>
@@ -2516,6 +2520,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new(
             "監査ログ & 検証",
             "初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。"),
+        new(
+            "モジュール管理",
+            "ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。"),
     ];
 
     public IReadOnlyList<CliCommandItem> CliCommandItems { get; } =
@@ -2705,7 +2712,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             "SuperAdmin" => true,
             "Operator" => screenId is not ("SCR-041" or "SCR-044"),
-            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043" or "SCR-050",
+            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043" or "SCR-045" or "SCR-050",
         };
     }
 
@@ -3372,10 +3379,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-040")
         {
             _ = LoadSettingsAsync();
-            if (IsSettingsModulesTab)
-            {
-                _ = LoadModulesAsync();
-            }
         }
         else if (item.ScreenId == "SCR-041")
         {
@@ -3417,6 +3420,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             BackupRestoreFeedbackMessage = string.Empty;
             _ = LoadAutoBackupSettingsAsync();
             _ = LoadBackupFilesAsync(1);
+        }
+        else if (item.ScreenId == "SCR-045")
+        {
+            _ = LoadModulesAsync();
         }
     }
 

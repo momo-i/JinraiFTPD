@@ -1448,9 +1448,10 @@ public sealed class DesktopViewModelTests
         navMap["SCR-040"].Should().Be("サーバー設定");
         navMap["SCR-042"].Should().Be("管理者 & 資格情報");
         navMap["SCR-043"].Should().Be("監査ログ & 検証");
+        navMap["SCR-045"].Should().Be("モジュール管理");
         navMap["SCR-050"].Should().Be("ヘルプ & バージョン情報");
 
-        foreach (string screenId in new[] { "SCR-010", "SCR-020", "SCR-030", "SCR-032", "SCR-040", "SCR-041", "SCR-042", "SCR-043", "SCR-044", "SCR-050" })
+        foreach (string screenId in new[] { "SCR-010", "SCR-020", "SCR-030", "SCR-032", "SCR-040", "SCR-041", "SCR-042", "SCR-043", "SCR-044", "SCR-045", "SCR-050" })
         {
             navMap[screenId].Should().NotMatchRegex(@"SCR-\d{3}");
             ScreenNavigationItem target = vm.NavigationItems.Single(n => n.ScreenId == screenId);

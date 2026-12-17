@@ -38,7 +38,7 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
 - **Extension Module Platform (Modular Monolith / v1.1.0)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (HMAC-SHA256 signed JSON Webhooks for FTP login, upload, and delete events)
-  - Management API `GET /api/v1/modules` (automatic secret/credential masking) and "Module Management" tab in Web / Desktop management consoles
+  - Management API `GET /api/v1/modules` (automatic secret/credential masking) and "Module Management" screen in Web / Desktop management consoles
 
 ## Installation (GitHub Releases)
 

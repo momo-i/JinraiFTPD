@@ -379,12 +379,12 @@ public sealed class ModuleManagementApiAndDesktopTests
     }
 
     /// <summary>
-    /// [UT_MOD_DESKTOP_002_MainWindowViewModel_ModuleTabLoadEmptyAndErrorTransitions]
-    /// <see cref="MainWindowViewModel"/> の設定内「モジュール管理」タブ切替・読込成功・0 件時・エラー時の状態遷移を検証します。
+    /// [UT_MOD_DESKTOP_002_MainWindowViewModel_StandaloneModuleScreenNavigationLoadEmptyAndError]
+    /// <see cref="MainWindowViewModel"/> の左ナビゲーション独立項目（<c>SCR-045</c>）表示権限・画面遷移・読込成功・0 件時・エラー時の状態遷移を検証します。
     /// </summary>
     /// <returns>非同期検証タスク。</returns>
     [Fact]
-    public async Task UT_MOD_DESKTOP_002_MainWindowViewModel_ModuleTabLoadEmptyAndErrorTransitions()
+    public async Task UT_MOD_DESKTOP_002_MainWindowViewModel_StandaloneModuleScreenNavigationLoadEmptyAndError()
     {
         int scenario = 0;
         var handler = new StubHttpMessageHandler(_ =>
@@ -440,14 +440,31 @@ public sealed class ModuleManagementApiAndDesktopTests
         });
 
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
-        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+        };
 
-        vm.IsSettingsGeneralTab.Should().BeTrue();
-        vm.IsSettingsModulesTab.Should().BeFalse();
+        // 1) Auditor / Operator / SuperAdmin すべてで SCR-045「モジュール管理」が独立項目として表示され、SuperAdmin では SCR-044 と SCR-050 の間に配置されること
+        foreach (string role in new[] { "Auditor", "Operator", "SuperAdmin" })
+        {
+            vm.ApplyAuthenticatedSession("testuser", role);
+            vm.NavigationItems.Select(n => n.ScreenId).Should().Contain("SCR-045");
+            vm.NavigationItems.Single(n => n.ScreenId == "SCR-045").Title.Should().Be("モジュール管理");
+        }
 
-        // 1) 「モジュール管理」タブへ切替 -> 自動読み込み成功
-        await vm.SelectSettingsTabCommand.ExecuteAsync("modules");
-        vm.IsSettingsModulesTab.Should().BeTrue();
+        List<string> superNavIds = vm.NavigationItems.Select(n => n.ScreenId).ToList();
+        superNavIds.IndexOf("SCR-044").Should().BeLessThan(superNavIds.IndexOf("SCR-045"));
+        superNavIds.IndexOf("SCR-045").Should().BeLessThan(superNavIds.IndexOf("SCR-050"));
+
+        // 2) 「モジュール管理」(SCR-045) へ遷移 -> 自動読み込み成功
+        ScreenNavigationItem scr045 = vm.NavigationItems.Single(n => n.ScreenId == "SCR-045");
+        vm.IsScr045.Should().BeFalse();
+        vm.NavigateTo(scr045);
+        await Task.Yield();
+
+        vm.IsScr045.Should().BeTrue();
+        vm.ActiveScreenTitle.Should().Be("モジュール管理");
         vm.IsModulesLoading.Should().BeFalse();
         vm.HasModulesError.Should().BeFalse();
         vm.HasNoModules.Should().BeFalse();
@@ -464,7 +481,7 @@ public sealed class ModuleManagementApiAndDesktopTests
         vm.ModuleItems[1].DependenciesText.Should().Be("jinrai.storage.local");
         vm.ModuleItems[1].HasNoSettings.Should().BeTrue();
 
-        // 2) 0 件応答時 -> HasNoModules が true
+        // 3) 0 件応答時 -> HasNoModules が true
         scenario = 1;
         await vm.ReloadModulesCommand.ExecuteAsync(null);
         vm.ModuleItems.Should().BeEmpty();
@@ -472,7 +489,7 @@ public sealed class ModuleManagementApiAndDesktopTests
         vm.HasModulesFeedback.Should().BeTrue();
         vm.ModulesFeedbackMessage.Should().Contain("0 件");
 
-        // 3) エラー応答時 -> HasModulesError が true
+        // 4) エラー応答時 -> HasModulesError が true
         scenario = 2;
         await vm.ReloadModulesCommand.ExecuteAsync(null);
         vm.ModuleItems.Should().BeEmpty();
@@ -480,10 +497,11 @@ public sealed class ModuleManagementApiAndDesktopTests
         vm.ModulesErrorMessage.Should().Be("API 障害が発生しました。");
         vm.HasNoModules.Should().BeFalse();
 
-        // 4) 「サーバー設定」タブへ復帰
-        await vm.SelectSettingsTabCommand.ExecuteAsync("general");
-        vm.IsSettingsGeneralTab.Should().BeTrue();
-        vm.IsSettingsModulesTab.Should().BeFalse();
+        // 5) サーバー設定(SCR-040)へ遷移すると IsScr045 が false に戻ること
+        ScreenNavigationItem scr040 = vm.NavigationItems.Single(n => n.ScreenId == "SCR-040");
+        vm.NavigateTo(scr040);
+        vm.IsScr045.Should().BeFalse();
+        vm.IsScr040.Should().BeTrue();
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)

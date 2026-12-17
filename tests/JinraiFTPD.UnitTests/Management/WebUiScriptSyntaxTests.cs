@@ -338,14 +338,19 @@ public sealed partial class WebUiScriptSyntaxTests
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Should().BeFalse("hidden クラスを持つ要素のインライン style に display: を指定して非表示制御を上書きしてはいけません");
 
-        // Phase 1 Step 1-4: SCR-040 モジュール管理タブ・GET /api/v1/modules 連携・XSS 安全 DOM 描画
-        html.Should().Contain("id=\"settings-tab-btn-general\"");
-        html.Should().Contain("id=\"settings-tab-btn-modules\"");
-        html.Should().Contain("id=\"settings-tab-modules\"");
+        // Phase 1 Step 1-4 / 独立メニュー(SCR-045): モジュール管理画面・GET /api/v1/modules 連携・XSS 安全 DOM 描画
+        html.Should().NotContain("id=\"settings-tab-btn-general\"");
+        html.Should().NotContain("id=\"settings-tab-btn-modules\"");
+        html.Should().NotContain("id=\"settings-tab-modules\"");
+        combined.Should().NotContain("function switchSettingsTab(");
+        html.Should().Contain("data-scr=\"SCR-045\"");
+        html.Should().Contain("<section id=\"SCR-045\"");
+        html.Should().Contain(">モジュール管理</h2>");
+        combined.Should().Contain("'SCR-045': 'モジュール管理'");
+        combined.Should().Contain("'SCR-045', 'SCR-050'");
         html.Should().Contain("id=\"btn-modules-reload\"");
         html.Should().Contain("id=\"modules-list-container\"");
         html.Should().Contain("id=\"modules-error-box\"");
-        combined.Should().Contain("function switchSettingsTab(");
         combined.Should().Contain("function createModuleSettingsViewerElement(");
         combined.Should().Contain("function renderModulesList(");
         combined.Should().Contain("async function loadModules(");

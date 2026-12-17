@@ -168,6 +168,7 @@
       <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">管理者 &amp; 資格情報</button>
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">監査ログ &amp; 検証</button>
       <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">バックアップ &amp; リストア</button>
+      <button data-scr="SCR-045" onclick="showScreen('SCR-045'); loadModules();">モジュール管理</button>
       <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">ヘルプ &amp; バージョン情報</button>
     </nav>
     <main>
@@ -998,12 +999,6 @@
 
       <section id="SCR-040" class="card screen hidden">
         <h2>サーバー設定</h2>
-        <div class="cert-tab-bar" style="margin-bottom:12px;">
-          <button id="settings-tab-btn-general" type="button" class="cert-tab-btn active" onclick="switchSettingsTab('general')">サーバー設定</button>
-          <button id="settings-tab-btn-modules" type="button" class="cert-tab-btn" onclick="switchSettingsTab('modules')">モジュール管理</button>
-        </div>
-
-        <div id="settings-tab-general">
         <div id="plaintext-warn" class="danger-box hidden">
           <strong>セキュリティ警告:</strong> 平文 FTP は認証情報やデータが暗号化されません。Explicit FTPS の利用を強く推奨します。
         </div>
@@ -1519,25 +1514,6 @@
         </div>
         <div id="settings-error-box" class="danger-box hidden" role="alert" style="margin-top:10px;padding:8px 12px;font-size:13px;"></div>
         <div id="settings-feedback-box" class="hidden" role="status" style="margin-top:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
-        </div>
-
-        <div id="settings-tab-modules" class="hidden">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0 0 4px 0;">モジュール管理</h3>
-              <div class="muted" style="font-size:12px;">組み込み拡張モジュールの稼働状態・バージョン・依存関係・マスク済み設定を確認できます。</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span id="modules-summary-text" class="muted" style="font-size:12px;"></span>
-              <button id="btn-modules-reload" type="button" class="primary" style="margin:0;" onclick="loadModules({ manualRefresh: true })">再読み込み</button>
-            </div>
-          </div>
-          <div id="modules-error-box" class="danger-box hidden" role="alert" style="margin-bottom:10px;padding:8px 12px;font-size:13px;"></div>
-          <div id="modules-feedback-box" class="hidden" role="status" style="margin-bottom:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
-          <div id="modules-loading" class="muted hidden" style="padding:12px 0;font-size:13px;">モジュール一覧を読み込み中...</div>
-          <div id="modules-empty" class="muted hidden" style="padding:14px;border:1px dashed var(--border);border-radius:8px;text-align:center;font-size:13px;">組み込まれているモジュールはありません。</div>
-          <div id="modules-list-container" style="display:flex;flex-direction:column;gap:12px;"></div>
-        </div>
       </section>
 
       <section id="SCR-041" class="card screen hidden">
@@ -2574,6 +2550,25 @@
           </div>
         </div>
       </section>
+
+      <section id="SCR-045" class="card screen hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <div>
+            <h2 style="margin:0 0 4px 0;">モジュール管理</h2>
+            <div class="muted" style="font-size:12px;">組み込み拡張モジュールの稼働状態・バージョン・依存関係・マスク済み設定を確認できます。</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span id="modules-summary-text" class="muted" style="font-size:12px;"></span>
+            <button id="btn-modules-reload" type="button" class="primary" style="margin:0;" onclick="loadModules({ manualRefresh: true })">再読み込み</button>
+          </div>
+        </div>
+        <div id="modules-error-box" class="danger-box hidden" role="alert" style="margin-bottom:10px;padding:8px 12px;font-size:13px;"></div>
+        <div id="modules-feedback-box" class="hidden" role="status" style="margin-bottom:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
+        <div id="modules-loading" class="muted hidden" style="padding:12px 0;font-size:13px;">モジュール一覧を読み込み中...</div>
+        <div id="modules-empty" class="muted hidden" style="padding:14px;border:1px dashed var(--border);border-radius:8px;text-align:center;font-size:13px;">組み込まれているモジュールはありません。</div>
+        <div id="modules-list-container" style="display:flex;flex-direction:column;gap:12px;"></div>
+      </section>
+
       <section id="SCR-050" class="screen hidden">
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
@@ -2627,10 +2622,16 @@
               TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
             </p>
           </details>
-          <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+          <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">監査ログ &amp; 検証</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
+            </p>
+          </details>
+          <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">モジュール管理</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。
             </p>
           </details>
         </div>
@@ -2912,7 +2913,7 @@
       if (scr === 'SCR-002' || scr === 'SCR-003') return false;
       if (currentRole === 'SuperAdmin') return true;
       if (currentRole === 'Operator') return scr !== 'SCR-041' && scr !== 'SCR-044';
-      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-050'].includes(scr);
+      return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-045', 'SCR-050'].includes(scr);
     }
 
     /**
@@ -3477,6 +3478,7 @@
       'SCR-042': '管理者 & 資格情報',
       'SCR-043': '監査ログ & 検証',
       'SCR-044': 'バックアップ & リストア',
+      'SCR-045': 'モジュール管理',
       'SCR-050': 'ヘルプ & バージョン情報'
     };
 
@@ -12870,25 +12872,7 @@
       }
     }
 
-    let activeSettingsTab = 'general';
     let modulesLoading = false;
-
-    /**
-     * [switchSettingsTab] サーバー設定画面内のタブ(サーバー設定 / モジュール管理)を切り替えます。
-     * @param {'general'|'modules'} tab - 表示対象タブ名
-     * @returns {void} なし
-     */
-    function switchSettingsTab(tab) {
-      activeSettingsTab = tab === 'modules' ? 'modules' : 'general';
-      const isModules = activeSettingsTab === 'modules';
-      document.getElementById('settings-tab-btn-general')?.classList.toggle('active', !isModules);
-      document.getElementById('settings-tab-btn-modules')?.classList.toggle('active', isModules);
-      document.getElementById('settings-tab-general')?.classList.toggle('hidden', isModules);
-      document.getElementById('settings-tab-modules')?.classList.toggle('hidden', !isModules);
-      if (isModules && isServerConnected) {
-        loadModules({ manualRefresh: false });
-      }
-    }
 
     /**
      * [onSettingsNavClick] サイドバーの SCR-040 メニュークリック時に設定画面表示とサブメニュー展開を同期します。
@@ -12899,9 +12883,6 @@
       if (!wasActive) {
         showScreen('SCR-040');
         loadSettings();
-        if (activeSettingsTab === 'modules') {
-          loadModules({ manualRefresh: false });
-        }
         setSettingsSubmenuExpanded(true);
       } else {
         setSettingsSubmenuExpanded(!isSettingsSubmenuExpanded);
@@ -12938,7 +12919,6 @@
      */
     function jumpToSettingsSection(sectionId) {
       if (!isServerConnected) return;
-      switchSettingsTab('general');
       const needOpen = currentActiveScreenId !== 'SCR-040';
       if (needOpen) {
         showScreen('SCR-040');
@@ -12959,7 +12939,7 @@
       const mainEl = document.querySelector('main');
       if (!mainEl) return;
       mainEl.addEventListener('scroll', () => {
-        if (currentActiveScreenId !== 'SCR-040' || activeSettingsTab !== 'general') return;
+        if (currentActiveScreenId !== 'SCR-040') return;
         const sections = Array.from(document.querySelectorAll('.scr040-section'));
         if (sections.length === 0) return;
         const mainTop = mainEl.getBoundingClientRect().top;

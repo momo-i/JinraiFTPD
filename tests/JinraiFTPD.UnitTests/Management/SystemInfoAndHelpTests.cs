@@ -131,7 +131,8 @@ public sealed class SystemInfoAndHelpTests
         await vm.CopyCliCommandCommand.ExecuteAsync("JinraiFTPD.Host.exe admin reset-mfa --user <管理者ID>");
         copiedClipboardText.Should().Be("JinraiFTPD.Host.exe admin reset-mfa --user <管理者ID>");
         vm.CliCommandItems.Should().HaveCount(6);
-        vm.HelpTipItems.Should().HaveCount(6);
+        vm.HelpTipItems.Should().HaveCount(7);
+        vm.HelpTipItems.Should().Contain(t => t.Title == "モジュール管理");
         vm.OssLicenseItems.Should().NotBeEmpty();
     }
 

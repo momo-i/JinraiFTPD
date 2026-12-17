@@ -146,18 +146,7 @@ public sealed class DesktopModuleRowItem
 
 public sealed partial class MainWindowViewModel
 {
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSettingsGeneralTab))]
-    [NotifyPropertyChangedFor(nameof(IsSettingsModulesTab))]
-    private string _activeSettingsTab = "general";
-
-    /// <summary>設定画面の「サーバー設定」タブが選択されているかを取得します。</summary>
-    public bool IsSettingsGeneralTab => ActiveSettingsTab == "general";
-
-    /// <summary>設定画面の「モジュール管理」タブが選択されているかを取得します。</summary>
-    public bool IsSettingsModulesTab => ActiveSettingsTab == "modules";
-
-    /// <summary>モジュール管理タブに表示する組み込みモジュール一覧コレクションを取得します。</summary>
+    /// <summary>モジュール管理画面に表示する組み込みモジュール一覧コレクションを取得します。</summary>
     public ObservableCollection<DesktopModuleRowItem> ModuleItems { get; } = [];
 
     [ObservableProperty]
@@ -169,14 +158,14 @@ public sealed partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(HasNoModules))]
     private string _modulesErrorMessage = string.Empty;
 
-    /// <summary>モジュール管理タブにエラーメッセージを表示すべきかを取得します。</summary>
+    /// <summary>モジュール管理画面にエラーメッセージを表示すべきかを取得します。</summary>
     public bool HasModulesError => !string.IsNullOrWhiteSpace(ModulesErrorMessage);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasModulesFeedback))]
     private string _modulesFeedbackMessage = string.Empty;
 
-    /// <summary>モジュール管理タブに成功通知バナーを表示すべきかを取得します。</summary>
+    /// <summary>モジュール管理画面に成功通知バナーを表示すべきかを取得します。</summary>
     public bool HasModulesFeedback => !string.IsNullOrWhiteSpace(ModulesFeedbackMessage);
 
     [ObservableProperty]
@@ -184,24 +173,6 @@ public sealed partial class MainWindowViewModel
 
     /// <summary>読み込み完了済み・エラーなし状態でモジュールが 0 件かを取得します。</summary>
     public bool HasNoModules => !IsModulesLoading && !HasModulesError && ModuleItems.Count == 0;
-
-    /// <summary>
-    /// [SelectSettingsTabAsync] 設定画面内のタブ（サーバー設定 / モジュール管理）を切り替えます。
-    /// </summary>
-    /// <param name="tab">遷移先タブ識別子（<c>general</c> または <c>modules</c>）。</param>
-    /// <returns>非同期処理を表すタスク。</returns>
-    [RelayCommand]
-    private async Task SelectSettingsTabAsync(string? tab)
-    {
-        ActiveSettingsTab = string.Equals(tab, "modules", StringComparison.OrdinalIgnoreCase)
-            ? "modules"
-            : "general";
-
-        if (IsSettingsModulesTab)
-        {
-            await LoadModulesAsync(manualRefresh: false);
-        }
-    }
 
     /// <summary>
     /// [ReloadModulesAsync] モジュール一覧を「再読み込み」ボタン押下時モードで再取得します。
