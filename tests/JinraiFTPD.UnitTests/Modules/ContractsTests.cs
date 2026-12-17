@@ -170,6 +170,69 @@ public sealed class ContractsTests
         channel.DisplayName.Should().Be("Recording Channel");
     }
 
+    /// <summary>
+    /// [UT_MOD_005_UploadVerifyContract_DefaultsAllowAndOpensReadOnlyStream]
+    /// <see cref="IFtpEventHook.OnUploadVerifyAsync"/> の既定実装が許可を返すこと、および <see cref="FtpUploadVerifyContext.OpenReadStream"/> が一時ファイルを読み取り専用で開き、未指定時に例外を送出することを検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_MOD_005_UploadVerifyContract_DefaultsAllowAndOpensReadOnlyStream()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), $"jinrai_contract_verify_{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await File.WriteAllTextAsync(tempFile, "EICAR-TEST-PAYLOAD");
+            var verifyCtx = new FtpUploadVerifyContext(
+                SessionId: "sess-v",
+                Username: "alice",
+                RemoteIp: "198.51.100.1",
+                VirtualPath: "/upload/test.bin",
+                FileSizeBytes: 18,
+                TransferId: "tx-v1",
+                StagingFilePath: tempFile);
+
+            verifyCtx.CanOpenReadStream.Should().BeTrue();
+            using (Stream roStream = verifyCtx.OpenReadStream())
+            {
+                roStream.CanRead.Should().BeTrue();
+                roStream.CanWrite.Should().BeFalse();
+                using var reader = new StreamReader(roStream);
+                (await reader.ReadToEndAsync()).Should().Be("EICAR-TEST-PAYLOAD");
+            }
+
+            IFtpEventHook minimalHook = new MinimalFtpEventHook();
+            HookResult defaultVerify = await minimalHook.OnUploadVerifyAsync(verifyCtx, CancellationToken.None);
+            defaultVerify.Allow.Should().BeTrue();
+
+            var factoryCtx = new FtpUploadVerifyContext(
+                SessionId: "sess-v",
+                Username: "alice",
+                RemoteIp: "198.51.100.1",
+                VirtualPath: "/upload/test2.bin",
+                FileSizeBytes: 5,
+                TransferId: "tx-v2",
+                StagingFilePath: tempFile,
+                ReadStreamFactory: () => new MemoryStream("HELLO"u8.ToArray(), writable: false));
+            using (Stream factoryStream = factoryCtx.OpenReadStream())
+            using (var reader = new StreamReader(factoryStream))
+            {
+                (await reader.ReadToEndAsync()).Should().Be("HELLO");
+            }
+
+            var emptyCtx = new FtpUploadVerifyContext("sess-v", "alice", "198.51.100.1", "/up/none.bin", 0, "tx-v3");
+            emptyCtx.CanOpenReadStream.Should().BeFalse();
+            Action openEmpty = () => emptyCtx.OpenReadStream();
+            openEmpty.Should().Throw<InvalidOperationException>();
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
     private sealed class MinimalFtpEventHook : IFtpEventHook
     {
         public string HookId => "minimal.test.hook";

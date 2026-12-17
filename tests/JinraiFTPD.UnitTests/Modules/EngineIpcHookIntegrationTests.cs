@@ -10,6 +10,7 @@ using System.Text;
 using FluentAssertions;
 using Google.Protobuf;
 using Grpc.Core;
+using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
 using JinraiFTPD.Application.Vfs;
@@ -21,6 +22,7 @@ using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Storage.Abstractions;
 using JinraiFTPD.Storage.Local;
 using JinraiFTPD.Vfs;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using ProtoErrorCode = JinraiFTPD.Contracts.Ipc.V1.ErrorCode;
 using ProtoWriteMode = JinraiFTPD.Contracts.Ipc.V1.WriteMode;
@@ -244,6 +246,241 @@ public sealed class EngineIpcHookIntegrationTests : IDisposable
         hook.PostDeletes.Should().ContainSingle(d => d.VirtualPath == "/report.txt" && d.Succeeded);
     }
 
+    /// <summary>
+    /// [UT_HOOK_IPC_003_UploadVerifyDeny_BlocksCommitDeletesTempFileAndRecordsAudit]
+    /// <c>OnUploadVerifyAsync</c> が <see cref="HookResult.Deny"/> を返した際、最終 VFS パスへ配置されず一時ファイルも完全削除され、監査ログと失敗結果が返ることを検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_HOOK_IPC_003_UploadVerifyDeny_BlocksCommitDeletesTempFileAndRecordsAudit()
+    {
+        var hook = new RecordingFtpEventHook();
+        var auditStub = new RecordingAuditLogService();
+        var services = new ServiceCollection();
+        services.AddSingleton<IAuditLogService>(auditStub);
+        using ServiceProvider sp = services.BuildServiceProvider();
+
+        Guid userId = Guid.NewGuid();
+        var auth = new StubAuthenticator(userId);
+        EngineIpcService ipc = CreateIpcService(hook, auth, userId, out string storageRoot, sp.GetRequiredService<IServiceScopeFactory>());
+
+        AuthenticateResponse login = await ipc.Authenticate(
+            new AuthenticateRequest
+            {
+                EngineId = "eng-1",
+                Username = "alice",
+                Password = "secret",
+                ClientIp = "198.51.100.10",
+                ClientPort = 52100,
+                IsTls = true,
+                Protocol = "ExplicitFTPS",
+            },
+            new TestServerCallContext());
+
+        string inspectedContent = string.Empty;
+        hook.UploadVerifyOverride = (ctx, _) =>
+        {
+            using Stream s = ctx.OpenReadStream();
+            using var reader = new StreamReader(s, Encoding.UTF8);
+            inspectedContent = reader.ReadToEnd();
+            return Task.FromResult(HookResult.Deny(550, "Malware detected"));
+        };
+
+        OpenWriteResponse openRes = await ipc.OpenWrite(
+            new OpenWriteRequest
+            {
+                EngineId = "eng-1",
+                SessionToken = login.SessionToken,
+                TransferId = "tx-infected-1",
+                CurrentVirtualCwd = "/",
+                TargetPath = "/infected.bin",
+                Mode = ProtoWriteMode.Overwrite,
+                ResumeOffset = 0,
+            },
+            new TestServerCallContext());
+        openRes.Status.Code.Should().Be(ProtoErrorCode.Ok);
+
+        byte[] eicarLikePayload = "MALICIOUS-SAMPLE-PAYLOAD"u8.ToArray();
+        WriteFileResponse writeRes = await ipc.WriteFile(
+            new SingleChunkStreamReader(new WriteFileRequest
+            {
+                EngineId = "eng-1",
+                SessionToken = login.SessionToken,
+                WriteHandle = openRes.WriteHandle,
+                Offset = 0,
+                Data = ByteString.CopyFrom(eicarLikePayload),
+            }),
+            new TestServerCallContext());
+        writeRes.Status.Code.Should().Be(ProtoErrorCode.Ok);
+
+        CommitWriteResponse commitRes = await ipc.CommitWrite(
+            new CommitWriteRequest
+            {
+                EngineId = "eng-1",
+                SessionToken = login.SessionToken,
+                WriteHandle = openRes.WriteHandle,
+                IdempotencyKey = "idem-infected-1",
+            },
+            new TestServerCallContext());
+
+        inspectedContent.Should().Be("MALICIOUS-SAMPLE-PAYLOAD");
+        hook.UploadVerifyContexts.Should().ContainSingle(v =>
+            v.VirtualPath == "/infected.bin"
+            && v.FileSizeBytes == eicarLikePayload.Length
+            && v.Username == "alice"
+            && v.RemoteIp == "198.51.100.10");
+
+        commitRes.Status.Code.Should().Be(ProtoErrorCode.AccessDenied);
+        commitRes.Status.DebugMessage.Should().Contain("Malware detected");
+        File.Exists(Path.Combine(storageRoot, "infected.bin")).Should().BeFalse();
+        Directory.GetFiles(storageRoot, "*", SearchOption.AllDirectories).Should().BeEmpty();
+
+        hook.PostUploads.Should().ContainSingle(p => p.VirtualPath == "/infected.bin" && !p.Succeeded);
+        auditStub.Entries.Should().ContainSingle(e =>
+            e.Action == "UploadVerifyDenied"
+            && e.ActorId == "alice"
+            && e.SourceIp == "198.51.100.10"
+            && e.TargetResource == "/infected.bin"
+            && e.Result == "Denied");
+    }
+
+    /// <summary>
+    /// [UT_HOOK_IPC_004_UploadVerifyFailCloseExceptionAndTimeout_BlocksCommitAndDeletesTempFile]
+    /// <c>OnUploadVerifyAsync</c> が <see cref="HookFailurePolicy.FailClose"/> で例外またはタイムアウトを起こした際も、本番配置されず一時ファイルが完全削除されることを検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_HOOK_IPC_004_UploadVerifyFailCloseExceptionAndTimeout_BlocksCommitAndDeletesTempFile()
+    {
+        var hook = new RecordingFtpEventHook
+        {
+            FailurePolicyOverride = HookFailurePolicy.FailClose,
+            TimeoutOverride = TimeSpan.FromMilliseconds(40),
+        };
+        Guid userId = Guid.NewGuid();
+        var auth = new StubAuthenticator(userId);
+        EngineIpcService ipc = CreateIpcService(hook, auth, userId, out string storageRoot);
+
+        AuthenticateResponse login = await ipc.Authenticate(
+            new AuthenticateRequest
+            {
+                EngineId = "eng-1",
+                Username = "alice",
+                Password = "secret",
+                ClientIp = "198.51.100.11",
+                ClientPort = 52101,
+                IsTls = true,
+                Protocol = "ExplicitFTPS",
+            },
+            new TestServerCallContext());
+
+        // 1) 例外発生 (FailClose -> 451 / InternalError, 一時ファイル削除)
+        hook.UploadVerifyOverride = (_, _) => throw new InvalidOperationException("ClamAV socket error");
+        CommitWriteResponse exCommit = await ExecuteUploadAsync(ipc, login.SessionToken, "tx-ex", "/fail-ex.bin", "PAYLOAD-EX"u8.ToArray());
+        exCommit.Status.Code.Should().Be(ProtoErrorCode.InternalError);
+        File.Exists(Path.Combine(storageRoot, "fail-ex.bin")).Should().BeFalse();
+        Directory.GetFiles(storageRoot, "*", SearchOption.AllDirectories).Should().BeEmpty();
+
+        // 2) タイムアウト超過 (FailClose -> 451 / InternalError, 一時ファイル削除)
+        hook.UploadVerifyOverride = async (_, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            return HookResult.Ok();
+        };
+        CommitWriteResponse toCommit = await ExecuteUploadAsync(ipc, login.SessionToken, "tx-to", "/fail-to.bin", "PAYLOAD-TO"u8.ToArray());
+        toCommit.Status.Code.Should().Be(ProtoErrorCode.InternalError);
+        File.Exists(Path.Combine(storageRoot, "fail-to.bin")).Should().BeFalse();
+        Directory.GetFiles(storageRoot, "*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// [UT_HOOK_IPC_005_UploadVerifyAllow_CommitsFileAndInvokesPostUpload]
+    /// <c>OnUploadVerifyAsync</c> が <see cref="HookResult.Ok"/> を返した際は従来通り最終 VFS パスへ確定配置され、<c>OnPostUploadAsync</c> が呼ばれることを検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_HOOK_IPC_005_UploadVerifyAllow_CommitsFileAndInvokesPostUpload()
+    {
+        var hook = new RecordingFtpEventHook();
+        Guid userId = Guid.NewGuid();
+        var auth = new StubAuthenticator(userId);
+        EngineIpcService ipc = CreateIpcService(hook, auth, userId, out string storageRoot);
+
+        AuthenticateResponse login = await ipc.Authenticate(
+            new AuthenticateRequest
+            {
+                EngineId = "eng-1",
+                Username = "alice",
+                Password = "secret",
+                ClientIp = "198.51.100.12",
+                ClientPort = 52102,
+                IsTls = true,
+                Protocol = "ExplicitFTPS",
+            },
+            new TestServerCallContext());
+
+        byte[] cleanData = "CLEAN-DOCUMENT-CONTENT"u8.ToArray();
+        hook.UploadVerifyOverride = async (ctx, ct) =>
+        {
+            await using Stream s = ctx.OpenReadStream();
+            using var ms = new MemoryStream();
+            await s.CopyToAsync(ms, ct);
+            ms.ToArray().Should().Equal(cleanData);
+            return HookResult.Ok();
+        };
+
+        CommitWriteResponse okCommit = await ExecuteUploadAsync(ipc, login.SessionToken, "tx-clean", "/clean.txt", cleanData);
+        okCommit.Status.Code.Should().Be(ProtoErrorCode.Ok);
+        okCommit.Entry.Should().NotBeNull();
+        File.Exists(Path.Combine(storageRoot, "clean.txt")).Should().BeTrue();
+        (await File.ReadAllBytesAsync(Path.Combine(storageRoot, "clean.txt"))).Should().Equal(cleanData);
+        hook.PostUploads.Should().ContainSingle(p => p.VirtualPath == "/clean.txt" && p.Succeeded && p.FileSizeBytes == cleanData.Length);
+    }
+
+    private static async Task<CommitWriteResponse> ExecuteUploadAsync(
+        EngineIpcService ipc,
+        string sessionToken,
+        string transferId,
+        string targetPath,
+        byte[] payload)
+    {
+        OpenWriteResponse openRes = await ipc.OpenWrite(
+            new OpenWriteRequest
+            {
+                EngineId = "eng-1",
+                SessionToken = sessionToken,
+                TransferId = transferId,
+                CurrentVirtualCwd = "/",
+                TargetPath = targetPath,
+                Mode = ProtoWriteMode.Overwrite,
+                ResumeOffset = 0,
+            },
+            new TestServerCallContext());
+        openRes.Status.Code.Should().Be(ProtoErrorCode.Ok);
+
+        WriteFileResponse writeRes = await ipc.WriteFile(
+            new SingleChunkStreamReader(new WriteFileRequest
+            {
+                EngineId = "eng-1",
+                SessionToken = sessionToken,
+                WriteHandle = openRes.WriteHandle,
+                Offset = 0,
+                Data = ByteString.CopyFrom(payload),
+            }),
+            new TestServerCallContext());
+        writeRes.Status.Code.Should().Be(ProtoErrorCode.Ok);
+
+        return await ipc.CommitWrite(
+            new CommitWriteRequest
+            {
+                EngineId = "eng-1",
+                SessionToken = sessionToken,
+                WriteHandle = openRes.WriteHandle,
+                IdempotencyKey = $"idem-{transferId}",
+            },
+            new TestServerCallContext());
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempRoot))
@@ -256,14 +493,15 @@ public sealed class EngineIpcHookIntegrationTests : IDisposable
         IFtpEventHook hook,
         IUserAuthenticator authenticator,
         Guid ownerUserId,
-        out string storageRoot)
+        out string storageRoot,
+        IServiceScopeFactory? scopeFactory = null)
     {
         storageRoot = _tempRoot;
         Directory.CreateDirectory(storageRoot);
         LocalStorageProvider provider = LocalStorageProvider.Create(storageRoot).Value!;
         var vfsContext = new SingleMountVfsContextProvider(Guid.NewGuid(), ownerUserId, provider);
         var sessionManager = new InMemorySessionManager(authenticator);
-        var dispatcher = new FtpEventHookDispatcher([hook], NullLogger<FtpEventHookDispatcher>.Instance);
+        var dispatcher = new FtpEventHookDispatcher([hook], NullLogger<FtpEventHookDispatcher>.Instance, scopeFactory);
 
         return new EngineIpcService(
             sessionManager,
@@ -281,11 +519,17 @@ public sealed class EngineIpcHookIntegrationTests : IDisposable
     private sealed class RecordingFtpEventHook : IFtpEventHook
     {
         public string HookId => "test.recording.hook";
+        public HookFailurePolicy FailurePolicy => FailurePolicyOverride;
+        public TimeSpan Timeout => TimeoutOverride;
+        public HookFailurePolicy FailurePolicyOverride { get; set; } = HookFailurePolicy.FailOpen;
+        public TimeSpan TimeoutOverride { get; set; } = TimeSpan.FromSeconds(5);
         public Func<FtpLoginContext, HookResult>? PreLoginOverride { get; set; }
         public Func<FtpTransferContext, HookResult>? PreUploadOverride { get; set; }
+        public Func<FtpUploadVerifyContext, CancellationToken, Task<HookResult>>? UploadVerifyOverride { get; set; }
         public Func<FtpPathContext, HookResult>? PreDeleteOverride { get; set; }
 
         public List<FtpLoginContext> PostLogins { get; } = [];
+        public List<FtpUploadVerifyContext> UploadVerifyContexts { get; } = [];
         public List<FtpTransferContext> PostUploads { get; } = [];
         public List<FtpPathContext> PostDeletes { get; } = [];
 
@@ -301,6 +545,14 @@ public sealed class EngineIpcHookIntegrationTests : IDisposable
         public Task<HookResult> OnPreUploadAsync(FtpTransferContext ctx, CancellationToken ct)
             => Task.FromResult(PreUploadOverride?.Invoke(ctx) ?? HookResult.Ok());
 
+        public Task<HookResult> OnUploadVerifyAsync(FtpUploadVerifyContext ctx, CancellationToken ct)
+        {
+            UploadVerifyContexts.Add(ctx);
+            return UploadVerifyOverride is not null
+                ? UploadVerifyOverride(ctx, ct)
+                : Task.FromResult(HookResult.Ok());
+        }
+
         public Task OnPostUploadAsync(FtpTransferContext ctx, CancellationToken ct)
         {
             PostUploads.Add(ctx);
@@ -315,6 +567,20 @@ public sealed class EngineIpcHookIntegrationTests : IDisposable
             PostDeletes.Add(ctx);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class RecordingAuditLogService : IAuditLogService
+    {
+        public List<AuditLogEntryInput> Entries { get; } = [];
+
+        public Task RecordAsync(AuditLogEntryInput entry, CancellationToken ct = default)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task<VfsResult<bool>> VerifyIntegrityAsync(CancellationToken ct = default)
+            => Task.FromResult(VfsResult<bool>.Success(true));
     }
 
     private sealed class StubAuthenticator(Guid userId) : IUserAuthenticator

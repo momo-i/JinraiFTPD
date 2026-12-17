@@ -1386,6 +1386,81 @@ public sealed class EngineIpcService(
         }
 
         ActiveHandleContext ctx = validation.Value;
+        string virtualPath = !string.IsNullOrWhiteSpace(ctx.NormalizedVirtualPath)
+            ? ctx.NormalizedVirtualPath
+            : "/" + ctx.TargetRelativePath.TrimStart('/');
+        string username = ctx.Username ?? string.Empty;
+        string remoteIp = ctx.ClientIp ?? string.Empty;
+        if (hookDispatcher is not null && string.IsNullOrEmpty(username))
+        {
+            VfsResult<ActiveSession> sessLookup = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
+            if (sessLookup.IsSuccess && sessLookup.Value is not null)
+            {
+                username = sessLookup.Value.Username;
+                remoteIp = sessLookup.Value.ClientIp;
+            }
+        }
+
+        if (hookDispatcher is not null)
+        {
+            ctx.WriteHandle.PrepareForReadOnlyVerification();
+            long stagingSizeBytes = await ResolveStagingSizeBytesAsync(ctx, context.CancellationToken);
+            var verifyCtx = new FtpUploadVerifyContext(
+                SessionId: request.SessionToken,
+                Username: username,
+                RemoteIp: remoteIp,
+                VirtualPath: virtualPath,
+                FileSizeBytes: stagingSizeBytes,
+                TransferId: ctx.TransferId,
+                StagingFilePath: ctx.WriteHandle.StagingPhysicalPath);
+
+            HookResult verifyRes = await hookDispatcher.DispatchUploadVerifyAsync(verifyCtx, context.CancellationToken);
+            if (!verifyRes.Allow)
+            {
+                string denyMessage = string.IsNullOrWhiteSpace(verifyRes.Message)
+                    ? "Upload verification rejected file."
+                    : verifyRes.Message;
+
+                try
+                {
+                    await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: true, context.CancellationToken);
+                }
+                catch (Exception cleanupEx)
+                {
+                    logger.LogWarning(
+                        cleanupEx,
+                        "Failed to clean up staging upload temp file after verification denial (HandleId={HandleId}, VirtualPath={VirtualPath}).",
+                        request.WriteHandle,
+                        virtualPath);
+                }
+
+                maintenanceCoordinator?.NotifyTransferCountChanged();
+                telemetry?.AppendLog(
+                    JinraiFtpdLogLevel.Warn,
+                    "UPLOAD",
+                    $"Upload verification denied '{virtualPath}' for '{username}' ({remoteIp}): Status={verifyRes.FtpStatusCode ?? 550}, Reason={denyMessage}");
+
+                await hookDispatcher.DispatchPostUploadAsync(
+                    new FtpTransferContext(
+                        SessionId: request.SessionToken,
+                        Username: username,
+                        RemoteIp: remoteIp,
+                        VirtualPath: virtualPath,
+                        FileSizeBytes: stagingSizeBytes,
+                        TransferId: ctx.TransferId,
+                        Succeeded: false,
+                        PhysicalPath: null),
+                    context.CancellationToken);
+
+                return new CommitWriteResponse
+                {
+                    Status = FailureStatus(
+                        MapHookDenialErrorCode(verifyRes, CoreErrorCode.AccessDenied),
+                        denyMessage),
+                };
+            }
+        }
+
         VfsResult<StorageEntryInfo> commitRes = await ctx.StorageProvider.CommitWriteAsync(
             ctx.WriteHandle,
             context.CancellationToken);
@@ -1404,21 +1479,6 @@ public sealed class EngineIpcService(
 
         if (hookDispatcher is not null)
         {
-            string virtualPath = !string.IsNullOrWhiteSpace(ctx.NormalizedVirtualPath)
-                ? ctx.NormalizedVirtualPath
-                : "/" + ctx.TargetRelativePath.TrimStart('/');
-            string username = ctx.Username ?? string.Empty;
-            string remoteIp = ctx.ClientIp ?? string.Empty;
-            if (string.IsNullOrEmpty(username))
-            {
-                VfsResult<ActiveSession> sessLookup = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
-                if (sessLookup.IsSuccess && sessLookup.Value is not null)
-                {
-                    username = sessLookup.Value.Username;
-                    remoteIp = sessLookup.Value.ClientIp;
-                }
-            }
-
             await hookDispatcher.DispatchPostUploadAsync(
                 new FtpTransferContext(
                     SessionId: request.SessionToken,
@@ -1451,6 +1511,32 @@ public sealed class EngineIpcService(
             Status = OkStatus(),
             Entry = ToProtoEntry(commitRes.Value, "/" + commitRes.Value.RelativePath),
         };
+    }
+
+    private static async Task<long> ResolveStagingSizeBytesAsync(ActiveHandleContext ctx, CancellationToken ct)
+    {
+        if (ctx.WriteHandle?.CurrentSizeBytes is { } knownSize)
+        {
+            return knownSize;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ctx.TempRelativePath))
+        {
+            try
+            {
+                VfsResult<StorageEntryInfo> entryRes = await ctx.StorageProvider.GetEntryAsync(ctx.TempRelativePath, ct);
+                if (entryRes.IsSuccess && entryRes.Value is not null)
+                {
+                    return entryRes.Value.SizeBytes;
+                }
+            }
+            catch
+            {
+                // Ignore fallback size probe failure and return 0
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>

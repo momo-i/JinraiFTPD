@@ -81,6 +81,17 @@ public interface IFtpEventHook
     Task OnPostUploadAsync(FtpTransferContext ctx, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
+    /// [OnUploadVerifyAsync] アップロード一時ファイルの最終配置（コミット）直前に内容検証（マルウェアスキャン・ポリシー検査等）を行います。
+    /// </summary>
+    /// <param name="ctx">一時ファイル参照を含むアップロード検証コンテキスト。</param>
+    /// <param name="ct">キャンセルまたはタイムアウト監視用トークン。</param>
+    /// <returns>コミット続行可否を示す <see cref="HookResult"/>。</returns>
+    /// <remarks>
+    /// 注意点：既定実装は常に <see cref="HookResult.Ok"/> を返します。拒否結果を返した場合、一時ファイルは本番配置されずに破棄されます。
+    /// </remarks>
+    Task<HookResult> OnUploadVerifyAsync(FtpUploadVerifyContext ctx, CancellationToken ct) => Task.FromResult(HookResult.Ok());
+
+    /// <summary>
     /// [OnPreDeleteAsync] ファイルまたはディレクトリの削除実行前に呼び出されます。
     /// </summary>
     /// <param name="ctx">対象パスコンテキスト。</param>

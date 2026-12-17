@@ -20,6 +20,7 @@ namespace JinraiFTPD.Storage.Local;
 /// <param name="targetRelativePath">コミット先ファイルのマウントルートからの相対パス。</param>
 /// <param name="mode">書き込みモード。</param>
 /// <param name="initialOffset">追記またはレジューム時の初期書き込みオフセット（バイト）。</param>
+/// <param name="stagingPhysicalPath">一時ファイルのローカル物理パス（検証フック用、任意）。</param>
 /// <remarks>
 /// 注意点：ハンドルの所有権を保持します。コミットまたは中止前に <see cref="CloseUnderlyingHandle"/> または <see cref="DisposeAsync"/> で閉じられます。
 /// </remarks>
@@ -28,9 +29,11 @@ internal sealed class LocalStorageWriteHandle(
     string tempRelativePath,
     string targetRelativePath,
     WriteMode mode,
-    long initialOffset) : IStorageWriteHandle
+    long initialOffset,
+    string? stagingPhysicalPath = null) : IStorageWriteHandle
 {
     private bool _disposed;
+    private long _cachedSizeBytes = initialOffset;
 
     public string TempRelativePath { get; } = tempRelativePath;
 
@@ -39,6 +42,10 @@ internal sealed class LocalStorageWriteHandle(
     public WriteMode Mode { get; } = mode;
 
     public long InitialOffset { get; } = initialOffset;
+
+    public string? StagingPhysicalPath { get; } = stagingPhysicalPath;
+
+    public long? CurrentSizeBytes => _disposed ? _cachedSizeBytes : SafeGetLength();
 
     /// <summary>
     /// [WriteAsync] 指定されたファイルオフセットへバッファの内容を非同期で書き込みます。
@@ -55,6 +62,7 @@ internal sealed class LocalStorageWriteHandle(
         try
         {
             await RandomAccess.WriteAsync(handle, buffer, offset, ct);
+            _cachedSizeBytes = Math.Max(_cachedSizeBytes, offset + buffer.Length);
             return VfsResult<int>.Success(buffer.Length);
         }
         catch (OperationCanceledException)
@@ -68,6 +76,11 @@ internal sealed class LocalStorageWriteHandle(
     }
 
     /// <summary>
+    /// [PrepareForReadOnlyVerification] コミット直前検証フックが安全に読み取れるよう、内部ハンドルを閉じてサイズを確定させます。
+    /// </summary>
+    public void PrepareForReadOnlyVerification() => CloseUnderlyingHandle();
+
+    /// <summary>
     /// [CloseUnderlyingHandle] 内部の <see cref="SafeFileHandle"/> を安全にクローズします（冪等）。
     /// </summary>
     /// <remarks>
@@ -77,8 +90,28 @@ internal sealed class LocalStorageWriteHandle(
     {
         if (!_disposed)
         {
+            _cachedSizeBytes = SafeGetLength() ?? _cachedSizeBytes;
             _disposed = true;
             handle.Dispose();
+        }
+    }
+
+    private long? SafeGetLength()
+    {
+        if (_disposed || handle.IsInvalid || handle.IsClosed)
+        {
+            return _cachedSizeBytes;
+        }
+
+        try
+        {
+            long len = RandomAccess.GetLength(handle);
+            _cachedSizeBytes = len;
+            return len;
+        }
+        catch
+        {
+            return _cachedSizeBytes;
         }
     }
 

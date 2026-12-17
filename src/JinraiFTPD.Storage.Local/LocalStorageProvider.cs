@@ -427,7 +427,13 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
             }
 
             return VfsResult<IStorageWriteHandle>.Success(
-                new LocalStorageWriteHandle(tempCreateResult.Value, tempRel, normalizedTarget, mode, initialOffset));
+                new LocalStorageWriteHandle(
+                    tempCreateResult.Value,
+                    tempRel,
+                    normalizedTarget,
+                    mode,
+                    initialOffset,
+                    _navigator.ResolvePhysicalPath(tempRel)));
         }
 
         if (existingTarget.ErrorCode == ErrorCode.AccessDenied)
@@ -451,7 +457,13 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         }
 
         return VfsResult<IStorageWriteHandle>.Success(
-            new LocalStorageWriteHandle(newTempResult.Value, tempRel, normalizedTarget, mode, 0));
+            new LocalStorageWriteHandle(
+                newTempResult.Value,
+                tempRel,
+                normalizedTarget,
+                mode,
+                0,
+                _navigator.ResolvePhysicalPath(tempRel)));
     }
 
     /// <summary>

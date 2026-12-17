@@ -24,6 +24,24 @@ public interface IStorageWriteHandle : IAsyncDisposable
     long InitialOffset { get; }
 
     /// <summary>
+    /// [StagingPhysicalPath] ローカルストレージ上の一時ファイル実体パスを取得します（該当しないバックエンドでは <see langword="null"/>）。
+    /// </summary>
+    string? StagingPhysicalPath => null;
+
+    /// <summary>
+    /// [CurrentSizeBytes] 一時ファイルへ現在書き込まれている合計バイト数を取得します（取得不可時は <see langword="null"/>）。
+    /// </summary>
+    long? CurrentSizeBytes => null;
+
+    /// <summary>
+    /// [PrepareForReadOnlyVerification] コミット直前検証のため一時ファイルへの書き込みハンドルをフラッシュ・クローズし、読み取り共有可能な状態へ確定させます。
+    /// </summary>
+    /// <remarks>
+    /// 注意点：複数回呼び出されても安全（冪等）である必要があります。
+    /// </remarks>
+    void PrepareForReadOnlyVerification() { }
+
+    /// <summary>
     /// [WriteAsync] 指定されたオフセット位置へバッファのデータを非同期で書き込みます。
     /// </summary>
     /// <param name="buffer">書き込むデータを保持する読み取り専用メモリ。</param>

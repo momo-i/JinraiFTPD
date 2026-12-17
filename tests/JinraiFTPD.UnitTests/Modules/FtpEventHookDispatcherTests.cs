@@ -24,6 +24,7 @@ public sealed class FtpEventHookDispatcherTests
     private static readonly FtpLoginContext SampleLogin = new("sess-1", "alice", "192.0.2.10", IsTls: true);
     private static readonly FtpTransferContext SampleUpload = new("sess-1", "alice", "192.0.2.10", "/up/a.txt", 128, "tx-1", Succeeded: true);
     private static readonly FtpPathContext SampleDelete = new("sess-1", "alice", "192.0.2.10", "/up/a.txt", Succeeded: true);
+    private static readonly FtpUploadVerifyContext SampleUploadVerify = new("sess-1", "alice", "192.0.2.10", "/up/a.txt", 128, "tx-1");
 
     /// <summary>
     /// [UT_HOOK_001_ZeroHooksFastPath_ReturnsAllowAndCompletes]
@@ -154,6 +155,84 @@ public sealed class FtpEventHookDispatcherTests
         trace.Should().Equal("PostUpload:post.throw", "PostUpload:post.timeout", "PostUpload:post.healthy");
     }
 
+    /// <summary>
+    /// [UT_HOOK_005_UploadVerify_OrdersPriorityShortCircuitsRecordsAuditAndEnforcesFailurePolicy]
+    /// <see cref="FtpEventHookDispatcher.DispatchUploadVerifyAsync"/> の 0 件高速パス・Priority 順実行・拒否時ショートサーキット・監査記録・FailOpen/FailClose 隔離を検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_HOOK_005_UploadVerify_OrdersPriorityShortCircuitsRecordsAuditAndEnforcesFailurePolicy()
+    {
+        // 1) 0 件時は即座に Allow を返すこと
+        var emptyDispatcher = new FtpEventHookDispatcher([], NullLogger<FtpEventHookDispatcher>.Instance);
+        (await emptyDispatcher.DispatchUploadVerifyAsync(SampleUploadVerify)).Allow.Should().BeTrue();
+
+        // 2) Priority 昇順実行・拒否時ショートサーキット・UploadVerifyDenied 監査記録
+        var trace = new List<string>();
+        var auditStub = new RecordingAuditLogService();
+        var services = new ServiceCollection();
+        services.AddSingleton<IAuditLogService>(auditStub);
+        using ServiceProvider sp = services.BuildServiceProvider();
+
+        var allowFirst = new DelegateHook("av.first", priority: 10, trace: trace);
+        var denySecond = new DelegateHook("av.deny", priority: 20, trace: trace,
+            uploadVerify: _ => Task.FromResult(HookResult.Deny(550, "Malware signature found")));
+        var neverThird = new DelegateHook("av.never", priority: 30, trace: trace);
+
+        var denyDispatcher = new FtpEventHookDispatcher(
+            [neverThird, denySecond, allowFirst],
+            NullLogger<FtpEventHookDispatcher>.Instance,
+            sp.GetRequiredService<IServiceScopeFactory>());
+
+        HookResult denyRes = await denyDispatcher.DispatchUploadVerifyAsync(SampleUploadVerify);
+        denyRes.Allow.Should().BeFalse();
+        denyRes.FtpStatusCode.Should().Be(550);
+        denyRes.Message.Should().Be("Malware signature found");
+        trace.Should().Equal("UploadVerify:av.first", "UploadVerify:av.deny");
+        auditStub.Entries.Should().ContainSingle(e =>
+            e.Action == "UploadVerifyDenied"
+            && e.ActorId == "alice"
+            && e.SourceIp == "192.0.2.10"
+            && e.TargetResource == "/up/a.txt"
+            && e.Result == "Denied");
+
+        // 3) FailOpen 例外・タイムアウト時は続行し、FailClose 例外・タイムアウト時は 451 で拒否すること
+        var openExHook = new DelegateHook("av.open.ex", 10, HookFailurePolicy.FailOpen,
+            uploadVerify: _ => throw new InvalidOperationException("Scanner temporarily unavailable"));
+        var openTimeoutHook = new DelegateHook("av.open.to", 20, HookFailurePolicy.FailOpen, TimeSpan.FromMilliseconds(30),
+            uploadVerify: async ct =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                return HookResult.Ok();
+            });
+        var closeExHook = new DelegateHook("av.close.ex", 30, HookFailurePolicy.FailClose,
+            uploadVerify: _ => throw new TimeoutException("ClamAV daemon crashed"));
+
+        var failCloseDispatcher = new FtpEventHookDispatcher(
+            [openExHook, openTimeoutHook, closeExHook],
+            NullLogger<FtpEventHookDispatcher>.Instance,
+            sp.GetRequiredService<IServiceScopeFactory>());
+
+        HookResult failCloseRes = await failCloseDispatcher.DispatchUploadVerifyAsync(SampleUploadVerify);
+        failCloseRes.Allow.Should().BeFalse();
+        failCloseRes.FtpStatusCode.Should().Be(451);
+
+        var timeoutCloseHook = new DelegateHook("av.close.to", 10, HookFailurePolicy.FailClose, TimeSpan.FromMilliseconds(30),
+            uploadVerify: async ct =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                return HookResult.Ok();
+            });
+        var timeoutCloseDispatcher = new FtpEventHookDispatcher(
+            [timeoutCloseHook],
+            NullLogger<FtpEventHookDispatcher>.Instance,
+            sp.GetRequiredService<IServiceScopeFactory>());
+
+        HookResult timeoutRes = await timeoutCloseDispatcher.DispatchUploadVerifyAsync(SampleUploadVerify);
+        timeoutRes.Allow.Should().BeFalse();
+        timeoutRes.FtpStatusCode.Should().Be(451);
+    }
+
     private sealed class DelegateHook(
         string hookId,
         int priority = 100,
@@ -162,6 +241,7 @@ public sealed class FtpEventHookDispatcherTests
         List<string>? trace = null,
         Func<CancellationToken, Task<HookResult>>? preLogin = null,
         Func<CancellationToken, Task<HookResult>>? preUpload = null,
+        Func<CancellationToken, Task<HookResult>>? uploadVerify = null,
         Func<CancellationToken, Task>? postUpload = null,
         Func<CancellationToken, Task<HookResult>>? preDelete = null) : IFtpEventHook
     {
@@ -199,6 +279,14 @@ public sealed class FtpEventHookDispatcherTests
             trace?.Add($"PreDelete:{HookId}");
             return preDelete is not null
                 ? preDelete(ct)
+                : Task.FromResult(HookResult.Ok());
+        }
+
+        public Task<HookResult> OnUploadVerifyAsync(FtpUploadVerifyContext ctx, CancellationToken ct)
+        {
+            trace?.Add($"UploadVerify:{HookId}");
+            return uploadVerify is not null
+                ? uploadVerify(ct)
                 : Task.FromResult(HookResult.Ok());
         }
     }
