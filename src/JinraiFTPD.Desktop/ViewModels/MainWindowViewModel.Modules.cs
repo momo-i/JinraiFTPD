@@ -27,6 +27,9 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>ClamAV モジュールのマニフェスト識別子。</summary>
     public const string ClamAvModuleId = "jinrai.security.clamav";
 
+    /// <summary>S3 互換ストレージモジュールのマニフェスト識別子。</summary>
+    public const string S3StorageModuleId = "jinrai.storage.s3";
+
     /// <summary>マスク値として扱われる固定プレースホルダー。</summary>
     public const string MaskedSecretPlaceholder = "********";
 
@@ -59,6 +62,16 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private readonly string _initialClamAvMaxScanSizeBytes = "26214400";
     private readonly string _initialClamAvMaxScanSizePolicy = "FailClose";
     private readonly string _initialClamAvChunkSizeBytes = "65536";
+
+    private readonly string _initialS3DefaultEndpoint = string.Empty;
+    private readonly string _initialS3DefaultRegion = "us-east-1";
+    private readonly string _initialS3DefaultAccessKeyId = string.Empty;
+    private readonly bool _initialHasS3DefaultSecret;
+    private readonly bool _initialS3DefaultForcePathStyle = true;
+    private readonly string _initialS3TimeoutSeconds = "60";
+    private readonly string _initialS3MultipartThresholdBytes = "16777216";
+    private readonly string _initialS3MultipartPartSizeBytes = "8388608";
+    private readonly string _initialS3MaxRenameObjects = "1000";
     private readonly string _initialGenericSettingsJson = "{}";
 
     [ObservableProperty]
@@ -153,6 +166,40 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     [ObservableProperty]
     private string _editClamAvChunkSizeBytes = "65536";
 
+    // S3 互換ストレージ 編集フィールド
+    [ObservableProperty]
+    private string _editS3DefaultEndpoint = string.Empty;
+
+    [ObservableProperty]
+    private string _editS3DefaultRegion = "us-east-1";
+
+    [ObservableProperty]
+    private string _editS3DefaultAccessKeyId = string.Empty;
+
+    [ObservableProperty]
+    private string _editS3DefaultSecretAccessKey = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTypeS3DefaultSecret))]
+    private bool _clearS3DefaultSecret;
+
+    [ObservableProperty]
+    private bool _editS3DefaultForcePathStyle = true;
+
+    [ObservableProperty]
+    private string _editS3TimeoutSeconds = "60";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditS3MultipartThresholdMibHint))]
+    private string _editS3MultipartThresholdBytes = "16777216";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditS3MultipartPartSizeMibHint))]
+    private string _editS3MultipartPartSizeBytes = "8388608";
+
+    [ObservableProperty]
+    private string _editS3MaxRenameObjects = "1000";
+
     // 汎用フォールバック JSON 編集フィールド
     [ObservableProperty]
     private string _editGenericSettingsJson = "{}";
@@ -220,7 +267,8 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
         IsClamAvModule = string.Equals(Id, ClamAvModuleId, StringComparison.OrdinalIgnoreCase);
         IsNotificationsWebhookModule = string.Equals(Id, WebhookModuleId, StringComparison.OrdinalIgnoreCase);
-        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule;
+        IsS3StorageModule = string.Equals(Id, S3StorageModuleId, StringComparison.OrdinalIgnoreCase);
+        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule && !IsS3StorageModule;
 
         _initialConfiguredEnabled = ConfiguredEnabled;
         if (IsNotificationsWebhookModule)
@@ -262,6 +310,20 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
             string rawMaxPolicy = ReadStringSetting(effectiveSettings, "MaxScanSizePolicy", "FailClose");
             _initialClamAvMaxScanSizePolicy = string.Equals(rawMaxPolicy, "FailOpen", StringComparison.OrdinalIgnoreCase) ? "FailOpen" : "FailClose";
             _initialClamAvChunkSizeBytes = ReadLongSetting(effectiveSettings, "ChunkSizeBytes", 65_536).ToString(CultureInfo.InvariantCulture);
+        }
+        else if (IsS3StorageModule)
+        {
+            _initialS3DefaultEndpoint = ReadStringSetting(effectiveSettings, "DefaultEndpoint", string.Empty);
+            _initialS3DefaultRegion = ReadStringSetting(effectiveSettings, "DefaultRegion", "us-east-1");
+            _initialS3DefaultAccessKeyId = ReadStringSetting(effectiveSettings, "DefaultAccessKeyId", string.Empty);
+            string s3SecretMarker = ReadStringSetting(effectiveSettings, "DefaultSecretAccessKey", string.Empty);
+            _initialHasS3DefaultSecret = string.Equals(s3SecretMarker, MaskedSecretPlaceholder, StringComparison.Ordinal);
+            HasExistingS3DefaultSecret = _initialHasS3DefaultSecret;
+            _initialS3DefaultForcePathStyle = ReadBoolSetting(effectiveSettings, "DefaultForcePathStyle", true);
+            _initialS3TimeoutSeconds = ReadLongSetting(effectiveSettings, "TimeoutSeconds", 60).ToString(CultureInfo.InvariantCulture);
+            _initialS3MultipartThresholdBytes = ReadLongSetting(effectiveSettings, "MultipartThresholdBytes", 16_777_216L).ToString(CultureInfo.InvariantCulture);
+            _initialS3MultipartPartSizeBytes = ReadLongSetting(effectiveSettings, "MultipartPartSizeBytes", 8_388_608L).ToString(CultureInfo.InvariantCulture);
+            _initialS3MaxRenameObjects = ReadLongSetting(effectiveSettings, "MaxRenameObjects", 1_000).ToString(CultureInfo.InvariantCulture);
         }
         else
         {
@@ -361,6 +423,45 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
     /// <summary>本行が Webhook 通知モジュール（<c>jinrai.notifications.webhook</c>）かどうかを取得します。</summary>
     public bool IsNotificationsWebhookModule { get; }
+
+    /// <summary>本行が S3 互換ストレージモジュール（<c>jinrai.storage.s3</c>）かどうかを取得します。</summary>
+    public bool IsS3StorageModule { get; }
+
+    /// <summary>既存の S3 既定シークレットアクセスキーが設定済み（マスク済み）かどうかを取得します。</summary>
+    public bool HasExistingS3DefaultSecret { get; }
+
+    /// <summary>S3 既定シークレット入力欄へ文字入力可能かどうかを取得します。</summary>
+    public bool CanTypeS3DefaultSecret => !ClearS3DefaultSecret;
+
+    /// <summary>S3 <c>MultipartThresholdBytes</c> に対する MiB 換算目安テキストを取得します。</summary>
+    public string EditS3MultipartThresholdMibHint
+    {
+        get
+        {
+            if (long.TryParse(EditS3MultipartThresholdBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long bytes) && bytes > 0)
+            {
+                double mib = bytes / (1024.0 * 1024.0);
+                return $"目安: 約 {mib:F2} MiB";
+            }
+
+            return "1 以上のバイト数を入力してください";
+        }
+    }
+
+    /// <summary>S3 <c>MultipartPartSizeBytes</c> に対する MiB 換算目安テキストを取得します。</summary>
+    public string EditS3MultipartPartSizeMibHint
+    {
+        get
+        {
+            if (long.TryParse(EditS3MultipartPartSizeBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long bytes) && bytes >= 5_242_880L)
+            {
+                double mib = bytes / (1024.0 * 1024.0);
+                return $"目安: 約 {mib:F2} MiB (最小 5 MiB = 5242880 バイト以上)";
+            }
+
+            return "S3 仕様により最小 5 MiB (5242880 バイト)以上が必要です";
+        }
+    }
 
     /// <summary>専用フォーム以外の汎用 JSON 編集モジュールかどうかを取得します。</summary>
     public bool IsGenericConfigurableModule { get; }
@@ -465,6 +566,17 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         EditClamAvMaxScanSizePolicy = _initialClamAvMaxScanSizePolicy;
         EditClamAvChunkSizeBytes = _initialClamAvChunkSizeBytes;
 
+        EditS3DefaultEndpoint = _initialS3DefaultEndpoint;
+        EditS3DefaultRegion = _initialS3DefaultRegion;
+        EditS3DefaultAccessKeyId = _initialS3DefaultAccessKeyId;
+        EditS3DefaultSecretAccessKey = string.Empty;
+        ClearS3DefaultSecret = false;
+        EditS3DefaultForcePathStyle = _initialS3DefaultForcePathStyle;
+        EditS3TimeoutSeconds = _initialS3TimeoutSeconds;
+        EditS3MultipartThresholdBytes = _initialS3MultipartThresholdBytes;
+        EditS3MultipartPartSizeBytes = _initialS3MultipartPartSizeBytes;
+        EditS3MaxRenameObjects = _initialS3MaxRenameObjects;
+
         EditGenericSettingsJson = _initialGenericSettingsJson;
     }
 
@@ -567,6 +679,73 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
             return true;
         }
 
+        if (IsS3StorageModule)
+        {
+            if (!int.TryParse(EditS3TimeoutSeconds?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeoutSec))
+            {
+                errorMessage = "TimeoutSeconds には整数を入力してください。";
+                return false;
+            }
+
+            if (!long.TryParse(EditS3MultipartThresholdBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long thresholdBytes))
+            {
+                errorMessage = "MultipartThresholdBytes には整数を入力してください。";
+                return false;
+            }
+
+            if (!long.TryParse(EditS3MultipartPartSizeBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long partSizeBytes))
+            {
+                errorMessage = "MultipartPartSizeBytes には整数を入力してください。";
+                return false;
+            }
+
+            if (partSizeBytes < 5L * 1024L * 1024L)
+            {
+                errorMessage = "MultipartPartSizeBytes は 5 MiB(5242880 バイト)以上を指定してください。";
+                return false;
+            }
+
+            if (!int.TryParse(EditS3MaxRenameObjects?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxRename))
+            {
+                errorMessage = "MaxRenameObjects には整数を入力してください。";
+                return false;
+            }
+
+            string resolvedS3Secret;
+            if (ClearS3DefaultSecret)
+            {
+                resolvedS3Secret = string.Empty;
+            }
+            else if (!string.IsNullOrEmpty(EditS3DefaultSecretAccessKey))
+            {
+                resolvedS3Secret = EditS3DefaultSecretAccessKey;
+            }
+            else if (HasExistingS3DefaultSecret)
+            {
+                resolvedS3Secret = MaskedSecretPlaceholder;
+            }
+            else
+            {
+                resolvedS3Secret = string.Empty;
+            }
+
+            var settings = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["DefaultEndpoint"] = (EditS3DefaultEndpoint ?? string.Empty).Trim(),
+                ["DefaultRegion"] = (EditS3DefaultRegion ?? string.Empty).Trim(),
+                ["DefaultAccessKeyId"] = (EditS3DefaultAccessKeyId ?? string.Empty).Trim(),
+                ["DefaultSecretAccessKey"] = resolvedS3Secret,
+                ["DefaultForcePathStyle"] = EditS3DefaultForcePathStyle,
+                ["TimeoutSeconds"] = timeoutSec,
+                ["MultipartThresholdBytes"] = thresholdBytes,
+                ["MultipartPartSizeBytes"] = partSizeBytes,
+                ["MaxRenameObjects"] = maxRename,
+            };
+
+            request = new DesktopModuleUpdateRequest(EditEnabled, settings);
+            return true;
+        }
+
         try
         {
             string rawJson = string.IsNullOrWhiteSpace(EditGenericSettingsJson) ? "{}" : EditGenericSettingsJson;
@@ -619,6 +798,14 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         if (value)
         {
             EditSigningSecret = string.Empty;
+        }
+    }
+
+    partial void OnClearS3DefaultSecretChanged(bool value)
+    {
+        if (value)
+        {
+            EditS3DefaultSecretAccessKey = string.Empty;
         }
     }
 

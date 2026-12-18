@@ -68,11 +68,23 @@ public sealed class VfsAclManagementService(
                 $"ストレージプロバイダ '{requestedType}' は登録されていないか、対応モジュールが無効化されています。");
         }
 
+        string effectiveConfig = req.RootPathOrConfig ?? string.Empty;
+        if (req.MountId is { } mountId && mountId != Guid.Empty)
+        {
+            MountEntity? existingMount = await db.Mounts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == mountId, ct);
+            if (existingMount is not null)
+            {
+                effectiveConfig = factory.MergeMaskedConfig(effectiveConfig, existingMount.ProviderConfigEnc);
+            }
+        }
+
         var mountContext = new StorageMountContext(
-            MountId: Guid.Empty,
+            MountId: req.MountId ?? Guid.Empty,
             VirtualPath: "/",
             ProviderType: factory.ProviderType,
-            RootPathOrConfig: req.RootPathOrConfig ?? string.Empty,
+            RootPathOrConfig: effectiveConfig,
             IsReadOnly: false,
             IsEnabled: true);
 

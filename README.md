@@ -39,7 +39,8 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（FTP ログイン・アップロード・削除イベントの HMAC-SHA256 署名付き Webhook 通知）
   - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
-  - 管理 API `GET /api/v1/modules`（機密値自動マスキング）および Web / Desktop 管理 UI「モジュール管理」画面での稼働状態可視化
+  - ストレージ拡張モジュール `JinraiFTPD.Module.Storage.S3`（Amazon S3 / MinIO / Cloudflare R2 等 S3 互換オブジェクトストレージへのマウント対応、AWS SigV4 署名、マルチパートアップロード、モジュール既定設定からの資格情報継承）
+  - 管理 API `GET /api/v1/modules`・`PUT /api/v1/modules/{id}`（機密値自動マスキング・シークレット保持）および Web / Desktop 管理 UI「モジュール管理」「VFS & マウント管理」画面での有効化切替・設定編集・接続テスト
 
 ## インストール（GitHub Releases）
 

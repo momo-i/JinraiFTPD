@@ -756,10 +756,60 @@
             <div id="vfs-detail-error" class="hidden" role="alert" style="margin-top:8px;padding:10px 12px;border:1px solid #ef4444;border-radius:6px;background:rgba(239,68,68,.12);color:#fecaca;font-size:13px;"></div>
             <div id="vfs-detail-feedback" class="hidden" role="status" style="margin-top:8px;padding:10px 12px;border:1px solid #10b981;border-radius:6px;background:rgba(16,185,129,.12);color:#a7f3d0;font-size:13px;"></div>
             <div style="margin-top:8px;">
-              <label>物理的なパス(<code>;</code> 区切りで複数指定可):</label>
-              <div class="path-input-row">
-                <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
-                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-detail-feedback')">+</button>
+              <div style="margin-bottom:8px;">
+                <label>ストレージプロバイダ:<br />
+                  <select id="vfs-provider-type" style="width:60%;" onchange="onVfsProviderTypeChange()">
+                    <option value="Local">Local - ローカルディスク</option>
+                  </select>
+                </label>
+                <div id="vfs-s3-disabled-warn" class="hidden" role="alert" style="margin-top:6px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,.12);color:#fde68a;font-size:12px;">
+                  S3 モジュールが無効です。モジュール管理で有効化してサーバーを再起動してください。
+                </div>
+              </div>
+              <div id="vfs-local-config-panel">
+                <label>物理的なパス(<code>;</code> 区切りで複数指定可):</label>
+                <div class="path-input-row">
+                  <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
+                  <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-detail-feedback')">+</button>
+                </div>
+              </div>
+              <div id="vfs-s3-config-panel" class="hidden" style="margin-bottom:8px;padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.45);">
+                <div style="font-weight:600;margin-bottom:6px;">S3 互換ストレージ設定</div>
+                <label>Bucket (必須):<br />
+                  <input id="vfs-s3-bucket" placeholder="例: my-ftp-bucket" style="width:80%;" />
+                </label><br />
+                <label>Prefix (任意):<br />
+                  <input id="vfs-s3-prefix" placeholder="例: ftp/team-a" style="width:80%;" />
+                </label><br />
+                <label>Endpoint (任意):<br />
+                  <input id="vfs-s3-endpoint" placeholder="空欄時は S3 モジュール既定値を使用" style="width:80%;" />
+                </label><br />
+                <label>Region (任意):<br />
+                  <input id="vfs-s3-region" placeholder="空欄時は S3 モジュール既定値を使用" style="width:80%;" />
+                </label><br />
+                <label>AccessKeyId (任意):<br />
+                  <input id="vfs-s3-access-key" placeholder="空欄時は S3 モジュール既定値を使用" style="width:80%;" />
+                </label><br />
+                <div style="margin-top:4px;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                    <label for="vfs-s3-secret-key">SecretAccessKey (任意):</label>
+                    <span id="vfs-s3-secret-badge" class="hidden" style="padding:1px 7px;border-radius:999px;font-size:11px;background:rgba(6,78,59,0.5);border:1px solid #22c55e;color:#86efac;">設定済み(変更時のみ入力)</span>
+                    <label id="vfs-s3-secret-clear-wrap" class="hidden" style="align-items:center;gap:4px;font-size:12px;color:#fca5a5;cursor:pointer;">
+                      <input type="checkbox" id="vfs-s3-secret-clear" style="width:auto;" onchange="onVfsS3ClearSecretChange()" />
+                      シークレットをクリア(モジュール既定値を使用)
+                    </label>
+                  </div>
+                  <input id="vfs-s3-secret-key" type="password" placeholder="変更する場合のみ新しいシークレットを入力" style="width:80%;" />
+                </div>
+                <div style="margin-top:6px;">
+                  <label>ForcePathStyle:<br />
+                    <select id="vfs-s3-force-path-style" style="width:80%;">
+                      <option value="">モジュール既定値を使用</option>
+                      <option value="true">Path-Style を強制 (MinIO / 互換向け)</option>
+                      <option value="false">Virtual-Hosted-Style</option>
+                    </select>
+                  </label>
+                </div>
               </div>
               <label>仮想的なパス:<br />
                 <input id="vfs-vpath" placeholder="/document" style="width:50%;" />
@@ -862,13 +912,52 @@
           <div class="modal-box">
             <h3>仮想パス追加ウィザード (<span id="mwiz-step-label">Step 1 / 2</span>)</h3>
             <div id="mwiz-step-1">
-              <p><strong>Step 1: 物理的なパスと仮想的なパスの指定</strong></p>
-              <label>物理的なパス(<code>;</code> 区切りで複数パス統合可):</label>
-              <div class="path-input-row">
-                <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
-                <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('mwiz-phys', 'mwiz-path-msg')">+</button>
+              <p><strong>Step 1: ストレージプロバイダと対象パス・バケットの指定</strong></p>
+              <div style="margin-bottom:8px;">
+                <label>ストレージプロバイダ:<br />
+                  <select id="mwiz-provider-type" style="width:80%;" onchange="onMwizProviderTypeChange()">
+                    <option value="Local">Local - ローカルディスク</option>
+                  </select>
+                </label>
+                <div id="mwiz-s3-hint" class="muted hidden" style="font-size:12px;margin-top:4px;">
+                  S3 互換ストレージを追加するにはモジュール管理で有効化してください
+                </div>
               </div>
-              <div id="mwiz-path-msg" class="muted" style="margin-bottom:6px;"></div>
+              <div id="mwiz-local-panel">
+                <label>物理的なパス(<code>;</code> 区切りで複数パス統合可):</label>
+                <div class="path-input-row">
+                  <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
+                  <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('mwiz-phys', 'mwiz-path-msg')">+</button>
+                </div>
+                <div id="mwiz-path-msg" class="muted" style="margin-bottom:6px;"></div>
+              </div>
+              <div id="mwiz-s3-panel" class="hidden" style="margin-bottom:8px;">
+                <label>Bucket (必須):<br />
+                  <input id="mwiz-s3-bucket" placeholder="例: my-ftp-bucket" style="width:85%;" />
+                </label><br />
+                <label>Prefix (任意):<br />
+                  <input id="mwiz-s3-prefix" placeholder="例: ftp/team-a" style="width:85%;" />
+                </label><br />
+                <label>Endpoint (任意):<br />
+                  <input id="mwiz-s3-endpoint" placeholder="空欄時は S3 モジュール既定値を使用" style="width:85%;" />
+                </label><br />
+                <label>Region (任意):<br />
+                  <input id="mwiz-s3-region" placeholder="空欄時は S3 モジュール既定値を使用" style="width:85%;" />
+                </label><br />
+                <label>AccessKeyId (任意):<br />
+                  <input id="mwiz-s3-access-key" placeholder="空欄時は S3 モジュール既定値を使用" style="width:85%;" />
+                </label><br />
+                <label>SecretAccessKey (任意):<br />
+                  <input id="mwiz-s3-secret-key" type="password" placeholder="空欄時は S3 モジュール既定値を使用" style="width:85%;" />
+                </label><br />
+                <label>ForcePathStyle:<br />
+                  <select id="mwiz-s3-force-path-style" style="width:85%;">
+                    <option value="">モジュール既定値を使用</option>
+                    <option value="true">Path-Style を強制 (MinIO / 互換向け)</option>
+                    <option value="false">Virtual-Hosted-Style</option>
+                  </select>
+                </label>
+              </div>
               <label>仮想的なパス:<br />
                 <input id="mwiz-vpath" placeholder="例: /document" style="width:60%;" />
               </label>
@@ -2607,7 +2696,7 @@
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">FTP ユーザー・グループ・Union VFS マウント &amp; ACL</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3 日間一時アカウント、およびロック解除もここから操作できます。
+              マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。また、モジュール管理で S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化すると、AWS S3 / MinIO / Cloudflare R2 をバケット単位で仮想パスへマウントでき、未指定の接続設定はモジュール既定値が継承されます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3 日間一時アカウント、およびロック解除もここから操作できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
@@ -2637,7 +2726,7 @@
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">モジュール管理</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。最高管理者(SuperAdmin)は各カードの「設定を編集」から有効/無効の切り替えおよび設定変更を保存でき(変更反映にはサーバー再起動が必要です)、ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合はカード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。
+              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。最高管理者(SuperAdmin)は各カードの「設定を編集」から有効/無効の切り替えおよび設定変更を保存でき(変更反映にはサーバー再起動が必要です)、ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合はカード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化して再起動すると、VFS &amp; マウント管理画面から S3 マウントの作成・接続テストが行えるようになります。
             </p>
           </details>
         </div>
@@ -6113,8 +6202,10 @@
       showUsersFeedback(`ユーザー '${u.username}' の設定を保存しました。`);
     }
     let cachedMounts = [];
+    let cachedStorageProviders = [{ providerType: 'Local', displayName: 'ローカルディスク', description: '', supportsMultiplePaths: true }];
     let selectedMountId = null;
     let mwizStep = 1;
+    let vfsDetailHasExistingS3Secret = false;
 
     /**
      * [readMask4] 4 つの権限チェックボックス（Read/Write/Delete/List）から VFS 権限ビットマスク値を算出します。
@@ -6164,30 +6255,206 @@
       document.getElementById(gId).innerHTML = ['<option value="">- (未指定) -</option>', ...cachedGroups.map(g => `<option value="${esc(g.id)}" ${g.id === selectedG ? 'selected' : ''}>${esc(g.name)}</option>`)].join('');
     }
     /**
-     * [loadMounts] マウント・ユーザー・グループ一覧を並列取得し、仮想パス一覧と詳細フォームを更新します。
+     * [isStorageProviderRegistered] 指定されたプロバイダ種別が現在のサーバー上で利用可能かどうかを判定します。
+     * @param {string} providerType - 判定対象のプロバイダ種別
+     * @returns {boolean} 利用可能であれば true
+     */
+    function isStorageProviderRegistered(providerType) {
+      const target = String(providerType || 'Local').trim().toLowerCase();
+      return cachedStorageProviders.some(p => String(p.providerType || '').toLowerCase() === target);
+    }
+
+    /**
+     * [populateStorageProviderSelects] マウント詳細および追加ウィザードのストレージプロバイダ選択肢を更新します。
+     * @param {string} [detailSelected] - 詳細フォームで選択維持したいプロバイダ種別
+     * @returns {void} なし
+     */
+    function populateStorageProviderSelects(detailSelected) {
+      const detailSel = document.getElementById('vfs-provider-type');
+      const wizSel = document.getElementById('mwiz-provider-type');
+      const providers = Array.isArray(cachedStorageProviders) && cachedStorageProviders.length > 0
+        ? cachedStorageProviders
+        : [{ providerType: 'Local', displayName: 'ローカルディスク' }];
+
+      if (detailSel) {
+        const currentDetail = String(detailSelected || detailSel.value || 'Local').trim() || 'Local';
+        const options = providers.map(p => ({
+          value: p.providerType,
+          label: p.displayName ? `${p.providerType} - ${p.displayName}` : p.providerType
+        }));
+        if (!options.some(o => o.value.toLowerCase() === currentDetail.toLowerCase())) {
+          options.push({ value: currentDetail, label: `${currentDetail} (モジュール無効)` });
+        }
+        detailSel.innerHTML = options.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+        const matched = options.find(o => o.value.toLowerCase() === currentDetail.toLowerCase());
+        detailSel.value = matched ? matched.value : 'Local';
+      }
+
+      if (wizSel) {
+        const prevWiz = wizSel.value || 'Local';
+        wizSel.innerHTML = providers.map(p => {
+          const label = p.displayName ? `${p.providerType} - ${p.displayName}` : p.providerType;
+          return `<option value="${esc(p.providerType)}">${esc(label)}</option>`;
+        }).join('');
+        const matchedWiz = providers.find(p => String(p.providerType || '').toLowerCase() === prevWiz.toLowerCase());
+        wizSel.value = matchedWiz ? matchedWiz.providerType : providers[0].providerType;
+        const s3Hint = document.getElementById('mwiz-s3-hint');
+        if (s3Hint) {
+          s3Hint.classList.toggle('hidden', isStorageProviderRegistered('S3'));
+        }
+      }
+    }
+
+    /**
+     * [parseS3MountConfigJson] S3 マウント設定 JSON 文字列を大文字・小文字非区別で安全にオブジェクトへ解析します。
+     * @param {string} raw - RootPathOrConfig の JSON 文字列
+     * @returns {{ bucket: string, prefix: string, endpoint: string, region: string, accessKeyId: string, secretAccessKey: string, forcePathStyle: string }} フィールド辞書
+     */
+    function parseS3MountConfigJson(raw) {
+      const result = {
+        bucket: '',
+        prefix: '',
+        endpoint: '',
+        region: '',
+        accessKeyId: '',
+        secretAccessKey: '',
+        forcePathStyle: ''
+      };
+      if (!raw || typeof raw !== 'string') return result;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return result;
+        const getCI = (key) => {
+          const matchedKey = Object.keys(parsed).find(k => k.toLowerCase() === key.toLowerCase());
+          return matchedKey ? parsed[matchedKey] : undefined;
+        };
+        result.bucket = String(getCI('Bucket') ?? '');
+        result.prefix = String(getCI('Prefix') ?? '');
+        result.endpoint = String(getCI('Endpoint') ?? '');
+        result.region = String(getCI('Region') ?? '');
+        result.accessKeyId = String(getCI('AccessKeyId') ?? '');
+        result.secretAccessKey = String(getCI('SecretAccessKey') ?? '');
+        const fps = getCI('ForcePathStyle');
+        if (fps === true || String(fps).toLowerCase() === 'true') result.forcePathStyle = 'true';
+        else if (fps === false || String(fps).toLowerCase() === 'false') result.forcePathStyle = 'false';
+      } catch (_) {
+        // Return defaults if config JSON cannot be parsed
+      }
+      return result;
+    }
+
+    /**
+     * [buildS3MountConfigJson] フォーム各フィールド値からバックエンド互換の S3MountConfig JSON 文字列を構築します。
+     * @param {object} fields - 各入力値とシークレット制御情報
+     * @returns {string} JSON 文字列
+     */
+    function buildS3MountConfigJson(fields) {
+      let secretVal = '';
+      if (fields.clearSecret) {
+        secretVal = '';
+      } else if (fields.secretInputValue && fields.secretInputValue.length > 0) {
+        secretVal = fields.secretInputValue;
+      } else if (fields.hasExistingSecret) {
+        secretVal = '********';
+      }
+
+      const payload = {
+        Bucket: String(fields.bucket || '').trim(),
+        Prefix: String(fields.prefix || '').trim(),
+        Endpoint: String(fields.endpoint || '').trim(),
+        Region: String(fields.region || '').trim(),
+        AccessKeyId: String(fields.accessKeyId || '').trim(),
+        SecretAccessKey: secretVal
+      };
+      if (fields.forcePathStyle === 'true') payload.ForcePathStyle = true;
+      else if (fields.forcePathStyle === 'false') payload.ForcePathStyle = false;
+      else payload.ForcePathStyle = null;
+      return JSON.stringify(payload);
+    }
+
+    /**
+     * [onVfsProviderTypeChange] 詳細フォームのプロバイダ選択切替時に Local / S3 パネル表示を切り替えます。
+     * @returns {void} なし
+     */
+    function onVfsProviderTypeChange() {
+      const pType = String(document.getElementById('vfs-provider-type')?.value || 'Local');
+      const isS3 = pType.toLowerCase() === 's3';
+      document.getElementById('vfs-local-config-panel')?.classList.toggle('hidden', isS3);
+      document.getElementById('vfs-s3-config-panel')?.classList.toggle('hidden', !isS3);
+      const warnEl = document.getElementById('vfs-s3-disabled-warn');
+      if (warnEl) {
+        warnEl.classList.toggle('hidden', !(isS3 && !isStorageProviderRegistered('S3')));
+      }
+    }
+
+    /**
+     * [onVfsS3ClearSecretChange] S3 詳細フォームの「シークレットをクリア」チェック変更時に入力欄を制御します。
+     * @returns {void} なし
+     */
+    function onVfsS3ClearSecretChange() {
+      const chk = document.getElementById('vfs-s3-secret-clear');
+      const inp = document.getElementById('vfs-s3-secret-key');
+      if (!inp) return;
+      const clearing = !!chk?.checked;
+      inp.disabled = clearing;
+      if (clearing) inp.value = '';
+    }
+
+    /**
+     * [onMwizProviderTypeChange] 追加ウィザードのストレージプロバイダ選択切替時に Step 1 の入力パネルを切り替えます。
+     * @returns {void} なし
+     */
+    function onMwizProviderTypeChange() {
+      const pType = String(document.getElementById('mwiz-provider-type')?.value || 'Local');
+      const isS3 = pType.toLowerCase() === 's3';
+      document.getElementById('mwiz-local-panel')?.classList.toggle('hidden', isS3);
+      document.getElementById('mwiz-s3-panel')?.classList.toggle('hidden', !isS3);
+      const s3Hint = document.getElementById('mwiz-s3-hint');
+      if (s3Hint) {
+        s3Hint.classList.toggle('hidden', isStorageProviderRegistered('S3'));
+      }
+    }
+
+    /**
+     * [loadMounts] マウント・ストレージプロバイダ・ユーザー・グループ一覧を並列取得し、仮想パス一覧と詳細フォームを更新します。
      * @returns {Promise<void>} 完了時に解決する Promise
      * @note マウントが存在する場合は先頭または選択中マウントを自動的に選択状態にします
      */
     async function loadMounts() {
-      const [mRes, uRes, gRes] = await Promise.all([api('/api/v1/mounts'), api('/api/v1/users'), api('/api/v1/groups')]);
+      const [mRes, uRes, gRes, pRes] = await Promise.all([
+        api('/api/v1/mounts'),
+        api('/api/v1/users'),
+        api('/api/v1/groups'),
+        api('/api/v1/storage/providers')
+      ]);
       if (uRes.ok && Array.isArray(uRes.data)) cachedUsers = uRes.data;
       if (gRes.ok && Array.isArray(gRes.data)) cachedGroups = gRes.data;
       if (mRes.ok && Array.isArray(mRes.data)) cachedMounts = mRes.data;
+      if (pRes.ok && Array.isArray(pRes.data) && pRes.data.length > 0) cachedStorageProviders = pRes.data;
+      populateStorageProviderSelects();
       if (!selectedMountId && cachedMounts.length > 0) selectedMountId = cachedMounts[0].id;
       if (selectedMountId && !cachedMounts.some(m => m.id === selectedMountId)) selectedMountId = cachedMounts[0]?.id || null;
       renderMountList();
       if (selectedMountId) selectMountRow(selectedMountId, false);
-      else populateOwnerSelects('vfs-owner-user', 'vfs-owner-group', '', '');
+      else {
+        populateOwnerSelects('vfs-owner-user', 'vfs-owner-group', '', '');
+        onVfsProviderTypeChange();
+      }
     }
     /**
      * [renderMountList] cachedMounts を基に VFS 画面左側の仮想パス一覧を描画します。
      * @returns {void} なし
-     * @note vfs-mount-list 要素の存在を前提とし、選択中マウントを強調表示します
+     * @note vfs-mount-list 要素の存在を前提とし、選択中マウントとプロバイダ種別バッジを表示します
      */
     function renderMountList() {
       document.getElementById('vfs-mount-list').innerHTML = cachedMounts.map(m => {
         const bg = m.id === selectedMountId ? 'background:rgba(56,189,248,0.25);' : '';
-        return `<div onclick="selectMountRow(${escJsAttr(m.id)})" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);${bg}"><strong>${esc(m.virtualPath)}</strong></div>`;
+        const pType = String(m.providerType || 'Local');
+        const isS3 = pType.toLowerCase() === 's3';
+        const badgeStyle = isS3
+          ? 'background:rgba(14,165,233,0.2);border:1px solid #38bdf8;color:#bae6fd;'
+          : 'background:rgba(148,163,184,0.18);border:1px solid #64748b;color:#cbd5e1;';
+        return `<div onclick="selectMountRow(${escJsAttr(m.id)})" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:6px;${bg}"><strong>${esc(m.virtualPath)}</strong><span style="padding:1px 6px;border-radius:999px;font-size:11px;${badgeStyle}">${esc(pType)}</span></div>`;
       }).join('');
     }
     /**
@@ -6203,7 +6470,42 @@
       renderMountList();
       const m = cachedMounts.find(x => x.id === id);
       if (!m) return;
-      document.getElementById('vfs-phys-paths').value = m.rootPathOrConfig || (m.physicalPaths || []).join(';');
+      const pType = String(m.providerType || 'Local').trim() || 'Local';
+      populateStorageProviderSelects(pType);
+
+      if (pType.toLowerCase() === 's3') {
+        const s3 = parseS3MountConfigJson(m.rootPathOrConfig || '');
+        document.getElementById('vfs-phys-paths').value = '';
+        document.getElementById('vfs-s3-bucket').value = s3.bucket;
+        document.getElementById('vfs-s3-prefix').value = s3.prefix;
+        document.getElementById('vfs-s3-endpoint').value = s3.endpoint;
+        document.getElementById('vfs-s3-region').value = s3.region;
+        document.getElementById('vfs-s3-access-key').value = s3.accessKeyId;
+        vfsDetailHasExistingS3Secret = s3.secretAccessKey === '********';
+        const secInp = document.getElementById('vfs-s3-secret-key');
+        const secClear = document.getElementById('vfs-s3-secret-clear');
+        const secClearWrap = document.getElementById('vfs-s3-secret-clear-wrap');
+        const secBadge = document.getElementById('vfs-s3-secret-badge');
+        if (secInp) {
+          secInp.value = '';
+          secInp.disabled = false;
+          secInp.placeholder = vfsDetailHasExistingS3Secret
+            ? '変更する場合のみ新しいシークレットを入力'
+            : '空欄時は S3 モジュール既定値を使用';
+        }
+        if (secClear) secClear.checked = false;
+        if (secBadge) secBadge.classList.toggle('hidden', !vfsDetailHasExistingS3Secret);
+        if (secClearWrap) {
+          secClearWrap.classList.toggle('hidden', !vfsDetailHasExistingS3Secret);
+          secClearWrap.style.display = vfsDetailHasExistingS3Secret ? 'inline-flex' : '';
+        }
+        document.getElementById('vfs-s3-force-path-style').value = s3.forcePathStyle;
+      } else {
+        vfsDetailHasExistingS3Secret = false;
+        document.getElementById('vfs-phys-paths').value = m.rootPathOrConfig || (m.physicalPaths || []).join(';');
+      }
+
+      onVfsProviderTypeChange();
       document.getElementById('vfs-vpath').value = m.virtualPath || '/';
       document.getElementById('vfs-ro').checked = !!m.isReadOnly;
       document.getElementById('vfs-enabled').checked = m.isEnabled !== false;
@@ -6613,13 +6915,42 @@
     }
 
     /**
-     * [testVfsMount] 入力中の物理パスに対するローカルマウント接続テスト API を実行しカード上部に結果を表示します。
+     * [collectVfsDetailProviderPayload] 現在選択中プロバイダに応じた接続設定ペイロード（providerType, rootPathOrConfig, physicalPaths）を収集します。
+     * @returns {{ providerType: string, rootPathOrConfig: string, physicalPaths: string[] }} ペイロード
+     */
+    function collectVfsDetailProviderPayload() {
+      const pType = String(document.getElementById('vfs-provider-type')?.value || 'Local').trim() || 'Local';
+      if (pType.toLowerCase() === 's3') {
+        const configJson = buildS3MountConfigJson({
+          bucket: v('vfs-s3-bucket'),
+          prefix: v('vfs-s3-prefix'),
+          endpoint: v('vfs-s3-endpoint'),
+          region: v('vfs-s3-region'),
+          accessKeyId: v('vfs-s3-access-key'),
+          secretInputValue: v('vfs-s3-secret-key'),
+          hasExistingSecret: vfsDetailHasExistingS3Secret,
+          clearSecret: !!document.getElementById('vfs-s3-secret-clear')?.checked,
+          forcePathStyle: v('vfs-s3-force-path-style')
+        });
+        return { providerType: 'S3', rootPathOrConfig: configJson, physicalPaths: [] };
+      }
+
+      const phys = v('vfs-phys-paths').split(';').map(s => s.trim()).filter(Boolean);
+      return { providerType: pType, rootPathOrConfig: phys.join(';'), physicalPaths: phys };
+    }
+
+    /**
+     * [testVfsMount] 入力中のプロバイダ設定に対するマウント接続テスト API を実行しカード上部に結果を表示します。
      * @returns {Promise<void>} 完了時に解決する Promise
-     * @note vfs-phys-paths と vfs-detail-feedback / vfs-detail-error 要素の存在を前提とします
      */
     async function testVfsMount() {
       clearVfsDetailMessages();
-      const r = await api('/api/v1/mounts/test-connection', 'POST', { providerType: 'Local', rootPathOrConfig: v('vfs-phys-paths') });
+      const target = collectVfsDetailProviderPayload();
+      const r = await api('/api/v1/mounts/test-connection', 'POST', {
+        providerType: target.providerType,
+        rootPathOrConfig: target.rootPathOrConfig,
+        mountId: selectedMountId || null
+      });
       if (r.ok && r.data?.success) {
         showVfsDetailFeedback(r.data.message || '接続テストに成功しました。');
       } else {
@@ -6635,12 +6966,12 @@
     async function saveSelectedMount() {
       if (!selectedMountId) return;
       clearVfsDetailMessages();
-      const phys = v('vfs-phys-paths').split(';').map(s => s.trim()).filter(Boolean);
+      const target = collectVfsDetailProviderPayload();
       const r = await api(`/api/v1/mounts/${selectedMountId}`, 'PUT', {
         virtualPath: v('vfs-vpath').trim(),
-        providerType: 'Local',
-        rootPathOrConfig: phys.join(';'),
-        physicalPaths: phys,
+        providerType: target.providerType,
+        rootPathOrConfig: target.rootPathOrConfig,
+        physicalPaths: target.physicalPaths,
         isReadOnly: document.getElementById('vfs-ro').checked,
         isEnabled: document.getElementById('vfs-enabled').checked,
         ownerUserId: v('vfs-owner-user') || null,
@@ -6686,12 +7017,23 @@
      */
     function openMountWizard() {
       mwizStep = 1;
+      populateStorageProviderSelects();
+      const wizSel = document.getElementById('mwiz-provider-type');
+      if (wizSel) wizSel.value = 'Local';
       document.getElementById('mwiz-phys').value = '';
+      document.getElementById('mwiz-s3-bucket').value = '';
+      document.getElementById('mwiz-s3-prefix').value = '';
+      document.getElementById('mwiz-s3-endpoint').value = '';
+      document.getElementById('mwiz-s3-region').value = '';
+      document.getElementById('mwiz-s3-access-key').value = '';
+      document.getElementById('mwiz-s3-secret-key').value = '';
+      document.getElementById('mwiz-s3-force-path-style').value = '';
       document.getElementById('mwiz-vpath').value = '/document';
       document.getElementById('mwiz-err').textContent = '';
       const mwizPathMsg = document.getElementById('mwiz-path-msg');
       if (mwizPathMsg) mwizPathMsg.textContent = '';
       populateOwnerSelects('mwiz-owner-user', 'mwiz-owner-group', '', '');
+      onMwizProviderTypeChange();
       updateMountWizUi();
       document.getElementById('mount-wizard-modal').classList.remove('hidden');
     }
@@ -6723,11 +7065,20 @@
     /**
      * [mwizNext] マウント追加ウィザードの Step 1 入力を検証し、問題なければ Step 2 へ進みます。
      * @returns {void} なし
-     * @note 物理パスと仮想パスの両方が入力されていることを必須とします
      */
     function mwizNext() {
       document.getElementById('mwiz-err').textContent = '';
-      if (!v('mwiz-phys').trim() || !v('mwiz-vpath').trim()) {
+      const pType = String(document.getElementById('mwiz-provider-type')?.value || 'Local').trim() || 'Local';
+      if (!v('mwiz-vpath').trim()) {
+        document.getElementById('mwiz-err').textContent = '仮想パスを入力してください。';
+        return;
+      }
+      if (pType.toLowerCase() === 's3') {
+        if (!v('mwiz-s3-bucket').trim()) {
+          document.getElementById('mwiz-err').textContent = 'S3 バケット名 (Bucket) を入力してください。';
+          return;
+        }
+      } else if (!v('mwiz-phys').trim()) {
         document.getElementById('mwiz-err').textContent = '物理パスと仮想パスを入力してください。';
         return;
       }
@@ -6739,11 +7090,30 @@
      * @note 作成成功時は新規マウントを選択状態にして loadMounts() と loadAcls() を実行します
      */
     async function finishMountWizard() {
-      const phys = v('mwiz-phys').split(';').map(s => s.trim()).filter(Boolean);
+      const pType = String(document.getElementById('mwiz-provider-type')?.value || 'Local').trim() || 'Local';
+      let rootConfig = '';
+      let phys = [];
+      if (pType.toLowerCase() === 's3') {
+        rootConfig = buildS3MountConfigJson({
+          bucket: v('mwiz-s3-bucket'),
+          prefix: v('mwiz-s3-prefix'),
+          endpoint: v('mwiz-s3-endpoint'),
+          region: v('mwiz-s3-region'),
+          accessKeyId: v('mwiz-s3-access-key'),
+          secretInputValue: v('mwiz-s3-secret-key'),
+          hasExistingSecret: false,
+          clearSecret: false,
+          forcePathStyle: v('mwiz-s3-force-path-style')
+        });
+      } else {
+        phys = v('mwiz-phys').split(';').map(s => s.trim()).filter(Boolean);
+        rootConfig = phys.join(';');
+      }
+
       const r = await api('/api/v1/mounts', 'POST', {
         virtualPath: v('mwiz-vpath').trim(),
-        providerType: 'Local',
-        rootPathOrConfig: phys.join(';'),
+        providerType: pType,
+        rootPathOrConfig: rootConfig,
         physicalPaths: phys,
         isReadOnly: false,
         isEnabled: true,
@@ -13889,6 +14259,169 @@
           updateMaxSizeHint();
           maxSizePolicySel.value = maxSizePolicyInit.toLowerCase() === 'failopen' ? 'FailOpen' : 'FailClose';
           chunkInput.value = String(chunkInit);
+        };
+      } else if (normalizedId === 'jinrai.storage.s3') {
+        const endpointInit = String(getModuleSettingValue(effectiveSettings, 'DefaultEndpoint', '') ?? '');
+        const regionInit = String(getModuleSettingValue(effectiveSettings, 'DefaultRegion', 'us-east-1') ?? 'us-east-1');
+        const accessKeyInit = String(getModuleSettingValue(effectiveSettings, 'DefaultAccessKeyId', '') ?? '');
+        const secretInit = String(getModuleSettingValue(effectiveSettings, 'DefaultSecretAccessKey', '') ?? '');
+        const hasExistingSecret = secretInit === '********';
+        const forcePathInit = Boolean(getModuleSettingValue(effectiveSettings, 'DefaultForcePathStyle', true));
+        const timeoutInit = Number(getModuleSettingValue(effectiveSettings, 'TimeoutSeconds', 60)) || 60;
+        const thresholdInit = Number(getModuleSettingValue(effectiveSettings, 'MultipartThresholdBytes', 16777216)) || 16777216;
+        const partSizeInit = Number(getModuleSettingValue(effectiveSettings, 'MultipartPartSizeBytes', 8388608)) || 8388608;
+        const maxRenameInit = Number(getModuleSettingValue(effectiveSettings, 'MaxRenameObjects', 1000)) || 1000;
+
+        const endpointInput = makeInput('text', endpointInit, '例: https://s3.ap-northeast-1.amazonaws.com / http://127.0.0.1:9000');
+        addLabeledControl(panel, 'DefaultEndpoint (任意)', endpointInput);
+
+        const regionInput = makeInput('text', regionInit, 'us-east-1');
+        addLabeledControl(panel, 'DefaultRegion', regionInput);
+
+        const accessKeyInput = makeInput('text', accessKeyInit, '任意(IAM アクセスキー ID)');
+        addLabeledControl(panel, 'DefaultAccessKeyId (任意)', accessKeyInput);
+
+        const s3SecretHeaderRow = document.createElement('div');
+        s3SecretHeaderRow.style.display = 'flex';
+        s3SecretHeaderRow.style.alignItems = 'center';
+        s3SecretHeaderRow.style.gap = '8px';
+        s3SecretHeaderRow.style.flexWrap = 'wrap';
+        s3SecretHeaderRow.style.marginBottom = '4px';
+
+        if (hasExistingSecret) {
+          const setBadge = document.createElement('span');
+          setBadge.style.padding = '1px 7px';
+          setBadge.style.borderRadius = '999px';
+          setBadge.style.fontSize = '11px';
+          setBadge.style.background = 'rgba(6,78,59,0.5)';
+          setBadge.style.border = '1px solid #22c55e';
+          setBadge.style.color = '#86efac';
+          setBadge.textContent = '設定済み(変更時のみ入力)';
+          s3SecretHeaderRow.appendChild(setBadge);
+        }
+
+        const secretInput = makeInput('password', '', hasExistingSecret ? '変更する場合のみ新しいシークレットを入力' : '任意(シークレットアクセスキー)');
+        const clearSecretWrap = document.createElement('label');
+        clearSecretWrap.style.display = hasExistingSecret ? 'inline-flex' : 'none';
+        clearSecretWrap.style.alignItems = 'center';
+        clearSecretWrap.style.gap = '4px';
+        clearSecretWrap.style.fontSize = '12px';
+        clearSecretWrap.style.color = '#fca5a5';
+        clearSecretWrap.style.cursor = 'pointer';
+
+        const clearSecretChk = document.createElement('input');
+        clearSecretChk.type = 'checkbox';
+        clearSecretChk.style.width = 'auto';
+        clearSecretChk.addEventListener('change', () => {
+          secretInput.disabled = clearSecretChk.checked;
+          if (clearSecretChk.checked) secretInput.value = '';
+        });
+        clearSecretWrap.appendChild(clearSecretChk);
+        clearSecretWrap.appendChild(document.createTextNode('シークレットをクリア'));
+        s3SecretHeaderRow.appendChild(clearSecretWrap);
+
+        addLabeledControl(panel, 'DefaultSecretAccessKey (任意)', secretInput, s3SecretHeaderRow);
+
+        const forcePathWrap = document.createElement('label');
+        forcePathWrap.style.display = 'flex';
+        forcePathWrap.style.alignItems = 'center';
+        forcePathWrap.style.gap = '8px';
+        forcePathWrap.style.marginBottom = '8px';
+        forcePathWrap.style.fontSize = '12px';
+        forcePathWrap.style.cursor = 'pointer';
+        const forcePathChk = document.createElement('input');
+        forcePathChk.type = 'checkbox';
+        forcePathChk.style.width = 'auto';
+        forcePathChk.checked = forcePathInit;
+        forcePathWrap.appendChild(forcePathChk);
+        forcePathWrap.appendChild(document.createTextNode('Path-Style URL を既定で有効にする (MinIO 等向け: DefaultForcePathStyle)'));
+        panel.appendChild(forcePathWrap);
+
+        const timeoutInput = makeInput('number', timeoutInit);
+        timeoutInput.min = '5';
+        timeoutInput.max = '600';
+        addLabeledControl(panel, 'TimeoutSeconds (5〜600 秒)', timeoutInput);
+
+        const thresholdInput = makeInput('number', thresholdInit);
+        thresholdInput.min = '1';
+        const thresholdHint = document.createElement('div');
+        thresholdHint.className = 'muted';
+        thresholdHint.style.fontSize = '11px';
+        thresholdHint.style.marginBottom = '4px';
+        const updateThresholdHint = () => {
+          const n = Number(thresholdInput.value);
+          thresholdHint.textContent = Number.isFinite(n) && n > 0
+            ? `目安: 約 ${(n / (1024 * 1024)).toFixed(2)} MiB`
+            : '1 以上のバイト数を入力してください';
+        };
+        updateThresholdHint();
+        thresholdInput.addEventListener('input', updateThresholdHint);
+        addLabeledControl(panel, 'MultipartThresholdBytes (バイト)', thresholdInput, thresholdHint);
+
+        const partSizeInput = makeInput('number', partSizeInit);
+        partSizeInput.min = '5242880';
+        const partSizeHint = document.createElement('div');
+        partSizeHint.className = 'muted';
+        partSizeHint.style.fontSize = '11px';
+        partSizeHint.style.marginBottom = '4px';
+        const updatePartSizeHint = () => {
+          const n = Number(partSizeInput.value);
+          partSizeHint.textContent = Number.isFinite(n) && n >= 5242880
+            ? `目安: 約 ${(n / (1024 * 1024)).toFixed(2)} MiB (最小 5 MiB = 5242880 バイト以上)`
+            : 'S3 仕様により最小 5 MiB (5242880 バイト)以上が必要です';
+        };
+        updatePartSizeHint();
+        partSizeInput.addEventListener('input', updatePartSizeHint);
+        addLabeledControl(panel, 'MultipartPartSizeBytes (最小 5 MiB 以上)', partSizeInput, partSizeHint);
+
+        const maxRenameInput = makeInput('number', maxRenameInit);
+        maxRenameInput.min = '1';
+        maxRenameInput.max = '100000';
+        addLabeledControl(panel, 'MaxRenameObjects (ディレクトリ移動上限)', maxRenameInput);
+
+        collectSettingsFn = () => {
+          let resolvedSecret = '';
+          if (clearSecretChk.checked) {
+            resolvedSecret = '';
+          } else if (secretInput.value.length > 0) {
+            resolvedSecret = secretInput.value;
+          } else if (hasExistingSecret) {
+            resolvedSecret = '********';
+          }
+
+          const parsedTimeout = Number.parseInt(timeoutInput.value, 10);
+          const parsedThreshold = Number.parseInt(thresholdInput.value, 10);
+          const parsedPartSize = Number.parseInt(partSizeInput.value, 10);
+          const parsedMaxRename = Number.parseInt(maxRenameInput.value, 10);
+
+          return {
+            DefaultEndpoint: endpointInput.value.trim(),
+            DefaultRegion: regionInput.value.trim(),
+            DefaultAccessKeyId: accessKeyInput.value.trim(),
+            DefaultSecretAccessKey: resolvedSecret,
+            DefaultForcePathStyle: forcePathChk.checked,
+            TimeoutSeconds: Number.isFinite(parsedTimeout) ? parsedTimeout : timeoutInit,
+            MultipartThresholdBytes: Number.isFinite(parsedThreshold) ? parsedThreshold : thresholdInit,
+            MultipartPartSizeBytes: Number.isFinite(parsedPartSize) ? parsedPartSize : partSizeInit,
+            MaxRenameObjects: Number.isFinite(parsedMaxRename) ? parsedMaxRename : maxRenameInit,
+          };
+        };
+
+        resetFormFieldsFn = () => {
+          enabledChk.checked = Boolean(configuredEnabled);
+          endpointInput.value = endpointInit;
+          regionInput.value = regionInit;
+          accessKeyInput.value = accessKeyInit;
+          secretInput.value = '';
+          secretInput.disabled = false;
+          clearSecretChk.checked = false;
+          forcePathChk.checked = forcePathInit;
+          timeoutInput.value = String(timeoutInit);
+          thresholdInput.value = String(thresholdInit);
+          updateThresholdHint();
+          partSizeInput.value = String(partSizeInit);
+          updatePartSizeHint();
+          maxRenameInput.value = String(maxRenameInit);
         };
       } else {
         const jsonInitText = JSON.stringify(effectiveSettings && typeof effectiveSettings === 'object' ? effectiveSettings : {}, null, 2);

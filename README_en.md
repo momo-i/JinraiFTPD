@@ -39,7 +39,8 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (HMAC-SHA256 signed JSON Webhooks for FTP login, upload, and delete events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
-  - Management API `GET /api/v1/modules` (automatic secret/credential masking) and "Module Management" screen in Web / Desktop management consoles
+  - Storage extension module `JinraiFTPD.Module.Storage.S3` (S3-compatible object storage mounts for Amazon S3 / MinIO / Cloudflare R2 with AWS SigV4 signing, multipart upload, and module-level default credential inheritance)
+  - Management APIs `GET /api/v1/modules` and `PUT /api/v1/modules/{id}` (automatic secret masking and secret preservation), plus Web / Desktop management UI toggle, configuration editing, and connection testing in Module Management and VFS & Mount Management
 
 ## Installation (GitHub Releases)
 

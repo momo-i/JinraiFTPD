@@ -225,6 +225,65 @@ internal static partial class S3MountConfigParser
         return rootPathOrConfig;
     }
 
+    /// <summary>
+    /// [MergeMaskedConfig] 更新または接続テスト時にクライアントから送られた <c>********</c> 項目へ既存保存シークレットを引き継ぎ、
+    /// 明示的に空文字 <c>""</c> が指定された場合は個別シークレットをクリアします。
+    /// </summary>
+    public static string MergeMaskedConfig(string incomingConfig, string? existingConfig)
+    {
+        if (string.IsNullOrWhiteSpace(incomingConfig) || string.IsNullOrWhiteSpace(existingConfig))
+        {
+            return incomingConfig;
+        }
+
+        try
+        {
+            JsonNode? incomingNode = JsonNode.Parse(incomingConfig);
+            JsonNode? existingNode = JsonNode.Parse(existingConfig);
+            if (incomingNode is not JsonObject incomingObj || existingNode is not JsonObject existingObj)
+            {
+                return incomingConfig;
+            }
+
+            foreach (string key in incomingObj.Select(kv => kv.Key).ToArray())
+            {
+                if (!IsSensitiveKey(key))
+                {
+                    continue;
+                }
+
+                if (incomingObj[key] is JsonValue incomingVal &&
+                    incomingVal.TryGetValue(out string? strVal) &&
+                    string.Equals(strVal, MaskedSecretValue, StringComparison.Ordinal))
+                {
+                    string existingSecret = FindPropertyStringIgnoreCase(existingObj, key) ?? string.Empty;
+                    incomingObj[key] = existingSecret;
+                }
+            }
+
+            return incomingObj.ToJsonString();
+        }
+        catch (JsonException)
+        {
+            return incomingConfig;
+        }
+    }
+
+    private static string? FindPropertyStringIgnoreCase(JsonObject obj, string targetKey)
+    {
+        foreach (KeyValuePair<string, JsonNode?> kv in obj)
+        {
+            if (string.Equals(kv.Key, targetKey, StringComparison.OrdinalIgnoreCase) &&
+                kv.Value is JsonValue val &&
+                val.TryGetValue(out string? existingStr))
+            {
+                return existingStr;
+            }
+        }
+
+        return null;
+    }
+
     private static void MaskJsonNodeInPlace(JsonNode? node)
     {
         if (node is JsonObject obj)

@@ -1106,7 +1106,15 @@ public static class ManagementResourceEndpoints
                 : InputSanitizer.TrimText(req.ProviderType);
             storageRegistry.TryGetFactory(requestedProviderType, out IStorageProviderFactory? factory);
 
+            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
+            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+
             string effectiveConfig = ResolveMountPhysicalConfig(req, factory);
+            if (factory is not null && existingMount is not null)
+            {
+                effectiveConfig = factory.MergeMaskedConfig(effectiveConfig, existingMount.ProviderConfigEnc);
+            }
+
             var val = await validator.ValidateAsync(
                 req with { ProviderType = requestedProviderType, RootPathOrConfig = effectiveConfig },
                 ct);
@@ -1135,8 +1143,6 @@ public static class ManagementResourceEndpoints
             }
 
             string maskedConfig = factory.MaskConfigForDisplay(effectiveConfig);
-            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
-            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
             if (existingMount is not null)
             {
                 existingMount.ProviderType = canonicalProviderType;
@@ -1234,7 +1240,16 @@ public static class ManagementResourceEndpoints
                 : InputSanitizer.TrimText(req.ProviderType);
             storageRegistry.TryGetFactory(requestedProviderType, out IStorageProviderFactory? factory);
 
+            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
+            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+            MountEntity? targetForMerge = existingMount ?? await db.Mounts.FirstOrDefaultAsync(m => m.Id == id, ct);
+
             string effectiveConfig = ResolveMountPhysicalConfig(req, factory);
+            if (factory is not null && targetForMerge is not null)
+            {
+                effectiveConfig = factory.MergeMaskedConfig(effectiveConfig, targetForMerge.ProviderConfigEnc);
+            }
+
             var val = await validator.ValidateAsync(
                 req with { ProviderType = requestedProviderType, RootPathOrConfig = effectiveConfig },
                 ct);
@@ -1263,8 +1278,6 @@ public static class ManagementResourceEndpoints
             }
 
             string maskedConfig = factory.MaskConfigForDisplay(effectiveConfig);
-            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
-            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
             if (existingMount is not null)
             {
                 existingMount.ProviderType = canonicalProviderType;

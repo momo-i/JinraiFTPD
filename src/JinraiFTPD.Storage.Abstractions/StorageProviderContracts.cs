@@ -135,6 +135,14 @@ public interface IStorageProviderFactory
     string MaskConfigForDisplay(string rootPathOrConfig);
 
     /// <summary>
+    /// [MergeMaskedConfig] クライアントから送信されたマスク済み構成（<c>********</c> を含む）へ、既存の保存済みシークレット値を安全にマージします。
+    /// </summary>
+    /// <param name="incomingConfig">クライアントから送信された構成文字列。</param>
+    /// <param name="existingConfig">DB 等に保存されている既存の生構成文字列（存在しない場合は <see langword="null"/>）。</param>
+    /// <returns>既定シークレットが保持・マージされた構成文字列。</returns>
+    string MergeMaskedConfig(string incomingConfig, string? existingConfig) => incomingConfig;
+
+    /// <summary>
     /// [TestConnectionAsync] 指定されたマウント構成に対して接続・認証・到達性の疎通テストを非同期で実行します。
     /// </summary>
     /// <param name="mountContext">テスト対象のマウント構成コンテキスト。</param>

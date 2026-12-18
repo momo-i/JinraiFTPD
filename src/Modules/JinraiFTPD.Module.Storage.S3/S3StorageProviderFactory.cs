@@ -111,6 +111,10 @@ public sealed class S3StorageProviderFactory : IStorageProviderFactory, IDisposa
     public string MaskConfigForDisplay(string rootPathOrConfig) =>
         S3MountConfigParser.MaskConfigForDisplay(rootPathOrConfig);
 
+    /// <inheritdoc />
+    public string MergeMaskedConfig(string incomingConfig, string? existingConfig) =>
+        S3MountConfigParser.MergeMaskedConfig(incomingConfig, existingConfig);
+
     /// <summary>
     /// [Dispose] ファクトリが所有する内部 <see cref="HttpClient"/> を破棄します。
     /// </summary>

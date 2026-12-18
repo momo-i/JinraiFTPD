@@ -439,7 +439,7 @@ public sealed record MountUpsertRequest(
 /// <summary>
 /// [MountTestRequest] マウント先ストレージ接続テストリクエストレコードです。
 /// </summary>
-public sealed record MountTestRequest(string ProviderType, string RootPathOrConfig);
+public sealed record MountTestRequest(string ProviderType, string RootPathOrConfig, Guid? MountId = null);
 
 /// <summary>
 /// [MountTestResponse] マウント接続テスト結果を返すレスポンスレコードです。
