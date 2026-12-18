@@ -3,7 +3,7 @@
 // 機能概要   : Host へ組み込まれた拡張モジュールの稼働状態一覧および個別状態を取得するレジストリ契約
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 namespace JinraiFTPD.Contracts.Modules;
@@ -31,5 +31,15 @@ public interface IJinraiModuleRegistry
     /// 注意点：モジュール ID の比較は大文字・小文字を区別しない（OrdinalIgnoreCase）実装を推奨します。
     /// </remarks>
     JinraiModuleStatus? GetModule(string moduleId);
+
+    /// <summary>
+    /// [GetModuleInstance] 指定されたモジュール ID に対応するモジュールインスタンスを取得します（任意）。
+    /// </summary>
+    /// <param name="moduleId">検索対象のモジュール ID。</param>
+    /// <returns>該当する <see cref="IJinraiModule"/> インスタンス。取得できない場合は <see langword="null"/>。</returns>
+    /// <remarks>
+    /// 注意点：設定更新時の事前検証（<see cref="IJinraiModule.ValidateSettings"/>）等に使用します。既定実装は <see langword="null"/> を返します。
+    /// </remarks>
+    IJinraiModule? GetModuleInstance(string moduleId) => null;
 }
 

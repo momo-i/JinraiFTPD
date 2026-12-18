@@ -3,7 +3,7 @@
 // 機能概要   : 組み込みモジュールの登録状態・稼働ステータス・エラー情報をスレッドセーフに管理するレジストリ
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using JinraiFTPD.Contracts.Modules;
@@ -21,6 +21,7 @@ public sealed class JinraiModuleRegistry : IJinraiModuleRegistry
     private readonly object _gate = new();
     private readonly List<string> _order = [];
     private readonly Dictionary<string, JinraiModuleStatus> _statuses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IJinraiModule> _instances = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// [Upsert] モジュールのマニフェストおよび初期状態を登録または更新します。
@@ -97,6 +98,44 @@ public sealed class JinraiModuleRegistry : IJinraiModuleRegistry
         lock (_gate)
         {
             return _statuses.TryGetValue(key, out JinraiModuleStatus? status) ? status : null;
+        }
+    }
+
+    /// <summary>
+    /// [RegisterInstance] モジュールインスタンスを ID に紐づけて保持します（設定更新検証用）。
+    /// </summary>
+    /// <param name="module">登録対象のモジュールインスタンス。</param>
+    public void RegisterInstance(IJinraiModule module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        if (string.IsNullOrWhiteSpace(module.Manifest.Id))
+        {
+            return;
+        }
+
+        string key = NormalizeKey(module.Manifest.Id);
+        lock (_gate)
+        {
+            _instances[key] = module;
+        }
+    }
+
+    /// <summary>
+    /// [GetModuleInstance] 指定されたモジュール ID に対応するモジュールインスタンスを取得します。
+    /// </summary>
+    /// <param name="moduleId">検索対象のモジュール ID。</param>
+    /// <returns>該当する <see cref="IJinraiModule"/>。未登録の場合は <see langword="null"/>。</returns>
+    public IJinraiModule? GetModuleInstance(string moduleId)
+    {
+        if (string.IsNullOrWhiteSpace(moduleId))
+        {
+            return null;
+        }
+
+        string key = NormalizeKey(moduleId);
+        lock (_gate)
+        {
+            return _instances.TryGetValue(key, out IJinraiModule? instance) ? instance : null;
         }
     }
 

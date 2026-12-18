@@ -3,7 +3,7 @@
 // 機能概要   : 設定読み込み・トポロジカルソート依存解決・障害隔離・DI/エンドポイント登録を行うモジュールローダー
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using JinraiFTPD.Contracts.Modules;
@@ -169,6 +169,8 @@ public static class JinraiModuleLoader
                 registry.UpdateState(id, ModuleState.Error, errMsg);
                 continue;
             }
+
+            registry.RegisterInstance(module);
 
             bool isEnabled = ResolveModuleEnabled(module.Manifest, id, configuration);
             if (!isEnabled)

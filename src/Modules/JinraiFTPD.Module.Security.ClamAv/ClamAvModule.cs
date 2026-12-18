@@ -6,6 +6,7 @@
 // 更新日     : 2026-12-18
 // ============================================================================
 
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using JinraiFTPD.Contracts.Hooks;
@@ -221,6 +222,97 @@ public sealed class ClamAvModule : IJinraiModule
                 "ClamAV daemon is unreachable during startup probe (EndpointType={EndpointType}). Host startup will continue; upload enforcement will follow FailurePolicy={FailurePolicy}.",
                 _configuredOptions.GetEndpointType(),
                 _configuredOptions.FailurePolicy);
+        }
+    }
+
+    /// <summary>
+    /// [ValidateSettings] 管理 API からの設定更新時に ClamAV 接続先・ポート・タイムアウト・サイズ上限・ポリシーを事前検証します。
+    /// </summary>
+    /// <param name="moduleConfig">保存予定の設定セクション。</param>
+    /// <param name="enabled">更新後の有効化フラグ。</param>
+    /// <returns>検証エラー一覧（妥当な場合は空配列）。</returns>
+    public IReadOnlyList<string> ValidateSettings(IConfiguration moduleConfig, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(moduleConfig);
+
+        var errors = new List<string>();
+        bool hasUnixSocket = !string.IsNullOrWhiteSpace(moduleConfig["UnixSocketPath"]);
+
+        string? rawPort = moduleConfig["Port"];
+        if (!string.IsNullOrWhiteSpace(rawPort))
+        {
+            if (!int.TryParse(rawPort.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int port)
+                || (!hasUnixSocket && (port < ClamAvOptions.MinPort || port > ClamAvOptions.MaxPort)))
+            {
+                errors.Add($"Port は {ClamAvOptions.MinPort}〜{ClamAvOptions.MaxPort} の整数で指定してください。");
+            }
+        }
+
+        string? rawTimeout = moduleConfig["TimeoutSeconds"];
+        if (!string.IsNullOrWhiteSpace(rawTimeout)
+            && (!int.TryParse(rawTimeout.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeoutSec)
+                || timeoutSec < ClamAvOptions.MinTimeoutSeconds
+                || timeoutSec > ClamAvOptions.MaxTimeoutSeconds))
+        {
+            errors.Add($"TimeoutSeconds は {ClamAvOptions.MinTimeoutSeconds}〜{ClamAvOptions.MaxTimeoutSeconds} の整数で指定してください。");
+        }
+
+        string? rawMaxSize = moduleConfig["MaxScanSizeBytes"];
+        if (!string.IsNullOrWhiteSpace(rawMaxSize)
+            && (!long.TryParse(rawMaxSize.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long maxSize)
+                || maxSize <= 0))
+        {
+            errors.Add("MaxScanSizeBytes は 1 以上の整数で指定してください。");
+        }
+
+        string? rawChunk = moduleConfig["ChunkSizeBytes"];
+        if (!string.IsNullOrWhiteSpace(rawChunk)
+            && (!int.TryParse(rawChunk.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int chunkSize)
+                || chunkSize < ClamAvOptions.MinChunkSizeBytes
+                || chunkSize > ClamAvOptions.MaxChunkSizeBytes))
+        {
+            errors.Add($"ChunkSizeBytes は {ClamAvOptions.MinChunkSizeBytes}〜{ClamAvOptions.MaxChunkSizeBytes} の整数で指定してください。");
+        }
+
+        ValidateFailurePolicySetting(moduleConfig["FailurePolicy"], "FailurePolicy", errors);
+        ValidateFailurePolicySetting(moduleConfig["MaxScanSizePolicy"], "MaxScanSizePolicy", errors);
+
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+
+        var options = new ClamAvOptions();
+        try
+        {
+            moduleConfig.Bind(options);
+        }
+        catch (Exception ex)
+        {
+            return [$"設定値の型が不正です: {ex.Message}"];
+        }
+
+        if (!options.TryValidate(out string? err))
+        {
+            errors.Add(err ?? "ClamAV 設定が不正です。");
+        }
+
+        return errors;
+    }
+
+    private static void ValidateFailurePolicySetting(string? rawValue, string keyName, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue))
+        {
+            return;
+        }
+
+        string trimmed = rawValue.Trim();
+        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
+            || !Enum.TryParse<HookFailurePolicy>(trimmed, ignoreCase: true, out HookFailurePolicy policy)
+            || !Enum.IsDefined(policy))
+        {
+            errors.Add($"{keyName} には FailClose または FailOpen を指定してください。");
         }
     }
 

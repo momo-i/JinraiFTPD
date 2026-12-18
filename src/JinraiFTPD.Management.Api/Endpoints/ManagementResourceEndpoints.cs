@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-18
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -98,8 +98,126 @@ public static class ManagementResourceEndpoints
                 return err;
 
             IJinraiModuleRegistry? registry = http.RequestServices.GetService<IJinraiModuleRegistry>();
-            IReadOnlyList<ModuleStatusItemResponse> modules = ModuleStatusQueryService.BuildModuleList(registry, configuration);
+            IModuleConfigurationStore? configStore = http.RequestServices.GetService<IModuleConfigurationStore>();
+            IReadOnlyList<ModuleStatusItemResponse> modules = ModuleStatusQueryService.BuildModuleList(registry, configuration, configStore);
             return Results.Ok(modules);
+        });
+
+        group.MapPut("/modules/{moduleId}", async (
+            string moduleId,
+            HttpContext http,
+            ModuleConfigurationService configService,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true)
+            {
+                return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            }
+
+            string? role = http.User.FindFirstValue(ClaimTypes.Role);
+            if (!string.Equals(role, ManagementRbac.RoleSuperAdmin, StringComparison.Ordinal))
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MODULE_CONFIG_UPDATE",
+                    $"module:{moduleId}",
+                    "Denied",
+                    JsonSerializer.Serialize(new { reason = "SuperAdminRoleRequired" })), ct);
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            ModuleConfigurationUpdateRequest? req;
+            try
+            {
+                req = await http.Request.ReadFromJsonAsync<ModuleConfigurationUpdateRequest>(ct);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MODULE_CONFIG_UPDATE",
+                    $"module:{moduleId}",
+                    "Failed",
+                    JsonSerializer.Serialize(new { reason = "MalformedRequestJson" })), ct);
+                return Results.BadRequest(new
+                {
+                    error = "リクエスト JSON の形式が不正です。",
+                    errors = new[] { "リクエスト JSON の形式が不正です。" },
+                });
+            }
+
+            if (req is null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MODULE_CONFIG_UPDATE",
+                    $"module:{moduleId}",
+                    "Failed",
+                    JsonSerializer.Serialize(new { reason = "EmptyRequestBody" })), ct);
+                return Results.BadRequest(new
+                {
+                    error = "リクエストボディが空です。",
+                    errors = new[] { "リクエストボディが空です。" },
+                });
+            }
+
+            ModuleConfigUpdateResult result = await configService.UpdateAsync(moduleId, req, ct);
+            switch (result.Outcome)
+            {
+                case ModuleConfigUpdateOutcome.NotFound:
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "MODULE_CONFIG_UPDATE",
+                        $"module:{result.NormalizedModuleId}",
+                        "NotFound",
+                        JsonSerializer.Serialize(new { moduleId = result.NormalizedModuleId })), ct);
+                    return Results.NotFound(new { error = result.Errors[0], errors = result.Errors });
+
+                case ModuleConfigUpdateOutcome.ValidationFailed:
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "MODULE_CONFIG_UPDATE",
+                        $"module:{result.NormalizedModuleId}",
+                        "ValidationFailed",
+                        JsonSerializer.Serialize(new
+                        {
+                            moduleId = result.NormalizedModuleId,
+                            previousEnabled = result.PreviousEnabled,
+                            attemptedEnabled = result.ConfiguredEnabled,
+                            errorCount = result.Errors.Count,
+                        })), ct);
+                    return Results.BadRequest(new { error = result.Errors[0], errors = result.Errors });
+
+                default:
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "MODULE_CONFIG_UPDATE",
+                        $"module:{result.NormalizedModuleId}",
+                        "Success",
+                        JsonSerializer.Serialize(new
+                        {
+                            moduleId = result.NormalizedModuleId,
+                            previousEnabled = result.PreviousEnabled,
+                            configuredEnabled = result.ConfiguredEnabled,
+                            enabledChanged = result.PreviousEnabled != result.ConfiguredEnabled,
+                            changedKeys = result.ChangedKeys,
+                            restartRequired = result.RestartRequired,
+                        })), ct);
+                    return Results.Ok(result.Response);
+            }
         });
 
         // Maintenance mode (drain) & graceful shutdown (SuperAdmin only)

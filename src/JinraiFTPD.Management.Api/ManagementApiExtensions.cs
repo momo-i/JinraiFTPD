@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using FluentValidation;
@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
@@ -82,6 +83,18 @@ public static class ManagementApiExtensions
         services.AddScoped<AutoBackupService>();
         services.AddHostedService<AutoBackupSchedulerHostedService>();
         services.TryAddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider());
+        services.TryAddSingleton<IModuleConfigurationStore>(sp =>
+        {
+            ManagementHostRuntimeInfo? runtimeInfo = sp.GetService<ManagementHostRuntimeInfo>();
+            string filePath = runtimeInfo is not null && !string.IsNullOrWhiteSpace(runtimeInfo.DataDirectory)
+                ? Path.Combine(runtimeInfo.DataDirectory, "modules.json")
+                : Path.Combine(AppContext.BaseDirectory, "data", "modules.json");
+            return new FileModuleConfigurationStore(
+                filePath,
+                sp.GetRequiredService<IConfiguration>(),
+                sp.GetService<ILogger<FileModuleConfigurationStore>>());
+        });
+        services.TryAddSingleton<ModuleConfigurationService>();
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();

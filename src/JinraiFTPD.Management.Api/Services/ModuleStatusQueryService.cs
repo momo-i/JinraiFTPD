@@ -3,10 +3,12 @@
 // 機能概要   : 組み込みモジュールレジストリと構成セクションからマスク済みモジュール一覧 DTO を生成するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Management.Api.Models;
@@ -46,17 +48,27 @@ public static partial class ModuleStatusQueryService
     ];
 
     /// <summary>
-    /// [BuildModuleList] レジストリと設定から全モジュールの応答 DTO 一覧を構築します。
+    /// [BuildModuleList] レジストリと構成ルートから全モジュールの応答 DTO 一覧を構築します（後方互換用）。
     /// </summary>
     /// <param name="registry">組み込みモジュールレジストリ（未登録時は <see langword="null"/> 可）。</param>
     /// <param name="configuration">ホスト構成ルート。</param>
     /// <returns>マスク済み設定を含むモジュール状態一覧（レジストリ未登録時は空配列）。</returns>
-    /// <remarks>
-    /// 注意点：正常稼働・無効モジュールでは <c>ErrorMessage</c> を <see langword="null"/> として返却します。
-    /// </remarks>
     public static IReadOnlyList<ModuleStatusItemResponse> BuildModuleList(
         IJinraiModuleRegistry? registry,
         IConfiguration configuration)
+        => BuildModuleList(registry, configuration, configStore: null);
+
+    /// <summary>
+    /// [BuildModuleList] レジストリ・構成ルート・永続設定ストアから全モジュールの応答 DTO 一覧（<c>configuredEnabled</c> / <c>restartRequired</c> 含む）を構築します。
+    /// </summary>
+    /// <param name="registry">組み込みモジュールレジストリ（未登録時は <see langword="null"/> 可）。</param>
+    /// <param name="configuration">ホスト構成ルート。</param>
+    /// <param name="configStore">モジュール設定永続化ストア（任意）。</param>
+    /// <returns>マスク済み設定・保存済み設定差分を含むモジュール状態一覧。</returns>
+    public static IReadOnlyList<ModuleStatusItemResponse> BuildModuleList(
+        IJinraiModuleRegistry? registry,
+        IConfiguration configuration,
+        IModuleConfigurationStore? configStore)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -74,28 +86,68 @@ public static partial class ModuleStatusQueryService
         var result = new List<ModuleStatusItemResponse>(statuses.Count);
         foreach (JinraiModuleStatus status in statuses)
         {
-            JinraiModuleManifest manifest = status.Manifest;
-            string normalizedId = manifest.Id.Trim();
-            IConfigurationSection settingsSection = configuration.GetSection($"Modules:{normalizedId}:Settings");
-            IReadOnlyDictionary<string, object?>? maskedSettings = BuildMaskedSettings(settingsSection);
-            IReadOnlyList<string> dependencies = manifest.Dependencies is { Count: > 0 } deps
-                ? deps
-                : [];
-
-            result.Add(new ModuleStatusItemResponse(
-                Id: manifest.Id,
-                Name: manifest.Name,
-                Version: manifest.Version,
-                Category: manifest.Category,
-                Description: manifest.Description,
-                DefaultEnabled: manifest.DefaultEnabled,
-                Dependencies: dependencies,
-                State: status.State.ToString(),
-                ErrorMessage: status.State == ModuleState.Error ? status.ErrorMessage : null,
-                Settings: maskedSettings));
+            result.Add(BuildModuleStatusItem(status, configuration, configStore));
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// [BuildModuleStatusItem] 単一モジュールのレジストリ状態・構成・永続化ストア情報から応答 DTO を構築します。
+    /// </summary>
+    /// <param name="status">レジストリ上のモジュール稼働状態。</param>
+    /// <param name="configuration">ホスト構成ルート。</param>
+    /// <param name="configStore">モジュール設定永続化ストア（任意）。</param>
+    /// <returns>マスク済み設定を含む <see cref="ModuleStatusItemResponse"/>。</returns>
+    public static ModuleStatusItemResponse BuildModuleStatusItem(
+        JinraiModuleStatus status,
+        IConfiguration configuration,
+        IModuleConfigurationStore? configStore)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        JinraiModuleManifest manifest = status.Manifest;
+        string normalizedId = manifest.Id.Trim();
+
+        bool configuredEnabled;
+        bool restartRequired;
+        IReadOnlyDictionary<string, object?>? maskedSettings;
+
+        if (configStore is not null)
+        {
+            configuredEnabled = configStore.GetConfiguredEnabled(normalizedId, manifest.DefaultEnabled);
+            restartRequired = configStore.IsRestartRequired(normalizedId, manifest.DefaultEnabled);
+            maskedSettings = configStore.GetMaskedEffectiveSettings(normalizedId);
+        }
+        else
+        {
+            string? rawEnabled = configuration[$"Modules:{normalizedId}:Enabled"];
+            configuredEnabled = bool.TryParse(rawEnabled, out bool parsedEnabled)
+                ? parsedEnabled
+                : manifest.DefaultEnabled;
+            restartRequired = false;
+            maskedSettings = BuildMaskedSettings(configuration.GetSection($"Modules:{normalizedId}:Settings"));
+        }
+
+        IReadOnlyList<string> dependencies = manifest.Dependencies is { Count: > 0 } deps
+            ? deps
+            : [];
+
+        return new ModuleStatusItemResponse(
+            Id: manifest.Id,
+            Name: manifest.Name,
+            Version: manifest.Version,
+            Category: manifest.Category,
+            Description: manifest.Description,
+            DefaultEnabled: manifest.DefaultEnabled,
+            Dependencies: dependencies,
+            State: status.State.ToString(),
+            ErrorMessage: status.State == ModuleState.Error ? status.ErrorMessage : null,
+            Settings: maskedSettings,
+            ConfiguredEnabled: configuredEnabled,
+            RestartRequired: restartRequired,
+            ConfiguredSettings: maskedSettings);
     }
 
     /// <summary>
@@ -171,10 +223,42 @@ public static partial class ModuleStatusQueryService
     /// </summary>
     /// <param name="settingsSection">対象モジュールの <c>Settings</c> セクション。</param>
     /// <returns>マスク済み設定辞書。子項目が存在しない場合は <see langword="null"/>。</returns>
-    /// <remarks>
-    /// 注意点：数値連番キー（0, 1, 2...）の子要素は JSON 配列として表現します。
-    /// </remarks>
     public static IReadOnlyDictionary<string, object?>? BuildMaskedSettings(IConfigurationSection settingsSection)
+    {
+        ArgumentNullException.ThrowIfNull(settingsSection);
+
+        JsonObject? raw = ConfigurationSectionToJsonObject(settingsSection);
+        return BuildMaskedSettings(raw);
+    }
+
+    /// <summary>
+    /// [BuildMaskedSettings] 生の <see cref="JsonObject"/> 設定を再帰的に走査し、機密値をマスクした辞書へ変換します。
+    /// </summary>
+    /// <param name="rawSettings">対象の生 JSON 設定オブジェクト。</param>
+    /// <returns>マスク済み設定辞書。設定が空または <see langword="null"/> の場合は <see langword="null"/>。</returns>
+    public static IReadOnlyDictionary<string, object?>? BuildMaskedSettings(JsonObject? rawSettings)
+    {
+        if (rawSettings is null || rawSettings.Count == 0)
+        {
+            return null;
+        }
+
+        var dict = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, JsonNode?> kv in rawSettings)
+        {
+            bool sensitive = IsSensitiveKey(kv.Key);
+            dict[kv.Key] = MaskJsonNode(kv.Value, sensitive);
+        }
+
+        return dict;
+    }
+
+    /// <summary>
+    /// [ConfigurationSectionToJsonObject] <see cref="IConfigurationSection"/> を型情報（真偽値・厳密整数・配列）を保持した <see cref="JsonObject"/> へ変換します。
+    /// </summary>
+    /// <param name="settingsSection">対象の構成セクション。</param>
+    /// <returns>変換された <see cref="JsonObject"/>。子要素が空の場合は <see langword="null"/>。</returns>
+    public static JsonObject? ConfigurationSectionToJsonObject(IConfigurationSection settingsSection)
     {
         ArgumentNullException.ThrowIfNull(settingsSection);
 
@@ -184,37 +268,35 @@ public static partial class ModuleStatusQueryService
             return null;
         }
 
-        var dict = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var obj = new JsonObject();
         foreach (IConfigurationSection child in children)
         {
-            bool sensitive = IsSensitiveKey(child.Key);
-            dict[child.Key] = ConvertSectionNode(child, sensitive);
+            obj[child.Key] = ConvertSectionToJsonNode(child);
         }
 
-        return dict;
+        return obj;
     }
 
-    private static object? ConvertSectionNode(IConfigurationSection section, bool parentSensitive)
+    private static JsonNode? ConvertSectionToJsonNode(IConfigurationSection section)
     {
-        bool isSensitive = parentSensitive || IsSensitiveKey(section.Key);
         List<IConfigurationSection> children = section.GetChildren().ToList();
         if (children.Count > 0)
         {
             if (IsContiguousArrayChildren(children))
             {
-                var array = new List<object?>(children.Count);
-                foreach (IConfigurationSection item in children)
+                var array = new JsonArray();
+                foreach (IConfigurationSection item in children.OrderBy(static c => int.Parse(c.Key, CultureInfo.InvariantCulture)))
                 {
-                    array.Add(ConvertSectionNode(item, isSensitive));
+                    array.Add(ConvertSectionToJsonNode(item));
                 }
 
                 return array;
             }
 
-            var nested = new Dictionary<string, object?>(StringComparer.Ordinal);
+            var nested = new JsonObject();
             foreach (IConfigurationSection item in children)
             {
-                nested[item.Key] = ConvertSectionNode(item, isSensitive);
+                nested[item.Key] = ConvertSectionToJsonNode(item);
             }
 
             return nested;
@@ -226,22 +308,83 @@ public static partial class ModuleStatusQueryService
             return null;
         }
 
-        if (isSensitive)
-        {
-            return rawValue.Length == 0 ? string.Empty : MaskedValue;
-        }
-
         if (bool.TryParse(rawValue, out bool boolVal))
         {
-            return boolVal;
+            return JsonValue.Create(boolVal);
         }
 
         if (IsStrictInteger(rawValue) && long.TryParse(rawValue, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long longVal))
         {
-            return longVal;
+            return JsonValue.Create(longVal);
         }
 
-        return MaskSensitiveUriContent(rawValue);
+        return JsonValue.Create(rawValue);
+    }
+
+    private static object? MaskJsonNode(JsonNode? node, bool parentSensitive)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node is JsonObject obj)
+        {
+            var dict = new Dictionary<string, object?>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, JsonNode?> kv in obj)
+            {
+                dict[kv.Key] = MaskJsonNode(kv.Value, parentSensitive || IsSensitiveKey(kv.Key));
+            }
+
+            return dict;
+        }
+
+        if (node is JsonArray arr)
+        {
+            var list = new List<object?>(arr.Count);
+            foreach (JsonNode? item in arr)
+            {
+                list.Add(MaskJsonNode(item, parentSensitive));
+            }
+
+            return list;
+        }
+
+        if (node is JsonValue val)
+        {
+            JsonValueKind kind = val.GetValueKind();
+            if (parentSensitive)
+            {
+                if (kind == JsonValueKind.Null)
+                {
+                    return null;
+                }
+
+                if (kind == JsonValueKind.String
+                    && val.TryGetValue(out string? sensitiveStr)
+                    && string.IsNullOrEmpty(sensitiveStr))
+                {
+                    return string.Empty;
+                }
+
+                return MaskedValue;
+            }
+
+            return kind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.Null => null,
+                JsonValueKind.Number => val.TryGetValue(out long l)
+                    ? l
+                    : (val.TryGetValue(out double d) ? d : MaskSensitiveUriContent(val.ToJsonString())),
+                JsonValueKind.String => MaskSensitiveUriContent(
+                    val.TryGetValue(out string? s) ? (s ?? string.Empty) : val.ToString()),
+                _ => MaskSensitiveUriContent(val.ToString()),
+            };
+        }
+
+        return null;
     }
 
     private static bool IsContiguousArrayChildren(IReadOnlyList<IConfigurationSection> children)
@@ -337,4 +480,3 @@ public static partial class ModuleStatusQueryService
     [GeneratedRegex(@"(?<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)(?<userinfo>[^/\s@]+)@", RegexOptions.CultureInvariant)]
     private static partial Regex EmbeddedUserInfoRegex();
 }
-

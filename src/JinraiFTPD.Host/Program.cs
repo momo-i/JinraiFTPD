@@ -380,6 +380,10 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         builder.Configuration);
     builder.Services.AddSingleton(moduleLoadResult);
     builder.Services.AddSingleton<IJinraiModuleRegistry>(moduleLoadResult.Registry);
+    builder.Services.AddSingleton<IModuleConfigurationStore>(sp => new FileModuleConfigurationStore(
+        dataModulesPath,
+        builder.Configuration,
+        sp.GetService<ILogger<FileModuleConfigurationStore>>()));
     builder.Services.AddHostedService<JinraiModuleLifecycleService>();
 
     builder.Services.AddHostedService<TempFileGarbageCollectorService>();
