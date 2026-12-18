@@ -35,6 +35,7 @@ using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host;
 using JinraiFTPD.Module.Notifications;
 using JinraiFTPD.Module.Security.ClamAv;
+using JinraiFTPD.Module.Storage.S3;
 using JinraiFTPD.Host.Modules;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.BackgroundServices;
@@ -605,6 +606,7 @@ static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() =>
 [
     new NotificationsModule(),
     new ClamAvModule(),
+    new S3StorageModule(),
 ];
 
 /// <summary>

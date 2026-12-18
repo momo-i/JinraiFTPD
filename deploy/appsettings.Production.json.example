@@ -51,6 +51,20 @@
         "MaxScanSizePolicy": "FailClose",
         "ChunkSizeBytes": 65536
       }
+    },
+    "jinrai.storage.s3": {
+      "Enabled": false,
+      "Settings": {
+        "DefaultEndpoint": "https://s3.ap-northeast-1.amazonaws.com",
+        "DefaultRegion": "us-east-1",
+        "DefaultAccessKeyId": "",
+        "DefaultSecretAccessKey": "",
+        "DefaultForcePathStyle": true,
+        "TimeoutSeconds": 60,
+        "MultipartThresholdBytes": 16777216,
+        "MultipartPartSizeBytes": 8388608,
+        "MaxRenameObjects": 1000
+      }
     }
   }
 }
