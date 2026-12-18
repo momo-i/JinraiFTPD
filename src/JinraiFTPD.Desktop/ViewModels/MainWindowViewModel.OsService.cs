@@ -162,6 +162,7 @@ public sealed partial class MainWindowViewModel
     partial void OnCurrentRoleChanged(string value)
     {
         NotifyOsServiceCapabilityProperties();
+        RefreshModuleEditPermissions();
     }
 
     /// <summary>

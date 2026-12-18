@@ -12,6 +12,7 @@ using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using JinraiFTPD.Core;
 
 namespace JinraiFTPD.Desktop.Services;
@@ -971,7 +972,36 @@ public sealed record DesktopModuleStatusItem(
     IReadOnlyList<string> Dependencies,
     string State,
     string? ErrorMessage,
-    JsonElement? Settings);
+    JsonElement? Settings,
+    bool ConfiguredEnabled = false,
+    bool RestartRequired = false,
+    JsonElement? ConfiguredSettings = null);
+
+/// <summary>
+/// <c>PUT /api/v1/modules/{id}</c> へ送信する Desktop 用モジュール設定更新リクエスト DTO です。
+/// </summary>
+public sealed record DesktopModuleUpdateRequest(
+    [property: JsonPropertyName("enabled")] bool Enabled,
+    [property: JsonPropertyName("settings")] Dictionary<string, object?>? Settings = null);
+
+/// <summary>
+/// <c>PUT /api/v1/modules/{id}</c> の応答 Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopModuleUpdateResult(
+    string Id,
+    string Name,
+    string Version,
+    string Category,
+    string Description,
+    bool DefaultEnabled,
+    IReadOnlyList<string> Dependencies,
+    string State,
+    string? ErrorMessage,
+    JsonElement? Settings,
+    bool ConfiguredEnabled,
+    bool RestartRequired,
+    JsonElement? ConfiguredSettings,
+    string Message);
 
 /// <summary>
 /// ClamAV モジュール疎通確認 API（<c>GET /api/v1/modules/clamav/health</c>）の応答 DTO です。
@@ -4575,6 +4605,37 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopClamAvHealthResult>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [UpdateModuleAsync] 指定モジュールの有効化状態および設定（<c>PUT /api/v1/modules/{id}</c>）を管理 API へ保存します。
+    /// </summary>
+    /// <param name="moduleId">対象モジュール識別子。</param>
+    /// <param name="request">有効化状態および設定値を含む更新リクエスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新後のモジュール状態。失敗時は <see langword="null"/>。</returns>
+    public async Task<DesktopModuleUpdateResult?> UpdateModuleAsync(
+        string moduleId,
+        DesktopModuleUpdateRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string path = $"/api/v1/modules/{Uri.EscapeDataString(moduleId.Trim())}";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.PutAsJsonAsync(path, request, s_jsonOpts, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopModuleUpdateResult>(s_jsonOpts, ct);
     }
 
     /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>

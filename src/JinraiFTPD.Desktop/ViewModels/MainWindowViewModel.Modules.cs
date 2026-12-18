@@ -1,12 +1,13 @@
 // ============================================================================
 // ファイル名 : MainWindowViewModel.Modules.cs
-// 機能概要   : Desktop 管理画面（設定・モジュール管理タブ）のモジュール一覧状態・設定プレビュー管理
+// 機能概要   : Desktop 管理画面（モジュール管理）の一覧表示・有効化切替・設定編集・ClamAV 疎通確認管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
 // 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -16,12 +17,18 @@ using JinraiFTPD.Desktop.Services;
 namespace JinraiFTPD.Desktop.ViewModels;
 
 /// <summary>
-/// [DesktopModuleRowItem] Desktop のモジュール管理タブへ表示するモジュール 1 件分の表示モデルです。
+/// [DesktopModuleRowItem] Desktop のモジュール管理画面へ表示するモジュール 1 件分の表示・編集モデルです。
 /// </summary>
 public sealed partial class DesktopModuleRowItem : ObservableObject
 {
+    /// <summary>Webhook 通知モジュールのマニフェスト識別子。</summary>
+    public const string WebhookModuleId = "jinrai.notifications.webhook";
+
     /// <summary>ClamAV モジュールのマニフェスト識別子。</summary>
     public const string ClamAvModuleId = "jinrai.security.clamav";
+
+    /// <summary>マスク値として扱われる固定プレースホルダー。</summary>
+    public const string MaskedSecretPlaceholder = "********";
 
     private static readonly JsonSerializerOptions IndentedJsonOptions = new()
     {
@@ -30,6 +37,29 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     };
 
     private readonly Func<DesktopModuleRowItem, Task>? _testClamAvHealthAction;
+    private readonly Func<DesktopModuleRowItem, Task>? _saveModuleAction;
+
+    // 初期設定スナップショット（キャンセル時のフォームリセット用）
+    private readonly bool _initialConfiguredEnabled;
+    private readonly string _initialWebhookUrl = string.Empty;
+    private readonly bool _initialHasSigningSecret;
+    private readonly bool _initialEventPostLogin;
+    private readonly bool _initialEventPostUpload;
+    private readonly bool _initialEventPostDelete;
+    private readonly bool _initialEventMalwareDetected;
+    private readonly string _initialWebhookTimeoutSeconds = "5";
+    private readonly bool _initialAllowInsecureHttp;
+    private readonly string _initialWebhookServerName = string.Empty;
+
+    private readonly string _initialClamAvHost = "127.0.0.1";
+    private readonly string _initialClamAvPort = "3310";
+    private readonly string _initialClamAvUnixSocketPath = string.Empty;
+    private readonly string _initialClamAvTimeoutSeconds = "30";
+    private readonly string _initialClamAvFailurePolicy = "FailClose";
+    private readonly string _initialClamAvMaxScanSizeBytes = "26214400";
+    private readonly string _initialClamAvMaxScanSizePolicy = "FailClose";
+    private readonly string _initialClamAvChunkSizeBytes = "65536";
+    private readonly string _initialGenericSettingsJson = "{}";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanTestClamAvHealth))]
@@ -46,17 +76,104 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(ClamAvHealthBannerForeground))]
     private bool _isClamAvHealthSuccess;
 
+    [ObservableProperty]
+    private bool _canEdit;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditToggleButtonText))]
+    private bool _isEditing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSaveEdit))]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    private bool _isSaving;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEditError))]
+    private string _editErrorMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _editEnabled;
+
+    // Webhook 編集フィールド
+    [ObservableProperty]
+    private string _editWebhookUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _editSigningSecret = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTypeSigningSecret))]
+    private bool _clearSigningSecret;
+
+    [ObservableProperty]
+    private bool _editEventPostLogin = true;
+
+    [ObservableProperty]
+    private bool _editEventPostUpload = true;
+
+    [ObservableProperty]
+    private bool _editEventPostDelete = true;
+
+    [ObservableProperty]
+    private bool _editEventMalwareDetected = true;
+
+    [ObservableProperty]
+    private string _editWebhookTimeoutSeconds = "5";
+
+    [ObservableProperty]
+    private bool _editAllowInsecureHttp;
+
+    [ObservableProperty]
+    private string _editWebhookServerName = string.Empty;
+
+    // ClamAV 編集フィールド
+    [ObservableProperty]
+    private string _editClamAvHost = "127.0.0.1";
+
+    [ObservableProperty]
+    private string _editClamAvPort = "3310";
+
+    [ObservableProperty]
+    private string _editClamAvUnixSocketPath = string.Empty;
+
+    [ObservableProperty]
+    private string _editClamAvTimeoutSeconds = "30";
+
+    [ObservableProperty]
+    private string _editClamAvFailurePolicy = "FailClose";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditClamAvMaxScanSizeMibHint))]
+    private string _editClamAvMaxScanSizeBytes = "26214400";
+
+    [ObservableProperty]
+    private string _editClamAvMaxScanSizePolicy = "FailClose";
+
+    [ObservableProperty]
+    private string _editClamAvChunkSizeBytes = "65536";
+
+    // 汎用フォールバック JSON 編集フィールド
+    [ObservableProperty]
+    private string _editGenericSettingsJson = "{}";
+
     /// <summary>
-    /// [DesktopModuleRowItem] API 応答 DTO から Desktop 表示行モデルを初期化します。
+    /// [DesktopModuleRowItem] API 応答 DTO から Desktop 表示・編集行モデルを初期化します。
     /// </summary>
     /// <param name="source">管理 API から取得したモジュール DTO。</param>
     /// <param name="testClamAvHealthAction">ClamAV 疎通確認ボタン押下時に実行する非同期ハンドラ（任意）。</param>
+    /// <param name="canEdit">最高管理者（<c>SuperAdmin</c>）として編集操作が可能かどうか。</param>
+    /// <param name="saveModuleAction">設定保存ボタン押下時に実行する非同期ハンドラ（任意）。</param>
     public DesktopModuleRowItem(
         DesktopModuleStatusItem source,
-        Func<DesktopModuleRowItem, Task>? testClamAvHealthAction = null)
+        Func<DesktopModuleRowItem, Task>? testClamAvHealthAction = null,
+        bool canEdit = false,
+        Func<DesktopModuleRowItem, Task>? saveModuleAction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _testClamAvHealthAction = testClamAvHealthAction;
+        _saveModuleAction = saveModuleAction;
+        _canEdit = canEdit;
 
         Id = source.Id;
         Name = string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name;
@@ -75,11 +192,21 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         (StateDisplay, StateBadgeBackground, StateBadgeBorder, StateBadgeForeground) =
             ResolveStateBadgeVisuals(State);
 
+        IsEnabledState = string.Equals(State, "Enabled", StringComparison.OrdinalIgnoreCase);
+        ConfiguredEnabled = source.ConfiguredEnabled;
+        RestartRequired = source.RestartRequired;
+        ShowRestartRequiredBadge = RestartRequired;
+        RestartRequiredBadgeText = $"再起動待ち (次回起動時: {(ConfiguredEnabled ? "有効" : "無効")})";
+
         ErrorMessage = source.ErrorMessage ?? string.Empty;
         HasErrorMessage = string.Equals(State, "Error", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(ErrorMessage);
 
-        if (source.Settings is { ValueKind: JsonValueKind.Object } settingsElem
+        JsonElement? effectiveSettings = source.ConfiguredSettings is { ValueKind: JsonValueKind.Object }
+            ? source.ConfiguredSettings
+            : source.Settings;
+
+        if (effectiveSettings is { ValueKind: JsonValueKind.Object } settingsElem
             && settingsElem.EnumerateObject().Any())
         {
             SettingsJson = JsonSerializer.Serialize(settingsElem, IndentedJsonOptions);
@@ -92,13 +219,69 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         }
 
         IsClamAvModule = string.Equals(Id, ClamAvModuleId, StringComparison.OrdinalIgnoreCase);
-        IsEnabledState = string.Equals(State, "Enabled", StringComparison.OrdinalIgnoreCase);
+        IsNotificationsWebhookModule = string.Equals(Id, WebhookModuleId, StringComparison.OrdinalIgnoreCase);
+        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule;
+
+        _initialConfiguredEnabled = ConfiguredEnabled;
+        if (IsNotificationsWebhookModule)
+        {
+            _initialWebhookUrl = ReadStringSetting(effectiveSettings, "WebhookUrl", string.Empty);
+            string secretMarker = ReadStringSetting(effectiveSettings, "SigningSecret", string.Empty);
+            _initialHasSigningSecret = string.Equals(secretMarker, MaskedSecretPlaceholder, StringComparison.Ordinal);
+            HasExistingSigningSecret = _initialHasSigningSecret;
+
+            List<string> evList = ReadStringArraySetting(effectiveSettings, "Events");
+            if (evList.Count == 0)
+            {
+                _initialEventPostLogin = true;
+                _initialEventPostUpload = true;
+                _initialEventPostDelete = true;
+                _initialEventMalwareDetected = true;
+            }
+            else
+            {
+                _initialEventPostLogin = evList.Contains("PostLogin", StringComparer.OrdinalIgnoreCase);
+                _initialEventPostUpload = evList.Contains("PostUpload", StringComparer.OrdinalIgnoreCase);
+                _initialEventPostDelete = evList.Contains("PostDelete", StringComparer.OrdinalIgnoreCase);
+                _initialEventMalwareDetected = evList.Contains("MalwareDetected", StringComparer.OrdinalIgnoreCase);
+            }
+
+            _initialWebhookTimeoutSeconds = ReadLongSetting(effectiveSettings, "TimeoutSeconds", 5).ToString(CultureInfo.InvariantCulture);
+            _initialAllowInsecureHttp = ReadBoolSetting(effectiveSettings, "AllowInsecureHttp", false);
+            _initialWebhookServerName = ReadStringSetting(effectiveSettings, "ServerName", string.Empty);
+        }
+        else if (IsClamAvModule)
+        {
+            _initialClamAvHost = ReadStringSetting(effectiveSettings, "Host", "127.0.0.1");
+            _initialClamAvPort = ReadLongSetting(effectiveSettings, "Port", 3310).ToString(CultureInfo.InvariantCulture);
+            _initialClamAvUnixSocketPath = ReadStringSetting(effectiveSettings, "UnixSocketPath", string.Empty);
+            _initialClamAvTimeoutSeconds = ReadLongSetting(effectiveSettings, "TimeoutSeconds", 30).ToString(CultureInfo.InvariantCulture);
+            string rawPolicy = ReadStringSetting(effectiveSettings, "FailurePolicy", "FailClose");
+            _initialClamAvFailurePolicy = string.Equals(rawPolicy, "FailOpen", StringComparison.OrdinalIgnoreCase) ? "FailOpen" : "FailClose";
+            _initialClamAvMaxScanSizeBytes = ReadLongSetting(effectiveSettings, "MaxScanSizeBytes", 26_214_400L).ToString(CultureInfo.InvariantCulture);
+            string rawMaxPolicy = ReadStringSetting(effectiveSettings, "MaxScanSizePolicy", "FailClose");
+            _initialClamAvMaxScanSizePolicy = string.Equals(rawMaxPolicy, "FailOpen", StringComparison.OrdinalIgnoreCase) ? "FailOpen" : "FailClose";
+            _initialClamAvChunkSizeBytes = ReadLongSetting(effectiveSettings, "ChunkSizeBytes", 65_536).ToString(CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            _initialGenericSettingsJson = HasSettings ? SettingsJson : "{}";
+        }
+
+        ResetEditFields();
+
         if (IsClamAvModule)
         {
             TestClamAvHealthCommand = new AsyncRelayCommand(
                 () => _testClamAvHealthAction is not null ? _testClamAvHealthAction(this) : Task.CompletedTask,
                 () => CanTestClamAvHealth);
         }
+
+        ToggleEditCommand = new RelayCommand(ToggleEdit);
+        CancelEditCommand = new RelayCommand(CancelEdit);
+        SaveEditCommand = new AsyncRelayCommand(
+            () => _saveModuleAction is not null ? _saveModuleAction(this) : Task.CompletedTask,
+            () => CanSaveEdit);
     }
 
     /// <summary>モジュール一意識別子を取得します。</summary>
@@ -146,6 +329,18 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>状態バッジ前景色を取得します。</summary>
     public string StateBadgeForeground { get; }
 
+    /// <summary>保存済み有効化設定を取得します。</summary>
+    public bool ConfiguredEnabled { get; }
+
+    /// <summary>再起動が必要かどうかを取得します。</summary>
+    public bool RestartRequired { get; }
+
+    /// <summary>カード内に「再起動待ち」バッジを表示すべきかを取得します。</summary>
+    public bool ShowRestartRequiredBadge { get; }
+
+    /// <summary>「再起動待ち」バッジ表示テキストを取得します。</summary>
+    public string RestartRequiredBadgeText { get; }
+
     /// <summary>異常発生時のエラーメッセージを取得します。</summary>
     public string ErrorMessage { get; }
 
@@ -163,6 +358,12 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
     /// <summary>本行が ClamAV モジュール（<c>jinrai.security.clamav</c>）かどうかを取得します。</summary>
     public bool IsClamAvModule { get; }
+
+    /// <summary>本行が Webhook 通知モジュール（<c>jinrai.notifications.webhook</c>）かどうかを取得します。</summary>
+    public bool IsNotificationsWebhookModule { get; }
+
+    /// <summary>専用フォーム以外の汎用 JSON 編集モジュールかどうかを取得します。</summary>
+    public bool IsGenericConfigurableModule { get; }
 
     /// <summary>現在モジュールが <c>Enabled</c> 状態かどうかを取得します。</summary>
     public bool IsEnabledState { get; }
@@ -188,12 +389,366 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>ClamAV 接続テスト結果バナーの文字色を取得します。</summary>
     public string ClamAvHealthBannerForeground => IsClamAvHealthSuccess ? "#86EFAC" : "#FECACA";
 
+    /// <summary>既存の Webhook シークレットが設定済み（マスク済み）かどうかを取得します。</summary>
+    public bool HasExistingSigningSecret { get; }
+
+    /// <summary>署名シークレット入力欄へ文字入力可能かどうかを取得します。</summary>
+    public bool CanTypeSigningSecret => !ClearSigningSecret;
+
+    /// <summary>「設定を編集」トグルボタンの表示テキストを取得します。</summary>
+    public string EditToggleButtonText => IsEditing ? "編集を閉じる" : "設定を編集";
+
+    /// <summary>設定保存ボタンが押下可能かどうかを取得します。</summary>
+    public bool CanSaveEdit => CanEdit && !IsSaving;
+
+    /// <summary>保存ボタンの表示テキストを取得します。</summary>
+    public string SaveButtonText => IsSaving ? "保存中..." : "保存";
+
+    /// <summary>編集フォーム内にエラーメッセージを表示すべきかを取得します。</summary>
+    public bool HasEditError => !string.IsNullOrWhiteSpace(EditErrorMessage);
+
+    /// <summary>ClamAV ポリシー選択肢一覧を取得します。</summary>
+    public IReadOnlyList<string> ClamAvFailurePolicyOptions { get; } = ["FailClose", "FailOpen"];
+
+    /// <summary>ClamAV <c>MaxScanSizeBytes</c> に対する MiB 換算目安テキストを取得します。</summary>
+    public string EditClamAvMaxScanSizeMibHint
+    {
+        get
+        {
+            if (long.TryParse(EditClamAvMaxScanSizeBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long bytes) && bytes > 0)
+            {
+                double mib = bytes / (1024.0 * 1024.0);
+                return $"目安: 約 {mib:F2} MiB";
+            }
+
+            return "1 以上のバイト数を入力してください";
+        }
+    }
+
     /// <summary>ClamAV 接続テストを実行するコマンドを取得します。</summary>
     public IAsyncRelayCommand? TestClamAvHealthCommand { get; }
+
+    /// <summary>編集パネルの表示状態を切り替えるコマンドを取得します。</summary>
+    public IRelayCommand ToggleEditCommand { get; }
+
+    /// <summary>編集内容を破棄して編集パネルを閉じるコマンドを取得します。</summary>
+    public IRelayCommand CancelEditCommand { get; }
+
+    /// <summary>編集内容を <c>PUT /api/v1/modules/{id}</c> へ保存するコマンドを取得します。</summary>
+    public IAsyncRelayCommand SaveEditCommand { get; }
+
+    /// <summary>
+    /// [ResetEditFields] 現在の入力フィールドをサーバー取得時の初期値へ戻します。
+    /// </summary>
+    public void ResetEditFields()
+    {
+        EditEnabled = _initialConfiguredEnabled;
+        EditErrorMessage = string.Empty;
+
+        EditWebhookUrl = _initialWebhookUrl;
+        EditSigningSecret = string.Empty;
+        ClearSigningSecret = false;
+        EditEventPostLogin = _initialEventPostLogin;
+        EditEventPostUpload = _initialEventPostUpload;
+        EditEventPostDelete = _initialEventPostDelete;
+        EditEventMalwareDetected = _initialEventMalwareDetected;
+        EditWebhookTimeoutSeconds = _initialWebhookTimeoutSeconds;
+        EditAllowInsecureHttp = _initialAllowInsecureHttp;
+        EditWebhookServerName = _initialWebhookServerName;
+
+        EditClamAvHost = _initialClamAvHost;
+        EditClamAvPort = _initialClamAvPort;
+        EditClamAvUnixSocketPath = _initialClamAvUnixSocketPath;
+        EditClamAvTimeoutSeconds = _initialClamAvTimeoutSeconds;
+        EditClamAvFailurePolicy = _initialClamAvFailurePolicy;
+        EditClamAvMaxScanSizeBytes = _initialClamAvMaxScanSizeBytes;
+        EditClamAvMaxScanSizePolicy = _initialClamAvMaxScanSizePolicy;
+        EditClamAvChunkSizeBytes = _initialClamAvChunkSizeBytes;
+
+        EditGenericSettingsJson = _initialGenericSettingsJson;
+    }
+
+    /// <summary>
+    /// [TryBuildUpdateRequest] 編集フォームの現在値から <see cref="DesktopModuleUpdateRequest"/> を構築します。
+    /// </summary>
+    /// <param name="request">構築された更新リクエスト（失敗時は <see langword="null"/>）。</param>
+    /// <param name="errorMessage">入力パースエラー時のメッセージ。</param>
+    /// <returns>リクエスト構築に成功した場合は <see langword="true"/>。</returns>
+    public bool TryBuildUpdateRequest(out DesktopModuleUpdateRequest? request, out string? errorMessage)
+    {
+        request = null;
+        errorMessage = null;
+
+        if (IsNotificationsWebhookModule)
+        {
+            if (!int.TryParse(EditWebhookTimeoutSeconds?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeoutSec))
+            {
+                errorMessage = "TimeoutSeconds には整数を入力してください。";
+                return false;
+            }
+
+            string resolvedSecret;
+            if (ClearSigningSecret)
+            {
+                resolvedSecret = string.Empty;
+            }
+            else if (!string.IsNullOrEmpty(EditSigningSecret))
+            {
+                resolvedSecret = EditSigningSecret;
+            }
+            else if (HasExistingSigningSecret)
+            {
+                resolvedSecret = MaskedSecretPlaceholder;
+            }
+            else
+            {
+                resolvedSecret = string.Empty;
+            }
+
+            var events = new List<string>();
+            if (EditEventPostLogin) events.Add("PostLogin");
+            if (EditEventPostUpload) events.Add("PostUpload");
+            if (EditEventPostDelete) events.Add("PostDelete");
+            if (EditEventMalwareDetected) events.Add("MalwareDetected");
+
+            var settings = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["WebhookUrl"] = (EditWebhookUrl ?? string.Empty).Trim(),
+                ["SigningSecret"] = resolvedSecret,
+                ["Events"] = events,
+                ["TimeoutSeconds"] = timeoutSec,
+                ["AllowInsecureHttp"] = EditAllowInsecureHttp,
+                ["ServerName"] = (EditWebhookServerName ?? string.Empty).Trim(),
+            };
+
+            request = new DesktopModuleUpdateRequest(EditEnabled, settings);
+            return true;
+        }
+
+        if (IsClamAvModule)
+        {
+            if (!int.TryParse(EditClamAvPort?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int port))
+            {
+                errorMessage = "Port には整数を入力してください。";
+                return false;
+            }
+
+            if (!int.TryParse(EditClamAvTimeoutSeconds?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeoutSec))
+            {
+                errorMessage = "TimeoutSeconds には整数を入力してください。";
+                return false;
+            }
+
+            if (!long.TryParse(EditClamAvMaxScanSizeBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long maxSizeBytes))
+            {
+                errorMessage = "MaxScanSizeBytes には整数を入力してください。";
+                return false;
+            }
+
+            if (!int.TryParse(EditClamAvChunkSizeBytes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int chunkSizeBytes))
+            {
+                errorMessage = "ChunkSizeBytes には整数を入力してください。";
+                return false;
+            }
+
+            var settings = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["Host"] = (EditClamAvHost ?? string.Empty).Trim(),
+                ["Port"] = port,
+                ["UnixSocketPath"] = (EditClamAvUnixSocketPath ?? string.Empty).Trim(),
+                ["TimeoutSeconds"] = timeoutSec,
+                ["FailurePolicy"] = string.IsNullOrWhiteSpace(EditClamAvFailurePolicy) ? "FailClose" : EditClamAvFailurePolicy.Trim(),
+                ["MaxScanSizeBytes"] = maxSizeBytes,
+                ["MaxScanSizePolicy"] = string.IsNullOrWhiteSpace(EditClamAvMaxScanSizePolicy) ? "FailClose" : EditClamAvMaxScanSizePolicy.Trim(),
+                ["ChunkSizeBytes"] = chunkSizeBytes,
+            };
+
+            request = new DesktopModuleUpdateRequest(EditEnabled, settings);
+            return true;
+        }
+
+        try
+        {
+            string rawJson = string.IsNullOrWhiteSpace(EditGenericSettingsJson) ? "{}" : EditGenericSettingsJson;
+            using JsonDocument doc = JsonDocument.Parse(rawJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errorMessage = "Settings は JSON オブジェクト形式で入力してください。";
+                return false;
+            }
+
+            var dict = new Dictionary<string, object?>(StringComparer.Ordinal);
+            foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+            {
+                dict[prop.Name] = prop.Value.Clone();
+            }
+
+            request = new DesktopModuleUpdateRequest(EditEnabled, dict);
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            errorMessage = $"Settings JSON の構文が不正です: {ex.Message}";
+            return false;
+        }
+    }
 
     partial void OnIsTestingClamAvHealthChanged(bool value)
     {
         TestClamAvHealthCommand?.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsSavingChanged(bool value)
+    {
+        SaveEditCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnCanEditChanged(bool value)
+    {
+        if (!value && IsEditing)
+        {
+            IsEditing = false;
+            ResetEditFields();
+        }
+
+        SaveEditCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnClearSigningSecretChanged(bool value)
+    {
+        if (value)
+        {
+            EditSigningSecret = string.Empty;
+        }
+    }
+
+    private void ToggleEdit()
+    {
+        if (!CanEdit)
+        {
+            return;
+        }
+
+        if (IsEditing)
+        {
+            IsEditing = false;
+            ResetEditFields();
+        }
+        else
+        {
+            ResetEditFields();
+            IsEditing = true;
+        }
+    }
+
+    private void CancelEdit()
+    {
+        IsEditing = false;
+        ResetEditFields();
+    }
+
+    private static bool TryGetSettingProperty(JsonElement? settings, string key, out JsonElement value)
+    {
+        value = default;
+        if (settings is not { ValueKind: JsonValueKind.Object } obj)
+        {
+            return false;
+        }
+
+        foreach (JsonProperty prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string ReadStringSetting(JsonElement? settings, string key, string fallback)
+    {
+        if (!TryGetSettingProperty(settings, key, out JsonElement elem))
+        {
+            return fallback;
+        }
+
+        return elem.ValueKind switch
+        {
+            JsonValueKind.String => elem.GetString() ?? fallback,
+            JsonValueKind.Null or JsonValueKind.Undefined => fallback,
+            _ => elem.ToString(),
+        };
+    }
+
+    private static long ReadLongSetting(JsonElement? settings, string key, long fallback)
+    {
+        if (!TryGetSettingProperty(settings, key, out JsonElement elem))
+        {
+            return fallback;
+        }
+
+        if (elem.ValueKind == JsonValueKind.Number && elem.TryGetInt64(out long l))
+        {
+            return l;
+        }
+
+        if (elem.ValueKind == JsonValueKind.String
+            && long.TryParse(elem.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed))
+        {
+            return parsed;
+        }
+
+        return fallback;
+    }
+
+    private static bool ReadBoolSetting(JsonElement? settings, string key, bool fallback)
+    {
+        if (!TryGetSettingProperty(settings, key, out JsonElement elem))
+        {
+            return fallback;
+        }
+
+        if (elem.ValueKind == JsonValueKind.True)
+        {
+            return true;
+        }
+
+        if (elem.ValueKind == JsonValueKind.False)
+        {
+            return false;
+        }
+
+        if (elem.ValueKind == JsonValueKind.String && bool.TryParse(elem.GetString()?.Trim(), out bool parsed))
+        {
+            return parsed;
+        }
+
+        return fallback;
+    }
+
+    private static List<string> ReadStringArraySetting(JsonElement? settings, string key)
+    {
+        var result = new List<string>();
+        if (!TryGetSettingProperty(settings, key, out JsonElement elem) || elem.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (JsonElement item in elem.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                string? val = item.GetString();
+                if (!string.IsNullOrWhiteSpace(val))
+                {
+                    result.Add(val.Trim());
+                }
+            }
+        }
+
+        return result;
     }
 
     private static (string Label, string Background, string Border, string Foreground) ResolveStateBadgeVisuals(string state)
@@ -217,6 +772,12 @@ public sealed partial class MainWindowViewModel
     /// <summary>モジュール管理画面に表示する組み込みモジュール一覧コレクションを取得します。</summary>
     public ObservableCollection<DesktopModuleRowItem> ModuleItems { get; } = [];
 
+    /// <summary>ログイン中ユーザーがモジュールの有効化・設定編集を行えるか（<c>SuperAdmin</c>）を取得します。</summary>
+    public bool CanEditModules => CanAdminister;
+
+    /// <summary>非 <c>SuperAdmin</c> ロール向けの読み取り専用案内を表示すべきかを取得します。</summary>
+    public bool ShowModulesReadOnlyNotice => !CanAdminister;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoModules))]
     [NotifyPropertyChangedFor(nameof(CanReloadModules))]
@@ -226,8 +787,15 @@ public sealed partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(CanReloadModules))]
     private bool _isClamAvHealthTesting;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadModules))]
+    private bool _isModuleSaving;
+
+    [ObservableProperty]
+    private bool _hasModulesRestartRequired;
+
     /// <summary>「再読み込み」ボタンが押下可能かどうかを取得します。</summary>
-    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting;
+    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting && !IsModuleSaving;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasModulesError))]
@@ -251,6 +819,17 @@ public sealed partial class MainWindowViewModel
     public bool HasNoModules => !IsModulesLoading && !HasModulesError && ModuleItems.Count == 0;
 
     /// <summary>
+    /// [RefreshModuleEditPermissions] ロール変更に応じて現在表示中のモジュール行の編集権限を更新します。
+    /// </summary>
+    public void RefreshModuleEditPermissions()
+    {
+        foreach (DesktopModuleRowItem item in ModuleItems)
+        {
+            item.CanEdit = CanAdminister;
+        }
+    }
+
+    /// <summary>
     /// [ReloadModulesAsync] モジュール一覧を「再読み込み」ボタン押下時モードで再取得します。
     /// </summary>
     /// <returns>非同期処理を表すタスク。</returns>
@@ -263,16 +842,85 @@ public sealed partial class MainWindowViewModel
     /// <param name="manualRefresh">手動再読み込み操作による更新通知を出す場合は <see langword="true"/>。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    public async Task LoadModulesAsync(bool manualRefresh = false, CancellationToken ct = default)
+    public Task LoadModulesAsync(bool manualRefresh = false, CancellationToken ct = default)
+        => LoadModulesInternalAsync(manualRefresh: manualRefresh, feedbackMessage: null, ct: ct);
+
+    /// <summary>
+    /// [SaveModuleConfigurationAsync] 対象モジュールの編集フォーム内容を <c>PUT /api/v1/modules/{id}</c> へ保存します。
+    /// </summary>
+    /// <param name="row">保存対象のモジュール行モデル。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task SaveModuleConfigurationAsync(DesktopModuleRowItem row, CancellationToken ct = default)
     {
-        if (IsModulesLoading || IsClamAvHealthTesting)
+        ArgumentNullException.ThrowIfNull(row);
+        if (!CanAdminister)
+        {
+            row.EditErrorMessage = "モジュールの有効化および設定変更は最高管理者(SuperAdmin)のみ操作できます。";
+            return;
+        }
+
+        if (IsModuleSaving || IsModulesLoading || row.IsSaving)
+        {
+            return;
+        }
+
+        if (!row.TryBuildUpdateRequest(out DesktopModuleUpdateRequest? request, out string? parseError) || request is null)
+        {
+            row.EditErrorMessage = parseError ?? "入力内容が不正です。";
+            return;
+        }
+
+        IsModuleSaving = true;
+        row.IsSaving = true;
+        row.EditErrorMessage = string.Empty;
+
+        string? successFeedback = null;
+        try
+        {
+            DesktopModuleUpdateResult? updated = await _apiClient.UpdateModuleAsync(row.Id, request, ct);
+            if (updated is null)
+            {
+                string detail = _apiClient.LastErrorMessages.Count > 0
+                    ? string.Join(Environment.NewLine, _apiClient.LastErrorMessages)
+                    : (string.IsNullOrWhiteSpace(_apiClient.LastErrorMessage)
+                        ? "モジュール設定の保存に失敗しました。"
+                        : _apiClient.LastErrorMessage!);
+                row.EditErrorMessage = detail;
+                return;
+            }
+
+            successFeedback = string.IsNullOrWhiteSpace(updated.Message)
+                ? "モジュール設定を保存しました。変更を反映するにはサーバーを再起動してください。"
+                : updated.Message;
+        }
+        catch (Exception ex)
+        {
+            row.EditErrorMessage = $"モジュール設定の保存中にエラーが発生しました: {ex.Message}";
+            return;
+        }
+        finally
+        {
+            row.IsSaving = false;
+            IsModuleSaving = false;
+        }
+
+        await LoadModulesInternalAsync(manualRefresh: false, feedbackMessage: successFeedback, ct: ct);
+    }
+
+    private async Task LoadModulesInternalAsync(
+        bool manualRefresh,
+        string? feedbackMessage,
+        CancellationToken ct)
+    {
+        if (IsModulesLoading || IsClamAvHealthTesting || IsModuleSaving)
         {
             return;
         }
 
         IsModulesLoading = true;
         ModulesErrorMessage = string.Empty;
-        if (manualRefresh)
+        if (manualRefresh || !string.IsNullOrWhiteSpace(feedbackMessage))
         {
             ModulesFeedbackMessage = string.Empty;
         }
@@ -283,6 +931,7 @@ public sealed partial class MainWindowViewModel
             if (items is null)
             {
                 ModuleItems.Clear();
+                HasModulesRestartRequired = false;
                 ModulesSummaryText = string.Empty;
                 ModulesErrorMessage = string.IsNullOrWhiteSpace(_apiClient.LastErrorMessage)
                     ? "モジュール一覧の取得に失敗しました。"
@@ -294,9 +943,21 @@ public sealed partial class MainWindowViewModel
             int enabledCount = 0;
             int disabledCount = 0;
             int errorCount = 0;
+            bool anyRestartRequired = false;
+
             foreach (DesktopModuleStatusItem item in items)
             {
-                ModuleItems.Add(new DesktopModuleRowItem(item, r => TestClamAvHealthAsync(r)));
+                ModuleItems.Add(new DesktopModuleRowItem(
+                    item,
+                    testClamAvHealthAction: r => TestClamAvHealthAsync(r),
+                    canEdit: CanAdminister,
+                    saveModuleAction: r => SaveModuleConfigurationAsync(r)));
+
+                if (item.RestartRequired)
+                {
+                    anyRestartRequired = true;
+                }
+
                 if (string.Equals(item.State, "Enabled", StringComparison.OrdinalIgnoreCase))
                 {
                     enabledCount++;
@@ -311,8 +972,13 @@ public sealed partial class MainWindowViewModel
                 }
             }
 
+            HasModulesRestartRequired = anyRestartRequired;
             ModulesSummaryText = $"合計 {items.Count} 件 (有効: {enabledCount} / 無効: {disabledCount} / 異常: {errorCount})";
-            if (manualRefresh)
+            if (!string.IsNullOrWhiteSpace(feedbackMessage))
+            {
+                ModulesFeedbackMessage = feedbackMessage;
+            }
+            else if (manualRefresh)
             {
                 ModulesFeedbackMessage = $"モジュール一覧を更新しました({items.Count} 件)";
             }
@@ -320,6 +986,7 @@ public sealed partial class MainWindowViewModel
         catch (Exception ex)
         {
             ModuleItems.Clear();
+            HasModulesRestartRequired = false;
             ModulesSummaryText = string.Empty;
             ModulesErrorMessage = $"モジュール一覧の取得に失敗しました: {ex.Message}";
         }
@@ -339,7 +1006,7 @@ public sealed partial class MainWindowViewModel
     public async Task TestClamAvHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (!row.CanTestClamAvHealth || IsModulesLoading || IsClamAvHealthTesting)
+        if (!row.CanTestClamAvHealth || IsModulesLoading || IsClamAvHealthTesting || IsModuleSaving)
         {
             return;
         }
@@ -387,4 +1054,3 @@ public sealed partial class MainWindowViewModel
         }
     }
 }
-

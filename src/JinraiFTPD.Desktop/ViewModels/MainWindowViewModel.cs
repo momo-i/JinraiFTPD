@@ -359,6 +359,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanAdminister))]
+    [NotifyPropertyChangedFor(nameof(CanEditModules))]
+    [NotifyPropertyChangedFor(nameof(ShowModulesReadOnlyNotice))]
     [NotifyPropertyChangedFor(nameof(CanRunTempGc))]
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     [NotifyPropertyChangedFor(nameof(CanClearAcmeProgress))]

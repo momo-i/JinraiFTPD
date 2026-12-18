@@ -624,11 +624,221 @@ public sealed class ModuleManagementApiAndDesktopTests
         enabledRow.ClamAvHealthResultMessage.Should().Contain("ClamAV 疎通確認エラー");
     }
 
-    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
-        : HttpMessageHandler
+    /// <summary>
+    /// [UT_MOD_DESKTOP_004_UpdateModuleClientAndViewModel_HandlesSaveSecretPreserveClearErrorAndRbac]
+    /// <see cref="ManagementApiClient.UpdateModuleAsync"/> および <see cref="MainWindowViewModel.SaveModuleConfigurationAsync"/> の保存・シークレット保持/クリア・再起動バナー・エラー保持・RBAC を検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_MOD_DESKTOP_004_UpdateModuleClientAndViewModel_HandlesSaveSecretPreserveClearErrorAndRbac()
     {
+        bool savedEnabled = false;
+        bool savedRestartRequired = false;
+        string savedWebhookUrl = "https://hooks.example.com/initial";
+        string savedSecretDisplay = "********";
+        int savedTimeout = 5;
+        bool forceBadRequest = false;
+        var capturedPutBodies = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            if (req.RequestUri?.AbsolutePath == "/api/v1/modules" && req.Method == HttpMethod.Get)
+            {
+                string json = $$"""
+                    [
+                      {
+                        "id": "jinrai.notifications.webhook",
+                        "name": "Webhook 通知",
+                        "version": "1.1.0",
+                        "category": "Notification",
+                        "description": "Webhook",
+                        "defaultEnabled": false,
+                        "dependencies": [],
+                        "state": "Disabled",
+                        "errorMessage": null,
+                        "configuredEnabled": {{(savedEnabled ? "true" : "false")}},
+                        "restartRequired": {{(savedRestartRequired ? "true" : "false")}},
+                        "settings": {
+                          "WebhookUrl": "{{savedWebhookUrl}}",
+                          "SigningSecret": "{{savedSecretDisplay}}",
+                          "Events": ["PostLogin", "PostUpload", "MalwareDetected"],
+                          "TimeoutSeconds": {{savedTimeout}},
+                          "AllowInsecureHttp": false
+                        },
+                        "configuredSettings": {
+                          "WebhookUrl": "{{savedWebhookUrl}}",
+                          "SigningSecret": "{{savedSecretDisplay}}",
+                          "Events": ["PostLogin", "PostUpload", "MalwareDetected"],
+                          "TimeoutSeconds": {{savedTimeout}},
+                          "AllowInsecureHttp": false
+                        }
+                      }
+                    ]
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            if (req.RequestUri?.AbsolutePath == "/api/v1/modules/jinrai.notifications.webhook" && req.Method == HttpMethod.Put)
+            {
+                string body = req.Content is not null ? await req.Content.ReadAsStringAsync(ct) : string.Empty;
+                capturedPutBodies.Add(body);
+
+                if (forceBadRequest)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    {
+                        Content = new StringContent(
+                            """{"error":"TimeoutSeconds は 1〜60 の整数で指定してください。","errors":["TimeoutSeconds は 1〜60 の整数で指定してください。"]}""",
+                            Encoding.UTF8,
+                            "application/json"),
+                    };
+                }
+
+                using JsonDocument putDoc = JsonDocument.Parse(body);
+                savedEnabled = putDoc.RootElement.GetProperty("enabled").GetBoolean();
+                JsonElement settingsEl = putDoc.RootElement.GetProperty("settings");
+                savedWebhookUrl = settingsEl.GetProperty("WebhookUrl").GetString() ?? savedWebhookUrl;
+                savedTimeout = settingsEl.GetProperty("TimeoutSeconds").GetInt32();
+                string sentSecret = settingsEl.GetProperty("SigningSecret").GetString() ?? string.Empty;
+                savedSecretDisplay = string.IsNullOrEmpty(sentSecret) ? string.Empty : "********";
+                savedRestartRequired = true;
+
+                string respJson = $$"""
+                    {
+                      "id": "jinrai.notifications.webhook",
+                      "name": "Webhook 通知",
+                      "version": "1.1.0",
+                      "category": "Notification",
+                      "description": "Webhook",
+                      "defaultEnabled": false,
+                      "dependencies": [],
+                      "state": "Disabled",
+                      "errorMessage": null,
+                      "configuredEnabled": {{(savedEnabled ? "true" : "false")}},
+                      "restartRequired": true,
+                      "settings": {
+                        "WebhookUrl": "{{savedWebhookUrl}}",
+                        "SigningSecret": "{{savedSecretDisplay}}",
+                        "Events": ["PostLogin", "PostUpload", "MalwareDetected"],
+                        "TimeoutSeconds": {{savedTimeout}},
+                        "AllowInsecureHttp": false
+                      },
+                      "configuredSettings": {
+                        "WebhookUrl": "{{savedWebhookUrl}}",
+                        "SigningSecret": "{{savedSecretDisplay}}",
+                        "Events": ["PostLogin", "PostUpload", "MalwareDetected"],
+                        "TimeoutSeconds": {{savedTimeout}},
+                        "AllowInsecureHttp": false
+                      },
+                      "message": "モジュール設定を保存しました。変更を反映するにはサーバーを再起動してください。"
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(respJson, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+
+        // 1) Operator / Auditor では編集不可・読み取り専用案内表示
+        foreach (string role in new[] { "Auditor", "Operator" })
+        {
+            vm.ApplyAuthenticatedSession("user1", role);
+            await vm.LoadModulesAsync();
+            vm.CanEditModules.Should().BeFalse();
+            vm.ShowModulesReadOnlyNotice.Should().BeTrue();
+            vm.ModuleItems.Single().CanEdit.Should().BeFalse();
+        }
+
+        // 2) SuperAdmin で編集可能になり、シークレット未入力時は "********" を維持して PUT 保存・再起動バナー反映
+        vm.ApplyAuthenticatedSession("super1", "SuperAdmin");
+        await vm.LoadModulesAsync();
+        vm.CanEditModules.Should().BeTrue();
+        vm.ShowModulesReadOnlyNotice.Should().BeFalse();
+        vm.HasModulesRestartRequired.Should().BeFalse();
+
+        DesktopModuleRowItem row = vm.ModuleItems.Single();
+        row.CanEdit.Should().BeTrue();
+        row.ToggleEditCommand.Execute(null);
+        row.IsEditing.Should().BeTrue();
+        row.HasExistingSigningSecret.Should().BeTrue();
+        row.EditEnabled = true;
+        row.EditWebhookTimeoutSeconds = "15";
+
+        await row.SaveEditCommand.ExecuteAsync(null);
+        capturedPutBodies.Should().HaveCount(1);
+        using (JsonDocument put1 = JsonDocument.Parse(capturedPutBodies[0]))
+        {
+            put1.RootElement.GetProperty("enabled").GetBoolean().Should().BeTrue();
+            put1.RootElement.GetProperty("settings").GetProperty("SigningSecret").GetString().Should().Be("********");
+            put1.RootElement.GetProperty("settings").GetProperty("TimeoutSeconds").GetInt32().Should().Be(15);
+        }
+
+        vm.HasModulesRestartRequired.Should().BeTrue();
+        vm.ModulesFeedbackMessage.Should().Contain("再起動");
+        DesktopModuleRowItem refreshedRow = vm.ModuleItems.Single();
+        refreshedRow.ConfiguredEnabled.Should().BeTrue();
+        refreshedRow.ShowRestartRequiredBadge.Should().BeTrue();
+        refreshedRow.RestartRequiredBadgeText.Should().Contain("次回起動時: 有効");
+
+        // 3) エラー時: エラーメッセージ表示・入力内容が維持されること
+        forceBadRequest = true;
+        refreshedRow.ToggleEditCommand.Execute(null);
+        refreshedRow.EditWebhookTimeoutSeconds = "999";
+        await refreshedRow.SaveEditCommand.ExecuteAsync(null);
+        refreshedRow.HasEditError.Should().BeTrue();
+        refreshedRow.EditErrorMessage.Should().Contain("TimeoutSeconds");
+        refreshedRow.IsEditing.Should().BeTrue();
+        refreshedRow.EditWebhookTimeoutSeconds.Should().Be("999");
+
+        // 4) クリアチェック時は空文字 "" が送信されること
+        forceBadRequest = false;
+        refreshedRow.EditWebhookTimeoutSeconds = "20";
+        refreshedRow.ClearSigningSecret = true;
+        await refreshedRow.SaveEditCommand.ExecuteAsync(null);
+        using (JsonDocument putClear = JsonDocument.Parse(capturedPutBodies[^1]))
+        {
+            putClear.RootElement.GetProperty("settings").GetProperty("SigningSecret").GetString().Should().BeEmpty();
+            putClear.RootElement.GetProperty("settings").GetProperty("TimeoutSeconds").GetInt32().Should().Be(20);
+        }
+
+        // 5) ManagementApiClient.UpdateModuleAsync の HTTP 400 ハンドリング直接検証
+        forceBadRequest = true;
+        DesktopModuleUpdateResult? errRes = await client.UpdateModuleAsync(
+            "jinrai.notifications.webhook",
+            new DesktopModuleUpdateRequest(true, new Dictionary<string, object?> { ["TimeoutSeconds"] = 999 }));
+        errRes.Should().BeNull();
+        client.LastErrorMessages.Should().ContainSingle(m => m.Contains("TimeoutSeconds"));
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _responder;
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        {
+            _responder = (req, _) => Task.FromResult(responder(req));
+        }
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder)
+        {
+            _responder = responder;
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(responder(request));
+            => _responder(request, cancellationToken);
     }
 }
 

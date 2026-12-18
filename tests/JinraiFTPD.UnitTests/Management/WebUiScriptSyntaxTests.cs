@@ -360,6 +360,17 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("async function testClamAvHealth(");
         combined.Should().Contain("jinrai.security.clamav");
         html.Should().Contain("接続テスト (ClamAV 疎通確認)");
+
+        // Step 3-2: モジュール有効化トグル・設定編集フォーム・再起動案内バナー・シークレット保持/クリア
+        html.Should().Contain("id=\"modules-restart-banner\"");
+        html.Should().Contain("id=\"modules-readonly-notice\"");
+        combined.Should().Contain("function createModuleEditPanelElement(");
+        combined.Should().Contain("async function saveModuleConfiguration(");
+        combined.Should().Contain("/api/v1/modules/");
+        combined.Should().Contain("'PUT'");
+        combined.Should().Contain("シークレットをクリア");
+        combined.Should().Contain("設定を編集");
+        html.Should().Contain("変更反映にはサーバー再起動が必要です");
     }
 
     /// <summary>

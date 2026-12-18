@@ -3830,6 +3830,29 @@
             </StackPanel>
           </DockPanel>
 
+          <Border Background="#78350F"
+                  BorderBrush="#F59E0B"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,8"
+                  IsVisible="{Binding HasModulesRestartRequired}">
+            <TextBlock Text="モジュール設定の変更が保存されています。変更を反映するには JinraiFTPD サーバーを再起動してください。"
+                       Foreground="#FDE68A"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#0F172A"
+                  BorderBrush="#334155"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,6"
+                  IsVisible="{Binding ShowModulesReadOnlyNotice}">
+            <TextBlock Text="モジュールの有効化および設定変更は最高管理者(SuperAdmin)のみ操作できます。"
+                       Foreground="#94A3B8"
+                       FontSize="12"
+                       TextWrapping="Wrap" />
+          </Border>
           <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasModulesError}">
             <TextBlock Text="{Binding ModulesErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
           </Border>
@@ -3874,15 +3897,27 @@
                           <TextBlock Text="{Binding Category}" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                       </StackPanel>
-                      <Border DockPanel.Dock="Right"
-                              HorizontalAlignment="Right"
-                              Background="{Binding StateBadgeBackground}"
-                              BorderBrush="{Binding StateBadgeBorder}"
-                              BorderThickness="1"
-                              CornerRadius="999"
-                              Padding="10,3">
-                        <TextBlock Text="{Binding StateDisplay}" Foreground="{Binding StateBadgeForeground}" FontSize="12" FontWeight="Bold" />
-                      </Border>
+                      <StackPanel DockPanel.Dock="Right"
+                                  Orientation="Horizontal"
+                                  Spacing="6"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Center">
+                        <Border Background="#78350F"
+                                BorderBrush="#F59E0B"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                Padding="8,3"
+                                IsVisible="{Binding ShowRestartRequiredBadge}">
+                          <TextBlock Text="{Binding RestartRequiredBadgeText}" Foreground="#FDE68A" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <Border Background="{Binding StateBadgeBackground}"
+                                BorderBrush="{Binding StateBadgeBorder}"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                Padding="10,3">
+                          <TextBlock Text="{Binding StateDisplay}" Foreground="{Binding StateBadgeForeground}" FontSize="12" FontWeight="Bold" />
+                        </Border>
+                      </StackPanel>
                     </DockPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -3935,6 +3970,162 @@
                                    Foreground="{Binding ClamAvHealthBannerForeground}"
                                    FontSize="12"
                                    TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="8" IsVisible="{Binding CanEdit}">
+                      <Button Content="{Binding EditToggleButtonText}"
+                              Command="{Binding ToggleEditCommand}"
+                              HorizontalAlignment="Left"
+                              Background="#1E293B"
+                              BorderBrush="#475569"
+                              BorderThickness="1"
+                              Foreground="#E2E8F0" />
+
+                      <Border Background="#020617"
+                              BorderBrush="#334155"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="12"
+                              IsVisible="{Binding IsEditing}">
+                        <StackPanel Spacing="10">
+                          <Border Background="#450A0A"
+                                  BorderBrush="#EF4444"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="10,6"
+                                  IsVisible="{Binding HasEditError}">
+                            <TextBlock Text="{Binding EditErrorMessage}"
+                                       Foreground="#FECACA"
+                                       FontSize="12"
+                                       TextWrapping="Wrap" />
+                          </Border>
+
+                          <CheckBox Content="モジュールを有効にする(次回起動時に反映)"
+                                    IsChecked="{Binding EditEnabled}"
+                                    FontWeight="SemiBold" />
+
+                          <!-- Webhook 通知モジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsNotificationsWebhookModule}">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="WebhookUrl" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditWebhookUrl}" Watermark="https://hooks.example.com/services/..." />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="SigningSecret" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <Border Background="#064E3B"
+                                        BorderBrush="#22C55E"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        IsVisible="{Binding HasExistingSigningSecret}">
+                                  <TextBlock Text="設定済み(変更時のみ入力)" Foreground="#86EFAC" FontSize="11" />
+                                </Border>
+                                <CheckBox Content="シークレットをクリア"
+                                          IsChecked="{Binding ClearSigningSecret}"
+                                          Foreground="#FCA5A5"
+                                          FontSize="12"
+                                          IsVisible="{Binding HasExistingSigningSecret}" />
+                              </StackPanel>
+                              <TextBox Text="{Binding EditSigningSecret}"
+                                       PasswordChar="*"
+                                       IsEnabled="{Binding CanTypeSigningSecret}"
+                                       Watermark="変更する場合のみ新しいシークレットを入力" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                              <TextBlock Text="通知イベント (Events)" FontSize="12" Foreground="#CBD5E1" />
+                              <WrapPanel Orientation="Horizontal">
+                                <CheckBox Content="PostLogin (ログイン)" IsChecked="{Binding EditEventPostLogin}" Margin="0,0,12,0" />
+                                <CheckBox Content="PostUpload (アップロード)" IsChecked="{Binding EditEventPostUpload}" Margin="0,0,12,0" />
+                                <CheckBox Content="PostDelete (削除)" IsChecked="{Binding EditEventPostDelete}" Margin="0,0,12,0" />
+                                <CheckBox Content="MalwareDetected (マルウェア検知)" IsChecked="{Binding EditEventMalwareDetected}" />
+                              </WrapPanel>
+                            </StackPanel>
+
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (1〜60 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditWebhookTimeoutSeconds}" />
+                            </StackPanel>
+
+                            <CheckBox Content="開発・検証用に平文 http:// を許可する(AllowInsecureHttp)"
+                                      IsChecked="{Binding EditAllowInsecureHttp}" />
+
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="ServerName (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditWebhookServerName}" Watermark="未指定時はサーバー既定名" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- ClamAV モジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsClamAvModule}">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Host" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvHost}" Watermark="127.0.0.1" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Port (1〜65535)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvPort}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UnixSocketPath (指定時は TCP より優先)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvUnixSocketPath}" Watermark="任意(例: /run/clamav/clamd.ctl)" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (1〜300 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvTimeoutSeconds}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="FailurePolicy" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding ClamAvFailurePolicyOptions}"
+                                        SelectedItem="{Binding EditClamAvFailurePolicy}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MaxScanSizeBytes (バイト)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="{Binding EditClamAvMaxScanSizeMibHint}" FontSize="11" Foreground="#94A3B8" />
+                              <TextBox Text="{Binding EditClamAvMaxScanSizeBytes}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MaxScanSizePolicy (上限超過時)" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding ClamAvFailurePolicyOptions}"
+                                        SelectedItem="{Binding EditClamAvMaxScanSizePolicy}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="ChunkSizeBytes (4096〜1048576)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvChunkSizeBytes}" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- 未知モジュール向け汎用 JSON 編集フォーム -->
+                          <StackPanel Spacing="4" IsVisible="{Binding IsGenericConfigurableModule}">
+                            <TextBlock Text="設定 JSON (Settings)" FontSize="12" Foreground="#CBD5E1" />
+                            <TextBlock Text="機密値が &quot;********&quot; の項目はそのまま送信すると既存のシークレットが保持されます。"
+                                       FontSize="11"
+                                       Foreground="#94A3B8"
+                                       TextWrapping="Wrap" />
+                            <TextBox Text="{Binding EditGenericSettingsJson}"
+                                     AcceptsReturn="True"
+                                     MinHeight="110"
+                                     TextWrapping="Wrap"
+                                     FontFamily="Consolas, Courier New, monospace"
+                                     FontSize="12" />
+                          </StackPanel>
+
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="{Binding SaveButtonText}"
+                                    Command="{Binding SaveEditCommand}"
+                                    IsEnabled="{Binding CanSaveEdit}"
+                                    Background="#0284C7"
+                                    Foreground="White" />
+                            <Button Content="キャンセル"
+                                    Command="{Binding CancelEditCommand}"
+                                    IsEnabled="{Binding !IsSaving}" />
+                          </StackPanel>
+                        </StackPanel>
                       </Border>
                     </StackPanel>
 
