@@ -1,11 +1,12 @@
 // ============================================================================
 // ファイル名 : IStorageProvider.cs
-// 機能概要   : バックエンドストレージ操作（列挙・読み書き・移動・一時ファイル管理）の抽象化契約を定義します。
+// 機能概要   : バックエンドストレージ操作（列挙・読み書き・移動・一時ファイル管理・疎通確認）の抽象化契約を定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-18
 // ============================================================================
 
+using System.Buffers;
 using JinraiFTPD.Core;
 
 namespace JinraiFTPD.Storage.Abstractions;
@@ -16,6 +17,9 @@ namespace JinraiFTPD.Storage.Abstractions;
 public interface IStorageProvider
 {
     string ProviderName { get; }
+
+    /// <summary>プロバイダ種別識別子を取得します（既定では <see cref="ProviderName"/> と同一）。</summary>
+    string ProviderType => ProviderName;
 
     StorageCapabilities Capabilities { get; }
 
@@ -151,4 +155,226 @@ public interface IStorageProvider
     /// 注意点：孤立一時ファイル GC による期限切れファイル検出に使用されます。
     /// </remarks>
     IAsyncEnumerable<StorageEntryInfo> EnumerateTempFilesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// [GetMetadataAsync] 指定された相対パスのエントリ情報を取得し、存在しない場合は <see langword="null"/> を返します。
+    /// </summary>
+    /// <param name="relativePath">マウントルートからの相対パス。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>エントリが存在する場合は <see cref="StorageEntryInfo"/>、存在しない場合は <see langword="null"/>。</returns>
+    async Task<StorageEntryInfo?> GetMetadataAsync(string relativePath, CancellationToken ct = default)
+    {
+        VfsResult<StorageEntryInfo> result = await GetEntryAsync(relativePath, ct);
+        return result.IsSuccess ? result.Value : null;
+    }
+
+    /// <summary>
+    /// [DeleteFileAsync] 指定された相対パスのファイルを非同期で削除します。
+    /// </summary>
+    /// <param name="relativePath">削除対象のファイル相対パス。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>削除処理の結果。</returns>
+    Task<VfsResult> DeleteFileAsync(string relativePath, CancellationToken ct = default)
+        => DeleteEntryAsync(relativePath, directoryOnly: false, ct);
+
+    /// <summary>
+    /// [DeleteDirectoryAsync] 指定された相対パスの空ディレクトリを非同期で削除します。
+    /// </summary>
+    /// <param name="relativePath">削除対象のディレクトリ相対パス。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>削除処理の結果。</returns>
+    Task<VfsResult> DeleteDirectoryAsync(string relativePath, CancellationToken ct = default)
+        => DeleteEntryAsync(relativePath, directoryOnly: true, ct);
+
+    /// <summary>
+    /// [RenameAsync] 指定されたエントリを別パスへリネームまたは移動します。
+    /// </summary>
+    /// <param name="sourceRelativePath">移動元の相対パス。</param>
+    /// <param name="destinationRelativePath">移動先の相対パス。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>移動後のエントリ情報を含む結果。</returns>
+    Task<VfsResult<StorageEntryInfo>> RenameAsync(
+        string sourceRelativePath,
+        string destinationRelativePath,
+        CancellationToken ct = default)
+        => MoveEntryAsync(sourceRelativePath, destinationRelativePath, ct);
+
+    /// <summary>
+    /// [DownloadToFileAsync] ストレージ上のファイルを指定されたローカル一時ファイルパスへ非同期でダウンロードします。
+    /// </summary>
+    /// <param name="relativePath">ダウンロード元ファイルの相対パス。</param>
+    /// <param name="destinationLocalPath">出力先のローカルファイルパス。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>ダウンロード処理の結果。</returns>
+    async Task<VfsResult> DownloadToFileAsync(
+        string relativePath,
+        string destinationLocalPath,
+        CancellationToken ct = default)
+    {
+        VfsResult<IStorageReadHandle> openResult = await OpenReadAsync(relativePath, offset: 0, ct);
+        if (!openResult.IsSuccess || openResult.Value is null)
+        {
+            return VfsResult.Failure(openResult.ErrorCode, openResult.DebugMessage);
+        }
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(131_072);
+        bool succeeded = false;
+        try
+        {
+            await using IStorageReadHandle handle = openResult.Value;
+            string? dir = Path.GetDirectoryName(destinationLocalPath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            await using var fs = new FileStream(
+                destinationLocalPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 131_072,
+                useAsync: true);
+
+            long offset = 0;
+            while (true)
+            {
+                VfsResult<int> read = await handle.ReadAsync(buffer.AsMemory(), offset, ct);
+                if (!read.IsSuccess)
+                {
+                    return VfsResult.Failure(read.ErrorCode, read.DebugMessage);
+                }
+
+                if (read.Value <= 0)
+                {
+                    break;
+                }
+
+                await fs.WriteAsync(buffer.AsMemory(0, read.Value), ct);
+                offset += read.Value;
+            }
+
+            await fs.FlushAsync(ct);
+            succeeded = true;
+            return VfsResult.Success();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            if (!succeeded)
+            {
+                try
+                {
+                    if (File.Exists(destinationLocalPath))
+                    {
+                        File.Delete(destinationLocalPath);
+                    }
+                }
+                catch
+                {
+                    // Best-effort cleanup of partial download file
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UploadFromFileAsync] 指定されたローカルファイルの内容をストレージ上の相対パスへ非同期でアップロードします。
+    /// </summary>
+    /// <param name="relativePath">アップロード先の相対パス。</param>
+    /// <param name="sourceLocalPath">アップロード元のローカルファイルパス。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>確定されたエントリ情報を含む結果。</returns>
+    async Task<VfsResult<StorageEntryInfo>> UploadFromFileAsync(
+        string relativePath,
+        string sourceLocalPath,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(sourceLocalPath) || !File.Exists(sourceLocalPath))
+        {
+            return VfsResult<StorageEntryInfo>.Failure(ErrorCode.PathNotFound, "Source local file not found.");
+        }
+
+        string transferId = $"up-{Guid.NewGuid():N}";
+        VfsResult<IStorageWriteHandle> openResult = await OpenWriteAsync(
+            relativePath,
+            transferId,
+            WriteMode.Overwrite,
+            resumeOffset: 0,
+            ct);
+        if (!openResult.IsSuccess || openResult.Value is null)
+        {
+            return VfsResult<StorageEntryInfo>.Failure(openResult.ErrorCode, openResult.DebugMessage);
+        }
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(131_072);
+        await using IStorageWriteHandle handle = openResult.Value;
+        try
+        {
+            await using var fs = new FileStream(
+                sourceLocalPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 131_072,
+                useAsync: true);
+
+            long offset = 0;
+            while (true)
+            {
+                int bytesRead = await fs.ReadAsync(buffer.AsMemory(), ct);
+                if (bytesRead <= 0)
+                {
+                    break;
+                }
+
+                VfsResult<int> writeRes = await handle.WriteAsync(buffer.AsMemory(0, bytesRead), offset, ct);
+                if (!writeRes.IsSuccess)
+                {
+                    await AbortWriteAsync(handle, ct);
+                    return VfsResult<StorageEntryInfo>.Failure(writeRes.ErrorCode, writeRes.DebugMessage);
+                }
+
+                offset += writeRes.Value;
+            }
+
+            VfsResult<StorageEntryInfo> commitRes = await CommitWriteAsync(handle, ct);
+            if (!commitRes.IsSuccess)
+            {
+                await AbortWriteAsync(handle, ct);
+            }
+
+            return commitRes;
+        }
+        catch
+        {
+            try
+            {
+                await AbortWriteAsync(handle, CancellationToken.None);
+            }
+            catch
+            {
+                // Best-effort abort cleanup
+            }
+
+            throw;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// [TestConnectionAsync] マウント先ストレージへの接続および基本疎通を確認します。
+    /// </summary>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>疎通確認結果を表す <see cref="StorageConnectionTestResult"/>。</returns>
+    async Task<StorageConnectionTestResult> TestConnectionAsync(CancellationToken ct = default)
+    {
+        VfsResult<StorageEntryInfo> probe = await GetEntryAsync(string.Empty, ct);
+        return probe.IsSuccess
+            ? StorageConnectionTestResult.Ok($"接続テストに成功しました({ProviderType})。")
+            : StorageConnectionTestResult.Fail($"接続テストに失敗しました({ProviderType}): {probe.DebugMessage}");
+    }
 }

@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -26,6 +26,8 @@ using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Infrastructure.BackgroundServices;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
+using JinraiFTPD.Infrastructure.Storage;
+using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Storage.Abstractions;
 using JinraiFTPD.Storage.Local;
@@ -421,20 +423,31 @@ internal sealed class DbUserTransferStatsRecorder(IServiceScopeFactory scopeFact
 /// データベースから有効なマウント定義、ACL ルール、およびクォータ定義を取得する VFS コンテキストプロバイダーです。
 /// </summary>
 /// <param name="scopeFactory">DbContext を解決するためのサービススコープファクトリー。</param>
+/// <param name="storageProviderRegistry">プロバイダ種別からファクトリを解決するレジストリ（未指定時は Local のみの既定レジストリ）。</param>
+/// <param name="runtimeInfo">リモートプロバイダ用ステージングディレクトリ解決に使用するホストランタイム情報（任意）。</param>
+/// <param name="logger">診断ログ出力用ロガー（任意）。</param>
 /// <remarks>
-/// 注意点：ローカルストレージプロバイダーは物理パス単位で ConcurrentDictionary にキャッシュされます。
+/// 注意点：ストレージプロバイダーは構成キー単位で ConcurrentDictionary にキャッシュされます。
 /// </remarks>
-internal sealed class DbVfsContextProvider(IServiceScopeFactory scopeFactory) : IVfsContextProvider
+internal sealed class DbVfsContextProvider(
+    IServiceScopeFactory scopeFactory,
+    IStorageProviderRegistry? storageProviderRegistry = null,
+    ManagementHostRuntimeInfo? runtimeInfo = null,
+    ILogger<DbVfsContextProvider>? logger = null) : IVfsContextProvider
 {
     private readonly ConcurrentDictionary<string, LocalStorageProvider> _providerCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, IStorageProvider> _remoteProviderCache = new(StringComparer.Ordinal);
+    private readonly IStorageProviderRegistry _registry =
+        storageProviderRegistry ?? new StorageProviderRegistry([new LocalStorageProviderFactory()]);
 
     /// <summary>
-    /// [GetMountsAsync] 有効なローカルマウント一覧をデータベースから取得し、ストレージプロバイダーを紐付けた MountContext 一覧を返します。
+    /// [GetMountsAsync] 有効なすべてのマウント（Local および外部モジュール登録プロバイダ）をデータベースから取得し、ストレージプロバイダーを紐付けた MountContext 一覧を返します。
     /// </summary>
     /// <param name="ct">非同期処理のキャンセルトークン。</param>
     /// <returns>有効なマウントコンテキストの読み取り専用リスト。</returns>
     /// <remarks>
-    /// 注意点：セミコロン区切りで複数パスが設定されている場合はユニオン構成として追加プロバイダーを設定します。
+    /// 注意点：Local マウントでセミコロン区切り複数パスが設定されている場合はユニオン構成として追加プロバイダーを設定します。
+    /// 未登録プロバイダ種別または生成失敗したマウントは警告ログを出力してスキップします。
     /// </remarks>
     public async Task<IReadOnlyList<MountContext>> GetMountsAsync(CancellationToken ct = default)
     {
@@ -443,52 +456,124 @@ internal sealed class DbVfsContextProvider(IServiceScopeFactory scopeFactory) : 
 
         List<MountEntity> mounts = await db.Mounts
             .AsNoTracking()
-            .Where(m => m.IsEnabled && m.ProviderType == "Local")
+            .Where(m => m.IsEnabled)
             .ToListAsync(ct);
+
+        string stagingBaseDir = runtimeInfo is not null && !string.IsNullOrWhiteSpace(runtimeInfo.DataDirectory)
+            ? Path.Combine(runtimeInfo.DataDirectory, "staging")
+            : Path.Combine(AppContext.BaseDirectory, "data", "staging");
 
         var result = new List<MountContext>(mounts.Count);
         foreach (MountEntity m in mounts)
         {
-            string[] physicalPaths = m.ProviderConfigEnc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (physicalPaths.Length == 0)
+            string requestedType = string.IsNullOrWhiteSpace(m.ProviderType)
+                ? LocalStorageProviderFactory.LocalProviderType
+                : m.ProviderType.Trim();
+
+            if (!_registry.TryGetFactory(requestedType, out IStorageProviderFactory? factory) || factory is null)
             {
+                logger?.LogWarning(
+                    "Mount '{VirtualPath}' ({MountId}) references unregistered storage provider '{ProviderType}' and will be skipped.",
+                    m.VirtualPath,
+                    m.Id,
+                    requestedType);
                 continue;
             }
 
-            var providers = new List<IStorageProvider>(physicalPaths.Length);
-            foreach (string physicalPath in physicalPaths)
+            if (string.Equals(factory.ProviderType, LocalStorageProviderFactory.LocalProviderType, StringComparison.OrdinalIgnoreCase))
             {
-                LocalStorageProvider? provider = _providerCache.GetOrAdd(physicalPath, path =>
+                string[] physicalPaths = m.ProviderConfigEnc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (physicalPaths.Length == 0)
                 {
-                    VfsResult<LocalStorageProvider> created = LocalStorageProvider.Create(path);
-                    return created.IsSuccess && created.Value is not null ? created.Value : null!;
-                });
+                    continue;
+                }
 
-                if (provider is not null)
+                var providers = new List<IStorageProvider>(physicalPaths.Length);
+                foreach (string physicalPath in physicalPaths)
                 {
-                    providers.Add(provider);
+                    if (!_providerCache.TryGetValue(physicalPath, out LocalStorageProvider? provider))
+                    {
+                        VfsResult<LocalStorageProvider> created = LocalStorageProvider.Create(physicalPath);
+                        if (created.IsSuccess && created.Value is not null)
+                        {
+                            provider = _providerCache.GetOrAdd(physicalPath, created.Value);
+                        }
+                    }
+
+                    if (provider is not null)
+                    {
+                        providers.Add(provider);
+                    }
+                }
+
+                if (providers.Count > 0)
+                {
+                    result.Add(new MountContext(
+                        m.Id,
+                        new VirtualPath(m.VirtualPath),
+                        m.IsReadOnly,
+                        m.IsEnabled,
+                        providers[0],
+                        providers.Count > 1 ? providers.Skip(1).ToArray() : null,
+                        m.OwnerUserId,
+                        m.OwnerGroupId,
+                        m.OwnerPermissionsMask,
+                        m.GroupPermissionsMask,
+                        m.OtherPermissionsMask,
+                        m.DiskQuotaKb,
+                        m.DownloadSpeedLimitKbps,
+                        m.UploadSpeedLimitKbps,
+                        m.EnforceReadOnCwdAndList));
+                }
+
+                continue;
+            }
+
+            string cacheKey = $"{factory.ProviderType}|{m.Id:N}|{m.ProviderConfigEnc}";
+            if (!_remoteProviderCache.TryGetValue(cacheKey, out IStorageProvider? remoteProvider))
+            {
+                try
+                {
+                    string mountStagingDir = Path.Combine(stagingBaseDir, m.Id.ToString("N"));
+                    var mountCtx = new StorageMountContext(
+                        m.Id,
+                        m.VirtualPath,
+                        factory.ProviderType,
+                        m.ProviderConfigEnc,
+                        m.IsReadOnly,
+                        m.IsEnabled,
+                        mountStagingDir);
+                    IStorageProvider createdRemote = factory.Create(mountCtx);
+                    remoteProvider = _remoteProviderCache.GetOrAdd(cacheKey, createdRemote);
+                }
+                catch (Exception ex)
+                {
+                    logger?.LogError(
+                        ex,
+                        "Failed to initialize storage provider '{ProviderType}' for mount '{VirtualPath}' ({MountId}).",
+                        factory.ProviderType,
+                        m.VirtualPath,
+                        m.Id);
+                    continue;
                 }
             }
 
-            if (providers.Count > 0)
-            {
-                result.Add(new MountContext(
-                    m.Id,
-                    new VirtualPath(m.VirtualPath),
-                    m.IsReadOnly,
-                    m.IsEnabled,
-                    providers[0],
-                    providers.Count > 1 ? providers.Skip(1).ToArray() : null,
-                    m.OwnerUserId,
-                    m.OwnerGroupId,
-                    m.OwnerPermissionsMask,
-                    m.GroupPermissionsMask,
-                    m.OtherPermissionsMask,
-                    m.DiskQuotaKb,
-                    m.DownloadSpeedLimitKbps,
-                    m.UploadSpeedLimitKbps,
-                    m.EnforceReadOnCwdAndList));
-            }
+            result.Add(new MountContext(
+                m.Id,
+                new VirtualPath(m.VirtualPath),
+                m.IsReadOnly,
+                m.IsEnabled,
+                remoteProvider,
+                AdditionalProviders: null,
+                m.OwnerUserId,
+                m.OwnerGroupId,
+                m.OwnerPermissionsMask,
+                m.GroupPermissionsMask,
+                m.OtherPermissionsMask,
+                m.DiskQuotaKb,
+                m.DownloadSpeedLimitKbps,
+                m.UploadSpeedLimitKbps,
+                m.EnforceReadOnCwdAndList));
         }
 
         return result;

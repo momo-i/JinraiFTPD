@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Net;
@@ -12,9 +12,12 @@ using FluentValidation;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
+using JinraiFTPD.Infrastructure.Storage;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
+using JinraiFTPD.Storage.Abstractions;
+using JinraiFTPD.Storage.Local;
 
 namespace JinraiFTPD.Management.Api.Validation;
 
@@ -124,24 +127,62 @@ public sealed class FtpUserUpsertValidator : AbstractValidator<FtpUserUpsertRequ
 public sealed class MountUpsertValidator : AbstractValidator<MountUpsertRequest>
 {
     /// <summary>
-    /// [MountUpsertValidator] 仮想パス、プロバイダー種別（Local / Smb）、ルートパス設定の検証ルールを構成します。
+    /// [MountUpsertValidator] 仮想パス、登録済みストレージプロバイダ種別、およびプロバイダ固有設定の検証ルールを構成します。
     /// </summary>
+    /// <param name="providerRegistry">登録済みストレージプロバイダ解決用レジストリ（未指定時は Local のみ構成）。</param>
     /// <remarks>
-    /// 注意点：特になし。
+    /// 注意点：未登録の <see cref="MountUpsertRequest.ProviderType"/> やプロバイダ側 <see cref="IStorageProviderFactory.ValidateConfig"/> 失敗時はエラーを返します。
     /// </remarks>
-    public MountUpsertValidator()
+    public MountUpsertValidator(IStorageProviderRegistry? providerRegistry = null)
     {
+        IStorageProviderRegistry registry = providerRegistry ?? new StorageProviderRegistry([new LocalStorageProviderFactory()]);
+
         RuleFor(x => x.VirtualPath)
             .Must(InputSanitizer.IsValidVirtualPath)
-            .WithMessage("Mount VirtualPath must be a valid POSIX virtual path.");
-
-        RuleFor(x => x.ProviderType)
-            .NotEmpty()
-            .Must(v => v.Trim() is "Local" or "Smb");
+            .WithMessage("仮想パスは \"/\" から始まる有効な POSIX パスを指定してください。");
 
         RuleFor(x => x.RootPathOrConfig)
             .NotEmpty()
-            .Must(v => !InputSanitizer.ContainsControlCharacters(v));
+            .WithMessage("ストレージパスまたは構成設定を入力してください。")
+            .Must(v => !InputSanitizer.ContainsControlCharacters(v))
+            .WithMessage("ストレージパスまたは構成設定に制御文字を含めることはできません。");
+
+        RuleFor(x => x).Custom((req, context) =>
+        {
+            string requestedType = string.IsNullOrWhiteSpace(req.ProviderType)
+                ? LocalStorageProviderFactory.LocalProviderType
+                : req.ProviderType.Trim();
+
+            if (!registry.TryGetFactory(requestedType, out IStorageProviderFactory? factory) || factory is null)
+            {
+                context.AddFailure(
+                    nameof(MountUpsertRequest.ProviderType),
+                    $"ストレージプロバイダ '{requestedType}' は登録されていないか、対応モジュールが無効化されています。");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(req.RootPathOrConfig))
+            {
+                return;
+            }
+
+            StorageConfigValidationResult cfgResult = factory.ValidateConfig(req.RootPathOrConfig);
+            if (!cfgResult.IsValid)
+            {
+                if (cfgResult.Errors.Count == 0)
+                {
+                    context.AddFailure(
+                        nameof(MountUpsertRequest.RootPathOrConfig),
+                        $"ストレージプロバイダ '{factory.ProviderType}' の構成設定が不正です。");
+                    return;
+                }
+
+                foreach (string error in cfgResult.Errors)
+                {
+                    context.AddFailure(nameof(MountUpsertRequest.RootPathOrConfig), error);
+                }
+            }
+        });
     }
 }
 
