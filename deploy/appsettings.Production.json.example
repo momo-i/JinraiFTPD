@@ -33,7 +33,7 @@
       "Enabled": false,
       "Settings": {
         "WebhookUrl": "https://hooks.example.com/services/CHANGE_ME",
-        "Events": ["PostLogin", "PostUpload", "PostDelete"],
+        "Events": ["PostLogin", "PostUpload", "PostDelete", "MalwareDetected"],
         "TimeoutSeconds": 5,
         "SigningSecret": "",
         "AllowInsecureHttp": false

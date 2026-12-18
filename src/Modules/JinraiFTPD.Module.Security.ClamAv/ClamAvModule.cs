@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Security.Claims;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
+using JinraiFTPD.Contracts.Notifications;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -107,7 +108,8 @@ public sealed class ClamAvModule : IJinraiModule
         services.AddSingleton<IFtpEventHook>(sp => new ClamAvFtpEventHook(
             sp.GetRequiredService<ClamAvOptions>(),
             sp.GetRequiredService<IClamAvClient>(),
-            sp.GetRequiredService<ILogger<ClamAvFtpEventHook>>()));
+            sp.GetRequiredService<ILogger<ClamAvFtpEventHook>>(),
+            sp.GetServices<INotificationChannel>()));
     }
 
     /// <summary>

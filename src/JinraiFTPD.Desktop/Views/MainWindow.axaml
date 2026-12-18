@@ -3824,7 +3824,7 @@
               <TextBlock Text="{Binding ModulesSummaryText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
               <Button Content="再読み込み"
                       Command="{Binding ReloadModulesCommand}"
-                      IsEnabled="{Binding !IsModulesLoading}"
+                      IsEnabled="{Binding CanReloadModules}"
                       Background="#0284C7"
                       Foreground="White" />
             </StackPanel>
@@ -3909,6 +3909,34 @@
                                  FontSize="12"
                                  TextWrapping="Wrap" />
                     </Border>
+
+                    <StackPanel Spacing="6" IsVisible="{Binding IsClamAvModule}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Button Content="{Binding ClamAvHealthButtonText}"
+                                Command="{Binding TestClamAvHealthCommand}"
+                                IsEnabled="{Binding CanTestClamAvHealth}"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                        <TextBlock Text="モジュールを有効にすると接続テストを実行できます"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowClamAvHealthHint}" />
+                      </StackPanel>
+                      <Border Background="{Binding ClamAvHealthBannerBackground}"
+                              BorderBrush="{Binding ClamAvHealthBannerBorder}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasClamAvHealthResult}">
+                        <TextBlock Text="{Binding ClamAvHealthResultMessage}"
+                                   Foreground="{Binding ClamAvHealthBannerForeground}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
 
                     <Expander Header="モジュール設定を表示(機密値はマスク済み)"
                               IsExpanded="False"

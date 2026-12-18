@@ -6,11 +6,13 @@
 // 更新日     : 2026-12-18
 // ============================================================================
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Xml.Linq;
 using FluentAssertions;
 using Google.Protobuf;
@@ -22,14 +24,19 @@ using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Ipc.V1;
 using JinraiFTPD.Contracts.Modules;
+using JinraiFTPD.Contracts.Notifications;
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host.Modules;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Management.Api;
 using JinraiFTPD.Management.Api.Security;
+using JinraiFTPD.Management.Api.Services;
+using JinraiFTPD.Module.Notifications;
 using JinraiFTPD.Module.Security.ClamAv;
+using ContractsNotificationEvent = JinraiFTPD.Contracts.Notifications.NotificationEvent;
 using JinraiFTPD.Storage.Abstractions;
 using JinraiFTPD.Storage.Local;
 using JinraiFTPD.Vfs;
@@ -598,6 +605,207 @@ public sealed class ClamAvModuleTests : IDisposable
         logger.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("unreachable"));
     }
 
+    /// <summary>
+    /// [UT_MOD_CLAMAV_009_MalwareNotification_DispatchesToChannelsAndCoreBridge_AndIsolatesChannelFailure]
+    /// マルウェア検知時に <see cref="INotificationChannel"/>・<see cref="CoreNotificationChannelBridge"/>・<see cref="WebhookNotificationChannel"/> へ <c>MalwareDetected</c> が送信され、Clean 時未送信・例外隔離・クールダウンが機能することを検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_MOD_CLAMAV_009_MalwareNotification_DispatchesToChannelsAndCoreBridge_AndIsolatesChannelFailure()
+    {
+        await using var clamd = new MockClamdServer();
+
+        var recordingChannel = new RecordingNotificationChannel();
+        var throwingChannel = new ThrowingNotificationChannel();
+
+        var webhookStub = new StubNotificationWebhookTransport();
+        var emailStub = new StubNotificationEmailTransport();
+        var coreNotifyService = new EventNotificationService(
+            webhookStub,
+            emailStub,
+            TimeProvider.System,
+            NullLogger<EventNotificationService>.Instance);
+        coreNotifyService.UpdateConfiguration(new NotificationRuntimeConfiguration(
+            ServerName: "JinraiFTPD-Test",
+            CooldownSeconds: 300,
+            WebhookEnabled: true,
+            WebhookType: NotificationWebhookTypes.GenericJson,
+            WebhookUrl: "https://hooks.example.test/clamav"));
+
+        using var cts = new CancellationTokenSource();
+        await coreNotifyService.StartAsync(cts.Token);
+
+        try
+        {
+            var bridge = new CoreNotificationChannelBridge(coreNotifyService);
+            var options = new ClamAvOptions
+            {
+                Host = "127.0.0.1",
+                Port = clamd.Port,
+                FailurePolicy = HookFailurePolicy.FailClose,
+                TimeoutSeconds = 5,
+            };
+
+            var hook = new ClamAvFtpEventHook(
+                options,
+                new ClamAvClient(options),
+                NullLogger<ClamAvFtpEventHook>.Instance,
+                [throwingChannel, recordingChannel, bridge]);
+
+            // 1) Clean ファイル時はマルウェア通知を発行しないこと
+            HookResult cleanRes = await hook.OnUploadVerifyAsync(
+                CreateInMemoryVerifyContext("/clean.txt", "safe content"u8.ToArray()),
+                CancellationToken.None);
+            cleanRes.Allow.Should().BeTrue();
+            recordingChannel.Events.Should().BeEmpty();
+            webhookStub.Payloads.Should().BeEmpty();
+
+            // 2) EICAR（メモリ上のみ）検知時は通知例外を隔離しつつ 550 拒否を返し、各チャネルへメタデータ付きで通知すること
+            byte[] eicarBytes = MockClamdServer.CreateEicarTestBytes();
+            HookResult infectedRes = await hook.OnUploadVerifyAsync(
+                CreateInMemoryVerifyContext("/quarantine/eicar.bin", eicarBytes),
+                CancellationToken.None);
+            infectedRes.Allow.Should().BeFalse();
+            infectedRes.FtpStatusCode.Should().Be(550);
+
+            recordingChannel.Events.Should().ContainSingle();
+            ContractsNotificationEvent evt = recordingChannel.Events[0];
+            evt.EventType.Should().Be(ClamAvFtpEventHook.MalwareDetectedEventType);
+            evt.Level.Should().Be(NotificationLevel.Critical);
+            evt.Metadata.Should().NotBeNull();
+            evt.Metadata!["username"].Should().Be("alice");
+            evt.Metadata["remoteIp"].Should().Be("198.51.100.1");
+            evt.Metadata["virtualPath"].Should().Be("/quarantine/eicar.bin");
+            evt.Metadata["threatName"].Should().Be("Eicar-Test-Signature");
+            evt.Metadata.Should().ContainKey("timestampUtc");
+            evt.Message.Should().NotContain(clamd.Port.ToString());
+            evt.Message.Should().NotContain("127.0.0.1");
+
+            // 同一 remoteIp + threatName で再検知しても CoreNotificationChannelBridge のクールダウンにより Webhook 再送は抑止されること
+            await hook.OnUploadVerifyAsync(
+                CreateInMemoryVerifyContext("/quarantine/eicar2.bin", eicarBytes),
+                CancellationToken.None);
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(3);
+            while (webhookStub.Payloads.IsEmpty && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+
+            await Task.Delay(60);
+            webhookStub.Payloads.Should().ContainSingle();
+            using (JsonDocument doc = JsonDocument.Parse(webhookStub.Payloads.First()))
+            {
+                doc.RootElement.GetProperty("eventType").GetString().Should().Be("MalwareDetected");
+                doc.RootElement.GetProperty("severity").GetString().Should().Be("Critical");
+                doc.RootElement.GetProperty("message").GetString().Should().Contain("Eicar-Test-Signature");
+            }
+
+            // 3) WebhookNotificationChannel 側も既定 Events で MalwareDetected を配送し、明示フィルタ時は抑止すること
+            var sentRequests = new List<string>();
+            var httpHandler = new StubHttpMessageHandler(req =>
+            {
+                sentRequests.Add(req.RequestUri!.ToString());
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            });
+            var defaultWebhookChannel = new WebhookNotificationChannel(
+                new WebhookNotificationOptions { WebhookUrl = "https://hooks.example.test/default" },
+                new StubHttpClientFactory(httpHandler),
+                NullLogger<WebhookNotificationChannel>.Instance);
+            (await defaultWebhookChannel.SendAsync(evt)).Succeeded.Should().BeTrue();
+            sentRequests.Should().ContainSingle();
+
+            var filteredOutWebhookChannel = new WebhookNotificationChannel(
+                new WebhookNotificationOptions { WebhookUrl = "https://hooks.example.test/filtered", Events = ["PostLogin"] },
+                new StubHttpClientFactory(httpHandler),
+                NullLogger<WebhookNotificationChannel>.Instance);
+            (await filteredOutWebhookChannel.SendAsync(evt)).Succeeded.Should().BeTrue();
+            sentRequests.Should().ContainSingle();
+        }
+        finally
+        {
+            await coreNotifyService.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// [UT_MOD_CLAMAV_010_IpcCommitIntegration_NotificationFailureDoesNotPreventDenyCleanupOrAudit]
+    /// 通知チャネルが例外を送出しても、IPC コミット経路での <c>550</c> 拒否・一時ファイル削除・監査ログ記録が妨げられないことを検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_MOD_CLAMAV_010_IpcCommitIntegration_NotificationFailureDoesNotPreventDenyCleanupOrAudit()
+    {
+        await using var clamd = new MockClamdServer();
+        var audit = new RecordingAuditLogService();
+        var recordingChannel = new RecordingNotificationChannel();
+        var throwingChannel = new ThrowingNotificationChannel();
+
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Modules:jinrai.security.clamav:Enabled"] = "true",
+                ["Modules:jinrai.security.clamav:Settings:Host"] = "127.0.0.1",
+                ["Modules:jinrai.security.clamav:Settings:Port"] = clamd.Port.ToString(),
+                ["Modules:jinrai.security.clamav:Settings:FailurePolicy"] = "FailClose",
+                ["Modules:jinrai.security.clamav:Settings:TimeoutSeconds"] = "5",
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IAuditLogService>(audit);
+        services.AddSingleton<INotificationChannel>(throwingChannel);
+        services.AddSingleton<INotificationChannel>(recordingChannel);
+        services.AddSingleton<IFtpEventHookDispatcher, FtpEventHookDispatcher>();
+
+        JinraiModuleLoader.LoadAndConfigure([new ClamAvModule()], services, config, NullLogger.Instance);
+        using ServiceProvider sp = services.BuildServiceProvider();
+        var dispatcher = sp.GetRequiredService<IFtpEventHookDispatcher>();
+
+        Guid userId = Guid.NewGuid();
+        Directory.CreateDirectory(_tempRoot);
+        LocalStorageProvider provider = LocalStorageProvider.Create(_tempRoot).Value!;
+        var ipc = new EngineIpcService(
+            new InMemorySessionManager(new StubAuthenticator(userId)),
+            new SingleMountVfsContextProvider(Guid.NewGuid(), userId, provider),
+            new VfsPathNormalizer(),
+            new AclEvaluator(),
+            new VfsService(),
+            new QuotaCalculator(),
+            new HandleTable(),
+            new EngineEventHub(),
+            NullLogger<EngineIpcService>.Instance,
+            hookDispatcher: dispatcher);
+
+        AuthenticateResponse login = await ipc.Authenticate(
+            new AuthenticateRequest
+            {
+                EngineId = "eng-clam",
+                Username = "alice",
+                Password = "secret",
+                ClientIp = "198.51.100.40",
+                ClientPort = 52400,
+                IsTls = true,
+                Protocol = "ExplicitFTPS",
+            },
+            new TestServerCallContext());
+
+        CommitWriteResponse commitRes = await ExecuteUploadAsync(
+            ipc,
+            login.SessionToken,
+            "tx-notify-fail",
+            "/malware-notify.bin",
+            MockClamdServer.SyntheticMalwareBytes);
+
+        commitRes.Status.Code.Should().Be(ProtoErrorCode.AccessDenied);
+        commitRes.Status.DebugMessage.Should().Contain("Jinrai.Synthetic.Malware");
+        File.Exists(Path.Combine(_tempRoot, "malware-notify.bin")).Should().BeFalse();
+        Directory.EnumerateFiles(_tempRoot, "*", SearchOption.AllDirectories).Should().BeEmpty();
+        audit.Entries.Should().Contain(e => e.Action == "UploadVerifyDenied" && e.TargetResource == "/malware-notify.bin" && e.Result == "Denied");
+        recordingChannel.Events.Should().ContainSingle(e => e.EventType == ClamAvFtpEventHook.MalwareDetectedEventType);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -794,5 +1002,55 @@ public sealed class ClamAvModuleTests : IDisposable
         {
             Entries.Add((logLevel, formatter(state, exception)));
         }
+    }
+
+    private sealed class RecordingNotificationChannel : INotificationChannel
+    {
+        public string ChannelId => "test.recording.channel";
+        public string DisplayName => "Test Recording Channel";
+        public List<ContractsNotificationEvent> Events { get; } = [];
+
+        public Task<NotificationSendResult> SendAsync(ContractsNotificationEvent notification, CancellationToken cancellationToken = default)
+        {
+            Events.Add(notification);
+            return Task.FromResult(NotificationSendResult.Ok());
+        }
+    }
+
+    private sealed class ThrowingNotificationChannel : INotificationChannel
+    {
+        public string ChannelId => "test.throwing.channel";
+        public string DisplayName => "Test Throwing Channel";
+
+        public Task<NotificationSendResult> SendAsync(ContractsNotificationEvent notification, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("Simulated notification delivery error");
+    }
+
+    private sealed class StubNotificationWebhookTransport : INotificationWebhookTransport
+    {
+        public ConcurrentQueue<string> Payloads { get; } = new();
+
+        public Task<NotificationDispatchResult> PostJsonAsync(string url, string payloadJson, CancellationToken ct = default)
+        {
+            Payloads.Enqueue(payloadJson);
+            return Task.FromResult(new NotificationDispatchResult(true, "OK"));
+        }
+    }
+
+    private sealed class StubNotificationEmailTransport : INotificationEmailTransport
+    {
+        public Task<NotificationDispatchResult> SendAsync(SmtpEmailMessage message, CancellationToken ct = default)
+            => Task.FromResult(new NotificationDispatchResult(true, "OK"));
+    }
+
+    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(responder(request));
+    }
+
+    private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 }

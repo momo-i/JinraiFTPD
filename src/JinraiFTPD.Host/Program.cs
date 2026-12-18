@@ -372,6 +372,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IMountStorageAccessor, DbMountStorageAccessor>();
     builder.Services.AddScoped<IAuditLogService, AuditLogService>();
     builder.Services.AddSingleton<IFtpEventHookDispatcher, FtpEventHookDispatcher>();
+    builder.Services.AddSingleton<JinraiFTPD.Contracts.Notifications.INotificationChannel, CoreNotificationChannelBridge>();
 
     JinraiModuleLoadResult moduleLoadResult = JinraiModuleLoader.LoadAndConfigure(
         DiscoverBuiltInModules(),

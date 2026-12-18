@@ -6,7 +6,9 @@
 // 更新日     : 2026-12-18
 // ============================================================================
 
+using System.Globalization;
 using JinraiFTPD.Contracts.Hooks;
+using JinraiFTPD.Contracts.Notifications;
 using Microsoft.Extensions.Logging;
 
 namespace JinraiFTPD.Module.Security.ClamAv;
@@ -22,11 +24,16 @@ public sealed class ClamAvFtpEventHook : IFtpEventHook
     /// <summary>本フックの一意識別子。</summary>
     public const string DefaultHookId = "jinrai.security.clamav.hook";
 
+    /// <summary>マルウェア検知時に発行する通知イベント種別。</summary>
+    public const string MalwareDetectedEventType = "MalwareDetected";
+
     private const int MaxThreatNameLength = 128;
+    private static readonly TimeSpan NotificationChannelTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ClamAvOptions _options;
     private readonly IClamAvClient _client;
     private readonly ILogger<ClamAvFtpEventHook> _logger;
+    private readonly IReadOnlyList<INotificationChannel> _notificationChannels;
 
     /// <summary>
     /// [ClamAvFtpEventHook] フックの新しいインスタンスを初期化します。
@@ -34,10 +41,12 @@ public sealed class ClamAvFtpEventHook : IFtpEventHook
     /// <param name="options">ClamAV 接続およびポリシー設定。</param>
     /// <param name="client"><c>clamd</c> 通信クライアント。</param>
     /// <param name="logger">構造化ログ出力用ロガー。</param>
+    /// <param name="notificationChannels">マルウェア検知通知の配送先チャネル一覧（任意）。</param>
     public ClamAvFtpEventHook(
         ClamAvOptions options,
         IClamAvClient client,
-        ILogger<ClamAvFtpEventHook> logger)
+        ILogger<ClamAvFtpEventHook> logger,
+        IEnumerable<INotificationChannel>? notificationChannels = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(client);
@@ -46,6 +55,7 @@ public sealed class ClamAvFtpEventHook : IFtpEventHook
         _options = options;
         _client = client;
         _logger = logger;
+        _notificationChannels = notificationChannels?.Where(static c => c is not null).ToArray() ?? [];
     }
 
     /// <summary>
@@ -126,6 +136,30 @@ public sealed class ClamAvFtpEventHook : IFtpEventHook
                         ctx.FileSizeBytes,
                         ctx.Username,
                         ctx.RemoteIp);
+
+                    DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
+                    var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["username"] = ctx.Username,
+                        ["remoteIp"] = ctx.RemoteIp,
+                        ["virtualPath"] = ctx.VirtualPath,
+                        ["threatName"] = safeThreatName,
+                        ["fileSizeBytes"] = ctx.FileSizeBytes.ToString(CultureInfo.InvariantCulture),
+                        ["sessionId"] = ctx.SessionId,
+                        ["transferId"] = ctx.TransferId,
+                        ["timestampUtc"] = nowUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                    };
+
+                    var notification = new NotificationEvent(
+                        EventType: MalwareDetectedEventType,
+                        Level: NotificationLevel.Critical,
+                        Title: "マルウェアを検知しました(ClamAV)",
+                        Message: $"ユーザー '{ctx.Username}' ({ctx.RemoteIp}) がアップロードした '{ctx.VirtualPath}' からマルウェア ({safeThreatName}) を検知し、配置を拒否しました。",
+                        TimestampUtc: nowUtc,
+                        ServerName: null,
+                        Metadata: metadata);
+
+                    await DispatchMalwareNotificationsAsync(notification, ct).ConfigureAwait(false);
                     return HookResult.Deny(550, $"Upload rejected: malware detected ({safeThreatName}).");
                 }
 
@@ -153,6 +187,39 @@ public sealed class ClamAvFtpEventHook : IFtpEventHook
                 ctx.RemoteIp,
                 _options.FailurePolicy);
             return HandleScanFailure(ctx);
+        }
+    }
+
+    private async Task DispatchMalwareNotificationsAsync(NotificationEvent notification, CancellationToken ct)
+    {
+        if (_notificationChannels.Count == 0)
+        {
+            return;
+        }
+
+        foreach (INotificationChannel channel in _notificationChannels)
+        {
+            using var timeoutCts = new CancellationTokenSource(NotificationChannelTimeout);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+
+            try
+            {
+                NotificationSendResult sendResult = await channel.SendAsync(notification, linkedCts.Token).ConfigureAwait(false);
+                if (!sendResult.Succeeded)
+                {
+                    _logger.LogWarning(
+                        "Notification channel '{ChannelId}' returned failure for MalwareDetected event: {Reason}",
+                        channel.ChannelId,
+                        sendResult.ErrorMessage ?? "Unknown error");
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Notification channel '{ChannelId}' failed unexpectedly for MalwareDetected event.",
+                    channel.ChannelId);
+            }
         }
     }
 

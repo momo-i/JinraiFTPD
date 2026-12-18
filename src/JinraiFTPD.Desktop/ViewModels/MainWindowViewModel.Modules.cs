@@ -3,7 +3,7 @@
 // 機能概要   : Desktop 管理画面（設定・モジュール管理タブ）のモジュール一覧状態・設定プレビュー管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -18,21 +18,45 @@ namespace JinraiFTPD.Desktop.ViewModels;
 /// <summary>
 /// [DesktopModuleRowItem] Desktop のモジュール管理タブへ表示するモジュール 1 件分の表示モデルです。
 /// </summary>
-public sealed class DesktopModuleRowItem
+public sealed partial class DesktopModuleRowItem : ObservableObject
 {
+    /// <summary>ClamAV モジュールのマニフェスト識別子。</summary>
+    public const string ClamAvModuleId = "jinrai.security.clamav";
+
     private static readonly JsonSerializerOptions IndentedJsonOptions = new()
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    private readonly Func<DesktopModuleRowItem, Task>? _testClamAvHealthAction;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTestClamAvHealth))]
+    [NotifyPropertyChangedFor(nameof(ClamAvHealthButtonText))]
+    private bool _isTestingClamAvHealth;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasClamAvHealthResult))]
+    private string _clamAvHealthResultMessage = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ClamAvHealthBannerBackground))]
+    [NotifyPropertyChangedFor(nameof(ClamAvHealthBannerBorder))]
+    [NotifyPropertyChangedFor(nameof(ClamAvHealthBannerForeground))]
+    private bool _isClamAvHealthSuccess;
+
     /// <summary>
     /// [DesktopModuleRowItem] API 応答 DTO から Desktop 表示行モデルを初期化します。
     /// </summary>
     /// <param name="source">管理 API から取得したモジュール DTO。</param>
-    public DesktopModuleRowItem(DesktopModuleStatusItem source)
+    /// <param name="testClamAvHealthAction">ClamAV 疎通確認ボタン押下時に実行する非同期ハンドラ（任意）。</param>
+    public DesktopModuleRowItem(
+        DesktopModuleStatusItem source,
+        Func<DesktopModuleRowItem, Task>? testClamAvHealthAction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
+        _testClamAvHealthAction = testClamAvHealthAction;
 
         Id = source.Id;
         Name = string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name;
@@ -65,6 +89,15 @@ public sealed class DesktopModuleRowItem
         {
             SettingsJson = string.Empty;
             HasSettings = false;
+        }
+
+        IsClamAvModule = string.Equals(Id, ClamAvModuleId, StringComparison.OrdinalIgnoreCase);
+        IsEnabledState = string.Equals(State, "Enabled", StringComparison.OrdinalIgnoreCase);
+        if (IsClamAvModule)
+        {
+            TestClamAvHealthCommand = new AsyncRelayCommand(
+                () => _testClamAvHealthAction is not null ? _testClamAvHealthAction(this) : Task.CompletedTask,
+                () => CanTestClamAvHealth);
         }
     }
 
@@ -128,6 +161,41 @@ public sealed class DesktopModuleRowItem
     /// <summary>設定項目が存在しないかを取得します。</summary>
     public bool HasNoSettings => !HasSettings;
 
+    /// <summary>本行が ClamAV モジュール（<c>jinrai.security.clamav</c>）かどうかを取得します。</summary>
+    public bool IsClamAvModule { get; }
+
+    /// <summary>現在モジュールが <c>Enabled</c> 状態かどうかを取得します。</summary>
+    public bool IsEnabledState { get; }
+
+    /// <summary>無効/異常時に接続テスト前提案内を表示すべきかを取得します。</summary>
+    public bool ShowClamAvHealthHint => IsClamAvModule && !IsEnabledState;
+
+    /// <summary>ClamAV 接続テストボタンを実行可能かどうかを取得します。</summary>
+    public bool CanTestClamAvHealth => IsClamAvModule && IsEnabledState && !IsTestingClamAvHealth;
+
+    /// <summary>ClamAV 接続テストボタンに表示するラベル文字列を取得します。</summary>
+    public string ClamAvHealthButtonText => IsTestingClamAvHealth ? "確認中..." : "接続テスト (ClamAV 疎通確認)";
+
+    /// <summary>ClamAV 接続テスト結果バナーを表示すべきかを取得します。</summary>
+    public bool HasClamAvHealthResult => !string.IsNullOrWhiteSpace(ClamAvHealthResultMessage);
+
+    /// <summary>ClamAV 接続テスト結果バナーの背景色を取得します。</summary>
+    public string ClamAvHealthBannerBackground => IsClamAvHealthSuccess ? "#064E3B" : "#450A0A";
+
+    /// <summary>ClamAV 接続テスト結果バナーの枠線色を取得します。</summary>
+    public string ClamAvHealthBannerBorder => IsClamAvHealthSuccess ? "#22C55E" : "#EF4444";
+
+    /// <summary>ClamAV 接続テスト結果バナーの文字色を取得します。</summary>
+    public string ClamAvHealthBannerForeground => IsClamAvHealthSuccess ? "#86EFAC" : "#FECACA";
+
+    /// <summary>ClamAV 接続テストを実行するコマンドを取得します。</summary>
+    public IAsyncRelayCommand? TestClamAvHealthCommand { get; }
+
+    partial void OnIsTestingClamAvHealthChanged(bool value)
+    {
+        TestClamAvHealthCommand?.NotifyCanExecuteChanged();
+    }
+
     private static (string Label, string Background, string Border, string Foreground) ResolveStateBadgeVisuals(string state)
     {
         if (string.Equals(state, "Enabled", StringComparison.OrdinalIgnoreCase))
@@ -151,7 +219,15 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoModules))]
+    [NotifyPropertyChangedFor(nameof(CanReloadModules))]
     private bool _isModulesLoading;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadModules))]
+    private bool _isClamAvHealthTesting;
+
+    /// <summary>「再読み込み」ボタンが押下可能かどうかを取得します。</summary>
+    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasModulesError))]
@@ -189,7 +265,7 @@ public sealed partial class MainWindowViewModel
     /// <returns>非同期処理を表すタスク。</returns>
     public async Task LoadModulesAsync(bool manualRefresh = false, CancellationToken ct = default)
     {
-        if (IsModulesLoading)
+        if (IsModulesLoading || IsClamAvHealthTesting)
         {
             return;
         }
@@ -220,7 +296,7 @@ public sealed partial class MainWindowViewModel
             int errorCount = 0;
             foreach (DesktopModuleStatusItem item in items)
             {
-                ModuleItems.Add(new DesktopModuleRowItem(item));
+                ModuleItems.Add(new DesktopModuleRowItem(item, r => TestClamAvHealthAsync(r)));
                 if (string.Equals(item.State, "Enabled", StringComparison.OrdinalIgnoreCase))
                 {
                     enabledCount++;
@@ -251,6 +327,63 @@ public sealed partial class MainWindowViewModel
         {
             IsModulesLoading = false;
             OnPropertyChanged(nameof(HasNoModules));
+        }
+    }
+
+    /// <summary>
+    /// [TestClamAvHealthAsync] ClamAV 疎通確認 API（<c>GET /api/v1/modules/clamav/health</c>）を呼び出し、対象行の結果表示を更新します。
+    /// </summary>
+    /// <param name="row">対象の ClamAV モジュール行モデル。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task TestClamAvHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!row.CanTestClamAvHealth || IsModulesLoading || IsClamAvHealthTesting)
+        {
+            return;
+        }
+
+        IsClamAvHealthTesting = true;
+        row.IsTestingClamAvHealth = true;
+
+        try
+        {
+            DesktopClamAvHealthResult? res = await _apiClient.GetClamAvHealthAsync(ct);
+            string checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+            if (res is null)
+            {
+                string reason = string.IsNullOrWhiteSpace(_apiClient.LastErrorMessage)
+                    ? "疎通確認に失敗しました。"
+                    : _apiClient.LastErrorMessage!;
+                row.IsClamAvHealthSuccess = false;
+                row.ClamAvHealthResultMessage = $"接続テストに失敗しました: {reason} (確認時刻: {checkedAt})";
+                return;
+            }
+
+            string endpointType = string.IsNullOrWhiteSpace(res.EndpointType) ? "Tcp" : res.EndpointType;
+            if (res.Reachable)
+            {
+                string versionText = string.IsNullOrWhiteSpace(res.Version) ? "不明" : res.Version;
+                row.IsClamAvHealthSuccess = true;
+                row.ClamAvHealthResultMessage = $"接続正常 (ClamAV: {versionText} / 接続種別: {endpointType} / 確認時刻: {checkedAt})";
+            }
+            else
+            {
+                row.IsClamAvHealthSuccess = false;
+                row.ClamAvHealthResultMessage = $"接続失敗: ClamAV (clamd) へ接続できませんでした(接続種別: {endpointType} / 確認時刻: {checkedAt})";
+            }
+        }
+        catch (Exception ex)
+        {
+            row.IsClamAvHealthSuccess = false;
+            row.ClamAvHealthResultMessage = $"接続テストに失敗しました: {ex.Message}";
+        }
+        finally
+        {
+            row.IsTestingClamAvHealth = false;
+            IsClamAvHealthTesting = false;
         }
     }
 }

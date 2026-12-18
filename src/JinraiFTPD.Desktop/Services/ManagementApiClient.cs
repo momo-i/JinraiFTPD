@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -972,6 +972,16 @@ public sealed record DesktopModuleStatusItem(
     string State,
     string? ErrorMessage,
     JsonElement? Settings);
+
+/// <summary>
+/// ClamAV モジュール疎通確認 API（<c>GET /api/v1/modules/clamav/health</c>）の応答 DTO です。
+/// </summary>
+public sealed record DesktopClamAvHealthResult(
+    bool Reachable,
+    string? Version,
+    string EndpointType,
+    string FailurePolicy,
+    long MaxScanSizeBytes);
 
 /// <summary>
 /// JinraiFTPD 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
@@ -4543,6 +4553,28 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 
         List<DesktopModuleStatusItem>? items = await resp.Content.ReadFromJsonAsync<List<DesktopModuleStatusItem>>(s_jsonOpts, ct);
         return items ?? [];
+    }
+
+    /// <summary>
+    /// [GetClamAvHealthAsync] ClamAV (<c>clamd</c>) 疎通確認エンドポイントを管理 API から呼び出します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>疎通確認結果。HTTP エラー時は <see langword="null"/>。</returns>
+    public async Task<DesktopClamAvHealthResult?> GetClamAvHealthAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/modules/clamav/health", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopClamAvHealthResult>(s_jsonOpts, ct);
     }
 
     /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>

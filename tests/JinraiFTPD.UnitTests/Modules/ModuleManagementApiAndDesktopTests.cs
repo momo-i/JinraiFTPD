@@ -3,7 +3,7 @@
 // 機能概要   : GET /api/v1/modules 管理 API・機密マスキング・Desktop クライアント/ViewModel の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Net;
@@ -502,6 +502,126 @@ public sealed class ModuleManagementApiAndDesktopTests
         vm.NavigateTo(scr040);
         vm.IsScr045.Should().BeFalse();
         vm.IsScr040.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// [UT_MOD_DESKTOP_003_ClamAvHealthClientAndViewModel_HandlesReachableUnreachableAndHttpError]
+    /// <see cref="ManagementApiClient.GetClamAvHealthAsync"/> のデシリアライズおよび <see cref="MainWindowViewModel.TestClamAvHealthAsync"/> の成功・失敗・無効状態遷移を検証します。
+    /// </summary>
+    /// <returns>非同期検証タスク。</returns>
+    [Fact]
+    public async Task UT_MOD_DESKTOP_003_ClamAvHealthClientAndViewModel_HandlesReachableUnreachableAndHttpError()
+    {
+        int healthScenario = 0;
+        string moduleState = "Disabled";
+
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            if (req.RequestUri?.AbsolutePath == "/api/v1/modules")
+            {
+                string json = $$"""
+                    [
+                      {
+                        "id": "jinrai.security.clamav",
+                        "name": "ClamAV ウイルススキャン",
+                        "version": "1.1.0",
+                        "category": "Security",
+                        "description": "ClamAV scan",
+                        "defaultEnabled": false,
+                        "dependencies": [],
+                        "state": "{{moduleState}}",
+                        "errorMessage": null,
+                        "settings": { "host": "127.0.0.1", "port": 3310 }
+                      }
+                    ]
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            if (req.RequestUri?.AbsolutePath == "/api/v1/modules/clamav/health")
+            {
+                if (healthScenario == 0)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """{"reachable":true,"version":"ClamAV 1.4.1/27500","endpointType":"Tcp","failurePolicy":"FailClose","maxScanSizeBytes":26214400}""",
+                            Encoding.UTF8,
+                            "application/json"),
+                    };
+                }
+
+                if (healthScenario == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """{"reachable":false,"version":null,"endpointType":"Tcp","failurePolicy":"FailClose","maxScanSizeBytes":26214400}""",
+                            Encoding.UTF8,
+                            "application/json"),
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("{\"error\":\"ClamAV 疎通確認エラー\"}", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+
+        // 1) ManagementApiClient.GetClamAvHealthAsync のデシリアライズ検証
+        DesktopClamAvHealthResult? dto = await client.GetClamAvHealthAsync();
+        dto.Should().NotBeNull();
+        dto!.Reachable.Should().BeTrue();
+        dto.Version.Should().Be("ClamAV 1.4.1/27500");
+        dto.EndpointType.Should().Be("Tcp");
+        dto.FailurePolicy.Should().Be("FailClose");
+        dto.MaxScanSizeBytes.Should().Be(26_214_400L);
+
+        // 2) ViewModel: Disabled 状態では CanTestClamAvHealth=false / ShowClamAvHealthHint=true
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        await vm.LoadModulesAsync();
+        DesktopModuleRowItem disabledRow = vm.ModuleItems.Single();
+        disabledRow.IsClamAvModule.Should().BeTrue();
+        disabledRow.CanTestClamAvHealth.Should().BeFalse();
+        disabledRow.ShowClamAvHealthHint.Should().BeTrue();
+
+        // 3) Enabled 状態: 疎通成功
+        moduleState = "Enabled";
+        await vm.LoadModulesAsync();
+        DesktopModuleRowItem enabledRow = vm.ModuleItems.Single();
+        enabledRow.CanTestClamAvHealth.Should().BeTrue();
+        enabledRow.ShowClamAvHealthHint.Should().BeFalse();
+
+        await enabledRow.TestClamAvHealthCommand!.ExecuteAsync(null);
+        enabledRow.IsTestingClamAvHealth.Should().BeFalse();
+        enabledRow.HasClamAvHealthResult.Should().BeTrue();
+        enabledRow.IsClamAvHealthSuccess.Should().BeTrue();
+        enabledRow.ClamAvHealthResultMessage.Should().Contain("接続正常");
+        enabledRow.ClamAvHealthResultMessage.Should().Contain("ClamAV 1.4.1/27500");
+
+        // 4) Enabled 状態: reachable=false -> 失敗表示
+        healthScenario = 1;
+        await enabledRow.TestClamAvHealthCommand!.ExecuteAsync(null);
+        enabledRow.IsClamAvHealthSuccess.Should().BeFalse();
+        enabledRow.ClamAvHealthResultMessage.Should().Contain("接続失敗");
+
+        // 5) HTTP エラー -> 失敗表示
+        healthScenario = 2;
+        await enabledRow.TestClamAvHealthCommand!.ExecuteAsync(null);
+        enabledRow.IsClamAvHealthSuccess.Should().BeFalse();
+        enabledRow.ClamAvHealthResultMessage.Should().Contain("ClamAV 疎通確認エラー");
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)

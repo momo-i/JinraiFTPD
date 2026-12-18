@@ -38,6 +38,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **拡張モジュール基盤（モジュラーモノリス / v1.1.0）**
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（FTP ログイン・アップロード・削除イベントの HMAC-SHA256 署名付き Webhook 通知）
+  - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
   - 管理 API `GET /api/v1/modules`（機密値自動マスキング）および Web / Desktop 管理 UI「モジュール管理」画面での稼働状態可視化
 
 ## インストール（GitHub Releases）

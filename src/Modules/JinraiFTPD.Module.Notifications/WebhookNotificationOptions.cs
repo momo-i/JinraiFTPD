@@ -3,7 +3,7 @@
 // 機能概要   : Webhook 通知モジュールの設定モデル・URI 検証・タイムアウトおよびイベントフィルタ制御
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 namespace JinraiFTPD.Module.Notifications;
@@ -26,7 +26,7 @@ public sealed class WebhookNotificationOptions
     public const int MaxTimeoutSeconds = 60;
 
     /// <summary>設定未指定時に通知対象とする既定の FTP イベント一覧。</summary>
-    public static readonly IReadOnlyList<string> DefaultEvents = ["PostLogin", "PostUpload", "PostDelete"];
+    public static readonly IReadOnlyList<string> DefaultEvents = ["PostLogin", "PostUpload", "PostDelete", "MalwareDetected"];
 
     /// <summary>
     /// [WebhookUrl] 通知ペイロードを POST 送信する宛先 URL を取得または設定します。

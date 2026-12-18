@@ -2631,7 +2631,7 @@
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">モジュール管理</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。
+              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合は、カード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。
             </p>
           </details>
         </div>
@@ -2818,7 +2818,7 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-12-14
+     * @updated 2026-12-18
      */
     let accessToken = '';
     let isInitialized = false;
@@ -12873,6 +12873,7 @@
     }
 
     let modulesLoading = false;
+    let clamAvHealthTesting = false;
 
     /**
      * [onSettingsNavClick] サイドバーの SCR-040 メニュークリック時に設定画面表示とサブメニュー展開を同期します。
@@ -13670,6 +13671,49 @@
           card.appendChild(errBox);
         }
 
+        if (String(mod?.id || '').toLowerCase() === 'jinrai.security.clamav') {
+          const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+          const actionRow = document.createElement('div');
+          actionRow.style.display = 'flex';
+          actionRow.style.alignItems = 'center';
+          actionRow.style.flexWrap = 'wrap';
+          actionRow.style.gap = '10px';
+          actionRow.style.marginTop = '10px';
+
+          const testBtn = document.createElement('button');
+          testBtn.id = 'btn-clamav-health-test';
+          testBtn.type = 'button';
+          testBtn.className = 'small';
+          testBtn.style.margin = '0';
+          testBtn.textContent = '接続テスト (ClamAV 疎通確認)';
+          testBtn.disabled = !isEnabled || clamAvHealthTesting;
+          actionRow.appendChild(testBtn);
+
+          if (!isEnabled) {
+            const hintSpan = document.createElement('span');
+            hintSpan.className = 'muted';
+            hintSpan.style.fontSize = '12px';
+            hintSpan.textContent = 'モジュールを有効にすると接続テストを実行できます';
+            actionRow.appendChild(hintSpan);
+          }
+
+          card.appendChild(actionRow);
+
+          const healthResultBox = document.createElement('div');
+          healthResultBox.id = 'clamav-health-result';
+          healthResultBox.className = 'hidden';
+          healthResultBox.setAttribute('role', 'status');
+          healthResultBox.style.marginTop = '8px';
+          healthResultBox.style.padding = '8px 10px';
+          healthResultBox.style.borderRadius = '6px';
+          healthResultBox.style.fontSize = '12px';
+          card.appendChild(healthResultBox);
+
+          testBtn.addEventListener('click', () => {
+            testClamAvHealth(testBtn, healthResultBox);
+          });
+        }
+
         const settingsWrap = document.createElement('div');
         settingsWrap.style.marginTop = '8px';
         settingsWrap.appendChild(createModuleSettingsViewerElement(mod?.settings));
@@ -13680,12 +13724,75 @@
     }
 
     /**
+     * [testClamAvHealth] ClamAV 疎通確認エンドポイント(GET /api/v1/modules/clamav/health)を呼び出し、結果を XSS 安全に表示します。
+     * @param {HTMLButtonElement} buttonEl - 疎通確認ボタン要素
+     * @param {HTMLElement} resultEl - インライン結果表示コンテナ要素
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 実行中は再読み込みボタンとの競合および二重押下を抑止します。
+     */
+    async function testClamAvHealth(buttonEl, resultEl) {
+      if (clamAvHealthTesting || modulesLoading) return;
+      clamAvHealthTesting = true;
+
+      const reloadBtn = document.getElementById('btn-modules-reload');
+      if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.textContent = '確認中...';
+      }
+      if (reloadBtn) reloadBtn.disabled = true;
+
+      const showHealthResult = (isSuccess, text) => {
+        if (!resultEl) return;
+        resultEl.classList.remove('hidden');
+        resultEl.style.border = isSuccess ? '1px solid #22c55e' : '1px solid #ef4444';
+        resultEl.style.background = isSuccess ? 'rgba(6,78,59,0.28)' : 'rgba(127,29,29,0.32)';
+        resultEl.style.color = isSuccess ? '#86efac' : '#fecaca';
+        resultEl.textContent = text;
+      };
+
+      try {
+        const r = await api('/api/v1/modules/clamav/health');
+        const checkedIso = new Date().toISOString();
+        const checkedAt = typeof formatDisplayDateTime === 'function'
+          ? formatDisplayDateTime(checkedIso)
+          : new Date().toLocaleTimeString('ja-JP');
+
+        if (!r.ok || !r.data) {
+          const errs = extractApiErrorList(r);
+          const reason = errs.length > 0 ? errs.join(' / ') : '疎通確認に失敗しました。';
+          showHealthResult(false, `接続テストに失敗しました: ${reason} (確認時刻: ${checkedAt})`);
+          return;
+        }
+
+        const endpointType = String(r.data.endpointType || 'Tcp');
+        if (r.data.reachable === true) {
+          const ver = String(r.data.version || '不明');
+          showHealthResult(true, `接続正常 (ClamAV: ${ver} / 接続種別: ${endpointType} / 確認時刻: ${checkedAt})`);
+        } else {
+          showHealthResult(false, `接続失敗: ClamAV (clamd) へ接続できませんでした(接続種別: ${endpointType} / 確認時刻: ${checkedAt})`);
+        }
+      } catch (err) {
+        const reason = err?.message ? String(err.message) : '通信エラーが発生しました。';
+        showHealthResult(false, `接続テストに失敗しました: ${reason}`);
+      } finally {
+        clamAvHealthTesting = false;
+        if (buttonEl && buttonEl.isConnected) {
+          buttonEl.disabled = false;
+          buttonEl.textContent = '接続テスト (ClamAV 疎通確認)';
+        }
+        if (reloadBtn && !modulesLoading) {
+          reloadBtn.disabled = false;
+        }
+      }
+    }
+
+    /**
      * [loadModules] サーバーの GET /api/v1/modules エンドポイントからモジュール一覧を取得して表示します。
      * @param {{ manualRefresh?: boolean }} [options] - 手動再読み込みフィードバック表示オプション
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function loadModules(options = {}) {
-      if (modulesLoading) return;
+      if (modulesLoading || clamAvHealthTesting) return;
       modulesLoading = true;
 
       const btn = document.getElementById('btn-modules-reload');
