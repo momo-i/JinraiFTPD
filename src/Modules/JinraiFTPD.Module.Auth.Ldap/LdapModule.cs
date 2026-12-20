@@ -8,9 +8,9 @@
 
 using System.Globalization;
 using System.Reflection;
-using System.Security.Claims;
 using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Contracts.Modules;
+using JinraiFTPD.Contracts.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -52,8 +52,6 @@ public sealed class LdapModule : IJinraiModule
 
     /// <summary>LDAP 疎通確認管理 API エンドポイントパス。</summary>
     public const string HealthEndpointPath = "/api/v1/modules/ldap/health";
-
-    private static readonly string[] AllowedHealthRoles = ["Auditor", "Operator", "SuperAdmin"];
 
     private readonly ILogger<LdapModule>? _logger;
     private LdapOptions? _configuredOptions;
@@ -126,13 +124,13 @@ public sealed class LdapModule : IJinraiModule
             ILdapClient client,
             CancellationToken ct) =>
         {
-            if (http.User.Identity?.IsAuthenticated != true)
+            ModuleEndpointAccessOutcome access = ModuleEndpointAuthorization.EvaluateReadOnlyAdminAccess(http.User);
+            if (access == ModuleEndpointAccessOutcome.Unauthenticated)
             {
                 return Results.StatusCode(StatusCodes.Status401Unauthorized);
             }
 
-            string? role = http.User.FindFirstValue(ClaimTypes.Role);
-            if (role is null || !AllowedHealthRoles.Contains(role, StringComparer.Ordinal))
+            if (access == ModuleEndpointAccessOutcome.Forbidden)
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }

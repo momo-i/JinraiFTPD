@@ -3,14 +3,14 @@
 // 機能概要   : 組み込みモジュールレジストリと構成セクションからマスク済みモジュール一覧 DTO を生成するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using JinraiFTPD.Contracts.Modules;
+using JinraiFTPD.Contracts.Security;
 using JinraiFTPD.Management.Api.Models;
 
 namespace JinraiFTPD.Management.Api.Services;
@@ -21,31 +21,10 @@ namespace JinraiFTPD.Management.Api.Services;
 /// <remarks>
 /// 注意点：シークレット系キーおよび URL 内認証情報はクライアントへ返却する前に一律 <see cref="MaskedValue"/> へマスクします。
 /// </remarks>
-public static partial class ModuleStatusQueryService
+public static class ModuleStatusQueryService
 {
     /// <summary>機密値の置換に用いる固定マスク文字列。</summary>
-    public const string MaskedValue = "********";
-
-    private static readonly string[] SensitiveKeyTokens =
-    [
-        "secret",
-        "password",
-        "passwd",
-        "token",
-        "apikey",
-        "api_key",
-        "api-key",
-        "credential",
-        "privatekey",
-        "private_key",
-        "private-key",
-        "accesskey",
-        "access_key",
-        "passphrase",
-        "connectionstring",
-        "signingkey",
-        "clientsecret",
-    ];
+    public const string MaskedValue = SecretMaskingHelper.MaskedSecretPlaceholder;
 
     /// <summary>
     /// [BuildModuleList] レジストリと構成ルートから全モジュールの応答 DTO 一覧を構築します（後方互換用）。
@@ -158,23 +137,7 @@ public static partial class ModuleStatusQueryService
     /// <remarks>
     /// 注意点：比較は大文字・小文字を区別せずに行います。
     /// </remarks>
-    public static bool IsSensitiveKey(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return false;
-        }
-
-        foreach (string token in SensitiveKeyTokens)
-        {
-            if (key.Contains(token, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public static bool IsSensitiveKey(string? key) => SecretMaskingHelper.IsSensitiveKey(key);
 
     /// <summary>
     /// [MaskSensitiveUriContent] 文字列に含まれる URI 認証情報（userinfo）および機密クエリパラメータを <see cref="MaskedValue"/> へマスクします。
@@ -184,39 +147,7 @@ public static partial class ModuleStatusQueryService
     /// <remarks>
     /// 注意点：URI として解析できない任意テキストに対しても <c>scheme://userinfo@</c> パターンのマスクを適用します。
     /// </remarks>
-    public static string MaskSensitiveUriContent(string rawValue)
-    {
-        if (string.IsNullOrEmpty(rawValue))
-        {
-            return rawValue;
-        }
-
-        string trimmed = rawValue.Trim();
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
-            && (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query)))
-        {
-            var builder = new UriBuilder(uri);
-            if (!string.IsNullOrEmpty(uri.UserInfo))
-            {
-                builder.UserName = MaskedValue;
-                builder.Password = string.Empty;
-            }
-
-            if (!string.IsNullOrEmpty(uri.Query))
-            {
-                string maskedQuery = MaskQueryString(uri.Query);
-                string reconstructed = builder.Uri.GetComponents(UriComponents.AbsoluteUri & ~UriComponents.Query, UriFormat.UriEscaped);
-                if (!string.IsNullOrEmpty(maskedQuery))
-                {
-                    return reconstructed + maskedQuery;
-                }
-            }
-
-            return builder.Uri.AbsoluteUri;
-        }
-
-        return EmbeddedUserInfoRegex().Replace(rawValue, "${scheme}" + MaskedValue + "@");
-    }
+    public static string MaskSensitiveUriContent(string rawValue) => SecretMaskingHelper.MaskUrlCredentials(rawValue);
 
     /// <summary>
     /// [BuildMaskedSettings] モジュール設定セクションを再帰的に走査し、機密値をマスクしたシリアライズ可能な辞書へ変換します。
@@ -441,42 +372,4 @@ public static partial class ModuleStatusQueryService
 
         return true;
     }
-
-    private static string MaskQueryString(string query)
-    {
-        string body = query.StartsWith('?') ? query[1..] : query;
-        if (string.IsNullOrEmpty(body))
-        {
-            return string.Empty;
-        }
-
-        string[] pairs = body.Split('&');
-        var maskedPairs = new List<string>(pairs.Length);
-        foreach (string pair in pairs)
-        {
-            int eqIndex = pair.IndexOf('=');
-            if (eqIndex <= 0)
-            {
-                maskedPairs.Add(pair);
-                continue;
-            }
-
-            string rawKey = pair[..eqIndex];
-            string decodedKey = Uri.UnescapeDataString(rawKey.Replace('+', ' '));
-            string rawVal = pair[(eqIndex + 1)..];
-            if (IsSensitiveKey(decodedKey) && rawVal.Length > 0)
-            {
-                maskedPairs.Add($"{rawKey}={MaskedValue}");
-            }
-            else
-            {
-                maskedPairs.Add(pair);
-            }
-        }
-
-        return "?" + string.Join("&", maskedPairs);
-    }
-
-    [GeneratedRegex(@"(?<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)(?<userinfo>[^/\s@]+)@", RegexOptions.CultureInvariant)]
-    private static partial Regex EmbeddedUserInfoRegex();
 }

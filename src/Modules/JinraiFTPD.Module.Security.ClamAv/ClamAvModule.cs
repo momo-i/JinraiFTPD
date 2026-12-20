@@ -3,15 +3,15 @@
 // 機能概要   : ClamAV ウイルススキャン連携モジュールの IJinraiModule エントリポイントおよびヘルスチェック API 登録
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Globalization;
 using System.Reflection;
-using System.Security.Claims;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Contracts.Notifications;
+using JinraiFTPD.Contracts.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -49,8 +49,6 @@ public sealed class ClamAvModule : IJinraiModule
 
     /// <summary>ClamAV 疎通確認管理 API エンドポイントパス。</summary>
     public const string HealthEndpointPath = "/api/v1/modules/clamav/health";
-
-    private static readonly string[] AllowedHealthRoles = ["Auditor", "Operator", "SuperAdmin"];
 
     private readonly ILogger<ClamAvModule>? _logger;
     private ClamAvOptions? _configuredOptions;
@@ -130,13 +128,13 @@ public sealed class ClamAvModule : IJinraiModule
             ClamAvOptions options,
             CancellationToken ct) =>
         {
-            if (http.User.Identity?.IsAuthenticated != true)
+            ModuleEndpointAccessOutcome access = ModuleEndpointAuthorization.EvaluateReadOnlyAdminAccess(http.User);
+            if (access == ModuleEndpointAccessOutcome.Unauthenticated)
             {
                 return Results.StatusCode(StatusCodes.Status401Unauthorized);
             }
 
-            string? role = http.User.FindFirstValue(ClaimTypes.Role);
-            if (role is null || !AllowedHealthRoles.Contains(role, StringComparer.Ordinal))
+            if (access == ModuleEndpointAccessOutcome.Forbidden)
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }

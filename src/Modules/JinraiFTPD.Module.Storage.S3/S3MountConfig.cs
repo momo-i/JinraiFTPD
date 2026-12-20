@@ -3,12 +3,13 @@
 // 機能概要   : マウント単位の S3 構成 JSON のパース・モジュール既定値継承・妥当性検証・機密値マスキングを提供します。
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JinraiFTPD.Contracts.Security;
 using JinraiFTPD.Storage.Abstractions;
 
 namespace JinraiFTPD.Module.Storage.S3;
@@ -64,20 +65,10 @@ public sealed record S3ResolvedMountConfig(
 /// </summary>
 internal static partial class S3MountConfigParser
 {
-    private const string MaskedSecretValue = "********";
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
     };
-
-    private static readonly string[] SensitiveKeywords =
-    [
-        "secret",
-        "password",
-        "token",
-        "apikey",
-        "api_key",
-    ];
 
     /// <summary>
     /// [TryParseAndResolve] マウント構成 JSON とモジュール既定値から検証済みの接続構成を解決します。
@@ -207,19 +198,16 @@ internal static partial class S3MountConfigParser
 
         string sanitized = SensitiveJsonPairRegex().Replace(
             rootPathOrConfig,
-            m => $"{m.Groups["prefix"].Value}{MaskedSecretValue}{m.Groups["suffix"].Value}");
+            m => $"{m.Groups["prefix"].Value}{SecretMaskingHelper.MaskedSecretPlaceholder}{m.Groups["suffix"].Value}");
 
         if (!string.Equals(sanitized, rootPathOrConfig, StringComparison.Ordinal))
         {
             return sanitized;
         }
 
-        foreach (string kw in SensitiveKeywords)
+        if (SecretMaskingHelper.IsSensitiveKey(rootPathOrConfig))
         {
-            if (rootPathOrConfig.Contains(kw, StringComparison.OrdinalIgnoreCase))
-            {
-                return "[マスク済み不正構成]";
-            }
+            return "[マスク済み不正構成]";
         }
 
         return rootPathOrConfig;
@@ -247,17 +235,17 @@ internal static partial class S3MountConfigParser
 
             foreach (string key in incomingObj.Select(kv => kv.Key).ToArray())
             {
-                if (!IsSensitiveKey(key))
+                if (!IsSensitiveS3Key(key))
                 {
                     continue;
                 }
 
                 if (incomingObj[key] is JsonValue incomingVal &&
                     incomingVal.TryGetValue(out string? strVal) &&
-                    string.Equals(strVal, MaskedSecretValue, StringComparison.Ordinal))
+                    SecretMaskingHelper.IsMaskedPlaceholder(strVal))
                 {
                     string existingSecret = FindPropertyStringIgnoreCase(existingObj, key) ?? string.Empty;
-                    incomingObj[key] = existingSecret;
+                    incomingObj[key] = SecretMaskingHelper.ResolveUpdatedSecret(strVal, existingSecret);
                 }
             }
 
@@ -291,17 +279,17 @@ internal static partial class S3MountConfigParser
             foreach (string key in obj.Select(kv => kv.Key).ToArray())
             {
                 JsonNode? child = obj[key];
-                if (IsSensitiveKey(key))
+                if (IsSensitiveS3Key(key))
                 {
                     if (child is JsonValue val &&
                         val.TryGetValue(out string? strVal) &&
                         !string.IsNullOrEmpty(strVal))
                     {
-                        obj[key] = MaskedSecretValue;
+                        obj[key] = SecretMaskingHelper.MaskedSecretPlaceholder;
                     }
                     else if (child is not null && child is not JsonValue)
                     {
-                        obj[key] = MaskedSecretValue;
+                        obj[key] = SecretMaskingHelper.MaskedSecretPlaceholder;
                     }
                 }
                 else
@@ -319,18 +307,10 @@ internal static partial class S3MountConfigParser
         }
     }
 
-    private static bool IsSensitiveKey(string key)
-    {
-        foreach (string token in SensitiveKeywords)
-        {
-            if (key.Contains(token, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    // S3 の AccessKeyId は公開識別子として表示維持するため除外し、残りは共通の機密キー判定へ委譲する
+    private static bool IsSensitiveS3Key(string key) =>
+        !string.Equals(key, nameof(S3MountConfig.AccessKeyId), StringComparison.OrdinalIgnoreCase)
+        && SecretMaskingHelper.IsSensitiveKey(key);
 
     private static bool IsValidBucketName(string bucket)
     {

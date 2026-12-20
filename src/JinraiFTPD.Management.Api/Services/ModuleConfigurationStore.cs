@@ -3,7 +3,7 @@
 // 機能概要   : モジュール設定ファイル（modules.json）のアトミック永続化・シークレット保持・再起動要否差分管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Globalization;
@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using JinraiFTPD.Contracts.Security;
 
 namespace JinraiFTPD.Management.Api.Services;
 
@@ -497,7 +498,7 @@ public sealed class FileModuleConfigurationStore : IModuleConfigurationStore
 
             foreach (KeyValuePair<string, JsonNode?> kv in incomingObj)
             {
-                bool sensitive = parentSensitive || ModuleStatusQueryService.IsSensitiveKey(kv.Key);
+                bool sensitive = parentSensitive || SecretMaskingHelper.IsSensitiveKey(kv.Key);
                 JsonNode? existingChild = null;
                 existingObj?.TryGetPropertyValue(kv.Key, out existingChild);
                 result[kv.Key] = MergeJsonNodePreservingSecrets(kv.Value, existingChild, sensitive);
@@ -527,18 +528,20 @@ public sealed class FileModuleConfigurationStore : IModuleConfigurationStore
 
                 if (parentSensitive)
                 {
-                    if (string.Equals(incomingStr, ModuleStatusQueryService.MaskedValue, StringComparison.Ordinal))
+                    if (SecretMaskingHelper.IsMaskedPlaceholder(incomingStr))
                     {
-                        return existing is not null ? existing.DeepClone() : JsonValue.Create(string.Empty);
+                        return existing is not null && existingStr is null
+                            ? existing.DeepClone()
+                            : JsonValue.Create(SecretMaskingHelper.ResolveUpdatedSecret(incomingStr, existingStr));
                     }
 
-                    return JsonValue.Create(incomingStr);
+                    return JsonValue.Create(SecretMaskingHelper.ResolveUpdatedSecret(incomingStr, existingStr));
                 }
 
-                if (incomingStr.Contains(ModuleStatusQueryService.MaskedValue, StringComparison.Ordinal)
+                if (incomingStr.Contains(SecretMaskingHelper.MaskedSecretPlaceholder, StringComparison.Ordinal)
                     && !string.IsNullOrEmpty(existingStr))
                 {
-                    return JsonValue.Create(RestoreSecretInUrl(incomingStr, existingStr));
+                    return JsonValue.Create(SecretMaskingHelper.RestoreUrlCredentials(incomingStr, existingStr));
                 }
 
                 return JsonValue.Create(incomingStr);
@@ -548,115 +551,6 @@ public sealed class FileModuleConfigurationStore : IModuleConfigurationStore
         }
 
         return incoming.DeepClone();
-    }
-
-    private static string RestoreSecretInUrl(string incomingUrl, string existingUrl)
-    {
-        string trimmedIncoming = incomingUrl.Trim();
-        if (string.Equals(trimmedIncoming, ModuleStatusQueryService.MaskSensitiveUriContent(existingUrl), StringComparison.Ordinal))
-        {
-            return existingUrl;
-        }
-
-        if (Uri.TryCreate(trimmedIncoming, UriKind.Absolute, out Uri? inUri)
-            && Uri.TryCreate(existingUrl.Trim(), UriKind.Absolute, out Uri? exUri)
-            && string.Equals(inUri.Scheme, exUri.Scheme, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(inUri.Host, exUri.Host, StringComparison.OrdinalIgnoreCase)
-            && inUri.Port == exUri.Port
-            && string.Equals(inUri.AbsolutePath, exUri.AbsolutePath, StringComparison.Ordinal))
-        {
-            var builder = new UriBuilder(inUri);
-            if (!string.IsNullOrEmpty(exUri.UserInfo)
-                && inUri.UserInfo.Contains(ModuleStatusQueryService.MaskedValue, StringComparison.Ordinal))
-            {
-                int colonIndex = exUri.UserInfo.IndexOf(':');
-                if (colonIndex >= 0)
-                {
-                    builder.UserName = Uri.UnescapeDataString(exUri.UserInfo[..colonIndex]);
-                    builder.Password = Uri.UnescapeDataString(exUri.UserInfo[(colonIndex + 1)..]);
-                }
-                else
-                {
-                    builder.UserName = Uri.UnescapeDataString(exUri.UserInfo);
-                    builder.Password = string.Empty;
-                }
-            }
-
-            string restoredQuery = RestoreMaskedQueryParameters(inUri.Query, exUri.Query);
-            string basePart = builder.Uri.GetComponents(UriComponents.AbsoluteUri & ~UriComponents.Query, UriFormat.UriEscaped);
-            return string.IsNullOrEmpty(restoredQuery) ? basePart : basePart + restoredQuery;
-        }
-
-        return incomingUrl;
-    }
-
-    private static string RestoreMaskedQueryParameters(string incomingQuery, string existingQuery)
-    {
-        if (string.IsNullOrEmpty(incomingQuery))
-        {
-            return string.Empty;
-        }
-
-        var existingParams = ParseQueryParameters(existingQuery);
-        string body = incomingQuery.StartsWith('?') ? incomingQuery[1..] : incomingQuery;
-        if (string.IsNullOrEmpty(body))
-        {
-            return string.Empty;
-        }
-
-        string[] pairs = body.Split('&');
-        var restoredPairs = new List<string>(pairs.Length);
-        foreach (string pair in pairs)
-        {
-            int eqIndex = pair.IndexOf('=');
-            if (eqIndex <= 0)
-            {
-                restoredPairs.Add(pair);
-                continue;
-            }
-
-            string rawKey = pair[..eqIndex];
-            string decodedKey = Uri.UnescapeDataString(rawKey.Replace('+', ' '));
-            string rawVal = pair[(eqIndex + 1)..];
-
-            if (ModuleStatusQueryService.IsSensitiveKey(decodedKey)
-                && string.Equals(rawVal, ModuleStatusQueryService.MaskedValue, StringComparison.Ordinal)
-                && existingParams.TryGetValue(decodedKey, out string? oldRawVal))
-            {
-                restoredPairs.Add($"{rawKey}={oldRawVal}");
-            }
-            else
-            {
-                restoredPairs.Add(pair);
-            }
-        }
-
-        return "?" + string.Join("&", restoredPairs);
-    }
-
-    private static Dictionary<string, string> ParseQueryParameters(string query)
-    {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrEmpty(query))
-        {
-            return map;
-        }
-
-        string body = query.StartsWith('?') ? query[1..] : query;
-        foreach (string pair in body.Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int eqIndex = pair.IndexOf('=');
-            if (eqIndex <= 0)
-            {
-                continue;
-            }
-
-            string decodedKey = Uri.UnescapeDataString(pair[..eqIndex].Replace('+', ' '));
-            string rawVal = pair[(eqIndex + 1)..];
-            map[decodedKey] = rawVal;
-        }
-
-        return map;
     }
 
     private static IReadOnlyList<string> ComputeChangedTopLevelKeys(JsonObject previous, JsonObject current)

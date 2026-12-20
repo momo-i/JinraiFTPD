@@ -3,10 +3,9 @@
 // 機能概要   : モジュール設定更新リクエストの構文・依存関係・個別設定検証および永続化統括サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -236,28 +235,17 @@ public sealed class ModuleConfigurationService(
     private List<string> ValidateWithModule(string moduleId, JsonObject mergedSettings, bool enabled)
     {
         var errors = new List<string>();
-        IConfiguration moduleConfig = BuildConfigurationFromJsonObject(mergedSettings);
-
         IJinraiModule? instance = registry?.GetModuleInstance(moduleId);
-        if (instance is not null)
+        if (instance is null)
         {
-            IReadOnlyList<string> moduleErrors = instance.ValidateSettings(moduleConfig, enabled);
-            if (moduleErrors.Count > 0)
-            {
-                errors.AddRange(moduleErrors);
-            }
-
             return errors;
         }
 
-        // レジストリにステータスのみ登録された場合（単体テスト等）の組み込みモジュールフォールバック検証
-        if (string.Equals(moduleId, "jinrai.notifications.webhook", StringComparison.OrdinalIgnoreCase))
+        IConfiguration moduleConfig = BuildConfigurationFromJsonObject(mergedSettings);
+        IReadOnlyList<string> moduleErrors = instance.ValidateSettings(moduleConfig, enabled);
+        if (moduleErrors.Count > 0)
         {
-            ValidateFallbackWebhookSettings(moduleConfig, enabled, errors);
-        }
-        else if (string.Equals(moduleId, "jinrai.security.clamav", StringComparison.OrdinalIgnoreCase))
-        {
-            ValidateFallbackClamAvSettings(moduleConfig, errors);
+            errors.AddRange(moduleErrors);
         }
 
         return errors;
@@ -371,99 +359,6 @@ public sealed class ModuleConfigurationService(
                 if (errors.Count >= 10)
                 {
                     return;
-                }
-            }
-        }
-    }
-
-    private static void ValidateFallbackWebhookSettings(IConfiguration cfg, bool enabled, List<string> errors)
-    {
-        string? rawTimeout = cfg["TimeoutSeconds"];
-        if (!string.IsNullOrWhiteSpace(rawTimeout)
-            && (!int.TryParse(rawTimeout.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ts) || ts is < 1 or > 60))
-        {
-            errors.Add("TimeoutSeconds は 1〜60 の整数で指定してください。");
-        }
-
-        string? url = cfg["WebhookUrl"];
-        bool allowHttp = bool.TryParse(cfg["AllowInsecureHttp"], out bool parsedAllow) && parsedAllow;
-        if (enabled || !string.IsNullOrWhiteSpace(url))
-        {
-            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri))
-            {
-                errors.Add("WebhookUrl に有効な HTTP(S) URL を指定してください。");
-            }
-            else if (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && !allowHttp)
-            {
-                errors.Add("AllowInsecureHttp が false のため http:// URL は許可されていません。https:// を使用してください。");
-            }
-            else if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-                     && !string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
-            {
-                errors.Add("WebhookUrl のスキームは https:// または http:// のみ指定できます。");
-            }
-        }
-    }
-
-    private static void ValidateFallbackClamAvSettings(IConfiguration cfg, List<string> errors)
-    {
-        string? unixPath = cfg["UnixSocketPath"];
-        bool hasUnix = !string.IsNullOrWhiteSpace(unixPath);
-        if (hasUnix)
-        {
-            string trimmedSock = unixPath!.Trim();
-            if (trimmedSock.Contains('\0', StringComparison.Ordinal) || trimmedSock.Length > 256)
-            {
-                errors.Add("UnixSocketPath が不正です。");
-            }
-        }
-        else
-        {
-            string? host = cfg["Host"];
-            if (host is not null && (string.IsNullOrWhiteSpace(host) || host.Trim().Any(static c => char.IsWhiteSpace(c) || char.IsControl(c))))
-            {
-                errors.Add("Host が不正です。");
-            }
-
-            string? rawPort = cfg["Port"];
-            if (!string.IsNullOrWhiteSpace(rawPort)
-                && (!int.TryParse(rawPort.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65_535))
-            {
-                errors.Add("Port は 1〜65535 の整数で指定してください。");
-            }
-        }
-
-        string? rawTimeout = cfg["TimeoutSeconds"];
-        if (!string.IsNullOrWhiteSpace(rawTimeout)
-            && (!int.TryParse(rawTimeout.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeout) || timeout is < 1 or > 300))
-        {
-            errors.Add("TimeoutSeconds は 1〜300 の整数で指定してください。");
-        }
-
-        string? rawMaxSize = cfg["MaxScanSizeBytes"];
-        if (!string.IsNullOrWhiteSpace(rawMaxSize)
-            && (!long.TryParse(rawMaxSize.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long maxSize) || maxSize <= 0))
-        {
-            errors.Add("MaxScanSizeBytes は 1 以上の整数で指定してください。");
-        }
-
-        string? rawChunk = cfg["ChunkSizeBytes"];
-        if (!string.IsNullOrWhiteSpace(rawChunk)
-            && (!int.TryParse(rawChunk.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int chunk) || chunk is < 4096 or > 1_048_576))
-        {
-            errors.Add("ChunkSizeBytes は 4096〜1048576 の整数で指定してください。");
-        }
-
-        foreach (string policyKey in new[] { "FailurePolicy", "MaxScanSizePolicy" })
-        {
-            string? rawPolicy = cfg[policyKey];
-            if (!string.IsNullOrWhiteSpace(rawPolicy))
-            {
-                string trimmed = rawPolicy.Trim();
-                if (!string.Equals(trimmed, "FailClose", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(trimmed, "FailOpen", StringComparison.OrdinalIgnoreCase))
-                {
-                    errors.Add($"{policyKey} には FailClose または FailOpen を指定してください。");
                 }
             }
         }
