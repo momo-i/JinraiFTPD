@@ -3,7 +3,7 @@
 // 機能概要   : AWS SigV4 署名・S3 構成検証/マスク・モック S3 サーバー結合（全操作/マルチパート/VFS・IPC モジュール着脱）テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -30,14 +30,11 @@ using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host;
 using JinraiFTPD.Host.Modules;
 using JinraiFTPD.Infrastructure.Persistence;
-using JinraiFTPD.Infrastructure.Storage;
 using JinraiFTPD.Management.Api;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
-using JinraiFTPD.Management.Api.Services;
 using JinraiFTPD.Module.Storage.S3;
 using JinraiFTPD.Storage.Abstractions;
-using JinraiFTPD.Storage.Local;
 using JinraiFTPD.Vfs;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;

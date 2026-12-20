@@ -3,14 +3,11 @@
 // 機能概要   : 設定読み込み・トポロジカルソート依存解決・障害隔離・DI/エンドポイント登録を行うモジュールローダー
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using JinraiFTPD.Contracts.Modules;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace JinraiFTPD.Host.Modules;
 

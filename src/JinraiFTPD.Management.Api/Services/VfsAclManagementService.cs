@@ -3,13 +3,12 @@
 // 機能概要   : VFS マウント接続テストおよび ACL ルールの一覧・作成・編集・削除・重複検証・監査記録サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
-using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Infrastructure.Storage;

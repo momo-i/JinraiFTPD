@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Contracts（IJinraiModule / IFtpEventHook / INotificationChannel）の契約および既定実装検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using FluentAssertions;
@@ -11,7 +11,6 @@ using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Contracts.Notifications;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

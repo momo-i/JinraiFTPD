@@ -7,7 +7,6 @@
 // ============================================================================
 
 using JinraiFTPD.Contracts.Auth;
-using Microsoft.Extensions.Logging;
 
 namespace JinraiFTPD.Host.Auth;
 

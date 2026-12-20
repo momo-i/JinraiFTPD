@@ -3,7 +3,7 @@
 // 機能概要   : セキュリティ監査で検出・修正された脆弱性(RBAC / トラバーサル / DoS / ヘッダ / 例外露出 / XSS)の回帰テスト群
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Diagnostics;
@@ -21,7 +21,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api;

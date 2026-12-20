@@ -3,7 +3,7 @@
 // 機能概要   : SCR-041 初期ロード安全化・DNS-01 検証失敗時の構造化エラー詳細・診断ログ返却および誤切断抑止を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -13,7 +13,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using JinraiFTPD.Core;
 using JinraiFTPD.Desktop.Services;
 using JinraiFTPD.Desktop.ViewModels;
 using JinraiFTPD.Infrastructure.Auditing;

@@ -3,15 +3,13 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using JinraiFTPD.Core;
-using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
-using JinraiFTPD.Core.Security;
 
 namespace JinraiFTPD.Management.Api.Models;
 

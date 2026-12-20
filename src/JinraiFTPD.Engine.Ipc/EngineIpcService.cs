@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Buffers;
@@ -15,7 +15,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
-using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Hooks;

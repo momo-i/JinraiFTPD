@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Reflection;
@@ -16,7 +16,6 @@ using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
-using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;

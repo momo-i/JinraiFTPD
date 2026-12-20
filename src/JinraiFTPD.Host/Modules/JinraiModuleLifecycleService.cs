@@ -3,12 +3,10 @@
 // 機能概要   : ホスト起動時に依存順でモジュールを開始し、停止時に逆順で停止する HostedService
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using JinraiFTPD.Contracts.Modules;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 namespace JinraiFTPD.Host.Modules;
 

@@ -3,10 +3,9 @@
 // 機能概要   : Windows/Linux ネイティブAPIを用いてリパースポイント・シンボリックリンク越境を防止する安全なパス走査ナビゲーター
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using JinraiFTPD.Core;

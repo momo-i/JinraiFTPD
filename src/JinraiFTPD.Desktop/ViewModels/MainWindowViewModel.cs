@@ -3,11 +3,10 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.ObjectModel;
-using System.Reflection;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;

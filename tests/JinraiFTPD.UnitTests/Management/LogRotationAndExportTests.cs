@@ -3,7 +3,7 @@
 // 機能概要   : ログローテーション(保持日数・GZip 圧縮・連番衝突回避)・監査ログ CSV/JSON エクスポート・ログファイル一覧/ダウンロード API を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.IO.Compression;
@@ -18,7 +18,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Auditing;

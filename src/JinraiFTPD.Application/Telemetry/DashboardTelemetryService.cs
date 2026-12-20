@@ -3,12 +3,11 @@
 // 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
 using JinraiFTPD.Application.Auth;
 
 namespace JinraiFTPD.Application.Telemetry;

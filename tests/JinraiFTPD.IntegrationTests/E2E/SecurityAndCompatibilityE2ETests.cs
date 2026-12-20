@@ -3,7 +3,7 @@
 // 機能概要   : セキュリティ要件および FTP/FTPS 互換性に関する E2E テスト（ST/CT/UI 系列）
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Diagnostics;
@@ -19,7 +19,6 @@ using Microsoft.Extensions.DependencyInjection;
 using JinraiFTPD.Contracts.Ipc.V1;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Persistence;
-using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using ProtoErrorCode = JinraiFTPD.Contracts.Ipc.V1.ErrorCode;

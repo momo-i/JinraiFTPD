@@ -3,14 +3,13 @@
 // 機能概要   : SCR-042 管理者アカウント作成・パスワードポリシー・パスワード変更・削除保護・ロール日本語化を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;

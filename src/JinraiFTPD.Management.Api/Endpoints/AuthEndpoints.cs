@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の初期ブートストラップ、パスワード/TOTP/Passkey/公開鍵認証およびセッション管理エンドポイント定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -12,10 +12,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
-using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;

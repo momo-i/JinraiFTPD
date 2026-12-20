@@ -3,11 +3,10 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
-using System.Net.Sockets;
 using FluentValidation;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Notifications;

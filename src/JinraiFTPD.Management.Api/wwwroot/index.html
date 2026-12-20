@@ -11661,16 +11661,6 @@
     }
 
     /**
-     * [isAuditFailureResult] 監査ログの結果が失敗・拒否系であるかを判定します。
-     * @param {string} result - 結果文字列
-     * @returns {boolean} 失敗系の場合は true
-     */
-    function isAuditFailureResult(result) {
-      const upper = String(result || '').toUpperCase();
-      return upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
-    }
-
-    /**
      * [prettyFormatAuditDetailJson] DetailJson 文字列を整形して返します。
      * @param {string} raw - JSON 文字列
      * @returns {string} 整形済み JSON または元の文字列

@@ -3,12 +3,11 @@
 // 機能概要   : 拡張モジュールからの契約ベース通知（MalwareDetected 等）を既存コア通知基盤へ橋渡しするチャネル実装
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using JinraiFTPD.Contracts.Notifications;
 using JinraiFTPD.Core.Notifications;
-using Microsoft.Extensions.Logging;
 using ContractsNotificationEvent = JinraiFTPD.Contracts.Notifications.NotificationEvent;
 using CoreNotificationEvent = JinraiFTPD.Core.Notifications.NotificationEvent;
 

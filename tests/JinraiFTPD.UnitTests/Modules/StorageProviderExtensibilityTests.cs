@@ -3,7 +3,7 @@
 // 機能概要   : 外部モジュール対応ストレージプロバイダ基盤（Registry・Factory・管理 API・VFS/IPC 結合・一時ステージング管理）の単体・結合テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -32,7 +32,6 @@ using JinraiFTPD.Infrastructure.Storage;
 using JinraiFTPD.Management.Api;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
-using JinraiFTPD.Management.Api.Services;
 using JinraiFTPD.Storage.Abstractions;
 using JinraiFTPD.Storage.Local;
 using JinraiFTPD.Vfs;

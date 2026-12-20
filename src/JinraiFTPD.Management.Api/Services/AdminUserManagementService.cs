@@ -3,17 +3,15 @@
 // 機能概要   : 管理者アカウントの作成・パスワード変更・削除に関する検証・重複チェック・セッション失効・監査ログ記録サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
-using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
-using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;

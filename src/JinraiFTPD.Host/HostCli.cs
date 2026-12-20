@@ -3,12 +3,11 @@
 // 機能概要   : JinraiFTPD.Host.exe の CLI 引数パーサー・help/version 表示・--data-dir 解決・保守サブコマンド振り分け
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Data.Sqlite;
