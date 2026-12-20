@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -19,6 +19,7 @@ using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
@@ -33,6 +34,8 @@ using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
 using JinraiFTPD.Management.Api.Validation;
+using JinraiFTPD.Storage.Abstractions;
+using JinraiFTPD.Storage.Local;
 
 namespace JinraiFTPD.Management.Api.Endpoints;
 
@@ -98,8 +101,126 @@ public static class ManagementResourceEndpoints
                 return err;
 
             IJinraiModuleRegistry? registry = http.RequestServices.GetService<IJinraiModuleRegistry>();
-            IReadOnlyList<ModuleStatusItemResponse> modules = ModuleStatusQueryService.BuildModuleList(registry, configuration);
+            IModuleConfigurationStore? configStore = http.RequestServices.GetService<IModuleConfigurationStore>();
+            IReadOnlyList<ModuleStatusItemResponse> modules = ModuleStatusQueryService.BuildModuleList(registry, configuration, configStore);
             return Results.Ok(modules);
+        });
+
+        group.MapPut("/modules/{moduleId}", async (
+            string moduleId,
+            HttpContext http,
+            ModuleConfigurationService configService,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (http.User.Identity?.IsAuthenticated != true)
+            {
+                return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            }
+
+            string? role = http.User.FindFirstValue(ClaimTypes.Role);
+            if (!string.Equals(role, ManagementRbac.RoleSuperAdmin, StringComparison.Ordinal))
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MODULE_CONFIG_UPDATE",
+                    $"module:{moduleId}",
+                    "Denied",
+                    JsonSerializer.Serialize(new { reason = "SuperAdminRoleRequired" })), ct);
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            ModuleConfigurationUpdateRequest? req;
+            try
+            {
+                req = await http.Request.ReadFromJsonAsync<ModuleConfigurationUpdateRequest>(ct);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MODULE_CONFIG_UPDATE",
+                    $"module:{moduleId}",
+                    "Failed",
+                    JsonSerializer.Serialize(new { reason = "MalformedRequestJson" })), ct);
+                return Results.BadRequest(new
+                {
+                    error = "リクエスト JSON の形式が不正です。",
+                    errors = new[] { "リクエスト JSON の形式が不正です。" },
+                });
+            }
+
+            if (req is null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MODULE_CONFIG_UPDATE",
+                    $"module:{moduleId}",
+                    "Failed",
+                    JsonSerializer.Serialize(new { reason = "EmptyRequestBody" })), ct);
+                return Results.BadRequest(new
+                {
+                    error = "リクエストボディが空です。",
+                    errors = new[] { "リクエストボディが空です。" },
+                });
+            }
+
+            ModuleConfigUpdateResult result = await configService.UpdateAsync(moduleId, req, ct);
+            switch (result.Outcome)
+            {
+                case ModuleConfigUpdateOutcome.NotFound:
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "MODULE_CONFIG_UPDATE",
+                        $"module:{result.NormalizedModuleId}",
+                        "NotFound",
+                        JsonSerializer.Serialize(new { moduleId = result.NormalizedModuleId })), ct);
+                    return Results.NotFound(new { error = result.Errors[0], errors = result.Errors });
+
+                case ModuleConfigUpdateOutcome.ValidationFailed:
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "MODULE_CONFIG_UPDATE",
+                        $"module:{result.NormalizedModuleId}",
+                        "ValidationFailed",
+                        JsonSerializer.Serialize(new
+                        {
+                            moduleId = result.NormalizedModuleId,
+                            previousEnabled = result.PreviousEnabled,
+                            attemptedEnabled = result.ConfiguredEnabled,
+                            errorCount = result.Errors.Count,
+                        })), ct);
+                    return Results.BadRequest(new { error = result.Errors[0], errors = result.Errors });
+
+                default:
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "MODULE_CONFIG_UPDATE",
+                        $"module:{result.NormalizedModuleId}",
+                        "Success",
+                        JsonSerializer.Serialize(new
+                        {
+                            moduleId = result.NormalizedModuleId,
+                            previousEnabled = result.PreviousEnabled,
+                            configuredEnabled = result.ConfiguredEnabled,
+                            enabledChanged = result.PreviousEnabled != result.ConfiguredEnabled,
+                            changedKeys = result.ChangedKeys,
+                            restartRequired = result.RestartRequired,
+                        })), ct);
+                    return Results.Ok(result.Response);
+            }
         });
 
         // Maintenance mode (drain) & graceful shutdown (SuperAdmin only)
@@ -535,8 +656,8 @@ public static class ManagementResourceEndpoints
                     ? dbUser.Memo
                     : (!string.IsNullOrWhiteSpace(sess.Memo) ? sess.Memo : "NOT SET");
                 string userLevel = dbUser?.UserLevel ?? sess.UserLevel;
-                long dlTotal = dbUser?.DownloadedBytes ?? sess.InitialDownloadedBytes;
-                long ulTotal = dbUser?.UploadedBytes ?? sess.InitialUploadedBytes;
+                long dlTotal = dbUser?.DownloadedBytes ?? (sess.InitialDownloadedBytes + (live?.SessionDownloadBytes ?? 0));
+                long ulTotal = dbUser?.UploadedBytes ?? (sess.InitialUploadedBytes + (live?.SessionUploadBytes ?? 0));
 
                 int rateKbps = sess.BandwidthLimitBps > 0 ? (int)(sess.BandwidthLimitBps / 1024L) : 0;
                 if (dbUser is not null && (dbUser.DownloadSpeedLimitKbps > 0 || dbUser.UploadSpeedLimitKbps > 0))
@@ -946,19 +1067,65 @@ public static class ManagementResourceEndpoints
             return ToAdminOperationResult(res, _ => Results.NoContent());
         });
 
+        // Auth Providers (built-in local DB auth + external IFtpAuthProvider modules)
+        group.MapGet("/auth/providers", (HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            IFtpAuthProviderRegistry? authRegistry = http.RequestServices.GetService<IFtpAuthProviderRegistry>();
+            if (authRegistry is not null)
+            {
+                return Results.Ok(authRegistry.GetProviderDescriptors());
+            }
+
+            var descriptors = new List<FtpAuthProviderDescriptor>
+            {
+                new("local", "ローカル DB 認証", 100),
+            };
+            foreach (IFtpAuthProvider provider in http.RequestServices.GetServices<IFtpAuthProvider>())
+            {
+                if (provider is null) continue;
+                string id = (provider.ProviderId ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(id) || string.Equals(id, "local", StringComparison.OrdinalIgnoreCase)) continue;
+                string name = string.IsNullOrWhiteSpace(provider.DisplayName) ? id : provider.DisplayName.Trim();
+                descriptors.Add(new FtpAuthProviderDescriptor(id, name, provider.Priority));
+            }
+
+            return Results.Ok(descriptors
+                .OrderBy(d => d.Priority)
+                .ThenBy(d => d.ProviderId, StringComparer.Ordinal)
+                .ToArray());
+        });
+
+        // Storage Providers (available providers registered by Core + enabled Modules)
+        group.MapGet("/storage/providers", (HttpContext http, IStorageProviderRegistry storageRegistry) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(storageRegistry.GetRegisteredProviders());
+        });
+
         // Mounts (SuperAdmin only for writes)
-        group.MapGet("/mounts", async (HttpContext http, JinraiFtpdDbContext db, CancellationToken ct) =>
+        group.MapGet("/mounts", async (
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            IStorageProviderRegistry storageRegistry,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
             List<MountEntity> mounts = await db.Mounts.AsNoTracking().ToListAsync(ct);
-            return Results.Ok(mounts.Select(ToMountDto));
+            return Results.Ok(mounts.Select(m => ToMountDto(m, storageRegistry)));
         });
 
         group.MapPost("/mounts", async (
             MountUpsertRequest req,
             IValidator<MountUpsertRequest> validator,
+            IStorageProviderRegistry storageRegistry,
+            IAuditLogService audit,
             JinraiFtpdDbContext db,
             HttpContext http,
             CancellationToken ct) =>
@@ -966,16 +1133,40 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            string effectiveConfig = ResolveMountPhysicalConfig(req);
-            var val = await validator.ValidateAsync(req with { RootPathOrConfig = effectiveConfig }, ct);
+            string requestedProviderType = string.IsNullOrWhiteSpace(req.ProviderType)
+                ? LocalStorageProviderFactory.LocalProviderType
+                : InputSanitizer.TrimText(req.ProviderType);
+            storageRegistry.TryGetFactory(requestedProviderType, out IStorageProviderFactory? factory);
+
+            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
+            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+
+            string effectiveConfig = ResolveMountPhysicalConfig(req, factory);
+            if (factory is not null && existingMount is not null)
+            {
+                effectiveConfig = factory.MergeMaskedConfig(effectiveConfig, existingMount.ProviderConfigEnc);
+            }
+
+            var val = await validator.ValidateAsync(
+                req with { ProviderType = requestedProviderType, RootPathOrConfig = effectiveConfig },
+                ct);
             if (!val.IsValid)
             {
                 string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
                 return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
             }
 
+            if (factory is null)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"ストレージプロバイダ '{requestedProviderType}' は登録されていないか、対応モジュールが無効化されています。",
+                });
+            }
+
+            string canonicalProviderType = factory.ProviderType;
             if (req.CreateDirectoryIfNotExists &&
-                string.Equals(InputSanitizer.TrimText(req.ProviderType), "Local", StringComparison.Ordinal))
+                string.Equals(canonicalProviderType, LocalStorageProviderFactory.LocalProviderType, StringComparison.OrdinalIgnoreCase))
             {
                 if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError))
                 {
@@ -983,11 +1174,10 @@ public static class ManagementResourceEndpoints
                 }
             }
 
-            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
-            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+            string maskedConfig = factory.MaskConfigForDisplay(effectiveConfig);
             if (existingMount is not null)
             {
-                existingMount.ProviderType = InputSanitizer.TrimText(req.ProviderType);
+                existingMount.ProviderType = canonicalProviderType;
                 existingMount.ProviderConfigEnc = effectiveConfig;
                 existingMount.IsReadOnly = req.IsReadOnly;
                 existingMount.IsEnabled = req.IsEnabled;
@@ -1001,14 +1191,32 @@ public static class ManagementResourceEndpoints
                 existingMount.UploadSpeedLimitKbps = req.UploadSpeedLimitKbps;
                 existingMount.EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList;
                 await db.SaveChangesAsync(ct);
-                return Results.Ok(ToMountDto(existingMount));
+
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MOUNT_UPDATE",
+                    $"mount:{existingMount.VirtualPath}",
+                    "Success",
+                    JsonSerializer.Serialize(new
+                    {
+                        mountId = existingMount.Id,
+                        virtualPath = existingMount.VirtualPath,
+                        providerType = canonicalProviderType,
+                        config = maskedConfig,
+                        isReadOnly = existingMount.IsReadOnly,
+                        isEnabled = existingMount.IsEnabled,
+                    })), ct);
+
+                return Results.Ok(ToMountDto(existingMount, storageRegistry));
             }
 
             var entity = new MountEntity
             {
                 Id = Guid.CreateVersion7(),
-                VirtualPath = InputSanitizer.TrimText(req.VirtualPath),
-                ProviderType = InputSanitizer.TrimText(req.ProviderType),
+                VirtualPath = normalizedVPath,
+                ProviderType = canonicalProviderType,
                 ProviderConfigEnc = effectiveConfig,
                 IsReadOnly = req.IsReadOnly,
                 IsEnabled = req.IsEnabled,
@@ -1026,13 +1234,32 @@ public static class ManagementResourceEndpoints
             db.Mounts.Add(entity);
             await db.SaveChangesAsync(ct);
 
-            return Results.Created($"/api/v1/mounts/{entity.Id}", ToMountDto(entity));
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "MOUNT_CREATE",
+                $"mount:{entity.VirtualPath}",
+                "Success",
+                JsonSerializer.Serialize(new
+                {
+                    mountId = entity.Id,
+                    virtualPath = entity.VirtualPath,
+                    providerType = canonicalProviderType,
+                    config = maskedConfig,
+                    isReadOnly = entity.IsReadOnly,
+                    isEnabled = entity.IsEnabled,
+                })), ct);
+
+            return Results.Created($"/api/v1/mounts/{entity.Id}", ToMountDto(entity, storageRegistry));
         });
 
         group.MapPut("/mounts/{id:guid}", async (
             Guid id,
             MountUpsertRequest req,
             IValidator<MountUpsertRequest> validator,
+            IStorageProviderRegistry storageRegistry,
+            IAuditLogService audit,
             JinraiFtpdDbContext db,
             HttpContext http,
             CancellationToken ct) =>
@@ -1040,16 +1267,41 @@ public static class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            string effectiveConfig = ResolveMountPhysicalConfig(req);
-            var val = await validator.ValidateAsync(req with { RootPathOrConfig = effectiveConfig }, ct);
+            string requestedProviderType = string.IsNullOrWhiteSpace(req.ProviderType)
+                ? LocalStorageProviderFactory.LocalProviderType
+                : InputSanitizer.TrimText(req.ProviderType);
+            storageRegistry.TryGetFactory(requestedProviderType, out IStorageProviderFactory? factory);
+
+            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
+            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+            MountEntity? targetForMerge = existingMount ?? await db.Mounts.FirstOrDefaultAsync(m => m.Id == id, ct);
+
+            string effectiveConfig = ResolveMountPhysicalConfig(req, factory);
+            if (factory is not null && targetForMerge is not null)
+            {
+                effectiveConfig = factory.MergeMaskedConfig(effectiveConfig, targetForMerge.ProviderConfigEnc);
+            }
+
+            var val = await validator.ValidateAsync(
+                req with { ProviderType = requestedProviderType, RootPathOrConfig = effectiveConfig },
+                ct);
             if (!val.IsValid)
             {
                 string[] errors = val.Errors.Select(e => e.ErrorMessage).Distinct().ToArray();
                 return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
             }
 
+            if (factory is null)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"ストレージプロバイダ '{requestedProviderType}' は登録されていないか、対応モジュールが無効化されています。",
+                });
+            }
+
+            string canonicalProviderType = factory.ProviderType;
             if (req.CreateDirectoryIfNotExists &&
-                string.Equals(InputSanitizer.TrimText(req.ProviderType), "Local", StringComparison.Ordinal))
+                string.Equals(canonicalProviderType, LocalStorageProviderFactory.LocalProviderType, StringComparison.OrdinalIgnoreCase))
             {
                 if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError))
                 {
@@ -1057,11 +1309,10 @@ public static class ManagementResourceEndpoints
                 }
             }
 
-            string normalizedVPath = InputSanitizer.TrimText(req.VirtualPath);
-            MountEntity? existingMount = await db.Mounts.FirstOrDefaultAsync(m => m.VirtualPath == normalizedVPath, ct);
+            string maskedConfig = factory.MaskConfigForDisplay(effectiveConfig);
             if (existingMount is not null)
             {
-                existingMount.ProviderType = InputSanitizer.TrimText(req.ProviderType);
+                existingMount.ProviderType = canonicalProviderType;
                 existingMount.ProviderConfigEnc = effectiveConfig;
                 existingMount.IsReadOnly = req.IsReadOnly;
                 existingMount.IsEnabled = req.IsEnabled;
@@ -1075,15 +1326,33 @@ public static class ManagementResourceEndpoints
                 existingMount.UploadSpeedLimitKbps = req.UploadSpeedLimitKbps;
                 existingMount.EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList;
                 await db.SaveChangesAsync(ct);
-                return Results.Ok(ToMountDto(existingMount));
+
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "MOUNT_UPDATE",
+                    $"mount:{existingMount.VirtualPath}",
+                    "Success",
+                    JsonSerializer.Serialize(new
+                    {
+                        mountId = existingMount.Id,
+                        virtualPath = existingMount.VirtualPath,
+                        providerType = canonicalProviderType,
+                        config = maskedConfig,
+                        isReadOnly = existingMount.IsReadOnly,
+                        isEnabled = existingMount.IsEnabled,
+                    })), ct);
+
+                return Results.Ok(ToMountDto(existingMount, storageRegistry));
             }
 
             MountEntity? entity = await db.Mounts.FirstOrDefaultAsync(m => m.Id == id, ct);
             if (entity is null)
                 return Results.NotFound();
 
-            entity.VirtualPath = InputSanitizer.TrimText(req.VirtualPath);
-            entity.ProviderType = InputSanitizer.TrimText(req.ProviderType);
+            entity.VirtualPath = normalizedVPath;
+            entity.ProviderType = canonicalProviderType;
             entity.ProviderConfigEnc = effectiveConfig;
             entity.IsReadOnly = req.IsReadOnly;
             entity.IsEnabled = req.IsEnabled;
@@ -1098,15 +1367,36 @@ public static class ManagementResourceEndpoints
             entity.EnforceReadOnCwdAndList = req.EnforceReadOnCwdAndList;
             await db.SaveChangesAsync(ct);
 
-            return Results.Ok(ToMountDto(entity));
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Admin",
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "MOUNT_UPDATE",
+                $"mount:{entity.VirtualPath}",
+                "Success",
+                JsonSerializer.Serialize(new
+                {
+                    mountId = entity.Id,
+                    virtualPath = entity.VirtualPath,
+                    providerType = canonicalProviderType,
+                    config = maskedConfig,
+                    isReadOnly = entity.IsReadOnly,
+                    isEnabled = entity.IsEnabled,
+                })), ct);
+
+            return Results.Ok(ToMountDto(entity, storageRegistry));
         });
 
-        group.MapPost("/mounts/test-connection", (MountTestRequest req, VfsAclManagementService vfsAclMgmt, HttpContext http) =>
+        group.MapPost("/mounts/test-connection", async (
+            MountTestRequest req,
+            VfsAclManagementService vfsAclMgmt,
+            HttpContext http,
+            CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            return Results.Ok(vfsAclMgmt.TestMountConnection(req));
+            return Results.Ok(await vfsAclMgmt.TestMountConnectionAsync(req, ct));
         });
 
         group.MapDelete("/mounts/{id:guid}", async (Guid id, JinraiFtpdDbContext db, HttpContext http, CancellationToken ct) =>
@@ -3095,16 +3385,17 @@ public static class ManagementResourceEndpoints
     }
 
     /// <summary>
-    /// [ResolveMountPhysicalConfig] マウント登録・更新リクエストから物理パス構成文字列を解決します。
+    /// [ResolveMountPhysicalConfig] マウント登録・更新リクエストから物理パスまたはプロバイダ設定文字列を解決します。
     /// </summary>
     /// <param name="req">マウント登録・更新リクエスト。</param>
-    /// <returns>セミコロン区切りに正規化された物理パス構成文字列。</returns>
+    /// <param name="factory">解決されたプロバイダファクトリ（未登録時は null）。</param>
+    /// <returns>正規化された設定文字列。</returns>
     /// <remarks>
-    /// 注意点：<c>PhysicalPaths</c> が指定されている場合はそれを優先して結合し、未指定時は <c>RootPathOrConfig</c> をトリムして返します。
+    /// 注意点：複数パス対応プロバイダ（<c>Local</c> 等）で <c>PhysicalPaths</c> が指定されている場合はセミコロンで結合し、それ以外は <c>RootPathOrConfig</c> をトリムして返します。
     /// </remarks>
-    private static string ResolveMountPhysicalConfig(MountUpsertRequest req)
+    private static string ResolveMountPhysicalConfig(MountUpsertRequest req, IStorageProviderFactory? factory = null)
     {
-        if (req.PhysicalPaths is { Count: > 0 })
+        if ((factory is null || factory.SupportsMultiplePaths) && req.PhysicalPaths is { Count: > 0 })
         {
             return string.Join(';', req.PhysicalPaths.Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)));
         }
@@ -3116,13 +3407,24 @@ public static class ManagementResourceEndpoints
     /// [ToMountDto] マウントエンティティを API レスポンス用の DTO に変換します。
     /// </summary>
     /// <param name="m">変換元の <see cref="MountEntity"/>。</param>
+    /// <param name="storageRegistry">機密値マスキング用ファクトリを解決するレジストリ（任意）。</param>
     /// <returns>変換された <see cref="MountDto"/>。</returns>
     /// <remarks>
-    /// 注意点：<c>ProviderConfigEnc</c> はセミコロン区切りで分割され、空白要素を除外して <see cref="MountDto"/> に格納されます。
+    /// 注意点：<c>ProviderConfigEnc</c> は対応ファクトリの <see cref="IStorageProviderFactory.MaskConfigForDisplay"/> でマスクされた上で DTO へ格納されます。
     /// </remarks>
-    private static MountDto ToMountDto(MountEntity m)
+    private static MountDto ToMountDto(MountEntity m, IStorageProviderRegistry? storageRegistry = null)
     {
-        string[] paths = m.ProviderConfigEnc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        IStorageProviderFactory? factory = null;
+        storageRegistry?.TryGetFactory(m.ProviderType, out factory);
+
+        string displayConfig = factory is not null
+            ? factory.MaskConfigForDisplay(m.ProviderConfigEnc)
+            : m.ProviderConfigEnc;
+
+        string[] paths = factory is { SupportsMultiplePaths: false }
+            ? (string.IsNullOrWhiteSpace(displayConfig) ? Array.Empty<string>() : [displayConfig])
+            : displayConfig.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         return new MountDto(
             m.Id,
             m.VirtualPath,
@@ -3130,7 +3432,7 @@ public static class ManagementResourceEndpoints
             m.IsReadOnly,
             m.IsEnabled,
             m.CreatedAt,
-            m.ProviderConfigEnc,
+            displayConfig,
             paths,
             m.OwnerUserId,
             m.OwnerGroupId,

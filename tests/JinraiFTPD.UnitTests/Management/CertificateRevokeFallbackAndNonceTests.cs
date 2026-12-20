@@ -3,7 +3,7 @@
 // 機能概要   : 証明書失効時の自動フォールバック・再適用禁止・Replay-Nonce Base64Url 検証・リトライを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -16,7 +16,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Settings;
-using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;

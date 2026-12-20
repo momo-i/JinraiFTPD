@@ -3,7 +3,7 @@
 // 機能概要   : メンテナンスモード(ドレイン)・安全停止判定・グレースフル停止待機・管理 API 認可を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -19,10 +19,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
-using JinraiFTPD.Application.Storage;
 using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Ipc.V1;
 using JinraiFTPD.Core;
@@ -30,13 +28,11 @@ using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Host;
-using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Management.Api;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Vfs;
-using CoreErrorCode = JinraiFTPD.Core.ErrorCode;
 
 namespace JinraiFTPD.UnitTests.Management;
 

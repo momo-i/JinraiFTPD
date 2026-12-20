@@ -3,7 +3,7 @@
 // 機能概要   : Kestrel の IPC（Named Pipe / Unix Socket）および管理 API 用 HTTPS 待受設定を行う構成ヘルパー。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.IO.Pipes;
@@ -17,9 +17,7 @@ using System.Security.Principal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.AspNetCore.Server.Kestrel.Transport.NamedPipes;
-using Microsoft.Extensions.DependencyInjection;
 using JinraiFTPD.Management.Api.Services;
 
 namespace JinraiFTPD.Host;

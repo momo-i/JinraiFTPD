@@ -3,7 +3,7 @@
 // 機能概要   : StorageSizeHelper の容量単位換算・SCR-032 Quota管理・手動GCサマリー表示の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -11,7 +11,6 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using JinraiFTPD.Core;
-using JinraiFTPD.Desktop.Models;
 using JinraiFTPD.Desktop.Services;
 using JinraiFTPD.Desktop.ViewModels;
 

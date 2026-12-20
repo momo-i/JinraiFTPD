@@ -3,10 +3,9 @@
 // 機能概要   : 負荷・バックプレッシャー・障害復旧に関する E2E テスト（PT-001〜PT-005）
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
-using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;

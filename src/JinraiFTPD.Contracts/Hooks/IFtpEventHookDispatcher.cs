@@ -46,6 +46,15 @@ public interface IFtpEventHookDispatcher
     Task DispatchPostUploadAsync(FtpTransferContext ctx, CancellationToken ct = default);
 
     /// <summary>
+    /// [DispatchUploadVerifyAsync] アップロード確定（コミット）直前の内容検証フック群を優先順に実行します。
+    /// </summary>
+    /// <param name="ctx">検証対象のアップロードコンテキスト。</param>
+    /// <param name="ct">呼び出し元のキャンセルトークン。</param>
+    /// <returns>全フックが許可した場合は <see cref="HookResult.Ok"/>、拒否または FailClose 時は拒否結果。</returns>
+    Task<HookResult> DispatchUploadVerifyAsync(FtpUploadVerifyContext ctx, CancellationToken ct = default)
+        => Task.FromResult(HookResult.Ok());
+
+    /// <summary>
     /// [DispatchPreDeleteAsync] 削除実行前のフック群を優先順に実行します。
     /// </summary>
     /// <param name="ctx">削除対象パスコンテキスト。</param>

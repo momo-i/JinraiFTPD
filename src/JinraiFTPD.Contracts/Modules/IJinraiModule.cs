@@ -3,7 +3,7 @@
 // 機能概要   : モジュラーモノリス拡張機能が実装する共通モジュールライフサイクル契約インターフェース
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using Microsoft.AspNetCore.Routing;
@@ -53,6 +53,17 @@ public interface IJinraiModule
     /// 注意点：既定実装は <see cref="Task.CompletedTask"/> を返します。
     /// </remarks>
     Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// [ValidateSettings] モジュール設定更新 API からの入力値（型・範囲・必須項目）を事前検証します（任意）。
+    /// </summary>
+    /// <param name="moduleConfig">保存予定の設定セクション。</param>
+    /// <param name="enabled">更新後にモジュールを有効化するかどうか。</param>
+    /// <returns>検証エラーメッセージの一覧（問題がない場合は空配列）。</returns>
+    /// <remarks>
+    /// 注意点：既定実装は空配列を返します。モジュール固有の事前検証を行う場合のみオーバーライドします。
+    /// </remarks>
+    IReadOnlyList<string> ValidateSettings(IConfiguration moduleConfig, bool enabled) => [];
 
     /// <summary>
     /// [StopAsync] サーバー停止時の非同期クリーンアップ処理を実行します（任意）。

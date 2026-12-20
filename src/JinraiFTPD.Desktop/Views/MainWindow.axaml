@@ -1057,7 +1057,19 @@
                 <ListBox ItemsSource="{Binding Mounts}" SelectedItem="{Binding SelectedMount}" Height="320">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="svc:DesktopMount">
-                      <TextBlock Text="{Binding VirtualPath}" FontWeight="SemiBold" />
+                      <DockPanel LastChildFill="True">
+                        <Border DockPanel.Dock="Right"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                Padding="6,1"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="{Binding ProviderType}" FontSize="10" Foreground="#BAE6FD" FontWeight="SemiBold" />
+                        </Border>
+                        <TextBlock Text="{Binding VirtualPath}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
                 </ListBox>
@@ -1079,18 +1091,85 @@
                 <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasVfsDetailFeedback}">
                   <TextBlock Text="{Binding VfsDetailFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
                 </Border>
-                <TextBlock Text="物理的なパス(; 区切りで複数指定可):" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBox Grid.Column="0" Watermark="例: D:\document;E:\document;G:\wordfile\docs" Text="{Binding VfsPhysicalPathsText}" />
-                  <Button Grid.Column="1"
-                          Content="＋"
-                          Padding="10,4"
-                          FontWeight="Bold"
-                          ToolTip.Tip="サーバー上のフォルダを参照して追加"
-                          Command="{Binding OpenFolderBrowserCommand}"
-                          CommandParameter="VfsEditor"
+                <TextBlock Text="ストレージプロバイダ:" />
+                <ComboBox Width="260"
+                          ItemsSource="{Binding VfsProviderTypeOptions}"
+                          SelectedItem="{Binding VfsProviderType}"
                           IsEnabled="{Binding CanAdminister}" />
-                </Grid>
+                <Border Background="#78350F"
+                        BorderBrush="#F59E0B"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10,6"
+                        IsVisible="{Binding ShowVfsS3DisabledWarning}">
+                  <TextBlock Text="S3 モジュールが無効です。モジュール管理で有効化してサーバーを再起動してください。"
+                             Foreground="#FDE68A"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+                </Border>
+                <StackPanel Spacing="6" IsVisible="{Binding IsVfsProviderLocal}">
+                  <TextBlock Text="物理的なパス(; 区切りで複数指定可):" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox Grid.Column="0" Watermark="例: D:\document;E:\document;G:\wordfile\docs" Text="{Binding VfsPhysicalPathsText}" />
+                    <Button Grid.Column="1"
+                            Content="＋"
+                            Padding="10,4"
+                            FontWeight="Bold"
+                            ToolTip.Tip="サーバー上のフォルダを参照して追加"
+                            Command="{Binding OpenFolderBrowserCommand}"
+                            CommandParameter="VfsEditor"
+                            IsEnabled="{Binding CanAdminister}" />
+                  </Grid>
+                </StackPanel>
+                <Border BorderBrush="#334155"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10"
+                        Background="#0F172A"
+                        IsVisible="{Binding IsVfsProviderS3}">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="S3 互換ストレージ設定" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                      <TextBlock Grid.Row="0" Grid.Column="0" Text="Bucket (必須):" VerticalAlignment="Center" />
+                      <TextBox Grid.Row="0" Grid.Column="1" Watermark="例: my-ftp-bucket" Text="{Binding VfsS3Bucket}" />
+
+                      <TextBlock Grid.Row="1" Grid.Column="0" Text="Prefix (任意):" VerticalAlignment="Center" />
+                      <TextBox Grid.Row="1" Grid.Column="1" Watermark="例: ftp/team-a" Text="{Binding VfsS3Prefix}" />
+
+                      <TextBlock Grid.Row="2" Grid.Column="0" Text="Endpoint (任意):" VerticalAlignment="Center" />
+                      <TextBox Grid.Row="2" Grid.Column="1" Watermark="空欄時は S3 モジュール既定値を使用" Text="{Binding VfsS3Endpoint}" />
+
+                      <TextBlock Grid.Row="3" Grid.Column="0" Text="Region (任意):" VerticalAlignment="Center" />
+                      <TextBox Grid.Row="3" Grid.Column="1" Watermark="空欄時は S3 モジュール既定値を使用" Text="{Binding VfsS3Region}" />
+
+                      <TextBlock Grid.Row="4" Grid.Column="0" Text="AccessKeyId (任意):" VerticalAlignment="Center" />
+                      <TextBox Grid.Row="4" Grid.Column="1" Watermark="空欄時は S3 モジュール既定値を使用" Text="{Binding VfsS3AccessKeyId}" />
+
+                      <TextBlock Grid.Row="5" Grid.Column="0" Text="SecretAccessKey:" VerticalAlignment="Top" Margin="0,6,0,0" />
+                      <StackPanel Grid.Row="5" Grid.Column="1" Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasVfsS3ExistingSecret}">
+                          <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="999" Padding="8,1">
+                            <TextBlock Text="設定済み(変更時のみ入力)" Foreground="#86EFAC" FontSize="11" />
+                          </Border>
+                          <CheckBox Content="シークレットをクリア(モジュール既定値を使用)"
+                                    IsChecked="{Binding ClearVfsS3SecretAccessKey}"
+                                    Foreground="#FCA5A5"
+                                    FontSize="12" />
+                        </StackPanel>
+                        <TextBox PasswordChar="*"
+                                 Text="{Binding VfsS3SecretAccessKey}"
+                                 IsEnabled="{Binding CanTypeVfsS3Secret}"
+                                 Watermark="変更する場合のみ新しいシークレットを入力" />
+                      </StackPanel>
+
+                      <TextBlock Grid.Row="6" Grid.Column="0" Text="ForcePathStyle:" VerticalAlignment="Center" />
+                      <ComboBox Grid.Row="6" Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                ItemsSource="{Binding S3ForcePathStyleOptions}"
+                                SelectedItem="{Binding VfsS3ForcePathStyleChoice}" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
                 <StackPanel Orientation="Horizontal" Spacing="10">
                   <TextBox Width="260" Watermark="仮想的なパス (/document)" Text="{Binding VfsVirtualPath}" />
                   <CheckBox Content="読み取り専用" IsChecked="{Binding VfsIsReadOnly}" />
@@ -1162,8 +1241,18 @@
             <StackPanel Spacing="8">
               <TextBlock Text="{Binding MountWizardStep, StringFormat='仮想パス追加ウィザード (Step {0} / 2)'}" FontWeight="Bold" />
               <StackPanel Spacing="6" IsVisible="{Binding IsMountWizardStep1}">
-                <TextBlock Text="Step 1: 物理的なパスと仮想的なパスの指定" FontWeight="SemiBold" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Text="Step 1: ストレージプロバイダと対象パス・バケットの指定" FontWeight="SemiBold" />
+                <StackPanel Spacing="4">
+                  <TextBlock Text="ストレージプロバイダ:" />
+                  <ComboBox Width="260"
+                            ItemsSource="{Binding MountWizardProviderTypeOptions}"
+                            SelectedItem="{Binding MountWizardProviderType}" />
+                  <TextBlock Text="S3 互換ストレージを追加するにはモジュール管理で有効化してください"
+                             Foreground="#94A3B8"
+                             FontSize="12"
+                             IsVisible="{Binding ShowMountWizardS3Hint}" />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding IsMountWizardProviderLocal}">
                   <TextBox Grid.Column="0" Watermark="物理的なパス (例: D:\document;E:\document;G:\wordfile\docs)" Text="{Binding MountWizardPhysicalPaths}" />
                   <Button Grid.Column="1"
                           Content="＋"
@@ -1173,6 +1262,17 @@
                           Command="{Binding OpenFolderBrowserCommand}"
                           CommandParameter="MountWizard" />
                 </Grid>
+                <StackPanel Spacing="6" IsVisible="{Binding IsMountWizardProviderS3}">
+                  <TextBox Watermark="Bucket (必須・例: my-ftp-bucket)" Text="{Binding MountWizardS3Bucket}" />
+                  <TextBox Watermark="Prefix (任意・例: ftp/team-a)" Text="{Binding MountWizardS3Prefix}" />
+                  <TextBox Watermark="Endpoint (任意・空欄時はモジュール既定値を使用)" Text="{Binding MountWizardS3Endpoint}" />
+                  <TextBox Watermark="Region (任意・空欄時はモジュール既定値を使用)" Text="{Binding MountWizardS3Region}" />
+                  <TextBox Watermark="AccessKeyId (任意・空欄時はモジュール既定値を使用)" Text="{Binding MountWizardS3AccessKeyId}" />
+                  <TextBox PasswordChar="*" Watermark="SecretAccessKey (任意・空欄時はモジュール既定値を使用)" Text="{Binding MountWizardS3SecretAccessKey}" />
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding S3ForcePathStyleOptions}"
+                            SelectedItem="{Binding MountWizardS3ForcePathStyleChoice}" />
+                </StackPanel>
                 <TextBox Watermark="仮想的なパス (例: /document)" Text="{Binding MountWizardVirtualPath}" />
               </StackPanel>
               <StackPanel Spacing="6" IsVisible="{Binding IsMountWizardStep2}">
@@ -3824,12 +3924,35 @@
               <TextBlock Text="{Binding ModulesSummaryText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
               <Button Content="再読み込み"
                       Command="{Binding ReloadModulesCommand}"
-                      IsEnabled="{Binding !IsModulesLoading}"
+                      IsEnabled="{Binding CanReloadModules}"
                       Background="#0284C7"
                       Foreground="White" />
             </StackPanel>
           </DockPanel>
 
+          <Border Background="#78350F"
+                  BorderBrush="#F59E0B"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,8"
+                  IsVisible="{Binding HasModulesRestartRequired}">
+            <TextBlock Text="モジュール設定の変更が保存されています。変更を反映するには JinraiFTPD サーバーを再起動してください。"
+                       Foreground="#FDE68A"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#0F172A"
+                  BorderBrush="#334155"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,6"
+                  IsVisible="{Binding ShowModulesReadOnlyNotice}">
+            <TextBlock Text="モジュールの有効化および設定変更は最高管理者(SuperAdmin)のみ操作できます。"
+                       Foreground="#94A3B8"
+                       FontSize="12"
+                       TextWrapping="Wrap" />
+          </Border>
           <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasModulesError}">
             <TextBlock Text="{Binding ModulesErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
           </Border>
@@ -3874,15 +3997,27 @@
                           <TextBlock Text="{Binding Category}" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                       </StackPanel>
-                      <Border DockPanel.Dock="Right"
-                              HorizontalAlignment="Right"
-                              Background="{Binding StateBadgeBackground}"
-                              BorderBrush="{Binding StateBadgeBorder}"
-                              BorderThickness="1"
-                              CornerRadius="999"
-                              Padding="10,3">
-                        <TextBlock Text="{Binding StateDisplay}" Foreground="{Binding StateBadgeForeground}" FontSize="12" FontWeight="Bold" />
-                      </Border>
+                      <StackPanel DockPanel.Dock="Right"
+                                  Orientation="Horizontal"
+                                  Spacing="6"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Center">
+                        <Border Background="#78350F"
+                                BorderBrush="#F59E0B"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                Padding="8,3"
+                                IsVisible="{Binding ShowRestartRequiredBadge}">
+                          <TextBlock Text="{Binding RestartRequiredBadgeText}" Foreground="#FDE68A" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <Border Background="{Binding StateBadgeBackground}"
+                                BorderBrush="{Binding StateBadgeBorder}"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                Padding="10,3">
+                          <TextBlock Text="{Binding StateDisplay}" Foreground="{Binding StateBadgeForeground}" FontSize="12" FontWeight="Bold" />
+                        </Border>
+                      </StackPanel>
                     </DockPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -3909,6 +4044,431 @@
                                  FontSize="12"
                                  TextWrapping="Wrap" />
                     </Border>
+
+                    <StackPanel Spacing="6" IsVisible="{Binding IsClamAvModule}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Button Content="{Binding ClamAvHealthButtonText}"
+                                Command="{Binding TestClamAvHealthCommand}"
+                                IsEnabled="{Binding CanTestClamAvHealth}"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                        <TextBlock Text="モジュールを有効にすると接続テストを実行できます"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowClamAvHealthHint}" />
+                      </StackPanel>
+                      <Border Background="{Binding ClamAvHealthBannerBackground}"
+                              BorderBrush="{Binding ClamAvHealthBannerBorder}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasClamAvHealthResult}">
+                        <TextBlock Text="{Binding ClamAvHealthResultMessage}"
+                                   Foreground="{Binding ClamAvHealthBannerForeground}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6" IsVisible="{Binding IsLdapAuthModule}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Button Content="{Binding LdapHealthButtonText}"
+                                Command="{Binding TestLdapHealthCommand}"
+                                IsEnabled="{Binding CanTestLdapHealth}"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                        <TextBlock Text="モジュールを有効化して再起動すると接続テストを実行できます"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowLdapHealthHint}" />
+                      </StackPanel>
+                      <Border Background="{Binding LdapHealthBannerBackground}"
+                              BorderBrush="{Binding LdapHealthBannerBorder}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasLdapHealthResult}">
+                        <TextBlock Text="{Binding LdapHealthResultMessage}"
+                                   Foreground="{Binding LdapHealthBannerForeground}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="8" IsVisible="{Binding CanEdit}">
+                      <Button Content="{Binding EditToggleButtonText}"
+                              Command="{Binding ToggleEditCommand}"
+                              HorizontalAlignment="Left"
+                              Background="#1E293B"
+                              BorderBrush="#475569"
+                              BorderThickness="1"
+                              Foreground="#E2E8F0" />
+
+                      <Border Background="#020617"
+                              BorderBrush="#334155"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="12"
+                              IsVisible="{Binding IsEditing}">
+                        <StackPanel Spacing="10">
+                          <Border Background="#450A0A"
+                                  BorderBrush="#EF4444"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="10,6"
+                                  IsVisible="{Binding HasEditError}">
+                            <TextBlock Text="{Binding EditErrorMessage}"
+                                       Foreground="#FECACA"
+                                       FontSize="12"
+                                       TextWrapping="Wrap" />
+                          </Border>
+
+                          <CheckBox Content="モジュールを有効にする(次回起動時に反映)"
+                                    IsChecked="{Binding EditEnabled}"
+                                    FontWeight="SemiBold" />
+
+                          <!-- Webhook 通知モジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsNotificationsWebhookModule}">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="WebhookUrl" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditWebhookUrl}" Watermark="https://hooks.example.com/services/..." />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="SigningSecret" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <Border Background="#064E3B"
+                                        BorderBrush="#22C55E"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        IsVisible="{Binding HasExistingSigningSecret}">
+                                  <TextBlock Text="設定済み(変更時のみ入力)" Foreground="#86EFAC" FontSize="11" />
+                                </Border>
+                                <CheckBox Content="シークレットをクリア"
+                                          IsChecked="{Binding ClearSigningSecret}"
+                                          Foreground="#FCA5A5"
+                                          FontSize="12"
+                                          IsVisible="{Binding HasExistingSigningSecret}" />
+                              </StackPanel>
+                              <TextBox Text="{Binding EditSigningSecret}"
+                                       PasswordChar="*"
+                                       IsEnabled="{Binding CanTypeSigningSecret}"
+                                       Watermark="変更する場合のみ新しいシークレットを入力" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                              <TextBlock Text="通知イベント (Events)" FontSize="12" Foreground="#CBD5E1" />
+                              <WrapPanel Orientation="Horizontal">
+                                <CheckBox Content="PostLogin (ログイン)" IsChecked="{Binding EditEventPostLogin}" Margin="0,0,12,0" />
+                                <CheckBox Content="PostUpload (アップロード)" IsChecked="{Binding EditEventPostUpload}" Margin="0,0,12,0" />
+                                <CheckBox Content="PostDelete (削除)" IsChecked="{Binding EditEventPostDelete}" Margin="0,0,12,0" />
+                                <CheckBox Content="MalwareDetected (マルウェア検知)" IsChecked="{Binding EditEventMalwareDetected}" />
+                              </WrapPanel>
+                            </StackPanel>
+
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (1〜60 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditWebhookTimeoutSeconds}" />
+                            </StackPanel>
+
+                            <CheckBox Content="開発・検証用に平文 http:// を許可する(AllowInsecureHttp)"
+                                      IsChecked="{Binding EditAllowInsecureHttp}" />
+
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="ServerName (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditWebhookServerName}" Watermark="未指定時はサーバー既定名" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- ClamAV モジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsClamAvModule}">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Host" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvHost}" Watermark="127.0.0.1" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Port (1〜65535)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvPort}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UnixSocketPath (指定時は TCP より優先)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvUnixSocketPath}" Watermark="任意(例: /run/clamav/clamd.ctl)" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (1〜300 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvTimeoutSeconds}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="FailurePolicy" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding ClamAvFailurePolicyOptions}"
+                                        SelectedItem="{Binding EditClamAvFailurePolicy}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MaxScanSizeBytes (バイト)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="{Binding EditClamAvMaxScanSizeMibHint}" FontSize="11" Foreground="#94A3B8" />
+                              <TextBox Text="{Binding EditClamAvMaxScanSizeBytes}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MaxScanSizePolicy (上限超過時)" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding ClamAvFailurePolicyOptions}"
+                                        SelectedItem="{Binding EditClamAvMaxScanSizePolicy}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="ChunkSizeBytes (4096〜1048576)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditClamAvChunkSizeBytes}" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- S3 互換ストレージモジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsS3StorageModule}">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultEndpoint (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditS3DefaultEndpoint}" Watermark="https://s3.ap-northeast-1.amazonaws.com" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultRegion" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditS3DefaultRegion}" Watermark="us-east-1" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultAccessKeyId (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditS3DefaultAccessKeyId}" Watermark="IAM アクセスキー ID" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="DefaultSecretAccessKey (任意)" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <Border Background="#064E3B"
+                                        BorderBrush="#22C55E"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        IsVisible="{Binding HasExistingS3DefaultSecret}">
+                                  <TextBlock Text="設定済み(変更時のみ入力)" Foreground="#86EFAC" FontSize="11" />
+                                </Border>
+                                <CheckBox Content="シークレットをクリア"
+                                          IsChecked="{Binding ClearS3DefaultSecret}"
+                                          Foreground="#FCA5A5"
+                                          FontSize="12"
+                                          IsVisible="{Binding HasExistingS3DefaultSecret}" />
+                              </StackPanel>
+                              <TextBox Text="{Binding EditS3DefaultSecretAccessKey}"
+                                       PasswordChar="*"
+                                       IsEnabled="{Binding CanTypeS3DefaultSecret}"
+                                       Watermark="変更する場合のみ新しいシークレットを入力" />
+                            </StackPanel>
+                            <CheckBox Content="Path-Style URL を既定で有効にする (DefaultForcePathStyle)"
+                                      IsChecked="{Binding EditS3DefaultForcePathStyle}" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (5〜600 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditS3TimeoutSeconds}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MultipartThresholdBytes (バイト)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="{Binding EditS3MultipartThresholdMibHint}" FontSize="11" Foreground="#94A3B8" />
+                              <TextBox Text="{Binding EditS3MultipartThresholdBytes}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MultipartPartSizeBytes (最小 5 MiB 以上)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="{Binding EditS3MultipartPartSizeMibHint}" FontSize="11" Foreground="#94A3B8" />
+                              <TextBox Text="{Binding EditS3MultipartPartSizeBytes}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="MaxRenameObjects (ディレクトリ移動上限)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditS3MaxRenameObjects}" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- LDAP / Active Directory 認証モジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsLdapAuthModule}">
+                            <TextBlock Text="① 接続・TLS 設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,4,0,2" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Host (必須)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapHost}" Watermark="ldap.example.com" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="SecurityMode" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding LdapSecurityModeOptions}"
+                                        SelectedItem="{Binding EditLdapSecurityMode}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <Border Background="#451A03"
+                                    BorderBrush="#F59E0B"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,6"
+                                    IsVisible="{Binding ShowLdapPlainWarning}">
+                              <TextBlock Text="平文 LDAP はパスワードが暗号化されません。LDAPS または StartTLS の利用を強く推奨します。"
+                                         Foreground="#FDE68A"
+                                         FontSize="12"
+                                         TextWrapping="Wrap" />
+                            </Border>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Port (1〜65535)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapPort}" />
+                            </StackPanel>
+                            <CheckBox Content="自己署名証明書を許可 (AllowUntrustedCertificate)"
+                                      IsChecked="{Binding EditLdapAllowUntrustedCertificate}" />
+                            <Border Background="#451A03"
+                                    BorderBrush="#F59E0B"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,6"
+                                    IsVisible="{Binding ShowLdapUntrustedCertWarning}">
+                              <TextBlock Text="サーバー証明書の検証が無効化されます。テスト環境以外での利用は非推奨です。"
+                                         Foreground="#FDE68A"
+                                         FontSize="12"
+                                         TextWrapping="Wrap" />
+                            </Border>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (1〜120 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapTimeoutSeconds}" />
+                            </StackPanel>
+
+                            <TextBlock Text="② ディレクトリ検索・バインド設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="BaseDn (Search+Bind モード時は必須)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapBaseDn}" Watermark="dc=example,dc=com" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="BindDn (任意: サービスアカウント DN)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapBindDn}" Watermark="cn=readonly,dc=example,dc=com" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="BindPassword (任意)" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <Border Background="#064E3B"
+                                        BorderBrush="#22C55E"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        IsVisible="{Binding HasExistingLdapBindPassword}">
+                                  <TextBlock Text="設定済み(変更時のみ入力)" Foreground="#86EFAC" FontSize="11" />
+                                </Border>
+                                <CheckBox Content="パスワードをクリア"
+                                          IsChecked="{Binding ClearLdapBindPassword}"
+                                          Foreground="#FCA5A5"
+                                          FontSize="12"
+                                          IsVisible="{Binding HasExistingLdapBindPassword}" />
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapBindPassword}"
+                                       PasswordChar="*"
+                                       IsEnabled="{Binding CanTypeLdapBindPassword}"
+                                       Watermark="変更する場合のみ新しいパスワードを入力" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UserDnTemplate (任意: Direct Bind 用)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapUserDnTemplate}" Watermark="空欄時は Search+Bind モード (例: uid={username},ou=users,dc=example,dc=com)" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UserSearchFilter ({username} プレースホルダ必須)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapUserSearchFilter}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UserSearchScope" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding LdapSearchScopeOptions}"
+                                        SelectedItem="{Binding EditLdapUserSearchScope}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="SubjectIdAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapSubjectIdAttribute}" Watermark="entryUUID / objectGUID" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DisplayNameAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapDisplayNameAttribute}" Watermark="displayName" />
+                            </StackPanel>
+
+                            <TextBlock Text="③ グループ・権限マッピング" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupMemberOfAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupMemberOfAttribute}" Watermark="memberOf" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupSearchBaseDn (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupSearchBaseDn}" Watermark="空欄時は BaseDn を使用" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupSearchFilter (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupSearchFilter}" Watermark="(&amp;(objectClass=groupOfNames)(member={userDn}))" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupNameAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupNameAttribute}" Watermark="cn" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupMapping (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="1 行 1 件で「外部グループ名またはDN =&gt; JinraiFTPDグループ名」形式で入力してください" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                              <TextBox Text="{Binding EditLdapGroupMappingText}"
+                                       AcceptsReturn="True"
+                                       MinHeight="72"
+                                       FontFamily="Consolas, Courier New, monospace"
+                                       Watermark="CN=FTP Admins,OU=Groups,DC=example,DC=com =&gt; ftp-admins" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultGroup (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapDefaultGroup}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="RequiredGroups (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="1 行 1 グループで入力してください(指定時はいずれかへの所属が必須)" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                              <TextBox Text="{Binding EditLdapRequiredGroupsText}"
+                                       AcceptsReturn="True"
+                                       MinHeight="56"
+                                       FontFamily="Consolas, Courier New, monospace"
+                                       Watermark="ftp-users" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultUserLevel" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding LdapUserLevelOptions}"
+                                        SelectedItem="{Binding EditLdapDefaultUserLevel}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultHomeVirtualPath" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapDefaultHomeVirtualPath}" Watermark="/" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Priority (既定: 200 / ローカル認証 100 の後に評価)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapPriority}" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- 未知モジュール向け汎用 JSON 編集フォーム -->
+                          <StackPanel Spacing="4" IsVisible="{Binding IsGenericConfigurableModule}">
+                            <TextBlock Text="設定 JSON (Settings)" FontSize="12" Foreground="#CBD5E1" />
+                            <TextBlock Text="機密値が &quot;********&quot; の項目はそのまま送信すると既存のシークレットが保持されます。"
+                                       FontSize="11"
+                                       Foreground="#94A3B8"
+                                       TextWrapping="Wrap" />
+                            <TextBox Text="{Binding EditGenericSettingsJson}"
+                                     AcceptsReturn="True"
+                                     MinHeight="110"
+                                     TextWrapping="Wrap"
+                                     FontFamily="Consolas, Courier New, monospace"
+                                     FontSize="12" />
+                          </StackPanel>
+
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="{Binding SaveButtonText}"
+                                    Command="{Binding SaveEditCommand}"
+                                    IsEnabled="{Binding CanSaveEdit}"
+                                    Background="#0284C7"
+                                    Foreground="White" />
+                            <Button Content="キャンセル"
+                                    Command="{Binding CancelEditCommand}"
+                                    IsEnabled="{Binding !IsSaving}" />
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
 
                     <Expander Header="モジュール設定を表示(機密値はマスク済み)"
                               IsExpanded="False"

@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 定期自動バックアップ設定・80% 容量チェック・世代削除・サーバー内一覧ページング・選択リストアサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Globalization;
@@ -16,7 +16,6 @@ using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Notifications;
-using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Models;

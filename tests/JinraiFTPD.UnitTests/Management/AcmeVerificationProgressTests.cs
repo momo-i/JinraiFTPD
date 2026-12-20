@@ -3,7 +3,7 @@
 // 機能概要   : ACME バックグラウンド検証進捗サービス（180 秒上限・状態遷移・重複防止・クリア/キャンセル）と Desktop 遷移復帰・クリアを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -13,10 +13,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using JinraiFTPD.Desktop.Models;
 using JinraiFTPD.Desktop.Services;
 using JinraiFTPD.Desktop.ViewModels;
 using JinraiFTPD.Infrastructure.Auditing;

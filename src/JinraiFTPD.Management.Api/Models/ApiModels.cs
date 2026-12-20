@@ -3,15 +3,13 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using JinraiFTPD.Core;
-using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
-using JinraiFTPD.Core.Security;
 
 namespace JinraiFTPD.Management.Api.Models;
 
@@ -439,7 +437,7 @@ public sealed record MountUpsertRequest(
 /// <summary>
 /// [MountTestRequest] マウント先ストレージ接続テストリクエストレコードです。
 /// </summary>
-public sealed record MountTestRequest(string ProviderType, string RootPathOrConfig);
+public sealed record MountTestRequest(string ProviderType, string RootPathOrConfig, Guid? MountId = null);
 
 /// <summary>
 /// [MountTestResponse] マウント接続テスト結果を返すレスポンスレコードです。
@@ -1655,7 +1653,36 @@ public sealed record ModuleStatusItemResponse(
     IReadOnlyList<string> Dependencies,
     string State,
     string? ErrorMessage,
-    IReadOnlyDictionary<string, object?>? Settings);
+    IReadOnlyDictionary<string, object?>? Settings,
+    bool ConfiguredEnabled = false,
+    bool RestartRequired = false,
+    IReadOnlyDictionary<string, object?>? ConfiguredSettings = null);
+
+/// <summary>
+/// [ModuleConfigurationUpdateRequest] <c>PUT /api/v1/modules/{id}</c> へ送信するモジュール設定更新リクエスト DTO です。
+/// </summary>
+public sealed record ModuleConfigurationUpdateRequest(
+    bool Enabled,
+    JsonElement? Settings = null);
+
+/// <summary>
+/// [ModuleConfigurationUpdateResponse] <c>PUT /api/v1/modules/{id}</c> の更新後レスポンス DTO です。
+/// </summary>
+public sealed record ModuleConfigurationUpdateResponse(
+    string Id,
+    string Name,
+    string Version,
+    string Category,
+    string Description,
+    bool DefaultEnabled,
+    IReadOnlyList<string> Dependencies,
+    string State,
+    string? ErrorMessage,
+    IReadOnlyDictionary<string, object?>? Settings,
+    bool ConfiguredEnabled,
+    bool RestartRequired,
+    IReadOnlyDictionary<string, object?>? ConfiguredSettings,
+    string Message);
 
 
 

@@ -3,7 +3,7 @@
 // 機能概要   : HMAC-SHA256 署名付与および安全ログ対応の Webhook 通知チャネル実装
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -102,6 +102,11 @@ public sealed class WebhookNotificationChannel : INotificationChannel
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(notification);
+
+        if (!_options.IsEventEnabled(notification.EventType))
+        {
+            return NotificationSendResult.Ok();
+        }
 
         if (!WebhookNotificationOptions.TryValidateWebhookUri(
                 _options.WebhookUrl,

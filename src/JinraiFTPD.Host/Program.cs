@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -11,12 +11,9 @@ using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.Systemd;
 using Microsoft.Extensions.Hosting.WindowsServices;
-using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
@@ -24,6 +21,7 @@ using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Storage;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
+using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core.Configuration;
@@ -33,7 +31,11 @@ using JinraiFTPD.Core.Security;
 using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host;
+using JinraiFTPD.Host.Auth;
+using JinraiFTPD.Module.Auth.Ldap;
 using JinraiFTPD.Module.Notifications;
+using JinraiFTPD.Module.Security.ClamAv;
+using JinraiFTPD.Module.Storage.S3;
 using JinraiFTPD.Host.Modules;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.BackgroundServices;
@@ -364,6 +366,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
     builder.Services.AddSingleton<EngineRuntimeSettingsStore>();
     builder.Services.AddSingleton<IServerSettingsRuntimeNotifier>(sp => sp.GetRequiredService<EngineRuntimeSettingsStore>());
+    builder.Services.TryAddSingleton<IFtpAuthProviderRegistry, FtpAuthProviderRegistry>();
     builder.Services.AddSingleton<IUserAuthenticator, DbUserAuthenticator>();
     builder.Services.AddSingleton<IUserTransferStatsRecorder, DbUserTransferStatsRecorder>();
     builder.Services.AddSingleton<ISessionManager, InMemorySessionManager>();
@@ -371,6 +374,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IMountStorageAccessor, DbMountStorageAccessor>();
     builder.Services.AddScoped<IAuditLogService, AuditLogService>();
     builder.Services.AddSingleton<IFtpEventHookDispatcher, FtpEventHookDispatcher>();
+    builder.Services.AddSingleton<JinraiFTPD.Contracts.Notifications.INotificationChannel, CoreNotificationChannelBridge>();
 
     JinraiModuleLoadResult moduleLoadResult = JinraiModuleLoader.LoadAndConfigure(
         DiscoverBuiltInModules(),
@@ -378,6 +382,10 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         builder.Configuration);
     builder.Services.AddSingleton(moduleLoadResult);
     builder.Services.AddSingleton<IJinraiModuleRegistry>(moduleLoadResult.Registry);
+    builder.Services.AddSingleton<IModuleConfigurationStore>(sp => new FileModuleConfigurationStore(
+        dataModulesPath,
+        builder.Configuration,
+        sp.GetService<ILogger<FileModuleConfigurationStore>>()));
     builder.Services.AddHostedService<JinraiModuleLifecycleService>();
 
     builder.Services.AddHostedService<TempFileGarbageCollectorService>();
@@ -598,6 +606,9 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() =>
 [
     new NotificationsModule(),
+    new ClamAvModule(),
+    new S3StorageModule(),
+    new LdapModule(),
 ];
 
 /// <summary>

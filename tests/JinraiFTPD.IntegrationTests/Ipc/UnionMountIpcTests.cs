@@ -3,13 +3,12 @@
 // 機能概要   : Union マウントおよび未マウントルートの合成挙動に関する IPC 統合テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Security.Principal;
-using System.Text;
 using FluentAssertions;
 using Grpc.Core;
 using Grpc.Net.Client;

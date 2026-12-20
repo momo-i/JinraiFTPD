@@ -3,7 +3,7 @@
 // 機能概要   : ローカルファイルシステム上のマウントルートに対する安全な読み書き・一覧・移動・削除を提供するストレージプロバイダ実装
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Buffers;
@@ -16,31 +16,41 @@ using JinraiFTPD.Storage.Abstractions;
 namespace JinraiFTPD.Storage.Local;
 
 /// <summary>
-/// ローカルディスク上のマウントルート配下を SafeFileHandle ベースで安全に操作する <see cref="IStorageProvider"/> 実装クラスです。
+/// ローカルディスク上のマウントルート配下を SafeFileHandle ベースで安全に操作する <see cref="ILocalPathStorageProvider"/> 実装クラスです。
 /// </summary>
-public sealed class LocalStorageProvider : IStorageProvider, IDisposable
+public sealed class LocalStorageProvider : ILocalPathStorageProvider, IDisposable
 {
     private readonly SafeHandleNavigator _navigator;
+    private readonly string _mountRootPath;
 
     /// <summary>
-    /// [LocalStorageProvider] 指定されたナビゲーターを使用して <see cref="LocalStorageProvider"/> の新しいインスタンスを初期化します。
+    /// [LocalStorageProvider] 指定されたナビゲーターおよびマウントルートパスを使用して <see cref="LocalStorageProvider"/> の新しいインスタンスを初期化します。
     /// </summary>
     /// <param name="navigator">マウントルート配下の安全なハンドル解決を行うナビゲーター。</param>
+    /// <param name="mountRootPath">マウントルートディレクトリの絶対パス。</param>
     /// <remarks>
     /// 注意点：インスタンスの生成には <see cref="Create(string)"/> を使用してください。
     /// </remarks>
-    private LocalStorageProvider(SafeHandleNavigator navigator)
+    private LocalStorageProvider(SafeHandleNavigator navigator, string mountRootPath)
     {
         _navigator = navigator;
+        _mountRootPath = mountRootPath;
     }
 
-    public string ProviderName => "Local";
+    public string ProviderName => LocalStorageProviderFactory.LocalProviderType;
+
+    /// <inheritdoc />
+    public string MountRootPath => _mountRootPath;
 
     public StorageCapabilities Capabilities { get; } = new(
         SupportsAtomicRename: true,
         SupportsAppend: true,
         SupportsRandomWriteResume: true,
-        SupportsPosixPermissions: OperatingSystem.IsLinux());
+        SupportsPosixPermissions: OperatingSystem.IsLinux(),
+        SupportsDirectLocalPath: true,
+        SupportsDirectoryCreation: true,
+        SupportsRename: true,
+        IsReadOnly: false);
 
     /// <summary>
     /// [Create] 指定されたマウントルートパスを検証・オープンし、<see cref="LocalStorageProvider"/> を生成します。
@@ -58,7 +68,16 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
             return VfsResult<LocalStorageProvider>.Failure(navResult.ErrorCode, navResult.DebugMessage);
         }
 
-        return VfsResult<LocalStorageProvider>.Success(new LocalStorageProvider(navResult.Value));
+        return VfsResult<LocalStorageProvider>.Success(new LocalStorageProvider(navResult.Value, Path.GetFullPath(mountRootPath)));
+    }
+
+    /// <inheritdoc />
+    public Task<StorageConnectionTestResult> TestConnectionAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(Directory.Exists(_mountRootPath)
+            ? StorageConnectionTestResult.Ok($"接続テストに成功しました。ローカルパス({_mountRootPath})に到達可能です。")
+            : StorageConnectionTestResult.Fail($"接続テストに失敗しました。ローカルパス({_mountRootPath})が見つからないか到達できません。"));
     }
 
     /// <summary>
@@ -427,7 +446,13 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
             }
 
             return VfsResult<IStorageWriteHandle>.Success(
-                new LocalStorageWriteHandle(tempCreateResult.Value, tempRel, normalizedTarget, mode, initialOffset));
+                new LocalStorageWriteHandle(
+                    tempCreateResult.Value,
+                    tempRel,
+                    normalizedTarget,
+                    mode,
+                    initialOffset,
+                    _navigator.ResolvePhysicalPath(tempRel)));
         }
 
         if (existingTarget.ErrorCode == ErrorCode.AccessDenied)
@@ -451,7 +476,13 @@ public sealed class LocalStorageProvider : IStorageProvider, IDisposable
         }
 
         return VfsResult<IStorageWriteHandle>.Success(
-            new LocalStorageWriteHandle(newTempResult.Value, tempRel, normalizedTarget, mode, 0));
+            new LocalStorageWriteHandle(
+                newTempResult.Value,
+                tempRel,
+                normalizedTarget,
+                mode,
+                0,
+                _navigator.ResolvePhysicalPath(tempRel)));
     }
 
     /// <summary>

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -12,6 +12,7 @@ using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using JinraiFTPD.Core;
 
 namespace JinraiFTPD.Desktop.Services;
@@ -190,6 +191,15 @@ public sealed record DesktopMount(
     bool EnforceReadOnCwdAndList = false);
 
 /// <summary>
+/// 利用可能なストレージプロバイダ概要（GET /api/v1/storage/providers）を表すレコードです。
+/// </summary>
+public sealed record DesktopStorageProvider(
+    string ProviderType,
+    string DisplayName,
+    string Description,
+    bool SupportsMultiplePaths);
+
+/// <summary>
 /// マウントポイントの作成・更新リクエスト用ペイロードを表すレコードです。
 /// </summary>
 public sealed record DesktopMountUpsert(
@@ -206,7 +216,8 @@ public sealed record DesktopMountUpsert(
     int DownloadSpeedLimitKbps,
     int UploadSpeedLimitKbps,
     bool EnforceReadOnCwdAndList,
-    bool CreateDirectoryIfNotExists = false);
+    bool CreateDirectoryIfNotExists = false,
+    string ProviderType = "Local");
 
 /// <summary>
 /// 仮想パスに対する ACL エントリ情報を表すレコードです。
@@ -971,7 +982,58 @@ public sealed record DesktopModuleStatusItem(
     IReadOnlyList<string> Dependencies,
     string State,
     string? ErrorMessage,
-    JsonElement? Settings);
+    JsonElement? Settings,
+    bool ConfiguredEnabled = false,
+    bool RestartRequired = false,
+    JsonElement? ConfiguredSettings = null);
+
+/// <summary>
+/// <c>PUT /api/v1/modules/{id}</c> へ送信する Desktop 用モジュール設定更新リクエスト DTO です。
+/// </summary>
+public sealed record DesktopModuleUpdateRequest(
+    [property: JsonPropertyName("enabled")] bool Enabled,
+    [property: JsonPropertyName("settings")] Dictionary<string, object?>? Settings = null);
+
+/// <summary>
+/// <c>PUT /api/v1/modules/{id}</c> の応答 Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopModuleUpdateResult(
+    string Id,
+    string Name,
+    string Version,
+    string Category,
+    string Description,
+    bool DefaultEnabled,
+    IReadOnlyList<string> Dependencies,
+    string State,
+    string? ErrorMessage,
+    JsonElement? Settings,
+    bool ConfiguredEnabled,
+    bool RestartRequired,
+    JsonElement? ConfiguredSettings,
+    string Message);
+
+/// <summary>
+/// ClamAV モジュール疎通確認 API（<c>GET /api/v1/modules/clamav/health</c>）の応答 DTO です。
+/// </summary>
+public sealed record DesktopClamAvHealthResult(
+    bool Reachable,
+    string? Version,
+    string EndpointType,
+    string FailurePolicy,
+    long MaxScanSizeBytes);
+
+/// <summary>
+/// LDAP モジュール疎通確認 API（<c>GET /api/v1/modules/ldap/health</c>）の応答 DTO です。
+/// </summary>
+public sealed record DesktopLdapHealthResult(
+    bool Reachable,
+    string SecurityMode,
+    string Endpoint,
+    bool BindSucceeded,
+    bool BaseDnChecked,
+    long LatencyMs,
+    string Message);
 
 /// <summary>
 /// JinraiFTPD 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
@@ -2241,6 +2303,14 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
+    /// [GetStorageProvidersAsync] サーバーへ登録されている利用可能ストレージプロバイダ一覧（<c>GET /api/v1/storage/providers</c>）を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>利用可能ストレージプロバイダ概要の読み取り専用リスト。</returns>
+    public async Task<IReadOnlyList<DesktopStorageProvider>> GetStorageProvidersAsync(CancellationToken ct = default) =>
+        await httpClient.GetFromJsonAsync<List<DesktopStorageProvider>>("/api/v1/storage/providers", ct) ?? [];
+
+    /// <summary>
     /// [GetMountsAsync] 登録されている仮想マウントポイントの一覧を取得します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
@@ -2279,17 +2349,24 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>作成されたマウント情報。失敗時は null を返し、LastErrorMessage に詳細を設定します。</returns>
     /// <remarks>
-    /// 注意点：RootPathOrConfig はセミコロン区切りで複数物理パスに分割して送信されます。
+    /// 注意点：Local プロバイダでは RootPathOrConfig をセミコロン区切りで分割送信し、それ以外では構成文字列をそのまま送信します。
     /// </remarks>
     public async Task<DesktopMount?> CreateMountDetailedAsync(DesktopMountUpsert req, CancellationToken ct = default)
     {
         LastErrorMessage = null;
-        string[] paths = req.RootPathOrConfig.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        LastErrorMessages = [];
+        string providerType = string.IsNullOrWhiteSpace(req.ProviderType) ? "Local" : req.ProviderType.Trim();
+        bool isLocal = string.Equals(providerType, "Local", StringComparison.OrdinalIgnoreCase);
+        string[] paths = isLocal
+            ? req.RootPathOrConfig.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        string effectiveConfig = isLocal ? string.Join(';', paths) : req.RootPathOrConfig;
+
         HttpResponseMessage resp = await httpClient.PostAsJsonAsync("/api/v1/mounts", new
         {
             virtualPath = req.VirtualPath,
-            providerType = "Local",
-            rootPathOrConfig = string.Join(';', paths),
+            providerType,
+            rootPathOrConfig = effectiveConfig,
             physicalPaths = paths,
             isReadOnly = req.IsReadOnly,
             isEnabled = req.IsEnabled,
@@ -2302,11 +2379,13 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             downloadSpeedLimitKbps = req.DownloadSpeedLimitKbps,
             uploadSpeedLimitKbps = req.UploadSpeedLimitKbps,
             enforceReadOnCwdAndList = req.EnforceReadOnCwdAndList,
-            createDirectoryIfNotExists = req.CreateDirectoryIfNotExists,
+            createDirectoryIfNotExists = isLocal && req.CreateDirectoryIfNotExists,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
-            LastErrorMessage = await ReadErrorMessageAsync(resp, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
             return null;
         }
         return await resp.Content.ReadFromJsonAsync<DesktopMount>(ct);
@@ -2326,12 +2405,18 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     {
         LastErrorMessage = null;
         LastErrorMessages = [];
-        string[] paths = req.RootPathOrConfig.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string providerType = string.IsNullOrWhiteSpace(req.ProviderType) ? "Local" : req.ProviderType.Trim();
+        bool isLocal = string.Equals(providerType, "Local", StringComparison.OrdinalIgnoreCase);
+        string[] paths = isLocal
+            ? req.RootPathOrConfig.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        string effectiveConfig = isLocal ? string.Join(';', paths) : req.RootPathOrConfig;
+
         HttpResponseMessage resp = await httpClient.PutAsJsonAsync($"/api/v1/mounts/{mountId}", new
         {
             virtualPath = req.VirtualPath,
-            providerType = "Local",
-            rootPathOrConfig = string.Join(';', paths),
+            providerType,
+            rootPathOrConfig = effectiveConfig,
             physicalPaths = paths,
             isReadOnly = req.IsReadOnly,
             isEnabled = req.IsEnabled,
@@ -2344,7 +2429,7 @@ public sealed class ManagementApiClient(HttpClient httpClient)
             downloadSpeedLimitKbps = req.DownloadSpeedLimitKbps,
             uploadSpeedLimitKbps = req.UploadSpeedLimitKbps,
             enforceReadOnCwdAndList = req.EnforceReadOnCwdAndList,
-            createDirectoryIfNotExists = req.CreateDirectoryIfNotExists,
+            createDirectoryIfNotExists = isLocal && req.CreateDirectoryIfNotExists,
         }, ct);
         if (!resp.IsSuccessStatusCode)
         {
@@ -2357,20 +2442,25 @@ public sealed class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// [TestMountConnectionDetailedAsync] 指定された物理パスの接続・到達可能性テストを実行し、構造化結果と日本語メッセージを返します。
+    /// [TestMountConnectionDetailedAsync] 指定されたプロバイダ設定または物理パスの接続テストを実行し、構造化結果と日本語メッセージを返します。
     /// </summary>
-    /// <param name="rootPathOrConfig">検証対象の物理パス文字列。</param>
+    /// <param name="rootPathOrConfig">検証対象の物理パス文字列または設定 JSON。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="providerType">ストレージプロバイダ種別（既定値：<c>Local</c>）。</param>
+    /// <param name="mountId">既存マウントの設定を引き継いで接続テストする場合の対象マウント ID（任意）。</param>
     /// <returns>成功フラグとメッセージを含む <see cref="DesktopMountTestResult"/>。</returns>
     public async Task<DesktopMountTestResult> TestMountConnectionDetailedAsync(
         string rootPathOrConfig,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string providerType = "Local",
+        Guid? mountId = null)
     {
         LastErrorMessage = null;
         LastErrorMessages = [];
+        string effectiveType = string.IsNullOrWhiteSpace(providerType) ? "Local" : providerType.Trim();
         HttpResponseMessage resp = await httpClient.PostAsJsonAsync(
             "/api/v1/mounts/test-connection",
-            new { providerType = "Local", rootPathOrConfig },
+            new { providerType = effectiveType, rootPathOrConfig, mountId },
             ct);
         string body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
@@ -4543,6 +4633,81 @@ public sealed class ManagementApiClient(HttpClient httpClient)
 
         List<DesktopModuleStatusItem>? items = await resp.Content.ReadFromJsonAsync<List<DesktopModuleStatusItem>>(s_jsonOpts, ct);
         return items ?? [];
+    }
+
+    /// <summary>
+    /// [GetClamAvHealthAsync] ClamAV (<c>clamd</c>) 疎通確認エンドポイントを管理 API から呼び出します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>疎通確認結果。HTTP エラー時は <see langword="null"/>。</returns>
+    public async Task<DesktopClamAvHealthResult?> GetClamAvHealthAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/modules/clamav/health", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopClamAvHealthResult>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [GetLdapHealthAsync] LDAP 疎通確認エンドポイント（<c>GET /api/v1/modules/ldap/health</c>）を管理 API から呼び出します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>疎通確認結果。HTTP エラー時は <see langword="null"/>。</returns>
+    public async Task<DesktopLdapHealthResult?> GetLdapHealthAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/modules/ldap/health", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopLdapHealthResult>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [UpdateModuleAsync] 指定モジュールの有効化状態および設定（<c>PUT /api/v1/modules/{id}</c>）を管理 API へ保存します。
+    /// </summary>
+    /// <param name="moduleId">対象モジュール識別子。</param>
+    /// <param name="request">有効化状態および設定値を含む更新リクエスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新後のモジュール状態。失敗時は <see langword="null"/>。</returns>
+    public async Task<DesktopModuleUpdateResult?> UpdateModuleAsync(
+        string moduleId,
+        DesktopModuleUpdateRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        string path = $"/api/v1/modules/{Uri.EscapeDataString(moduleId.Trim())}";
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.PutAsJsonAsync(path, request, s_jsonOpts, ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopModuleUpdateResult>(s_jsonOpts, ct);
     }
 
     /// <summary>ブートストラップ状態 API のレスポンスデシリアライズ用内部レコードです。</summary>

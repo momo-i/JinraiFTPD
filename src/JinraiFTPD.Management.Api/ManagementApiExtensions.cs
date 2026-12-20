@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using FluentValidation;
@@ -15,12 +15,15 @@ using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Auditing;
+using JinraiFTPD.Infrastructure.Storage;
 using JinraiFTPD.Management.Api.Auth;
 using JinraiFTPD.Management.Api.Endpoints;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
 using JinraiFTPD.Management.Api.Validation;
+using JinraiFTPD.Storage.Abstractions;
+using JinraiFTPD.Storage.Local;
 
 namespace JinraiFTPD.Management.Api;
 
@@ -82,6 +85,20 @@ public static class ManagementApiExtensions
         services.AddScoped<AutoBackupService>();
         services.AddHostedService<AutoBackupSchedulerHostedService>();
         services.TryAddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStorageProviderFactory, LocalStorageProviderFactory>());
+        services.TryAddSingleton<IStorageProviderRegistry, StorageProviderRegistry>();
+        services.TryAddSingleton<IModuleConfigurationStore>(sp =>
+        {
+            ManagementHostRuntimeInfo? runtimeInfo = sp.GetService<ManagementHostRuntimeInfo>();
+            string filePath = runtimeInfo is not null && !string.IsNullOrWhiteSpace(runtimeInfo.DataDirectory)
+                ? Path.Combine(runtimeInfo.DataDirectory, "modules.json")
+                : Path.Combine(AppContext.BaseDirectory, "data", "modules.json");
+            return new FileModuleConfigurationStore(
+                filePath,
+                sp.GetRequiredService<IConfiguration>(),
+                sp.GetService<ILogger<FileModuleConfigurationStore>>());
+        });
+        services.TryAddSingleton<ModuleConfigurationService>();
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();

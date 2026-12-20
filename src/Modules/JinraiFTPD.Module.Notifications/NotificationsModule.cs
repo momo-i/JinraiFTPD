@@ -3,9 +3,10 @@
 // 機能概要   : JinraiFTPD 公式リファレンスモジュール（Webhook 通知）の IJinraiModule エントリポイント
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-18
 // ============================================================================
 
+using System.Globalization;
 using System.Reflection;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
@@ -122,6 +123,56 @@ public sealed class NotificationsModule : IJinraiModule
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// [ValidateSettings] 管理 API からの設定更新時に <c>WebhookUrl</c>・<c>TimeoutSeconds</c> 等の妥当性を事前検証します。
+    /// </summary>
+    /// <param name="moduleConfig">保存予定の設定セクション。</param>
+    /// <param name="enabled">更新後の有効化フラグ。</param>
+    /// <returns>検証エラー一覧（妥当な場合は空配列）。</returns>
+    public IReadOnlyList<string> ValidateSettings(IConfiguration moduleConfig, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(moduleConfig);
+
+        var errors = new List<string>();
+        string? rawTimeout = moduleConfig["TimeoutSeconds"];
+        if (!string.IsNullOrWhiteSpace(rawTimeout)
+            && (!int.TryParse(rawTimeout.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeoutSeconds)
+                || timeoutSeconds < WebhookNotificationOptions.MinTimeoutSeconds
+                || timeoutSeconds > WebhookNotificationOptions.MaxTimeoutSeconds))
+        {
+            errors.Add($"TimeoutSeconds は {WebhookNotificationOptions.MinTimeoutSeconds}〜{WebhookNotificationOptions.MaxTimeoutSeconds} の整数で指定してください。");
+        }
+
+        string? rawInsecure = moduleConfig["AllowInsecureHttp"];
+        if (!string.IsNullOrWhiteSpace(rawInsecure) && !bool.TryParse(rawInsecure.Trim(), out _))
+        {
+            errors.Add("AllowInsecureHttp は真偽値(true/false)で指定してください。");
+        }
+
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+
+        var options = new WebhookNotificationOptions();
+        try
+        {
+            moduleConfig.Bind(options);
+        }
+        catch (Exception ex)
+        {
+            return [$"設定値の型が不正です: {ex.Message}"];
+        }
+
+        if ((enabled || !string.IsNullOrWhiteSpace(options.WebhookUrl))
+            && !WebhookNotificationOptions.TryValidateWebhookUri(options.WebhookUrl, options.AllowInsecureHttp, out _, out string? uriError))
+        {
+            errors.Add($"WebhookUrl の指定が不正です: {uriError}");
+        }
+
+        return errors;
     }
 
     /// <summary>

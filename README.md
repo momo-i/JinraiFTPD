@@ -35,10 +35,13 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
   - CLI サービス管理コマンド（`service install / uninstall / start / stop / status`）および Desktop GUI からのサービス登録（UAC / `pkexec`）
-- **拡張モジュール基盤（モジュラーモノリス / v1.1.0）**
+- **拡張モジュール基盤（モジュラーモノリス / v1.2.0）**
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（FTP ログイン・アップロード・削除イベントの HMAC-SHA256 署名付き Webhook 通知）
-  - 管理 API `GET /api/v1/modules`（機密値自動マスキング）および Web / Desktop 管理 UI「モジュール管理」画面での稼働状態可視化
+  - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
+  - ストレージ拡張モジュール `JinraiFTPD.Module.Storage.S3`（Amazon S3 / MinIO / Cloudflare R2 等 S3 互換オブジェクトストレージへのマウント対応、AWS SigV4 署名、マルチパートアップロード、モジュール既定設定からの資格情報継承）
+  - 認証拡張モジュール `JinraiFTPD.Module.Auth.Ldap`（純粋 .NET 10 LDAP v3 クライアント・`libldap` 非依存、LDAPS / StartTLS、Search+Bind / Direct Bind、グループマッピングと `RequiredGroups` 制御、管理画面からの設定編集・疎通確認）
+  - 管理 API `GET /api/v1/modules`・`PUT /api/v1/modules/{id}`（機密値自動マスキング・シークレット保持）および Web / Desktop 管理 UI「モジュール管理」「VFS & マウント管理」画面での有効化切替・設定編集・接続テスト
 
 ## インストール（GitHub Releases）
 
@@ -98,27 +101,27 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.2.0" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.2.0" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "1.1.0" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.2.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.1.0 --runtime linux-x64
+./scripts/publish.sh --version 1.2.0 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により品質チェック・自動テスト・Windows / Linux の全パッケージ生成・リリース前検証・`SHA256SUMS.txt` 生成が自動実行され、GitHub Releases へ公開されます（`v1.0.0` 以降は正式版／Stable リリースとして公開）。
 
 ```powershell
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 ## セキュリティ

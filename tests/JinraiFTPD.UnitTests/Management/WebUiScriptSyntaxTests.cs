@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-18
 // ============================================================================
 
 using System.Diagnostics;
@@ -355,6 +355,22 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("function renderModulesList(");
         combined.Should().Contain("async function loadModules(");
         combined.Should().Contain("/api/v1/modules");
+        combined.Should().Contain("/api/v1/modules/clamav/health");
+        combined.Should().Contain("btn-clamav-health-test");
+        combined.Should().Contain("async function testClamAvHealth(");
+        combined.Should().Contain("jinrai.security.clamav");
+        html.Should().Contain("接続テスト (ClamAV 疎通確認)");
+
+        // Step 3-2: モジュール有効化トグル・設定編集フォーム・再起動案内バナー・シークレット保持/クリア
+        html.Should().Contain("id=\"modules-restart-banner\"");
+        html.Should().Contain("id=\"modules-readonly-notice\"");
+        combined.Should().Contain("function createModuleEditPanelElement(");
+        combined.Should().Contain("async function saveModuleConfiguration(");
+        combined.Should().Contain("/api/v1/modules/");
+        combined.Should().Contain("'PUT'");
+        combined.Should().Contain("シークレットをクリア");
+        combined.Should().Contain("設定を編集");
+        html.Should().Contain("変更反映にはサーバー再起動が必要です");
     }
 
     /// <summary>

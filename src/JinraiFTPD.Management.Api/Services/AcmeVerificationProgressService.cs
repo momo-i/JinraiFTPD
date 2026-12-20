@@ -3,11 +3,10 @@
 // 機能概要   : ACME 検証バックグラウンドジョブの実行制御・リアルタイム進捗および診断ログ状態管理サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using JinraiFTPD.Application.Telemetry;
-using JinraiFTPD.Core;
 using JinraiFTPD.Management.Api.Models;
 
 namespace JinraiFTPD.Management.Api.Services;

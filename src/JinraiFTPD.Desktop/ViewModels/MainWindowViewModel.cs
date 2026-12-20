@@ -3,11 +3,10 @@
 // 機能概要   : デスクトップ管理UIのメイン画面および各管理画面の状態・コマンドを統合管理するViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.ObjectModel;
-using System.Reflection;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
@@ -359,6 +358,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanAdminister))]
+    [NotifyPropertyChangedFor(nameof(CanEditModules))]
+    [NotifyPropertyChangedFor(nameof(ShowModulesReadOnlyNotice))]
     [NotifyPropertyChangedFor(nameof(CanRunTempGc))]
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     [NotifyPropertyChangedFor(nameof(CanClearAcmeProgress))]
@@ -6335,9 +6336,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             ClearVfsDetailMessages();
         }
         if (value is null) return;
-        VfsPhysicalPathsText = !string.IsNullOrEmpty(value.RootPathOrConfig)
-            ? value.RootPathOrConfig
-            : string.Join(';', value.PhysicalPaths ?? []);
+        LoadVfsMountProviderState(value);
         VfsVirtualPath = value.VirtualPath;
         VfsIsReadOnly = value.IsReadOnly;
         VfsIsEnabled = value.IsEnabled;
@@ -6395,6 +6394,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IReadOnlyList<DesktopFtpUser> users = await _apiClient.GetUsersAsync(ct);
         IReadOnlyList<DesktopFtpGroup> groups = await _apiClient.GetGroupsAsync(ct);
         IReadOnlyList<DesktopMount> list = await _apiClient.GetMountsAsync(ct);
+        IReadOnlyList<DesktopStorageProvider>? providers = null;
+        try
+        {
+            providers = await _apiClient.GetStorageProvidersAsync(ct);
+        }
+        catch
+        {
+            providers = null;
+        }
+        ApplyStorageProviders(providers);
 
         Users.Clear();
         foreach (DesktopFtpUser u in users) Users.Add(u);
@@ -6429,7 +6438,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public Task TestVfsMountAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         ClearVfsDetailMessages();
-        DesktopMountTestResult result = await _apiClient.TestMountConnectionDetailedAsync(VfsPhysicalPathsText, ct);
+        (string providerType, string config) = BuildVfsDetailProviderPayload();
+        DesktopMountTestResult result = await _apiClient.TestMountConnectionDetailedAsync(
+            config,
+            ct,
+            providerType,
+            SelectedMount?.Id);
         if (result.Success)
         {
             string msg = string.IsNullOrWhiteSpace(result.Message) ? "接続テストに成功しました。" : result.Message;
@@ -6457,9 +6471,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (SelectedMount is null) return;
         ClearVfsDetailMessages();
+        (string providerType, string config) = BuildVfsDetailProviderPayload();
         bool ok = await _apiClient.UpdateMountDetailedAsync(SelectedMount.Id, new DesktopMountUpsert(
             VfsVirtualPath.Trim(),
-            VfsPhysicalPathsText.Trim(),
+            config,
             VfsIsReadOnly,
             VfsIsEnabled,
             VfsOwnerUser?.Id,
@@ -6470,7 +6485,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             VfsQuotaKb,
             VfsDownloadKbps,
             VfsUploadKbps,
-            VfsEnforceReadOnCwdAndList), ct);
+            VfsEnforceReadOnCwdAndList,
+            ProviderType: providerType), ct);
 
         if (ok)
         {
@@ -6529,6 +6545,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public void OpenMountWizard()
     {
         MountWizardStep = 1;
+        ResetMountWizardS3Fields();
         MountWizardPhysicalPaths = string.Empty;
         MountWizardVirtualPath = "/document";
         MountWizardOwnerUser = null;
@@ -6566,7 +6583,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public void MountWizardNext()
     {
-        if (string.IsNullOrWhiteSpace(MountWizardPhysicalPaths) || string.IsNullOrWhiteSpace(MountWizardVirtualPath))
+        if (string.IsNullOrWhiteSpace(MountWizardVirtualPath))
+        {
+            OperationFeedback = "仮想パスを入力してください。";
+            return;
+        }
+        if (IsMountWizardProviderS3)
+        {
+            if (string.IsNullOrWhiteSpace(MountWizardS3Bucket))
+            {
+                OperationFeedback = "S3 バケット名 (Bucket) を入力してください。";
+                return;
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(MountWizardPhysicalPaths))
         {
             OperationFeedback = "物理パスと仮想パスを入力してください。";
             return;
@@ -6585,9 +6615,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     public Task MountWizardFinishAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        (string providerType, string config) = BuildMountWizardProviderPayload();
         DesktopMount? created = await _apiClient.CreateMountDetailedAsync(new DesktopMountUpsert(
             MountWizardVirtualPath.Trim(),
-            MountWizardPhysicalPaths.Trim(),
+            config,
             false,
             true,
             MountWizardOwnerUser?.Id,
@@ -6598,7 +6629,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             0,
             0,
             0,
-            false), ct);
+            false,
+            ProviderType: providerType), ct);
 
         if (created is null)
         {

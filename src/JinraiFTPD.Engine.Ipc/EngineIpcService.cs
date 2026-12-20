@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Buffers;
@@ -15,7 +15,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
-using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Hooks;
@@ -1386,9 +1385,99 @@ public sealed class EngineIpcService(
         }
 
         ActiveHandleContext ctx = validation.Value;
-        VfsResult<StorageEntryInfo> commitRes = await ctx.StorageProvider.CommitWriteAsync(
-            ctx.WriteHandle,
-            context.CancellationToken);
+        string virtualPath = !string.IsNullOrWhiteSpace(ctx.NormalizedVirtualPath)
+            ? ctx.NormalizedVirtualPath
+            : "/" + ctx.TargetRelativePath.TrimStart('/');
+        string username = ctx.Username ?? string.Empty;
+        string remoteIp = ctx.ClientIp ?? string.Empty;
+        if (hookDispatcher is not null && string.IsNullOrEmpty(username))
+        {
+            VfsResult<ActiveSession> sessLookup = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
+            if (sessLookup.IsSuccess && sessLookup.Value is not null)
+            {
+                username = sessLookup.Value.Username;
+                remoteIp = sessLookup.Value.ClientIp;
+            }
+        }
+
+        if (hookDispatcher is not null)
+        {
+            ctx.WriteHandle.PrepareForReadOnlyVerification();
+            long stagingSizeBytes = await ResolveStagingSizeBytesAsync(ctx, context.CancellationToken);
+            var verifyCtx = new FtpUploadVerifyContext(
+                SessionId: request.SessionToken,
+                Username: username,
+                RemoteIp: remoteIp,
+                VirtualPath: virtualPath,
+                FileSizeBytes: stagingSizeBytes,
+                TransferId: ctx.TransferId,
+                StagingFilePath: ctx.WriteHandle.StagingPhysicalPath);
+
+            HookResult verifyRes = await hookDispatcher.DispatchUploadVerifyAsync(verifyCtx, context.CancellationToken);
+            if (!verifyRes.Allow)
+            {
+                string denyMessage = string.IsNullOrWhiteSpace(verifyRes.Message)
+                    ? "Upload verification rejected file."
+                    : verifyRes.Message;
+
+                try
+                {
+                    await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: true, context.CancellationToken);
+                }
+                catch (Exception cleanupEx)
+                {
+                    logger.LogWarning(
+                        cleanupEx,
+                        "Failed to clean up staging upload temp file after verification denial (HandleId={HandleId}, VirtualPath={VirtualPath}).",
+                        request.WriteHandle,
+                        virtualPath);
+                }
+
+                maintenanceCoordinator?.NotifyTransferCountChanged();
+                telemetry?.AppendLog(
+                    JinraiFtpdLogLevel.Warn,
+                    "UPLOAD",
+                    $"Upload verification denied '{virtualPath}' for '{username}' ({remoteIp}): Status={verifyRes.FtpStatusCode ?? 550}, Reason={denyMessage}");
+
+                await hookDispatcher.DispatchPostUploadAsync(
+                    new FtpTransferContext(
+                        SessionId: request.SessionToken,
+                        Username: username,
+                        RemoteIp: remoteIp,
+                        VirtualPath: virtualPath,
+                        FileSizeBytes: stagingSizeBytes,
+                        TransferId: ctx.TransferId,
+                        Succeeded: false,
+                        PhysicalPath: null),
+                    context.CancellationToken);
+
+                return new CommitWriteResponse
+                {
+                    Status = FailureStatus(
+                        MapHookDenialErrorCode(verifyRes, CoreErrorCode.AccessDenied),
+                        denyMessage),
+                };
+            }
+        }
+
+        VfsResult<StorageEntryInfo> commitRes;
+        try
+        {
+            commitRes = await ctx.StorageProvider.CommitWriteAsync(
+                ctx.WriteHandle,
+                context.CancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(
+                ex,
+                "Storage commit failed unexpectedly (HandleId={HandleId}, VirtualPath={VirtualPath}).",
+                request.WriteHandle,
+                virtualPath);
+            commitRes = VfsResult<StorageEntryInfo>.Failure(
+                CoreErrorCode.InternalError,
+                $"Remote storage commit failed: {ex.Message}");
+        }
 
         await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: !commitRes.IsSuccess, context.CancellationToken);
         maintenanceCoordinator?.NotifyTransferCountChanged();
@@ -1404,21 +1493,6 @@ public sealed class EngineIpcService(
 
         if (hookDispatcher is not null)
         {
-            string virtualPath = !string.IsNullOrWhiteSpace(ctx.NormalizedVirtualPath)
-                ? ctx.NormalizedVirtualPath
-                : "/" + ctx.TargetRelativePath.TrimStart('/');
-            string username = ctx.Username ?? string.Empty;
-            string remoteIp = ctx.ClientIp ?? string.Empty;
-            if (string.IsNullOrEmpty(username))
-            {
-                VfsResult<ActiveSession> sessLookup = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
-                if (sessLookup.IsSuccess && sessLookup.Value is not null)
-                {
-                    username = sessLookup.Value.Username;
-                    remoteIp = sessLookup.Value.ClientIp;
-                }
-            }
-
             await hookDispatcher.DispatchPostUploadAsync(
                 new FtpTransferContext(
                     SessionId: request.SessionToken,
@@ -1449,8 +1523,34 @@ public sealed class EngineIpcService(
         return new CommitWriteResponse
         {
             Status = OkStatus(),
-            Entry = ToProtoEntry(commitRes.Value, "/" + commitRes.Value.RelativePath),
+            Entry = ToProtoEntry(commitRes.Value, virtualPath),
         };
+    }
+
+    private static async Task<long> ResolveStagingSizeBytesAsync(ActiveHandleContext ctx, CancellationToken ct)
+    {
+        if (ctx.WriteHandle?.CurrentSizeBytes is { } knownSize)
+        {
+            return knownSize;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ctx.TempRelativePath))
+        {
+            try
+            {
+                VfsResult<StorageEntryInfo> entryRes = await ctx.StorageProvider.GetEntryAsync(ctx.TempRelativePath, ct);
+                if (entryRes.IsSuccess && entryRes.Value is not null)
+                {
+                    return entryRes.Value.SizeBytes;
+                }
+            }
+            catch
+            {
+                // Ignore fallback size probe failure and return 0
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>
@@ -1621,7 +1721,7 @@ public sealed class EngineIpcService(
             return VfsResult<ResolvedAccessContext>.Failure(CoreErrorCode.PathNotFound, "Mount not found.");
         }
 
-        if (requireWritableMount && targetMount.IsReadOnly)
+        if (requireWritableMount && (targetMount.IsReadOnly || targetMount.StorageProvider.Capabilities.IsReadOnly))
         {
             return VfsResult<ResolvedAccessContext>.Failure(CoreErrorCode.AccessDenied, "Mount is read-only.");
         }
@@ -1694,7 +1794,8 @@ public sealed class EngineIpcService(
 
         foreach (VfsPermission flag in candidates)
         {
-            if (targetMount.IsReadOnly && flag is VfsPermission.Write or VfsPermission.Delete or VfsPermission.Rename or VfsPermission.CreateDir)
+            if ((targetMount.IsReadOnly || targetMount.StorageProvider.Capabilities.IsReadOnly) &&
+                flag is VfsPermission.Write or VfsPermission.Delete or VfsPermission.Rename or VfsPermission.CreateDir)
             {
                 continue;
             }

@@ -127,6 +127,23 @@ public sealed class FtpEventHookDispatcher : IFtpEventHookDispatcher
                 ct);
 
     /// <summary>
+    /// [DispatchUploadVerifyAsync] 登録済みフックの <see cref="IFtpEventHook.OnUploadVerifyAsync"/> を優先順に実行します。
+    /// </summary>
+    /// <param name="ctx">一時ファイル情報を含むアップロード検証コンテキスト。</param>
+    /// <param name="ct">呼び出し元キャンセルトークン。</param>
+    /// <returns>全フック許可時は <see cref="HookResult.Ok"/>、拒否または FailClose 時は拒否結果。</returns>
+    public Task<HookResult> DispatchUploadVerifyAsync(FtpUploadVerifyContext ctx, CancellationToken ct = default)
+        => _hooks.Length == 0
+            ? Task.FromResult(HookResult.Ok())
+            : DispatchPreCoreAsync(
+                "UploadVerify",
+                ctx.Username,
+                ctx.RemoteIp,
+                ctx.VirtualPath,
+                (hook, hookCt) => hook.OnUploadVerifyAsync(ctx, hookCt),
+                ct);
+
+    /// <summary>
     /// [DispatchPreDeleteAsync] 登録済みフックの <see cref="IFtpEventHook.OnPreDeleteAsync"/> を優先順に実行します。
     /// </summary>
     /// <param name="ctx">削除対象パスコンテキスト。</param>
@@ -198,6 +215,10 @@ public sealed class FtpEventHookDispatcher : IFtpEventHookDispatcher
                         targetResource,
                         result.FtpStatusCode,
                         result.Message);
+                    if (string.Equals(stage, "UploadVerify", StringComparison.Ordinal))
+                    {
+                        await RecordHookDenialAsync(hook, stage, actorId, sourceIp, targetResource, result, ct);
+                    }
                     return result;
                 }
             }
@@ -347,6 +368,65 @@ public sealed class FtpEventHookDispatcher : IFtpEventHookDispatcher
         catch (Exception auditEx)
         {
             _logger.LogWarning(auditEx, "Failed to write audit log entry for hook failure ({HookId}).", hook.HookId);
+        }
+    }
+
+    /// <summary>
+    /// [RecordHookDenialAsync] アップロード検証フック等による明示的な拒否判定をテレメトリーおよび監査ログへ記録します。
+    /// </summary>
+    private async Task RecordHookDenialAsync(
+        IFtpEventHook hook,
+        string stage,
+        string actorId,
+        string sourceIp,
+        string targetResource,
+        HookResult result,
+        CancellationToken ct)
+    {
+        int statusCode = result.FtpStatusCode ?? 550;
+        string reason = string.IsNullOrWhiteSpace(result.Message) ? "Denied by security hook." : result.Message;
+
+        _telemetry?.AppendLog(
+            JinraiFtpdLogLevel.Warn,
+            "HOOK",
+            $"FTP hook '{hook.HookId}' denied {stage} on {targetResource} (Status={statusCode}, User={actorId}, IP={sourceIp}): {reason}");
+
+        if (_scopeFactory is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            IAuditLogService? audit = scope.ServiceProvider.GetService<IAuditLogService>();
+            if (audit is null)
+            {
+                return;
+            }
+
+            string detailJson = JsonSerializer.Serialize(new
+            {
+                hookId = hook.HookId,
+                stage,
+                ftpStatusCode = statusCode,
+                message = reason,
+            });
+
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    ActorType: "FtpHook",
+                    ActorId: string.IsNullOrWhiteSpace(actorId) ? "anonymous" : actorId,
+                    SourceIp: string.IsNullOrWhiteSpace(sourceIp) ? "unknown" : sourceIp,
+                    Action: "UploadVerifyDenied",
+                    TargetResource: targetResource,
+                    Result: "Denied",
+                    DetailJson: detailJson),
+                ct);
+        }
+        catch (Exception auditEx)
+        {
+            _logger.LogWarning(auditEx, "Failed to write audit log entry for hook denial ({HookId}).", hook.HookId);
         }
     }
 

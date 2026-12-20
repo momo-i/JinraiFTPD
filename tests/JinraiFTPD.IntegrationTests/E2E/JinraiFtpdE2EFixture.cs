@@ -3,7 +3,7 @@
 // 機能概要   : C# Host と Rust Engine 実プロセスを起動・管理する E2E テスト用フィクスチャ
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Diagnostics;
@@ -14,7 +14,6 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
@@ -26,7 +25,6 @@ using JinraiFTPD.Host;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Management.Api;
-using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Vfs;
 
 namespace JinraiFTPD.IntegrationTests.E2E;

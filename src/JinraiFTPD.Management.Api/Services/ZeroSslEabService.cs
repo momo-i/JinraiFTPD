@@ -3,13 +3,12 @@
 // 機能概要   : ZeroSSL REST API 経由で ACME EAB 認証情報（eab_kid / eab_hmac_key）を安全に自動取得する中継サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
 using System.Net.Mail;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using JinraiFTPD.Core;
 using JinraiFTPD.Management.Api.Models;
 

@@ -3,12 +3,11 @@
 // 機能概要   : 自動・手動 IP ブロック判定、失敗回数追跡、DB 永続化、監査ログおよび通知連携を提供するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
 using System.Net;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;

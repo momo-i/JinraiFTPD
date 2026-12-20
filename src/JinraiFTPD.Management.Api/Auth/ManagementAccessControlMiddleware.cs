@@ -3,15 +3,13 @@
 // 機能概要   : 管理用 Web UI / API へのアクセス元を認証や静的配信より前に IP/CIDR/ホスト名 ACL で検証するミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
-using JinraiFTPD.Core;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
 

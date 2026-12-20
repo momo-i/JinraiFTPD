@@ -3,17 +3,19 @@
 // 機能概要   : VFS マウント接続テストおよび ACL ルールの一覧・作成・編集・削除・重複検証・監査記録サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
-using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
+using JinraiFTPD.Infrastructure.Storage;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Validation;
+using JinraiFTPD.Storage.Abstractions;
+using JinraiFTPD.Storage.Local;
 
 namespace JinraiFTPD.Management.Api.Services;
 
@@ -22,73 +24,78 @@ namespace JinraiFTPD.Management.Api.Services;
 /// </summary>
 public sealed class VfsAclManagementService(
     JinraiFtpdDbContext db,
-    IAuditLogService audit)
+    IAuditLogService audit,
+    IStorageProviderRegistry? storageProviderRegistry = null)
 {
     private const string DuplicateAclMessage =
         "同じ仮想パスと対象ユーザー・グループの ACL はすでに登録されています。変更する場合は一覧から「編集」を行ってください。";
 
+    private readonly IStorageProviderRegistry _storageProviderRegistry =
+        storageProviderRegistry ?? new StorageProviderRegistry([new LocalStorageProviderFactory()]);
+
     /// <summary>
-    /// [TestMountConnection] セミコロン区切りの物理パス文字列を検証し、ローカルディレクトリの到達可能性を日本語メッセージで返します。
+    /// [TestMountConnection] ストレージプロバイダ種別および設定文字列を検証し、接続・到達可能性を日本語メッセージで返します。
     /// </summary>
     /// <param name="req">接続テスト対象リクエスト。</param>
     /// <returns>接続テスト結果と日本語メッセージを含む <see cref="MountTestResponse"/>。</returns>
     /// <remarks>
-    /// 注意点：実際のディレクトリ存在確認を行うため、存在しないドライブやディレクトリは失敗として報告されます。
+    /// 注意点：実際のストレージへの到達性・認証確認を行います。
     /// </remarks>
-    public MountTestResponse TestMountConnection(MountTestRequest req)
+    public MountTestResponse TestMountConnection(MountTestRequest req) =>
+        TestMountConnectionAsync(req, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// [TestMountConnectionAsync] 指定されたプロバイダ種別に対応する <see cref="IStorageProviderFactory"/> を用いて接続テストを非同期実行します。
+    /// </summary>
+    /// <param name="req">接続テスト対象リクエスト。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>接続テスト結果と日本語メッセージを含む <see cref="MountTestResponse"/>。</returns>
+    public async Task<MountTestResponse> TestMountConnectionAsync(
+        MountTestRequest req,
+        CancellationToken ct = default)
     {
-        string[] paths = (req.RootPathOrConfig ?? string.Empty)
-            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        ArgumentNullException.ThrowIfNull(req);
 
-        if (paths.Length == 0)
+        string requestedType = string.IsNullOrWhiteSpace(req.ProviderType)
+            ? LocalStorageProviderFactory.LocalProviderType
+            : InputSanitizer.TrimText(req.ProviderType);
+
+        if (!_storageProviderRegistry.TryGetFactory(requestedType, out IStorageProviderFactory? factory) || factory is null)
         {
             return new MountTestResponse(
                 false,
-                "物理的なパスが入力されていません。1 件以上の有効なディレクトリパスを指定してください。");
+                $"ストレージプロバイダ '{requestedType}' は登録されていないか、対応モジュールが無効化されています。");
         }
 
-        var failed = new List<string>();
-        foreach (string rawPath in paths)
+        string effectiveConfig = req.RootPathOrConfig ?? string.Empty;
+        if (req.MountId is { } mountId && mountId != Guid.Empty)
         {
-            if (InputSanitizer.ContainsControlCharacters(rawPath))
+            MountEntity? existingMount = await db.Mounts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == mountId, ct);
+            if (existingMount is not null)
             {
-                failed.Add($"{rawPath}: 使用できない制御文字が含まれています");
-                continue;
-            }
-
-            if (!Path.IsPathRooted(rawPath))
-            {
-                failed.Add($"{rawPath}: 絶対パスを指定してください");
-                continue;
-            }
-
-            string fullPath;
-            try
-            {
-                fullPath = Path.GetFullPath(rawPath);
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                failed.Add($"{rawPath}: パス形式が不正です");
-                continue;
-            }
-
-            if (!Directory.Exists(fullPath))
-            {
-                failed.Add($"{rawPath}: ディレクトリが存在しないか到達できません");
+                effectiveConfig = factory.MergeMaskedConfig(effectiveConfig, existingMount.ProviderConfigEnc);
             }
         }
 
-        if (failed.Count > 0)
+        var mountContext = new StorageMountContext(
+            MountId: req.MountId ?? Guid.Empty,
+            VirtualPath: "/",
+            ProviderType: factory.ProviderType,
+            RootPathOrConfig: effectiveConfig,
+            IsReadOnly: false,
+            IsEnabled: true);
+
+        try
         {
-            return new MountTestResponse(
-                false,
-                $"接続テストに失敗しました。到達できないパスがあります({failed.Count} 件): {string.Join(" / ", failed)}");
+            StorageConnectionTestResult result = await factory.TestConnectionAsync(mountContext, ct);
+            return new MountTestResponse(result.Success, result.Message);
         }
-
-        return new MountTestResponse(
-            true,
-            $"接続テストに成功しました。{paths.Length} 件のパスに到達可能です。");
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new MountTestResponse(false, $"接続テストに失敗しました({factory.ProviderType}): {ex.Message}");
+        }
     }
 
     /// <summary>

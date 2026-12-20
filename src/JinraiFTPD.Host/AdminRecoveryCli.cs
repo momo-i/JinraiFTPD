@@ -3,13 +3,12 @@
 // 機能概要   : JinraiFTPD.Host.exe の管理者復旧サブコマンド（admin unlock / reset-password / reset-mfa）実行ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;

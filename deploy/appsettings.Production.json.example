@@ -33,10 +33,67 @@
       "Enabled": false,
       "Settings": {
         "WebhookUrl": "https://hooks.example.com/services/CHANGE_ME",
-        "Events": ["PostLogin", "PostUpload", "PostDelete"],
+        "Events": ["PostLogin", "PostUpload", "PostDelete", "MalwareDetected"],
         "TimeoutSeconds": 5,
         "SigningSecret": "",
         "AllowInsecureHttp": false
+      }
+    },
+    "jinrai.security.clamav": {
+      "Enabled": false,
+      "Settings": {
+        "Host": "127.0.0.1",
+        "Port": 3310,
+        "UnixSocketPath": "",
+        "FailurePolicy": "FailClose",
+        "TimeoutSeconds": 30,
+        "MaxScanSizeBytes": 26214400,
+        "MaxScanSizePolicy": "FailClose",
+        "ChunkSizeBytes": 65536
+      }
+    },
+    "jinrai.storage.s3": {
+      "Enabled": false,
+      "Settings": {
+        "DefaultEndpoint": "https://s3.ap-northeast-1.amazonaws.com",
+        "DefaultRegion": "us-east-1",
+        "DefaultAccessKeyId": "",
+        "DefaultSecretAccessKey": "",
+        "DefaultForcePathStyle": true,
+        "TimeoutSeconds": 60,
+        "MultipartThresholdBytes": 16777216,
+        "MultipartPartSizeBytes": 8388608,
+        "MaxRenameObjects": 1000
+      }
+    },
+    "jinrai.auth.ldap": {
+      "Enabled": false,
+      "Settings": {
+        "Host": "ldap.example.com",
+        "Port": 636,
+        "SecurityMode": "Ldaps",
+        "AllowUntrustedCertificate": false,
+        "TimeoutSeconds": 10,
+        "BaseDn": "dc=example,dc=com",
+        "BindDn": "cn=svc-ftp,ou=services,dc=example,dc=com",
+        "BindPassword": "",
+        "UserDnTemplate": "",
+        "UserSearchFilter": "(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))",
+        "UserSearchScope": "Subtree",
+        "SubjectIdAttribute": "entryUUID",
+        "DisplayNameAttribute": "displayName",
+        "GroupMemberOfAttribute": "memberOf",
+        "GroupSearchBaseDn": "",
+        "GroupSearchFilter": "",
+        "GroupNameAttribute": "cn",
+        "GroupMapping": {
+          "FTP Admins": "administrators"
+        },
+        "DefaultGroup": "",
+        "RequiredGroups": [],
+        "DefaultUserLevel": "Normal",
+        "DefaultHomeVirtualPath": "/",
+        "Priority": 200
       }
     }
   }

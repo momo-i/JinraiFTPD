@@ -3,10 +3,9 @@
 // 機能概要   : Windows/Linux ネイティブAPIを用いてリパースポイント・シンボリックリンク越境を防止する安全なパス走査ナビゲーター
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using JinraiFTPD.Core;
@@ -36,6 +35,25 @@ internal sealed class SafeHandleNavigator : IDisposable
     }
 
     public SafeFileHandle RootHandle => _rootHandle;
+
+    /// <summary>
+    /// [ResolvePhysicalPath] マウントルートからの相対パスに対応する正規化済み物理パスを構築します。
+    /// </summary>
+    /// <param name="relativePath">マウントルートからの相対パス。</param>
+    /// <returns>結合された物理ファイルパス。</returns>
+    /// <remarks>
+    /// 注意点：アップロード確定前フックからの読み取り専用検査パス解決に使用します。
+    /// </remarks>
+    public string ResolvePhysicalPath(string relativePath)
+    {
+        string[] segments = SplitRelativeSegments(relativePath);
+        if (segments.Length == 0)
+        {
+            return _canonicalRootPath;
+        }
+
+        return Path.Combine([_canonicalRootPath, .. segments]);
+    }
 
     /// <summary>
     /// [Create] マウントルートディレクトリをリパースポイント／シンボリックリンク非追跡で開き、<see cref="SafeHandleNavigator"/> を生成します。
