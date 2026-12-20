@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -236,6 +236,7 @@ public sealed class ReleasePackagingTests
         string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
         workflow.Should().Contain("quality-check:");
         workflow.Should().Contain("test:");
+        workflow.Should().Contain("prepare-release:");
         workflow.Should().Contain("build-and-package:");
         workflow.Should().Contain("verify-release:");
         workflow.Should().Contain("publish-release:");
@@ -248,8 +249,9 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("cancel-in-progress: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'pull_request' }}");
         workflow.Should().Contain("needs: quality-check");
         workflow.Should().Contain("needs: test");
-        workflow.Should().Contain("needs: build-and-package");
-        workflow.Should().Contain("needs: verify-release");
+        workflow.Should().Contain("needs: [test, prepare-release]");
+        workflow.Should().Contain("needs: [prepare-release, build-and-package]");
+        workflow.Should().Contain("needs: [prepare-release, verify-release]");
         workflow.Should().Contain("windows-latest");
         workflow.Should().Contain("ubuntu-latest");
         workflow.Should().NotContain("macos-");
@@ -270,22 +272,26 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("dpkg-deb -f \"$DEB_FILE\" Version | tr -d '[:space:]'");
         workflow.Should().Contain("rpm -qp --qf '%{VERSION}' \"$RPM_FILE\" | tr -d '[:space:]'");
         workflow.Should().Contain("sha256sum -c SHA256SUMS.txt");
-        workflow.Should().Contain("verified-release-dist");
         workflow.Should().Contain("# environment: production-release");
         workflow.Should().Contain("actions/checkout@v6");
         workflow.Should().Contain("actions/setup-dotnet@v5");
-        workflow.Should().Contain("actions/upload-artifact@v7");
-        workflow.Should().Contain("actions/download-artifact@v8");
+        workflow.Should().NotContain("actions/upload-artifact");
+        workflow.Should().NotContain("actions/download-artifact");
         workflow.Should().Contain("gh release create");
+        workflow.Should().Contain("--draft");
+        workflow.Should().Contain("gh release upload");
+        workflow.Should().Contain("--clobber");
+        workflow.Should().Contain("gh release download");
+        workflow.Should().Contain("gh release edit");
+        workflow.Should().Contain("--draft=false");
+        workflow.Should().Contain("releases/generate-notes");
+        workflow.Should().Contain("--notes-file");
         workflow.Should().Contain("GH_TOKEN");
         workflow.Should().Contain("--repo \"${{ github.repository }}\"");
         workflow.Should().Contain("--prerelease");
-        workflow.Should().Contain("--generate-notes");
         workflow.Should().NotContain("softprops/action-gh-release");
         workflow.Should().NotContain("actions/checkout@v4");
         workflow.Should().NotContain("actions/setup-dotnet@v4");
-        workflow.Should().NotContain("actions/upload-artifact@v4");
-        workflow.Should().NotContain("actions/download-artifact@v4");
         workflow.Should().NotContain("continue-on-error: true");
         workflow.Should().Contain("$PSNativeCommandUseErrorActionPreference = $true");
         workflow.Should().Contain("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }");
@@ -316,81 +322,42 @@ public sealed class ReleasePackagingTests
     }
 
     /// <summary>
-    /// [UT_REL_004_WorkflowUploadArtifacts_ConfigureRetentionDays]
-    /// <c>.github/workflows/release.yml</c> 内のすべての <c>actions/upload-artifact</c> ステップに適切な <c>retention-days</c> が設定されていることを検証します。
+    /// [UT_REL_004_Workflow_UsesDraftReleaseWithoutActionsArtifacts]
+    /// <c>.github/workflows/release.yml</c> が Actions Artifact ストレージに依存せず、Draft Release 直アップロード／検証／公開フローを備えていることを検証します。
     /// </summary>
-    /// <remarks>
-    /// 注意点: ジョブ間受け渡し用の中間アーティファクトは 1 日、検証済みリリースバンドルは 3 日を期待値として検証します。
-    /// </remarks>
     [Fact]
-    public void UT_REL_004_WorkflowUploadArtifacts_ConfigureRetentionDays()
+    public void UT_REL_004_Workflow_UsesDraftReleaseWithoutActionsArtifacts()
     {
         string repoRoot = FindRepoRoot();
-        string[] lines = File.ReadAllLines(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
 
-        var artifactRetentions = new Dictionary<string, int>(StringComparer.Ordinal);
-        int uploadStepCount = 0;
+        // Actions Artifact の完全撤廃
+        workflow.Should().NotContain("actions/upload-artifact");
+        workflow.Should().NotContain("actions/download-artifact");
 
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (!Regex.IsMatch(lines[i], @"^\s+uses:\s*actions/upload-artifact@"))
-            {
-                continue;
-            }
+        // prepare-release ジョブの冪等性・出力・誤上書き防止・古いドラフト掃除
+        workflow.Should().Contain("prepare-release:");
+        workflow.Should().Contain("release_tag: ${{ steps.prepare.outputs.release_tag }}");
+        workflow.Should().Contain("draft-verify-${{ github.run_id }}");
+        workflow.Should().Contain("already published (not a draft)");
+        workflow.Should().Contain("Deleting old draft verification release");
 
-            uploadStepCount++;
+        // 必要ジョブすべての contents: write 権限と Draft Release 受け渡し・リトライ
+        Regex.Matches(workflow, @"contents:\s*write").Count.Should().BeGreaterThanOrEqualTo(4);
+        workflow.Should().Contain("needs.prepare-release.outputs.release_tag");
+        workflow.Should().Contain("maxAttempts = 3");
+        workflow.Should().Contain("max_attempts=3");
+        workflow.Should().Contain("Upload Windows artifacts to Draft Release");
+        workflow.Should().Contain("Upload Linux artifacts to Draft Release");
+        workflow.Should().Contain("Download Windows and Linux artifacts from Draft Release");
+        workflow.Should().Contain("Upload SHA256SUMS.txt to Draft Release");
 
-            int stepStart = i;
-            while (stepStart >= 0 && !Regex.IsMatch(lines[stepStart], @"^\s*-\s+(name|uses):"))
-            {
-                stepStart--;
-            }
-
-            stepStart.Should().BeGreaterThanOrEqualTo(0, "upload-artifact ステップの開始行を特定できる必要があります");
-            int stepIndent = lines[stepStart].TakeWhile(c => c == ' ').Count();
-
-            int stepEnd = i + 1;
-            while (stepEnd < lines.Length)
-            {
-                string line = lines[stepEnd];
-                if (!string.IsNullOrWhiteSpace(line) && line.TakeWhile(c => c == ' ').Count() <= stepIndent)
-                {
-                    break;
-                }
-
-                stepEnd++;
-            }
-
-            string? artifactName = null;
-            int? retentionDays = null;
-
-            for (int j = stepStart; j < stepEnd; j++)
-            {
-                Match nameMatch = Regex.Match(lines[j], @"^\s+name:\s*(\S+)\s*$");
-                if (nameMatch.Success && !Regex.IsMatch(lines[j], @"^\s*-\s+name:"))
-                {
-                    artifactName = nameMatch.Groups[1].Value;
-                }
-
-                Match retentionMatch = Regex.Match(lines[j], @"^\s+retention-days:\s*(\d+)\s*$");
-                if (retentionMatch.Success)
-                {
-                    retentionDays = int.Parse(retentionMatch.Groups[1].Value);
-                }
-            }
-
-            artifactName.Should().NotBeNullOrWhiteSpace("各 upload-artifact ステップには with.name が設定されている必要があります");
-            retentionDays.Should().NotBeNull($"Artifact '{artifactName}' に retention-days が設定されている必要があります");
-            retentionDays!.Value.Should().BeGreaterThan(0, $"Artifact '{artifactName}' の retention-days は正の整数である必要があります");
-
-            artifactRetentions[artifactName!] = retentionDays.Value;
-        }
-
-        uploadStepCount.Should().BeGreaterThanOrEqualTo(3);
-        artifactRetentions.Should().HaveCount(uploadStepCount);
-        artifactRetentions.Should().ContainKey("windows-artifacts").WhoseValue.Should().Be(1);
-        artifactRetentions.Should().ContainKey("linux-artifacts").WhoseValue.Should().Be(1);
-        artifactRetentions.Should().ContainKey("verified-release-dist").WhoseValue.Should().Be(3);
+        // publish-release ジョブの公開前アセット確認・generate-notes API・正式公開
+        workflow.Should().Contain("Verify attached assets and publish Draft Release");
+        workflow.Should().Contain("--json isDraft,assets");
+        workflow.Should().Contain("releases/generate-notes");
+        workflow.Should().Contain("--draft=false");
+        workflow.Should().Contain("--latest");
     }
 
     /// <summary>

@@ -181,10 +181,83 @@ jobs:
           }
           $summary.ToString() | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
-  build-and-package:
-    name: Build & Package (${{ matrix.platform }})
+  prepare-release:
+    name: Prepare Draft Release
     needs: test
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_tag: ${{ steps.prepare.outputs.release_tag }}
+    steps:
+      - name: Create or reuse Draft Release
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+          else
+            RELEASE_TAG="draft-verify-${{ github.run_id }}"
+          fi
+
+          if [[ "$RELEASE_TAG" == v0.9.* ]]; then
+            RELEASE_TITLE="${RELEASE_TAG} (RC)"
+          elif [[ "$RELEASE_TAG" == v0.* ]]; then
+            RELEASE_TITLE="${RELEASE_TAG} (Beta)"
+          elif [[ "$RELEASE_TAG" == draft-verify-* ]]; then
+            RELEASE_TITLE="Draft Verification (${RELEASE_TAG})"
+          else
+            RELEASE_TITLE="${RELEASE_TAG}"
+          fi
+
+          releases_json="$(gh api --paginate --slurp "repos/${{ github.repository }}/releases?per_page=100" | jq 'add // []')"
+          existing_entry="$(printf '%s' "$releases_json" | jq -c --arg tag "$RELEASE_TAG" 'map(select(.tag_name == $tag)) | first // empty')"
+
+          if [[ -n "$existing_entry" ]]; then
+            is_draft="$(printf '%s' "$existing_entry" | jq -r '.draft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "Release '${RELEASE_TAG}' is already published (not a draft). Aborting to prevent accidental overwrite." >&2
+              exit 1
+            fi
+            echo "Reusing existing draft release: ${RELEASE_TAG}"
+            gh release edit "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "$RELEASE_TITLE"
+          else
+            echo "Creating new draft release: ${RELEASE_TAG}"
+            gh release create "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --draft \
+              --target "${{ github.sha }}" \
+              --title "$RELEASE_TITLE" \
+              --notes "Automated build staging (verification in progress)."
+          fi
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            stale_ids="$(printf '%s' "$releases_json" | jq -r --arg cur "$RELEASE_TAG" '[.[] | select(.draft == true and (.tag_name | startswith("draft-verify-")) and .tag_name != $cur)] | sort_by(.created_at) | reverse | .[2:] | .[].id')"
+            if [[ -n "$stale_ids" ]]; then
+              while IFS= read -r rel_id; do
+                [[ -z "$rel_id" ]] && continue
+                echo "Deleting old draft verification release id=${rel_id}"
+                gh api -X DELETE "repos/${{ github.repository }}/releases/${rel_id}" || true
+              done <<< "$stale_ids"
+            fi
+          fi
+
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+
+  build-and-package:
+    name: Build & Package (${{ matrix.platform }})
+    needs: [test, prepare-release]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
     strategy:
       fail-fast: true
       matrix:
@@ -269,16 +342,32 @@ jobs:
           & $iscc "/DAppVersion=${{ steps.meta_win.outputs.version }}" "installer\jinraiftpd.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload Windows artifacts
+      - name: Upload Windows artifacts to Draft Release
         if: matrix.platform == 'windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-artifacts
-          path: |
-            artifacts/*.zip
-            artifacts/*.exe
-          if-no-files-found: error
-          retention-days: 1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ needs.prepare-release.outputs.release_tag }}"
+          $files = @(Get-ChildItem -Path "artifacts" -File | Where-Object { $_.Extension -in @('.zip', '.exe') } | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) {
+            throw "No Windows release artifacts found in artifacts/."
+          }
+          $maxAttempts = 3
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            Write-Host "Uploading $($files.Count) Windows artifacts to draft release '$tag' (attempt $attempt/$maxAttempts)..."
+            gh release upload "$tag" @files --repo "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -eq 0) {
+              exit 0
+            }
+            if ($attempt -lt $maxAttempts) {
+              $waitSec = $attempt * 5
+              Write-Warning "Upload failed (exit=$LASTEXITCODE). Retrying in ${waitSec}s..."
+              Start-Sleep -Seconds $waitSec
+            }
+          }
+          throw "Failed to upload Windows artifacts to draft release '$tag' after $maxAttempts attempts."
 
       - name: Setup Rust toolchain (Linux musl)
         if: matrix.platform == 'linux'
@@ -356,23 +445,42 @@ jobs:
           APP_VERSION="${VER}" nfpm package -f packaging/nfpm.yaml -p deb -t "artifacts/jinraiftpd_${VER}_amd64.deb"
           APP_VERSION="${VER}" nfpm package -f packaging/nfpm.yaml -p rpm -t "artifacts/jinraiftpd-${VER}-1.x86_64.rpm"
 
-      - name: Upload Linux artifacts
+      - name: Upload Linux artifacts to Draft Release
         if: matrix.platform == 'linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: linux-artifacts
-          path: |
-            artifacts/*.tar.gz
-            artifacts/*.deb
-            artifacts/*.rpm
-          if-no-files-found: error
-          retention-days: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          TAG="${{ needs.prepare-release.outputs.release_tag }}"
+          files=(artifacts/*.tar.gz artifacts/*.deb artifacts/*.rpm)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No Linux release artifacts found in artifacts/." >&2
+            exit 1
+          fi
+          max_attempts=3
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Uploading ${#files[@]} Linux artifacts to draft release '${TAG}' (attempt ${attempt}/${max_attempts})..."
+            if gh release upload "$TAG" "${files[@]}" --repo "${{ github.repository }}" --clobber; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt "$max_attempts" ]]; then
+              wait_sec=$((attempt * 5))
+              echo "::warning::Linux artifact upload failed. Retrying in ${wait_sec}s..."
+              sleep "$wait_sec"
+            fi
+          done
+          echo "Failed to upload Linux artifacts to draft release '${TAG}' after ${max_attempts} attempts." >&2
+          exit 1
 
   verify-release:
     name: Pre-Release Verification
-    needs: build-and-package
+    needs: [prepare-release, build-and-package]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -384,12 +492,30 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y rpm
 
-      - name: Download Windows and Linux artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: "*-artifacts"
-          path: dist
-          merge-multiple: true
+      - name: Download Windows and Linux artifacts from Draft Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare-release.outputs.release_tag }}"
+          rm -rf dist
+          mkdir -p dist
+          max_attempts=3
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Downloading artifacts from draft release '${TAG}' (attempt ${attempt}/${max_attempts})..."
+            if gh release download "$TAG" --repo "${{ github.repository }}" --dir dist --clobber; then
+              ls -la dist/
+              exit 0
+            fi
+            if [[ "$attempt" -lt "$max_attempts" ]]; then
+              wait_sec=$((attempt * 5))
+              echo "::warning::Draft release download failed. Retrying in ${wait_sec}s..."
+              sleep "$wait_sec"
+            fi
+          done
+          echo "Failed to download artifacts from draft release '${TAG}' after ${max_attempts} attempts." >&2
+          exit 1
 
       - name: Verify versions, expected files, metadata, and SHA256SUMS.txt
         shell: bash
@@ -476,55 +602,98 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload verified release bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: verified-release-dist
-          path: dist/
-          if-no-files-found: error
-          retention-days: 3
+      - name: Upload SHA256SUMS.txt to Draft Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare-release.outputs.release_tag }}"
+          if [[ ! -s dist/SHA256SUMS.txt ]]; then
+            echo "dist/SHA256SUMS.txt is missing or empty." >&2
+            exit 1
+          fi
+          max_attempts=3
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Uploading SHA256SUMS.txt to draft release '${TAG}' (attempt ${attempt}/${max_attempts})..."
+            if gh release upload "$TAG" dist/SHA256SUMS.txt --repo "${{ github.repository }}" --clobber; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt "$max_attempts" ]]; then
+              wait_sec=$((attempt * 5))
+              echo "::warning::SHA256SUMS.txt upload failed. Retrying in ${wait_sec}s..."
+              sleep "$wait_sec"
+            fi
+          done
+          echo "Failed to upload SHA256SUMS.txt to draft release '${TAG}' after ${max_attempts} attempts." >&2
+          exit 1
 
   publish-release:
     name: Publish GitHub Release
-    needs: verify-release
+    needs: [prepare-release, verify-release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     # environment: production-release  # 将来パブリック化時にコメント解除して承認ゲートを有効化
     permissions:
       contents: write
     steps:
-      - name: Download verified release artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: verified-release-dist
-          path: dist
-
-      - name: Create GitHub Release on tag push
+      - name: Verify attached assets and publish Draft Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(dist/*)
-          if [[ ${#files[@]} -eq 0 ]]; then
-            echo "No verified release artifacts found in dist/" >&2
-            exit 1
-          fi
-          if [[ ! -f dist/SHA256SUMS.txt ]]; then
-            echo "dist/SHA256SUMS.txt not found" >&2
-            exit 1
-          fi
-          ls -la dist/
-          release_args=(
-            --repo "${{ github.repository }}"
-            --generate-notes
+          RELEASE_TAG="${{ needs.prepare-release.outputs.release_tag }}"
+          VER="${RELEASE_TAG#v}"
+          VER="${VER#V}"
+
+          expected_assets=(
+            "JinraiFTPD-Setup-v${VER}.exe"
+            "jinraiftpd-server-win-x64-v${VER}.zip"
+            "jinraiftpd-desktop-win-x64-v${VER}.zip"
+            "jinraiftpd-server-win-x64-singlefile-v${VER}.zip"
+            "jinraiftpd-desktop-win-x64-singlefile-v${VER}.zip"
+            "jinraiftpd-server-linux-x64-v${VER}.tar.gz"
+            "jinraiftpd_${VER}_amd64.deb"
+            "jinraiftpd-${VER}-1.x86_64.rpm"
+            "SHA256SUMS.txt"
           )
-          if [[ "${{ github.ref_name }}" == v0.9.* ]]; then
-            release_args+=(--title "${{ github.ref_name }} (RC)" --prerelease)
-          elif [[ "${{ github.ref_name }}" == v0.* ]]; then
-            release_args+=(--title "${{ github.ref_name }} (Beta)" --prerelease)
-          else
-            release_args+=(--title "${{ github.ref_name }}")
+
+          release_json="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json isDraft,assets)"
+          is_draft="$(printf '%s' "$release_json" | jq -r '.isDraft')"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "Release '${RELEASE_TAG}' is not in draft state (isDraft=${is_draft})." >&2
+            exit 1
           fi
-          gh release create "${{ github.ref_name }}" "${files[@]}" "${release_args[@]}"
+
+          for asset in "${expected_assets[@]}"; do
+            matched="$(printf '%s' "$release_json" | jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .size' | head -n 1)"
+            if [[ -z "$matched" || "$matched" -le 0 ]]; then
+              echo "Expected asset missing or empty on draft release '${RELEASE_TAG}': ${asset}" >&2
+              exit 1
+            fi
+          done
+
+          gh api -X POST "repos/${{ github.repository }}/releases/generate-notes" \
+            -f tag_name="$RELEASE_TAG" \
+            -f target_commitish="${{ github.sha }}" \
+            --jq '.body' > release-notes.md
+
+          if [[ ! -s release-notes.md ]]; then
+            echo "JinraiFTPD ${RELEASE_TAG}" > release-notes.md
+          fi
+
+          edit_args=(
+            --repo "${{ github.repository }}"
+            --draft=false
+            --notes-file release-notes.md
+          )
+          if [[ "$RELEASE_TAG" == v0.9.* ]]; then
+            edit_args+=(--title "${RELEASE_TAG} (RC)" --prerelease --latest=false)
+          elif [[ "$RELEASE_TAG" == v0.* ]]; then
+            edit_args+=(--title "${RELEASE_TAG} (Beta)" --prerelease --latest=false)
+          else
+            edit_args+=(--title "${RELEASE_TAG}" --prerelease=false --latest)
+          fi
+
+          gh release edit "$RELEASE_TAG" "${edit_args[@]}"
