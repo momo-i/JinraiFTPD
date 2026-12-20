@@ -661,13 +661,13 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     public bool HasClamAvHealthResult => !string.IsNullOrWhiteSpace(ClamAvHealthResultMessage);
 
     /// <summary>ClamAV 接続テスト結果バナーの背景色を取得します。</summary>
-    public string ClamAvHealthBannerBackground => IsClamAvHealthSuccess ? "#064E3B" : "#450A0A";
+    public string ClamAvHealthBannerBackground => ResolveHealthBannerPalette(IsClamAvHealthSuccess).Background;
 
     /// <summary>ClamAV 接続テスト結果バナーの枠線色を取得します。</summary>
-    public string ClamAvHealthBannerBorder => IsClamAvHealthSuccess ? "#22C55E" : "#EF4444";
+    public string ClamAvHealthBannerBorder => ResolveHealthBannerPalette(IsClamAvHealthSuccess).Border;
 
     /// <summary>ClamAV 接続テスト結果バナーの文字色を取得します。</summary>
-    public string ClamAvHealthBannerForeground => IsClamAvHealthSuccess ? "#86EFAC" : "#FECACA";
+    public string ClamAvHealthBannerForeground => ResolveHealthBannerPalette(IsClamAvHealthSuccess).Foreground;
 
     /// <summary>既存の Webhook シークレットが設定済み（マスク済み）かどうかを取得します。</summary>
     public bool HasExistingSigningSecret { get; }
@@ -745,13 +745,34 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     public bool HasLdapHealthResult => !string.IsNullOrWhiteSpace(LdapHealthResultMessage);
 
     /// <summary>LDAP 接続テスト結果バナーの背景色を取得します。</summary>
-    public string LdapHealthBannerBackground => IsLdapHealthSuccess ? "#064E3B" : "#450A0A";
+    public string LdapHealthBannerBackground => ResolveHealthBannerPalette(IsLdapHealthSuccess).Background;
 
     /// <summary>LDAP 接続テスト結果バナーの枠線色を取得します。</summary>
-    public string LdapHealthBannerBorder => IsLdapHealthSuccess ? "#22C55E" : "#EF4444";
+    public string LdapHealthBannerBorder => ResolveHealthBannerPalette(IsLdapHealthSuccess).Border;
 
     /// <summary>LDAP 接続テスト結果バナーの文字色を取得します。</summary>
-    public string LdapHealthBannerForeground => IsLdapHealthSuccess ? "#86EFAC" : "#FECACA";
+    public string LdapHealthBannerForeground => ResolveHealthBannerPalette(IsLdapHealthSuccess).Foreground;
+
+    private readonly record struct HealthBannerPalette(string Background, string Border, string Foreground);
+
+    private static HealthBannerPalette ResolveHealthBannerPalette(bool isSuccess) => isSuccess
+        ? new HealthBannerPalette("#064E3B", "#22C55E", "#86EFAC")
+        : new HealthBannerPalette("#450A0A", "#EF4444", "#FECACA");
+
+    private static string ResolveSecretForUpdate(bool clearRequested, string? input, bool hadExisting)
+    {
+        if (clearRequested)
+        {
+            return string.Empty;
+        }
+
+        if (!string.IsNullOrEmpty(input))
+        {
+            return input;
+        }
+
+        return hadExisting ? MaskedSecretPlaceholder : string.Empty;
+    }
 
     /// <summary>LDAP 接続テストを実行するコマンドを取得します。</summary>
     public IAsyncRelayCommand? TestLdapHealthCommand { get; }
@@ -859,23 +880,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
                 return false;
             }
 
-            string resolvedSecret;
-            if (ClearSigningSecret)
-            {
-                resolvedSecret = string.Empty;
-            }
-            else if (!string.IsNullOrEmpty(EditSigningSecret))
-            {
-                resolvedSecret = EditSigningSecret;
-            }
-            else if (HasExistingSigningSecret)
-            {
-                resolvedSecret = MaskedSecretPlaceholder;
-            }
-            else
-            {
-                resolvedSecret = string.Empty;
-            }
+            string resolvedSecret = ResolveSecretForUpdate(ClearSigningSecret, EditSigningSecret, HasExistingSigningSecret);
 
             var events = new List<string>();
             if (EditEventPostLogin) events.Add("PostLogin");
@@ -971,23 +976,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
                 return false;
             }
 
-            string resolvedS3Secret;
-            if (ClearS3DefaultSecret)
-            {
-                resolvedS3Secret = string.Empty;
-            }
-            else if (!string.IsNullOrEmpty(EditS3DefaultSecretAccessKey))
-            {
-                resolvedS3Secret = EditS3DefaultSecretAccessKey;
-            }
-            else if (HasExistingS3DefaultSecret)
-            {
-                resolvedS3Secret = MaskedSecretPlaceholder;
-            }
-            else
-            {
-                resolvedS3Secret = string.Empty;
-            }
+            string resolvedS3Secret = ResolveSecretForUpdate(ClearS3DefaultSecret, EditS3DefaultSecretAccessKey, HasExistingS3DefaultSecret);
 
             var settings = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
@@ -1034,23 +1023,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
             List<string> requiredGroups = ParseLdapRequiredGroupsText(EditLdapRequiredGroupsText);
 
-            string resolvedBindPwd;
-            if (ClearLdapBindPassword)
-            {
-                resolvedBindPwd = string.Empty;
-            }
-            else if (!string.IsNullOrEmpty(EditLdapBindPassword))
-            {
-                resolvedBindPwd = EditLdapBindPassword;
-            }
-            else if (HasExistingLdapBindPassword)
-            {
-                resolvedBindPwd = MaskedSecretPlaceholder;
-            }
-            else
-            {
-                resolvedBindPwd = string.Empty;
-            }
+            string resolvedBindPwd = ResolveSecretForUpdate(ClearLdapBindPassword, EditLdapBindPassword, HasExistingLdapBindPassword);
 
             var settings = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
@@ -1658,55 +1631,31 @@ public sealed partial class MainWindowViewModel
     /// <param name="row">対象の ClamAV モジュール行モデル。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    public async Task TestClamAvHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
+    public Task TestClamAvHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (!row.CanTestClamAvHealth || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
-        {
-            return;
-        }
-
-        IsClamAvHealthTesting = true;
-        row.IsTestingClamAvHealth = true;
-
-        try
-        {
-            DesktopClamAvHealthResult? res = await _apiClient.GetClamAvHealthAsync(ct);
-            string checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
-            if (res is null)
+        return RunModuleHealthCheckAsync(
+            canRun: () => row.CanTestClamAvHealth,
+            setGlobalTesting: v => IsClamAvHealthTesting = v,
+            setRowTesting: v => row.IsTestingClamAvHealth = v,
+            invokeApiAsync: token => _apiClient.GetClamAvHealthAsync(token),
+            applyResult: (isSuccess, message) =>
             {
-                string reason = string.IsNullOrWhiteSpace(_apiClient.LastErrorMessage)
-                    ? "疎通確認に失敗しました。"
-                    : _apiClient.LastErrorMessage!;
-                row.IsClamAvHealthSuccess = false;
-                row.ClamAvHealthResultMessage = $"接続テストに失敗しました: {reason} (確認時刻: {checkedAt})";
-                return;
-            }
+                row.IsClamAvHealthSuccess = isSuccess;
+                row.ClamAvHealthResultMessage = message;
+            },
+            formatResult: (res, checkedAt) =>
+            {
+                string endpointType = string.IsNullOrWhiteSpace(res.EndpointType) ? "Tcp" : res.EndpointType;
+                if (res.Reachable)
+                {
+                    string versionText = string.IsNullOrWhiteSpace(res.Version) ? "不明" : res.Version;
+                    return (true, $"接続正常 (ClamAV: {versionText} / 接続種別: {endpointType} / 確認時刻: {checkedAt})");
+                }
 
-            string endpointType = string.IsNullOrWhiteSpace(res.EndpointType) ? "Tcp" : res.EndpointType;
-            if (res.Reachable)
-            {
-                string versionText = string.IsNullOrWhiteSpace(res.Version) ? "不明" : res.Version;
-                row.IsClamAvHealthSuccess = true;
-                row.ClamAvHealthResultMessage = $"接続正常 (ClamAV: {versionText} / 接続種別: {endpointType} / 確認時刻: {checkedAt})";
-            }
-            else
-            {
-                row.IsClamAvHealthSuccess = false;
-                row.ClamAvHealthResultMessage = $"接続失敗: ClamAV (clamd) へ接続できませんでした(接続種別: {endpointType} / 確認時刻: {checkedAt})";
-            }
-        }
-        catch (Exception ex)
-        {
-            row.IsClamAvHealthSuccess = false;
-            row.ClamAvHealthResultMessage = $"接続テストに失敗しました: {ex.Message}";
-        }
-        finally
-        {
-            row.IsTestingClamAvHealth = false;
-            IsClamAvHealthTesting = false;
-        }
+                return (false, $"接続失敗: ClamAV (clamd) へ接続できませんでした(接続種別: {endpointType} / 確認時刻: {checkedAt})");
+            },
+            ct);
     }
 
     /// <summary>
@@ -1715,20 +1664,60 @@ public sealed partial class MainWindowViewModel
     /// <param name="row">対象の LDAP モジュール行モデル。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
-    public async Task TestLdapHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
+    public Task TestLdapHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (!row.CanTestLdapHealth || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
+        return RunModuleHealthCheckAsync(
+            canRun: () => row.CanTestLdapHealth,
+            setGlobalTesting: v => IsLdapHealthTesting = v,
+            setRowTesting: v => row.IsTestingLdapHealth = v,
+            invokeApiAsync: token => _apiClient.GetLdapHealthAsync(token),
+            applyResult: (isSuccess, message) =>
+            {
+                row.IsLdapHealthSuccess = isSuccess;
+                row.LdapHealthResultMessage = message;
+            },
+            formatResult: (res, checkedAt) =>
+            {
+                string secMode = string.IsNullOrWhiteSpace(res.SecurityMode) ? "Ldaps" : res.SecurityMode;
+                string endpoint = string.IsNullOrWhiteSpace(res.Endpoint) ? "-" : res.Endpoint;
+                string bindText = res.BindSucceeded ? "成功" : "失敗";
+                string baseDnText = res.BaseDnChecked ? "確認済み" : "失敗";
+                if (res.Reachable)
+                {
+                    return (true, $"接続正常 (方式: {secMode} / 接続先: {endpoint} / Bind: {bindText} / BaseDN: {baseDnText} / 応答時間: {res.LatencyMs} ms / 確認時刻: {checkedAt})");
+                }
+
+                string detail = string.IsNullOrWhiteSpace(res.Message) ? "LDAP サーバーへ接続できませんでした。" : res.Message;
+                return (false, $"接続失敗: {detail} (方式: {secMode} / 接続先: {endpoint} / Bind: {bindText} / BaseDN: {baseDnText} / 確認時刻: {checkedAt})");
+            },
+            ct);
+    }
+
+    /// <summary>
+    /// [RunModuleHealthCheckAsync] モジュール疎通確認 API 呼び出しの排他制御・例外処理・結果反映を共通化します。
+    /// </summary>
+    private async Task RunModuleHealthCheckAsync<TResponse>(
+        Func<bool> canRun,
+        Action<bool> setGlobalTesting,
+        Action<bool> setRowTesting,
+        Func<CancellationToken, Task<TResponse?>> invokeApiAsync,
+        Action<bool, string> applyResult,
+        Func<TResponse, string, (bool IsSuccess, string Message)> formatResult,
+        CancellationToken ct)
+        where TResponse : class
+    {
+        if (!canRun() || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
         {
             return;
         }
 
-        IsLdapHealthTesting = true;
-        row.IsTestingLdapHealth = true;
+        setGlobalTesting(true);
+        setRowTesting(true);
 
         try
         {
-            DesktopLdapHealthResult? res = await _apiClient.GetLdapHealthAsync(ct);
+            TResponse? res = await invokeApiAsync(ct);
             string checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
             if (res is null)
@@ -1736,36 +1725,21 @@ public sealed partial class MainWindowViewModel
                 string reason = string.IsNullOrWhiteSpace(_apiClient.LastErrorMessage)
                     ? "疎通確認に失敗しました。"
                     : _apiClient.LastErrorMessage!;
-                row.IsLdapHealthSuccess = false;
-                row.LdapHealthResultMessage = $"接続テストに失敗しました: {reason} (確認時刻: {checkedAt})";
+                applyResult(false, $"接続テストに失敗しました: {reason} (確認時刻: {checkedAt})");
                 return;
             }
 
-            string secMode = string.IsNullOrWhiteSpace(res.SecurityMode) ? "Ldaps" : res.SecurityMode;
-            string endpoint = string.IsNullOrWhiteSpace(res.Endpoint) ? "-" : res.Endpoint;
-            string bindText = res.BindSucceeded ? "成功" : "失敗";
-            string baseDnText = res.BaseDnChecked ? "確認済み" : "失敗";
-            if (res.Reachable)
-            {
-                row.IsLdapHealthSuccess = true;
-                row.LdapHealthResultMessage = $"接続正常 (方式: {secMode} / 接続先: {endpoint} / Bind: {bindText} / BaseDN: {baseDnText} / 応答時間: {res.LatencyMs} ms / 確認時刻: {checkedAt})";
-            }
-            else
-            {
-                string detail = string.IsNullOrWhiteSpace(res.Message) ? "LDAP サーバーへ接続できませんでした。" : res.Message;
-                row.IsLdapHealthSuccess = false;
-                row.LdapHealthResultMessage = $"接続失敗: {detail} (方式: {secMode} / 接続先: {endpoint} / Bind: {bindText} / BaseDN: {baseDnText} / 確認時刻: {checkedAt})";
-            }
+            (bool isSuccess, string message) = formatResult(res, checkedAt);
+            applyResult(isSuccess, message);
         }
         catch (Exception ex)
         {
-            row.IsLdapHealthSuccess = false;
-            row.LdapHealthResultMessage = $"接続テストに失敗しました: {ex.Message}";
+            applyResult(false, $"接続テストに失敗しました: {ex.Message}");
         }
         finally
         {
-            row.IsTestingLdapHealth = false;
-            IsLdapHealthTesting = false;
+            setRowTesting(false);
+            setGlobalTesting(false);
         }
     }
 }
