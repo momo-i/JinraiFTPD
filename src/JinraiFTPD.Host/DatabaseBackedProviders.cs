@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -18,11 +18,13 @@ using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
+using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
 using JinraiFTPD.Engine.Ipc;
+using JinraiFTPD.Host.Auth;
 using JinraiFTPD.Infrastructure.BackgroundServices;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -44,8 +46,14 @@ namespace JinraiFTPD.Host;
 /// <param name="telemetry">システムログ記録用テレメトリサービス（省略可）。</param>
 /// <param name="timeProvider">現在時刻プロバイダ（省略時はシステム時刻）。</param>
 /// <param name="logger">ロガー（省略可）。</param>
+/// <param name="notificationService">セキュリティ通知サービス（省略可）。</param>
+/// <param name="ipBlockService">自動 IP ブロックサービス（省略可）。</param>
+/// <param name="maintenanceCoordinator">メンテナンス状態制御サービス（省略可）。</param>
+/// <param name="authProviderRegistry">外部 FTP 認証プロバイダレジストリ（省略可）。</param>
+/// <param name="pathNormalizer">外部ユーザーのホーム仮想パス正規化器（省略可）。</param>
 /// <remarks>
 /// 注意点：スコープ単位で DbContext を生成するため、シングルトンサービスとして安全に利用できます。
+/// ローカル DB に同名ユーザーが存在する場合、無効・ロック・期限切れ・パスワード不一致であっても外部プロバイダへフォールバックしません。
 /// </remarks>
 internal sealed class DbUserAuthenticator(
     IServiceScopeFactory scopeFactory,
@@ -56,8 +64,12 @@ internal sealed class DbUserAuthenticator(
     ILogger<DbUserAuthenticator>? logger = null,
     INotificationService? notificationService = null,
     IIpBlockService? ipBlockService = null,
-    IMaintenanceCoordinator? maintenanceCoordinator = null) : IUserAuthenticator
+    IMaintenanceCoordinator? maintenanceCoordinator = null,
+    IFtpAuthProviderRegistry? authProviderRegistry = null,
+    VfsPathNormalizer? pathNormalizer = null) : IUserAuthenticator
 {
+    private readonly VfsPathNormalizer _pathNormalizer = pathNormalizer ?? new VfsPathNormalizer();
+
     /// <summary>
     /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
     /// </summary>
@@ -66,13 +78,13 @@ internal sealed class DbUserAuthenticator(
     /// <param name="ct">非同期処理のキャンセルトークン。</param>
     /// <returns>認証結果および成功時の AuthenticatedUser を含む VfsResult。</returns>
     /// <remarks>
-    /// 注意点：内部的に clientIp を null としてオーバーロードへ委譲します。
+    /// 注意点：内部的に clientIp を null、isTlsEncrypted を false としてオーバーロードへ委譲します。
     /// </remarks>
     public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
         string username,
         string password,
         CancellationToken ct = default) =>
-        AuthenticateAsync(username, password, null, ct);
+        AuthenticateAsync(username, password, null, false, ct);
 
     /// <summary>
     /// [AuthenticateAsync] ユーザー名、パスワード、および接続元 IP アドレスを検証してユーザー認証を行います。
@@ -83,12 +95,33 @@ internal sealed class DbUserAuthenticator(
     /// <param name="ct">非同期処理のキャンセルトークン。</param>
     /// <returns>認証結果および成功時の AuthenticatedUser を含む VfsResult。</returns>
     /// <remarks>
-    /// 注意点：有効期限切れおよび IP アクセス制限を検証し、認証成功時は LastOnlineAt をデータベースへ保存します。
+    /// 注意点：内部的に isTlsEncrypted を false としてオーバーロードへ委譲します。
+    /// </remarks>
+    public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
+        string username,
+        string password,
+        string? clientIp,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(username, password, clientIp, false, ct);
+
+    /// <summary>
+    /// [AuthenticateAsync] ユーザー名、パスワード、接続元 IP アドレス、および TLS 暗号化有無を検証してローカル優先＋外部プロバイダ認証を実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="password">入力された平文パスワード。</param>
+    /// <param name="clientIp">接続元クライアントの IP アドレス。未指定時は null。</param>
+    /// <param name="isTlsEncrypted">制御接続が TLS で保護されている場合は <see langword="true"/>。</param>
+    /// <param name="ct">非同期処理のキャンセルトークン。</param>
+    /// <returns>認証結果および成功時の AuthenticatedUser を含む VfsResult。</returns>
+    /// <remarks>
+    /// 注意点：空ユーザー名・空パスワード・匿名ユーザー（<c>anonymous</c> / <c>ftp</c>）・メンテナンスモード・自動 IP ブロックを最前段で遮断します。
+    /// 認証元プロバイダ名は監査ログへ記録し、パスワード平文は一切出力しません。
     /// </remarks>
     public async Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
         string username,
         string password,
         string? clientIp,
+        bool isTlsEncrypted,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
@@ -96,9 +129,18 @@ internal sealed class DbUserAuthenticator(
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Missing credentials.");
         }
 
+        string normalized = username.Trim();
+        if (IsProhibitedAnonymousUsername(normalized))
+        {
+            string anonMsg = $"匿名 FTP ログイン試行を拒否しました(ユーザー名={normalized}, IP={clientIp})";
+            logger?.LogWarning("{Message}", anonMsg);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", anonMsg);
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Anonymous login is prohibited.");
+        }
+
         if (maintenanceCoordinator?.IsMaintenanceMode == true)
         {
-            string maintMsg = $"メンテナンスモード稼働中のため新規 FTP ログインを拒否しました(ユーザー名={username.Trim()}, IP={clientIp})";
+            string maintMsg = $"メンテナンスモード稼働中のため新規 FTP ログインを拒否しました(ユーザー名={normalized}, IP={clientIp})";
             logger?.LogWarning("{Message}", maintMsg);
             telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", maintMsg);
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.MaintenanceMode, "Service not available, maintenance in progress.");
@@ -106,7 +148,7 @@ internal sealed class DbUserAuthenticator(
 
         if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
         {
-            string blockedLog = $"IP ブロック中の接続を拒否しました(ユーザー名={username.Trim()}, IP={clientIp})";
+            string blockedLog = $"IP ブロック中の接続を拒否しました(ユーザー名={normalized}, IP={clientIp})";
             logger?.LogWarning("{Message}", blockedLog);
             telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", blockedLog);
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
@@ -114,35 +156,72 @@ internal sealed class DbUserAuthenticator(
 
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+        var audit = scope.ServiceProvider.GetService<IAuditLogService>();
+        string sourceIp = string.IsNullOrWhiteSpace(clientIp) ? "unknown" : clientIp.Trim();
+        DateTimeOffset now = (timeProvider ?? TimeProvider.System).GetUtcNow();
 
-        string normalized = username.Trim();
+        // 1) ローカル DB ユーザーを検索（無効化済みユーザーも取得し、外部プロバイダへのフォールバックを阻止する）
         FtpUserEntity? user = await db.FtpUsers
             .Include(u => u.UserGroups)
             .ThenInclude(ug => ug.Group)
-            .FirstOrDefaultAsync(u => u.Username == normalized && u.IsEnabled, ct);
+            .FirstOrDefaultAsync(u => u.Username == normalized, ct);
 
         if (user is null)
         {
-            if (ipBlockService is not null)
+            // 大文字・小文字違いの同名ローカルアカウントが存在する場合も外部乗っ取り防止のためフォールバックしない
+            string normalizedLower = normalized.ToLowerInvariant();
+            bool hasLocalCaseCollision = await db.FtpUsers
+                .AsNoTracking()
+                .AnyAsync(u => u.Username.ToLower() == normalizedLower, ct);
+            if (hasLocalCaseCollision)
             {
-                IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
-                    clientIp,
-                    IpBlockLoginSource.Ftp,
-                    normalized,
-                    ct);
-                if (blockRes.IsBlocked)
+                if (audit is not null)
+                {
+                    await audit.RecordAsync(new AuditLogEntryInput(
+                        "FtpUser", normalized, sourceIp,
+                        "FTP_LOGIN_FAILED", $"ftp:{normalized}", "Failure",
+                        JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "local_username_collision" })), ct);
+                }
+
+                if (await RecordIpFailureAndCheckBlockedAsync(clientIp, normalized, ct))
                 {
                     return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
                 }
+
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
+            }
+
+            return await AuthenticateWithExternalProvidersAsync(
+                db,
+                audit,
+                normalized,
+                password,
+                clientIp,
+                sourceIp,
+                isTlsEncrypted,
+                ct);
+        }
+
+        // 2) ローカル DB ユーザーが存在する場合は外部プロバイダへ一切フォールバックしない
+        if (!user.IsEnabled)
+        {
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "FTP_LOGIN_FAILED", $"ftp:{user.Username}", "Failure",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "account_disabled" })), ct);
+            }
+
+            if (await RecordIpFailureAndCheckBlockedAsync(clientIp, user.Username, ct))
+            {
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
             }
 
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
         }
 
-        DateTimeOffset now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         AccountLockoutPolicySnapshot policy = (lockoutPolicy ?? new AccountLockoutPolicyService()).Current;
-        var audit = scope.ServiceProvider.GetService<IAuditLogService>();
-        string sourceIp = string.IsNullOrWhiteSpace(clientIp) ? "unknown" : clientIp.Trim();
 
         if (AccountLockoutPolicyService.IsExpiredLock(user.IsLocked, user.LockedUntil, now))
         {
@@ -160,7 +239,8 @@ internal sealed class DbUserAuthenticator(
             {
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "FtpUser", user.Id.ToString("D"), sourceIp,
-                    "FTP_LOGIN_LOCKED", $"ftp:{user.Username}", "Denied", "{}"), ct);
+                    "FTP_LOGIN_LOCKED", $"ftp:{user.Username}", "Denied",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId })), ct);
             }
 
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
@@ -168,6 +248,14 @@ internal sealed class DbUserAuthenticator(
 
         if (user.ExpiresAt is not null && user.ExpiresAt <= now)
         {
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "FTP_LOGIN_FAILED", $"ftp:{user.Username}", "Failure",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "account_expired" })), ct);
+            }
+
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
         }
 
@@ -204,7 +292,7 @@ internal sealed class DbUserAuthenticator(
                         await audit.RecordAsync(new AuditLogEntryInput(
                             "FtpUser", user.Id.ToString("D"), sourceIp,
                             "FTP_USER_LOCKOUT", $"ftp:{user.Username}", "Locked",
-                            JsonSerializer.Serialize(new { failedCount = user.FailedLoginCount })), ct);
+                            JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, failedCount = user.FailedLoginCount })), ct);
                     }
 
                     notificationService?.Publish(new NotificationEvent(
@@ -223,22 +311,22 @@ internal sealed class DbUserAuthenticator(
                     {
                         await audit.RecordAsync(new AuditLogEntryInput(
                             "FtpUser", user.Id.ToString("D"), sourceIp,
-                            "FTP_LOGIN_FAILED", $"ftp:{user.Username}", "Failure", "{}"), ct);
+                            "FTP_LOGIN_FAILED", $"ftp:{user.Username}", "Failure",
+                            JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId })), ct);
                     }
                 }
             }
-
-            if (ipBlockService is not null)
+            else if (audit is not null)
             {
-                IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
-                    clientIp,
-                    IpBlockLoginSource.Ftp,
-                    user.Username,
-                    ct);
-                if (blockRes.IsBlocked)
-                {
-                    return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
-                }
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "FTP_LOGIN_FAILED", $"ftp:{user.Username}", "Failure",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId })), ct);
+            }
+
+            if (await RecordIpFailureAndCheckBlockedAsync(clientIp, user.Username, ct))
+            {
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
             }
 
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
@@ -250,6 +338,14 @@ internal sealed class DbUserAuthenticator(
         user.LockedUntil = null;
         user.LastOnlineAt = now;
         await db.SaveChangesAsync(ct);
+
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser", user.Id.ToString("D"), sourceIp,
+                "FTP_LOGIN_SUCCESS", $"ftp:{user.Username}", "Success",
+                JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId })), ct);
+        }
 
         long effectiveBps = user.BandwidthLimitBps > 0
             ? user.BandwidthLimitBps
@@ -273,7 +369,337 @@ internal sealed class DbUserAuthenticator(
             user.UploadedBytes,
             user.DownloadedBytes,
             user.UploadSpeedLimitKbps,
-            user.DownloadSpeedLimitKbps));
+            user.DownloadSpeedLimitKbps,
+            FtpAuthProviderRegistry.LocalProviderId));
+    }
+
+    /// <summary>
+    /// [AuthenticateWithExternalProvidersAsync] 登録済み外部 <see cref="IFtpAuthProvider"/> を優先度昇順に評価し、認証成功時は決定論的 ID およびグループ解決済みユーザーを構築します。
+    /// </summary>
+    /// <param name="db">有効グループ解決に使用する DbContext。</param>
+    /// <param name="audit">監査ログサービス（省略可）。</param>
+    /// <param name="normalizedUsername">正規化済みユーザー名。</param>
+    /// <param name="password">入力パスワード（ログ・監査出力禁止）。</param>
+    /// <param name="clientIp">IP ブロック判定用の元クライアント IP。</param>
+    /// <param name="sourceIp">監査ログ記録用の正規化 IP 文字列。</param>
+    /// <param name="isTlsEncrypted">TLS 暗号化有無。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>外部認証成功時は <see cref="AuthenticatedUser"/>、失敗時はエラー結果。</returns>
+    private async Task<VfsResult<AuthenticatedUser>> AuthenticateWithExternalProvidersAsync(
+        JinraiFtpdDbContext db,
+        IAuditLogService? audit,
+        string normalizedUsername,
+        string password,
+        string? clientIp,
+        string sourceIp,
+        bool isTlsEncrypted,
+        CancellationToken ct)
+    {
+        IReadOnlyList<IFtpAuthProvider> externalProviders = authProviderRegistry?.GetProviders() ?? [];
+        var authReq = new FtpAuthRequest(normalizedUsername, password, sourceIp, isTlsEncrypted);
+        string lastProviderId = FtpAuthProviderRegistry.LocalProviderId;
+        string lastStatus = "UserNotFound";
+
+        foreach (IFtpAuthProvider provider in externalProviders)
+        {
+            TimeSpan timeout = provider.Timeout > TimeSpan.Zero ? provider.Timeout : TimeSpan.FromSeconds(5);
+            FtpAuthResult result;
+
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linkedCts.CancelAfter(timeout);
+
+            try
+            {
+                result = await provider.AuthenticateAsync(authReq, linkedCts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                result = FtpAuthResult.Unavailable("timeout");
+                logger?.LogError("外部認証プロバイダ '{ProviderId}' がタイムアウトしました({TimeoutMs} ms)。", provider.ProviderId, timeout.TotalMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                result = FtpAuthResult.Unavailable(ex.GetType().Name);
+                logger?.LogError("外部認証プロバイダ '{ProviderId}' で例外({ExceptionType})が発生しました。", provider.ProviderId, ex.GetType().Name);
+            }
+
+            switch (result.Status)
+            {
+                case FtpAuthStatus.Succeeded:
+                    if (result.Identity is null)
+                    {
+                        lastProviderId = provider.ProviderId;
+                        lastStatus = "Unavailable";
+                        logger?.LogError("外部認証プロバイダ '{ProviderId}' が Succeeded を返しましたが Identity が null でした。", provider.ProviderId);
+                        await RecordProviderUnavailableAuditAsync(audit, provider.ProviderId, normalizedUsername, sourceIp, "missing_identity", ct);
+                        continue;
+                    }
+
+                    AuthenticatedUser externalUser = await BuildExternalAuthenticatedUserAsync(db, provider, result.Identity, normalizedUsername, ct);
+                    ipBlockService?.ResetFailures(clientIp);
+
+                    string groupsDisplay = externalUser.GroupNames is { Count: > 0 } ? string.Join(",", externalUser.GroupNames) : "-";
+                    telemetry?.AppendLog(
+                        JinraiFtpdLogLevel.Notice,
+                        "AUTH",
+                        $"外部認証成功(provider={externalUser.AuthProviderId}, user={externalUser.Username}, groups={groupsDisplay}, IP={sourceIp})");
+
+                    if (audit is not null)
+                    {
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "FtpUser", externalUser.UserId.ToString("D"), sourceIp,
+                            "FTP_LOGIN_SUCCESS", $"ftp:{externalUser.Username}", "Success",
+                            JsonSerializer.Serialize(new
+                            {
+                                providerId = externalUser.AuthProviderId,
+                                resolvedGroupCount = externalUser.GroupIds.Count,
+                            })), ct);
+                    }
+
+                    return VfsResult<AuthenticatedUser>.Success(externalUser);
+
+                case FtpAuthStatus.InvalidCredentials:
+                    lastProviderId = provider.ProviderId;
+                    lastStatus = "InvalidCredentials";
+                    goto DoneEvaluating;
+
+                case FtpAuthStatus.UserNotFound:
+                    lastProviderId = provider.ProviderId;
+                    lastStatus = "UserNotFound";
+                    continue;
+
+                case FtpAuthStatus.Unavailable:
+                default:
+                    lastProviderId = provider.ProviderId;
+                    lastStatus = "Unavailable";
+                    string sanitizedReason = SanitizeAuditReason(result.FailureReason, password);
+                    telemetry?.AppendLog(
+                        JinraiFtpdLogLevel.Error,
+                        "AUTH",
+                        $"外部認証プロバイダ '{provider.ProviderId}' が利用不可です(user={normalizedUsername}, reason={sanitizedReason})");
+                    await RecordProviderUnavailableAuditAsync(audit, provider.ProviderId, normalizedUsername, sourceIp, sanitizedReason, ct);
+                    continue;
+            }
+        }
+
+    DoneEvaluating:
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser", normalizedUsername, sourceIp,
+                "FTP_LOGIN_FAILED", $"ftp:{normalizedUsername}", "Failure",
+                JsonSerializer.Serialize(new { providerId = lastProviderId, status = lastStatus })), ct);
+        }
+
+        if (await RecordIpFailureAndCheckBlockedAsync(clientIp, normalizedUsername, ct))
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+        }
+
+        return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
+    }
+
+    /// <summary>
+    /// [BuildExternalAuthenticatedUserAsync] 外部認証識別情報から決定論的 UserId・DB 実在グループ・安全なホームパスと権限レベルを解決した <see cref="AuthenticatedUser"/> を構築します。
+    /// </summary>
+    /// <param name="db">有効グループ参照用 DbContext。</param>
+    /// <param name="provider">認証に成功した外部プロバイダ。</param>
+    /// <param name="identity">プロバイダから返却された識別情報。</param>
+    /// <param name="requestedUsername">クライアント要求ユーザー名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>構築済みの <see cref="AuthenticatedUser"/>。</returns>
+    private async Task<AuthenticatedUser> BuildExternalAuthenticatedUserAsync(
+        JinraiFtpdDbContext db,
+        IFtpAuthProvider provider,
+        FtpExternalIdentity identity,
+        string requestedUsername,
+        CancellationToken ct)
+    {
+        string effectiveProviderId = string.IsNullOrWhiteSpace(identity.ProviderId)
+            ? provider.ProviderId.Trim()
+            : identity.ProviderId.Trim();
+        string resolvedUsername = string.IsNullOrWhiteSpace(identity.Username)
+            ? requestedUsername
+            : identity.Username.Trim();
+        string effectiveSubject = string.IsNullOrWhiteSpace(identity.ExternalSubjectId)
+            ? resolvedUsername
+            : identity.ExternalSubjectId.Trim();
+
+        Guid userId = DeterministicExternalUserId.Create(effectiveProviderId, effectiveSubject);
+
+        var candidateGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (identity.MappedLocalGroupNames is not null)
+        {
+            foreach (string g in identity.MappedLocalGroupNames)
+            {
+                if (!string.IsNullOrWhiteSpace(g)) candidateGroupNames.Add(g.Trim());
+            }
+        }
+        if (identity.ExternalGroups is not null)
+        {
+            foreach (string g in identity.ExternalGroups)
+            {
+                if (!string.IsNullOrWhiteSpace(g)) candidateGroupNames.Add(g.Trim());
+            }
+        }
+
+        Guid[] groupIds = [];
+        string[] groupNames = [];
+        if (candidateGroupNames.Count > 0)
+        {
+            List<FtpGroupEntity> enabledGroups = await db.FtpGroups
+                .AsNoTracking()
+                .Where(g => g.IsEnabled)
+                .ToListAsync(ct);
+
+            var matched = enabledGroups
+                .Where(g => candidateGroupNames.Contains(g.Name.Trim()))
+                .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            groupIds = matched.Select(g => g.Id).ToArray();
+            groupNames = matched.Select(g => g.Name).ToArray();
+        }
+
+        VirtualPath homePath = VirtualPath.Root;
+        if (!string.IsNullOrWhiteSpace(identity.HomeVirtualPath))
+        {
+            VfsResult<VirtualPath> normalizedHome = _pathNormalizer.Normalize(identity.HomeVirtualPath, VirtualPath.Root);
+            if (normalizedHome.IsSuccess && normalizedHome.Value is { } validHome)
+            {
+                homePath = validHome;
+            }
+            else
+            {
+                logger?.LogWarning("外部ユーザー '{Username}' (provider={ProviderId}) のホーム仮想パスが不正なため '/' へフォールバックしました。", resolvedUsername, effectiveProviderId);
+            }
+        }
+
+        string safeUserLevel = NormalizeUserLevel(identity.UserLevel);
+        int uploadKbps = Math.Max(0, identity.UploadSpeedLimitKbps ?? 0);
+        int downloadKbps = Math.Max(0, identity.DownloadSpeedLimitKbps ?? 0);
+        long effectiveBps = Math.Max(downloadKbps, uploadKbps) * 1024L;
+        string memo = string.IsNullOrWhiteSpace(identity.DisplayName)
+            ? $"External ({effectiveProviderId})"
+            : identity.DisplayName.Trim();
+
+        return new AuthenticatedUser(
+            userId,
+            resolvedUsername,
+            homePath,
+            effectiveBps,
+            groupIds,
+            safeUserLevel,
+            memo,
+            groupNames,
+            UploadedBytes: 0,
+            DownloadedBytes: 0,
+            UploadSpeedLimitKbps: uploadKbps,
+            DownloadSpeedLimitKbps: downloadKbps,
+            AuthProviderId: effectiveProviderId);
+    }
+
+    /// <summary>
+    /// [RecordIpFailureAndCheckBlockedAsync] 自動 IP ブロックサービスへ認証失敗を加算し、遮断状態に到達したかを返します。
+    /// </summary>
+    /// <param name="clientIp">クライアント IP アドレス。</param>
+    /// <param name="username">認証試行ユーザー名。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>IP がブロックされた場合は <see langword="true"/>。</returns>
+    private async Task<bool> RecordIpFailureAndCheckBlockedAsync(string? clientIp, string username, CancellationToken ct)
+    {
+        if (ipBlockService is null)
+        {
+            return false;
+        }
+
+        IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
+            clientIp,
+            IpBlockLoginSource.Ftp,
+            username,
+            ct);
+        return blockRes.IsBlocked;
+    }
+
+    /// <summary>
+    /// [RecordProviderUnavailableAuditAsync] 外部認証プロバイダ障害イベントを監査ログへ記録します。
+    /// </summary>
+    /// <param name="audit">監査ログサービス（省略可）。</param>
+    /// <param name="providerId">障害発生プロバイダ ID。</param>
+    /// <param name="username">認証試行ユーザー名。</param>
+    /// <param name="sourceIp">接続元 IP 文字列。</param>
+    /// <param name="reason">サニタイズ済みの障害理由。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    private static async Task RecordProviderUnavailableAuditAsync(
+        IAuditLogService? audit,
+        string providerId,
+        string username,
+        string sourceIp,
+        string reason,
+        CancellationToken ct)
+    {
+        if (audit is null)
+        {
+            return;
+        }
+
+        await audit.RecordAsync(new AuditLogEntryInput(
+            "FtpUser", username, sourceIp,
+            "FTP_AUTH_PROVIDER_UNAVAILABLE", $"ftp:{username}", "Error",
+            JsonSerializer.Serialize(new { providerId, reason })), ct);
+    }
+
+    /// <summary>
+    /// [IsProhibitedAnonymousUsername] 匿名 FTP として予約・禁止されているユーザー名かどうかを判定します。
+    /// </summary>
+    /// <param name="normalizedUsername">トリム済みユーザー名。</param>
+    /// <returns>禁止対象の場合は <see langword="true"/>。</returns>
+    private static bool IsProhibitedAnonymousUsername(string normalizedUsername) =>
+        string.Equals(normalizedUsername, "anonymous", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(normalizedUsername, "ftp", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// [NormalizeUserLevel] 外部認証の権限レベルを許容値へ正規化し、未指定・不正値は安全な既定値 <c>Normal</c> へ戻します。
+    /// </summary>
+    /// <param name="rawLevel">外部プロバイダが返した権限レベル文字列。</param>
+    /// <returns><c>Root</c> / <c>Super</c> / <c>Normal</c> / <c>Guest</c> のいずれか。</returns>
+    private static string NormalizeUserLevel(string? rawLevel)
+    {
+        if (string.IsNullOrWhiteSpace(rawLevel))
+        {
+            return "Normal";
+        }
+
+        return rawLevel.Trim().ToLowerInvariant() switch
+        {
+            "root" => "Root",
+            "super" => "Super",
+            "normal" => "Normal",
+            "guest" => "Guest",
+            _ => "Normal",
+        };
+    }
+
+    /// <summary>
+    /// [SanitizeAuditReason] 障害理由文字列からパスワード平文の偶発混入を除去し、長さを制限します。
+    /// </summary>
+    /// <param name="reason">元の障害理由文字列。</param>
+    /// <param name="password">マスク対象の入力パスワード。</param>
+    /// <returns>サニタイズ済み文字列。</returns>
+    private static string SanitizeAuditReason(string? reason, string password)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return "unavailable";
+        }
+
+        string safe = reason.Trim();
+        if (!string.IsNullOrEmpty(password))
+        {
+            safe = safe.Replace(password, "[REDACTED]", StringComparison.Ordinal);
+        }
+
+        return safe.Length > 256 ? safe[..256] : safe;
     }
 
     /// <summary>
@@ -378,7 +804,7 @@ internal sealed class DbUserTransferStatsRecorder(IServiceScopeFactory scopeFact
     /// <param name="ct">非同期処理のキャンセルトークン。</param>
     /// <returns>更新処理の完了を表す Task。</returns>
     /// <remarks>
-    /// 注意点：bytes が 0 以下の場合はデータベース更新を行いません。
+    /// 注意点：bytes が 0 以下の場合はデータベース更新を行いません。DB 上に行が存在しない外部認証ユーザーの場合は例外を送出せず安全に no-op として完了します。
     /// </remarks>
     public async Task RecordUploadAsync(Guid userId, long bytes, CancellationToken ct = default)
     {
@@ -402,7 +828,7 @@ internal sealed class DbUserTransferStatsRecorder(IServiceScopeFactory scopeFact
     /// <param name="ct">非同期処理のキャンセルトークン。</param>
     /// <returns>更新処理の完了を表す Task。</returns>
     /// <remarks>
-    /// 注意点：bytes が 0 以下の場合はデータベース更新を行いません。
+    /// 注意点：bytes が 0 以下の場合はデータベース更新を行いません。DB 上に行が存在しない外部認証ユーザーの場合は例外を送出せず安全に no-op として完了します。
     /// </remarks>
     public async Task RecordDownloadAsync(Guid userId, long bytes, CancellationToken ct = default)
     {
@@ -615,7 +1041,7 @@ internal sealed class DbVfsContextProvider(
     /// <param name="ct">非同期処理のキャンセルトークン。</param>
     /// <returns>該当する QuotaDefinition。設定が存在しない場合は null。</returns>
     /// <remarks>
-    /// 注意点：ユーザー単位かつ指定マウントまたは全マウント共通（MountId が null）のクォータを検索します。
+    /// 注意点：ユーザー単位クォータを優先検索し、未設定かつ所属グループがある場合はグループ単位クォータ（マウント個別優先、次に最小上限値）を適用します。
     /// </remarks>
     public async Task<QuotaDefinition?> GetEffectiveQuotaAsync(
         Guid userId,
@@ -629,6 +1055,19 @@ internal sealed class DbVfsContextProvider(
         QuotaEntity? quota = await db.Quotas
             .AsNoTracking()
             .FirstOrDefaultAsync(q => q.PrincipalType == "User" && q.PrincipalId == userId && (q.MountId == mountId || q.MountId == null), ct);
+
+        if (quota is null && groupIds is { Count: > 0 })
+        {
+            List<QuotaEntity> groupQuotas = await db.Quotas
+                .AsNoTracking()
+                .Where(q => q.PrincipalType == "Group" && groupIds.Contains(q.PrincipalId) && (q.MountId == mountId || q.MountId == null))
+                .ToListAsync(ct);
+
+            quota = groupQuotas
+                .OrderBy(q => q.MountId == mountId ? 0 : 1)
+                .ThenBy(q => q.MaxBytes)
+                .FirstOrDefault();
+        }
 
         return quota is null
             ? null

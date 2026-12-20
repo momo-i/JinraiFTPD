@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の各種リソース（システム状態・ユーザー・マウント・ACL・クォータ・設定・証明書・監査ログ等）のエンドポイント定義と関連ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 using System.Globalization;
 using System.Net;
@@ -19,6 +19,7 @@ using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
@@ -655,8 +656,8 @@ public static class ManagementResourceEndpoints
                     ? dbUser.Memo
                     : (!string.IsNullOrWhiteSpace(sess.Memo) ? sess.Memo : "NOT SET");
                 string userLevel = dbUser?.UserLevel ?? sess.UserLevel;
-                long dlTotal = dbUser?.DownloadedBytes ?? sess.InitialDownloadedBytes;
-                long ulTotal = dbUser?.UploadedBytes ?? sess.InitialUploadedBytes;
+                long dlTotal = dbUser?.DownloadedBytes ?? (sess.InitialDownloadedBytes + (live?.SessionDownloadBytes ?? 0));
+                long ulTotal = dbUser?.UploadedBytes ?? (sess.InitialUploadedBytes + (live?.SessionUploadBytes ?? 0));
 
                 int rateKbps = sess.BandwidthLimitBps > 0 ? (int)(sess.BandwidthLimitBps / 1024L) : 0;
                 if (dbUser is not null && (dbUser.DownloadSpeedLimitKbps > 0 || dbUser.UploadSpeedLimitKbps > 0))
@@ -1064,6 +1065,37 @@ public static class ManagementResourceEndpoints
 
             AdminOperationResult<bool> res = await groupMgmt.DeleteAsync(id, ct);
             return ToAdminOperationResult(res, _ => Results.NoContent());
+        });
+
+        // Auth Providers (built-in local DB auth + external IFtpAuthProvider modules)
+        group.MapGet("/auth/providers", (HttpContext http) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            IFtpAuthProviderRegistry? authRegistry = http.RequestServices.GetService<IFtpAuthProviderRegistry>();
+            if (authRegistry is not null)
+            {
+                return Results.Ok(authRegistry.GetProviderDescriptors());
+            }
+
+            var descriptors = new List<FtpAuthProviderDescriptor>
+            {
+                new("local", "ローカル DB 認証", 100),
+            };
+            foreach (IFtpAuthProvider provider in http.RequestServices.GetServices<IFtpAuthProvider>())
+            {
+                if (provider is null) continue;
+                string id = (provider.ProviderId ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(id) || string.Equals(id, "local", StringComparison.OrdinalIgnoreCase)) continue;
+                string name = string.IsNullOrWhiteSpace(provider.DisplayName) ? id : provider.DisplayName.Trim();
+                descriptors.Add(new FtpAuthProviderDescriptor(id, name, provider.Priority));
+            }
+
+            return Results.Ok(descriptors
+                .OrderBy(d => d.Priority)
+                .ThenBy(d => d.ProviderId, StringComparer.Ordinal)
+                .ToArray());
         });
 
         // Storage Providers (available providers registered by Core + enabled Modules)

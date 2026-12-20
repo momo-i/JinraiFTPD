@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net;
@@ -13,6 +13,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Systemd;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -24,6 +25,7 @@ using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Storage;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
+using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
 using JinraiFTPD.Core.Configuration;
@@ -33,6 +35,7 @@ using JinraiFTPD.Core.Security;
 using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Engine.Ipc.Hooks;
 using JinraiFTPD.Host;
+using JinraiFTPD.Host.Auth;
 using JinraiFTPD.Module.Notifications;
 using JinraiFTPD.Module.Security.ClamAv;
 using JinraiFTPD.Module.Storage.S3;
@@ -366,6 +369,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
     builder.Services.AddSingleton<EngineRuntimeSettingsStore>();
     builder.Services.AddSingleton<IServerSettingsRuntimeNotifier>(sp => sp.GetRequiredService<EngineRuntimeSettingsStore>());
+    builder.Services.TryAddSingleton<IFtpAuthProviderRegistry, FtpAuthProviderRegistry>();
     builder.Services.AddSingleton<IUserAuthenticator, DbUserAuthenticator>();
     builder.Services.AddSingleton<IUserTransferStatsRecorder, DbUserTransferStatsRecorder>();
     builder.Services.AddSingleton<ISessionManager, InMemorySessionManager>();

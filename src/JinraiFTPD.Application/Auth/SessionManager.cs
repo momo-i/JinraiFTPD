@@ -3,7 +3,7 @@
 // 機能概要   : FTP/FTPS セッションの認証・検証・失効管理を行うコンポーネントを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Buffers.Text;
@@ -31,7 +31,8 @@ public sealed record ActiveSession(
     string Memo = "",
     IReadOnlyList<string>? GroupNames = null,
     long InitialUploadedBytes = 0,
-    long InitialDownloadedBytes = 0);
+    long InitialDownloadedBytes = 0,
+    string AuthProviderId = "local");
 
 /// <summary>
 /// クライアントセッションの発行・検証・終了・強制切断を管理するインターフェース。
@@ -179,7 +180,7 @@ public sealed class InMemorySessionManager(
             return VfsResult<ActiveSession>.Failure(ErrorCode.AccessDenied, "Engine ID is required.");
         }
 
-        VfsResult<AuthenticatedUser> authResult = await authenticator.AuthenticateAsync(username, password, clientIp, ct);
+        VfsResult<AuthenticatedUser> authResult = await authenticator.AuthenticateAsync(username, password, clientIp, isTls, ct);
         if (!authResult.IsSuccess || authResult.Value is null)
         {
             return VfsResult<ActiveSession>.Failure(
@@ -206,7 +207,8 @@ public sealed class InMemorySessionManager(
             user.Memo,
             user.GroupNames,
             user.UploadedBytes,
-            user.DownloadedBytes);
+            user.DownloadedBytes,
+            string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId);
 
         _sessions[token] = session;
         return VfsResult<ActiveSession>.Success(session);

@@ -3,7 +3,7 @@
 // 機能概要   : ユーザー認証および転送量統計記録のインターフェースを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using JinraiFTPD.Core;
@@ -25,7 +25,8 @@ public sealed record AuthenticatedUser(
     long UploadedBytes = 0,
     long DownloadedBytes = 0,
     int UploadSpeedLimitKbps = 0,
-    int DownloadSpeedLimitKbps = 0);
+    int DownloadSpeedLimitKbps = 0,
+    string AuthProviderId = "local");
 
 /// <summary>
 /// ユーザー資格情報の認証を行う認証プロバイダーインターフェース。
@@ -64,6 +65,26 @@ public interface IUserAuthenticator
         string? clientIp,
         CancellationToken ct = default) =>
         AuthenticateAsync(username, password, ct);
+
+    /// <summary>
+    /// [AuthenticateAsync] クライアント IP アドレスおよび TLS 暗号化有無を考慮してユーザー認証を非同期で実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="password">平文パスワード。</param>
+    /// <param name="clientIp">接続元クライアント IP アドレス（省略または null 可）。</param>
+    /// <param name="isTlsEncrypted">制御接続が TLS で保護されている場合は <see langword="true"/>。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>認証成功時はユーザー情報を含む <see cref="VfsResult{T}"/>、失敗時はエラーコード付きの結果。</returns>
+    /// <remarks>
+    /// 注意点：既定実装では <paramref name="isTlsEncrypted"/> を無視して 3 引数オーバーロードへ委譲します。
+    /// </remarks>
+    Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
+        string username,
+        string password,
+        string? clientIp,
+        bool isTlsEncrypted,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(username, password, clientIp, ct);
 }
 
 /// <summary>
