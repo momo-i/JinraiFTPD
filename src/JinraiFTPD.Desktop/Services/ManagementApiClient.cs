@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) との通信クライアントおよび DTO レコード定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -1022,6 +1022,18 @@ public sealed record DesktopClamAvHealthResult(
     string EndpointType,
     string FailurePolicy,
     long MaxScanSizeBytes);
+
+/// <summary>
+/// LDAP モジュール疎通確認 API（<c>GET /api/v1/modules/ldap/health</c>）の応答 DTO です。
+/// </summary>
+public sealed record DesktopLdapHealthResult(
+    bool Reachable,
+    string SecurityMode,
+    string Endpoint,
+    bool BindSucceeded,
+    bool BaseDnChecked,
+    long LatencyMs,
+    string Message);
 
 /// <summary>
 /// JinraiFTPD 管理 REST API および WebSocket テレメトリと通信するクライアントクラスです。
@@ -4643,6 +4655,28 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return await resp.Content.ReadFromJsonAsync<DesktopClamAvHealthResult>(s_jsonOpts, ct);
+    }
+
+    /// <summary>
+    /// [GetLdapHealthAsync] LDAP 疎通確認エンドポイント（<c>GET /api/v1/modules/ldap/health</c>）を管理 API から呼び出します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>疎通確認結果。HTTP エラー時は <see langword="null"/>。</returns>
+    public async Task<DesktopLdapHealthResult?> GetLdapHealthAsync(CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(() => httpClient.GetAsync("/api/v1/modules/ldap/health", ct), ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            LastErrorMessage = ExtractErrorMessageFromBody(errBody, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(errBody, resp);
+            return null;
+        }
+
+        return await resp.Content.ReadFromJsonAsync<DesktopLdapHealthResult>(s_jsonOpts, ct);
     }
 
     /// <summary>

@@ -1,9 +1,9 @@
 // ============================================================================
 // ファイル名 : MainWindowViewModel.Modules.cs
-// 機能概要   : Desktop 管理画面（モジュール管理）の一覧表示・有効化切替・設定編集・ClamAV 疎通確認管理
+// 機能概要   : Desktop 管理画面（モジュール管理）の一覧表示・有効化切替・設定編集・ClamAV / LDAP 疎通確認管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -30,6 +30,9 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>S3 互換ストレージモジュールのマニフェスト識別子。</summary>
     public const string S3StorageModuleId = "jinrai.storage.s3";
 
+    /// <summary>LDAP / Active Directory 認証モジュールのマニフェスト識別子。</summary>
+    public const string LdapAuthModuleId = "jinrai.auth.ldap";
+
     /// <summary>マスク値として扱われる固定プレースホルダー。</summary>
     public const string MaskedSecretPlaceholder = "********";
 
@@ -40,6 +43,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     };
 
     private readonly Func<DesktopModuleRowItem, Task>? _testClamAvHealthAction;
+    private readonly Func<DesktopModuleRowItem, Task>? _testLdapHealthAction;
     private readonly Func<DesktopModuleRowItem, Task>? _saveModuleAction;
 
     // 初期設定スナップショット（キャンセル時のフォームリセット用）
@@ -72,7 +76,48 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private readonly string _initialS3MultipartThresholdBytes = "16777216";
     private readonly string _initialS3MultipartPartSizeBytes = "8388608";
     private readonly string _initialS3MaxRenameObjects = "1000";
+
+    private readonly string _initialLdapHost = string.Empty;
+    private readonly string _initialLdapPort = "636";
+    private readonly string _initialLdapSecurityMode = "Ldaps";
+    private readonly bool _initialLdapAllowUntrustedCertificate;
+    private readonly string _initialLdapTimeoutSeconds = "10";
+    private readonly string _initialLdapBaseDn = string.Empty;
+    private readonly string _initialLdapBindDn = string.Empty;
+    private readonly bool _initialHasLdapBindPassword;
+    private readonly string _initialLdapUserDnTemplate = string.Empty;
+    private readonly string _initialLdapUserSearchFilter = "(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))";
+    private readonly string _initialLdapUserSearchScope = "Subtree";
+    private readonly string _initialLdapSubjectIdAttribute = "entryUUID";
+    private readonly string _initialLdapDisplayNameAttribute = "displayName";
+    private readonly string _initialLdapGroupMemberOfAttribute = "memberOf";
+    private readonly string _initialLdapGroupSearchBaseDn = string.Empty;
+    private readonly string _initialLdapGroupSearchFilter = string.Empty;
+    private readonly string _initialLdapGroupNameAttribute = "cn";
+    private readonly string _initialLdapGroupMappingText = string.Empty;
+    private readonly string _initialLdapDefaultGroup = string.Empty;
+    private readonly string _initialLdapRequiredGroupsText = string.Empty;
+    private readonly string _initialLdapDefaultUserLevel = "Normal";
+    private readonly string _initialLdapDefaultHomeVirtualPath = "/";
+    private readonly string _initialLdapPriority = "200";
+    private bool _suppressLdapPortAutoSwitch;
+
     private readonly string _initialGenericSettingsJson = "{}";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTestLdapHealth))]
+    [NotifyPropertyChangedFor(nameof(LdapHealthButtonText))]
+    private bool _isTestingLdapHealth;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLdapHealthResult))]
+    private string _ldapHealthResultMessage = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LdapHealthBannerBackground))]
+    [NotifyPropertyChangedFor(nameof(LdapHealthBannerBorder))]
+    [NotifyPropertyChangedFor(nameof(LdapHealthBannerForeground))]
+    private bool _isLdapHealthSuccess;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanTestClamAvHealth))]
@@ -200,6 +245,82 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     [ObservableProperty]
     private string _editS3MaxRenameObjects = "1000";
 
+    // LDAP 認証モジュール編集フィールド
+    [ObservableProperty]
+    private string _editLdapHost = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapPort = "636";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLdapPlainWarning))]
+    private string _editLdapSecurityMode = "Ldaps";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLdapUntrustedCertWarning))]
+    private bool _editLdapAllowUntrustedCertificate;
+
+    [ObservableProperty]
+    private string _editLdapTimeoutSeconds = "10";
+
+    [ObservableProperty]
+    private string _editLdapBaseDn = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapBindDn = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapBindPassword = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTypeLdapBindPassword))]
+    private bool _clearLdapBindPassword;
+
+    [ObservableProperty]
+    private string _editLdapUserDnTemplate = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapUserSearchFilter = "(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))";
+
+    [ObservableProperty]
+    private string _editLdapUserSearchScope = "Subtree";
+
+    [ObservableProperty]
+    private string _editLdapSubjectIdAttribute = "entryUUID";
+
+    [ObservableProperty]
+    private string _editLdapDisplayNameAttribute = "displayName";
+
+    [ObservableProperty]
+    private string _editLdapGroupMemberOfAttribute = "memberOf";
+
+    [ObservableProperty]
+    private string _editLdapGroupSearchBaseDn = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapGroupSearchFilter = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapGroupNameAttribute = "cn";
+
+    [ObservableProperty]
+    private string _editLdapGroupMappingText = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapDefaultGroup = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapRequiredGroupsText = string.Empty;
+
+    [ObservableProperty]
+    private string _editLdapDefaultUserLevel = "Normal";
+
+    [ObservableProperty]
+    private string _editLdapDefaultHomeVirtualPath = "/";
+
+    [ObservableProperty]
+    private string _editLdapPriority = "200";
+
     // 汎用フォールバック JSON 編集フィールド
     [ObservableProperty]
     private string _editGenericSettingsJson = "{}";
@@ -211,14 +332,17 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <param name="testClamAvHealthAction">ClamAV 疎通確認ボタン押下時に実行する非同期ハンドラ（任意）。</param>
     /// <param name="canEdit">最高管理者（<c>SuperAdmin</c>）として編集操作が可能かどうか。</param>
     /// <param name="saveModuleAction">設定保存ボタン押下時に実行する非同期ハンドラ（任意）。</param>
+    /// <param name="testLdapHealthAction">LDAP 疎通確認ボタン押下時に実行する非同期ハンドラ（任意）。</param>
     public DesktopModuleRowItem(
         DesktopModuleStatusItem source,
         Func<DesktopModuleRowItem, Task>? testClamAvHealthAction = null,
         bool canEdit = false,
-        Func<DesktopModuleRowItem, Task>? saveModuleAction = null)
+        Func<DesktopModuleRowItem, Task>? saveModuleAction = null,
+        Func<DesktopModuleRowItem, Task>? testLdapHealthAction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _testClamAvHealthAction = testClamAvHealthAction;
+        _testLdapHealthAction = testLdapHealthAction;
         _saveModuleAction = saveModuleAction;
         _canEdit = canEdit;
 
@@ -268,7 +392,8 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         IsClamAvModule = string.Equals(Id, ClamAvModuleId, StringComparison.OrdinalIgnoreCase);
         IsNotificationsWebhookModule = string.Equals(Id, WebhookModuleId, StringComparison.OrdinalIgnoreCase);
         IsS3StorageModule = string.Equals(Id, S3StorageModuleId, StringComparison.OrdinalIgnoreCase);
-        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule && !IsS3StorageModule;
+        IsLdapAuthModule = string.Equals(Id, LdapAuthModuleId, StringComparison.OrdinalIgnoreCase);
+        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule && !IsS3StorageModule && !IsLdapAuthModule;
 
         _initialConfiguredEnabled = ConfiguredEnabled;
         if (IsNotificationsWebhookModule)
@@ -325,6 +450,53 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
             _initialS3MultipartPartSizeBytes = ReadLongSetting(effectiveSettings, "MultipartPartSizeBytes", 8_388_608L).ToString(CultureInfo.InvariantCulture);
             _initialS3MaxRenameObjects = ReadLongSetting(effectiveSettings, "MaxRenameObjects", 1_000).ToString(CultureInfo.InvariantCulture);
         }
+        else if (IsLdapAuthModule)
+        {
+            _initialLdapHost = ReadStringSetting(effectiveSettings, "Host", string.Empty);
+            _initialLdapPort = ReadLongSetting(effectiveSettings, "Port", 636).ToString(CultureInfo.InvariantCulture);
+            string rawSecMode = ReadStringSetting(effectiveSettings, "SecurityMode", "Ldaps");
+            _initialLdapSecurityMode = rawSecMode.Trim().ToLowerInvariant() switch
+            {
+                "starttls" => "StartTls",
+                "plain" => "Plain",
+                _ => "Ldaps",
+            };
+            _initialLdapAllowUntrustedCertificate = ReadBoolSetting(effectiveSettings, "AllowUntrustedCertificate", false);
+            _initialLdapTimeoutSeconds = ReadLongSetting(effectiveSettings, "TimeoutSeconds", 10).ToString(CultureInfo.InvariantCulture);
+            _initialLdapBaseDn = ReadStringSetting(effectiveSettings, "BaseDn", string.Empty);
+            _initialLdapBindDn = ReadStringSetting(effectiveSettings, "BindDn", string.Empty);
+            string bindPwdMarker = ReadStringSetting(effectiveSettings, "BindPassword", string.Empty);
+            _initialHasLdapBindPassword = string.Equals(bindPwdMarker, MaskedSecretPlaceholder, StringComparison.Ordinal);
+            HasExistingLdapBindPassword = _initialHasLdapBindPassword;
+            _initialLdapUserDnTemplate = ReadStringSetting(effectiveSettings, "UserDnTemplate", string.Empty);
+            _initialLdapUserSearchFilter = ReadStringSetting(effectiveSettings, "UserSearchFilter", "(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))");
+            string rawScope = ReadStringSetting(effectiveSettings, "UserSearchScope", "Subtree");
+            _initialLdapUserSearchScope = rawScope.Trim().ToLowerInvariant() switch
+            {
+                "onelevel" => "OneLevel",
+                "base" => "Base",
+                _ => "Subtree",
+            };
+            _initialLdapSubjectIdAttribute = ReadStringSetting(effectiveSettings, "SubjectIdAttribute", "entryUUID");
+            _initialLdapDisplayNameAttribute = ReadStringSetting(effectiveSettings, "DisplayNameAttribute", "displayName");
+            _initialLdapGroupMemberOfAttribute = ReadStringSetting(effectiveSettings, "GroupMemberOfAttribute", "memberOf");
+            _initialLdapGroupSearchBaseDn = ReadStringSetting(effectiveSettings, "GroupSearchBaseDn", string.Empty);
+            _initialLdapGroupSearchFilter = ReadStringSetting(effectiveSettings, "GroupSearchFilter", string.Empty);
+            _initialLdapGroupNameAttribute = ReadStringSetting(effectiveSettings, "GroupNameAttribute", "cn");
+            _initialLdapGroupMappingText = FormatLdapGroupMappingText(effectiveSettings);
+            _initialLdapDefaultGroup = ReadStringSetting(effectiveSettings, "DefaultGroup", string.Empty);
+            _initialLdapRequiredGroupsText = string.Join(Environment.NewLine, ReadStringArraySetting(effectiveSettings, "RequiredGroups"));
+            string rawLevel = ReadStringSetting(effectiveSettings, "DefaultUserLevel", "Normal");
+            _initialLdapDefaultUserLevel = rawLevel.Trim().ToLowerInvariant() switch
+            {
+                "root" => "Root",
+                "super" => "Super",
+                "guest" => "Guest",
+                _ => "Normal",
+            };
+            _initialLdapDefaultHomeVirtualPath = ReadStringSetting(effectiveSettings, "DefaultHomeVirtualPath", "/");
+            _initialLdapPriority = ReadLongSetting(effectiveSettings, "Priority", 200).ToString(CultureInfo.InvariantCulture);
+        }
         else
         {
             _initialGenericSettingsJson = HasSettings ? SettingsJson : "{}";
@@ -337,6 +509,13 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
             TestClamAvHealthCommand = new AsyncRelayCommand(
                 () => _testClamAvHealthAction is not null ? _testClamAvHealthAction(this) : Task.CompletedTask,
                 () => CanTestClamAvHealth);
+        }
+
+        if (IsLdapAuthModule)
+        {
+            TestLdapHealthCommand = new AsyncRelayCommand(
+                () => _testLdapHealthAction is not null ? _testLdapHealthAction(this) : Task.CompletedTask,
+                () => CanTestLdapHealth);
         }
 
         ToggleEditCommand = new RelayCommand(ToggleEdit);
@@ -529,6 +708,54 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>ClamAV 接続テストを実行するコマンドを取得します。</summary>
     public IAsyncRelayCommand? TestClamAvHealthCommand { get; }
 
+    /// <summary>LDAP 認証モジュールかどうかを取得します。</summary>
+    public bool IsLdapAuthModule { get; }
+
+    /// <summary>既存の LDAP <c>BindPassword</c> が設定済み（マスク済み）かどうかを取得します。</summary>
+    public bool HasExistingLdapBindPassword { get; }
+
+    /// <summary>LDAP <c>BindPassword</c> 入力欄へ文字入力可能かどうかを取得します。</summary>
+    public bool CanTypeLdapBindPassword => !ClearLdapBindPassword;
+
+    /// <summary>LDAP セキュリティモード選択肢を取得します。</summary>
+    public IReadOnlyList<string> LdapSecurityModeOptions { get; } = ["Ldaps", "StartTls", "Plain"];
+
+    /// <summary>LDAP 検索スコープ選択肢を取得します。</summary>
+    public IReadOnlyList<string> LdapSearchScopeOptions { get; } = ["Subtree", "OneLevel", "Base"];
+
+    /// <summary>LDAP 既定権限レベル選択肢を取得します。</summary>
+    public IReadOnlyList<string> LdapUserLevelOptions { get; } = ["Normal", "Guest", "Super", "Root"];
+
+    /// <summary>平文 LDAP 警告を表示すべきかを取得します。</summary>
+    public bool ShowLdapPlainWarning => string.Equals(EditLdapSecurityMode, "Plain", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>自己署名証明書許可警告を表示すべきかを取得します。</summary>
+    public bool ShowLdapUntrustedCertWarning => EditLdapAllowUntrustedCertificate;
+
+    /// <summary>無効/異常時に LDAP 接続テスト前提案内を表示すべきかを取得します。</summary>
+    public bool ShowLdapHealthHint => IsLdapAuthModule && !IsEnabledState;
+
+    /// <summary>LDAP 接続テストボタンを実行可能かどうかを取得します。</summary>
+    public bool CanTestLdapHealth => IsLdapAuthModule && IsEnabledState && !IsTestingLdapHealth;
+
+    /// <summary>LDAP 接続テストボタンに表示するラベル文字列を取得します。</summary>
+    public string LdapHealthButtonText => IsTestingLdapHealth ? "確認中..." : "接続テスト (LDAP 疎通確認)";
+
+    /// <summary>LDAP 接続テスト結果バナーを表示すべきかを取得します。</summary>
+    public bool HasLdapHealthResult => !string.IsNullOrWhiteSpace(LdapHealthResultMessage);
+
+    /// <summary>LDAP 接続テスト結果バナーの背景色を取得します。</summary>
+    public string LdapHealthBannerBackground => IsLdapHealthSuccess ? "#064E3B" : "#450A0A";
+
+    /// <summary>LDAP 接続テスト結果バナーの枠線色を取得します。</summary>
+    public string LdapHealthBannerBorder => IsLdapHealthSuccess ? "#22C55E" : "#EF4444";
+
+    /// <summary>LDAP 接続テスト結果バナーの文字色を取得します。</summary>
+    public string LdapHealthBannerForeground => IsLdapHealthSuccess ? "#86EFAC" : "#FECACA";
+
+    /// <summary>LDAP 接続テストを実行するコマンドを取得します。</summary>
+    public IAsyncRelayCommand? TestLdapHealthCommand { get; }
+
     /// <summary>編集パネルの表示状態を切り替えるコマンドを取得します。</summary>
     public IRelayCommand ToggleEditCommand { get; }
 
@@ -576,6 +803,39 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         EditS3MultipartThresholdBytes = _initialS3MultipartThresholdBytes;
         EditS3MultipartPartSizeBytes = _initialS3MultipartPartSizeBytes;
         EditS3MaxRenameObjects = _initialS3MaxRenameObjects;
+
+        _suppressLdapPortAutoSwitch = true;
+        try
+        {
+            EditLdapHost = _initialLdapHost;
+            EditLdapSecurityMode = _initialLdapSecurityMode;
+            EditLdapPort = _initialLdapPort;
+            EditLdapAllowUntrustedCertificate = _initialLdapAllowUntrustedCertificate;
+            EditLdapTimeoutSeconds = _initialLdapTimeoutSeconds;
+            EditLdapBaseDn = _initialLdapBaseDn;
+            EditLdapBindDn = _initialLdapBindDn;
+            EditLdapBindPassword = string.Empty;
+            ClearLdapBindPassword = false;
+            EditLdapUserDnTemplate = _initialLdapUserDnTemplate;
+            EditLdapUserSearchFilter = _initialLdapUserSearchFilter;
+            EditLdapUserSearchScope = _initialLdapUserSearchScope;
+            EditLdapSubjectIdAttribute = _initialLdapSubjectIdAttribute;
+            EditLdapDisplayNameAttribute = _initialLdapDisplayNameAttribute;
+            EditLdapGroupMemberOfAttribute = _initialLdapGroupMemberOfAttribute;
+            EditLdapGroupSearchBaseDn = _initialLdapGroupSearchBaseDn;
+            EditLdapGroupSearchFilter = _initialLdapGroupSearchFilter;
+            EditLdapGroupNameAttribute = _initialLdapGroupNameAttribute;
+            EditLdapGroupMappingText = _initialLdapGroupMappingText;
+            EditLdapDefaultGroup = _initialLdapDefaultGroup;
+            EditLdapRequiredGroupsText = _initialLdapRequiredGroupsText;
+            EditLdapDefaultUserLevel = _initialLdapDefaultUserLevel;
+            EditLdapDefaultHomeVirtualPath = _initialLdapDefaultHomeVirtualPath;
+            EditLdapPriority = _initialLdapPriority;
+        }
+        finally
+        {
+            _suppressLdapPortAutoSwitch = false;
+        }
 
         EditGenericSettingsJson = _initialGenericSettingsJson;
     }
@@ -746,6 +1006,83 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
             return true;
         }
 
+        if (IsLdapAuthModule)
+        {
+            if (!int.TryParse(EditLdapPort?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int port))
+            {
+                errorMessage = "Port には整数を入力してください。";
+                return false;
+            }
+
+            if (!int.TryParse(EditLdapTimeoutSeconds?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int timeoutSec))
+            {
+                errorMessage = "TimeoutSeconds には整数を入力してください。";
+                return false;
+            }
+
+            if (!int.TryParse(EditLdapPriority?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int priority))
+            {
+                errorMessage = "Priority には整数を入力してください。";
+                return false;
+            }
+
+            if (!TryParseLdapGroupMappingText(EditLdapGroupMappingText, out Dictionary<string, string> mappingDict, out string? mappingErr))
+            {
+                errorMessage = mappingErr ?? "GroupMapping の形式が不正です。";
+                return false;
+            }
+
+            List<string> requiredGroups = ParseLdapRequiredGroupsText(EditLdapRequiredGroupsText);
+
+            string resolvedBindPwd;
+            if (ClearLdapBindPassword)
+            {
+                resolvedBindPwd = string.Empty;
+            }
+            else if (!string.IsNullOrEmpty(EditLdapBindPassword))
+            {
+                resolvedBindPwd = EditLdapBindPassword;
+            }
+            else if (HasExistingLdapBindPassword)
+            {
+                resolvedBindPwd = MaskedSecretPlaceholder;
+            }
+            else
+            {
+                resolvedBindPwd = string.Empty;
+            }
+
+            var settings = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["Host"] = (EditLdapHost ?? string.Empty).Trim(),
+                ["Port"] = port,
+                ["SecurityMode"] = string.IsNullOrWhiteSpace(EditLdapSecurityMode) ? "Ldaps" : EditLdapSecurityMode.Trim(),
+                ["AllowUntrustedCertificate"] = EditLdapAllowUntrustedCertificate,
+                ["TimeoutSeconds"] = timeoutSec,
+                ["BaseDn"] = (EditLdapBaseDn ?? string.Empty).Trim(),
+                ["BindDn"] = (EditLdapBindDn ?? string.Empty).Trim(),
+                ["BindPassword"] = resolvedBindPwd,
+                ["UserDnTemplate"] = (EditLdapUserDnTemplate ?? string.Empty).Trim(),
+                ["UserSearchFilter"] = (EditLdapUserSearchFilter ?? string.Empty).Trim(),
+                ["UserSearchScope"] = string.IsNullOrWhiteSpace(EditLdapUserSearchScope) ? "Subtree" : EditLdapUserSearchScope.Trim(),
+                ["SubjectIdAttribute"] = (EditLdapSubjectIdAttribute ?? string.Empty).Trim(),
+                ["DisplayNameAttribute"] = (EditLdapDisplayNameAttribute ?? string.Empty).Trim(),
+                ["GroupMemberOfAttribute"] = (EditLdapGroupMemberOfAttribute ?? string.Empty).Trim(),
+                ["GroupSearchBaseDn"] = (EditLdapGroupSearchBaseDn ?? string.Empty).Trim(),
+                ["GroupSearchFilter"] = (EditLdapGroupSearchFilter ?? string.Empty).Trim(),
+                ["GroupNameAttribute"] = (EditLdapGroupNameAttribute ?? string.Empty).Trim(),
+                ["GroupMapping"] = mappingDict,
+                ["DefaultGroup"] = (EditLdapDefaultGroup ?? string.Empty).Trim(),
+                ["RequiredGroups"] = requiredGroups,
+                ["DefaultUserLevel"] = string.IsNullOrWhiteSpace(EditLdapDefaultUserLevel) ? "Normal" : EditLdapDefaultUserLevel.Trim(),
+                ["DefaultHomeVirtualPath"] = string.IsNullOrWhiteSpace(EditLdapDefaultHomeVirtualPath) ? "/" : EditLdapDefaultHomeVirtualPath.Trim(),
+                ["Priority"] = priority,
+            };
+
+            request = new DesktopModuleUpdateRequest(EditEnabled, settings);
+            return true;
+        }
+
         try
         {
             string rawJson = string.IsNullOrWhiteSpace(EditGenericSettingsJson) ? "{}" : EditGenericSettingsJson;
@@ -775,6 +1112,132 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     partial void OnIsTestingClamAvHealthChanged(bool value)
     {
         TestClamAvHealthCommand?.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsTestingLdapHealthChanged(bool value)
+    {
+        TestLdapHealthCommand?.NotifyCanExecuteChanged();
+    }
+
+    partial void OnClearLdapBindPasswordChanged(bool value)
+    {
+        if (value)
+        {
+            EditLdapBindPassword = string.Empty;
+        }
+    }
+
+    partial void OnEditLdapSecurityModeChanged(string value)
+    {
+        if (_suppressLdapPortAutoSwitch)
+        {
+            return;
+        }
+
+        string trimmedPort = (EditLdapPort ?? string.Empty).Trim();
+        if (string.Equals(value, "Ldaps", StringComparison.OrdinalIgnoreCase) && trimmedPort == "389")
+        {
+            EditLdapPort = "636";
+        }
+        else if ((string.Equals(value, "StartTls", StringComparison.OrdinalIgnoreCase)
+                  || string.Equals(value, "Plain", StringComparison.OrdinalIgnoreCase))
+                 && trimmedPort == "636")
+        {
+            EditLdapPort = "389";
+        }
+    }
+
+    /// <summary>
+    /// [FormatLdapGroupMappingText] <c>GroupMapping</c> JSON オブジェクトを <c>外部グループまたはDN =&gt; JinraiFTPDグループ名</c> 形式の複数行テキストへ変換します。
+    /// </summary>
+    public static string FormatLdapGroupMappingText(JsonElement? settings)
+    {
+        if (!TryGetSettingProperty(settings, "GroupMapping", out JsonElement mapElem) || mapElem.ValueKind != JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        var lines = new List<string>();
+        foreach (JsonProperty prop in mapElem.EnumerateObject())
+        {
+            string key = (prop.Name ?? string.Empty).Trim();
+            string val = prop.Value.ValueKind == JsonValueKind.String ? (prop.Value.GetString() ?? string.Empty).Trim() : string.Empty;
+            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(val))
+            {
+                lines.Add($"{key} => {val}");
+            }
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// [TryParseLdapGroupMappingText] <c>=&gt;</c> 区切りの複数行テキストを <c>GroupMapping</c> 辞書へ変換・検証します。
+    /// </summary>
+    public static bool TryParseLdapGroupMappingText(
+        string? rawText,
+        out Dictionary<string, string> result,
+        out string? errorMessage)
+    {
+        result = new Dictionary<string, string>(StringComparer.Ordinal);
+        errorMessage = null;
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return true;
+        }
+
+        string[] lines = rawText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            int sepIdx = line.IndexOf("=>", StringComparison.Ordinal);
+            if (sepIdx < 0)
+            {
+                errorMessage = $"GroupMapping {i + 1} 行目の形式が不正です。「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください。";
+                return false;
+            }
+
+            string source = line[..sepIdx].Trim();
+            string target = line[(sepIdx + 2)..].Trim();
+            if (source.Length == 0 || target.Length == 0)
+            {
+                errorMessage = $"GroupMapping {i + 1} 行目では「=>」の左右両方にグループ名または DN を指定してください。";
+                return false;
+            }
+
+            result[source] = target;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [ParseLdapRequiredGroupsText] 改行区切りの必須グループテキストを重複除去済みリストへ変換します。
+    /// </summary>
+    public static List<string> ParseLdapRequiredGroupsText(string? rawText)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return list;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string raw in rawText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            string trimmed = raw.Trim();
+            if (trimmed.Length > 0 && seen.Add(trimmed))
+            {
+                list.Add(trimmed);
+            }
+        }
+
+        return list;
     }
 
     partial void OnIsSavingChanged(bool value)
@@ -976,13 +1439,17 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanReloadModules))]
+    private bool _isLdapHealthTesting;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadModules))]
     private bool _isModuleSaving;
 
     [ObservableProperty]
     private bool _hasModulesRestartRequired;
 
     /// <summary>「再読み込み」ボタンが押下可能かどうかを取得します。</summary>
-    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting && !IsModuleSaving;
+    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting && !IsLdapHealthTesting && !IsModuleSaving;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasModulesError))]
@@ -1100,7 +1567,7 @@ public sealed partial class MainWindowViewModel
         string? feedbackMessage,
         CancellationToken ct)
     {
-        if (IsModulesLoading || IsClamAvHealthTesting || IsModuleSaving)
+        if (IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
         {
             return;
         }
@@ -1138,7 +1605,8 @@ public sealed partial class MainWindowViewModel
                     item,
                     testClamAvHealthAction: r => TestClamAvHealthAsync(r),
                     canEdit: CanAdminister,
-                    saveModuleAction: r => SaveModuleConfigurationAsync(r)));
+                    saveModuleAction: r => SaveModuleConfigurationAsync(r),
+                    testLdapHealthAction: r => TestLdapHealthAsync(r)));
 
                 if (item.RestartRequired)
                 {
@@ -1193,7 +1661,7 @@ public sealed partial class MainWindowViewModel
     public async Task TestClamAvHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (!row.CanTestClamAvHealth || IsModulesLoading || IsClamAvHealthTesting || IsModuleSaving)
+        if (!row.CanTestClamAvHealth || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
         {
             return;
         }
@@ -1238,6 +1706,66 @@ public sealed partial class MainWindowViewModel
         {
             row.IsTestingClamAvHealth = false;
             IsClamAvHealthTesting = false;
+        }
+    }
+
+    /// <summary>
+    /// [TestLdapHealthAsync] LDAP 疎通確認 API（<c>GET /api/v1/modules/ldap/health</c>）を呼び出し、対象行の結果表示を更新します。
+    /// </summary>
+    /// <param name="row">対象の LDAP モジュール行モデル。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task TestLdapHealthAsync(DesktopModuleRowItem row, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!row.CanTestLdapHealth || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
+        {
+            return;
+        }
+
+        IsLdapHealthTesting = true;
+        row.IsTestingLdapHealth = true;
+
+        try
+        {
+            DesktopLdapHealthResult? res = await _apiClient.GetLdapHealthAsync(ct);
+            string checkedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+            if (res is null)
+            {
+                string reason = string.IsNullOrWhiteSpace(_apiClient.LastErrorMessage)
+                    ? "疎通確認に失敗しました。"
+                    : _apiClient.LastErrorMessage!;
+                row.IsLdapHealthSuccess = false;
+                row.LdapHealthResultMessage = $"接続テストに失敗しました: {reason} (確認時刻: {checkedAt})";
+                return;
+            }
+
+            string secMode = string.IsNullOrWhiteSpace(res.SecurityMode) ? "Ldaps" : res.SecurityMode;
+            string endpoint = string.IsNullOrWhiteSpace(res.Endpoint) ? "-" : res.Endpoint;
+            string bindText = res.BindSucceeded ? "成功" : "失敗";
+            string baseDnText = res.BaseDnChecked ? "確認済み" : "失敗";
+            if (res.Reachable)
+            {
+                row.IsLdapHealthSuccess = true;
+                row.LdapHealthResultMessage = $"接続正常 (方式: {secMode} / 接続先: {endpoint} / Bind: {bindText} / BaseDN: {baseDnText} / 応答時間: {res.LatencyMs} ms / 確認時刻: {checkedAt})";
+            }
+            else
+            {
+                string detail = string.IsNullOrWhiteSpace(res.Message) ? "LDAP サーバーへ接続できませんでした。" : res.Message;
+                row.IsLdapHealthSuccess = false;
+                row.LdapHealthResultMessage = $"接続失敗: {detail} (方式: {secMode} / 接続先: {endpoint} / Bind: {bindText} / BaseDN: {baseDnText} / 確認時刻: {checkedAt})";
+            }
+        }
+        catch (Exception ex)
+        {
+            row.IsLdapHealthSuccess = false;
+            row.LdapHealthResultMessage = $"接続テストに失敗しました: {ex.Message}";
+        }
+        finally
+        {
+            row.IsTestingLdapHealth = false;
+            IsLdapHealthTesting = false;
         }
     }
 }

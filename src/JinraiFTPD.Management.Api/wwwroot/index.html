@@ -2726,7 +2726,7 @@
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">モジュール管理</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。最高管理者(SuperAdmin)は各カードの「設定を編集」から有効/無効の切り替えおよび設定変更を保存でき(変更反映にはサーバー再起動が必要です)、ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合はカード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化して再起動すると、VFS &amp; マウント管理画面から S3 マウントの作成・接続テストが行えるようになります。
+              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。最高管理者(SuperAdmin)は各カードの「設定を編集」から有効/無効の切り替えおよび設定変更を保存でき(変更反映にはサーバー再起動が必要です)、ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合はカード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化して再起動すると、VFS &amp; マウント管理画面から S3 マウントの作成・接続テストが行えるようになります。LDAP / Active Directory 認証モジュール(<code>jinrai.auth.ldap</code>)を有効化して再起動すると、外部ディレクトリによる FTP / FTPS ユーザー認証およびグループマッピングを利用でき、カード内の「接続テスト (LDAP 疎通確認)」ボタンから疎通確認を実行できます。
             </p>
           </details>
         </div>
@@ -2913,7 +2913,7 @@
      * @description JinraiFTPD Web 管理コンソールのフロントエンド制御スクリプト（認証・初回セットアップ・ダッシュボード監視・ユーザー/VFS/設定管理）
      * @author momo-i
      * @created 2026-11-21
-     * @updated 2026-12-18
+     * @updated 2026-12-20
      */
     let accessToken = '';
     let isInitialized = false;
@@ -13250,6 +13250,7 @@
 
     let modulesLoading = false;
     let clamAvHealthTesting = false;
+    let ldapHealthTesting = false;
     let moduleConfigSaving = false;
 
     /**
@@ -13934,6 +13935,72 @@
     }
 
     /**
+     * [formatLdapGroupMappingText] GroupMapping オブジェクトを「外部グループ名またはDN => JinraiFTPDグループ名」形式の複数行テキストへ変換します。
+     * @param {object|null|undefined} mappingObj - マッピング辞書オブジェクト
+     * @returns {string} 改行区切りテキスト
+     */
+    function formatLdapGroupMappingText(mappingObj) {
+      if (!mappingObj || typeof mappingObj !== 'object' || Array.isArray(mappingObj)) {
+        return '';
+      }
+      const lines = [];
+      for (const [k, v] of Object.entries(mappingObj)) {
+        const key = String(k || '').trim();
+        const val = String(v || '').trim();
+        if (key && val) {
+          lines.push(`${key} => ${val}`);
+        }
+      }
+      return lines.join('\n');
+    }
+
+    /**
+     * [parseLdapGroupMappingText] 「=>」区切りの複数行テキストを GroupMapping オブジェクトへ変換・検証します。
+     * @param {string} rawText - 入力テキスト
+     * @returns {Record<string, string>} 検証済みマッピング辞書
+     * @note DN に '=' が含まれるケースを安全に扱うため '=>' を区切り子とします。
+     */
+    function parseLdapGroupMappingText(rawText) {
+      const result = {};
+      const lines = String(rawText || '').split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        const sepIdx = line.indexOf('=>');
+        if (sepIdx < 0) {
+          throw new Error(`GroupMapping ${i + 1} 行目の形式が不正です。「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください。`);
+        }
+        const source = line.slice(0, sepIdx).trim();
+        const target = line.slice(sepIdx + 2).trim();
+        if (!source || !target) {
+          throw new Error(`GroupMapping ${i + 1} 行目では「=>」の左右両方にグループ名または DN を指定してください。`);
+        }
+        result[source] = target;
+      }
+      return result;
+    }
+
+    /**
+     * [parseLdapRequiredGroupsText] 改行区切りの必須グループテキストを重複除去済み配列へ変換します。
+     * @param {string} rawText - 入力テキスト
+     * @returns {string[]} 必須グループ配列
+     */
+    function parseLdapRequiredGroupsText(rawText) {
+      const groups = [];
+      const seen = new Set();
+      for (const raw of String(rawText || '').split(/\r?\n/)) {
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          groups.push(trimmed);
+        }
+      }
+      return groups;
+    }
+
+    /**
      * [createModuleEditPanelElement] SuperAdmin 向けのモジュール有効化トグルおよび設定編集フォーム要素を構築します。
      * @param {object} mod - GET /api/v1/modules 応答要素
      * @param {object} effectiveSettings - マスク済み最新設定オブジェクト
@@ -14423,6 +14490,359 @@
           updatePartSizeHint();
           maxRenameInput.value = String(maxRenameInit);
         };
+      } else if (normalizedId === 'jinrai.auth.ldap') {
+        const hostInit = String(getModuleSettingValue(effectiveSettings, 'Host', '') ?? '');
+        const portInit = Number(getModuleSettingValue(effectiveSettings, 'Port', 636)) || 636;
+        const rawSecModeInit = String(getModuleSettingValue(effectiveSettings, 'SecurityMode', 'Ldaps') ?? 'Ldaps');
+        const secModeInit = ['ldaps', 'starttls', 'plain'].includes(rawSecModeInit.toLowerCase())
+          ? (rawSecModeInit.toLowerCase() === 'starttls' ? 'StartTls' : (rawSecModeInit.toLowerCase() === 'plain' ? 'Plain' : 'Ldaps'))
+          : 'Ldaps';
+        const allowUntrustedInit = Boolean(getModuleSettingValue(effectiveSettings, 'AllowUntrustedCertificate', false));
+        const timeoutInit = Number(getModuleSettingValue(effectiveSettings, 'TimeoutSeconds', 10)) || 10;
+
+        const baseDnInit = String(getModuleSettingValue(effectiveSettings, 'BaseDn', '') ?? '');
+        const bindDnInit = String(getModuleSettingValue(effectiveSettings, 'BindDn', '') ?? '');
+        const bindPwdInit = String(getModuleSettingValue(effectiveSettings, 'BindPassword', '') ?? '');
+        const hasExistingBindPwd = bindPwdInit === '********';
+        const userDnTemplateInit = String(getModuleSettingValue(effectiveSettings, 'UserDnTemplate', '') ?? '');
+        const userFilterInit = String(getModuleSettingValue(effectiveSettings, 'UserSearchFilter', '(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))') ?? '(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))');
+        const rawScopeInit = String(getModuleSettingValue(effectiveSettings, 'UserSearchScope', 'Subtree') ?? 'Subtree');
+        const scopeInit = ['subtree', 'onelevel', 'base'].includes(rawScopeInit.toLowerCase())
+          ? (rawScopeInit.toLowerCase() === 'onelevel' ? 'OneLevel' : (rawScopeInit.toLowerCase() === 'base' ? 'Base' : 'Subtree'))
+          : 'Subtree';
+        const subjectAttrInit = String(getModuleSettingValue(effectiveSettings, 'SubjectIdAttribute', 'entryUUID') ?? 'entryUUID');
+        const displayNameAttrInit = String(getModuleSettingValue(effectiveSettings, 'DisplayNameAttribute', 'displayName') ?? 'displayName');
+
+        const memberOfAttrInit = String(getModuleSettingValue(effectiveSettings, 'GroupMemberOfAttribute', 'memberOf') ?? 'memberOf');
+        const groupSearchBaseInit = String(getModuleSettingValue(effectiveSettings, 'GroupSearchBaseDn', '') ?? '');
+        const groupSearchFilterInit = String(getModuleSettingValue(effectiveSettings, 'GroupSearchFilter', '') ?? '');
+        const groupNameAttrInit = String(getModuleSettingValue(effectiveSettings, 'GroupNameAttribute', 'cn') ?? 'cn');
+        const groupMappingInitText = formatLdapGroupMappingText(getModuleSettingValue(effectiveSettings, 'GroupMapping', {}));
+        const defaultGroupInit = String(getModuleSettingValue(effectiveSettings, 'DefaultGroup', '') ?? '');
+        const rawReqGroups = getModuleSettingValue(effectiveSettings, 'RequiredGroups', []);
+        const requiredGroupsInitText = Array.isArray(rawReqGroups)
+          ? rawReqGroups.map((x) => String(x || '').trim()).filter(Boolean).join('\n')
+          : '';
+        const rawLevelInit = String(getModuleSettingValue(effectiveSettings, 'DefaultUserLevel', 'Normal') ?? 'Normal');
+        const userLevelInit = ['root', 'super', 'normal', 'guest'].includes(rawLevelInit.toLowerCase())
+          ? rawLevelInit.charAt(0).toUpperCase() + rawLevelInit.slice(1).toLowerCase()
+          : 'Normal';
+        const defaultHomeInit = String(getModuleSettingValue(effectiveSettings, 'DefaultHomeVirtualPath', '/') ?? '/');
+        const priorityInit = Number(getModuleSettingValue(effectiveSettings, 'Priority', 200));
+        const effectivePriorityInit = Number.isFinite(priorityInit) ? priorityInit : 200;
+
+        const addSectionHeading = (text) => {
+          const h = document.createElement('div');
+          h.style.fontSize = '12px';
+          h.style.fontWeight = '700';
+          h.style.color = '#7dd3fc';
+          h.style.margin = '12px 0 6px 0';
+          h.style.paddingBottom = '4px';
+          h.style.borderBottom = '1px solid #1e293b';
+          h.textContent = text;
+          panel.appendChild(h);
+        };
+
+        const makeWarnBox = (text) => {
+          const box = document.createElement('div');
+          box.className = 'hidden';
+          box.setAttribute('role', 'alert');
+          box.style.marginBottom = '8px';
+          box.style.padding = '8px 10px';
+          box.style.borderRadius = '6px';
+          box.style.border = '1px solid #f59e0b';
+          box.style.background = 'rgba(245,158,11,0.12)';
+          box.style.color = '#fde68a';
+          box.style.fontSize = '12px';
+          box.textContent = text;
+          return box;
+        };
+
+        // ① 接続・TLS 設定
+        addSectionHeading('① 接続・TLS 設定');
+        const hostInput = makeInput('text', hostInit, '例: ldap.example.com');
+        addLabeledControl(panel, 'Host (必須)', hostInput);
+
+        const secModeSel = document.createElement('select');
+        secModeSel.style.width = '100%';
+        secModeSel.style.boxSizing = 'border-box';
+        [
+          ['Ldaps', 'Ldaps (推奨 / 既定ポート 636)'],
+          ['StartTls', 'StartTls (暗号化昇格 / 既定ポート 389)'],
+          ['Plain', 'Plain (非推奨: 平文通信)'],
+        ].forEach(([val, label]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          opt.selected = val === secModeInit;
+          secModeSel.appendChild(opt);
+        });
+        addLabeledControl(panel, 'SecurityMode', secModeSel);
+
+        const plainWarnBox = makeWarnBox('平文 LDAP はパスワードが暗号化されません。LDAPS または StartTLS の利用を強く推奨します。');
+        panel.appendChild(plainWarnBox);
+
+        const portInput = makeInput('number', portInit);
+        portInput.min = '1';
+        portInput.max = '65535';
+        addLabeledControl(panel, 'Port (1〜65535)', portInput);
+
+        let portUserEdited = portInit !== 636 && portInit !== 389;
+        portInput.addEventListener('input', () => {
+          const v = Number.parseInt(portInput.value, 10);
+          portUserEdited = v !== 636 && v !== 389;
+        });
+
+        const allowUntrustedWrap = document.createElement('label');
+        allowUntrustedWrap.style.display = 'flex';
+        allowUntrustedWrap.style.alignItems = 'center';
+        allowUntrustedWrap.style.gap = '8px';
+        allowUntrustedWrap.style.marginBottom = '8px';
+        allowUntrustedWrap.style.fontSize = '12px';
+        allowUntrustedWrap.style.cursor = 'pointer';
+        const allowUntrustedChk = document.createElement('input');
+        allowUntrustedChk.type = 'checkbox';
+        allowUntrustedChk.style.width = 'auto';
+        allowUntrustedChk.checked = allowUntrustedInit;
+        allowUntrustedWrap.appendChild(allowUntrustedChk);
+        allowUntrustedWrap.appendChild(document.createTextNode('自己署名証明書を許可 (AllowUntrustedCertificate)'));
+        panel.appendChild(allowUntrustedWrap);
+
+        const untrustedWarnBox = makeWarnBox('サーバー証明書の検証が無効化されます。テスト環境以外での利用は非推奨です。');
+        panel.appendChild(untrustedWarnBox);
+
+        const updateSecurityWarnings = () => {
+          plainWarnBox.classList.toggle('hidden', secModeSel.value !== 'Plain');
+          untrustedWarnBox.classList.toggle('hidden', !allowUntrustedChk.checked);
+        };
+        secModeSel.addEventListener('change', () => {
+          if (!portUserEdited) {
+            const curPort = Number.parseInt(portInput.value, 10);
+            if (secModeSel.value === 'Ldaps' && curPort === 389) {
+              portInput.value = '636';
+            } else if ((secModeSel.value === 'StartTls' || secModeSel.value === 'Plain') && curPort === 636) {
+              portInput.value = '389';
+            }
+          }
+          updateSecurityWarnings();
+        });
+        allowUntrustedChk.addEventListener('change', updateSecurityWarnings);
+        updateSecurityWarnings();
+
+        const timeoutInput = makeInput('number', timeoutInit);
+        timeoutInput.min = '1';
+        timeoutInput.max = '120';
+        addLabeledControl(panel, 'TimeoutSeconds (1〜120 秒)', timeoutInput);
+
+        // ② ディレクトリ検索・バインド設定
+        addSectionHeading('② ディレクトリ検索・バインド設定');
+        const baseDnInput = makeInput('text', baseDnInit, '例: dc=example,dc=com');
+        addLabeledControl(panel, 'BaseDn (Search+Bind モード時は必須)', baseDnInput);
+
+        const bindDnInput = makeInput('text', bindDnInit, '例: cn=readonly,dc=example,dc=com');
+        addLabeledControl(panel, 'BindDn (任意: サービスアカウント DN)', bindDnInput);
+
+        const bindPwdHeaderRow = document.createElement('div');
+        bindPwdHeaderRow.style.display = 'flex';
+        bindPwdHeaderRow.style.alignItems = 'center';
+        bindPwdHeaderRow.style.gap = '8px';
+        bindPwdHeaderRow.style.flexWrap = 'wrap';
+        bindPwdHeaderRow.style.marginBottom = '4px';
+        if (hasExistingBindPwd) {
+          const setBadge = document.createElement('span');
+          setBadge.style.padding = '1px 7px';
+          setBadge.style.borderRadius = '999px';
+          setBadge.style.fontSize = '11px';
+          setBadge.style.background = 'rgba(6,78,59,0.5)';
+          setBadge.style.border = '1px solid #22c55e';
+          setBadge.style.color = '#86efac';
+          setBadge.textContent = '設定済み(変更時のみ入力)';
+          bindPwdHeaderRow.appendChild(setBadge);
+        }
+
+        const bindPwdInput = makeInput('password', '', hasExistingBindPwd ? '変更する場合のみ新しいパスワードを入力' : '任意(BindDn 指定時に使用)');
+        const clearBindPwdWrap = document.createElement('label');
+        clearBindPwdWrap.style.display = hasExistingBindPwd ? 'inline-flex' : 'none';
+        clearBindPwdWrap.style.alignItems = 'center';
+        clearBindPwdWrap.style.gap = '4px';
+        clearBindPwdWrap.style.fontSize = '12px';
+        clearBindPwdWrap.style.color = '#fca5a5';
+        clearBindPwdWrap.style.cursor = 'pointer';
+        const clearBindPwdChk = document.createElement('input');
+        clearBindPwdChk.type = 'checkbox';
+        clearBindPwdChk.style.width = 'auto';
+        clearBindPwdChk.addEventListener('change', () => {
+          bindPwdInput.disabled = clearBindPwdChk.checked;
+          if (clearBindPwdChk.checked) bindPwdInput.value = '';
+        });
+        clearBindPwdWrap.appendChild(clearBindPwdChk);
+        clearBindPwdWrap.appendChild(document.createTextNode('パスワードをクリア'));
+        bindPwdHeaderRow.appendChild(clearBindPwdWrap);
+        addLabeledControl(panel, 'BindPassword (任意)', bindPwdInput, bindPwdHeaderRow);
+
+        const userDnTemplateInput = makeInput('text', userDnTemplateInit, '空欄時は Search+Bind モード (例: uid={username},ou=users,dc=example,dc=com)');
+        addLabeledControl(panel, 'UserDnTemplate (任意: Direct Bind 用)', userDnTemplateInput);
+
+        const userFilterInput = makeInput('text', userFilterInit, '(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))');
+        addLabeledControl(panel, 'UserSearchFilter ({username} プレースホルダ必須)', userFilterInput);
+
+        const scopeSel = document.createElement('select');
+        scopeSel.style.width = '100%';
+        scopeSel.style.boxSizing = 'border-box';
+        ['Subtree', 'OneLevel', 'Base'].forEach((sc) => {
+          const opt = document.createElement('option');
+          opt.value = sc;
+          opt.textContent = sc;
+          opt.selected = sc === scopeInit;
+          scopeSel.appendChild(opt);
+        });
+        addLabeledControl(panel, 'UserSearchScope', scopeSel);
+
+        const subjectAttrInput = makeInput('text', subjectAttrInit, '例: entryUUID / objectGUID');
+        addLabeledControl(panel, 'SubjectIdAttribute', subjectAttrInput);
+
+        const displayNameAttrInput = makeInput('text', displayNameAttrInit, 'displayName');
+        addLabeledControl(panel, 'DisplayNameAttribute', displayNameAttrInput);
+
+        // ③ グループ・権限マッピング
+        addSectionHeading('③ グループ・権限マッピング');
+        const memberOfAttrInput = makeInput('text', memberOfAttrInit, 'memberOf');
+        addLabeledControl(panel, 'GroupMemberOfAttribute', memberOfAttrInput);
+
+        const groupSearchBaseInput = makeInput('text', groupSearchBaseInit, '空欄時は BaseDn を使用');
+        addLabeledControl(panel, 'GroupSearchBaseDn (任意)', groupSearchBaseInput);
+
+        const groupSearchFilterInput = makeInput('text', groupSearchFilterInit, '例: (&(objectClass=groupOfNames)(member={userDn}))');
+        addLabeledControl(panel, 'GroupSearchFilter (任意)', groupSearchFilterInput);
+
+        const groupNameAttrInput = makeInput('text', groupNameAttrInit, 'cn');
+        addLabeledControl(panel, 'GroupNameAttribute', groupNameAttrInput);
+
+        const groupMappingHint = document.createElement('div');
+        groupMappingHint.className = 'muted';
+        groupMappingHint.style.fontSize = '11px';
+        groupMappingHint.style.marginBottom = '4px';
+        groupMappingHint.textContent = '1 行 1 件で「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください(DN 内に = が含まれるため => で区切ります)。';
+        const groupMappingTextarea = document.createElement('textarea');
+        groupMappingTextarea.rows = 4;
+        groupMappingTextarea.value = groupMappingInitText;
+        groupMappingTextarea.placeholder = '例: CN=FTP Admins,OU=Groups,DC=example,DC=com => ftp-admins';
+        groupMappingTextarea.style.width = '100%';
+        groupMappingTextarea.style.boxSizing = 'border-box';
+        groupMappingTextarea.style.fontFamily = 'Consolas, Courier New, monospace';
+        groupMappingTextarea.style.fontSize = '12px';
+        addLabeledControl(panel, 'GroupMapping (任意)', groupMappingTextarea, groupMappingHint);
+
+        const defaultGroupInput = makeInput('text', defaultGroupInit, '任意(全 LDAP ユーザーに付与する既定グループ)');
+        addLabeledControl(panel, 'DefaultGroup (任意)', defaultGroupInput);
+
+        const reqGroupsHint = document.createElement('div');
+        reqGroupsHint.className = 'muted';
+        reqGroupsHint.style.fontSize = '11px';
+        reqGroupsHint.style.marginBottom = '4px';
+        reqGroupsHint.textContent = '1 行 1 グループで入力してください(1 件以上指定すると、いずれかに所属するユーザーのみログイン可能です)。';
+        const reqGroupsTextarea = document.createElement('textarea');
+        reqGroupsTextarea.rows = 3;
+        reqGroupsTextarea.value = requiredGroupsInitText;
+        reqGroupsTextarea.placeholder = '例: ftp-users';
+        reqGroupsTextarea.style.width = '100%';
+        reqGroupsTextarea.style.boxSizing = 'border-box';
+        reqGroupsTextarea.style.fontFamily = 'Consolas, Courier New, monospace';
+        reqGroupsTextarea.style.fontSize = '12px';
+        addLabeledControl(panel, 'RequiredGroups (任意)', reqGroupsTextarea, reqGroupsHint);
+
+        const userLevelSel = document.createElement('select');
+        userLevelSel.style.width = '100%';
+        userLevelSel.style.boxSizing = 'border-box';
+        ['Normal', 'Guest', 'Super', 'Root'].forEach((lvl) => {
+          const opt = document.createElement('option');
+          opt.value = lvl;
+          opt.textContent = lvl;
+          opt.selected = lvl === userLevelInit;
+          userLevelSel.appendChild(opt);
+        });
+        addLabeledControl(panel, 'DefaultUserLevel', userLevelSel);
+
+        const defaultHomeInput = makeInput('text', defaultHomeInit, '/');
+        addLabeledControl(panel, 'DefaultHomeVirtualPath', defaultHomeInput);
+
+        const priorityInput = makeInput('number', effectivePriorityInit);
+        addLabeledControl(panel, 'Priority (既定: 200 / ローカル認証 100 の後に評価)', priorityInput);
+
+        collectSettingsFn = () => {
+          const parsedMapping = parseLdapGroupMappingText(groupMappingTextarea.value);
+          const parsedReqGroups = parseLdapRequiredGroupsText(reqGroupsTextarea.value);
+
+          let resolvedBindPwd = '';
+          if (clearBindPwdChk.checked) {
+            resolvedBindPwd = '';
+          } else if (bindPwdInput.value.length > 0) {
+            resolvedBindPwd = bindPwdInput.value;
+          } else if (hasExistingBindPwd) {
+            resolvedBindPwd = '********';
+          }
+
+          const parsedPort = Number.parseInt(portInput.value, 10);
+          const parsedTimeout = Number.parseInt(timeoutInput.value, 10);
+          const parsedPriority = Number.parseInt(priorityInput.value, 10);
+
+          return {
+            Host: hostInput.value.trim(),
+            Port: Number.isFinite(parsedPort) ? parsedPort : portInit,
+            SecurityMode: secModeSel.value,
+            AllowUntrustedCertificate: allowUntrustedChk.checked,
+            TimeoutSeconds: Number.isFinite(parsedTimeout) ? parsedTimeout : timeoutInit,
+            BaseDn: baseDnInput.value.trim(),
+            BindDn: bindDnInput.value.trim(),
+            BindPassword: resolvedBindPwd,
+            UserDnTemplate: userDnTemplateInput.value.trim(),
+            UserSearchFilter: userFilterInput.value.trim(),
+            UserSearchScope: scopeSel.value,
+            SubjectIdAttribute: subjectAttrInput.value.trim(),
+            DisplayNameAttribute: displayNameAttrInput.value.trim(),
+            GroupMemberOfAttribute: memberOfAttrInput.value.trim(),
+            GroupSearchBaseDn: groupSearchBaseInput.value.trim(),
+            GroupSearchFilter: groupSearchFilterInput.value.trim(),
+            GroupNameAttribute: groupNameAttrInput.value.trim(),
+            GroupMapping: parsedMapping,
+            DefaultGroup: defaultGroupInput.value.trim(),
+            RequiredGroups: parsedReqGroups,
+            DefaultUserLevel: userLevelSel.value,
+            DefaultHomeVirtualPath: defaultHomeInput.value.trim() || '/',
+            Priority: Number.isFinite(parsedPriority) ? parsedPriority : effectivePriorityInit,
+          };
+        };
+
+        resetFormFieldsFn = () => {
+          enabledChk.checked = Boolean(configuredEnabled);
+          hostInput.value = hostInit;
+          secModeSel.value = secModeInit;
+          portInput.value = String(portInit);
+          portUserEdited = portInit !== 636 && portInit !== 389;
+          allowUntrustedChk.checked = allowUntrustedInit;
+          timeoutInput.value = String(timeoutInit);
+          updateSecurityWarnings();
+          baseDnInput.value = baseDnInit;
+          bindDnInput.value = bindDnInit;
+          bindPwdInput.value = '';
+          bindPwdInput.disabled = false;
+          clearBindPwdChk.checked = false;
+          userDnTemplateInput.value = userDnTemplateInit;
+          userFilterInput.value = userFilterInit;
+          scopeSel.value = scopeInit;
+          subjectAttrInput.value = subjectAttrInit;
+          displayNameAttrInput.value = displayNameAttrInit;
+          memberOfAttrInput.value = memberOfAttrInit;
+          groupSearchBaseInput.value = groupSearchBaseInit;
+          groupSearchFilterInput.value = groupSearchFilterInit;
+          groupNameAttrInput.value = groupNameAttrInit;
+          groupMappingTextarea.value = groupMappingInitText;
+          defaultGroupInput.value = defaultGroupInit;
+          reqGroupsTextarea.value = requiredGroupsInitText;
+          userLevelSel.value = userLevelInit;
+          defaultHomeInput.value = defaultHomeInit;
+          priorityInput.value = String(effectivePriorityInit);
+        };
       } else {
         const jsonInitText = JSON.stringify(effectiveSettings && typeof effectiveSettings === 'object' ? effectiveSettings : {}, null, 2);
         const jsonHint = document.createElement('div');
@@ -14815,6 +15235,49 @@
           });
         }
 
+        if (String(mod?.id || '').toLowerCase() === 'jinrai.auth.ldap') {
+          const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+          const actionRow = document.createElement('div');
+          actionRow.style.display = 'flex';
+          actionRow.style.alignItems = 'center';
+          actionRow.style.flexWrap = 'wrap';
+          actionRow.style.gap = '10px';
+          actionRow.style.marginTop = '10px';
+
+          const testBtn = document.createElement('button');
+          testBtn.id = 'btn-ldap-health-test';
+          testBtn.type = 'button';
+          testBtn.className = 'small';
+          testBtn.style.margin = '0';
+          testBtn.textContent = '接続テスト (LDAP 疎通確認)';
+          testBtn.disabled = !isEnabled || ldapHealthTesting;
+          actionRow.appendChild(testBtn);
+
+          if (!isEnabled) {
+            const hintSpan = document.createElement('span');
+            hintSpan.className = 'muted';
+            hintSpan.style.fontSize = '12px';
+            hintSpan.textContent = 'モジュールを有効化して再起動すると接続テストを実行できます';
+            actionRow.appendChild(hintSpan);
+          }
+
+          card.appendChild(actionRow);
+
+          const healthResultBox = document.createElement('div');
+          healthResultBox.id = 'ldap-health-result';
+          healthResultBox.className = 'hidden';
+          healthResultBox.setAttribute('role', 'status');
+          healthResultBox.style.marginTop = '8px';
+          healthResultBox.style.padding = '8px 10px';
+          healthResultBox.style.borderRadius = '6px';
+          healthResultBox.style.fontSize = '12px';
+          card.appendChild(healthResultBox);
+
+          testBtn.addEventListener('click', () => {
+            testLdapHealth(testBtn, healthResultBox);
+          });
+        }
+
         const effectiveSettings = mod?.configuredSettings ?? mod?.settings;
         if (isSuperAdmin) {
           const editToggleWrap = document.createElement('div');
@@ -14860,7 +15323,7 @@
      * @note 実行中は再読み込みボタンとの競合および二重押下を抑止します。
      */
     async function testClamAvHealth(buttonEl, resultEl) {
-      if (clamAvHealthTesting || modulesLoading || moduleConfigSaving) return;
+      if (clamAvHealthTesting || ldapHealthTesting || modulesLoading || moduleConfigSaving) return;
       clamAvHealthTesting = true;
 
       const reloadBtn = document.getElementById('btn-modules-reload');
@@ -14916,12 +15379,84 @@
     }
 
     /**
+     * [testLdapHealth] LDAP 疎通確認エンドポイント(GET /api/v1/modules/ldap/health)を呼び出し、結果を XSS 安全に表示します。
+     * @param {HTMLButtonElement} buttonEl - 疎通確認ボタン要素
+     * @param {HTMLElement} resultEl - インライン結果表示コンテナ要素
+     * @returns {Promise<void>} 完了時に解決する Promise
+     * @note 実行中は再読み込みボタンとの競合および二重押下を抑止し、すべての動的文字列を textContent で描画します。
+     */
+    async function testLdapHealth(buttonEl, resultEl) {
+      if (ldapHealthTesting || clamAvHealthTesting || modulesLoading || moduleConfigSaving) return;
+      ldapHealthTesting = true;
+
+      const reloadBtn = document.getElementById('btn-modules-reload');
+      if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.textContent = '確認中...';
+      }
+      if (reloadBtn) reloadBtn.disabled = true;
+
+      const showHealthResult = (isSuccess, text) => {
+        if (!resultEl) return;
+        resultEl.classList.remove('hidden');
+        resultEl.style.border = isSuccess ? '1px solid #22c55e' : '1px solid #ef4444';
+        resultEl.style.background = isSuccess ? 'rgba(6,78,59,0.28)' : 'rgba(127,29,29,0.32)';
+        resultEl.style.color = isSuccess ? '#86efac' : '#fecaca';
+        resultEl.textContent = text;
+      };
+
+      try {
+        const r = await api('/api/v1/modules/ldap/health');
+        const checkedIso = new Date().toISOString();
+        const checkedAt = typeof formatDisplayDateTime === 'function'
+          ? formatDisplayDateTime(checkedIso)
+          : new Date().toLocaleTimeString('ja-JP');
+
+        if (!r.ok || !r.data) {
+          const errs = extractApiErrorList(r);
+          const reason = errs.length > 0 ? errs.join(' / ') : '疎通確認に失敗しました。';
+          showHealthResult(false, `接続テストに失敗しました: ${reason} (確認時刻: ${checkedAt})`);
+          return;
+        }
+
+        const secMode = String(r.data.securityMode || 'Ldaps');
+        const endpoint = String(r.data.endpoint || '-');
+        const bindText = r.data.bindSucceeded ? '成功' : '失敗';
+        const baseDnText = r.data.baseDnChecked ? '確認済み' : '失敗';
+        const latencyMs = Number.isFinite(Number(r.data.latencyMs)) ? Number(r.data.latencyMs) : 0;
+
+        if (r.data.reachable === true) {
+          showHealthResult(
+            true,
+            `接続正常 (方式: ${secMode} / 接続先: ${endpoint} / Bind: ${bindText} / BaseDN: ${baseDnText} / 応答時間: ${latencyMs} ms / 確認時刻: ${checkedAt})`);
+        } else {
+          const detail = String(r.data.message || 'LDAP サーバーへ接続できませんでした。');
+          showHealthResult(
+            false,
+            `接続失敗: ${detail} (方式: ${secMode} / 接続先: ${endpoint} / Bind: ${bindText} / BaseDN: ${baseDnText} / 確認時刻: ${checkedAt})`);
+        }
+      } catch (err) {
+        const reason = err?.message ? String(err.message) : '通信エラーが発生しました。';
+        showHealthResult(false, `接続テストに失敗しました: ${reason}`);
+      } finally {
+        ldapHealthTesting = false;
+        if (buttonEl && buttonEl.isConnected) {
+          buttonEl.disabled = false;
+          buttonEl.textContent = '接続テスト (LDAP 疎通確認)';
+        }
+        if (reloadBtn && !modulesLoading && !moduleConfigSaving) {
+          reloadBtn.disabled = false;
+        }
+      }
+    }
+
+    /**
      * [loadModules] サーバーの GET /api/v1/modules エンドポイントからモジュール一覧を取得して表示します。
      * @param {{ manualRefresh?: boolean, feedbackMessage?: string }} [options] - 手動再読み込みまたは保存完了メッセージオプション
      * @returns {Promise<void>} 完了時に解決する Promise
      */
     async function loadModules(options = {}) {
-      if (modulesLoading || clamAvHealthTesting || moduleConfigSaving) return;
+      if (modulesLoading || clamAvHealthTesting || ldapHealthTesting || moduleConfigSaving) return;
       modulesLoading = true;
 
       const btn = document.getElementById('btn-modules-reload');

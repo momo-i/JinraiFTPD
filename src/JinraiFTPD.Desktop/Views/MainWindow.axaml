@@ -4073,6 +4073,34 @@
                       </Border>
                     </StackPanel>
 
+                    <StackPanel Spacing="6" IsVisible="{Binding IsLdapAuthModule}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Button Content="{Binding LdapHealthButtonText}"
+                                Command="{Binding TestLdapHealthCommand}"
+                                IsEnabled="{Binding CanTestLdapHealth}"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                        <TextBlock Text="モジュールを有効化して再起動すると接続テストを実行できます"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowLdapHealthHint}" />
+                      </StackPanel>
+                      <Border Background="{Binding LdapHealthBannerBackground}"
+                              BorderBrush="{Binding LdapHealthBannerBorder}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasLdapHealthResult}">
+                        <TextBlock Text="{Binding LdapHealthResultMessage}"
+                                   Foreground="{Binding LdapHealthBannerForeground}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
                     <StackPanel Spacing="8" IsVisible="{Binding CanEdit}">
                       <Button Content="{Binding EditToggleButtonText}"
                               Command="{Binding ToggleEditCommand}"
@@ -4255,6 +4283,161 @@
                             <StackPanel Spacing="3">
                               <TextBlock Text="MaxRenameObjects (ディレクトリ移動上限)" FontSize="12" Foreground="#CBD5E1" />
                               <TextBox Text="{Binding EditS3MaxRenameObjects}" />
+                            </StackPanel>
+                          </StackPanel>
+
+                          <!-- LDAP / Active Directory 認証モジュール設定フォーム -->
+                          <StackPanel Spacing="8" IsVisible="{Binding IsLdapAuthModule}">
+                            <TextBlock Text="① 接続・TLS 設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,4,0,2" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Host (必須)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapHost}" Watermark="ldap.example.com" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="SecurityMode" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding LdapSecurityModeOptions}"
+                                        SelectedItem="{Binding EditLdapSecurityMode}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <Border Background="#451A03"
+                                    BorderBrush="#F59E0B"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,6"
+                                    IsVisible="{Binding ShowLdapPlainWarning}">
+                              <TextBlock Text="平文 LDAP はパスワードが暗号化されません。LDAPS または StartTLS の利用を強く推奨します。"
+                                         Foreground="#FDE68A"
+                                         FontSize="12"
+                                         TextWrapping="Wrap" />
+                            </Border>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Port (1〜65535)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapPort}" />
+                            </StackPanel>
+                            <CheckBox Content="自己署名証明書を許可 (AllowUntrustedCertificate)"
+                                      IsChecked="{Binding EditLdapAllowUntrustedCertificate}" />
+                            <Border Background="#451A03"
+                                    BorderBrush="#F59E0B"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,6"
+                                    IsVisible="{Binding ShowLdapUntrustedCertWarning}">
+                              <TextBlock Text="サーバー証明書の検証が無効化されます。テスト環境以外での利用は非推奨です。"
+                                         Foreground="#FDE68A"
+                                         FontSize="12"
+                                         TextWrapping="Wrap" />
+                            </Border>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="TimeoutSeconds (1〜120 秒)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapTimeoutSeconds}" />
+                            </StackPanel>
+
+                            <TextBlock Text="② ディレクトリ検索・バインド設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="BaseDn (Search+Bind モード時は必須)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapBaseDn}" Watermark="dc=example,dc=com" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="BindDn (任意: サービスアカウント DN)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapBindDn}" Watermark="cn=readonly,dc=example,dc=com" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="BindPassword (任意)" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <Border Background="#064E3B"
+                                        BorderBrush="#22C55E"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        IsVisible="{Binding HasExistingLdapBindPassword}">
+                                  <TextBlock Text="設定済み(変更時のみ入力)" Foreground="#86EFAC" FontSize="11" />
+                                </Border>
+                                <CheckBox Content="パスワードをクリア"
+                                          IsChecked="{Binding ClearLdapBindPassword}"
+                                          Foreground="#FCA5A5"
+                                          FontSize="12"
+                                          IsVisible="{Binding HasExistingLdapBindPassword}" />
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapBindPassword}"
+                                       PasswordChar="*"
+                                       IsEnabled="{Binding CanTypeLdapBindPassword}"
+                                       Watermark="変更する場合のみ新しいパスワードを入力" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UserDnTemplate (任意: Direct Bind 用)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapUserDnTemplate}" Watermark="空欄時は Search+Bind モード (例: uid={username},ou=users,dc=example,dc=com)" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UserSearchFilter ({username} プレースホルダ必須)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapUserSearchFilter}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="UserSearchScope" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding LdapSearchScopeOptions}"
+                                        SelectedItem="{Binding EditLdapUserSearchScope}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="SubjectIdAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapSubjectIdAttribute}" Watermark="entryUUID / objectGUID" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DisplayNameAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapDisplayNameAttribute}" Watermark="displayName" />
+                            </StackPanel>
+
+                            <TextBlock Text="③ グループ・権限マッピング" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupMemberOfAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupMemberOfAttribute}" Watermark="memberOf" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupSearchBaseDn (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupSearchBaseDn}" Watermark="空欄時は BaseDn を使用" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupSearchFilter (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupSearchFilter}" Watermark="(&amp;(objectClass=groupOfNames)(member={userDn}))" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupNameAttribute" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapGroupNameAttribute}" Watermark="cn" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="GroupMapping (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="1 行 1 件で「外部グループ名またはDN =&gt; JinraiFTPDグループ名」形式で入力してください" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                              <TextBox Text="{Binding EditLdapGroupMappingText}"
+                                       AcceptsReturn="True"
+                                       MinHeight="72"
+                                       FontFamily="Consolas, Courier New, monospace"
+                                       Watermark="CN=FTP Admins,OU=Groups,DC=example,DC=com =&gt; ftp-admins" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultGroup (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapDefaultGroup}" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="RequiredGroups (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBlock Text="1 行 1 グループで入力してください(指定時はいずれかへの所属が必須)" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                              <TextBox Text="{Binding EditLdapRequiredGroupsText}"
+                                       AcceptsReturn="True"
+                                       MinHeight="56"
+                                       FontFamily="Consolas, Courier New, monospace"
+                                       Watermark="ftp-users" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultUserLevel" FontSize="12" Foreground="#CBD5E1" />
+                              <ComboBox ItemsSource="{Binding LdapUserLevelOptions}"
+                                        SelectedItem="{Binding EditLdapDefaultUserLevel}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="DefaultHomeVirtualPath" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapDefaultHomeVirtualPath}" Watermark="/" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="Priority (既定: 200 / ローカル認証 100 の後に評価)" FontSize="12" Foreground="#CBD5E1" />
+                              <TextBox Text="{Binding EditLdapPriority}" />
                             </StackPanel>
                           </StackPanel>
 
