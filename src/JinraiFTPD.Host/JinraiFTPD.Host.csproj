@@ -24,6 +24,7 @@
     <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Storage.Local\JinraiFTPD.Storage.Local.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Vfs\JinraiFTPD.Vfs.csproj" />
+    <ProjectReference Include="..\Modules\JinraiFTPD.Module.Auth.Ldap\JinraiFTPD.Module.Auth.Ldap.csproj" />
     <ProjectReference Include="..\Modules\JinraiFTPD.Module.Notifications\JinraiFTPD.Module.Notifications.csproj" />
     <ProjectReference Include="..\Modules\JinraiFTPD.Module.Security.ClamAv\JinraiFTPD.Module.Security.ClamAv.csproj" />
     <ProjectReference Include="..\Modules\JinraiFTPD.Module.Storage.S3\JinraiFTPD.Module.Storage.S3.csproj" />
