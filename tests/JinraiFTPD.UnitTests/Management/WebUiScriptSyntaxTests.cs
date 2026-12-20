@@ -370,7 +370,7 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("'PUT'");
         combined.Should().Contain("シークレットをクリア");
         combined.Should().Contain("設定を編集");
-        html.Should().Contain("変更反映にはサーバー再起動が必要です");
+        html.Should().Contain("変更を反映するには JinraiFTPD サーバーを再起動してください。");
     }
 
     /// <summary>
@@ -529,7 +529,7 @@ public sealed partial class WebUiScriptSyntaxTests
         html.Should().Contain("PowerShell");
         html.Should().NotContain(".toLowerCase() === 'jinraiftpd'");
 
-        html.Should().Contain("メンテナンスモード &amp; サーバー停止");
+        html.Should().Contain("メンテナンスモード &amp; サーバー再起動 / 停止");
         html.Should().Contain("メンテナンスモード切替");
         html.Should().Contain("安全なサーバー停止");
         html.Should().Contain("サーバーを安全に停止");
@@ -546,7 +546,7 @@ public sealed partial class WebUiScriptSyntaxTests
         string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
         axaml.Should().Contain("OS サービス登録案内(コンソール起動中)");
         axaml.Should().Contain("OsServiceInstallCommandDisplay");
-        axaml.Should().Contain("メンテナンスモード &amp; サーバー停止");
+        axaml.Should().Contain("メンテナンスモード &amp; サーバー再起動 / 停止");
         axaml.Should().Contain("メンテナンスモード切替");
         axaml.Should().Contain("安全なサーバー停止");
         axaml.Should().Contain("サーバーを安全に停止");

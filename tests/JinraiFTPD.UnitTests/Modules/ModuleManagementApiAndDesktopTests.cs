@@ -787,7 +787,7 @@ public sealed class ModuleManagementApiAndDesktopTests
         }
 
         vm.HasModulesRestartRequired.Should().BeTrue();
-        vm.ModulesFeedbackMessage.Should().Contain("再起動");
+        vm.ModulesFeedbackMessage.Should().Be("モジュール設定を保存しました。");
         DesktopModuleRowItem refreshedRow = vm.ModuleItems.Single();
         refreshedRow.ConfiguredEnabled.Should().BeTrue();
         refreshedRow.ShowRestartRequiredBadge.Should().BeTrue();

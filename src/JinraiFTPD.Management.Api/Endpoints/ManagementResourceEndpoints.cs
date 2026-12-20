@@ -297,6 +297,7 @@ public static class ManagementResourceEndpoints
         group.MapPost("/system/shutdown", async (
             SystemShutdownRequest req,
             IMaintenanceCoordinator maintenance,
+            IServerLifecycleCoordinator lifecycle,
             IAuditLogService audit,
             HttpContext http,
             CancellationToken ct) =>
@@ -321,6 +322,14 @@ public static class ManagementResourceEndpoints
                 return Results.BadRequest(new { error = "停止理由は 200 文字以内で入力してください。" });
             }
 
+            if (!lifecycle.TryBeginShutdown(out ServerLifecycleState activeState))
+            {
+                string conflictMsg = activeState == ServerLifecycleState.Restarting
+                    ? "すでにサーバーの再起動処理が進行中です。"
+                    : "すでにサーバーの停止処理が進行中です。";
+                return Results.Conflict(new { error = conflictMsg, lifecycleState = activeState.ToString() });
+            }
+
             MaintenanceStatusSnapshot snap = await maintenance.BeginGracefulShutdownAsync(timeoutSec, cleanReason, ct);
             string actorId = GetActorId(http);
             string sourceIp = AuthEndpoints.GetClientIp(http);
@@ -331,7 +340,7 @@ public static class ManagementResourceEndpoints
                 "SYSTEM_GRACEFUL_SHUTDOWN",
                 "system:shutdown",
                 "Accepted",
-                JsonSerializer.Serialize(new { timeoutSeconds = timeoutSec, reason = snap.Reason })), ct);
+                JsonSerializer.Serialize(new { timeoutSeconds = timeoutSec, reason = snap.Reason, bootId = lifecycle.BootId })), ct);
 
             const string acceptMsg = "グレースフル停止を開始しました。進行中の転送完了後、サーバーを安全に終了します。";
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
@@ -357,7 +366,7 @@ public static class ManagementResourceEndpoints
                 {
                     try
                     {
-                        await Task.Delay(150);
+                        await Task.Delay(250);
                         await maintenance.WaitForDrainAsync(TimeSpan.FromSeconds(timeoutSec), CancellationToken.None);
                         appLifetime.StopApplication();
                     }
@@ -376,6 +385,24 @@ public static class ManagementResourceEndpoints
                     Message: acceptMsg,
                     Status: ToMaintenanceResponse(snap, acceptMsg)));
         });
+
+        group.MapPost("/maintenance/restart", (
+            SystemRestartRequest req,
+            IMaintenanceCoordinator maintenance,
+            IServerLifecycleCoordinator lifecycle,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+            HandleSystemRestartAsync(req, maintenance, lifecycle, audit, http, ct));
+
+        group.MapPost("/system/restart", (
+            SystemRestartRequest req,
+            IMaintenanceCoordinator maintenance,
+            IServerLifecycleCoordinator lifecycle,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+            HandleSystemRestartAsync(req, maintenance, lifecycle, audit, http, ct));
 
         // Backup & Restore (SuperAdmin only)
         group.MapPost("/backup/export", async (
@@ -3282,6 +3309,101 @@ public static class ManagementResourceEndpoints
     /// <remarks>
     /// 注意点：スレッドセーフです。未認証または識別子クレーム欠落時はフォールバック文字列を返します。
     /// </remarks>
+    private static async Task<IResult> HandleSystemRestartAsync(
+        SystemRestartRequest req,
+        IMaintenanceCoordinator maintenance,
+        IServerLifecycleCoordinator lifecycle,
+        IAuditLogService audit,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+            return err;
+
+        int maxWaitSec = req.MaxWaitSeconds ?? req.TimeoutSeconds ?? maintenance.DefaultShutdownTimeoutSeconds;
+        if (maxWaitSec is < 0 or > 600)
+        {
+            return Results.BadRequest(new { error = "最大待機時間は 0〜600 秒の範囲で指定してください。" });
+        }
+
+        string trimmedReason = InputSanitizer.TrimText(req.Reason);
+        string? cleanReason = trimmedReason.Length > 0 ? trimmedReason : null;
+        if (cleanReason is not null && InputSanitizer.ContainsControlCharacters(cleanReason))
+        {
+            return Results.BadRequest(new { error = "再起動理由に使用できない制御文字が含まれています。" });
+        }
+        if (cleanReason is { Length: > 200 })
+        {
+            return Results.BadRequest(new { error = "再起動理由は 200 文字以内で入力してください。" });
+        }
+
+        if (!lifecycle.TryBeginRestart(out ServerLifecycleState activeState))
+        {
+            string conflictMsg = activeState == ServerLifecycleState.Restarting
+                ? "すでにサーバーの再起動処理が進行中です。"
+                : "すでにサーバーの停止処理が進行中です。";
+            return Results.Conflict(new { error = conflictMsg, lifecycleState = activeState.ToString() });
+        }
+
+        MaintenanceStatusSnapshot snap = await maintenance.BeginGracefulRestartAsync(maxWaitSec, cleanReason, ct);
+        string actorId = GetActorId(http);
+        string sourceIp = AuthEndpoints.GetClientIp(http);
+        await audit.RecordAsync(new AuditLogEntryInput(
+            "Admin",
+            actorId,
+            sourceIp,
+            "SYSTEM_GRACEFUL_RESTART",
+            "system:restart",
+            "Accepted",
+            JsonSerializer.Serialize(new { maxWaitSeconds = maxWaitSec, reason = snap.Reason, bootId = lifecycle.BootId })), ct);
+
+        const string acceptMsg = "サーバーの安全な再起動を開始しました。進行中の転送完了後、構成を再読込して再起動します。";
+        IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
+        telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", $"管理 API から安全なサーバー再起動が要求されました(最大待機時間: {maxWaitSec} 秒 / BootId: {lifecycle.BootId})");
+
+        INotificationService? notify = http.RequestServices.GetService<INotificationService>();
+        if (notify is not null)
+        {
+            notify.Publish(new NotificationEvent(
+                EventType: NotificationEventType.ServerLifecycle,
+                Severity: NotificationSeverity.Warning,
+                Title: "安全なサーバー再起動を開始しました",
+                Message: $"安全なサーバー再起動を開始しました(最大待機時間: {maxWaitSec} 秒 / 操作者: {actorId})",
+                TimestampUtc: DateTimeOffset.UtcNow,
+                ServerName: notify.GetConfiguration().ServerName,
+                CooldownKey: "GracefulRestart"));
+        }
+
+        IHostApplicationLifetime? appLifetime = http.RequestServices.GetService<IHostApplicationLifetime>();
+        if (appLifetime is not null)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(250);
+                    await maintenance.WaitForDrainAsync(TimeSpan.FromSeconds(maxWaitSec), CancellationToken.None);
+                    appLifetime.StopApplication();
+                }
+                catch
+                {
+                    appLifetime.StopApplication();
+                }
+            });
+        }
+
+        return Results.Accepted(
+            uri: "/api/v1/system/maintenance",
+            value: new SystemRestartResponse(
+                Accepted: true,
+                Restarting: true,
+                BootId: lifecycle.BootId,
+                MaxWaitSeconds: maxWaitSec,
+                TimeoutSeconds: maxWaitSec,
+                Message: acceptMsg,
+                Status: ToMaintenanceResponse(snap, acceptMsg)));
+    }
+
     private static MaintenanceStatusResponse ToMaintenanceResponse(MaintenanceStatusSnapshot s, string? message = null) =>
         new(
             s.IsMaintenanceMode,
@@ -3293,7 +3415,11 @@ public static class ManagementResourceEndpoints
             s.CanShutdownSafely,
             s.ShutdownTimeoutSeconds,
             s.ShutdownRequestedAtUtc,
-            message);
+            message,
+            s.BootId,
+            s.StartedAtUtc,
+            s.IsRestarting,
+            s.LifecycleState.ToString());
 
     internal static string ResolveEffectiveLogDirectory(string? configuredLogDir, ManagementHostRuntimeInfo? runtimeInfo) =>
         LogExportService.ResolveEffectiveLogDirectory(configuredLogDir, runtimeInfo);

@@ -1419,7 +1419,11 @@ public sealed partial class MainWindowViewModel
     private bool _isModuleSaving;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowModulesRestartNowButton))]
     private bool _hasModulesRestartRequired;
+
+    /// <summary>「今すぐサーバーを再起動」ボタンをモジュール再起動バナーに表示可能かどうかを取得します。</summary>
+    public bool ShowModulesRestartNowButton => HasModulesRestartRequired && CanAdminister;
 
     /// <summary>「再読み込み」ボタンが押下可能かどうかを取得します。</summary>
     public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting && !IsLdapHealthTesting && !IsModuleSaving;
@@ -1517,9 +1521,7 @@ public sealed partial class MainWindowViewModel
                 return;
             }
 
-            successFeedback = string.IsNullOrWhiteSpace(updated.Message)
-                ? "モジュール設定を保存しました。変更を反映するにはサーバーを再起動してください。"
-                : updated.Message;
+            successFeedback = "モジュール設定を保存しました。";
         }
         catch (Exception ex)
         {

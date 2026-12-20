@@ -107,7 +107,11 @@ public sealed record DesktopMaintenanceStatus(
     bool CanShutdownSafely,
     int? ShutdownTimeoutSeconds = null,
     DateTimeOffset? ShutdownRequestedAtUtc = null,
-    string? Message = null);
+    string? Message = null,
+    string? BootId = null,
+    DateTimeOffset? StartedAtUtc = null,
+    bool IsRestarting = false,
+    string LifecycleState = "Running");
 
 /// <summary>
 /// グレースフル停止要求応答を表す Desktop 用 DTO です。
@@ -117,6 +121,26 @@ public sealed record DesktopSystemShutdownResult(
     int TimeoutSeconds,
     string Message,
     DesktopMaintenanceStatus Status);
+
+/// <summary>
+/// インプロセス再起動要求応答を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopSystemRestartResult(
+    bool Accepted,
+    bool Restarting,
+    string BootId,
+    int MaxWaitSeconds,
+    int TimeoutSeconds,
+    string Message,
+    DesktopMaintenanceStatus Status);
+
+/// <summary>
+/// 再起動復帰ポーリング時の単回応答結果を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopRestartPollResult(
+    bool NetworkError,
+    int StatusCode,
+    DesktopMaintenanceStatus? Status);
 
 /// <summary>
 /// 管理コンソールで扱う FTP ユーザー情報を表すレコードです。
@@ -1554,6 +1578,79 @@ public sealed class ManagementApiClient(HttpClient httpClient)
         }
 
         return JsonSerializer.Deserialize<DesktopSystemShutdownResult>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [RestartServerAsync] 進行中転送完了を待つインプロセス・グレースフル再起動(POST /api/v1/maintenance/restart)を要求します。
+    /// </summary>
+    /// <param name="maxWaitSeconds">最大待機秒数(0〜600)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>受理結果。失敗時は null。</returns>
+    public Task<DesktopSystemRestartResult?> RestartServerAsync(
+        int maxWaitSeconds,
+        CancellationToken ct = default) =>
+        RestartServerAsync(maxWaitSeconds, reason: null, ct);
+
+    /// <summary>
+    /// [RestartServerAsync] 理由付きでインプロセス・グレースフル再起動(POST /api/v1/maintenance/restart)を要求します。
+    /// </summary>
+    /// <param name="maxWaitSeconds">最大待機秒数(0〜600)。</param>
+    /// <param name="reason">再起動理由(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>受理結果。失敗時は null。</returns>
+    public async Task<DesktopSystemRestartResult?> RestartServerAsync(
+        int maxWaitSeconds,
+        string? reason,
+        CancellationToken ct = default)
+    {
+        LastErrorMessage = null;
+        LastErrorMessages = [];
+        HttpResponseMessage resp = await SendCheckedAsync(
+            () => httpClient.PostAsJsonAsync(
+                "/api/v1/maintenance/restart",
+                new { maxWaitSeconds, reason },
+                ct),
+            ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            CheckUnauthorized(resp);
+            LastErrorMessage = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessages = ExtractErrorMessagesFromBody(body, resp);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<DesktopSystemRestartResult>(body, s_jsonOpts);
+    }
+
+    /// <summary>
+    /// [PollMaintenanceStatusForRestartAsync] 再起動完了ポーリング用にメンテナンス状態を取得します（切断・401 時にグローバル切断/ログアウトイベントを即時発火させません）。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ポーリング応答結果。</returns>
+    public async Task<DesktopRestartPollResult> PollMaintenanceStatusForRestartAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using HttpResponseMessage resp = await httpClient.GetAsync("/api/v1/system/maintenance", ct);
+            int code = (int)resp.StatusCode;
+            if (!resp.IsSuccessStatusCode)
+            {
+                return new DesktopRestartPollResult(NetworkError: false, StatusCode: code, Status: null);
+            }
+
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            DesktopMaintenanceStatus? status = JsonSerializer.Deserialize<DesktopMaintenanceStatus>(body, s_jsonOpts);
+            return new DesktopRestartPollResult(NetworkError: false, StatusCode: code, Status: status);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
+        {
+            return new DesktopRestartPollResult(NetworkError: true, StatusCode: 0, Status: null);
+        }
     }
 
     /// <summary>

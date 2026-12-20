@@ -69,7 +69,10 @@ public static class ManagementApiExtensions
         services.AddHostedService(sp => sp.GetRequiredService<EventNotificationService>());
         services.TryAddSingleton<IpBlockService>();
         services.TryAddSingleton<IIpBlockService>(sp => sp.GetRequiredService<IpBlockService>());
-        services.TryAddSingleton<MaintenanceCoordinator>();
+        services.TryAddSingleton<IServerLifecycleCoordinator, ServerLifecycleCoordinator>();
+        services.TryAddSingleton<MaintenanceCoordinator>(sp => new MaintenanceCoordinator(
+            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<IServerLifecycleCoordinator>()));
         services.TryAddSingleton<IMaintenanceCoordinator>(sp => sp.GetRequiredService<MaintenanceCoordinator>());
         services.AddHostedService<AcmeAutoRenewalHostedService>();
         services.AddHostedService<TrafficMetricsSamplerHostedService>();

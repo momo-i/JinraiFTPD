@@ -1148,7 +1148,7 @@ public sealed record SystemHealthResponse(
     bool IsShuttingDown = false);
 
 /// <summary>
-/// [MaintenanceStatusResponse] メンテナンスモード状態および安全停止判定（<c>GET/POST /api/v1/system/maintenance</c>）の応答 DTO です。
+/// [MaintenanceStatusResponse] メンテナンスモード状態および安全停止／再起動判定（<c>GET/POST /api/v1/system/maintenance</c>）の応答 DTO です。
 /// </summary>
 public sealed record MaintenanceStatusResponse(
     bool IsMaintenanceMode,
@@ -1160,7 +1160,11 @@ public sealed record MaintenanceStatusResponse(
     bool CanShutdownSafely,
     int? ShutdownTimeoutSeconds = null,
     DateTimeOffset? ShutdownRequestedAtUtc = null,
-    string? Message = null);
+    string? Message = null,
+    string? BootId = null,
+    DateTimeOffset? StartedAtUtc = null,
+    bool IsRestarting = false,
+    string LifecycleState = "Running");
 
 /// <summary>
 /// [MaintenanceModeUpdateRequest] メンテナンスモード切替リクエスト DTO です。
@@ -1181,6 +1185,29 @@ public sealed record SystemShutdownRequest(
 /// </summary>
 public sealed record SystemShutdownResponse(
     bool Accepted,
+    int TimeoutSeconds,
+    string Message,
+    MaintenanceStatusResponse Status);
+
+/// <summary>
+/// [SystemRestartRequest] インプロセス・グレースフル再起動実行リクエスト DTO です。
+/// </summary>
+/// <param name="MaxWaitSeconds">進行中転送完了を待機する最大秒数（0〜600）。省略時は <paramref name="TimeoutSeconds"/> または既定 60 秒。</param>
+/// <param name="TimeoutSeconds">後方互換用待機秒数指定（0〜600）。</param>
+/// <param name="Reason">再起動理由（任意・200 文字以内）。</param>
+public sealed record SystemRestartRequest(
+    int? MaxWaitSeconds = null,
+    int? TimeoutSeconds = null,
+    string? Reason = null);
+
+/// <summary>
+/// [SystemRestartResponse] インプロセス再起動受付応答 DTO（HTTP 202 Accepted）です。
+/// </summary>
+public sealed record SystemRestartResponse(
+    bool Accepted,
+    bool Restarting,
+    string BootId,
+    int MaxWaitSeconds,
     int TimeoutSeconds,
     string Message,
     MaintenanceStatusResponse Status);

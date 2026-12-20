@@ -91,11 +91,12 @@ public sealed class RustEngineSupervisorService(
 
         if (maintenanceCoordinator is not null)
         {
+            bool isRestarting = maintenanceCoordinator.IsRestarting;
             if (!maintenanceCoordinator.IsMaintenanceMode)
             {
                 await maintenanceCoordinator.SetMaintenanceModeAsync(
                     enabled: true,
-                    reason: maintenanceCoordinator.Reason ?? "サーバー停止処理中",
+                    reason: maintenanceCoordinator.Reason ?? (isRestarting ? "サーバー再起動処理中" : "サーバー停止処理中"),
                     CancellationToken.None);
             }
 
@@ -111,7 +112,10 @@ public sealed class RustEngineSupervisorService(
                 if (drain.CompletedCleanly)
                 {
                     logger.LogInformation("FTP transfer drain completed cleanly in {ElapsedMs}ms.", (long)drain.Elapsed.TotalMilliseconds);
-                    telemetry?.AppendLog(JinraiFtpdLogLevel.Info, "SYSTEM", "すべての FTP 転送が完了したため安全停止へ進みます。");
+                    telemetry?.AppendLog(
+                        JinraiFtpdLogLevel.Info,
+                        "SYSTEM",
+                        isRestarting ? "すべての FTP 転送が完了したため安全再起動へ進みます。" : "すべての FTP 転送が完了したため安全停止へ進みます。");
                 }
                 else
                 {
@@ -122,7 +126,9 @@ public sealed class RustEngineSupervisorService(
                     telemetry?.AppendLog(
                         JinraiFtpdLogLevel.Warn,
                         "SYSTEM",
-                        $"ドレイン待機がタイムアウトしたため残存転送({drain.RemainingTransfers} 件)を中断して終了します。");
+                        isRestarting
+                            ? $"ドレイン待機がタイムアウトしたため残存転送({drain.RemainingTransfers} 件)を中断して再起動します。"
+                            : $"ドレイン待機がタイムアウトしたため残存転送({drain.RemainingTransfers} 件)を中断して終了します。");
                 }
             }
         }
@@ -130,11 +136,12 @@ public sealed class RustEngineSupervisorService(
         IReadOnlyList<ActiveSession> remainingSessions = sessionManager.GetActiveSessions();
         if (eventHub is not null && remainingSessions.Count > 0)
         {
+            string disconnectReason = maintenanceCoordinator?.IsRestarting == true ? "サーバー再起動のため切断" : "サーバー停止のため切断";
             foreach (ActiveSession sess in remainingSessions)
             {
                 try
                 {
-                    await eventHub.PublishRevokeSessionAsync(_options.EngineId, sess.SessionToken, "サーバー停止のため切断", CancellationToken.None);
+                    await eventHub.PublishRevokeSessionAsync(_options.EngineId, sess.SessionToken, disconnectReason, CancellationToken.None);
                 }
                 catch
                 {

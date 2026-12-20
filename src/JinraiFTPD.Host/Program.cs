@@ -63,11 +63,6 @@ var bootstrapConfig = new ConfigurationBuilder()
     .AddEnvironmentVariables()
     .Build();
 
-var rawIpcOptions = bootstrapConfig.GetSection("Ipc").Get<IpcTransportOptions>() ?? new IpcTransportOptions();
-string resolvedInstanceId = string.IsNullOrWhiteSpace(rawIpcOptions.InstanceId) || rawIpcOptions.InstanceId == "default"
-    ? $"inst-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}"
-    : rawIpcOptions.InstanceId;
-var ipcOptions = rawIpcOptions with { InstanceId = resolvedInstanceId };
 (string effectiveDataDir, string effectiveLogDir, _) = HostCli.ResolveRuntimeDirectories(
     cli.DataDir,
     cli.LogDir,
@@ -82,10 +77,6 @@ string serverConfigPath = HostCli.ResolveServerConfigPath(
     isSystemdServiceHost,
     AppContext.BaseDirectory);
 var rawEngineOptions = bootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions();
-var rawMgmtOptions = bootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
-string resolvedMgmtCertPath = !string.IsNullOrWhiteSpace(cli.DataDir)
-    ? Path.Combine(effectiveDataDir, "management-https.pfx")
-    : ResolveCertificatePath(rawMgmtOptions.CertificatePath, effectiveDataDir, effectiveContentRoot);
 var dbProvider = Enum.TryParse<DatabaseProvider>(
     bootstrapConfig["Database:Provider"],
     ignoreCase: true,
@@ -109,82 +100,79 @@ if (cli.Mode != HostCliMode.RunServer)
     return;
 }
 
-string loadServerConfigPath = HostCli.ResolveServerConfigPathForLoad(
-    cli.DataDir,
-    effectiveDataDir,
-    isWindowsServiceHost,
-    isSystemdServiceHost,
-    AppContext.BaseDirectory);
-ServerPortConfig? filePortConfig = ServerPortConfigStore.TryLoad(loadServerConfigPath, out ServerPortConfig? loadedFilePorts)
-    ? loadedFilePorts
-    : null;
-var appSettingsDefaults = new ServerPortConfig(
-    FtpPort: rawEngineOptions.FtpPort is >= 1 and <= 65_535 ? rawEngineOptions.FtpPort : 21,
-    ImplicitFtpsPort: rawEngineOptions.ImplicitFtpsPort is >= 1 and <= 65_535 ? rawEngineOptions.ImplicitFtpsPort.Value : 990,
-    ManagementPort: rawMgmtOptions.HttpsPort is >= 1 and <= 65_535 ? rawMgmtOptions.HttpsPort : 8443,
-    PasvMinPort: rawEngineOptions.PasvMinPort is >= 1 and <= 65_535 ? rawEngineOptions.PasvMinPort : 50000,
-    PasvMaxPort: rawEngineOptions.PasvMaxPort is >= 1 and <= 65_535 ? rawEngineOptions.PasvMaxPort : 50100);
-ServerPortResolutionResult resolvedPorts = ServerPortConfigStore.ResolveWithPriority(
-    cliFtpPort: cli.FtpPort,
-    cliImplicitFtpsPort: cli.ImplicitFtpsPort,
-    cliManagementPort: cli.ManagementPort,
-    cliPasvMinPort: cli.PasvMinPort,
-    cliPasvMaxPort: cli.PasvMaxPort,
-    fileConfig: filePortConfig,
-    appSettingsDefaults: appSettingsDefaults,
-    serverConfigFilePath: loadServerConfigPath);
-
-var engineOptions = rawEngineOptions with
+// サイクルごとに構成ファイル (appsettings.json / server-config.json / modules.json) を再読込して内側 WebApplication を構築・起動する
+async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, CancellationToken cycleOuterStopToken)
 {
-    DataDirectory = effectiveDataDir,
-    FtpPort = resolvedPorts.Config.FtpPort,
-    ImplicitFtpsPort = resolvedPorts.Config.ImplicitFtpsPort,
-    PasvMinPort = resolvedPorts.Config.PasvMinPort,
-    PasvMaxPort = resolvedPorts.Config.PasvMaxPort,
-};
-var baseMgmtOptions = rawMgmtOptions with
-{
-    CertificatePath = resolvedMgmtCertPath,
-    HttpsPort = resolvedPorts.Config.ManagementPort,
-};
+    var cycleBootstrapConfig = new ConfigurationBuilder()
+        .SetBasePath(effectiveContentRoot)
+        .AddJsonFile("appsettings.json", optional: true)
+        .AddEnvironmentVariables()
+        .Build();
 
-(IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
-    await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, resolvedPorts.Config.ManagementPort);
-if (resolvedPorts.HasExplicitManagementPortOverride)
-{
-    configuredMgmtPort = resolvedPorts.Config.ManagementPort;
-}
+    var cycleRawIpcOptions = cycleBootstrapConfig.GetSection("Ipc").Get<IpcTransportOptions>() ?? new IpcTransportOptions();
+    string cycleResolvedInstanceId = string.IsNullOrWhiteSpace(cycleRawIpcOptions.InstanceId) || cycleRawIpcOptions.InstanceId == "default"
+        ? $"inst-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}"
+        : cycleRawIpcOptions.InstanceId;
+    var cycleIpcOptions = cycleRawIpcOptions with { InstanceId = cycleResolvedInstanceId };
 
-ManagementBindResolution bindResolution = IpcTransportConfigurator.ResolveManagementEndpointsWithFallback(
-    configuredBindAddresses,
-    configuredMgmtPort);
+    var cycleRawEngineOptions = cycleBootstrapConfig.GetSection("Engine").Get<EngineSupervisorOptions>() ?? new EngineSupervisorOptions();
+    var cycleRawMgmtOptions = cycleBootstrapConfig.GetSection("ManagementApi").Get<ManagementHttpsOptions>() ?? new ManagementHttpsOptions();
+    string cycleResolvedMgmtCertPath = !string.IsNullOrWhiteSpace(cli.DataDir)
+        ? Path.Combine(effectiveDataDir, "management-https.pfx")
+        : ResolveCertificatePath(cycleRawMgmtOptions.CertificatePath, effectiveDataDir, effectiveContentRoot);
 
-WebApplication app = await BuildAndInitializeHostAsync(
-    ipcOptions,
-    engineOptions,
-    baseMgmtOptions,
-    dbProvider,
-    connectionString,
-    effectiveDataDir,
-    effectiveLogDir,
-    effectiveContentRoot,
-    hostingMode,
-    bindResolution,
-    resolvedPorts);
+    string cycleLoadServerConfigPath = HostCli.ResolveServerConfigPathForLoad(
+        cli.DataDir,
+        effectiveDataDir,
+        isWindowsServiceHost,
+        isSystemdServiceHost,
+        AppContext.BaseDirectory);
+    ServerPortConfig? filePortConfig = ServerPortConfigStore.TryLoad(cycleLoadServerConfigPath, out ServerPortConfig? loadedFilePorts)
+        ? loadedFilePorts
+        : null;
+    var appSettingsDefaults = new ServerPortConfig(
+        FtpPort: cycleRawEngineOptions.FtpPort is >= 1 and <= 65_535 ? cycleRawEngineOptions.FtpPort : 21,
+        ImplicitFtpsPort: cycleRawEngineOptions.ImplicitFtpsPort is >= 1 and <= 65_535 ? cycleRawEngineOptions.ImplicitFtpsPort.Value : 990,
+        ManagementPort: cycleRawMgmtOptions.HttpsPort is >= 1 and <= 65_535 ? cycleRawMgmtOptions.HttpsPort : 8443,
+        PasvMinPort: cycleRawEngineOptions.PasvMinPort is >= 1 and <= 65_535 ? cycleRawEngineOptions.PasvMinPort : 50000,
+        PasvMaxPort: cycleRawEngineOptions.PasvMaxPort is >= 1 and <= 65_535 ? cycleRawEngineOptions.PasvMaxPort : 50100);
+    ServerPortResolutionResult resolvedPorts = ServerPortConfigStore.ResolveWithPriority(
+        cliFtpPort: cli.FtpPort,
+        cliImplicitFtpsPort: cli.ImplicitFtpsPort,
+        cliManagementPort: cli.ManagementPort,
+        cliPasvMinPort: cli.PasvMinPort,
+        cliPasvMaxPort: cli.PasvMaxPort,
+        fileConfig: filePortConfig,
+        appSettingsDefaults: appSettingsDefaults,
+        serverConfigFilePath: cycleLoadServerConfigPath);
 
-try
-{
-    await app.StartAsync();
-}
-catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureException(ex))
-{
-    await app.DisposeAsync();
-    bindResolution = new ManagementBindResolution(
-        [IpcTransportConfigurator.FallbackManagementEndpoint],
-        true,
-        ex.Message);
-    app = await BuildAndInitializeHostAsync(
-        ipcOptions,
+    var engineOptions = cycleRawEngineOptions with
+    {
+        DataDirectory = effectiveDataDir,
+        FtpPort = resolvedPorts.Config.FtpPort,
+        ImplicitFtpsPort = resolvedPorts.Config.ImplicitFtpsPort,
+        PasvMinPort = resolvedPorts.Config.PasvMinPort,
+        PasvMaxPort = resolvedPorts.Config.PasvMaxPort,
+    };
+    var baseMgmtOptions = cycleRawMgmtOptions with
+    {
+        CertificatePath = cycleResolvedMgmtCertPath,
+        HttpsPort = resolvedPorts.Config.ManagementPort,
+    };
+
+    (IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
+        await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, resolvedPorts.Config.ManagementPort);
+    if (resolvedPorts.HasExplicitManagementPortOverride)
+    {
+        configuredMgmtPort = resolvedPorts.Config.ManagementPort;
+    }
+
+    ManagementBindResolution bindResolution = IpcTransportConfigurator.ResolveManagementEndpointsWithFallback(
+        configuredBindAddresses,
+        configuredMgmtPort);
+
+    WebApplication app = await BuildAndInitializeHostAsync(
+        cycleIpcOptions,
         engineOptions,
         baseMgmtOptions,
         dbProvider,
@@ -195,43 +183,140 @@ catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureExceptio
         hostingMode,
         bindResolution,
         resolvedPorts);
+
     try
     {
-        await app.StartAsync();
+        await app.StartAsync(cycleOuterStopToken);
     }
-    catch (Exception fallbackEx) when (IsBindFailureException(fallbackEx))
+    catch (Exception ex) when (!bindResolution.UsedFallback && IsBindFailureException(ex))
+    {
+        await app.DisposeAsync();
+        bindResolution = new ManagementBindResolution(
+            [IpcTransportConfigurator.FallbackManagementEndpoint],
+            true,
+            ex.Message);
+        app = await BuildAndInitializeHostAsync(
+            cycleIpcOptions,
+            engineOptions,
+            baseMgmtOptions,
+            dbProvider,
+            connectionString,
+            effectiveDataDir,
+            effectiveLogDir,
+            effectiveContentRoot,
+            hostingMode,
+            bindResolution,
+            resolvedPorts);
+        try
+        {
+            await app.StartAsync(cycleOuterStopToken);
+        }
+        catch (Exception fallbackEx) when (IsBindFailureException(fallbackEx))
+        {
+            string guidance = HostCli.FormatConsolePortConflictGuidance(
+                resolvedPorts.LoadedFromServerConfigFile,
+                fallbackEx.Message,
+                OperatingSystem.IsWindows());
+            app.Logger.LogCritical(fallbackEx, "{Guidance}", guidance);
+            await Console.Error.WriteLineAsync(guidance);
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+    catch (Exception ex) when (IsBindFailureException(ex))
     {
         string guidance = HostCli.FormatConsolePortConflictGuidance(
             resolvedPorts.LoadedFromServerConfigFile,
-            fallbackEx.Message,
+            ex.Message,
             OperatingSystem.IsWindows());
-        app.Logger.LogCritical(fallbackEx, "{Guidance}", guidance);
+        app.Logger.LogCritical(ex, "{Guidance}", guidance);
         await Console.Error.WriteLineAsync(guidance);
         await app.DisposeAsync();
-        Environment.ExitCode = 1;
-        return;
+        throw;
     }
+
+    IpcTransportConfigurator.ApplyLinuxSocketPermissions(cycleIpcOptions);
+    string listenedUrls = string.Join(", ", bindResolution.Endpoints.Select(ep =>
+        ep.AddressFamily == AddressFamily.InterNetworkV6
+            ? $"https://[{ep.Address}]:{ep.Port}"
+            : $"https://{ep.Address}:{ep.Port}"));
+    var lifecycle = app.Services.GetRequiredService<IServerLifecycleCoordinator>();
+    app.Logger.LogInformation(
+        "JinraiFTPD Management Web UI & API listening on {Urls} (Cycle={Cycle}, BootId={BootId})",
+        listenedUrls,
+        cycleNumber,
+        lifecycle.BootId);
+    return new ServerRestartCycle(app, lifecycle);
 }
-catch (Exception ex) when (IsBindFailureException(ex))
+
+if (isWindowsServiceHost || isSystemdServiceHost)
 {
-    string guidance = HostCli.FormatConsolePortConflictGuidance(
-        resolvedPorts.LoadedFromServerConfigFile,
-        ex.Message,
-        OperatingSystem.IsWindows());
-    app.Logger.LogCritical(ex, "{Guidance}", guidance);
-    await Console.Error.WriteLineAsync(guidance);
-    await app.DisposeAsync();
-    Environment.ExitCode = 1;
+    HostApplicationBuilder outerBuilder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+    {
+        Args = Array.Empty<string>(),
+        ContentRootPath = effectiveContentRoot,
+    });
+    if (isWindowsServiceHost)
+    {
+        outerBuilder.Services.AddWindowsService(o => o.ServiceName = OsServiceManager.WindowsServiceName);
+    }
+    else
+    {
+        outerBuilder.Services.AddSystemd();
+    }
+
+    outerBuilder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o =>
+    {
+        o.ShutdownTimeout = TimeSpan.FromSeconds(630);
+    });
+    outerBuilder.Services.AddSingleton<OuterServiceHostSupervisor>(sp => new OuterServiceHostSupervisor(
+        BuildAndStartCycleAsync,
+        sp.GetRequiredService<IHostApplicationLifetime>(),
+        sp.GetRequiredService<ILogger<OuterServiceHostSupervisor>>()));
+    outerBuilder.Services.AddHostedService(sp => sp.GetRequiredService<OuterServiceHostSupervisor>());
+
+    using IHost outerHost = outerBuilder.Build();
+    await outerHost.RunAsync();
+    var supervisor = outerHost.Services.GetRequiredService<OuterServiceHostSupervisor>();
+    Environment.ExitCode = supervisor.ExitCode;
     return;
 }
 
-IpcTransportConfigurator.ApplyLinuxSocketPermissions(ipcOptions);
-string listenedUrls = string.Join(", ", bindResolution.Endpoints.Select(ep =>
-    ep.AddressFamily == AddressFamily.InterNetworkV6
-        ? $"https://[{ep.Address}]:{ep.Port}"
-        : $"https://{ep.Address}:{ep.Port}"));
-app.Logger.LogInformation("JinraiFTPD Management Web UI & API listening on {Urls}", listenedUrls);
-await app.WaitForShutdownAsync();
+using var consoleStopCts = new CancellationTokenSource();
+ConsoleCancelEventHandler cancelHandler = (_, e) =>
+{
+    e.Cancel = true;
+    consoleStopCts.Cancel();
+};
+EventHandler processExitHandler = (_, _) =>
+{
+    try
+    {
+        consoleStopCts.Cancel();
+    }
+    catch (ObjectDisposedException)
+    {
+        // Already exiting
+    }
+};
+Console.CancelKeyPress += cancelHandler;
+AppDomain.CurrentDomain.ProcessExit += processExitHandler;
+try
+{
+    int exitCode = await ServerRestartHostRunner.RunLoopAsync(
+        BuildAndStartCycleAsync,
+        ServerRestartHostRunner.DefaultRestartDelay,
+        maxConsecutiveStartupFailures: 2,
+        logInfo: msg => Console.WriteLine($"[Host] {msg}"),
+        logError: (ex, msg) => Console.Error.WriteLine($"[Host][ERROR] {msg} {ex}"),
+        outerStopToken: consoleStopCts.Token);
+    Environment.ExitCode = exitCode;
+}
+finally
+{
+    Console.CancelKeyPress -= cancelHandler;
+    AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
+}
 
 /// <summary>
 /// [ReadStartupManagementBindSettingsAsync] Kestrel 構成前に既存 DB から管理用 Web UI / API の待受アドレスおよびポート番号を読み込みます。
@@ -324,8 +409,6 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     }
 
     builder.Configuration.AddEnvironmentVariables();
-    builder.Host.UseWindowsService(o => o.ServiceName = OsServiceManager.WindowsServiceName);
-    builder.Host.UseSystemd();
 
     IpcTransportConfigurator.ConfigureIpcKestrel(
         builder,
@@ -346,6 +429,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             : OsServiceManager.IsLinuxServiceInstalled()));
     builder.Services.AddJinraiFtpdManagementApi();
 
+    builder.Services.AddSingleton<IServerLifecycleCoordinator, ServerLifecycleCoordinator>();
     builder.Services.AddSingleton(ipcOptions);
     builder.Services.AddSingleton(engineOptions);
     builder.Services.AddSingleton(new ManagementHostRuntimeInfo(

@@ -3,7 +3,7 @@
 // 機能概要   : メンテナンスモード(ドレイン)およびグレースフル停止の状態・接続/転送カウンタ・安全停止判定をスレッドセーフに管理するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-20
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -20,8 +20,12 @@ namespace JinraiFTPD.Core.Maintenance;
 /// <param name="ActiveSessionCount">現在のアクティブ FTP セッション数。</param>
 /// <param name="ActiveTransferCount">現在進行中のファイル転送数(RETR/STOR/APPE 等)。</param>
 /// <param name="CanShutdownSafely">メンテナンスモード有効かつ進行中転送が 0 件で安全停止可能な場合は <see langword="true"/>。</param>
-/// <param name="ShutdownTimeoutSeconds">グレースフル停止時の最大待機秒数(未要求時は <see langword="null"/>)。</param>
-/// <param name="ShutdownRequestedAtUtc">グレースフル停止要求日時(UTC)。</param>
+/// <param name="ShutdownTimeoutSeconds">グレースフル停止または再起動時の最大待機秒数(未要求時は <see langword="null"/>)。</param>
+/// <param name="ShutdownRequestedAtUtc">グレースフル停止または再起動要求日時(UTC)。</param>
+/// <param name="IsRestarting">インプロセス再起動処理が進行中の場合は <see langword="true"/>。</param>
+/// <param name="BootId">現在の起動サイクル識別子。</param>
+/// <param name="StartedAtUtc">現在の起動サイクル開始日時(UTC)。</param>
+/// <param name="LifecycleState">現在のライフサイクル状態。</param>
 public sealed record MaintenanceStatusSnapshot(
     bool IsMaintenanceMode,
     string? Reason,
@@ -31,7 +35,11 @@ public sealed record MaintenanceStatusSnapshot(
     int ActiveTransferCount,
     bool CanShutdownSafely,
     int? ShutdownTimeoutSeconds = null,
-    DateTimeOffset? ShutdownRequestedAtUtc = null);
+    DateTimeOffset? ShutdownRequestedAtUtc = null,
+    bool IsRestarting = false,
+    string? BootId = null,
+    DateTimeOffset? StartedAtUtc = null,
+    ServerLifecycleState LifecycleState = ServerLifecycleState.Running);
 
 /// <summary>
 /// [DrainWaitResult] グレースフル停止時の転送ドレイン待機結果を表します。
@@ -86,6 +94,9 @@ public interface IMaintenanceCoordinator
     /// <summary>現在グレースフル停止処理中かどうかを取得します。</summary>
     bool IsShuttingDown { get; }
 
+    /// <summary>現在インプロセス再起動処理中かどうかを取得します。</summary>
+    bool IsRestarting => false;
+
     /// <summary>現在のメンテナンスまたは停止理由を取得します。</summary>
     string? Reason { get; }
 
@@ -121,6 +132,16 @@ public interface IMaintenanceCoordinator
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>移行後の状態スナップショット。</returns>
     Task<MaintenanceStatusSnapshot> BeginGracefulShutdownAsync(int timeoutSeconds = 60, string? reason = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// [BeginGracefulRestartAsync] メンテナンスモードを有効化し、インプロセス再起動状態へ移行します。
+    /// </summary>
+    /// <param name="timeoutSeconds">進行中転送完了を待機する最大秒数(0〜600 秒)。</param>
+    /// <param name="reason">再起動理由(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>移行後の状態スナップショット。</returns>
+    Task<MaintenanceStatusSnapshot> BeginGracefulRestartAsync(int timeoutSeconds = 60, string? reason = null, CancellationToken ct = default)
+        => BeginGracefulShutdownAsync(timeoutSeconds, reason, ct);
 
     /// <summary>
     /// [WaitForDrainAsync] 進行中ファイル転送数が 0 になるまで、指定タイムアウトを上限に待機します。
@@ -169,18 +190,23 @@ public interface IMaintenanceCoordinator
 }
 
 /// <summary>
-/// [MaintenanceCoordinator] スレッドセーフにメンテナンス状態・転送ドレイン待機・安全停止判定を管理する既定実装です。
+/// [MaintenanceCoordinator] スレッドセーフにメンテナンス状態・転送ドレイン待機・安全停止/再起動判定を管理する既定実装です。
 /// </summary>
 /// <param name="timeProvider">時刻取得および待機タイマー用のプロバイダー(省略時はシステム時刻)。</param>
-public sealed class MaintenanceCoordinator(TimeProvider? timeProvider = null) : IMaintenanceCoordinator
+/// <param name="lifecycleCoordinator">起動サイクルおよび停止／再起動の排他遷移を管理するコーディネータ(省略時は内部生成)。</param>
+public sealed class MaintenanceCoordinator(
+    TimeProvider? timeProvider = null,
+    IServerLifecycleCoordinator? lifecycleCoordinator = null) : IMaintenanceCoordinator
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly IServerLifecycleCoordinator _lifecycleCoordinator = lifecycleCoordinator ?? new ServerLifecycleCoordinator(timeProvider);
     private readonly object _sync = new();
     private readonly ConcurrentDictionary<IMaintenanceMetricsProvider, byte> _metricsProviders = new();
     private readonly ConcurrentDictionary<IMaintenanceStateNotifier, byte> _notifiers = new();
 
     private bool _isMaintenanceMode;
     private bool _isShuttingDown;
+    private bool _isRestarting;
     private bool _isDrainCompleted;
     private string? _reason;
     private DateTimeOffset? _enteredAtUtc;
@@ -203,6 +229,12 @@ public sealed class MaintenanceCoordinator(TimeProvider? timeProvider = null) : 
     public bool IsShuttingDown
     {
         get { lock (_sync) return _isShuttingDown; }
+    }
+
+    /// <inheritdoc />
+    public bool IsRestarting
+    {
+        get { lock (_sync) return _isRestarting; }
     }
 
     /// <inheritdoc />
@@ -249,7 +281,11 @@ public sealed class MaintenanceCoordinator(TimeProvider? timeProvider = null) : 
                 ActiveTransferCount: activeTransfers,
                 CanShutdownSafely: canShutdownSafely,
                 ShutdownTimeoutSeconds: _shutdownTimeoutSeconds,
-                ShutdownRequestedAtUtc: _shutdownRequestedAtUtc);
+                ShutdownRequestedAtUtc: _shutdownRequestedAtUtc,
+                IsRestarting: _isRestarting,
+                BootId: _lifecycleCoordinator.BootId,
+                StartedAtUtc: _lifecycleCoordinator.StartedAtUtc,
+                LifecycleState: _lifecycleCoordinator.State);
         }
     }
 
@@ -279,7 +315,7 @@ public sealed class MaintenanceCoordinator(TimeProvider? timeProvider = null) : 
                 _isMaintenanceMode = false;
                 _reason = null;
                 _enteredAtUtc = null;
-                if (!_isShuttingDown)
+                if (!_isShuttingDown && !_isRestarting)
                 {
                     _isDrainCompleted = false;
                 }
@@ -309,10 +345,42 @@ public sealed class MaintenanceCoordinator(TimeProvider? timeProvider = null) : 
             }
             _isMaintenanceMode = true;
             _isShuttingDown = true;
+            _isRestarting = false;
             _isDrainCompleted = false;
             _shutdownTimeoutSeconds = clampedTimeout;
             _shutdownRequestedAtUtc ??= now;
             _reason = cleanReason ?? _reason ?? "グレースフル停止を実行中";
+            effectiveReason = _reason;
+        }
+
+        await NotifyAllAsync(true, effectiveReason, ct);
+        return GetSnapshot();
+    }
+
+    /// <inheritdoc />
+    public async Task<MaintenanceStatusSnapshot> BeginGracefulRestartAsync(
+        int timeoutSeconds = 60,
+        string? reason = null,
+        CancellationToken ct = default)
+    {
+        int clampedTimeout = Math.Clamp(timeoutSeconds, 0, 600);
+        string? cleanReason = NormalizeReason(reason);
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        string effectiveReason;
+
+        lock (_sync)
+        {
+            if (!_isMaintenanceMode)
+            {
+                _enteredAtUtc = now;
+            }
+            _isMaintenanceMode = true;
+            _isShuttingDown = false;
+            _isRestarting = true;
+            _isDrainCompleted = false;
+            _shutdownTimeoutSeconds = clampedTimeout;
+            _shutdownRequestedAtUtc ??= now;
+            _reason = cleanReason ?? _reason ?? "サーバー再起動を実行中";
             effectiveReason = _reason;
         }
 

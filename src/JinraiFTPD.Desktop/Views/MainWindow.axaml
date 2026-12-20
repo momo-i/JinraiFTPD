@@ -630,7 +630,7 @@
                   IsVisible="{Binding CanAdminister}">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="メンテナンスモード &amp; サーバー停止" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="メンテナンスモード &amp; サーバー再起動 / 停止" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
                 <Border Grid.Column="1"
                         Background="{Binding MaintenanceStateBadgeBackground}"
                         BorderBrush="{Binding MaintenanceStateBadgeForeground}"
@@ -648,6 +648,17 @@
               </Border>
               <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasMaintenanceFeedback}">
                 <TextBlock Text="{Binding MaintenanceFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding IsServerRestartWaiting}">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding ServerRestartWaitingTitle}" Foreground="#FDE68A" FontSize="13" FontWeight="Bold" />
+                  <TextBlock Text="{Binding ServerRestartWaitingMessage}" Foreground="#FEF3C7" FontSize="12" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ServerRestartElapsedText}" Foreground="#FCD34D" FontSize="11" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsServerRestartTimedOut}">
+                    <Button Content="状態を更新" Command="{Binding LoadMaintenanceStatusCommand}" Background="#0284C7" Foreground="#FFFFFF" />
+                    <Button Content="閉じる" Command="{Binding DismissServerRestartWaitCommand}" />
+                  </StackPanel>
+                </StackPanel>
               </Border>
               <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding IsServerShutdownNoticeVisible}">
                 <TextBlock Text="安全なサーバー停止を開始しました。サーバー終了に伴い管理画面との接続が切断されます。" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
@@ -704,17 +715,35 @@
 
                 <Border Grid.Column="1" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
                   <StackPanel Spacing="8">
-                    <TextBlock Text="安全なサーバー停止" FontWeight="SemiBold" FontSize="13" />
+                    <TextBlock Text="安全なサーバー再起動 / 停止" FontWeight="SemiBold" FontSize="13" />
                     <TextBlock Text="最大待機時間(秒):" Foreground="#94A3B8" FontSize="12" />
                     <NumericUpDown Value="{Binding MaintenanceShutdownTimeoutSeconds}" Minimum="0" Maximum="600" Increment="10" FormatString="0" Width="150" HorizontalAlignment="Left" />
-                    <Button Content="サーバーを安全に停止"
-                            Command="{Binding RequestGracefulShutdownCommand}"
-                            IsEnabled="{Binding CanExecuteGracefulShutdown}"
-                            Background="#991B1B"
-                            Foreground="#FFFFFF" />
+                    <WrapPanel Orientation="Horizontal">
+                      <Button Content="サーバーを安全に再起動"
+                              Command="{Binding RequestGracefulRestartCommand}"
+                              IsEnabled="{Binding CanExecuteGracefulRestart}"
+                              Background="#B45309"
+                              Foreground="#FEF3C7"
+                              Margin="0,0,8,4" />
+                      <Button Content="サーバーを安全に停止(プロセス終了)"
+                              Command="{Binding RequestGracefulShutdownCommand}"
+                              IsEnabled="{Binding CanExecuteGracefulShutdown}"
+                              Background="#991B1B"
+                              Foreground="#FFFFFF"
+                              Margin="0,0,0,4" />
+                    </WrapPanel>
+                    <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsMaintenanceRestartConfirmVisible}">
+                      <StackPanel Spacing="8">
+                        <TextBlock Text="新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <Button Content="はい、再起動を実行" Command="{Binding ConfirmGracefulRestartCommand}" Background="#D97706" Foreground="#FFFFFF" />
+                          <Button Content="キャンセル" Command="{Binding CancelGracefulRestartCommand}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
                     <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsMaintenanceShutdownConfirmVisible}">
                       <StackPanel Spacing="8">
-                        <TextBlock Text="新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバープロセスを終了します。よろしいですか？" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock Text="サーバープロセスを完全に終了します。停止後は管理 UI へのアクセスもできなくなり、手動での再起動が必要です。よろしいですか？" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <Button Content="はい、停止を実行" Command="{Binding ConfirmGracefulShutdownCommand}" Background="#DC2626" Foreground="#FFFFFF" />
                           <Button Content="キャンセル" Command="{Binding CancelGracefulShutdownCommand}" />
@@ -3936,11 +3965,57 @@
                   CornerRadius="6"
                   Padding="10,8"
                   IsVisible="{Binding HasModulesRestartRequired}">
-            <TextBlock Text="モジュール設定の変更が保存されています。変更を反映するには JinraiFTPD サーバーを再起動してください。"
-                       Foreground="#FDE68A"
-                       FontSize="12"
-                       FontWeight="SemiBold"
-                       TextWrapping="Wrap" />
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0"
+                           Text="モジュール設定の変更が保存されています。変更を反映するには JinraiFTPD サーバーを再起動してください。"
+                           Foreground="#FDE68A"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap" />
+                <Button Grid.Column="1"
+                        Content="今すぐサーバーを再起動"
+                        Command="{Binding RequestModulesRestartNowCommand}"
+                        IsVisible="{Binding ShowModulesRestartNowButton}"
+                        IsEnabled="{Binding CanExecuteGracefulRestart}"
+                        Background="#D97706"
+                        Foreground="#FFFFFF" />
+              </Grid>
+              <Border Background="#0F172A"
+                      BorderBrush="#F59E0B"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="10"
+                      IsVisible="{Binding IsModulesRestartConfirmVisible}">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="新規接続を停止し、進行中の転送完了または最大 60 秒経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？"
+                             Foreground="#FDE68A"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="はい、再起動を実行" Command="{Binding ConfirmModulesRestartNowCommand}" Background="#D97706" Foreground="#FFFFFF" />
+                    <Button Content="キャンセル" Command="{Binding CancelModulesRestartNowCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <Border Background="#78350F"
+                  BorderBrush="#F59E0B"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,8"
+                  IsVisible="{Binding IsServerRestartWaiting}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding ServerRestartWaitingTitle}" Foreground="#FDE68A" FontSize="13" FontWeight="Bold" />
+              <TextBlock Text="{Binding ServerRestartWaitingMessage}" Foreground="#FEF3C7" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding ServerRestartElapsedText}" Foreground="#FCD34D" FontSize="11" />
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsServerRestartTimedOut}">
+                <Button Content="再読み込み" Command="{Binding ReloadModulesCommand}" Background="#0284C7" Foreground="#FFFFFF" />
+                <Button Content="閉じる" Command="{Binding DismissServerRestartWaitCommand}" />
+              </StackPanel>
+            </StackPanel>
           </Border>
           <Border Background="#0F172A"
                   BorderBrush="#334155"
