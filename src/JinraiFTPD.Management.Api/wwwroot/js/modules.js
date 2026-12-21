@@ -24,7 +24,7 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled)
   const normalizedId = moduleId.toLowerCase();
 
   const panel = document.createElement('div');
-  panel.className = 'hidden';
+  panel.className = 'module-edit-panel hidden';
   panel.style.marginTop = '10px';
   panel.style.padding = '12px';
   panel.style.borderRadius = '6px';
@@ -103,6 +103,7 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled)
   };
 
   const btnRow = document.createElement('div');
+  btnRow.className = 'module-edit-actions';
   btnRow.style.display = 'flex';
   btnRow.style.gap = '8px';
   btnRow.style.flexWrap = 'wrap';
@@ -284,12 +285,13 @@ function renderModulesList(modules) {
   emptyEl?.classList.add('hidden');
   for (const mod of list) {
     const card = document.createElement('div');
-    card.className = 'card';
+    card.className = 'card module-card';
     card.style.marginBottom = '0';
     card.style.background = '#0f172a';
     card.style.border = '1px solid #334155';
 
     const header = document.createElement('div');
+    header.className = 'module-card-header';
     header.style.display = 'flex';
     header.style.justifyContent = 'space-between';
     header.style.alignItems = 'center';
@@ -297,6 +299,7 @@ function renderModulesList(modules) {
     header.style.gap = '8px';
 
     const titleWrap = document.createElement('div');
+    titleWrap.className = 'module-card-title-wrap';
     titleWrap.style.display = 'flex';
     titleWrap.style.alignItems = 'center';
     titleWrap.style.flexWrap = 'wrap';
@@ -332,6 +335,7 @@ function renderModulesList(modules) {
     header.appendChild(titleWrap);
 
     const badgeGroup = document.createElement('div');
+    badgeGroup.className = 'module-card-badges';
     badgeGroup.style.display = 'flex';
     badgeGroup.style.alignItems = 'center';
     badgeGroup.style.flexWrap = 'wrap';
@@ -420,6 +424,7 @@ function renderModulesList(modules) {
     if (String(mod?.id || '').toLowerCase() === 'jinrai.security.clamav') {
       const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
       const actionRow = document.createElement('div');
+      actionRow.className = 'module-card-action-row';
       actionRow.style.display = 'flex';
       actionRow.style.alignItems = 'center';
       actionRow.style.flexWrap = 'wrap';
@@ -463,6 +468,7 @@ function renderModulesList(modules) {
     if (String(mod?.id || '').toLowerCase() === 'jinrai.auth.ldap') {
       const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
       const actionRow = document.createElement('div');
+      actionRow.className = 'module-card-action-row';
       actionRow.style.display = 'flex';
       actionRow.style.alignItems = 'center';
       actionRow.style.flexWrap = 'wrap';
@@ -506,6 +512,7 @@ function renderModulesList(modules) {
     const effectiveSettings = mod?.configuredSettings ?? mod?.settings;
     if (isSuperAdmin) {
       const editToggleWrap = document.createElement('div');
+      editToggleWrap.className = 'module-edit-toggle-wrap';
       editToggleWrap.style.marginTop = '10px';
       const editToggleBtn = document.createElement('button');
       editToggleBtn.type = 'button';

@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/css/components.css" />
   <link rel="stylesheet" href="/css/screens.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/responsive-screens.css" />
 </head>
 <body>
   <header>
@@ -499,7 +500,7 @@
         <div id="users-error-box" class="danger-box hidden" role="alert" style="padding:8px 12px;font-size:13px;margin:8px 0;"></div>
         <div id="users-feedback-box" class="hidden" role="status" style="padding:8px 12px;border-radius:6px;border:1px solid #22c55e;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;margin:8px 0;"></div>
         <div class="sticky-table-wrap">
-          <table>
+          <table class="mobile-card-table users-table">
             <thead>
               <tr>
                 <th class="sortable" onclick="sortUsers('username')">ユーザー名</th>
@@ -589,7 +590,7 @@
             <input id="g-name" placeholder="新規グループ名" />
             <input id="g-desc" placeholder="説明" />
             <button type="button" class="primary" onclick="createGroupFromModal()">グループ作成</button>
-            <table>
+            <table class="mobile-card-table groups-table">
               <thead><tr><th>グループ名</th><th>説明</th><th>メンバー数</th><th>操作</th></tr></thead>
               <tbody id="groups-tbody"></tbody>
             </table>
@@ -667,12 +668,12 @@
 
       <section id="SCR-030" class="card screen hidden">
         <h2>VFS &amp; マウント管理</h2>
-        <div style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
+        <div class="vfs-split-grid" style="display:grid;grid-template-columns:260px 1fr;gap:16px;">
           <!-- Left Pane: Registered Virtual Paths -->
           <div class="card" style="margin-bottom:0;">
             <strong>登録済み仮想パス</strong>
             <div id="vfs-mount-list" style="margin:8px 0;max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;"></div>
-            <div style="display:flex;gap:6px;">
+            <div class="vfs-mount-actions" style="display:flex;gap:6px;">
               <button class="primary" onclick="openMountWizard()">追加</button>
               <button class="danger" onclick="deleteSelectedMount()">削除</button>
               <button class="small" onclick="loadMounts()">更新</button>
@@ -755,7 +756,7 @@
 
             <div style="margin-top:10px;">
               <strong>基本アクセス権(個別 ACL 未設定時に適用)</strong>
-              <table>
+              <table class="vfs-perm-table">
                 <thead><tr><th>区分</th><th>読み取り</th><th>書き込み</th><th>削除</th><th>リスト</th></tr></thead>
                 <tbody>
                   <tr>
@@ -783,14 +784,14 @@
               </table>
             </div>
 
-            <div style="margin-top:10px;">
+            <div class="vfs-limits-row" style="margin-top:10px;">
               <label>DISK QUOTA を使う (KB): <input id="vfs-quota-kb" type="number" min="0" value="0" style="width:110px;" /></label>
               <label style="margin-left:8px;">スピード制限 DL (KB/s): <input id="vfs-dl-kbps" type="number" min="0" value="0" style="width:90px;" /></label>
               <label style="margin-left:8px;">UL (KB/s): <input id="vfs-ul-kbps" type="number" min="0" value="0" style="width:90px;" /></label><br />
               <label><input type="checkbox" id="vfs-enforce-read" /> 読み取りフラグは CWD と LIST も強制する</label>
             </div>
 
-            <div style="margin-top:10px;">
+            <div class="vfs-detail-actions" style="margin-top:10px;">
               <button type="button" class="primary" onclick="testVfsMount()">接続テスト</button>
               <button type="button" class="primary" onclick="saveSelectedMount()">保存</button>
             </div>
@@ -812,13 +813,15 @@
                 <input type="hidden" id="acl-ptype" value="User" />
                 <input type="hidden" id="acl-pid" value="" /><br />
                 効果: <select id="acl-effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select><br />
-                <label><input type="checkbox" id="p-read" checked /> Read(1)</label>
-                <label><input type="checkbox" id="p-list" checked /> List(2)</label>
-                <label><input type="checkbox" id="p-write" /> Write(4)</label>
-                <label><input type="checkbox" id="p-del" /> Delete(8)</label>
-                <label><input type="checkbox" id="p-ren" /> Rename(16)</label>
-                <label><input type="checkbox" id="p-mkdir" /> CreateDir(32)</label><br />
-                <div style="margin-top:8px;">
+                <div class="acl-perm-checks">
+                  <label><input type="checkbox" id="p-read" checked /> Read(1)</label>
+                  <label><input type="checkbox" id="p-list" checked /> List(2)</label>
+                  <label><input type="checkbox" id="p-write" /> Write(4)</label>
+                  <label><input type="checkbox" id="p-del" /> Delete(8)</label>
+                  <label><input type="checkbox" id="p-ren" /> Rename(16)</label>
+                  <label><input type="checkbox" id="p-mkdir" /> CreateDir(32)</label>
+                </div>
+                <div class="acl-form-actions" style="margin-top:8px;">
                   <button id="btn-acl-submit" type="button" class="primary" onclick="saveAcl()">ACL 追加</button>
                   <button id="btn-acl-cancel" type="button" class="small hidden" style="margin-left:6px;" onclick="cancelEditAcl()">キャンセル</button>
                 </div>
@@ -827,7 +830,7 @@
             <div class="card">
               <strong>登録済み ACL 一覧</strong> <button type="button" class="primary" onclick="loadAcls()">再読込</button>
               <div class="sticky-table-wrap compact" style="margin-top:8px;">
-                <table>
+                <table class="mobile-card-table acls-table">
                   <thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th><th>操作</th></tr></thead>
                   <tbody id="acls-tbody"></tbody>
                 </table>
@@ -895,7 +898,7 @@
               <p><strong>Step 2: オーナーおよび基本アクセス権の設定</strong></p>
               <label>オーナーユーザー: <select id="mwiz-owner-user"></select></label>
               <label style="margin-left:10px;">オーナーグループ: <select id="mwiz-owner-group"></select></label>
-              <table style="margin-top:8px;">
+              <table class="vfs-perm-table" style="margin-top:8px;">
                 <thead><tr><th>区分</th><th>読み取り</th><th>書き込み</th><th>削除</th><th>リスト</th></tr></thead>
                 <tbody>
                   <tr>
@@ -941,7 +944,7 @@
           </div>
           <div id="quota-feedback" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:6px;font-size:13px;"></div>
           <div style="padding:12px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.45);margin-bottom:12px;">
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;">
+            <div class="quota-form-row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;">
               <label style="font-size:13px;">対象種別:
                 <select id="q-ptype" onchange="onQuotaPrincipalTypeChanged()">
                   <option value="User">User(FTP ユーザー)</option>
@@ -955,7 +958,7 @@
                 <input type="checkbox" id="q-unlimited" onchange="toggleQuotaUnlimited()" /> 無制限 (0)
               </label>
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <div class="quota-form-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <label style="font-size:13px;">上限容量:
                 <input id="q-limit-value" type="number" min="0" step="0.01" value="1" style="width:110px;" />
               </label>
@@ -965,17 +968,19 @@
                 <option value="TB">TB</option>
               </select>
               <span class="muted">プリセット:</span>
-              <button type="button" class="small" onclick="applyQuotaPreset(100, 'MB')">100 MB</button>
-              <button type="button" class="small" onclick="applyQuotaPreset(1, 'GB')">1 GB</button>
-              <button type="button" class="small" onclick="applyQuotaPreset(10, 'GB')">10 GB</button>
-              <button type="button" class="small" onclick="applyQuotaPreset(100, 'GB')">100 GB</button>
+              <div class="quota-preset-group" style="display:inline-flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="small" onclick="applyQuotaPreset(100, 'MB')">100 MB</button>
+                <button type="button" class="small" onclick="applyQuotaPreset(1, 'GB')">1 GB</button>
+                <button type="button" class="small" onclick="applyQuotaPreset(10, 'GB')">10 GB</button>
+                <button type="button" class="small" onclick="applyQuotaPreset(100, 'GB')">100 GB</button>
+              </div>
               <button id="btn-save-quota" type="button" class="primary" style="margin-left:auto;" onclick="saveQuota()">Quota を保存</button>
             </div>
           </div>
 
           <h3 style="margin-top:0;margin-bottom:6px;">登録済み Quota 一覧</h3>
           <div class="sticky-table-wrap compact">
-            <table>
+            <table class="mobile-card-table quotas-table">
               <thead>
                 <tr>
                   <th>対象種別</th>
@@ -1535,7 +1540,7 @@
       </section>
 
       <section id="SCR-041" class="card screen hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <div class="cert-header-row" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
           <h2 style="margin:0;">TLS証明書管理</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="cert-reload-inline-msg" class="cert-reload-inline-msg hidden" role="status"></span>
@@ -1606,7 +1611,7 @@
         <div class="card" style="background:#0f172a;">
           <h3 style="margin-top:0;">登録済み TLS 証明書一覧</h3>
           <div class="sticky-table-wrap compact">
-            <table>
+            <table class="mobile-card-table certs-table">
               <thead>
                 <tr>
                   <th style="width:68px;text-align:center;">進捗</th>
@@ -1953,7 +1958,7 @@
               </div>
               <div style="padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);margin-bottom:12px;">
                 <h4 style="margin:0 0 8px 0;color:#7dd3fc;">入力内容の確認サマリー</h4>
-                <table style="margin-top:0;">
+                <table class="mobile-card-table acme-summary-table" style="margin-top:0;">
                   <tbody id="acme-wiz-summary-body"></tbody>
                 </table>
                 <div id="acme-wiz-mgmt-switch-note" class="hidden" style="margin-top:10px;padding:8px 10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);color:#fde68a;font-size:12px;line-height:1.5;"></div>
@@ -2051,7 +2056,7 @@
         <h2>管理者・認証資格情報・アクティブセッション管理</h2>
         <div id="scr042-admin-users-panel">
           <h3>管理者アカウント管理</h3>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+          <div class="admin-create-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
             <input id="a-user" placeholder="ユーザー名" style="min-width:180px;" />
             <input id="a-pass" type="password" placeholder="パスワード" style="min-width:180px;" />
             <select id="a-role" aria-label="管理者ロール">
@@ -2066,7 +2071,7 @@
           <div id="admin-users-error" class="danger-box hidden" role="alert" style="padding:8px 12px;font-size:13px;margin:8px 0;"></div>
           <div id="admin-users-feedback" class="hidden" style="padding:8px 12px;border-radius:6px;border:1px solid #22c55e;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;margin:8px 0;"></div>
           <div class="sticky-table-wrap compact" style="margin-top:8px;">
-            <table>
+            <table class="mobile-card-table admins-table">
               <thead>
                 <tr>
                   <th>ユーザー名</th>
@@ -2089,7 +2094,7 @@
         </div>
         <div id="sessions-msg" style="margin-bottom:6px;font-size:13px;"></div>
         <div class="sticky-table-wrap compact">
-          <table>
+          <table class="mobile-card-table admin-sessions-table">
             <thead>
               <tr>
                 <th>管理者 ID</th>
@@ -2109,14 +2114,14 @@
         <div id="passkeys-ip-notice" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(245,158,11,0.12);font-size:13px;">
           パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。
         </div>
-        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+        <div class="passkey-create-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
           <input id="passkey-device-name" placeholder="例: 自宅PC Windows Hello / YubiKey 5C" style="min-width:280px;" />
           <button id="btn-register-passkey" class="primary" onclick="registerPasskey()">新しいパスキーを登録</button>
           <button class="primary" onclick="loadPasskeys()">パスキー一覧更新</button>
         </div>
         <div id="passkeys-msg" style="margin-top:8px;font-size:13px;"></div>
         <div class="sticky-table-wrap compact" style="margin-top:8px;">
-          <table>
+          <table class="mobile-card-table passkeys-table">
             <thead>
               <tr>
                 <th>デバイス名</th>
@@ -2454,7 +2459,7 @@
               </div>
               <button id="btn-backup-files-reload" type="button" class="small" onclick="loadBackupFiles(backupFilesPage)">再読込</button>
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px;">
+            <div class="bk-prune-form" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px;">
               <input id="bk-prune-days" type="number" min="1" max="3650" value="30" style="width:90px;" />
               <span>日より前のバックアップを削除</span>
               <label><input id="bk-prune-keep-one" type="checkbox" checked /> 最低 1 世代を保護する</label>
@@ -2462,7 +2467,7 @@
             </div>
             <div id="bk-prune-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);">
               <div id="bk-prune-confirm-msg" style="color:#fecaca;font-size:13px;margin-bottom:8px;"></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="bk-confirm-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button id="btn-backup-prune-exec" type="button" class="danger" onclick="confirmPruneBackupFiles()">はい、削除を実行</button>
                 <button type="button" class="small" onclick="cancelPruneBackupFiles()">キャンセル</button>
               </div>
@@ -2473,13 +2478,13 @@
             <strong>2. サーバー内バックアップ一覧(1 ページ 20 件 / 新しい順)</strong>
             <div id="bk-file-del-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);">
               <div id="bk-file-del-confirm-msg" style="color:#fecaca;font-size:13px;margin-bottom:8px;"></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="bk-confirm-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button id="btn-backup-file-del-exec" type="button" class="danger" onclick="confirmDeleteServerBackupFile()">はい、削除する</button>
                 <button type="button" class="small" onclick="cancelDeleteServerBackupFile()">キャンセル</button>
               </div>
             </div>
             <div class="sticky-table-wrap" style="margin-top:10px;max-height:360px;">
-              <table>
+              <table class="mobile-card-table backup-files-table">
                 <thead>
                   <tr>
                     <th style="width:52px;">選択</th>
@@ -2499,7 +2504,7 @@
               <div id="bk-files-page-summary" class="muted" style="font-size:12px;">0 件</div>
               <div id="bk-files-pagination" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div>
             </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+            <div class="bk-files-footer" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
               <div class="muted" style="font-size:13px;">選択中: <strong id="bk-files-selected-name">なし</strong></div>
               <button id="btn-backup-files-to-restore" type="button" class="primary" onclick="proceedSelectedServerBackupToRestore()" disabled>選択したバックアップをプレビュー・リストア</button>
             </div>
@@ -2560,7 +2565,7 @@
 
             <div id="bk-res-confirm-box" class="hidden" style="margin-top:12px;padding:12px;border:1px solid #ef4444;border-radius:6px;background:rgba(127,29,29,0.28);">
               <div id="bk-res-confirm-msg" style="color:#fecaca;font-size:13px;line-height:1.6;margin-bottom:10px;"></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="bk-confirm-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button id="btn-backup-restore-exec" type="button" class="danger" onclick="confirmBackupRestore()">はい、リストアを実行</button>
                 <button type="button" class="small" onclick="cancelBackupRestoreConfirm()">キャンセル</button>
               </div>
@@ -2570,7 +2575,7 @@
       </section>
 
       <section id="SCR-045" class="card screen hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <div class="modules-header-row" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
           <div>
             <h2 style="margin:0 0 4px 0;">モジュール管理</h2>
             <div class="muted" style="font-size:12px;">組み込み拡張モジュールの稼働状態・バージョン・依存関係・マスク済み設定を確認できます。</div>
@@ -2581,13 +2586,13 @@
           </div>
         </div>
         <div id="modules-restart-banner" class="hidden" role="alert" style="margin-bottom:10px;padding:10px 12px;border:1px solid #f59e0b;border-radius:6px;background:rgba(120,53,15,0.35);color:#fde68a;font-size:13px;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div class="modules-restart-row" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
             <span>モジュール設定の変更が保存されています。変更を反映するには JinraiFTPD サーバーを再起動してください。</span>
             <button id="btn-modules-restart-now" type="button" class="hidden" style="margin:0;background:#d97706;color:#fff;border:1px solid #f59e0b;white-space:nowrap;" onclick="requestModulesRestartNow()">今すぐサーバーを再起動</button>
           </div>
           <div id="modules-restart-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(2,6,23,0.45);">
             <div style="color:#fde68a;font-size:12px;margin-bottom:8px;">新規接続を停止し、進行中の転送完了または最大 60 秒経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <div class="modules-restart-confirm-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-modules-restart-confirm" type="button" style="margin:0;background:#d97706;color:#fff;border:1px solid #f59e0b;" onclick="confirmModulesRestartNow()">はい、再起動を実行</button>
               <button type="button" class="small" style="margin:0;" onclick="cancelModulesRestartNow()">キャンセル</button>
             </div>
@@ -2605,7 +2610,7 @@
 
       <section id="SCR-050" class="screen hidden">
         <div class="card">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <div class="help-header-row" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
             <h2 style="margin:0;">ヘルプ &amp; バージョン情報</h2>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="small" onclick="loadSystemInfo()">最新情報に更新</button>
@@ -2613,7 +2618,7 @@
             </div>
           </div>
           <div id="sysinfo-copy-msg" class="hidden" style="margin-bottom:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;padding:12px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.45);font-size:13px;">
+          <div class="sysinfo-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;padding:12px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.45);font-size:13px;">
             <div><span class="muted">製品名:</span> <strong id="sysinfo-product">JinraiFTPD</strong></div>
             <div><span class="muted">Host バージョン:</span> <code id="sysinfo-host-ver">-</code></div>
             <div><span class="muted">Rust Engine バージョン:</span> <code id="sysinfo-engine-ver">-</code></div>
@@ -2668,10 +2673,16 @@
               ダッシュボード下部の管理パネルから、新規 FTP 接続を抑止するメンテナンスモード切替、「サーバーを安全に再起動」(進行中転送の完了待機後に構成を再読込してインプロセス再起動し、管理画面は自動復帰)、「サーバーを安全に停止(プロセス終了)」(サーバープロセスを完全終了し手動再起動が必要)を実行できます。
             </p>
           </details>
-          <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+          <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">モジュール管理</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。最高管理者(SuperAdmin)は各カードの「設定を編集」から有効/無効の切り替えおよび設定変更を保存でき、画面上部の再起動案内バナー内の「今すぐサーバーを再起動」ボタンから安全なインプロセス再起動と自動復帰を実行して変更を反映できます。ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合はカード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化して再起動すると、VFS &amp; マウント管理画面から S3 マウントの作成・接続テストが行えるようになります。LDAP / Active Directory 認証モジュール(<code>jinrai.auth.ldap</code>)を有効化して再起動すると、外部ディレクトリによる FTP / FTPS ユーザー認証およびグループマッピングを利用でき、カード内の「接続テスト (LDAP 疎通確認)」ボタンから疎通確認を実行できます。
+            </p>
+          </details>
+          <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
+            <summary style="cursor:pointer;font-weight:600;">スマートフォン・タブレットからのモバイル操作</summary>
+            <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
+              画面幅 1024px 以下のスマートフォン・タブレットのブラウザでは、上部バー左側のハンバーガーメニュー(☰)からドロワー式のナビゲーションを開閉できます。ダッシュボードの監視・メンテナンス操作・IP ブロック・ログ確認はもちろん、ユーザー・VFS・TLS 証明書・モジュール管理・バックアップ設定も縦積みカードおよびタッチ操作しやすいフォームへ自動調整されます。
             </p>
           </details>
         </div>
@@ -2685,7 +2696,7 @@
             全最高権限管理者がロックされた場合や MFA 端末を紛失した場合は、管理 API ではなくサーバーコンソールから以下を実行してください。実行時はサーバー本体は起動しません。
           </p>
           <div class="sticky-table-wrap compact">
-            <table>
+            <table class="mobile-card-table help-cli-table">
               <thead>
                 <tr>
                   <th>コマンド</th>
@@ -2695,34 +2706,34 @@
               </thead>
               <tbody>
                 <tr>
-                  <td><code>JinraiFTPD.Host.exe help</code></td>
-                  <td>全サブコマンドとグローバルオプションのヘルプを表示します。</td>
-                  <td><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe help')">コピー</button></td>
+                  <td data-label="コマンド"><code>JinraiFTPD.Host.exe help</code></td>
+                  <td data-label="用途・説明">全サブコマンドとグローバルオプションのヘルプを表示します。</td>
+                  <td data-label="操作"><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe help')">コピー</button></td>
                 </tr>
                 <tr>
-                  <td><code>JinraiFTPD.Host.exe version</code></td>
-                  <td>Host / .NET / 同梱 Rust Engine のバージョン情報を表示します。</td>
-                  <td><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe version')">コピー</button></td>
+                  <td data-label="コマンド"><code>JinraiFTPD.Host.exe version</code></td>
+                  <td data-label="用途・説明">Host / .NET / 同梱 Rust Engine のバージョン情報を表示します。</td>
+                  <td data-label="操作"><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe version')">コピー</button></td>
                 </tr>
                 <tr>
-                  <td><code>JinraiFTPD.Host.exe admin unlock --user &lt;管理者ID&gt;</code></td>
-                  <td>ロックされた管理者アカウントのロック状態と失敗回数を解除します。</td>
-                  <td><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe admin unlock --user <管理者ID>')">コピー</button></td>
+                  <td data-label="コマンド"><code>JinraiFTPD.Host.exe admin unlock --user &lt;管理者ID&gt;</code></td>
+                  <td data-label="用途・説明">ロックされた管理者アカウントのロック状態と失敗回数を解除します。</td>
+                  <td data-label="操作"><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe admin unlock --user <管理者ID>')">コピー</button></td>
                 </tr>
                 <tr>
-                  <td><code>JinraiFTPD.Host.exe admin reset-password --user &lt;管理者ID&gt;</code></td>
-                  <td>対話マスク入力で管理者パスワードを再設定し、ロックを解除します。</td>
-                  <td><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe admin reset-password --user <管理者ID>')">コピー</button></td>
+                  <td data-label="コマンド"><code>JinraiFTPD.Host.exe admin reset-password --user &lt;管理者ID&gt;</code></td>
+                  <td data-label="用途・説明">対話マスク入力で管理者パスワードを再設定し、ロックを解除します。</td>
+                  <td data-label="操作"><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe admin reset-password --user <管理者ID>')">コピー</button></td>
                 </tr>
                 <tr>
-                  <td><code>JinraiFTPD.Host.exe admin reset-mfa --user &lt;管理者ID&gt;</code></td>
-                  <td>パスキー削除・TOTP シークレット再発行・ロック解除を実行し復旧用 QR 用 URI を表示します。</td>
-                  <td><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe admin reset-mfa --user <管理者ID>')">コピー</button></td>
+                  <td data-label="コマンド"><code>JinraiFTPD.Host.exe admin reset-mfa --user &lt;管理者ID&gt;</code></td>
+                  <td data-label="用途・説明">パスキー削除・TOTP シークレット再発行・ロック解除を実行し復旧用 QR 用 URI を表示します。</td>
+                  <td data-label="操作"><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe admin reset-mfa --user <管理者ID>')">コピー</button></td>
                 </tr>
                 <tr>
-                  <td><code>JinraiFTPD.Host.exe --data-dir &lt;パス&gt;</code></td>
-                  <td>指定したデータディレクトリ(DB・証明書・トークン格納先)でサーバーを起動します。</td>
-                  <td><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe --data-dir <パス>')">コピー</button></td>
+                  <td data-label="コマンド"><code>JinraiFTPD.Host.exe --data-dir &lt;パス&gt;</code></td>
+                  <td data-label="用途・説明">指定したデータディレクトリ(DB・証明書・トークン格納先)でサーバーを起動します。</td>
+                  <td data-label="操作"><button type="button" class="small" onclick="copyCliCommand('JinraiFTPD.Host.exe --data-dir <パス>')">コピー</button></td>
                 </tr>
               </tbody>
             </table>
@@ -2741,7 +2752,7 @@
         <div class="card">
           <h3 style="margin-top:0;">OSS ライセンス &amp; 謝辞</h3>
           <div class="sticky-table-wrap compact">
-            <table>
+            <table class="mobile-card-table help-oss-table">
               <thead>
                 <tr>
                   <th>ライブラリ / プロジェクト</th>
@@ -2750,13 +2761,13 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td><strong>ASP.NET Core / .NET 10 Runtime</strong></td><td><code>MIT</code></td><td>管理 API / Web UI ホスティング・基盤ランタイム</td></tr>
-                <tr><td><strong>Avalonia UI</strong></td><td><code>MIT</code></td><td>クロスプラットフォーム デスクトップ管理コンソール UI</td></tr>
-                <tr><td><strong>CommunityToolkit.Mvvm</strong></td><td><code>MIT</code></td><td>デスクトップ UI の MVVM バインディング・コマンド基盤</td></tr>
-                <tr><td><strong>Entity Framework Core / Microsoft.Data.Sqlite / Npgsql</strong></td><td><code>MIT / PostgreSQL</code></td><td>SQLite WAL / PostgreSQL データ永続化層</td></tr>
-                <tr><td><strong>Fido2 / Fido2.AspNet (Fido2NetLib)</strong></td><td><code>MIT</code></td><td>WebAuthn / FIDO2 パスキーチャレンジ検証</td></tr>
-                <tr><td><strong>FluentValidation / QRCoder / BouncyCastle.Cryptography</strong></td><td><code>Apache-2.0 / MIT</code></td><td>設定検証・TOTP QR コード生成・X.509/TLS 暗号処理</td></tr>
-                <tr><td><strong>Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)</strong></td><td><code>MIT / Apache-2.0</code></td><td>高速非同期 FTP/FTPS データプレーンエンジン &amp; IPC</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>ASP.NET Core / .NET 10 Runtime</strong></td><td data-label="ライセンス"><code>MIT</code></td><td data-label="主な用途">管理 API / Web UI ホスティング・基盤ランタイム</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>Avalonia UI</strong></td><td data-label="ライセンス"><code>MIT</code></td><td data-label="主な用途">クロスプラットフォーム デスクトップ管理コンソール UI</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>CommunityToolkit.Mvvm</strong></td><td data-label="ライセンス"><code>MIT</code></td><td data-label="主な用途">デスクトップ UI の MVVM バインディング・コマンド基盤</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>Entity Framework Core / Microsoft.Data.Sqlite / Npgsql</strong></td><td data-label="ライセンス"><code>MIT / PostgreSQL</code></td><td data-label="主な用途">SQLite WAL / PostgreSQL データ永続化層</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>Fido2 / Fido2.AspNet (Fido2NetLib)</strong></td><td data-label="ライセンス"><code>MIT</code></td><td data-label="主な用途">WebAuthn / FIDO2 パスキーチャレンジ検証</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>FluentValidation / QRCoder / BouncyCastle.Cryptography</strong></td><td data-label="ライセンス"><code>Apache-2.0 / MIT</code></td><td data-label="主な用途">設定検証・TOTP QR コード生成・X.509/TLS 暗号処理</td></tr>
+                <tr><td data-label="ライブラリ / プロジェクト"><strong>Rust / Tokio / Rustls / Tonic (Protobuf / gRPC)</strong></td><td data-label="ライセンス"><code>MIT / Apache-2.0</code></td><td data-label="主な用途">高速非同期 FTP/FTPS データプレーンエンジン &amp; IPC</td></tr>
               </tbody>
             </table>
           </div>
@@ -2768,11 +2779,11 @@
   <!-- Server Folder Browser Modal -->
   <div id="folder-browser-modal" class="modal-backdrop hidden" style="z-index:160;" role="dialog" aria-modal="true" aria-labelledby="fb-modal-title">
     <div class="modal-box" style="width:700px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div class="fb-modal-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <h3 id="fb-modal-title" style="margin:0;">フォルダーの参照</h3>
         <span class="muted">ダブルクリックまたは「開く」で下位階層へ移動します</span>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
+      <div class="fb-modal-toolbar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
         <button id="fb-btn-up" type="button" class="small" style="padding:5px 10px;" onclick="navigateFolderBrowserUp()" disabled>⬆ 上の階層へ</button>
         <button id="fb-btn-refresh" type="button" class="small" style="padding:5px 10px;" onclick="refreshFolderBrowser()">更新</button>
         <span class="muted" style="margin-left:4px;">現在位置:</span>

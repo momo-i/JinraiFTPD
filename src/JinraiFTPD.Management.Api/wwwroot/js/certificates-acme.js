@@ -737,7 +737,7 @@ function renderAcmeWizardSummary() {
     rows.push(['クリーンアップフック', v('acme-hook-cleanup').trim()]);
   }
   tbody.innerHTML = rows.map(([k, val]) =>
-    `<tr><th style="width:180px;">${esc(k)}</th><td><code>${esc(val)}</code></td></tr>`
+    `<tr><th style="width:180px;">${esc(k)}</th><td data-label="${esc(k)}"><code>${esc(val)}</code></td></tr>`
   ).join('');
   updateAcmeStep4ManagementNotice();
 }

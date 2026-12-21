@@ -139,15 +139,15 @@ function renderUsersTable() {
       ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser(${escJsAttr(u.id)}, ${escJsAttr(u.username)})">ロック解除</button>`
       : formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc);
     return `<tr class="user-row ${sel}" onclick="selectUserRow(${escJsAttr(u.id)})" ondblclick="selectUserRow(${escJsAttr(u.id)}); openDetailModal();">
-      <td>${esc(u.username)}</td>
-      <td>${esc(u.userLevel || 'Normal')}</td>
-      <td>${esc(resolveUserGroupLabel(u))}</td>
-      <td>${esc(statusLabel)}</td>
-      <td>${esc(expirationLabel)}</td>
-      <td>${esc(lastLoginLabel)}</td>
-      <td>${esc(formatBytes(u.uploadedBytes))}</td>
-      <td>${esc(formatBytes(u.downloadedBytes))}</td>
-      <td>${lockCell}</td>
+      <td data-label="ユーザー名">${esc(u.username)}</td>
+      <td data-label="権限レベル">${esc(u.userLevel || 'Normal')}</td>
+      <td data-label="グループ">${esc(resolveUserGroupLabel(u))}</td>
+      <td data-label="状態">${esc(statusLabel)}</td>
+      <td data-label="有効期限">${esc(expirationLabel)}</td>
+      <td data-label="最終ログイン">${esc(lastLoginLabel)}</td>
+      <td data-label="アップロード量">${esc(formatBytes(u.uploadedBytes))}</td>
+      <td data-label="ダウンロード量">${esc(formatBytes(u.downloadedBytes))}</td>
+      <td data-label="ロック状態 / 操作">${lockCell}</td>
     </tr>`;
   }).join('');
 }
@@ -533,10 +533,10 @@ async function renderGroupModalTable(selectedGid) {
   document.getElementById('groups-tbody').innerHTML = cachedGroups.map(g => {
     const descText = (g.description || '').trim() || '-';
     return `<tr>
-      <td>${esc(g.name)}</td>
-      <td>${esc(descText)}</td>
-      <td>${memberCounts[g.id] || 0}</td>
-      <td><button type="button" class="danger" onclick="deleteGroupFromModal(${escJsAttr(g.id)}, ${escJsAttr(g.name)})">削除</button></td>
+      <td data-label="グループ名">${esc(g.name)}</td>
+      <td data-label="説明">${esc(descText)}</td>
+      <td data-label="メンバー数">${memberCounts[g.id] || 0}</td>
+      <td data-label="操作"><button type="button" class="danger" onclick="deleteGroupFromModal(${escJsAttr(g.id)}, ${escJsAttr(g.name)})">削除</button></td>
     </tr>`;
   }).join('');
 }

@@ -342,7 +342,7 @@ function renderCertificatesView() {
     const certIdLower = String(c.id || '').toLowerCase();
     const isAppliedFtps = activeFtpsId ? (certIdLower === activeFtpsId) : !!c.isActiveForFtps;
     const isAppliedMgmt = activeMgmtId ? (certIdLower === activeMgmtId) : !!c.isActiveForManagement;
-    const radioCell = `<td style="text-align:center;vertical-align:middle;">
+    const radioCell = `<td data-label="進捗" style="text-align:center;vertical-align:middle;">
       <input type="radio"
              name="cert-progress-radio"
              class="cert-progress-radio"
@@ -374,14 +374,14 @@ function renderCertificatesView() {
 
     return `<tr>
       ${radioCell}
-      <td><strong>${esc(c.name)}</strong></td>
-      <td>${esc(usageLabel)}</td>
-      <td><code>${esc(domains)}</code></td>
-      <td>${esc(c.issuer || '-')}</td>
-      <td>${esc(method)}</td>
-      <td>${esc(expStr)}<br />${remHtml}</td>
-      <td>${formatCertStatusBadgeHtml(c.status)}</td>
-      <td style="white-space:nowrap;"><div style="display:flex;flex-wrap:wrap;gap:4px;">${actions.join('')}</div></td>
+      <td data-label="表示名"><strong>${esc(c.name)}</strong></td>
+      <td data-label="用途">${esc(usageLabel)}</td>
+      <td data-label="ドメイン (CN / SAN)"><code>${esc(domains)}</code></td>
+      <td data-label="発行者">${esc(c.issuer || '-')}</td>
+      <td data-label="取得方式">${esc(method)}</td>
+      <td data-label="有効期限(残り日数)">${esc(expStr)}<br />${remHtml}</td>
+      <td data-label="状態">${formatCertStatusBadgeHtml(c.status)}</td>
+      <td data-label="操作" style="white-space:nowrap;"><div style="display:flex;flex-wrap:wrap;gap:4px;">${actions.join('')}</div></td>
     </tr>`;
   }).join('');
 

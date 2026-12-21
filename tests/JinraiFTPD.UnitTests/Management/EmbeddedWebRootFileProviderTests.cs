@@ -84,7 +84,7 @@ public sealed class EmbeddedWebRootFileProviderTests
         rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png", "css", "js"]);
         IDirectoryContents cssContents = provider.GetDirectoryContents("/css");
         cssContents.Exists.Should().BeTrue();
-        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css", "responsive.css"]);
+        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css", "responsive.css", "responsive-screens.css"]);
         IDirectoryContents jsContents = provider.GetDirectoryContents("/js");
         jsContents.Exists.Should().BeTrue();
         jsContents.Select(e => e.Name).Should().Contain([
@@ -219,6 +219,7 @@ public sealed class EmbeddedWebRootFileProviderTests
             string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
             IReadOnlyList<string> cssLinks = WebUiTestAssetLoader.ExtractLocalStylesheetLinks(indexHtml);
             cssLinks.Should().Contain("css/responsive.css");
+            cssLinks.Should().Contain("css/responsive-screens.css");
             foreach (string cssRelPath in cssLinks)
             {
                 string cssPath = "/" + cssRelPath;

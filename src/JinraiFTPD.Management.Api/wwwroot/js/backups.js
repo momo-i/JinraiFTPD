@@ -432,12 +432,12 @@ function renderBackupFilesTable() {
       const badgeColor = item.kind === 'PreRestore' ? '#f59e0b' : '#38bdf8';
       const dt = formatDisplayDateTime(item.createdAtUtc, 'datetime-sec');
       return `<tr>
-        <td style="text-align:center;"><input type="radio" name="bk-server-file-radio" value="${esc(item.fileName)}" ${checked} onchange="selectServerBackupFile(this.value)" /></td>
-        <td><code>${esc(item.fileName)}</code></td>
-        <td>${esc(dt)}</td>
-        <td>${esc(formatBytes(item.sizeBytes))}</td>
-        <td><span style="padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid ${badgeColor};color:${badgeColor};">${esc(item.kindDisplay)}</span></td>
-        <td style="white-space:nowrap;">
+        <td data-label="選択" style="text-align:center;"><input type="radio" name="bk-server-file-radio" value="${esc(item.fileName)}" ${checked} onchange="selectServerBackupFile(this.value)" /></td>
+        <td data-label="ファイル名"><code>${esc(item.fileName)}</code></td>
+        <td data-label="作成日時">${esc(dt)}</td>
+        <td data-label="サイズ">${esc(formatBytes(item.sizeBytes))}</td>
+        <td data-label="種別"><span style="padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid ${badgeColor};color:${badgeColor};">${esc(item.kindDisplay)}</span></td>
+        <td data-label="操作" style="white-space:nowrap;">
           <button type="button" class="small" onclick="downloadServerBackupFile(${escJsAttr(item.fileName)})">ダウンロード</button>
           <button type="button" class="small danger" onclick="requestDeleteServerBackupFile(${escJsAttr(item.fileName)})">削除</button>
         </td>

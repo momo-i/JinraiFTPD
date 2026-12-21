@@ -153,12 +153,12 @@ async function loadAdmins() {
     }
     const deleteAttr = canDelete ? '' : `disabled title="${esc(deleteTitle)}"`;
     return `<tr>
-      <td>${esc(username)}</td>
-      <td>${esc(formatAdminRoleLabel(a.role || ''))}</td>
-      <td>${a.totpEnabled ? '有効' : '無効'}</td>
-      <td>${esc(String(a.failedLoginCount ?? 0))}</td>
-      <td>${formatLockBadgeHtml(!!a.isLocked, a.lockedUntilUtc)}</td>
-      <td style="white-space:nowrap;">
+      <td data-label="ユーザー名">${esc(username)}</td>
+      <td data-label="ロール">${esc(formatAdminRoleLabel(a.role || ''))}</td>
+      <td data-label="TOTP">${a.totpEnabled ? '有効' : '無効'}</td>
+      <td data-label="失敗回数">${esc(String(a.failedLoginCount ?? 0))}</td>
+      <td data-label="ロック状態">${formatLockBadgeHtml(!!a.isLocked, a.lockedUntilUtc)}</td>
+      <td data-label="操作" class="admin-row-actions" style="white-space:nowrap;">
         <button type="button" class="small" ${unlockAttr} onclick="unlockAdminUser(${escJsAttr(a.id)}, ${escJsAttr(username)})">ロック解除</button>
         <button type="button" class="small" style="margin-left:4px;" onclick="openAdminPasswordModal(${escJsAttr(a.id)}, ${escJsAttr(username)})">パスワード変更</button>
         <button type="button" class="small danger" style="margin-left:4px;" ${deleteAttr} onclick="deleteAdminUser(${escJsAttr(a.id)}, ${escJsAttr(username)})">削除</button>
@@ -206,13 +206,13 @@ async function loadActiveSessions() {
       ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;font-size:12px;font-weight:600;">現在のセッション</span>'
       : `<button class="small danger" onclick="revokeSessionById(${escJsAttr(s.sessionId)}, ${escJsAttr(s.username)})">強制ログアウト</button>`;
     return `<tr>
-      <td>${esc(s.username || '')}<br /><span class="muted" style="font-size:11px;">${esc(s.sessionId || '')}</span></td>
-      <td>${esc(formatAdminRoleLabel(s.role || ''))}</td>
-      <td>${formatSessionClientBadgeHtml(s.clientType || 'WebUI')}</td>
-      <td><code>${esc(s.remoteIpAddress || '-')}</code></td>
-      <td>${esc(created)}</td>
-      <td>${esc(lastAccess)}</td>
-      <td>${actionHtml}</td>
+      <td data-label="管理者 ID">${esc(s.username || '')}<br /><span class="muted" style="font-size:11px;">${esc(s.sessionId || '')}</span></td>
+      <td data-label="ロール">${esc(formatAdminRoleLabel(s.role || ''))}</td>
+      <td data-label="クライアント種別">${formatSessionClientBadgeHtml(s.clientType || 'WebUI')}</td>
+      <td data-label="接続元 IP"><code>${esc(s.remoteIpAddress || '-')}</code></td>
+      <td data-label="ログイン日時 (UTC)">${esc(created)}</td>
+      <td data-label="最終アクセス日時 (UTC)">${esc(lastAccess)}</td>
+      <td data-label="操作">${actionHtml}</td>
     </tr>`;
   }).join('');
 }
@@ -464,12 +464,12 @@ async function loadPasskeys() {
   if (msg) msg.textContent = items.length === 0 ? '登録済みのパスキーはありません。' : `登録済みパスキー: ${items.length} 件`;
   if (body) {
     body.innerHTML = items.map(p => `<tr>
-      <td>${esc(p.deviceName || '')}</td>
-      <td><code>${esc(p.transports || '-')}</code></td>
-      <td>${esc(String(p.signCount ?? 0))}</td>
-      <td>${esc(p.createdAtUtc ? formatDisplayDateTime(p.createdAtUtc, 'datetime-sec') : '-')}</td>
-      <td>${esc(p.lastUsedAtUtc ? formatDisplayDateTime(p.lastUsedAtUtc, 'datetime-sec') : '-')}</td>
-      <td><button class="danger" onclick="deletePasskey(${escJsAttr(p.id)})">削除</button></td>
+      <td data-label="デバイス名">${esc(p.deviceName || '')}</td>
+      <td data-label="トランスポート"><code>${esc(p.transports || '-')}</code></td>
+      <td data-label="署名回数">${esc(String(p.signCount ?? 0))}</td>
+      <td data-label="登録日時 (UTC)">${esc(p.createdAtUtc ? formatDisplayDateTime(p.createdAtUtc, 'datetime-sec') : '-')}</td>
+      <td data-label="最終使用日時 (UTC)">${esc(p.lastUsedAtUtc ? formatDisplayDateTime(p.lastUsedAtUtc, 'datetime-sec') : '-')}</td>
+      <td data-label="操作"><button class="danger" onclick="deletePasskey(${escJsAttr(p.id)})">削除</button></td>
     </tr>`).join('');
   }
 }

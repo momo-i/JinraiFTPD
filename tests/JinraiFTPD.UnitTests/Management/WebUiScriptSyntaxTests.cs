@@ -401,7 +401,7 @@ public sealed class WebUiScriptSyntaxTests
         Regex.IsMatch(html, @"<style\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Should().BeFalse("index.html に <style> 開始タグが残ってはいけません");
         WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html)
-            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css", "css/responsive.css");
+            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css", "css/responsive.css", "css/responsive-screens.css");
         WebUiTestAssetLoader.ExtractInlineScriptBlocks(html)
             .Should().BeEmpty("index.html にインライン <script> ブロックを残してはいけません");
         Regex.Matches(html, @"<script\b(?![^>]*\bsrc\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
@@ -561,6 +561,82 @@ public sealed class WebUiScriptSyntaxTests
         securityLogsJs.Should().Contain("data-label=\"エントリハッシュ\"");
         securityLogsJs.Should().Contain("data-label=\"ファイル名\"");
         securityLogsJs.Should().Contain("data-label=\"操作\"");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_MOBILE_003_ManagementAndSettingsScreensHaveMobileCardsAndResponsiveStyles]
+    /// 管理・設定系画面（ユーザー/グループ/管理者・VFS/ACL・クォータ・TLS/ACME・バックアップ・モジュール・ヘルプ）に
+    /// 分割済み <c>responsive-screens.css</c>、カード化用 <c>data-label</c>、およびモバイル操作ガイドが揃っていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MOBILE_003_ManagementAndSettingsScreensHaveMobileCardsAndResponsiveStyles()
+    {
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        var embedded = new EmbeddedWebRootFileProvider(typeof(ManagementApiExtensions).Assembly);
+        embedded.GetFileInfo("css/responsive-screens.css").Exists.Should().BeTrue();
+
+        string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
+        foreach (string cssRule in new[]
+        {
+            ".vfs-split-grid",
+            ".vfs-perm-table",
+            ".modules-restart-row",
+            ".module-edit-panel",
+            ".bk-confirm-actions",
+            ".cert-tab-bar",
+            "overflow-wrap: anywhere",
+        })
+        {
+            responsiveScreensCss.Should().Contain(cssRule);
+        }
+
+        html.Should().Contain("href=\"/css/responsive-screens.css\"");
+        foreach (string htmlMarker in new[]
+        {
+            "vfs-split-grid",
+            "users-table",
+            "groups-table",
+            "acls-table",
+            "quotas-table",
+            "certs-table",
+            "admins-table",
+            "admin-sessions-table",
+            "passkeys-table",
+            "backup-files-table",
+            "modules-restart-row",
+            "スマートフォン・タブレットからのモバイル操作",
+        })
+        {
+            html.Should().Contain(htmlMarker);
+        }
+
+        string usersGroupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "users-groups.js"), Encoding.UTF8);
+        usersGroupsJs.Should().Contain("data-label=\"ユーザー名\"");
+        usersGroupsJs.Should().Contain("data-label=\"グループ名\"");
+
+        string adminsJs = File.ReadAllText(Path.Combine(webRoot, "js", "admins.js"), Encoding.UTF8);
+        adminsJs.Should().Contain("data-label=\"ロール\"");
+        adminsJs.Should().Contain("data-label=\"クライアント種別\"");
+        adminsJs.Should().Contain("data-label=\"デバイス名\"");
+        adminsJs.Should().Contain("admin-row-actions");
+
+        string vfsAclQuotasJs = File.ReadAllText(Path.Combine(webRoot, "js", "vfs-acl-quotas.js"), Encoding.UTF8);
+        vfsAclQuotasJs.Should().Contain("data-label=\"仮想パス\"");
+        vfsAclQuotasJs.Should().Contain("data-label=\"上限容量\"");
+
+        string certificatesJs = File.ReadAllText(Path.Combine(webRoot, "js", "certificates.js"), Encoding.UTF8);
+        certificatesJs.Should().Contain("data-label=\"ドメイン (CN / SAN)\"");
+        certificatesJs.Should().Contain("data-label=\"有効期限(残り日数)\"");
+
+        string backupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "backups.js"), Encoding.UTF8);
+        backupsJs.Should().Contain("data-label=\"ファイル名\"");
+        backupsJs.Should().Contain("data-label=\"種別\"");
+
+        string modulesJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules.js"), Encoding.UTF8);
+        modulesJs.Should().Contain("module-card");
+        modulesJs.Should().Contain("module-edit-panel");
+        modulesJs.Should().Contain("module-edit-actions");
     }
 
     /// <summary>

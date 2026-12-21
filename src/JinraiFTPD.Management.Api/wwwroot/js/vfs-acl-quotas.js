@@ -115,7 +115,7 @@ async function loadAcls() {
     const typeLabel = String(a.principalType || '').toLowerCase() === 'group' ? 'グループ' : 'ユーザー';
     const normType = String(a.principalType || '').toLowerCase() === 'group' ? 'Group' : 'User';
     const label = principalNameMap[`${normType}:${a.principalId}`] || principalNameMap[`${a.principalType}:${a.principalId}`] || `[${typeLabel}] ${a.principalId}`;
-    return `<tr><td>${esc(a.virtualPathPrefix)}</td><td>${esc(label)}</td><td>${esc(a.effect)}</td><td>${a.permissionsMask}</td><td style="white-space:nowrap;"><button type="button" class="small" onclick="startEditAcl(${escJsAttr(a.id)})">編集</button> <button type="button" class="small danger" onclick="deleteAclEntry(${escJsAttr(a.id)})">削除</button></td></tr>`;
+    return `<tr><td data-label="仮想パス">${esc(a.virtualPathPrefix)}</td><td data-label="対象ユーザー・グループ">${esc(label)}</td><td data-label="効果">${esc(a.effect)}</td><td data-label="権限マスク">${a.permissionsMask}</td><td data-label="操作" style="white-space:nowrap;"><button type="button" class="small" onclick="startEditAcl(${escJsAttr(a.id)})">編集</button> <button type="button" class="small danger" onclick="deleteAclEntry(${escJsAttr(a.id)})">削除</button></td></tr>`;
   }).join('');
 }
 
@@ -431,12 +431,12 @@ function renderQuotasTable() {
     const updatedStr = q.updatedAtUtc ? formatDisplayDateTime(q.updatedAtUtc, 'datetime-sec') : '-';
     const disabledAttr = canEdit ? '' : 'disabled';
     return `<tr>
-      <td>${badge}</td>
-      <td><strong>${esc(name)}</strong></td>
-      <td><code>${esc(maxLabel)}</code></td>
-      <td>${usageHtml}</td>
-      <td style="white-space:nowrap;">${esc(updatedStr)}</td>
-      <td style="white-space:nowrap;">
+      <td data-label="対象種別">${badge}</td>
+      <td data-label="対象名"><strong>${esc(name)}</strong></td>
+      <td data-label="上限容量"><code>${esc(maxLabel)}</code></td>
+      <td data-label="現在使用量・使用率">${usageHtml}</td>
+      <td data-label="更新日時" style="white-space:nowrap;">${esc(updatedStr)}</td>
+      <td data-label="操作" style="white-space:nowrap;">
         <button type="button" class="small" ${disabledAttr} onclick="editQuotaRecord(${escJsAttr(q.id)})">編集</button>
         <button type="button" class="small" style="background:#991B1B;color:#fff;margin-left:4px;" ${disabledAttr} onclick="deleteQuotaRecord(${escJsAttr(q.id)})">削除</button>
       </td>
