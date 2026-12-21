@@ -120,7 +120,9 @@ Source: "{#ServerSourceDir}\appsettings.Production.json.example"; DestDir: "{app
 Source: "{#DesktopSourceDir}\JinraiFTPD.Desktop.exe"; DestDir: "{app}"; Components: desktop; Flags: ignoreversion
 
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\wwwroot"
+Type: filesandordirs; Name: "{app}\wwwroot\*"; Components: server
+Type: filesandordirs; Name: "{app}\wwwroot"; Components: server
+Type: dirifempty; Name: "{app}\wwwroot"; Components: server
 
 [Icons]
 Name: "{group}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop
@@ -1213,6 +1215,57 @@ begin
   if not StopAndTerminateJinraiProcesses(False) then
   begin
     Result := 'Existing JinraiFTPD Windows Service could not be stopped within 15 seconds. Please stop the service manually and retry.';
+  end;
+end;
+
+procedure RemoveLegacyWwwRootDir;
+var
+  WwwRootDir: string;
+  Attempt: Integer;
+  ResultCode: Integer;
+begin
+  WwwRootDir := ExpandConstant('{app}\wwwroot');
+  if not DirExists(WwwRootDir) then
+    Exit;
+
+  for Attempt := 1 to 10 do
+  begin
+    DelTree(WwwRootDir, True, True, True);
+    RemoveDir(WwwRootDir);
+    if not DirExists(WwwRootDir) then
+      Exit;
+
+    if Attempt >= 2 then
+    begin
+      Exec(
+        ExpandConstant('{sys}\attrib.exe'),
+        '-R -S -H "' + WwwRootDir + '\*.*" /S /D',
+        '',
+        SW_HIDE,
+        ewWaitUntilTerminated,
+        ResultCode);
+      Exec(
+        ExpandConstant('{cmd}'),
+        '/C rmdir /S /Q "' + WwwRootDir + '"',
+        '',
+        SW_HIDE,
+        ewWaitUntilTerminated,
+        ResultCode);
+      if not DirExists(WwwRootDir) then
+        Exit;
+    end;
+
+    Sleep(300);
+  end;
+
+  Log('Warning: Failed to remove legacy wwwroot directory: ' + WwwRootDir);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssInstall) or (CurStep = ssPostInstall) then
+  begin
+    RemoveLegacyWwwRootDir;
   end;
 end;
 

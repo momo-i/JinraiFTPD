@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Buffers;
@@ -1298,49 +1298,75 @@ public sealed class EngineIpcService(
         ServerCallContext context)
     {
         long totalWritten = 0;
+        string? activeHandleId = null;
+        string? activeSessionToken = null;
 
-        while (await requestStream.MoveNext(context.CancellationToken))
+        try
         {
-            WriteFileRequest chunk = requestStream.Current;
-            VfsResult<ActiveHandleContext> validation = await handleTable.ValidateAndTouchAsync(
-                chunk.WriteHandle,
-                HandleKind.Write,
-                chunk.EngineId,
-                chunk.SessionToken,
-                context.CancellationToken);
-
-            if (!validation.IsSuccess || validation.Value is null || validation.Value.WriteHandle is null)
+            while (await requestStream.MoveNext(context.CancellationToken))
             {
-                return new WriteFileResponse
+                WriteFileRequest chunk = requestStream.Current;
+                VfsResult<ActiveHandleContext> validation = await handleTable.ValidateAndTouchAsync(
+                    chunk.WriteHandle,
+                    HandleKind.Write,
+                    chunk.EngineId,
+                    chunk.SessionToken,
+                    context.CancellationToken);
+
+                if (!validation.IsSuccess || validation.Value is null || validation.Value.WriteHandle is null)
                 {
-                    Status = FailureStatus(validation.ErrorCode, validation.DebugMessage),
-                    BytesWritten = totalWritten,
-                };
+                    return new WriteFileResponse
+                    {
+                        Status = FailureStatus(validation.ErrorCode, validation.DebugMessage),
+                        BytesWritten = totalWritten,
+                    };
+                }
+
+                activeHandleId = chunk.WriteHandle;
+                activeSessionToken = chunk.SessionToken;
+
+                VfsResult<int> writeRes = await validation.Value.WriteHandle.WriteAsync(
+                    chunk.Data.Memory,
+                    chunk.Offset,
+                    context.CancellationToken);
+
+                if (!writeRes.IsSuccess)
+                {
+                    return new WriteFileResponse
+                    {
+                        Status = FailureStatus(writeRes.ErrorCode, writeRes.DebugMessage),
+                        BytesWritten = totalWritten,
+                    };
+                }
+
+                totalWritten += writeRes.Value;
+                telemetry?.RecordTransferProgress(chunk.SessionToken, isDownload: false, totalWritten);
             }
 
-            VfsResult<int> writeRes = await validation.Value.WriteHandle.WriteAsync(
-                chunk.Data.Memory,
-                chunk.Offset,
-                context.CancellationToken);
-
-            if (!writeRes.IsSuccess)
+            return new WriteFileResponse
             {
-                return new WriteFileResponse
-                {
-                    Status = FailureStatus(writeRes.ErrorCode, writeRes.DebugMessage),
-                    BytesWritten = totalWritten,
-                };
-            }
-
-            totalWritten += writeRes.Value;
-            telemetry?.RecordTransferProgress(chunk.SessionToken, isDownload: false, totalWritten);
+                Status = OkStatus(),
+                BytesWritten = totalWritten,
+            };
         }
-
-        return new WriteFileResponse
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ConnectionAbortedException or RpcException)
         {
-            Status = OkStatus(),
-            BytesWritten = totalWritten,
-        };
+            if (!string.IsNullOrWhiteSpace(activeHandleId))
+            {
+                try
+                {
+                    await handleTable.RemoveAndDisposeHandleAsync(activeHandleId, abortWrite: true, CancellationToken.None);
+                    maintenanceCoordinator?.NotifyTransferCountChanged();
+                    telemetry?.RecordTransferCompleted(activeSessionToken ?? string.Empty, isDownload: false, 0, succeeded: false);
+                }
+                catch (Exception cleanupEx)
+                {
+                    logger.LogWarning(cleanupEx, "Failed to clean up aborted write handle {HandleId}.", activeHandleId);
+                }
+            }
+
+            throw;
+        }
     }
 
     /// <summary>

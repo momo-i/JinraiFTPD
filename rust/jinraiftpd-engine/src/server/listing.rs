@@ -7,6 +7,7 @@
 //! ============================================================================
 
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tokio::io::{AsyncWriteExt, WriteHalf};
 
 use crate::ipc::error_mapping::{error_code_from_i32, error_code_to_ftp_reply};
@@ -200,6 +201,8 @@ impl ControlSession {
             cur_limits.check_data_connection_ip,
             self.ctx.tls_config.clone(),
             self.machine.is_prot_p,
+            &self.ctx.session_cancel,
+            Duration::from_secs(30),
         )
         .await
         {

@@ -10,8 +10,10 @@ use rustls::ServerConfig;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncWriteExt, WriteHalf};
 use tokio::net::TcpStream;
+use tokio_util::sync::CancellationToken;
 
 use crate::connection::{
     format_pasv_reply, parse_eprt_arg, parse_port_arg, validate_peer_ip, DataStream,
@@ -203,10 +205,12 @@ fn resolve_pasv_advertised_ipv4(local_ip: IpAddr, limits: &RuntimeLimits) -> Ipv
 /// * `verify_client_ip` - データ接続元/先IPが制御接続元と一致するか検証するかどうか
 /// * `tls_config` - PROT P 有効時に使用するサーバーTLS設定
 /// * `use_tls` - データチャネルに TLS 暗号化を適用するかどうか
+/// * `cancel` - 待機・接続中に中断するためのセッションキャンセルトークン
+/// * `connect_timeout` - 接続受理・TCP 接続・TLS ハンドシェイクのタイムアウト時間
 ///
 /// # 戻り値
 /// * `Ok(DataStream)` - 確立されたデータ転送用ストリーム
-/// * `Err((u16, &'static str))` - チャネル未準備、IP検証失敗、TCP接続失敗、またはTLSハンドシェイク失敗時のFTP応答コードとメッセージ
+/// * `Err((u16, &'static str))` - チャネル未準備、IP検証失敗、キャンセル、タイムアウト、TCP接続失敗、またはTLSハンドシェイク失敗時のFTP応答コードとメッセージ
 ///
 /// # 注意点
 /// 特になし。
@@ -216,27 +220,45 @@ pub(super) async fn open_data_stream(
     verify_client_ip: bool,
     tls_config: Option<Arc<ServerConfig>>,
     use_tls: bool,
+    cancel: &CancellationToken,
+    connect_timeout: Duration,
 ) -> Result<DataStream, (u16, &'static str)> {
     match channel {
         PendingDataChannel::Passive(listener) => {
-            listener
-                .accept_verified(expected_client_ip, verify_client_ip, tls_config, use_tls)
-                .await
+            tokio::select! {
+                _ = cancel.cancelled() => Err((426, "Connection closed; transfer aborted.")),
+                res = tokio::time::timeout(
+                    connect_timeout,
+                    listener.accept_verified(expected_client_ip, verify_client_ip, tls_config, use_tls),
+                ) => match res {
+                    Ok(inner) => inner,
+                    Err(_) => Err((425, "Data connection timed out.")),
+                },
+            }
         }
         PendingDataChannel::Active(addr) => {
             if verify_client_ip {
                 validate_peer_ip(expected_client_ip, addr.ip())?;
             }
-            let stream = TcpStream::connect(addr)
-                .await
-                .map_err(|_| (425, "Cannot open active data connection."))?;
+            let stream = tokio::select! {
+                _ = cancel.cancelled() => return Err((426, "Connection closed; transfer aborted.")),
+                res = tokio::time::timeout(connect_timeout, TcpStream::connect(addr)) => match res {
+                    Ok(Ok(s)) => s,
+                    Ok(Err(_)) => return Err((425, "Cannot open active data connection.")),
+                    Err(_) => return Err((425, "Data connection timed out.")),
+                },
+            };
             if use_tls {
                 let cfg = tls_config.ok_or((425, "TLS configuration missing."))?;
                 let acceptor = create_tls_acceptor(cfg);
-                let mut tls = acceptor
-                    .accept(stream)
-                    .await
-                    .map_err(|_| (425, "TLS handshake failed on active data connection."))?;
+                let mut tls = tokio::select! {
+                    _ = cancel.cancelled() => return Err((426, "Connection closed; transfer aborted.")),
+                    res = tokio::time::timeout(connect_timeout, acceptor.accept(stream)) => match res {
+                        Ok(Ok(t)) => t,
+                        Ok(Err(_)) => return Err((425, "TLS handshake failed on active data connection.")),
+                        Err(_) => return Err((425, "Data connection timed out.")),
+                    },
+                };
                 let _ = tls.flush().await;
                 Ok(DataStream::Tls(Box::new(tls)))
             } else {

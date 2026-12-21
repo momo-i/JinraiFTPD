@@ -7,16 +7,22 @@
 //! ============================================================================
 
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use tokio::io::WriteHalf;
 use tracing::warn;
 
 use crate::ipc::proto::v1::{CancelTransferRequest, WriteMode};
 use crate::session::{SessionState, TransferType};
-use crate::transfer::{execute_download, execute_upload, TransferError, TransferRequestContext};
+use crate::transfer::{
+    execute_download, execute_upload, TransferError, TransferRequestContext,
+    DEFAULT_DATA_IO_TIMEOUT,
+};
 
 use super::data_channel::{open_data_stream, PendingDataChannel};
 use super::next_transfer_id;
 use super::session::{send_reply, CommandFlow, ControlSession, ControlStream};
+
+const DATA_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl ControlSession {
     /// [handle_type] TYPE コマンドを処理し、転送タイプを切り替えます。
@@ -152,15 +158,22 @@ impl ControlSession {
             return CommandFlow::SkipPostHook;
         };
         let channel = std::mem::replace(&mut self.pending_data, PendingDataChannel::None);
-        let _ = send_reply(writer, 150, "Opening data connection for file download.").await;
+        if send_reply(writer, 150, "Opening data connection for file download.")
+            .await
+            .is_err()
+        {
+            return CommandFlow::Disconnect;
+        }
 
         let cur_limits = self.ctx.limits_rx.borrow().clone();
-        match open_data_stream(
+        let control_broken = match open_data_stream(
             channel,
             self.ctx.peer_addr.ip(),
             cur_limits.check_data_connection_ip,
             self.ctx.tls_config.clone(),
             self.machine.is_prot_p,
+            &self.ctx.session_cancel,
+            DATA_CONNECT_TIMEOUT,
         )
         .await
         {
@@ -189,6 +202,7 @@ impl ControlSession {
                     target_path: target,
                     chunk_size_bytes: (cur_limits.chunk_size_bytes.max(65_536)) as usize,
                     bandwidth_limit_bps: dl_limit,
+                    data_io_timeout: DEFAULT_DATA_IO_TIMEOUT,
                 };
 
                 let res =
@@ -205,7 +219,7 @@ impl ControlSession {
                             .metrics
                             .bytes_sent_total
                             .fetch_add(bytes, Ordering::Relaxed);
-                        let _ = send_reply(writer, 226, "Transfer complete.").await;
+                        send_reply(writer, 226, "Transfer complete.").await.is_err()
                     }
                     Err(TransferError::Cancelled) => {
                         let mut c = self.ctx.ipc.client();
@@ -221,23 +235,29 @@ impl ControlSession {
                                 reason: String::from("ABOR"),
                             })
                             .await;
-                        let _ =
-                            send_reply(writer, 426, "Connection closed; transfer aborted.").await;
+                        send_reply(writer, 426, "Connection closed; transfer aborted.")
+                            .await
+                            .is_err()
+                    }
+                    Err(TransferError::Timeout) => {
+                        send_reply(writer, 426, "Data connection timed out.")
+                            .await
+                            .is_err()
                     }
                     Err(TransferError::FtpError(code, msg)) => {
-                        let _ = send_reply(writer, code, msg).await;
+                        send_reply(writer, code, msg).await.is_err()
                     }
-                    Err(_) => {
-                        let _ = send_reply(writer, 451, "Transfer failed.").await;
-                    }
+                    Err(_) => send_reply(writer, 451, "Transfer failed.").await.is_err(),
                 }
             }
-            Err((code, msg)) => {
-                let _ = send_reply(writer, code, msg).await;
-            }
-        }
+            Err((code, msg)) => send_reply(writer, code, msg).await.is_err(),
+        };
         self.machine.state = SessionState::Authenticated;
-        CommandFlow::Completed
+        if control_broken {
+            CommandFlow::Disconnect
+        } else {
+            CommandFlow::Completed
+        }
     }
 
     /// [handle_upload] STOR / APPE / STOU コマンドを処理し、IPC ストリーミング経由でファイルを受信・確定します。
@@ -260,15 +280,19 @@ impl ControlSession {
     ) -> CommandFlow {
         let target = arg.map(str::to_string).unwrap_or_else(next_transfer_id);
         let channel = std::mem::replace(&mut self.pending_data, PendingDataChannel::None);
-        let _ = send_reply(writer, 150, "Ok to send data.").await;
+        if send_reply(writer, 150, "Ok to send data.").await.is_err() {
+            return CommandFlow::Disconnect;
+        }
 
         let cur_limits = self.ctx.limits_rx.borrow().clone();
-        match open_data_stream(
+        let control_broken = match open_data_stream(
             channel,
             self.ctx.peer_addr.ip(),
             cur_limits.check_data_connection_ip,
             self.ctx.tls_config.clone(),
             self.machine.is_prot_p,
+            &self.ctx.session_cancel,
+            DATA_CONNECT_TIMEOUT,
         )
         .await
         {
@@ -304,6 +328,7 @@ impl ControlSession {
                     target_path: target,
                     chunk_size_bytes: (cur_limits.chunk_size_bytes.max(65_536)) as usize,
                     bandwidth_limit_bps: ul_limit,
+                    data_io_timeout: DEFAULT_DATA_IO_TIMEOUT,
                 };
 
                 let res = execute_upload(
@@ -327,27 +352,36 @@ impl ControlSession {
                             .metrics
                             .bytes_received_total
                             .fetch_add(entry.size_bytes.max(0) as u64, Ordering::Relaxed);
-                        let _ = send_reply(writer, 226, "Transfer complete.").await;
+                        send_reply(writer, 226, "Transfer complete.").await.is_err()
                     }
                     Err(TransferError::Cancelled) => {
-                        let _ =
-                            send_reply(writer, 426, "Connection closed; transfer aborted.").await;
+                        send_reply(writer, 426, "Connection closed; transfer aborted.")
+                            .await
+                            .is_err()
+                    }
+                    Err(TransferError::Timeout) => {
+                        warn!("Upload data connection timed out");
+                        send_reply(writer, 426, "Data connection timed out.")
+                            .await
+                            .is_err()
                     }
                     Err(TransferError::FtpError(code, msg)) => {
-                        let _ = send_reply(writer, code, msg).await;
+                        send_reply(writer, code, msg).await.is_err()
                     }
                     Err(e) => {
                         warn!(error = %e, "Upload failed");
-                        let _ = send_reply(writer, 451, "Upload failed.").await;
+                        send_reply(writer, 451, "Upload failed.").await.is_err()
                     }
                 }
             }
-            Err((code, msg)) => {
-                let _ = send_reply(writer, code, msg).await;
-            }
-        }
+            Err((code, msg)) => send_reply(writer, code, msg).await.is_err(),
+        };
         self.machine.state = SessionState::Authenticated;
-        CommandFlow::Completed
+        if control_broken {
+            CommandFlow::Disconnect
+        } else {
+            CommandFlow::Completed
+        }
     }
 }
 

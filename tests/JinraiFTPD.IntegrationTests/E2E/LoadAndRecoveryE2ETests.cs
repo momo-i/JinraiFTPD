@@ -1,17 +1,21 @@
 // ============================================================================
 // ファイル名 : LoadAndRecoveryE2ETests.cs
-// 機能概要   : 負荷・バックプレッシャー・障害復旧に関する E2E テスト（PT-001〜PT-005）
+// 機能概要   : 負荷・バックプレッシャー・障害復旧に関する E2E テスト（PT-001〜PT-007）
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using JinraiFTPD.Application.Auth;
+using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
+using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 
@@ -165,6 +169,117 @@ public sealed class LoadAndRecoveryE2ETests
         {
             reply.Should().StartWith("421");
         }
+    }
+
+    /// <summary>
+    /// [PT006_LargeFtpsUpload_MultiMegabyteStreamsWithoutDeadlockAndMatchesSha256]
+    /// 3 MiB の Explicit FTPS アップロード（STOR）がデッドロックせず完了し、ファイル内容・再ダウンロード・テレメトリー RX が一致すること、および一時ファイルが残存しないことを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    [Fact]
+    public async Task PT006_LargeFtpsUpload_MultiMegabyteStreamsWithoutDeadlockAndMatchesSha256()
+    {
+        await using var fx = new JinraiFtpdE2EFixture();
+        await fx.StartAsync();
+        await ProvisionBasicAsync(fx, "alice", "AlicePass!123");
+
+        const int payloadSize = 3 * 1024 * 1024;
+        byte[] payload = new byte[payloadSize];
+        Random.Shared.NextBytes(payload);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var ftp = new FtpTestClient();
+        await ConnectAndLoginAsync(ftp, fx.FtpPort, "alice", "AlicePass!123");
+
+        string upReply = await ftp.UploadAsync("127.0.0.1", "/large3mb.bin", payload, useTls: true, ct: cts.Token);
+        upReply.Should().StartWith("226");
+
+        string uploadedPath = Path.Combine(fx.MountRoot, "large3mb.bin");
+        File.Exists(uploadedPath).Should().BeTrue();
+        new FileInfo(uploadedPath).Length.Should().Be(payloadSize);
+        SHA256.HashData(await File.ReadAllBytesAsync(uploadedPath, cts.Token)).Should().Equal(expectedHash);
+
+        Directory.GetFiles(fx.MountRoot, "*.vftp.part.*.tmp", SearchOption.AllDirectories).Should().BeEmpty();
+
+        byte[] downloaded = await ftp.DownloadAsync("127.0.0.1", "/large3mb.bin", useTls: true, ct: cts.Token);
+        SHA256.HashData(downloaded).Should().Equal(expectedHash);
+
+        var telemetry = fx.HostApp.Services.GetRequiredService<IDashboardTelemetryService>();
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        long bytesReceived = 0;
+        while (DateTime.UtcNow < deadline)
+        {
+            bytesReceived = telemetry.GetEngineSnapshot().BytesReceivedTotal;
+            if (bytesReceived >= payloadSize)
+            {
+                break;
+            }
+
+            await Task.Delay(100, cts.Token);
+        }
+
+        bytesReceived.Should().BeGreaterThanOrEqualTo(payloadSize);
+    }
+
+    /// <summary>
+    /// [PT007_AbortedFtpsUpload_CleansUpTempFileAndReleasesSession]
+    /// Explicit FTPS の STOR アップロード途中でデータチャネルを TCP RST 切断し制御チャネルも破棄した場合に、一時ファイル・対象ファイル・アクティブセッション・アクティブハンドルが解放されることを検証します。
+    /// </summary>
+    /// <returns>非同期テストの完了を表すタスク。</returns>
+    [Fact]
+    public async Task PT007_AbortedFtpsUpload_CleansUpTempFileAndReleasesSession()
+    {
+        await using var fx = new JinraiFtpdE2EFixture();
+        await fx.StartAsync();
+        await ProvisionBasicAsync(fx, "alice", "AlicePass!123");
+
+        byte[] partialPayload = new byte[512 * 1024];
+        Random.Shared.NextBytes(partialPayload);
+
+        var ftp = new FtpTestClient();
+        try
+        {
+            await ConnectAndLoginAsync(ftp, fx.FtpPort, "alice", "AlicePass!123");
+            (TcpClient dataTcp, Stream dataStream) = await ftp.OpenDataAfterCommandAsync("127.0.0.1", "STOR /aborted_upload.bin", useTls: true);
+            await dataStream.WriteAsync(partialPayload);
+            await dataStream.FlushAsync();
+
+            // Simulate abrupt TCP RST on data connection
+            dataTcp.Client.LingerState = new LingerOption(true, 0);
+            dataTcp.Close();
+        }
+        finally
+        {
+            await ftp.DisposeAsync();
+        }
+
+        var sessionManager = fx.HostApp.Services.GetRequiredService<ISessionManager>();
+        var handleTable = fx.HostApp.Services.GetRequiredService<HandleTable>();
+        string targetPath = Path.Combine(fx.MountRoot, "aborted_upload.bin");
+
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        string[] leftoverTmps = [];
+        int activeSessions = -1;
+        int activeHandles = -1;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            leftoverTmps = Directory.GetFiles(fx.MountRoot, "*.vftp.part.*.tmp", SearchOption.AllDirectories);
+            activeSessions = sessionManager.GetActiveSessions().Count;
+            activeHandles = handleTable.ActiveHandleCount;
+            if (leftoverTmps.Length == 0 && !File.Exists(targetPath) && activeSessions == 0 && activeHandles == 0)
+            {
+                break;
+            }
+
+            await Task.Delay(150);
+        }
+
+        leftoverTmps.Should().BeEmpty();
+        File.Exists(targetPath).Should().BeFalse();
+        activeSessions.Should().Be(0);
+        activeHandles.Should().Be(0);
     }
 
     /// <summary>

@@ -3,7 +3,7 @@
 //! 機能概要   : gRPC IPC 契約（.proto）のコンパイルと protoc パス解決を行うビルドスクリプト
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-14
+//! 更新日     : 2026-12-21
 //! ============================================================================
 
 use std::path::PathBuf;
@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={}", common_proto.display());
 
     tonic_build::configure()
-        .build_server(false)
+        .build_server(true)
         .build_client(true)
         .compile_protos(&[engine_ipc_proto], &[proto_root, vendored_include])?;
 

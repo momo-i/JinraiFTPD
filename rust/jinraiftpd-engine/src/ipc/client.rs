@@ -3,7 +3,7 @@
 //! 機能概要   : ホストプロセスとの gRPC IPC クライアント接続・エンジン登録・双方向イベント監視
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-16
+//! 更新日     : 2026-12-21
 //! ============================================================================
 
 use hyper_util::rt::TokioIo;
@@ -90,6 +90,26 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
+    /// [from_channel] 既存の tonic `Channel` からテスト用の `IpcClient` を生成します。
+    ///
+    /// # 引数
+    /// * `channel` - 接続済みの gRPC `Channel`
+    /// * `engine_id` - このエンジンインスタンスの識別子
+    ///
+    /// # 戻り値
+    /// 初期化された `IpcClient` を返します。
+    ///
+    /// # 注意点
+    /// 単体テスト専用です。
+    #[cfg(test)]
+    pub fn from_channel(channel: Channel, engine_id: String) -> Self {
+        Self {
+            inner: EngineControlServiceClient::new(channel),
+            healthy: Arc::new(AtomicBool::new(true)),
+            engine_id,
+        }
+    }
+
     /// [connect] 指定された IPC エンドポイントへリトライ付きで接続し、`IpcClient` を生成します。
     ///
     /// # 引数

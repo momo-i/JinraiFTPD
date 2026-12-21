@@ -453,7 +453,15 @@ public sealed class ReleasePackagingTests
         string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
         iss.Should().NotContain("{#ServerSourceDir}\\wwwroot\\*");
         iss.Should().Contain("[InstallDelete]");
-        iss.Should().Contain("Type: filesandordirs; Name: \"{app}\\wwwroot\"");
+        iss.Should().Contain("Type: filesandordirs; Name: \"{app}\\wwwroot\\*\"; Components: server");
+        iss.Should().Contain("Type: filesandordirs; Name: \"{app}\\wwwroot\"; Components: server");
+        iss.Should().Contain("Type: dirifempty; Name: \"{app}\\wwwroot\"; Components: server");
+        iss.Should().Contain("procedure RemoveLegacyWwwRootDir;");
+        iss.Should().Contain("DelTree(WwwRootDir, True, True, True);");
+        iss.Should().Contain("RemoveDir(WwwRootDir);");
+        iss.Should().Contain("rmdir /S /Q");
+        iss.Should().Contain("procedure CurStepChanged(CurStep: TSetupStep);");
+        iss.Should().Contain("if (CurStep = ssInstall) or (CurStep = ssPostInstall) then");
 
         string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
         publishPs1.Should().NotContain("$WwwRootSrc");
