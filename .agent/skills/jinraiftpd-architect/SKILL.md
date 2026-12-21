@@ -1,5 +1,5 @@
 ---
-name: virtualftp-architect
+name: jinraiftpd-architect
 description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rust ハイブリッド型 FTP/FTPS サーバーおよび Avalonia/Web 管理UI）の設計・実装・テスト・レビューを行うための公式アーキテクチャおよび実装規約スキル。JinraiFTPD のコード生成、.proto 契約変更、DBスキーマ変更、VFS/ACL/一時ファイルGC実装、gRPC IPC通信、FTP/FTPS状態機械、管理API/GUI開発、または自動テスト作成を行う際に必ず使用する。
 ---
 
@@ -67,3 +67,8 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 - [ ] **新規関数・メソッド追加時のヘッダ記載**：新規に関数・メソッド（コンストラクタ含む）を追加する場合は、`public` / `internal` / `private` を問わず、必ず所定の「関数・メソッドヘッダ（関数名、概要、引数、戻り値、注意点）」を直前へ記載する。
 - [ ] **既存ソースファイル修正時の更新日＆ドキュメント同期**：既存のソースファイルを修正した場合は、ファイルヘッダの「更新日」を**当日の日付（`YYYY-MM-DD`）**へ更新し、変更・追加した関数のヘッダ内容（引数・戻り値・注意点）も最新実装と完全に一致させる。
 - [ ] **除外対象の確認**：自動生成ファイル（`obj/`、`bin/`、`target/`、`*.g.cs`、`*.Designer.cs`）およびサードパーティライブラリは本規約の付与・更新対象外とする。
+- [ ] **ファイル分割配置の遵守**：1 ファイルの目安（概ね 800〜1,000 行以内）を意識し、管理 API は `ManagementResourceEndpoints.<Domain>.cs`、Desktop ViewModel は `MainWindowViewModel.<Domain>.cs`、API クライアントは `ManagementApiClient.<Domain>.cs` 等のドメイン別 `partial` ファイルへ配置し、Rust エンジンの制御サーバーは `rust/jinraiftpd-engine/src/server/` 配下の責務別サブモジュール（`session.rs` / `auth.rs` / `data_channel.rs` / `listing.rs` / `transfer.rs` / `file_ops.rs` 等）へ配置する（詳細は [`references/07_coding_standards.md`](references/07_coding_standards.md) 第 5 章を参照）。
+- [ ] **Web UI 埋め込み配信・インライン CSS/JS 禁止**：`wwwroot/` は `JinraiFTPD.Management.Api` へ埋め込みリソースとして組み込んで `JinraiFTPD.Host.exe` 単体から配信し（外部 `wwwroot` 配布なし）、`wwwroot/index.html` にインライン `<style>` / `<script>` を追加せず `wwwroot/css/*.css` および責務別 `wwwroot/js/*.js` へ分割配置する。
+- [ ] **Web UI モバイル対応規約の遵守**：Web UI へ画面・テーブル・フォームを追加・変更する場合は、ブレークポイント（`1024px` / `768px` / `480px`）のレスポンシブ CSS、カード化用 `data-label`、入力 `font-size >= 16px`、タップ領域 `min-height: 44px`、`overflow-wrap: anywhere` を適用する（詳細は [`references/07_coding_standards.md`](references/07_coding_standards.md) 第 5.4 節を参照）。
+- [ ] **既存共通ヘルパーの事前確認と再利用**：シークレット処理・モジュール API 認可・Web / Desktop のモジュール UI 処理・Desktop API 通信（`SendJsonAsync<T>` / `SendNoContentAsync` 等）の実装前に、[`references/07_coding_standards.md`](references/07_coding_standards.md) 第 5 章の既存共通ヘルパーを確認・再利用し、重複実装を避ける。
+- [ ] **未使用 `using`（`IDE0005`）および不要コードのゼロ確認**：実装・リファクタリング完了時に、変更ファイルへ未使用 `using` や未使用のプライベート関数・変数が残っていないことを必ず検証する。

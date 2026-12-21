@@ -116,9 +116,11 @@ Name: "{commonappdata}\JinraiFTPD\logs"; Flags: uninsneveruninstall
 [Files]
 Source: "{#ServerSourceDir}\JinraiFTPD.Host.exe"; DestDir: "{app}"; Components: server; Flags: ignoreversion
 Source: "{#ServerSourceDir}\jinraiftpd-engine.exe"; DestDir: "{app}"; Components: server; Flags: ignoreversion
-Source: "{#ServerSourceDir}\wwwroot\*"; DestDir: "{app}\wwwroot"; Components: server; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ServerSourceDir}\appsettings.Production.json.example"; DestDir: "{app}"; Components: server; Flags: ignoreversion
 Source: "{#DesktopSourceDir}\JinraiFTPD.Desktop.exe"; DestDir: "{app}"; Components: desktop; Flags: ignoreversion
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\wwwroot"
 
 [Icons]
 Name: "{group}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop

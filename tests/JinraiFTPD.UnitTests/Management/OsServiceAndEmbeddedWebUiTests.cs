@@ -3,7 +3,7 @@
 // 機能概要   : Windows サービス/systemd CLI・ユニット生成・動作モードAPI・wwwroot埋め込みフォールバック・Desktopサービス管理の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Net;
@@ -167,14 +167,14 @@ public sealed class OsServiceAndEmbeddedWebUiTests
     /// <summary>
     /// [UT_SVC_004_HybridWebRootFileProvider_ServesEmbeddedIndexHtmlWhenPhysicalMissing]
     /// 物理 <c>wwwroot</c> 不在時でも埋め込みリソースから <c>index.html</c> が HTTP 200 で配信され、
-    /// 物理ファイル存在時は物理側が優先されることを検証します。
+    /// Development 環境かつ物理ファイル存在時のみ物理側が優先されることを検証します。
     /// </summary>
     [Fact]
     public async Task UT_SVC_004_HybridWebRootFileProvider_ServesEmbeddedIndexHtmlWhenPhysicalMissing()
     {
         string missingDir = Path.Combine(Path.GetTempPath(), $"jinraiftpd-no-wwwroot-{Guid.NewGuid():N}");
-        IFileProvider hybridMissing = ManagementApiExtensions.CreateHybridWebRootFileProvider(missingDir);
-        IFileInfo embeddedIndex = hybridMissing.GetFileInfo("index.html");
+        IFileProvider embeddedMissing = ManagementApiExtensions.CreateWebRootFileProvider(isDevelopment: false, missingDir);
+        IFileInfo embeddedIndex = embeddedMissing.GetFileInfo("index.html");
         embeddedIndex.Exists.Should().BeTrue("物理 wwwroot が存在しない場合でも埋め込みリソースから index.html を解決できる必要があります");
 
         string tempPhysDir = Path.Combine(Path.GetTempPath(), $"jinraiftpd-phys-wwwroot-{Guid.NewGuid():N}");
@@ -183,14 +183,14 @@ public sealed class OsServiceAndEmbeddedWebUiTests
         {
             const string overrideMarker = "<!-- PHYSICAL_OVERRIDE_TEST -->";
             await File.WriteAllTextAsync(Path.Combine(tempPhysDir, "override-test.html"), overrideMarker, Encoding.UTF8);
-            IFileProvider hybridPhys = ManagementApiExtensions.CreateHybridWebRootFileProvider(tempPhysDir);
-            IFileInfo physOverride = hybridPhys.GetFileInfo("override-test.html");
+            IFileProvider devHybridPhys = ManagementApiExtensions.CreateWebRootFileProvider(isDevelopment: true, tempPhysDir);
+            IFileInfo physOverride = devHybridPhys.GetFileInfo("override-test.html");
             physOverride.Exists.Should().BeTrue();
             using (var sr = new StreamReader(physOverride.CreateReadStream()))
             {
                 (await sr.ReadToEndAsync()).Should().Be(overrideMarker);
             }
-            hybridPhys.GetFileInfo("index.html").Exists.Should().BeTrue("物理側に存在しないファイルも埋め込みフォールバックで解決できる必要があります");
+            devHybridPhys.GetFileInfo("index.html").Exists.Should().BeTrue("物理側に存在しないファイルも埋め込みフォールバックで解決できる必要があります");
 
             // WebApplication パイプライン経由で物理不在時にも GET / および GET /index.html が 200 OK を返すことを検証
             await using var sqlite = new SqliteConnection("Data Source=:memory:");

@@ -26,6 +26,11 @@ if command -v setcap >/dev/null 2>&1 && [ -f /opt/jinraiftpd/jinraiftpd-engine ]
   setcap 'cap_net_bind_service=+ep' /opt/jinraiftpd/jinraiftpd-engine || true
 fi
 
+# Clean up legacy external wwwroot left over from v1.2.x or earlier (assets are now embedded in JinraiFTPD.Host)
+if [ -d /opt/jinraiftpd/wwwroot ]; then
+  rm -rf /opt/jinraiftpd/wwwroot
+fi
+
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
 fi

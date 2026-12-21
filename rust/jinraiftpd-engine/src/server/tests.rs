@@ -1,0 +1,219 @@
+//! ============================================================================
+//! ファイル名 : tests.rs
+//! 機能概要   : server モジュール（LIST/MLSD/MLST/FEAT 整形等）の単体テスト
+//! 作成者     : momo-i
+//! 作成日     : 2026-12-21
+//! 更新日     : 2026-12-21
+//! ============================================================================
+
+use super::listing::{build_feat_response, format_mlsx_entry, format_unix_list_entry_at};
+use crate::ipc::proto::v1::VfsEntry;
+
+/// [make_ts] テスト用に秒数指定の Prost Timestamp を生成します。
+///
+/// # 引数
+/// * `seconds` - UNIX エポック秒
+///
+/// # 戻り値
+/// `Some(Timestamp)`
+///
+/// # 注意点
+/// テスト専用ヘルパーです。
+fn make_ts(seconds: i64) -> Option<prost_types::Timestamp> {
+    Some(prost_types::Timestamp { seconds, nanos: 0 })
+}
+
+/// [pack_effective_perms] C# Host と同一のビット形式で実効権限と POSIX モードをパックします。
+///
+/// # 引数
+/// * `is_dir` - ディレクトリの場合は `true`
+/// * `mask` - 実効権限ビットマスク（下位 6 ビット）
+///
+/// # 戻り値
+/// パック済み `display_permissions` 値
+///
+/// # 注意点
+/// テスト専用ヘルパーです。
+fn pack_effective_perms(is_dir: bool, mask: u32) -> u32 {
+    let can_write = (mask & 4) != 0;
+    let can_del = (mask & 8) != 0;
+    let can_mkdir = (mask & 32) != 0;
+    let writable = if is_dir {
+        can_write || can_mkdir || can_del
+    } else {
+        can_write || can_del
+    };
+    let posix = if is_dir {
+        if writable {
+            0o755
+        } else {
+            0o555
+        }
+    } else if writable {
+        0o644
+    } else {
+        0o444
+    };
+    0x8000_0000 | ((mask & 0x3F) << 16) | posix
+}
+
+/// [test_mlsd_file_and_dir_writable_and_readonly] MLSD/MLST ファクト（type/size/modify/perm/UNIX.mode/owner/group）と権限差を検証します。
+///
+/// # 注意点
+/// 特になし。
+#[test]
+fn test_mlsd_file_and_dir_writable_and_readonly() {
+    // 2026-12-06T05:30:15Z
+    let ts_2026_12_06 = 1_796_535_015;
+    let full_mask = 1 | 2 | 4 | 8 | 16 | 32;
+    let ro_mask = 1 | 2;
+
+    let file_entry = VfsEntry {
+        name: String::from("sample.rar"),
+        virtual_path: String::from("/sample.rar"),
+        is_directory: false,
+        size_bytes: 329_836_349,
+        modified_at: make_ts(ts_2026_12_06),
+        display_permissions: pack_effective_perms(false, full_mask),
+        owner_name: String::from("alice"),
+        group_name: String::from("ftp"),
+    };
+    assert_eq!(
+        format_mlsx_entry(&file_entry, None, None),
+        "type=file;size=329836349;modify=20261206053015;perm=adfrw;UNIX.mode=0644;UNIX.owner=alice;UNIX.group=ftp; sample.rar"
+    );
+
+    let dir_entry = VfsEntry {
+        name: String::from("incoming"),
+        virtual_path: String::from("/incoming"),
+        is_directory: true,
+        size_bytes: 0,
+        modified_at: make_ts(ts_2026_12_06),
+        display_permissions: pack_effective_perms(true, full_mask),
+        owner_name: String::from("alice"),
+        group_name: String::from("ftp"),
+    };
+    assert_eq!(
+        format_mlsx_entry(&dir_entry, None, None),
+        "type=dir;modify=20261206053015;perm=cdeflmp;UNIX.mode=0755;UNIX.owner=alice;UNIX.group=ftp; incoming"
+    );
+
+    // 読み取り専用 VFS (ファイル・ディレクトリ) とタイムスタンプ/所有者フォールバック検証
+    let ro_file = VfsEntry {
+        name: String::from("readme.txt"),
+        virtual_path: String::from("/readme.txt"),
+        is_directory: false,
+        size_bytes: 128,
+        modified_at: None,
+        display_permissions: pack_effective_perms(false, ro_mask),
+        owner_name: String::new(),
+        group_name: String::new(),
+    };
+    assert_eq!(
+        format_mlsx_entry(&ro_file, Some("bob"), Some("staff")),
+        "type=file;size=128;modify=19700101000000;perm=r;UNIX.mode=0444;UNIX.owner=bob;UNIX.group=staff; readme.txt"
+    );
+
+    let ro_dir = VfsEntry {
+        name: String::from("readonly"),
+        virtual_path: String::from("/readonly"),
+        is_directory: true,
+        size_bytes: 0,
+        modified_at: make_ts(ts_2026_12_06),
+        display_permissions: pack_effective_perms(true, ro_mask),
+        owner_name: String::new(),
+        group_name: String::new(),
+    };
+    assert_eq!(
+        format_mlsx_entry(&ro_dir, None, None),
+        "type=dir;modify=20261206053015;perm=el;UNIX.mode=0555;UNIX.owner=jinrai;UNIX.group=ftp; readonly"
+    );
+
+    let cur_dir = VfsEntry {
+        name: String::from("."),
+        virtual_path: String::from("/"),
+        is_directory: true,
+        size_bytes: 0,
+        modified_at: make_ts(ts_2026_12_06),
+        display_permissions: pack_effective_perms(true, ro_mask),
+        owner_name: String::from("alice"),
+        group_name: String::from("ftp"),
+    };
+    assert!(format_mlsx_entry(&cur_dir, None, None).starts_with("type=cdir;"));
+}
+
+/// [test_unix_list_format_recent_and_old_dates_and_modes] UNIX ls -l 互換出力の 6 ヶ月以内/超日付表記および権限文字列を検証します。
+///
+/// # 注意点
+/// 特になし。
+#[test]
+fn test_unix_list_format_recent_and_old_dates_and_modes() {
+    let ts_2026_12_06 = 1_796_535_015; // 2026-12-06 05:30:15 UTC
+    let now_2026_12_06_later = ts_2026_12_06 + 3_600;
+    let full_mask = 1 | 2 | 4 | 8 | 16 | 32;
+    let ro_mask = 1 | 2;
+
+    let file_entry = VfsEntry {
+        name: String::from("sample.rar"),
+        virtual_path: String::from("/sample.rar"),
+        is_directory: false,
+        size_bytes: 329_836_349,
+        modified_at: make_ts(ts_2026_12_06),
+        display_permissions: pack_effective_perms(false, full_mask),
+        owner_name: String::from("alice"),
+        group_name: String::from("ftp"),
+    };
+    assert_eq!(
+        format_unix_list_entry_at(&file_entry, None, None, now_2026_12_06_later),
+        "-rw-r--r-- 1 alice ftp 329836349 Dec 06 05:30 sample.rar"
+    );
+
+    // 6 ヶ月以上前 (2024-12-06 05:30:15 UTC = 1733463015)
+    let ts_2024_12_06 = 1_733_463_015;
+    let old_dir = VfsEntry {
+        name: String::from("archive"),
+        virtual_path: String::from("/archive"),
+        is_directory: true,
+        size_bytes: 0,
+        modified_at: make_ts(ts_2024_12_06),
+        display_permissions: pack_effective_perms(true, ro_mask),
+        owner_name: String::from("alice"),
+        group_name: String::from("ftp"),
+    };
+    assert_eq!(
+        format_unix_list_entry_at(&old_dir, None, None, now_2026_12_06_later),
+        "dr-xr-xr-x 1 alice ftp 0 Dec 06  2024 archive"
+    );
+
+    let rw_dir = VfsEntry {
+        display_permissions: pack_effective_perms(true, full_mask),
+        modified_at: make_ts(ts_2026_12_06),
+        ..old_dir
+    };
+    assert!(
+        format_unix_list_entry_at(&rw_dir, None, None, now_2026_12_06_later)
+            .starts_with("drwxr-xr-x 1 alice ftp 0 Dec 06 05:30 archive")
+    );
+
+    let ro_file = VfsEntry {
+        display_permissions: pack_effective_perms(false, ro_mask),
+        ..file_entry
+    };
+    assert!(
+        format_unix_list_entry_at(&ro_file, None, None, now_2026_12_06_later)
+            .starts_with("-r--r--r-- 1 alice ftp 329836349 Dec 06 05:30 sample.rar")
+    );
+}
+
+/// [test_feat_response_declares_mlst_facts] FEAT 応答内の MLST ファクト宣言行が RFC 3659 出力仕様と一致することを検証します。
+///
+/// # 注意点
+/// 特になし。
+#[test]
+fn test_feat_response_declares_mlst_facts() {
+    let feat = build_feat_response();
+    assert!(
+        feat.contains(" MLST type*;size*;modify*;perm*;UNIX.mode*;UNIX.owner*;UNIX.group*;\r\n")
+    );
+    assert!(feat.ends_with("211 End\r\n"));
+}

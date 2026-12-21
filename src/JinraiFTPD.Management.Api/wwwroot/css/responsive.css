@@ -1,0 +1,764 @@
+/* ============================================================================
+ * ファイル名 : responsive.css
+ * 機能概要   : Web 管理 UI のモバイル／タブレット対応共通基盤（ブレークポイント・ドロワーナビ・タッチ最適化・横はみ出し防止）
+ * 作成者     : momo-i
+ * 作成日     : 2026-12-21
+ * 更新日     : 2026-12-21
+ * ============================================================================ */
+
+/* デスクトップ (> 1024px) ではモバイル専用 UI 要素を非表示にし既存レイアウトを 100% 維持する */
+.mobile-topbar { display: none; }
+.mobile-nav-backdrop { display: none; }
+.mobile-nav-close-btn { display: none; }
+.dash-client-meta { display: none; }
+.dash-client-mobile-kick { display: none; }
+
+/* タブレット / 狭幅 PC (<= 1024px): モバイルヘッダー・オフキャンバスドロワー・全幅メイン領域 */
+@media (max-width: 1024px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  body.mobile-nav-open {
+    overflow: hidden;
+  }
+
+  header {
+    display: none;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px));
+    min-height: 52px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .mobile-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+    background: #0f172a;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .mobile-page-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-topbar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex: 0 0 auto;
+    min-width: 44px;
+  }
+
+  .mobile-user-status {
+    font-size: 12px;
+    color: var(--muted);
+    max-width: 110px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .shell {
+    display: block;
+    overflow: visible;
+    width: 100%;
+    min-width: 0;
+  }
+
+  nav#sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 90;
+    width: min(290px, 84vw);
+    max-width: 100vw;
+    box-sizing: border-box;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(20px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
+  }
+
+  nav#sidebar.mobile-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-brand-row {
+    justify-content: space-between;
+  }
+
+  .mobile-nav-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 40px !important;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: center !important;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .mobile-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: rgba(2, 6, 23, 0.65);
+    backdrop-filter: blur(1px);
+  }
+
+  .mobile-nav-backdrop.hidden {
+    display: none !important;
+  }
+
+  main {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: visible;
+    box-sizing: border-box;
+    padding: 14px calc(14px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+  }
+
+  .card,
+  .screen {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  code {
+    overflow-wrap: anywhere;
+  }
+
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .sticky-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .disconnect-overlay {
+    top: 0;
+  }
+
+  /* 監視・即応系画面 (タブレット <= 1024px) */
+  .dash-split-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .dash-browser-pane,
+  .dash-inspector-pane {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  #traffic-chart-canvas {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .dash-traffic-metrics {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px !important;
+    width: 100%;
+  }
+
+  .dash-traffic-metrics > strong {
+    grid-column: 1 / -1;
+  }
+
+  .maint-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* モバイル (スマートフォン標準 <= 768px): タッチ最適化・iOS ズーム防止・ログイン/モーダル/テーブル安全化 */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 44px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-width: 18px;
+    min-height: 18px;
+  }
+
+  button,
+  .cert-tab-btn,
+  .acme-submode-btn,
+  nav#sidebar button,
+  .sidebar-submenu-item {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  label:has(input[type="checkbox"]),
+  label:has(input[type="radio"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+  }
+
+  /* ログイン画面 & Passkey UI */
+  #SCR-003 {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  #login-form,
+  #totp-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #login-form input,
+  #login-form button,
+  #totp-form input,
+  #totp-form button,
+  #btn-passkey-login,
+  #btn-passkey-mfa {
+    width: 100%;
+    margin: 0;
+  }
+
+  /* モーダル・ダイアログ・オーバーレイ・通知バナー */
+  .modal-backdrop {
+    padding: 12px;
+    box-sizing: border-box;
+  }
+
+  .modal-box,
+  .modal-box.wide {
+    width: calc(100vw - 24px) !important;
+    max-width: 100%;
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px;
+    box-sizing: border-box;
+  }
+
+  .modal-footer {
+    flex-wrap: wrap;
+  }
+
+  .modal-footer button {
+    flex: 1 1 auto;
+  }
+
+  .server-restart-overlay {
+    padding: 14px;
+    box-sizing: border-box;
+  }
+
+  .server-restart-overlay > div,
+  .disconnect-card {
+    width: 100%;
+    max-width: calc(100vw - 28px);
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  .tls-reload-banner,
+  .global-maintenance-banner,
+  .bk-res-server-banner,
+  .cert-reload-inline-msg {
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  /* テーブル共通の安全横スクロール */
+  main table:not(.sticky-table-wrap table) {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+
+  /* タブ・ウィザード折り返し */
+  .cert-tab-bar,
+  .acme-submode-tabs {
+    flex-wrap: wrap;
+  }
+
+  .acme-wizard-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .acme-choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .path-input-row {
+    flex-wrap: wrap;
+  }
+
+  .action-bar button {
+    flex: 1 1 auto;
+  }
+
+  /* 再利用可能なカード型テーブル (.mobile-card-table) */
+  .sticky-table-wrap:has(> table.mobile-card-table) {
+    max-height: none;
+    overflow: visible;
+    border: none;
+  }
+
+  table.mobile-card-table {
+    display: block;
+    width: 100%;
+    border-collapse: separate;
+    overflow: visible;
+  }
+
+  table.mobile-card-table thead {
+    display: none;
+  }
+
+  table.mobile-card-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+  }
+
+  table.mobile-card-table tr {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: rgba(15, 23, 42, 0.72);
+  }
+
+  table.mobile-card-table tr.selected {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.14);
+  }
+
+  table.mobile-card-table td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 5px 0;
+    border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  table.mobile-card-table td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  table.mobile-card-table td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+
+  table.mobile-card-table td[colspan] {
+    align-items: center;
+    text-align: center;
+    border-bottom: none;
+    padding: 10px 4px;
+  }
+
+  table.mobile-card-table td[colspan]::before {
+    display: none;
+    content: none;
+  }
+
+  table.mobile-card-table td button {
+    margin-top: 4px;
+  }
+
+  /* ダッシュボード・トラフィック・接続中セッション */
+  .dash-control-bar {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .dash-control-bar > label,
+  .dash-control-bar > select,
+  .dash-control-bar > button {
+    margin-left: 0 !important;
+    width: 100%;
+  }
+
+  .dash-control-bar > label > select {
+    width: 100%;
+    margin-top: 4px !important;
+  }
+
+  #dash-live-log {
+    height: 190px !important;
+  }
+
+  #dash-live-log > div {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+  }
+
+  .dash-traffic-header {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .dash-traffic-controls {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  .dash-traffic-controls > label,
+  .dash-traffic-controls > select,
+  .dash-traffic-controls > button {
+    width: 100%;
+    margin: 0 !important;
+  }
+
+  .dash-traffic-controls > label > select {
+    width: 100%;
+    margin-top: 4px !important;
+  }
+
+  #traffic-chart-wrap {
+    height: 176px !important;
+  }
+
+  .dash-traffic-legend {
+    flex-wrap: wrap;
+    gap: 8px 14px !important;
+  }
+
+  .dash-browser-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #btn-dash-kick {
+    width: 100%;
+    padding: 10px 14px !important;
+    font-size: 13px !important;
+    margin-top: 4px;
+  }
+
+  #dash-tree {
+    min-height: 120px !important;
+    max-height: none !important;
+  }
+
+  .dash-tree-client {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px !important;
+    margin: 6px 0 !important;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .dash-client-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .dash-client-mobile-kick {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-start;
+    margin-top: 6px;
+    padding: 8px 14px !important;
+    font-size: 13px !important;
+  }
+
+  .dash-service-cmd-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  #dash-service-install-cmd {
+    min-width: 0 !important;
+    width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  #btn-copy-service-cmd {
+    width: 100%;
+  }
+
+  /* メンテナンスモード・再起動・停止 */
+  .maint-header-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .maint-summary-grid > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    border: 1px solid rgba(51, 65, 85, 0.55);
+    border-radius: 6px;
+  }
+
+  .maint-actions-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  #maint-shutdown-timeout {
+    width: 100% !important;
+  }
+
+  .maint-action-buttons,
+  .maint-confirm-actions {
+    flex-direction: column;
+    gap: 10px !important;
+  }
+
+  .maint-action-buttons > button,
+  .maint-confirm-actions > button {
+    width: 100%;
+    margin: 0 !important;
+  }
+
+  #server-restart-overlay > div {
+    padding: 18px 16px !important;
+  }
+
+  #server-restart-elapsed {
+    font-size: 14px !important;
+    font-weight: 600;
+    color: #fde68a;
+  }
+
+  #server-restart-reload-btn {
+    width: 100%;
+  }
+
+  /* IP ブロック */
+  #scr040-sec-9 input[type="number"],
+  #s-ipblock-whitelist {
+    width: 100% !important;
+  }
+
+  .ipblock-list-header,
+  .ipblock-confirm-actions,
+  .ipblock-add-form {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .ipblock-add-form > label,
+  .ipblock-add-form input,
+  .ipblock-add-form > button,
+  .ipblock-confirm-actions > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* 監査ログ・ログエクスポート */
+  .audit-header-row,
+  .log-files-header {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .audit-header-row > div {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .audit-header-row button,
+  .log-files-header button {
+    width: 100%;
+  }
+
+  .audit-filter-row,
+  .audit-export-form {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .audit-filter-row > span.muted:not(#audit-count-label),
+  .audit-export-form > span.muted {
+    display: none;
+  }
+
+  .audit-filter-row > label,
+  .audit-filter-row input,
+  .audit-filter-row select,
+  .audit-filter-row > button,
+  .audit-export-form > label,
+  .audit-export-form input,
+  .audit-export-form select,
+  .audit-export-form > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+
+  #audit-count-label {
+    margin-left: 0 !important;
+    text-align: right;
+  }
+
+  .audit-pagination-bar {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+  }
+
+  #audit-pagination-info {
+    grid-column: 1 / -1;
+    order: -1;
+    text-align: center;
+  }
+
+  #btn-audit-prev,
+  #btn-audit-next {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  #audit-detail-meta {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* 小型スマートフォン (<= 480px) */
+@media (max-width: 480px) {
+  .mobile-user-status {
+    display: none;
+  }
+
+  main {
+    padding: 10px calc(10px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+  }
+
+  .card {
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  .modal-box,
+  .modal-box.wide {
+    padding: 12px;
+  }
+
+  .modal-footer button {
+    width: 100%;
+  }
+
+  .acme-wizard-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .acme-wiz-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .dash-traffic-metrics,
+  .dash-traffic-controls,
+  .maint-summary-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+

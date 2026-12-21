@@ -1,0 +1,47 @@
+/* ============================================================================
+ * ファイル名 : components.css
+ * 機能概要   : Web 管理 UI の共通コンポーネント（カード・フォーム・ボタン・テーブル・モーダル・バナー等）スタイル
+ * 作成者     : momo-i
+ * 作成日     : 2026-12-21
+ * 更新日     : 2026-12-21
+ * ============================================================================ */
+
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+.danger-box { border: 2px solid var(--danger); background: rgba(239,68,68,0.12); padding: 12px; border-radius: 6px; margin-bottom: 12px; }
+input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin: 4px 4px 4px 0; }
+button.primary { background: var(--accent); color: #0f172a; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-right: 6px; }
+button.small { background: #334155; color: var(--text); border: none; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+button.danger { background: var(--danger); color: #fff; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+th { background: #0f172a; color: var(--muted); }
+.sticky-table-wrap { max-height: 58vh; overflow-y: auto; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); margin-top: 10px; }
+.sticky-table-wrap.compact { max-height: 40vh; }
+.sticky-table-wrap table { margin-top: 0; border-collapse: separate; border-spacing: 0; }
+.sticky-table-wrap th, .sticky-table-wrap td { border: none; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.sticky-table-wrap th:last-child, .sticky-table-wrap td:last-child { border-right: none; }
+.sticky-table-wrap tbody tr:last-child td { border-bottom: none; }
+.sticky-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: #0f172a; color: var(--muted); box-shadow: inset 0 -1px 0 var(--border); }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--accent); }
+.action-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.78); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.modal-backdrop.hidden { display: none; }
+.modal-box { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 18px; width: 760px; max-width: 95vw; max-height: 90vh; overflow-y: auto; }
+.modal-box.wide { width: 960px; }
+.modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+.health-badge { display: inline-block; padding: 2px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+.health-ok { background: rgba(34,197,94,0.18); border: 1px solid #22c55e; color: #86efac; }
+.health-warn { background: rgba(245,158,11,0.18); border: 1px solid #f59e0b; color: #fde68a; }
+.health-error { background: rgba(239,68,68,0.22); border: 1px solid #ef4444; color: #fecaca; }
+.path-input-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.path-input-row input { flex: 1; margin: 0; }
+.tls-reload-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: rgba(2,132,199,0.24); border-bottom: 2px solid #38bdf8; color: #e0f2fe; padding: 10px 18px; font-size: 13px; }
+.tls-reload-banner.hidden { display: none !important; }
+.global-maintenance-banner { margin-bottom: 12px; padding: 10px 14px; border: 1px solid #f59e0b; border-radius: 8px; background: rgba(120,53,15,0.45); color: #fde68a; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.global-maintenance-banner.hidden { display: none !important; }
+.disconnect-overlay { position: fixed; top: 48px; left: 0; right: 0; bottom: 0; z-index: 250; background: rgba(15,23,42,0.86); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.disconnect-overlay.hidden { display: none; }
+.disconnect-card { background: var(--panel); border: 2px solid var(--danger); border-radius: 10px; padding: 22px 26px; max-width: 520px; width: 100%; box-shadow: 0 20px 50px rgba(0,0,0,0.55); text-align: center; }
+

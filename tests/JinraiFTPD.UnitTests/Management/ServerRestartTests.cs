@@ -3,7 +3,7 @@
 // 機能概要   : インプロセス・ホスト再起動ループ、再起動管理 API、Web UI・Desktop 再起動／自動復帰ポーリングの総合テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-20
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Net;
@@ -256,23 +256,22 @@ public sealed class ServerRestartTests : IDisposable
     [Fact]
     public void UT_RESTART_003_WebUiIndexHtml_ContainsRestartButtonsOverlayAndBootIdPolling()
     {
-        string indexPath = FindRepoFile("src", "JinraiFTPD.Management.Api", "wwwroot", "index.html");
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        string source = WebUiTestAssetLoader.LoadCombinedWebUiSource();
 
-        html.Should().Contain("/api/v1/maintenance/restart");
-        html.Should().Contain("id=\"btn-modules-restart-now\"");
-        html.Should().Contain("id=\"modules-restart-confirm-box\"");
-        html.Should().Contain("今すぐサーバーを再起動");
-        html.Should().Contain("メンテナンスモード &amp; サーバー再起動 / 停止");
-        html.Should().Contain("id=\"btn-maint-restart\"");
-        html.Should().Contain("id=\"maint-restart-confirm-box\"");
-        html.Should().Contain("サーバーを安全に再起動");
-        html.Should().Contain("サーバーを安全に停止(プロセス終了)");
-        html.Should().Contain("id=\"server-restart-overlay\"");
-        html.Should().Contain("async function initiateServerRestart(");
-        html.Should().Contain("preRestartBootId");
-        html.Should().Contain("サーバーの再起動が完了しました。");
-        html.Should().Contain("再起動の完了確認がタイムアウトしました。");
+        source.Should().Contain("/api/v1/maintenance/restart");
+        source.Should().Contain("id=\"btn-modules-restart-now\"");
+        source.Should().Contain("id=\"modules-restart-confirm-box\"");
+        source.Should().Contain("今すぐサーバーを再起動");
+        source.Should().Contain("メンテナンスモード &amp; サーバー再起動 / 停止");
+        source.Should().Contain("id=\"btn-maint-restart\"");
+        source.Should().Contain("id=\"maint-restart-confirm-box\"");
+        source.Should().Contain("サーバーを安全に再起動");
+        source.Should().Contain("サーバーを安全に停止(プロセス終了)");
+        source.Should().Contain("id=\"server-restart-overlay\"");
+        source.Should().Contain("async function initiateServerRestart(");
+        source.Should().Contain("preRestartBootId");
+        source.Should().Contain("サーバーの再起動が完了しました。");
+        source.Should().Contain("再起動の完了確認がタイムアウトしました。");
     }
 
     /// <summary>
@@ -464,22 +463,6 @@ public sealed class ServerRestartTests : IDisposable
         {
             Directory.Delete(_tempRoot, recursive: true);
         }
-    }
-
-    private static string FindRepoFile(params string[] relativeParts)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "JinraiFTPD.slnx")))
-            {
-                return Path.Combine([dir.FullName, .. relativeParts]);
-            }
-
-            dir = dir.Parent;
-        }
-
-        return Path.GetFullPath(Path.Combine([Directory.GetCurrentDirectory(), .. relativeParts]));
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder)

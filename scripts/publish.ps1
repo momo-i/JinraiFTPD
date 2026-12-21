@@ -27,7 +27,6 @@ $ArtifactsDir = Join-Path $RepoRoot "artifacts"
 $RustDir = Join-Path $RepoRoot "rust\jinraiftpd-engine"
 $HostProj = Join-Path $RepoRoot "src\JinraiFTPD.Host\JinraiFTPD.Host.csproj"
 $DesktopProj = Join-Path $RepoRoot "src\JinraiFTPD.Desktop\JinraiFTPD.Desktop.csproj"
-$WwwRootSrc = Join-Path $RepoRoot "src\JinraiFTPD.Management.Api\wwwroot"
 $ProdSettingsExample = Join-Path $RepoRoot "deploy\appsettings.Production.json.example"
 
 function Invoke-Checked {
@@ -106,11 +105,10 @@ foreach ($rid in $TargetRids) {
     }
     Copy-Item -Force $rustBin (Join-Path $serverStage "jinraiftpd-engine$exeExt")
 
-    # Ensure wwwroot and production config template are included
-    if (Test-Path $WwwRootSrc) {
-        $wwwDest = Join-Path $serverStage "wwwroot"
-        New-Item -ItemType Directory -Force -Path $wwwDest | Out-Null
-        Copy-Item -Recurse -Force (Join-Path $WwwRootSrc "*") $wwwDest
+    # wwwroot is embedded inside JinraiFTPD.Host; reject unexpected external wwwroot output
+    $unexpectedWwwRoot = Join-Path $serverStage "wwwroot"
+    if (Test-Path -LiteralPath $unexpectedWwwRoot) {
+        throw "Unexpected external wwwroot directory found in server staging output: $unexpectedWwwRoot"
     }
     Copy-Item -Force $ProdSettingsExample (Join-Path $serverStage "appsettings.Production.json.example")
 

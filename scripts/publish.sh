@@ -46,7 +46,6 @@ ARTIFACTS_DIR="$REPO_ROOT/artifacts"
 RUST_DIR="$REPO_ROOT/rust/jinraiftpd-engine"
 HOST_PROJ="$REPO_ROOT/src/JinraiFTPD.Host/JinraiFTPD.Host.csproj"
 DESKTOP_PROJ="$REPO_ROOT/src/JinraiFTPD.Desktop/JinraiFTPD.Desktop.csproj"
-WWWROOT_SRC="$REPO_ROOT/src/JinraiFTPD.Management.Api/wwwroot"
 PROD_SETTINGS="$REPO_ROOT/deploy/appsettings.Production.json.example"
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
@@ -91,9 +90,10 @@ for rid in "${TARGET_RIDS[@]}"; do
   cp "$RUST_DIR/target/$RUST_TRIPLE/release/jinraiftpd-engine" "$SERVER_STAGE/jinraiftpd-engine"
   chmod 0755 "$SERVER_STAGE/JinraiFTPD.Host" "$SERVER_STAGE/jinraiftpd-engine"
 
-  if [[ -d "$WWWROOT_SRC" ]]; then
-    mkdir -p "$SERVER_STAGE/wwwroot"
-    cp -r "$WWWROOT_SRC/." "$SERVER_STAGE/wwwroot/"
+  # wwwroot is embedded inside JinraiFTPD.Host; reject unexpected external wwwroot output
+  if [[ -d "$SERVER_STAGE/wwwroot" ]]; then
+    echo "Unexpected external wwwroot directory found in server staging output: $SERVER_STAGE/wwwroot" >&2
+    exit 1
   fi
   cp "$PROD_SETTINGS" "$SERVER_STAGE/appsettings.Production.json.example"
 

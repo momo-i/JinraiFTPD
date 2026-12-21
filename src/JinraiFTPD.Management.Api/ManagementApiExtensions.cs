@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using FluentValidation;
@@ -21,6 +21,7 @@ using JinraiFTPD.Management.Api.Endpoints;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
+using JinraiFTPD.Management.Api.StaticAssets;
 using JinraiFTPD.Management.Api.Validation;
 using JinraiFTPD.Storage.Abstractions;
 using JinraiFTPD.Storage.Local;
@@ -132,7 +133,9 @@ public static class ManagementApiExtensions
                 : Results.NotFound();
         });
         app.UseWebSockets();
-        IFileProvider webRootProvider = CreateHybridWebRootFileProvider(app.Environment.WebRootPath);
+        IFileProvider webRootProvider = CreateWebRootFileProvider(
+            app.Environment.IsDevelopment(),
+            app.Environment.WebRootPath);
         app.UseDefaultFiles(new DefaultFilesOptions
         {
             FileProvider = webRootProvider,
@@ -140,6 +143,12 @@ public static class ManagementApiExtensions
         app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = webRootProvider,
+            OnPrepareResponse = ctx =>
+            {
+                IHeaderDictionary headers = ctx.Context.Response.Headers;
+                headers["Cache-Control"] = "no-cache";
+                headers["X-Content-Type-Options"] = "nosniff";
+            },
         });
         app.UseMiddleware<AdminAuthMiddleware>();
 
@@ -150,17 +159,19 @@ public static class ManagementApiExtensions
     }
 
     /// <summary>
-    /// [CreateHybridWebRootFileProvider] 物理 <c>wwwroot</c> ディレクトリを優先し、存在しないファイルまたは単一実行ファイル起動時は埋め込みリソースから配信するハイブリッド <see cref="IFileProvider"/> を生成します。
+    /// [CreateWebRootFileProvider] 実行環境に応じた <c>wwwroot</c> 静的ファイルプロバイダを生成します。
+    /// Production（既定）ではアセンブリ埋め込みリソースのみを使用し、Development かつ物理 <c>wwwroot</c> 存在時のみ物理優先・埋め込みフォールバック構成を返します。
     /// </summary>
+    /// <param name="isDevelopment">開発環境（<c>Development</c>）で実行中の場合は <c>true</c>。</param>
     /// <param name="physicalWebRootPath">物理 <c>wwwroot</c> ディレクトリパス（未存在または null 可）。</param>
-    /// <returns>物理優先・埋め込みフォールバック構成の <see cref="IFileProvider"/>。</returns>
+    /// <returns>構成済みの <see cref="IFileProvider"/>。</returns>
     /// <remarks>
-    /// 注意点：物理ディレクトリが存在しない場合も、アセンブリ埋め込みの <c>wwwroot</c> マニフェストから安全にフォールバック配信します。
+    /// 注意点：本番環境では外部 <c>wwwroot</c> フォルダを意図的に無視し、バイナリ埋め込みアセットのみを配信します。
     /// </remarks>
-    public static IFileProvider CreateHybridWebRootFileProvider(string? physicalWebRootPath)
+    public static IFileProvider CreateWebRootFileProvider(bool isDevelopment, string? physicalWebRootPath)
     {
-        var embeddedProvider = new ManifestEmbeddedFileProvider(typeof(ManagementApiExtensions).Assembly, "wwwroot");
-        if (!string.IsNullOrWhiteSpace(physicalWebRootPath) && Directory.Exists(physicalWebRootPath))
+        var embeddedProvider = new EmbeddedWebRootFileProvider(typeof(ManagementApiExtensions).Assembly);
+        if (isDevelopment && !string.IsNullOrWhiteSpace(physicalWebRootPath) && Directory.Exists(physicalWebRootPath))
         {
             return new CompositeFileProvider(new PhysicalFileProvider(physicalWebRootPath), embeddedProvider);
         }
