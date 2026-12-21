@@ -385,8 +385,13 @@ pub async fn execute_upload(
     let write_resp = match write_outcome {
         Ok(resp) => resp,
         Err(write_err) => {
-            abort_write_safely(ipc, &write_handle, &ctx.session_token, "WriteFile RPC failed")
-                .await;
+            abort_write_safely(
+                ipc,
+                &write_handle,
+                &ctx.session_token,
+                "WriteFile RPC failed",
+            )
+            .await;
             return Err(write_err);
         }
     };
@@ -421,8 +426,13 @@ pub async fn execute_upload(
     {
         Ok(resp) => resp.into_inner(),
         Err(e) => {
-            abort_write_safely(ipc, &write_handle, &ctx.session_token, "CommitWrite RPC failed")
-                .await;
+            abort_write_safely(
+                ipc,
+                &write_handle,
+                &ctx.session_token,
+                "CommitWrite RPC failed",
+            )
+            .await;
             return Err(TransferError::Ipc(e.to_string()));
         }
     };
@@ -736,8 +746,10 @@ mod tests {
 
     async fn start_mock_ipc(
         mock: MockEngineControl,
-    ) -> Result<(IpcClient, oneshot::Sender<()>, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>>
-    {
+    ) -> Result<
+        (IpcClient, oneshot::Sender<()>, tokio::task::JoinHandle<()>),
+        Box<dyn std::error::Error>,
+    > {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
