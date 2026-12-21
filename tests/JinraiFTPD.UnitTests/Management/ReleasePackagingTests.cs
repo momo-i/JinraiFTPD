@@ -363,7 +363,7 @@ public sealed class ReleasePackagingTests
     /// <summary>
     /// [UT_REL_005_Installer_HandlesExistingStoppedServiceSafely]
     /// <c>installer/jinraiftpd.iss</c> が UTF-8(BOM なし)を維持しつつ、既存停止中 Windows サービスに対する
-    /// 状態判定ヘルパー・追加タスク状態補足・完了画面案内文とレイアウト調整・既定 OFF の任意開始チェックボックスを備えていることを検証します。
+    /// 状態判定ヘルパー・追加タスク状態補足・完了画面案内文とレイアウト調整・既定 OFF かつ <c>runascurrentuser</c> 付きの任意開始チェックボックスを備えていることを検証します。
     /// </summary>
     [Fact]
     public void UT_REL_005_Installer_HandlesExistingStoppedServiceSafely()
@@ -407,13 +407,26 @@ public sealed class ReleasePackagingTests
         string? startExistingLine = lines.SingleOrDefault(l =>
             l.Contains("Description: \"{cm:StartExistingServiceDesc}\"", StringComparison.Ordinal));
         startExistingLine.Should().NotBeNull("[Run] セクションに既存停止中サービス開始エントリが存在する必要があります");
-        startExistingLine!.Should().Contain("Filename: \"{sys}\\sc.exe\"");
-        startExistingLine.Should().Contain("Parameters: \"start \"\"JinraiFTPD\"\"\"");
+        startExistingLine!.Should().Contain("Filename: \"{app}\\JinraiFTPD.Host.exe\"");
+        startExistingLine.Should().Contain("Parameters: \"service start\"");
         startExistingLine.Should().Contain("Check: IsExistingServiceStopped");
         startExistingLine.Should().Contain("postinstall");
         startExistingLine.Should().Contain("unchecked");
         startExistingLine.Should().Contain("skipifsilent");
         startExistingLine.Should().Contain("runhidden");
+        startExistingLine.Should().Contain("runascurrentuser");
+        startExistingLine.Should().Contain("waituntilterminated");
+
+        // 5) ブラウザおよびデスクトップ管理アプリ起動は通常ユーザー権限のまま維持すること
+        string? launchWebUiLine = lines.SingleOrDefault(l =>
+            l.Contains("Description: \"{cm:LaunchWebUiDesc}\"", StringComparison.Ordinal));
+        launchWebUiLine.Should().NotBeNull();
+        launchWebUiLine!.Should().NotContain("runascurrentuser");
+
+        string? launchDesktopLine = lines.SingleOrDefault(l =>
+            l.Contains("Description: \"{cm:LaunchDesktopDesc}\"", StringComparison.Ordinal));
+        launchDesktopLine.Should().NotBeNull();
+        launchDesktopLine!.Should().NotContain("runascurrentuser");
     }
 
     /// <summary>

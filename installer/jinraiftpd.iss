@@ -136,7 +136,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""J
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Passive"""; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport={code:GetFirewallPasvRange}"; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{code:GetWebUiUrl}"; Description: "{cm:LaunchWebUiDesc}"; Check: ShouldShowOpenWebUi; Flags: postinstall shellexec skipifsilent
-Filename: "{sys}\sc.exe"; Parameters: "start ""JinraiFTPD"""; Description: "{cm:StartExistingServiceDesc}"; Check: IsExistingServiceStopped; Flags: postinstall unchecked skipifsilent runhidden
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Description: "{cm:StartExistingServiceDesc}"; Check: IsExistingServiceStopped; Flags: postinstall unchecked skipifsilent runhidden runascurrentuser waituntilterminated
 Filename: "{app}\JinraiFTPD.Desktop.exe"; Description: "{cm:LaunchDesktopDesc}"; Components: desktop; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
