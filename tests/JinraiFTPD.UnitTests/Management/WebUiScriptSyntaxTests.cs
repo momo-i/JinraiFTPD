@@ -401,7 +401,7 @@ public sealed class WebUiScriptSyntaxTests
         Regex.IsMatch(html, @"<style\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Should().BeFalse("index.html に <style> 開始タグが残ってはいけません");
         WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html)
-            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css");
+            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css", "css/responsive.css");
         WebUiTestAssetLoader.ExtractInlineScriptBlocks(html)
             .Should().BeEmpty("index.html にインライン <script> ブロックを残してはいけません");
         Regex.Matches(html, @"<script\b(?![^>]*\bsrc\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
@@ -453,6 +453,50 @@ public sealed class WebUiScriptSyntaxTests
             embedded.GetFileInfo(asset.RelativePath).Exists
                 .Should().BeTrue($"wwwroot 配下の '{asset.RelativePath}' が埋め込みリソースに含まれる必要があります");
         }
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_MOBILE_001_ResponsiveCssAndMobileDrawerFoundationArePresent]
+    /// <c>index.html</c>・<c>wwwroot/css/responsive.css</c>・JS にモバイル共通基盤（viewport / ドロワーナビ / ブレークポイント /
+    /// タッチ領域 44px / iOS 自動ズーム防止 16px / 横スクロール安全化）が正しく定義されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MOBILE_001_ResponsiveCssAndMobileDrawerFoundationArePresent()
+    {
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string allJs = WebUiTestAssetLoader.LoadAllJs();
+        string responsiveCssPath = Path.Combine(WebUiTestAssetLoader.FindWebRootDirectory(), "css", "responsive.css");
+        File.Exists(responsiveCssPath).Should().BeTrue();
+        string responsiveCss = File.ReadAllText(responsiveCssPath, Encoding.UTF8);
+
+        // viewport 設定（ピンチズーム禁止なし）およびモバイルナビ必須要素
+        html.Should().Contain("width=device-width, initial-scale=1.0, viewport-fit=cover");
+        html.Should().NotContain("user-scalable=no");
+        html.Should().Contain("id=\"mobile-topbar\"");
+        html.Should().Contain("id=\"mobile-menu-btn\"");
+        html.Should().Contain("aria-controls=\"sidebar\"");
+        html.Should().Contain("aria-expanded=\"false\"");
+        html.Should().Contain("aria-label=\"メニューを開く\"");
+        html.Should().Contain("id=\"mobile-page-title\"");
+        html.Should().Contain("id=\"mobile-nav-backdrop\"");
+        html.Should().Contain("id=\"mobile-nav-close-btn\"");
+
+        // responsive.css のブレークポイント・ドロワー・タッチ最適化・iOS ズーム防止
+        responsiveCss.Should().Contain("@media (max-width: 1024px)");
+        responsiveCss.Should().Contain("@media (max-width: 768px)");
+        responsiveCss.Should().Contain("@media (max-width: 480px)");
+        responsiveCss.Should().Contain("font-size: 16px;");
+        responsiveCss.Should().Contain("min-height: 44px;");
+        responsiveCss.Should().Contain("translateX(-100%)");
+        responsiveCss.Should().Contain("100dvh");
+        responsiveCss.Should().Contain("overflow-x: auto;");
+
+        // ドロワー制御 JS 関数
+        allJs.Should().Contain("function openMobileNav(");
+        allJs.Should().Contain("function closeMobileNav(");
+        allJs.Should().Contain("function toggleMobileNav(");
+        allJs.Should().Contain("function syncMobilePageTitle(");
+        allJs.Should().Contain("function initMobileNavigation(");
     }
 
     /// <summary>

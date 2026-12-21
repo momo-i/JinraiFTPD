@@ -53,6 +53,8 @@ document.addEventListener('visibilitychange', () => {
 
 document.addEventListener('click', () => hideDashContextMenu());
 
+initMobileNavigation();
+
 (function initSettingsScrollSpy() {
   const mainEl = document.querySelector('main');
   if (!mainEl) return;

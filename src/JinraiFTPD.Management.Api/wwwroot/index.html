@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>JinraiFTPD</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="icon" type="image/png" sizes="256x256" href="/app-icon.png" />
@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/layout.css" />
   <link rel="stylesheet" href="/css/components.css" />
   <link rel="stylesheet" href="/css/screens.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
 </head>
 <body>
   <header>
@@ -23,6 +24,14 @@
       <button id="btn-logout" class="small hidden" style="margin-left:10px;" onclick="doLogout()">ログアウト</button>
     </div>
   </header>
+  <div id="mobile-topbar" class="mobile-topbar">
+    <button id="mobile-menu-btn" type="button" class="mobile-menu-btn" aria-label="メニューを開く" aria-expanded="false" aria-controls="sidebar" onclick="toggleMobileNav()">&#9776;</button>
+    <span id="mobile-page-title" class="mobile-page-title">管理者ログイン</span>
+    <div class="mobile-topbar-actions">
+      <span id="mobile-user-status" class="mobile-user-status">未ログイン</span>
+      <button id="mobile-logout-btn" type="button" class="small hidden" onclick="doLogout()">ログアウト</button>
+    </div>
+  </div>
   <div id="mgmt-tls-reload-banner" class="tls-reload-banner hidden" role="status" aria-live="polite">
     <span id="mgmt-tls-reload-msg">管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。</span>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -40,13 +49,17 @@
     </div>
   </div>
   <div class="shell">
+    <div id="mobile-nav-backdrop" class="mobile-nav-backdrop hidden" hidden onclick="closeMobileNav()"></div>
     <nav id="sidebar">
-      <div style="display:flex;align-items:center;gap:10px;padding:6px 8px 12px 8px;margin-bottom:10px;border-bottom:1px solid var(--border);">
-        <img src="/app-icon.png" alt="JinraiFTPD" width="28" height="28" style="border-radius:5px;display:block;" />
-        <div>
-          <div style="font-weight:700;font-size:15px;line-height:1.2;">JinraiFTPD</div>
-          <div class="muted" style="font-size:11px;">Management Console</div>
+      <div class="sidebar-brand-row" style="display:flex;align-items:center;gap:10px;padding:6px 8px 12px 8px;margin-bottom:10px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <img src="/app-icon.png" alt="JinraiFTPD" width="28" height="28" style="border-radius:5px;display:block;" />
+          <div>
+            <div style="font-weight:700;font-size:15px;line-height:1.2;">JinraiFTPD</div>
+            <div class="muted" style="font-size:11px;">Management Console</div>
+          </div>
         </div>
+        <button id="mobile-nav-close-btn" type="button" class="mobile-nav-close-btn" aria-label="メニューを閉じる" onclick="closeMobileNav()">&times;</button>
       </div>
       <button data-scr="SCR-002" onclick="showScreen('SCR-002')">初回セットアップ</button>
       <button data-scr="SCR-003" onclick="showScreen('SCR-003')" class="active">管理者ログイン</button>

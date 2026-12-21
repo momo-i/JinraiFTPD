@@ -29,12 +29,14 @@ let dashSystemStatus = null;
  * @returns {void} なし
  */
 function updateHeaderUserStatus(usernameOverride) {
-  const el = document.getElementById('status-user');
-  if (!el) return;
   const resolved = typeof usernameOverride === 'string'
     ? usernameOverride.trim()
     : (isAuthenticated ? (currentUsername || '').trim() : '');
-  el.textContent = resolved ? `ID: ${resolved}` : '未ログイン';
+  const label = resolved ? `ID: ${resolved}` : '未ログイン';
+  const el = document.getElementById('status-user');
+  if (el) el.textContent = label;
+  const mobileEl = document.getElementById('mobile-user-status');
+  if (mobileEl) mobileEl.textContent = label;
 }
 /**
  * [v] 指定した ID の DOM 入力要素から value プロパティを取得します。
@@ -125,6 +127,13 @@ function applyDisconnectedUiBlock(disconnected) {
   });
   const logoutBtn = document.getElementById('btn-logout');
   if (logoutBtn) logoutBtn.disabled = !!disconnected;
+  const mobileLogoutBtn = document.getElementById('mobile-logout-btn');
+  if (mobileLogoutBtn) mobileLogoutBtn.disabled = !!disconnected;
+  const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+  if (mobileMenuBtn) mobileMenuBtn.disabled = !!disconnected;
+  if (disconnected && typeof closeMobileNav === 'function') {
+    closeMobileNav();
+  }
 }
 
 /**

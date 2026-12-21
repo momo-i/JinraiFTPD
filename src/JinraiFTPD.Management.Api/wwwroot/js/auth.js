@@ -47,6 +47,11 @@ function updateSidebar() {
   const logoutBtn = document.getElementById('btn-logout');
   logoutBtn.classList.toggle('hidden', !isAuthenticated);
   logoutBtn.disabled = !isServerConnected;
+  const mobileLogoutBtn = document.getElementById('mobile-logout-btn');
+  if (mobileLogoutBtn) {
+    mobileLogoutBtn.classList.toggle('hidden', !isAuthenticated);
+    mobileLogoutBtn.disabled = !isServerConnected;
+  }
 }
 
 /**
@@ -178,6 +183,8 @@ function showScreen(id) {
     setSettingsSubmenuExpanded(false);
   }
   document.getElementById('status-screen').textContent = SCREEN_TITLE_MAP[id] || '';
+  syncMobilePageTitle(SCREEN_TITLE_MAP[id] || '');
+  closeMobileNav();
   if (id === 'SCR-010' && isAuthenticated) {
     if (typeof toggleDashboardAuto === 'function') toggleDashboardAuto();
     if (typeof loadTrafficHistory === 'function') loadTrafficHistory();
@@ -900,6 +907,7 @@ function jumpToSettingsSection(sectionId) {
   }
   setSettingsSubmenuExpanded(true);
   highlightSettingsSubmenu(sectionId);
+  closeMobileNav();
   const scrollNow = () => {
     const target = document.getElementById(sectionId);
     if (target && typeof target.scrollIntoView === 'function') {
@@ -907,4 +915,98 @@ function jumpToSettingsSection(sectionId) {
     }
   };
   requestAnimationFrame(() => setTimeout(scrollNow, needOpen ? 80 : 0));
+}
+
+let isMobileNavOpen = false;
+
+/**
+ * [syncMobilePageTitle] モバイル上部バーの現在画面タイトル表示を XSS 安全に更新します。
+ * @param {string} title - 表示する画面タイトル文字列
+ * @returns {void} なし
+ */
+function syncMobilePageTitle(title) {
+  const el = document.getElementById('mobile-page-title');
+  if (el) {
+    el.textContent = title || 'JinraiFTPD';
+  }
+}
+
+/**
+ * [openMobileNav] オフキャンバス・ドロワー式サイドバーを開き、背面スクロールロックとオーバーレイ表示を有効化します。
+ * @returns {void} なし
+ */
+function openMobileNav() {
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('mobile-nav-backdrop');
+  const menuBtn = document.getElementById('mobile-menu-btn');
+  if (!sidebar) return;
+  isMobileNavOpen = true;
+  sidebar.classList.add('mobile-open');
+  document.body.classList.add('mobile-nav-open');
+  if (backdrop) {
+    backdrop.hidden = false;
+    backdrop.classList.remove('hidden');
+  }
+  if (menuBtn) {
+    menuBtn.setAttribute('aria-expanded', 'true');
+    menuBtn.setAttribute('aria-label', 'メニューを閉じる');
+  }
+}
+
+/**
+ * [closeMobileNav] オフキャンバス・ドロワー式サイドバーを閉じ、背面スクロールロックとオーバーレイ表示を解除します。
+ * @returns {void} なし
+ */
+function closeMobileNav() {
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('mobile-nav-backdrop');
+  const menuBtn = document.getElementById('mobile-menu-btn');
+  isMobileNavOpen = false;
+  sidebar?.classList.remove('mobile-open');
+  document.body.classList.remove('mobile-nav-open');
+  if (backdrop) {
+    backdrop.classList.add('hidden');
+    backdrop.hidden = true;
+  }
+  if (menuBtn) {
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.setAttribute('aria-label', 'メニューを開く');
+  }
+}
+
+/**
+ * [toggleMobileNav] モバイル用ドロワーナビゲーションの開閉状態を切り替えます。
+ * @returns {void} なし
+ */
+function toggleMobileNav() {
+  if (isMobileNavOpen) {
+    closeMobileNav();
+  } else {
+    openMobileNav();
+  }
+}
+
+/**
+ * [initMobileNavigation] Escape キー押下およびデスクトップ幅へのリサイズ時にドロワーを自動で閉じるイベントリスナーを登録します。
+ * @returns {void} なし
+ */
+function initMobileNavigation() {
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && isMobileNavOpen) {
+      closeMobileNav();
+    }
+  });
+  if (typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia('(min-width: 1025px)');
+    const onViewportChange = e => {
+      if (e.matches && isMobileNavOpen) {
+        closeMobileNav();
+      }
+    };
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onViewportChange);
+    } else if (typeof mq.addListener === 'function') {
+      mq.addListener(onViewportChange);
+    }
+  }
 }

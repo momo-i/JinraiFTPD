@@ -84,7 +84,7 @@ public sealed class EmbeddedWebRootFileProviderTests
         rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png", "css", "js"]);
         IDirectoryContents cssContents = provider.GetDirectoryContents("/css");
         cssContents.Exists.Should().BeTrue();
-        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css"]);
+        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css", "responsive.css"]);
         IDirectoryContents jsContents = provider.GetDirectoryContents("/js");
         jsContents.Exists.Should().BeTrue();
         jsContents.Select(e => e.Name).Should().Contain([
@@ -217,7 +217,9 @@ public sealed class EmbeddedWebRootFileProviderTests
 
             // 分離済み外部 CSS / JS ファイルがすべて埋め込みリソースから 200 OK・適切な Content-Type・no-cache・nosniff で配信されること
             string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
-            foreach (string cssRelPath in WebUiTestAssetLoader.ExtractLocalStylesheetLinks(indexHtml))
+            IReadOnlyList<string> cssLinks = WebUiTestAssetLoader.ExtractLocalStylesheetLinks(indexHtml);
+            cssLinks.Should().Contain("css/responsive.css");
+            foreach (string cssRelPath in cssLinks)
             {
                 string cssPath = "/" + cssRelPath;
                 HttpResponseMessage cssResp = await http.GetAsync(cssPath);
