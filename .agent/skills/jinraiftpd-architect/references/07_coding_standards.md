@@ -128,6 +128,7 @@
 - 新規・既存を問わず、1 ファイルの目安を概ね 800〜1,000 行以内とし、複数ドメインの責務が混在する場合はドメイン別の `partial` クラスまたは専用ファイルへ分割すること。
 - 管理 API エンドポイントは機能ドメイン別の `ManagementResourceEndpoints.<Domain>.cs` へ配置し、`ManagementResourceEndpoints.cs` へ直接ベタ書きで追記しないこと。
 - Desktop 画面ロジックは既存の `MainWindowViewModel.<Domain>.cs` パターンに従い `partial` 分割すること。
+- Desktop の管理 API クライアントは機能ドメイン別の `ManagementApiClient.<Domain>.cs` へ配置し、DTO は `Models/ManagementApi*Dtos.cs` へ整理すること。
 
 ### 5.2 既存共通ヘルパーの再利用ルール（コピペ・重複実装禁止）
 - 類似機能を実装する前に、以下の既存共通ヘルパーを確認・再利用すること：
@@ -135,6 +136,7 @@
   - モジュール管理 API の RBAC 認可判定：`JinraiFTPD.Contracts.Security.ModuleEndpointAuthorization`
   - Web UI モジュール画面のシークレット入力欄・疎通確認：`createSecretFieldGroup` / `runModuleHealthCheck`
   - Desktop モジュール画面のシークレット解決・疎通確認：`MainWindowViewModel.Modules.cs` 内の共通ヘルパー（`ResolveSecretForUpdate`、`RunModuleHealthCheckAsync` 等）
+  - Desktop の管理 API 通信：新規 API 呼び出しは必ず `ManagementApiClient.cs` の共通ヘルパー（`SendCoreAsync` / `SendJsonAsync<T>` / `SendNoContentAsync` / `EnsureSuccessOrThrowAsync` / `SendTextDownloadAsync` / `SendBinaryDownloadAsync` 等）を経由し、各メソッド内での個別 401 検知・エラー JSON 解析のコピペを禁止する。
 - モジュール層（`src/Modules/*`）からの共通化は外部依存ゼロの `JinraiFTPD.Contracts` 配下に限定し、`JinraiFTPD.Host` や `JinraiFTPD.Management.Api` への逆参照を絶対に作らないこと。
 
 ### 5.3 不要コード・`using` の即時整理
