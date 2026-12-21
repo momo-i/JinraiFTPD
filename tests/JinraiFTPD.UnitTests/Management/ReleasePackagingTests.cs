@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -358,6 +358,62 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("releases/generate-notes");
         workflow.Should().Contain("--draft=false");
         workflow.Should().Contain("--latest");
+    }
+
+    /// <summary>
+    /// [UT_REL_005_Installer_HandlesExistingStoppedServiceSafely]
+    /// <c>installer/jinraiftpd.iss</c> が UTF-8(BOM なし)を維持しつつ、既存停止中 Windows サービスに対する
+    /// 状態判定ヘルパー・追加タスク状態補足・完了画面案内文とレイアウト調整・既定 OFF の任意開始チェックボックスを備えていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_005_Installer_HandlesExistingStoppedServiceSafely()
+    {
+        string repoRoot = FindRepoRoot();
+        string issPath = Path.Combine(repoRoot, "installer", "jinraiftpd.iss");
+        byte[] bytes = File.ReadAllBytes(issPath);
+        bool hasUtf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        hasUtf8Bom.Should().BeFalse("installer/jinraiftpd.iss は既存の UTF-8(BOM なし)規約を維持する必要があります");
+        AssertStrictCrLf(bytes, "installer/jinraiftpd.iss");
+
+        string iss = File.ReadAllText(issPath);
+
+        // 1) インストール前の既存サービス登録／停止状態判定ヘルパー
+        iss.Should().Contain("function IsExistingServiceStopped: Boolean;");
+        iss.Should().Contain("Result := HasExistingService and (not ServiceWasRunningBeforeInstall);");
+        iss.Should().Contain("ServiceWasRunningBeforeInstall := CachedHasExistingService and IsJinraiServiceRunning('JinraiFTPD');");
+        iss.Should().Contain("ServiceWasRunningBeforeInstall := HasExistingService and IsJinraiServiceRunning('JinraiFTPD');");
+
+        // 2) 追加タスク画面での状態補足表示（冪等制御）
+        iss.Should().Contain("if HasExistingService and (Pos(SvcCaption, CaptionText) = 1) then");
+        iss.Should().Contain("(登録済み・稼働中)");
+        iss.Should().Contain("(登録済み・停止中)");
+        iss.Should().Contain("(Already registered - Running)");
+        iss.Should().Contain("(Already registered - Stopped)");
+
+        // 3) 完了画面（wpFinished）での案内文追記および RunList レイアウト調整
+        iss.Should().Contain("if CurPageID = wpFinished then");
+        iss.Should().Contain("FinishedLabelBaseCaption := WizardForm.FinishedLabel.Caption;");
+        iss.Should().Contain("if IsExistingServiceStopped then");
+        iss.Should().Contain("既存の Windows サービス (JinraiFTPD) はインストール前から停止状態だったため");
+        iss.Should().Contain("WizardForm.FinishedLabel.AdjustHeight;");
+        iss.Should().Contain("WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(12)");
+        iss.Should().Contain("WizardForm.RunList.Top := MinRunListTop;");
+
+        // 4) [CustomMessages] および [Run] の既定 OFF 任意開始チェックボックス
+        iss.Should().Contain("japanese.StartExistingServiceDesc=JinraiFTPD サービスを開始する");
+        iss.Should().Contain("english.StartExistingServiceDesc=Start JinraiFTPD service");
+
+        string[] lines = iss.Split(["\r\n"], StringSplitOptions.None);
+        string? startExistingLine = lines.SingleOrDefault(l =>
+            l.Contains("Description: \"{cm:StartExistingServiceDesc}\"", StringComparison.Ordinal));
+        startExistingLine.Should().NotBeNull("[Run] セクションに既存停止中サービス開始エントリが存在する必要があります");
+        startExistingLine!.Should().Contain("Filename: \"{sys}\\sc.exe\"");
+        startExistingLine.Should().Contain("Parameters: \"start \"\"JinraiFTPD\"\"\"");
+        startExistingLine.Should().Contain("Check: IsExistingServiceStopped");
+        startExistingLine.Should().Contain("postinstall");
+        startExistingLine.Should().Contain("unchecked");
+        startExistingLine.Should().Contain("skipifsilent");
+        startExistingLine.Should().Contain("runhidden");
     }
 
     /// <summary>

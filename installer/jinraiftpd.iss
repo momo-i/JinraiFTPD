@@ -3,7 +3,7 @@
 ; 機能概要   : JinraiFTPD Windows x64 用 Inno Setup 6 インストーラースクリプト
 ; 作成者     : momo-i
 ; 作成日     : 2026-12-14
-; 更新日     : 2026-12-15
+; 更新日     : 2026-12-21
 ; ============================================================================
 
 #ifndef AppVersion
@@ -88,6 +88,8 @@ japanese.PortLabelPasv=PASV ポート範囲(既定: 50000-50100):
 english.PortLabelPasv=PASV Port Range (default: 50000-50100):
 japanese.LaunchWebUiDesc=ブラウザで Web 管理 UI を開く
 english.LaunchWebUiDesc=Open Web Management UI in browser
+japanese.StartExistingServiceDesc=JinraiFTPD サービスを開始する
+english.StartExistingServiceDesc=Start JinraiFTPD service
 japanese.LaunchDesktopDesc=デスクトップ管理アプリを起動する
 english.LaunchDesktopDesc=Launch Desktop Management App
 
@@ -134,6 +136,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""J
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Passive"""; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport={code:GetFirewallPasvRange}"; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{code:GetWebUiUrl}"; Description: "{cm:LaunchWebUiDesc}"; Check: ShouldShowOpenWebUi; Flags: postinstall shellexec skipifsilent
+Filename: "{sys}\sc.exe"; Parameters: "start ""JinraiFTPD"""; Description: "{cm:StartExistingServiceDesc}"; Check: IsExistingServiceStopped; Flags: postinstall unchecked skipifsilent runhidden
 Filename: "{app}\JinraiFTPD.Desktop.exe"; Description: "{cm:LaunchDesktopDesc}"; Components: desktop; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
@@ -179,6 +182,8 @@ var
   CachedInstalledVersion: string;
   CachedVersionCompareResult: Integer;
   ServiceWasRunningBeforeInstall: Boolean;
+  FinishedLabelBaseCaption: string;
+  FinishedLabelBaseCaptured: Boolean;
   SelectedFtpPort: Integer;
   SelectedFtpsPort: Integer;
   SelectedMgmtPort: Integer;
@@ -664,6 +669,11 @@ begin
   Result := CachedHasExistingService;
 end;
 
+function IsExistingServiceStopped: Boolean;
+begin
+  Result := HasExistingService and (not ServiceWasRunningBeforeInstall);
+end;
+
 function HasExistingFirewall: Boolean;
 begin
   Result := CachedHasExistingFirewall;
@@ -696,6 +706,8 @@ begin
   SelectedPasvMin := 50000;
   SelectedPasvMax := 50100;
   ServiceWasRunningBeforeInstall := False;
+  FinishedLabelBaseCaption := '';
+  FinishedLabelBaseCaptured := False;
 
   CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
   ExistingServerConfigFound := FileExists(CfgPath);
@@ -705,6 +717,7 @@ begin
   end;
 
   CachedHasExistingService := DetectExistingService;
+  ServiceWasRunningBeforeInstall := CachedHasExistingService and IsJinraiServiceRunning('JinraiFTPD');
   CachedExternalFirewallName := DetectExternalFirewallProduct;
   CachedIsWindowsFirewallAvailable := IsJinraiServiceRunning('MpsSvc') and (CachedExternalFirewallName = '');
   if CachedIsWindowsFirewallAvailable then
@@ -750,7 +763,26 @@ begin
   for I := 0 to WizardForm.TasksList.Items.Count - 1 do
   begin
     CaptionText := WizardForm.TasksList.ItemCaption[I];
-    if HasExistingService and ((CaptionText = SvcCaption) or (CaptionText = AutoStartCaption)) then
+    if HasExistingService and (Pos(SvcCaption, CaptionText) = 1) then
+    begin
+      WizardForm.TasksList.Checked[I] := False;
+      WizardForm.TasksList.ItemEnabled[I] := False;
+      if ActiveLanguage = 'english' then
+      begin
+        if ServiceWasRunningBeforeInstall then
+          WizardForm.TasksList.ItemCaption[I] := SvcCaption + ' (Already registered - Running)'
+        else
+          WizardForm.TasksList.ItemCaption[I] := SvcCaption + ' (Already registered - Stopped)';
+      end
+      else
+      begin
+        if ServiceWasRunningBeforeInstall then
+          WizardForm.TasksList.ItemCaption[I] := SvcCaption + ' (登録済み・稼働中)'
+        else
+          WizardForm.TasksList.ItemCaption[I] := SvcCaption + ' (登録済み・停止中)';
+      end;
+    end
+    else if HasExistingService and (CaptionText = AutoStartCaption) then
     begin
       WizardForm.TasksList.Checked[I] := False;
       WizardForm.TasksList.ItemEnabled[I] := False;
@@ -807,10 +839,59 @@ var
   InstalledVer: string;
   FallbackVer: string;
   VerCmp: Integer;
+  FinishedNotice: string;
+  MinRunListTop: Integer;
+  RunListBottom: Integer;
 begin
   if CurPageID = wpSelectTasks then
   begin
     ApplyExistingTaskStates;
+    Exit;
+  end;
+
+  if CurPageID = wpFinished then
+  begin
+    if (WizardForm <> nil) and (WizardForm.FinishedLabel <> nil) then
+    begin
+      if not FinishedLabelBaseCaptured then
+      begin
+        FinishedLabelBaseCaption := WizardForm.FinishedLabel.Caption;
+        FinishedLabelBaseCaptured := True;
+      end;
+
+      if IsExistingServiceStopped then
+      begin
+        if ActiveLanguage = 'english' then
+          FinishedNotice :=
+            'The existing Windows service (JinraiFTPD) was stopped before installation, so it was not re-registered or started automatically. You can start it using the checkbox below or manually from Windows Services (services.msc).'
+        else
+          FinishedNotice :=
+            '既存の Windows サービス (JinraiFTPD) はインストール前から停止状態だったため、サービスの新規登録および自動起動は行っていません。必要に応じて下のチェックボックスから開始するか、Windows の「サービス (services.msc)」から手動で開始してください。';
+
+        WizardForm.FinishedLabel.Caption := FinishedLabelBaseCaption + #13#10 + #13#10 + FinishedNotice;
+      end
+      else
+      begin
+        WizardForm.FinishedLabel.Caption := FinishedLabelBaseCaption;
+      end;
+
+      WizardForm.FinishedLabel.WordWrap := True;
+      WizardForm.FinishedLabel.AdjustHeight;
+
+      if WizardForm.RunList <> nil then
+      begin
+        MinRunListTop := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(12);
+        if WizardForm.RunList.Top < MinRunListTop then
+        begin
+          RunListBottom := WizardForm.RunList.Top + WizardForm.RunList.Height;
+          WizardForm.RunList.Top := MinRunListTop;
+          if RunListBottom - MinRunListTop >= ScaleY(48) then
+            WizardForm.RunList.Height := RunListBottom - MinRunListTop
+          else
+            WizardForm.RunList.Height := ScaleY(48);
+        end;
+      end;
+    end;
     Exit;
   end;
 
