@@ -1,0 +1,15 @@
+/* ============================================================================
+ * ファイル名 : base.css
+ * 機能概要   : Web 管理 UI のカラーテーマ変数・ベースタイポグラフィ・汎用ユーティリティスタイル
+ * 作成者     : momo-i
+ * 作成日     : 2026-12-21
+ * 更新日     : 2026-12-21
+ * ============================================================================ */
+
+:root { --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; --border: #334155; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
+.muted { color: var(--muted); font-size: 12px; }
+.hidden, [hidden] { display: none !important; }
+

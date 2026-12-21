@@ -1,0 +1,25 @@
+/* ============================================================================
+ * ファイル名 : layout.css
+ * 機能概要   : Web 管理 UI のヘッダー・サイドバー・メイン領域・グリッドおよびサブメニューレイアウトスタイル
+ * 作成者     : momo-i
+ * 作成日     : 2026-12-21
+ * 更新日     : 2026-12-21
+ * ============================================================================ */
+
+header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; }
+.shell { display: flex; flex: 1; overflow: hidden; }
+nav { width: 250px; background: var(--panel); border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; }
+nav button { width: 100%; text-align: left; background: transparent; color: var(--text); border: 1px solid transparent; padding: 7px 10px; border-radius: 6px; cursor: pointer; margin-bottom: 3px; font-size: 13px; }
+nav button.active { background: #0284c7; }
+main { flex: 1; padding: 20px; overflow-y: auto; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.sidebar-nav-group { margin-bottom: 3px; }
+.sidebar-settings-row { display: flex; align-items: stretch; gap: 3px; }
+.sidebar-chevron-btn { width: 28px !important; flex: 0 0 28px; text-align: center !important; padding: 7px 0 !important; margin-bottom: 0 !important; color: var(--muted) !important; }
+.sidebar-chevron-btn:hover { color: var(--text) !important; border-color: var(--border) !important; }
+.sidebar-submenu { margin-top: 3px; margin-left: 10px; padding-left: 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.sidebar-submenu.hidden { display: none; }
+.sidebar-submenu-item { font-size: 12px !important; padding: 5px 8px !important; margin-bottom: 0 !important; color: var(--muted) !important; }
+.sidebar-submenu-item:hover { color: var(--text) !important; background: rgba(56,189,248,0.12) !important; }
+.sidebar-submenu-item.active { color: #f8fafc !important; background: rgba(2,132,199,0.55) !important; border-color: #38bdf8 !important; font-weight: 600; }
+

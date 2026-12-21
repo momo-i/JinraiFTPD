@@ -396,6 +396,13 @@ public sealed class WebUiScriptSyntaxTests
         string html = WebUiTestAssetLoader.LoadIndexHtml();
         var embedded = new EmbeddedWebRootFileProvider(typeof(ManagementApiExtensions).Assembly);
 
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(html)
+            .Should().BeEmpty("index.html にインライン <style> タグを残してはいけません");
+        Regex.IsMatch(html, @"<style\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("index.html に <style> 開始タグが残ってはいけません");
+        WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html)
+            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css");
+
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
             File.Exists(Path.Combine(webRoot, coreAsset))

@@ -81,7 +81,10 @@ public sealed class EmbeddedWebRootFileProviderTests
         // ディレクトリ一覧と Watch
         IDirectoryContents rootContents = provider.GetDirectoryContents("/");
         rootContents.Exists.Should().BeTrue();
-        rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png"]);
+        rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png", "css"]);
+        IDirectoryContents cssContents = provider.GetDirectoryContents("/css");
+        cssContents.Exists.Should().BeTrue();
+        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css"]);
         provider.GetDirectoryContents("/no-such-dir").Exists.Should().BeFalse();
         provider.Watch("**/*").ActiveChangeCallbacks.Should().BeFalse();
     }
@@ -188,6 +191,18 @@ public sealed class EmbeddedWebRootFileProviderTests
                     HttpResponseMessage condResp = await http.SendAsync(condReq);
                     condResp.StatusCode.Should().Be(HttpStatusCode.NotModified);
                 }
+            }
+
+            // 分離済み外部 CSS ファイルが埋め込みリソースから 200 OK・text/css・no-cache・nosniff で配信されること
+            foreach (string cssPath in new[] { "/css/base.css", "/css/layout.css", "/css/components.css", "/css/screens.css" })
+            {
+                HttpResponseMessage cssResp = await http.GetAsync(cssPath);
+                cssResp.StatusCode.Should().Be(HttpStatusCode.OK, $"{cssPath} は 200 OK で配信される必要があります");
+                cssResp.Content.Headers.ContentType?.MediaType.Should().Be("text/css", $"{cssPath} は text/css で配信される必要があります");
+                cssResp.Headers.CacheControl?.NoCache.Should().BeTrue($"{cssPath} は Cache-Control: no-cache が必要です");
+                cssResp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? cssXcto).Should().BeTrue();
+                cssXcto!.Should().Contain("nosniff");
+                (await cssResp.Content.ReadAsStringAsync()).Should().NotBeNullOrWhiteSpace();
             }
 
             // 本番では物理追加ファイルも公開しないこと
