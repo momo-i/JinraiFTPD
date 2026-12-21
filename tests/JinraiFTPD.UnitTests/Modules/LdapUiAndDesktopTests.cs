@@ -3,7 +3,7 @@
 // 機能概要   : Phase 2 Step 5-3（Web UI / Desktop の jinrai.auth.ldap 専用設定フォーム・LDAP 疎通確認 UI）の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-20
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Net;
@@ -12,6 +12,7 @@ using System.Text.Json;
 using FluentAssertions;
 using JinraiFTPD.Desktop.Services;
 using JinraiFTPD.Desktop.ViewModels;
+using JinraiFTPD.UnitTests.Management;
 
 namespace JinraiFTPD.UnitTests.Modules;
 
@@ -30,9 +31,7 @@ public sealed class LdapUiAndDesktopTests
     [Fact]
     public void UT_LDAP_UI_001_WebUiIndexHtml_HasLdapHealthButtonDedicatedFormWarningsAndNoRegression()
     {
-        string indexPath = FindRepoFile("src", "JinraiFTPD.Management.Api", "wwwroot", "index.html");
-        File.Exists(indexPath).Should().BeTrue($"index.html must exist at {indexPath}");
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        string html = WebUiTestAssetLoader.LoadCombinedWebUiSource();
 
         // LDAP 疎通確認ボタンおよび API 呼び出し
         html.Should().Contain("/api/v1/modules/ldap/health");
@@ -326,23 +325,6 @@ public sealed class LdapUiAndDesktopTests
         row.EditLdapGroupMappingText = "CN=BrokenGroup=invalid";
         row.TryBuildUpdateRequest(out _, out string? mapErr).Should().BeFalse();
         mapErr.Should().Contain("=>");
-    }
-
-    private static string FindRepoFile(params string[] relativeParts)
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(new[] { dir.FullName }.Concat(relativeParts).ToArray());
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        return Path.Combine(new[] { Directory.GetCurrentDirectory() }.Concat(relativeParts).ToArray());
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)

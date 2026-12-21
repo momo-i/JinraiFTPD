@@ -435,8 +435,11 @@ jobs:
           cp rust/jinraiftpd-engine/target/x86_64-unknown-linux-musl/release/jinraiftpd-engine artifacts/linux-stage/jinraiftpd-engine
           chmod 0755 artifacts/linux-stage/JinraiFTPD.Host artifacts/linux-stage/jinraiftpd-engine
 
-          mkdir -p artifacts/linux-stage/wwwroot
-          cp -r src/JinraiFTPD.Management.Api/wwwroot/. artifacts/linux-stage/wwwroot/
+          # wwwroot is embedded inside JinraiFTPD.Host; reject unexpected external wwwroot output
+          if [[ -d artifacts/linux-stage/wwwroot ]]; then
+            echo "Unexpected external wwwroot directory found in artifacts/linux-stage/wwwroot." >&2
+            exit 1
+          fi
           cp deploy/appsettings.Production.json.example artifacts/linux-stage/appsettings.Production.json.example
 
           chmod 0755 packaging/scripts/postinstall.sh packaging/scripts/preremove.sh
@@ -584,6 +587,21 @@ jobs:
           RPM_VER="$(rpm -qp --qf '%{VERSION}' "$RPM_FILE" | tr -d '[:space:]')"
           if [[ "$RPM_VER" != "$VER" ]]; then
             echo "RPM version '$RPM_VER' does not match expected '$VER'." >&2
+            exit 1
+          fi
+
+          # Verify external wwwroot directory is not bundled (assets are embedded inside JinraiFTPD.Host)
+          LINUX_TAR="jinraiftpd-server-linux-x64-v${VER}.tar.gz"
+          if tar -tzf "$LINUX_TAR" | grep -Eq '^(\./)?wwwroot(/|$)'; then
+            echo "Unexpected external wwwroot directory found in $LINUX_TAR." >&2
+            exit 1
+          fi
+          if dpkg-deb -c "$DEB_FILE" | grep -Eq '/opt/jinraiftpd/wwwroot(/|$)'; then
+            echo "Unexpected external wwwroot directory found in $DEB_FILE." >&2
+            exit 1
+          fi
+          if rpm -qlp "$RPM_FILE" | grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)'; then
+            echo "Unexpected external wwwroot directory found in $RPM_FILE." >&2
             exit 1
           fi
 

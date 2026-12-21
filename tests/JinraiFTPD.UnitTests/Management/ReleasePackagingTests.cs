@@ -64,6 +64,7 @@ public sealed class ReleasePackagingTests
             "src/JinraiFTPD.Core/AppVersionInfo.cs",
             "src/JinraiFTPD.Desktop/JinraiFTPD.Desktop.csproj",
             "src/JinraiFTPD.Host/JinraiFTPD.Host.csproj",
+            "src/JinraiFTPD.Management.Api/JinraiFTPD.Management.Api.csproj",
         ];
 
         foreach (string relPath in crlfFiles)
@@ -427,6 +428,57 @@ public sealed class ReleasePackagingTests
             l.Contains("Description: \"{cm:LaunchDesktopDesc}\"", StringComparison.Ordinal));
         launchDesktopLine.Should().NotBeNull();
         launchDesktopLine!.Should().NotContain("runascurrentuser");
+    }
+
+    /// <summary>
+    /// [UT_REL_006_EmbeddedWebRootPackaging_RemovesExternalWwwRootAndCleansLegacyDir]
+    /// <c>wwwroot</c> が外部依存なしの <c>EmbeddedResource</c> へ統一され、配布パッケージ・インストーラー・CI から
+    /// 外部 <c>wwwroot</c> フォルダ同梱が廃止されるとともに旧バージョン残存フォルダ掃除と混入防止チェックが定義されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_006_EmbeddedWebRootPackaging_RemovesExternalWwwRootAndCleansLegacyDir()
+    {
+        string repoRoot = FindRepoRoot();
+
+        string apiCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Management.Api", "JinraiFTPD.Management.Api.csproj"));
+        apiCsproj.Should().Contain("<StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>");
+        apiCsproj.Should().Contain("<Content Remove=\"wwwroot\\**\" />");
+        apiCsproj.Should().Contain("<EmbeddedResource Include=\"wwwroot\\**\" LogicalName=\"wwwroot/%(RecursiveDir)%(Filename)%(Extension)\" />");
+        apiCsproj.Should().NotContain("Microsoft.Extensions.FileProviders.Embedded");
+        apiCsproj.Should().NotContain("GenerateEmbeddedFilesManifest");
+
+        string hostCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Host", "JinraiFTPD.Host.csproj"));
+        hostCsproj.Should().NotContain("wwwroot");
+
+        string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
+        iss.Should().NotContain("{#ServerSourceDir}\\wwwroot\\*");
+        iss.Should().Contain("[InstallDelete]");
+        iss.Should().Contain("Type: filesandordirs; Name: \"{app}\\wwwroot\"");
+
+        string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
+        publishPs1.Should().NotContain("$WwwRootSrc");
+        publishPs1.Should().NotContain("Copy-Item -Recurse -Force (Join-Path $WwwRootSrc");
+        publishPs1.Should().Contain("Unexpected external wwwroot directory found");
+
+        string publishSh = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.sh"));
+        publishSh.Should().NotContain("WWWROOT_SRC=");
+        publishSh.Should().NotContain("cp -r \"$WWWROOT_SRC");
+        publishSh.Should().Contain("Unexpected external wwwroot directory found");
+
+        string nfpm = File.ReadAllText(Path.Combine(repoRoot, "packaging", "nfpm.yaml"));
+        nfpm.Should().NotContain("/opt/jinraiftpd/wwwroot");
+        nfpm.Should().NotContain("artifacts/linux-stage/wwwroot");
+
+        string postinstall = File.ReadAllText(Path.Combine(repoRoot, "packaging", "scripts", "postinstall.sh"));
+        postinstall.Should().Contain("if [ -d /opt/jinraiftpd/wwwroot ]; then");
+        postinstall.Should().Contain("rm -rf /opt/jinraiftpd/wwwroot");
+
+        string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        workflow.Should().NotContain("cp -r src/JinraiFTPD.Management.Api/wwwroot");
+        workflow.Should().Contain("Unexpected external wwwroot directory found in artifacts/linux-stage/wwwroot.");
+        workflow.Should().Contain("tar -tzf \"$LINUX_TAR\" | grep -Eq '^(\\./)?wwwroot(/|$)'");
+        workflow.Should().Contain("dpkg-deb -c \"$DEB_FILE\" | grep -Eq '/opt/jinraiftpd/wwwroot(/|$)'");
+        workflow.Should().Contain("rpm -qlp \"$RPM_FILE\" | grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)'");
     }
 
     /// <summary>

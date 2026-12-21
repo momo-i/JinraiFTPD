@@ -3,7 +3,7 @@
 // 機能概要   : Phase 2 Step 4-3（S3 マウントシークレット保持・Web UI・Desktop UI・モジュール管理 S3 フォーム）の単体・結合テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Net;
@@ -21,6 +21,7 @@ using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Module.Storage.S3;
 using JinraiFTPD.Storage.Abstractions;
+using JinraiFTPD.UnitTests.Management;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
@@ -222,9 +223,7 @@ public sealed class S3UiAndSecretPreservationTests
     [Fact]
     public void UT_S3_UI_002_WebUiIndexHtml_HasS3MountAndModuleFormsWithoutRegression()
     {
-        string indexPath = FindRepoFile("src", "JinraiFTPD.Management.Api", "wwwroot", "index.html");
-        File.Exists(indexPath).Should().BeTrue($"index.html must exist at {indexPath}");
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        string html = WebUiTestAssetLoader.LoadCombinedWebUiSource();
 
         // VFS & マウント管理: S3 プロバイダ選択・詳細設定フォーム・ウィザード切替
         html.Should().Contain("id=\"vfs-provider-type\"");
@@ -597,23 +596,6 @@ public sealed class S3UiAndSecretPreservationTests
         row.EditS3MultipartPartSizeBytes = "1024";
         row.TryBuildUpdateRequest(out _, out string? badPartErr).Should().BeFalse();
         badPartErr.Should().Contain("5 MiB");
-    }
-
-    private static string FindRepoFile(params string[] relativeParts)
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(new[] { dir.FullName }.Concat(relativeParts).ToArray());
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        return Path.Combine(new[] { Directory.GetCurrentDirectory() }.Concat(relativeParts).ToArray());
     }
 
     private static async Task<HttpResponseMessage> SendAuthedJsonAsync<T>(

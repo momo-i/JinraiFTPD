@@ -20,10 +20,6 @@ contents:
     file_info:
       mode: 0755
 
-  - src: ./artifacts/linux-stage/wwwroot
-    dst: /opt/jinraiftpd/wwwroot
-    type: tree
-
   - src: ./deploy/appsettings.Production.json.example
     dst: /etc/jinraiftpd/appsettings.Production.json.example
     type: config|noreplace

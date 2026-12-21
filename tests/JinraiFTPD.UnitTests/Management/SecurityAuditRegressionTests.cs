@@ -3,7 +3,7 @@
 // 機能概要   : セキュリティ監査で検出・修正された脆弱性(RBAC / トラバーサル / DoS / ヘッダ / 例外露出 / XSS)の回帰テスト群
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Diagnostics;
@@ -12,7 +12,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -377,13 +376,12 @@ public sealed class SecurityAuditRegressionTests
             grpResp.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
-        // wwwroot/index.html から実際の esc / escJsAttr 実装を評価して XSS 無害化を検証
-        string indexPath = ResolveWebUiIndexHtmlPath();
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
-        html.Should().Contain("const esc =");
-        html.Should().Contain("const escJsAttr =");
+        // Web UI の JS ソース（インラインおよび外部 /js/*.js）から実際の esc / escJsAttr 実装を評価して XSS 無害化を検証
+        string jsSource = WebUiTestAssetLoader.LoadAllJs();
+        jsSource.Should().Contain("const esc =");
+        jsSource.Should().Contain("const escJsAttr =");
 
-        if (TryRunNodeEscapingCheck(html, xssTagPayload, xssAttrBreakoutPayload, out string? errorMsg))
+        if (TryRunNodeEscapingCheck(jsSource, xssTagPayload, xssAttrBreakoutPayload, out string? errorMsg))
         {
             errorMsg.Should().BeNullOrWhiteSpace("Web UI の esc() / escJsAttr() は全 XSS ペイロードを安全にエスケープする必要があります");
         }
@@ -471,22 +469,6 @@ public sealed class SecurityAuditRegressionTests
         }
     }
 
-    private static string ResolveWebUiIndexHtmlPath()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(dir.FullName, "src", "JinraiFTPD.Management.Api", "wwwroot", "index.html");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-            dir = dir.Parent;
-        }
-
-        return Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "src", "JinraiFTPD.Management.Api", "wwwroot", "index.html"));
-    }
-
     private sealed class TestSecurityApiHost : IAsyncDisposable
     {
         private readonly SqliteConnection _sqlite;
@@ -517,7 +499,7 @@ public sealed class SecurityAuditRegressionTests
             var sqlite = new SqliteConnection("Data Source=:memory:");
             await sqlite.OpenAsync();
 
-            string webRoot = Path.GetDirectoryName(ResolveWebUiIndexHtmlPath())!;
+            string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
             WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
                 WebRootPath = webRoot,

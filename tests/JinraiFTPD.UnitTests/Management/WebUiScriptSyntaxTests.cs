@@ -3,20 +3,22 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-21
 // ============================================================================
 
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using JinraiFTPD.Management.Api;
+using JinraiFTPD.Management.Api.StaticAssets;
 
 namespace JinraiFTPD.UnitTests.Management;
 
 /// <summary>
-/// [WebUiScriptSyntaxTests] <c>wwwroot/index.html</c> に埋め込まれた &lt;script&gt; ブロックの構文整合性を自動検証します。
+/// [WebUiScriptSyntaxTests] Web 管理 UI（<c>wwwroot/index.html</c> および <c>wwwroot/css|js</c>）のアセット整合性と JavaScript 構文整合性を自動検証します。
 /// </summary>
-public sealed partial class WebUiScriptSyntaxTests
+public sealed class WebUiScriptSyntaxTests
 {
     private static readonly HashSet<string> RegexPrecedingKeywords = new(StringComparer.Ordinal)
     {
@@ -26,31 +28,40 @@ public sealed partial class WebUiScriptSyntaxTests
 
     /// <summary>
     /// [UT_WEBUI_JS_001_IndexHtmlScriptBlocks_HaveValidJavaScriptSyntaxAndBalancedDelimiters]
-    /// <c>wwwroot/index.html</c> の全 &lt;script&gt; ブロックで構文エラー・括弧不整合・未閉鎖リテラル・トップレベル重複関数が存在しないことを検証します。
+    /// Web UI の全スクリプト（外部 <c>wwwroot/js/*.js</c> およびインライン <c>&lt;script&gt;</c>）の単体構文と
+    /// HTML 読み込み順連結スクリプト全体の構文・括弧整合・トップレベル重複宣言ゼロを検証します。
     /// </summary>
     [Fact]
     public void UT_WEBUI_JS_001_IndexHtmlScriptBlocks_HaveValidJavaScriptSyntaxAndBalancedDelimiters()
     {
-        string indexPath = FindWebUiIndexHtmlPath();
+        string indexPath = WebUiTestAssetLoader.FindIndexHtmlPath();
         File.Exists(indexPath).Should().BeTrue($"index.html must exist at {indexPath}");
 
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
-        IReadOnlyList<ScriptBlock> scripts = ExtractInlineScriptBlocks(html);
-        scripts.Should().NotBeEmpty("index.html には少なくとも 1 つの <script> ブロックが必要です");
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string allCss = WebUiTestAssetLoader.LoadAllCss();
+        IReadOnlyList<WebUiScriptSegment> segments = WebUiTestAssetLoader.LoadScriptSegmentsInHtmlOrder();
+        segments.Should().NotBeEmpty("Web UI には少なくとも 1 つのスクリプト（インラインまたは外部 JS）が必要です");
 
-        foreach (ScriptBlock block in scripts)
+        foreach (WebUiScriptSegment segment in segments)
         {
-            IReadOnlyList<string> errors = ValidateJavaScript(block.Content, block.StartLineInHtml);
+            IReadOnlyList<string> errors = ValidateJavaScript(segment.Content, segment.StartLineInSource);
             errors.Should().BeEmpty(
-                $"index.html (HTML line {block.StartLineInHtml}) の <script> ブロックに JS 構文エラーが存在します:\n{string.Join("\n", errors)}");
+                $"{segment.SourceName} (line {segment.StartLineInSource}) に JS 構文エラーが存在します:\n{string.Join("\n", errors)}");
 
-            if (TryRunNodeSyntaxCheck(block.Content, out string? nodeError))
+            if (TryRunNodeSyntaxCheck(segment.Content, out string? nodeError))
             {
-                nodeError.Should().BeNullOrWhiteSpace("node --check で構文エラーが検出されてはいけません");
+                nodeError.Should().BeNullOrWhiteSpace($"{segment.SourceName} の node --check で構文エラーが検出されてはいけません");
             }
         }
 
-        string combined = string.Join("\n", scripts.Select(s => s.Content));
+        string combined = WebUiTestAssetLoader.LoadAllJs();
+        IReadOnlyList<string> combinedErrors = ValidateJavaScript(combined, 1);
+        combinedErrors.Should().BeEmpty(
+            $"HTML 読み込み順に連結した全体 JS に構文エラーまたはトップレベル二重宣言が存在します:\n{string.Join("\n", combinedErrors)}");
+        if (TryRunNodeSyntaxCheck(combined, out string? combinedNodeError))
+        {
+            combinedNodeError.Should().BeNullOrWhiteSpace("連結 JS 全体の node --check で構文エラーが検出されてはいけません");
+        }
         combined.Should().Contain("function showCertFeedback(");
         combined.Should().Contain("function getDisplayTimeZoneLabel(");
         combined.Should().Contain("async function api(");
@@ -101,7 +112,7 @@ public sealed partial class WebUiScriptSyntaxTests
         combined.Should().Contain("hookTeraTermPasswordFilePath");
 
         // SCR-041 適用済みボタン個別非活性化・ウィザード中止ボタン制御・バナー自動クリア
-        html.Should().Contain("button:disabled");
+        allCss.Should().Contain("button:disabled");
         html.Should().Contain("id=\"btn-acme-wiz-abort\" class=\"danger hidden\"");
         combined.Should().Contain("btn-acme-wiz-abort");
         combined.Should().Contain("dismissManagementTlsReloadNotice()");
@@ -330,7 +341,7 @@ public sealed partial class WebUiScriptSyntaxTests
             .Should().BeFalse("インラインイベントハンドラ内に単一クォート脱出可能な '${...}' / decodeURIComponent 補間を残してはいけません");
 
         // グローバルメンテナンスバナー常時表示不具合修正: !important 非表示ルールおよびインライン display: 競合 0 件
-        html.Should().Contain(".hidden, [hidden] { display: none !important; }");
+        allCss.Should().Contain(".hidden, [hidden] { display: none !important; }");
         html.Should().Contain("<div id=\"global-maintenance-banner\" class=\"global-maintenance-banner hidden\" hidden role=\"status\" aria-live=\"polite\">");
         Regex.IsMatch(
             html,
@@ -374,57 +385,102 @@ public sealed partial class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_ASSET_001_ReferencedAssetsExistInPhysicalAndEmbeddedResources]
+    /// <c>index.html</c> から参照されるすべてのローカル CSS / JS アセットおよび基本アセットが、
+    /// 物理 <c>wwwroot/</c> およびアセンブリ埋め込みリソースの両方に実在することを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_ASSET_001_ReferencedAssetsExistInPhysicalAndEmbeddedResources()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        var embedded = new EmbeddedWebRootFileProvider(typeof(ManagementApiExtensions).Assembly);
+
+        foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
+        {
+            File.Exists(Path.Combine(webRoot, coreAsset))
+                .Should().BeTrue($"物理 wwwroot に基本アセット '{coreAsset}' が存在する必要があります");
+            embedded.GetFileInfo(coreAsset).Exists
+                .Should().BeTrue($"埋め込みリソースに基本アセット '{coreAsset}' が存在する必要があります");
+        }
+
+        IEnumerable<string> referencedAssets = WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html)
+            .Concat(WebUiTestAssetLoader.ExtractLocalScriptLinks(html));
+
+        foreach (string relPath in referencedAssets)
+        {
+            string physicalPath = WebUiTestAssetLoader.ResolveSafePhysicalPath(webRoot, relPath);
+            File.Exists(physicalPath)
+                .Should().BeTrue($"index.html が参照する '{relPath}' が物理 wwwroot 配下に存在する必要があります");
+            embedded.GetFileInfo(relPath).Exists
+                .Should().BeTrue($"index.html が参照する '{relPath}' が埋め込みリソースに存在する必要があります");
+        }
+
+        foreach (WebUiAssetFile asset in WebUiTestAssetLoader.LoadExternalCssFiles()
+            .Concat(WebUiTestAssetLoader.LoadExternalJsFiles()))
+        {
+            embedded.GetFileInfo(asset.RelativePath).Exists
+                .Should().BeTrue($"wwwroot 配下の '{asset.RelativePath}' が埋め込みリソースに含まれる必要があります");
+        }
+    }
+
+    /// <summary>
     /// [UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf]
-    /// <c>wwwroot/index.html</c> の改行コードが CRLF に統一されており、単独の LF や単独の CR が混在していないことを検証します。
+    /// <c>wwwroot</c> 配下の全テキストアセット（HTML / CSS / JS）の改行コードが CRLF に統一されており、単独の LF や単独の CR が混在していないことを検証します。
     /// </summary>
     [Fact]
     public void UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf()
     {
-        string indexPath = FindWebUiIndexHtmlPath();
-        byte[] bytes = File.ReadAllBytes(indexPath);
-
-        int crlfCount = 0;
-        int bareLfLine = -1;
-        int bareCrLine = -1;
-        int line = 1;
-        for (int i = 0; i < bytes.Length; i++)
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        foreach (string assetPath in WebUiTestAssetLoader.EnumerateTextAssetPaths())
         {
-            byte b = bytes[i];
-            if (b == (byte)'\n')
-            {
-                if (i == 0 || bytes[i - 1] != (byte)'\r')
-                {
-                    bareLfLine = line;
-                    break;
-                }
+            string relPath = Path.GetRelativePath(webRoot, assetPath).Replace('\\', '/');
+            byte[] bytes = File.ReadAllBytes(assetPath);
 
-                crlfCount++;
-                line++;
-            }
-            else if (b == (byte)'\r')
+            int crlfCount = 0;
+            int bareLfLine = -1;
+            int bareCrLine = -1;
+            int line = 1;
+            for (int i = 0; i < bytes.Length; i++)
             {
-                if (i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n')
+                byte b = bytes[i];
+                if (b == (byte)'\n')
                 {
-                    bareCrLine = line;
-                    break;
+                    if (i == 0 || bytes[i - 1] != (byte)'\r')
+                    {
+                        bareLfLine = line;
+                        break;
+                    }
+
+                    crlfCount++;
+                    line++;
+                }
+                else if (b == (byte)'\r')
+                {
+                    if (i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n')
+                    {
+                        bareCrLine = line;
+                        break;
+                    }
                 }
             }
+
+            crlfCount.Should().BeGreaterThan(0, $"wwwroot/{relPath} には CRLF 改行が存在する必要があります");
+            bareLfLine.Should().Be(-1, $"wwwroot/{relPath} に \\r を伴わない単独の LF が混在してはいけません");
+            bareCrLine.Should().Be(-1, $"wwwroot/{relPath} に \\n を伴わない単独の CR が混在してはいけません");
         }
-
-        crlfCount.Should().BeGreaterThan(0, "wwwroot/index.html には CRLF 改行が存在する必要があります");
-        bareLfLine.Should().Be(-1, "wwwroot/index.html に \\r を伴わない単独の LF が混在してはいけません");
-        bareCrLine.Should().Be(-1, "wwwroot/index.html に \\n を伴わない単独の CR が混在してはいけません");
     }
 
     /// <summary>
     /// [UT_WEBUI_NO_SCR_001_IndexHtmlAndMainWindowAxaml_HaveNoUserFacingScrIdsOrRawJsonDumps]
-    /// <c>wwwroot/index.html</c> および <c>MainWindow.axaml</c> のユーザー向け表示テキストに <c>SCR-***</c> 識別子および残存生 JSON ダンプ要素が含まれないことを検証します。
+    /// Web UI アセット全体（<c>index.html</c> / CSS / JS）および <c>MainWindow.axaml</c> のユーザー向け表示テキストに <c>SCR-***</c> 識別子および残存生 JSON ダンプ要素が含まれないことを検証します。
     /// </summary>
     [Fact]
     public void UT_WEBUI_NO_SCR_001_IndexHtmlAndMainWindowAxaml_HaveNoUserFacingScrIdsOrRawJsonDumps()
     {
-        string indexPath = FindWebUiIndexHtmlPath();
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        string indexPath = WebUiTestAssetLoader.FindIndexHtmlPath();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string combinedSource = WebUiTestAssetLoader.LoadCombinedWebUiSource();
 
         // 1) HTML テキストノード（<script>/<style>/HTML コメント/HTML タグ除外後）に SCR-\d{3} が 0 件であること
         string withoutScriptAndStyle = Regex.Replace(
@@ -448,9 +504,8 @@ public sealed partial class WebUiScriptSyntaxTests
             0,
             $"Web UI の表示テキストに開発用識別子 SCR-*** が残存しています: {string.Join(", ", htmlMatches.Select(m => m.Value))}");
 
-        // 2) <script> ブロック内の UI 文言リテラル（コメント除く）にも "SCR-*** <名称>" / "(SCR-***)" が含まれないこと
-        IReadOnlyList<ScriptBlock> scripts = ExtractInlineScriptBlocks(html);
-        string jsCombined = string.Join("\n", scripts.Select(s => s.Content));
+        // 2) 全 JS（インラインおよび外部 /js/*.js）内の UI 文言リテラル（コメント除く）にも "SCR-*** <名称>" / "(SCR-***)" が含まれないこと
+        string jsCombined = WebUiTestAssetLoader.LoadAllJs();
         string jsNoComments = Regex.Replace(jsCombined, @"/\*[\s\S]*?\*/|//[^\r\n]*", string.Empty, RegexOptions.CultureInvariant);
         Regex.IsMatch(jsNoComments, @"['""`][^'""`]*SCR-\d{3}\s+|['""`][^'""`]*[（(]SCR-\d{3}[）)]", RegexOptions.CultureInvariant)
             .Should().BeFalse("JavaScript の UI 文言リテラル内に SCR-*** 表記を残してはいけません");
@@ -469,7 +524,7 @@ public sealed partial class WebUiScriptSyntaxTests
             "const out =",
         })
         {
-            html.Should().NotContain(obsolete, $"廃止した生 JSON 表示要素 '{obsolete}' が残存しています");
+            combinedSource.Should().NotContain(obsolete, $"廃止した生 JSON 表示要素 '{obsolete}' が残存しています");
         }
 
         // 4) Desktop MainWindow.axaml の XAML コメント除外後の表示テキストにも SCR-*** や Raw JSON が含まれないこと
@@ -493,16 +548,16 @@ public sealed partial class WebUiScriptSyntaxTests
     [Fact]
     public void UT_WEBUI_SETUP_001_InitialSetupUsesUnifiedWordingAndSkipsPasskeyStep()
     {
-        string indexPath = FindWebUiIndexHtmlPath();
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        string indexPath = WebUiTestAssetLoader.FindIndexHtmlPath();
+        string source = WebUiTestAssetLoader.LoadCombinedWebUiSource();
 
-        html.Should().Contain(">初回セットアップ</button>");
-        html.Should().NotContain("初回ブートストラップ");
-        html.Should().NotContain("btn-bs-register-passkey");
-        html.Should().NotContain("registerBootstrapPasskey");
-        html.Should().Contain("verifyBootstrapMfa()");
-        html.Should().Contain("goSetupStep(2)");
-        html.Should().Contain("function registerPasskey(");
+        source.Should().Contain(">初回セットアップ</button>");
+        source.Should().NotContain("初回ブートストラップ");
+        source.Should().NotContain("btn-bs-register-passkey");
+        source.Should().NotContain("registerBootstrapPasskey");
+        source.Should().Contain("verifyBootstrapMfa()");
+        source.Should().Contain("goSetupStep(2)");
+        source.Should().Contain("function registerPasskey(");
 
         string axamlPath = Path.GetFullPath(Path.Combine(
             Path.GetDirectoryName(indexPath)!,
@@ -520,25 +575,25 @@ public sealed partial class WebUiScriptSyntaxTests
     [Fact]
     public void UT_WEBUI_DASH_001_OsServiceAndMaintenanceWording()
     {
-        string indexPath = FindWebUiIndexHtmlPath();
-        string html = File.ReadAllText(indexPath, Encoding.UTF8);
+        string indexPath = WebUiTestAssetLoader.FindIndexHtmlPath();
+        string source = WebUiTestAssetLoader.LoadCombinedWebUiSource();
 
-        html.Should().Contain("id=\"dash-service-install-desc\"");
-        html.Should().Contain("d.osPlatform");
-        html.Should().Contain("d.serviceInstallCommand");
-        html.Should().Contain("PowerShell");
-        html.Should().NotContain(".toLowerCase() === 'jinraiftpd'");
+        source.Should().Contain("id=\"dash-service-install-desc\"");
+        source.Should().Contain("d.osPlatform");
+        source.Should().Contain("d.serviceInstallCommand");
+        source.Should().Contain("PowerShell");
+        source.Should().NotContain(".toLowerCase() === 'jinraiftpd'");
 
-        html.Should().Contain("メンテナンスモード &amp; サーバー再起動 / 停止");
-        html.Should().Contain("メンテナンスモード切替");
-        html.Should().Contain("安全なサーバー停止");
-        html.Should().Contain("サーバーを安全に停止");
-        html.Should().Contain("サーバー停止処理中");
-        html.Should().NotContain("メンテナンスモード &amp; グレースフル停止");
-        html.Should().NotContain("メンテナンスモード切替(ドレイン)");
-        html.Should().NotContain("グレースフル停止を実行");
-        html.Should().NotContain("安全停止判定");
-        html.Should().NotContain("通常稼働中(停止前にメンテナンス切替推奨)");
+        source.Should().Contain("メンテナンスモード &amp; サーバー再起動 / 停止");
+        source.Should().Contain("メンテナンスモード切替");
+        source.Should().Contain("安全なサーバー停止");
+        source.Should().Contain("サーバーを安全に停止");
+        source.Should().Contain("サーバー停止処理中");
+        source.Should().NotContain("メンテナンスモード &amp; グレースフル停止");
+        source.Should().NotContain("メンテナンスモード切替(ドレイン)");
+        source.Should().NotContain("グレースフル停止を実行");
+        source.Should().NotContain("安全停止判定");
+        source.Should().NotContain("通常稼働中(停止前にメンテナンス切替推奨)");
 
         string axamlPath = Path.GetFullPath(Path.Combine(
             Path.GetDirectoryName(indexPath)!,
@@ -558,7 +613,7 @@ public sealed partial class WebUiScriptSyntaxTests
 
     /// <summary>
     /// [UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs]
-    /// JS 構文検証器が未閉鎖波括弧・未閉鎖テンプレート文字列・括弧不一致・重複関数宣言を正確に検出し、複雑な正規表現や入れ子テンプレートを誤検知しないことを検証します。
+    /// JS 構文検証器が未閉鎖波括弧・未閉鎖テンプレート文字列・括弧不一致・重複関数宣言・トップレベル const/let 重複宣言を正確に検出し、複雑な正規表現や入れ子テンプレートを誤検知しないことを検証します。
     /// </summary>
     [Fact]
     public void UT_WEBUI_JS_002_ValidatorCatchesSyntaxErrorsAndAllowsComplexValidJs()
@@ -593,60 +648,31 @@ public sealed partial class WebUiScriptSyntaxTests
         ValidateJavaScript(duplicateFuncJs, 1)
             .Should().Contain(e => e.Contains("重複") && e.Contains("dup"));
 
-        // 6) 正常な複雑構文（コメント内 {、除算 /、文字クラス付き正規表現 /.../、入れ子テンプレートリテラル）
+        // 6) トップレベル const / let の重複宣言（分割ファイル間の衝突検知）
+        const string duplicateConstLetJs = """
+            const apiBase = '/api/v1';
+            let currentUser = null;
+            const apiBase = '/api/v2';
+            let currentUser = 'admin';
+            """;
+        IReadOnlyList<string> dupErrors = ValidateJavaScript(duplicateConstLetJs, 1);
+        dupErrors.Should().Contain(e => e.Contains("重複") && e.Contains("apiBase"));
+        dupErrors.Should().Contain(e => e.Contains("重複") && e.Contains("currentUser"));
+
+        // 7) 正常な複雑構文（コメント内 {、除算 /、文字クラス付き正規表現 /.../、入れ子テンプレートリテラル、関数内同名 const/let）
         const string validComplexJs = """
             // comment with unclosed { and 'quote'
             /* block comment with `backtick` and ( */
+            const shared = 1;
             function parseDomain(x, y) {
+              const shared = 2;
               const ratio = x / y;
               const re = /^[a-z0-9\/_-]+(?:\.[a-z]+)+$/i;
               const msg = `outer ${`inner ${ratio > 0 ? re.test(x) : false}`}`;
-              return { msg, ratio };
+              return { msg, ratio, shared };
             }
             """;
         ValidateJavaScript(validComplexJs, 1).Should().BeEmpty();
-    }
-
-    /// <summary>
-    /// [FindWebUiIndexHtmlPath] テスト実行ディレクトリから上位ディレクトリを辿って <c>src/JinraiFTPD.Management.Api/wwwroot/index.html</c> を解決します。
-    /// </summary>
-    private static string FindWebUiIndexHtmlPath()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(dir.FullName, "src", "JinraiFTPD.Management.Api", "wwwroot", "index.html");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "JinraiFTPD.Management.Api", "wwwroot", "index.html"));
-    }
-
-    /// <summary>
-    /// [ExtractInlineScriptBlocks] HTML 文書からインライン &lt;script&gt;...&lt;/script&gt; ブロック群とその開始 HTML 行番号を抽出します。
-    /// </summary>
-    private static IReadOnlyList<ScriptBlock> ExtractInlineScriptBlocks(string html)
-    {
-        var result = new List<ScriptBlock>();
-        foreach (Match m in ScriptTagRegex().Matches(html))
-        {
-            string attrs = m.Groups["attrs"].Value;
-            if (Regex.IsMatch(attrs, @"\bsrc\s*=", RegexOptions.IgnoreCase))
-            {
-                continue;
-            }
-
-            string before = html[..m.Groups["body"].Index];
-            int startLine = 1 + before.Count(c => c == '\n');
-            result.Add(new ScriptBlock(m.Groups["body"].Value, startLine));
-        }
-
-        return result;
     }
 
     /// <summary>
@@ -660,6 +686,7 @@ public sealed partial class WebUiScriptSyntaxTests
         var errors = new List<string>();
         var stack = new Stack<DelimiterFrame>();
         var topLevelFunctions = new HashSet<string>(StringComparer.Ordinal);
+        var topLevelBindings = new HashSet<string>(StringComparer.Ordinal);
 
         int len = source.Length;
         int i = 0;
@@ -984,6 +1011,14 @@ public sealed partial class WebUiScriptSyntaxTests
                         errors.Add($"line {identLine}:{identCol}: トップレベル関数 '{funcName}' が重複宣言されています。");
                     }
                 }
+                else if (ident is "const" or "let" && stack.Count == 0)
+                {
+                    string? bindingName = PeekDeclaredBindingName(source, i);
+                    if (!string.IsNullOrEmpty(bindingName) && !topLevelBindings.Add(bindingName))
+                    {
+                        errors.Add($"line {identLine}:{identCol}: トップレベル {ident} 変数 '{bindingName}' が重複宣言されています。");
+                    }
+                }
 
                 canStartRegex = RegexPrecedingKeywords.Contains(ident);
                 continue;
@@ -1068,6 +1103,28 @@ public sealed partial class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [PeekDeclaredBindingName] トップレベル <c>const</c> / <c>let</c> キーワード直後の単一識別子名を読み取ります（分割代入等は null）。
+    /// </summary>
+    private static string? PeekDeclaredBindingName(string source, int indexAfterKeyword)
+    {
+        int p = indexAfterKeyword;
+        int n = source.Length;
+        while (p < n && char.IsWhiteSpace(source[p])) p++;
+        if (p >= n || !(char.IsLetter(source[p]) || source[p] is '_' or '$'))
+        {
+            return null;
+        }
+
+        int start = p;
+        while (p < n && (char.IsLetterOrDigit(source[p]) || source[p] is '_' or '$'))
+        {
+            p++;
+        }
+
+        return source[start..p];
+    }
+
+    /// <summary>
     /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
     /// </summary>
     private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)
@@ -1113,11 +1170,6 @@ public sealed partial class WebUiScriptSyntaxTests
             }
         }
     }
-
-    [GeneratedRegex(@"<script(?<attrs>[^>]*)>(?<body>[\s\S]*?)</script>", RegexOptions.IgnoreCase)]
-    private static partial Regex ScriptTagRegex();
-
-    private sealed record ScriptBlock(string Content, int StartLineInHtml);
 
     private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);
 }
