@@ -124,6 +124,23 @@ let trafficTimer = null;
 let trafficHistoryData = null;
 let trafficHoverIndex = -1;
 let trafficChartLayout = null;
+let trafficResizeTimer = null;
+
+/**
+ * [scheduleTrafficChartRedraw] リサイズや画面向き変更時にトラフィックグラフの再描画をデバウンス実行します。
+ * @returns {void} なし
+ */
+function scheduleTrafficChartRedraw() {
+  if (trafficResizeTimer) {
+    clearTimeout(trafficResizeTimer);
+  }
+  trafficResizeTimer = setTimeout(() => {
+    trafficResizeTimer = null;
+    if (currentActiveScreenId === 'SCR-010' && trafficHistoryData) {
+      renderTrafficChart();
+    }
+  }, 120);
+}
 
 /**
  * [formatTrafficRate] バイト毎秒の転送レートを B/s・KB/s・MB/s の読みやすい文字列へ変換します。
@@ -246,8 +263,9 @@ function renderTrafficChart() {
   const wrap = document.getElementById('traffic-chart-wrap');
   if (!canvas || !wrap) return;
 
-  const width = Math.max(240, wrap.clientWidth || 720);
+  const width = Math.max(200, wrap.clientWidth || 720);
   const height = Math.max(140, wrap.clientHeight || 190);
+  const isCompact = width < 420;
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -257,7 +275,7 @@ function renderTrafficChart() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  const padLeft = 74;
+  const padLeft = isCompact ? 58 : 74;
   const padRight = 16;
   const padTop = 14;
   const padBottom = 26;
@@ -311,7 +329,7 @@ function renderTrafficChart() {
   ctx.fillStyle = '#94a3b8';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const labelSlots = Math.min(6, points.length);
+  const labelSlots = Math.min(isCompact ? 4 : 6, points.length);
   for (let s = 0; s < labelSlots; s++) {
     const idx = labelSlots === 1 ? 0 : Math.round((s / (labelSlots - 1)) * (points.length - 1));
     const x = toX(idx);
@@ -445,15 +463,20 @@ function renderDashboardTree() {
 
   const statusIcon = srv.serverState === 'running' ? '●' : '■';
   const statusColor = srv.serverState === 'running' ? '#22c55e' : '#ef4444';
-  let html = `<div onclick="selectDashboardNode('server', null)" style="padding:5px 8px; border-radius:4px; cursor:pointer; background:${rootSel ? 'rgba(56,189,248,0.22)' : 'transparent'}; font-weight:600;">
+  let html = `<div class="dash-tree-server" onclick="selectDashboardNode('server', null)" style="padding:5px 8px; border-radius:4px; cursor:pointer; background:${rootSel ? 'rgba(56,189,248,0.22)' : 'transparent'}; font-weight:600;">
     <span style="color:${statusColor}; margin-right:4px;">${statusIcon}</span>[${esc(srv.serverName)}] FTP
   </div>`;
-  html += `<div style="padding:3px 8px 3px 22px; color:var(--muted); font-size:12px;">└ ${clients.length} clients</div>`;
+  html += `<div class="dash-tree-count" style="padding:3px 8px 3px 22px; color:var(--muted); font-size:12px;">└ ${clients.length} clients</div>`;
   for (const c of clients) {
     const sel = dashSelectedType === 'client' && dashSelectedToken === c.sessionToken;
-    html += `<div onclick="selectDashboardNode('client', ${escJsAttr(c.sessionToken)})" oncontextmenu="showDashContextMenu(event, ${escJsAttr(c.sessionToken)})"
+    const mobileKickBtn = canKick
+      ? `<button type="button" class="danger small dash-client-mobile-kick" onclick="event.stopPropagation(); kickSessionByToken(${escJsAttr(c.sessionToken)})">強制切断 (Kick)</button>`
+      : '';
+    html += `<div class="dash-tree-client${sel ? ' selected' : ''}" onclick="selectDashboardNode('client', ${escJsAttr(c.sessionToken)})" oncontextmenu="showDashContextMenu(event, ${escJsAttr(c.sessionToken)})"
       style="padding:4px 8px 4px 36px; border-radius:4px; cursor:pointer; background:${sel ? 'rgba(56,189,248,0.25)' : 'transparent'}; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
-      ├ ${esc(c.username)} : ${esc(c.lastCommand || 'IDLE')}
+      <span class="dash-client-title">├ ${esc(c.username)} : ${esc(c.lastCommand || 'IDLE')}</span>
+      <span class="dash-client-meta"><span>IP: ${esc(c.clientIp || '-')}</span><span>転送: ${esc(c.transferDisplay || '0/0 bytes')}</span></span>
+      ${mobileKickBtn}
     </div>`;
   }
   tree.innerHTML = html;
@@ -585,7 +608,22 @@ function renderDashboardInspector() {
       ['インプット', formatBytes(s.inputBytesTotal)]
     ];
   }
-  tbody.innerHTML = rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><code>${esc(v)}</code></td></tr>`).join('');
+  tbody.innerHTML = rows.map(([k, v]) => `<tr><td data-label="設定">${esc(k)}</td><td data-label="数(値)"><code>${esc(v)}</code></td></tr>`).join('');
+}
+
+/**
+ * [kickSessionByToken] 指定されたセッショントークンのクライアントを強制切断し、ダッシュボードを更新します。
+ * @param {string} token - 切断対象のセッショントークン
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function kickSessionByToken(token) {
+  if (!token) return;
+  const r = await api(`/api/v1/sessions/${encodeURIComponent(token)}/disconnect`, 'POST');
+  if (r.ok) {
+    dashSelectedType = 'server';
+    dashSelectedToken = null;
+    await loadDashboard();
+  }
 }
 
 /**
@@ -595,12 +633,7 @@ function renderDashboardInspector() {
  */
 async function kickSelectedSession() {
   if (!dashSelectedToken) return;
-  const r = await api(`/api/v1/sessions/${encodeURIComponent(dashSelectedToken)}/disconnect`, 'POST');
-  if (r.ok) {
-    dashSelectedType = 'server';
-    dashSelectedToken = null;
-    await loadDashboard();
-  }
+  await kickSessionByToken(dashSelectedToken);
 }
 
 /**
@@ -612,8 +645,5 @@ async function kickContextSession() {
   hideDashContextMenu();
   const tok = dashContextToken || dashSelectedToken;
   if (!tok) return;
-  await api(`/api/v1/sessions/${encodeURIComponent(tok)}/disconnect`, 'POST');
-  dashSelectedType = 'server';
-  dashSelectedToken = null;
-  await loadDashboard();
+  await kickSessionByToken(tok);
 }

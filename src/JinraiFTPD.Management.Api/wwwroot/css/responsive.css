@@ -10,6 +10,8 @@
 .mobile-topbar { display: none; }
 .mobile-nav-backdrop { display: none; }
 .mobile-nav-close-btn { display: none; }
+.dash-client-meta { display: none; }
+.dash-client-mobile-kick { display: none; }
 
 /* タブレット / 狭幅 PC (<= 1024px): モバイルヘッダー・オフキャンバスドロワー・全幅メイン領域 */
 @media (max-width: 1024px) {
@@ -202,6 +204,37 @@
   .disconnect-overlay {
     top: 0;
   }
+
+  /* 監視・即応系画面 (タブレット <= 1024px) */
+  .dash-split-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .dash-browser-pane,
+  .dash-inspector-pane {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  #traffic-chart-canvas {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .dash-traffic-metrics {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px !important;
+    width: 100%;
+  }
+
+  .dash-traffic-metrics > strong {
+    grid-column: 1 / -1;
+  }
+
+  .maint-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
 }
 
 /* モバイル (スマートフォン標準 <= 768px): タッチ最適化・iOS ズーム防止・ログイン/モーダル/テーブル安全化 */
@@ -337,6 +370,355 @@
   .action-bar button {
     flex: 1 1 auto;
   }
+
+  /* 再利用可能なカード型テーブル (.mobile-card-table) */
+  .sticky-table-wrap:has(> table.mobile-card-table) {
+    max-height: none;
+    overflow: visible;
+    border: none;
+  }
+
+  table.mobile-card-table {
+    display: block;
+    width: 100%;
+    border-collapse: separate;
+    overflow: visible;
+  }
+
+  table.mobile-card-table thead {
+    display: none;
+  }
+
+  table.mobile-card-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+  }
+
+  table.mobile-card-table tr {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: rgba(15, 23, 42, 0.72);
+  }
+
+  table.mobile-card-table tr.selected {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.14);
+  }
+
+  table.mobile-card-table td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 5px 0;
+    border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  table.mobile-card-table td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  table.mobile-card-table td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+
+  table.mobile-card-table td[colspan] {
+    align-items: center;
+    text-align: center;
+    border-bottom: none;
+    padding: 10px 4px;
+  }
+
+  table.mobile-card-table td[colspan]::before {
+    display: none;
+    content: none;
+  }
+
+  table.mobile-card-table td button {
+    margin-top: 4px;
+  }
+
+  /* ダッシュボード・トラフィック・接続中セッション */
+  .dash-control-bar {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .dash-control-bar > label,
+  .dash-control-bar > select,
+  .dash-control-bar > button {
+    margin-left: 0 !important;
+    width: 100%;
+  }
+
+  .dash-control-bar > label > select {
+    width: 100%;
+    margin-top: 4px !important;
+  }
+
+  #dash-live-log {
+    height: 190px !important;
+  }
+
+  #dash-live-log > div {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+  }
+
+  .dash-traffic-header {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .dash-traffic-controls {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  .dash-traffic-controls > label,
+  .dash-traffic-controls > select,
+  .dash-traffic-controls > button {
+    width: 100%;
+    margin: 0 !important;
+  }
+
+  .dash-traffic-controls > label > select {
+    width: 100%;
+    margin-top: 4px !important;
+  }
+
+  #traffic-chart-wrap {
+    height: 176px !important;
+  }
+
+  .dash-traffic-legend {
+    flex-wrap: wrap;
+    gap: 8px 14px !important;
+  }
+
+  .dash-browser-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #btn-dash-kick {
+    width: 100%;
+    padding: 10px 14px !important;
+    font-size: 13px !important;
+    margin-top: 4px;
+  }
+
+  #dash-tree {
+    min-height: 120px !important;
+    max-height: none !important;
+  }
+
+  .dash-tree-client {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px !important;
+    margin: 6px 0 !important;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .dash-client-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .dash-client-mobile-kick {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-start;
+    margin-top: 6px;
+    padding: 8px 14px !important;
+    font-size: 13px !important;
+  }
+
+  .dash-service-cmd-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  #dash-service-install-cmd {
+    min-width: 0 !important;
+    width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  #btn-copy-service-cmd {
+    width: 100%;
+  }
+
+  /* メンテナンスモード・再起動・停止 */
+  .maint-header-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .maint-summary-grid > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    border: 1px solid rgba(51, 65, 85, 0.55);
+    border-radius: 6px;
+  }
+
+  .maint-actions-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  #maint-shutdown-timeout {
+    width: 100% !important;
+  }
+
+  .maint-action-buttons,
+  .maint-confirm-actions {
+    flex-direction: column;
+    gap: 10px !important;
+  }
+
+  .maint-action-buttons > button,
+  .maint-confirm-actions > button {
+    width: 100%;
+    margin: 0 !important;
+  }
+
+  #server-restart-overlay > div {
+    padding: 18px 16px !important;
+  }
+
+  #server-restart-elapsed {
+    font-size: 14px !important;
+    font-weight: 600;
+    color: #fde68a;
+  }
+
+  #server-restart-reload-btn {
+    width: 100%;
+  }
+
+  /* IP ブロック */
+  #scr040-sec-9 input[type="number"],
+  #s-ipblock-whitelist {
+    width: 100% !important;
+  }
+
+  .ipblock-list-header,
+  .ipblock-confirm-actions,
+  .ipblock-add-form {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .ipblock-add-form > label,
+  .ipblock-add-form input,
+  .ipblock-add-form > button,
+  .ipblock-confirm-actions > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* 監査ログ・ログエクスポート */
+  .audit-header-row,
+  .log-files-header {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .audit-header-row > div {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .audit-header-row button,
+  .log-files-header button {
+    width: 100%;
+  }
+
+  .audit-filter-row,
+  .audit-export-form {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .audit-filter-row > span.muted:not(#audit-count-label),
+  .audit-export-form > span.muted {
+    display: none;
+  }
+
+  .audit-filter-row > label,
+  .audit-filter-row input,
+  .audit-filter-row select,
+  .audit-filter-row > button,
+  .audit-export-form > label,
+  .audit-export-form input,
+  .audit-export-form select,
+  .audit-export-form > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+
+  #audit-count-label {
+    margin-left: 0 !important;
+    text-align: right;
+  }
+
+  .audit-pagination-bar {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+  }
+
+  #audit-pagination-info {
+    grid-column: 1 / -1;
+    order: -1;
+    text-align: center;
+  }
+
+  #btn-audit-prev,
+  #btn-audit-next {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  #audit-detail-meta {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 /* 小型スマートフォン (<= 480px) */
@@ -371,6 +753,12 @@
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+  }
+
+  .dash-traffic-metrics,
+  .dash-traffic-controls,
+  .maint-summary-grid {
+    grid-template-columns: 1fr !important;
   }
 }
 

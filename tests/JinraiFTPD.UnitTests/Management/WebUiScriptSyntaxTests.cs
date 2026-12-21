@@ -500,6 +500,70 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_MOBILE_002_MonitoringAndRapidResponseScreensHaveMobileCardTablesAndResizeSupport]
+    /// 監視・即応系画面（ダッシュボード・トラフィック・接続中セッション・メンテナンス・IPブロック・監査ログ・ログエクスポート）に
+    /// モバイルカードテーブル（<c>data-label</c>）・再描画用 <c>ResizeObserver</c>・レスポンシブ配置クラスが定義されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MOBILE_002_MonitoringAndRapidResponseScreensHaveMobileCardTablesAndResizeSupport()
+    {
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string responsiveCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive.css"), Encoding.UTF8);
+        string dashboardJs = File.ReadAllText(Path.Combine(webRoot, "js", "dashboard.js"), Encoding.UTF8);
+        string appJs = File.ReadAllText(Path.Combine(webRoot, "js", "app.js"), Encoding.UTF8);
+        string securityLogsJs = File.ReadAllText(Path.Combine(webRoot, "js", "security-logs.js"), Encoding.UTF8);
+
+        foreach (string cssRule in new[]
+        {
+            ".mobile-card-table",
+            "content: attr(data-label)",
+            ".dash-split-grid",
+            ".maint-summary-grid",
+            ".maint-actions-grid",
+            ".maint-confirm-actions",
+            ".ipblock-add-form",
+            ".audit-filter-row",
+            ".audit-pagination-bar",
+            ".dash-client-mobile-kick",
+        })
+        {
+            responsiveCss.Should().Contain(cssRule);
+        }
+
+        foreach (string htmlClass in new[]
+        {
+            "mobile-card-table",
+            "dash-split-grid",
+            "maint-summary-grid",
+            "maint-actions-grid",
+            "maint-confirm-actions",
+            "ipblock-add-form",
+            "audit-filter-panel",
+            "audit-pagination-bar",
+            "audit-export-form",
+        })
+        {
+            html.Should().Contain(htmlClass);
+        }
+
+        dashboardJs.Should().Contain("scheduleTrafficChartRedraw");
+        dashboardJs.Should().Contain("kickSessionByToken");
+        dashboardJs.Should().Contain("data-label=\"設定\"");
+        dashboardJs.Should().Contain("data-label=\"数(値)\"");
+        dashboardJs.Should().Contain("dash-client-mobile-kick");
+
+        appJs.Should().Contain("ResizeObserver");
+        appJs.Should().Contain("scheduleTrafficChartRedraw");
+
+        securityLogsJs.Should().Contain("data-label=\"IP アドレス\"");
+        securityLogsJs.Should().Contain("data-label=\"日時\"");
+        securityLogsJs.Should().Contain("data-label=\"エントリハッシュ\"");
+        securityLogsJs.Should().Contain("data-label=\"ファイル名\"");
+        securityLogsJs.Should().Contain("data-label=\"操作\"");
+    }
+
+    /// <summary>
     /// [UT_WEBUI_EOL_001_IndexHtml_UsesConsistentCrLfWithoutBareLf]
     /// <c>wwwroot</c> 配下の全テキストアセット（HTML / CSS / JS）の改行コードが CRLF に統一されており、単独の LF や単独の CR が混在していないことを検証します。
     /// </summary>

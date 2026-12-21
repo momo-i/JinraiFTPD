@@ -325,14 +325,14 @@ function renderAuditsView() {
     const shortHash = item.entryHash ? String(item.entryHash).slice(0, 12) + '…' : '-';
     const selClass = selectedAuditId && String(selectedAuditId) === String(item.id) ? 'selected' : '';
     return `<tr data-id="${esc(item.id)}" class="${selClass}" style="cursor:pointer;" onclick="selectAuditRecord(${escJsAttr(item.id)})">
-      <td style="white-space:nowrap;">${esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))}</td>
-      <td>${formatAuditCategoryBadgeHtml(cat)}</td>
-      <td><code>${esc(item.action || '')}</code></td>
-      <td>${formatAuditResultBadgeHtml(item.result)}</td>
-      <td>${esc(item.actorType || '')}: <strong>${esc(item.actorId || '')}</strong></td>
-      <td><code>${esc(item.sourceIp || '-')}</code></td>
-      <td>${esc(item.targetResource || '-')}</td>
-      <td><code title="${esc(item.entryHash || '')}">${esc(shortHash)}</code></td>
+      <td data-label="日時" style="white-space:nowrap;">${esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))}</td>
+      <td data-label="カテゴリ">${formatAuditCategoryBadgeHtml(cat)}</td>
+      <td data-label="アクション"><code>${esc(item.action || '')}</code></td>
+      <td data-label="結果">${formatAuditResultBadgeHtml(item.result)}</td>
+      <td data-label="操作者">${esc(item.actorType || '')}: <strong>${esc(item.actorId || '')}</strong></td>
+      <td data-label="接続元 IP"><code>${esc(item.sourceIp || '-')}</code></td>
+      <td data-label="対象リソース">${esc(item.targetResource || '-')}</td>
+      <td data-label="エントリハッシュ"><code title="${esc(item.entryHash || '')}">${esc(shortHash)}</code></td>
     </tr>`;
   }).join('');
 }
@@ -546,12 +546,12 @@ function renderIpBlocksTable() {
     const expiresAt = item.expiresAtUtc ? formatDisplayDateTime(item.expiresAtUtc) : '無期限';
     const safeIp = esc(item.ipAddress);
     return `<tr>
-      <td><code>${safeIp}</code></td>
-      <td><span class="health-badge" style="${badgeStyle}">${typeLabel}</span></td>
-      <td>${esc(item.reason || '-')}</td>
-      <td>${esc(blockedAt)}</td>
-      <td>${esc(expiresAt)}</td>
-      <td><button type="button" class="small" onclick="unblockIpAddress(${escJsAttr(item.ipAddress || '')})">解除</button></td>
+      <td data-label="IP アドレス"><code>${safeIp}</code></td>
+      <td data-label="種別"><span class="health-badge" style="${badgeStyle}">${typeLabel}</span></td>
+      <td data-label="理由">${esc(item.reason || '-')}</td>
+      <td data-label="ブロック開始">${esc(blockedAt)}</td>
+      <td data-label="解除予定">${esc(expiresAt)}</td>
+      <td data-label="操作"><button type="button" class="small" onclick="unblockIpAddress(${escJsAttr(item.ipAddress || '')})">解除</button></td>
     </tr>`;
   }).join('');
 }
@@ -741,11 +741,11 @@ function renderLogFilesTable() {
       : 'background:rgba(148,163,184,0.18);border:1px solid #64748b;color:#e2e8f0;';
     const modifiedStr = f.lastModifiedUtc ? formatDisplayDateTime(f.lastModifiedUtc, 'datetime-sec') : '-';
     return `<tr>
-      <td><code>${esc(f.fileName || '')}</code></td>
-      <td><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${badgeStyle}">${esc(f.categoryDisplay || 'システム')}</span></td>
-      <td>${esc(modifiedStr)}</td>
-      <td>${esc(formatBytes(f.sizeBytes ?? 0))}</td>
-      <td><button type="button" class="small" onclick="downloadLogFile(${escJsAttr(f.fileName || '')})">ダウンロード</button></td>
+      <td data-label="ファイル名"><code>${esc(f.fileName || '')}</code></td>
+      <td data-label="種別"><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${badgeStyle}">${esc(f.categoryDisplay || 'システム')}</span></td>
+      <td data-label="最終更新日時">${esc(modifiedStr)}</td>
+      <td data-label="サイズ">${esc(formatBytes(f.sizeBytes ?? 0))}</td>
+      <td data-label="操作"><button type="button" class="small" onclick="downloadLogFile(${escJsAttr(f.fileName || '')})">ダウンロード</button></td>
     </tr>`;
   }).join('');
 }

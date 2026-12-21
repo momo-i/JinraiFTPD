@@ -44,11 +44,15 @@ document.addEventListener('visibilitychange', () => {
       if (tip) tip.classList.add('hidden');
     }
   });
-  window.addEventListener('resize', () => {
-    if (currentActiveScreenId === 'SCR-010' && trafficHistoryData) {
-      renderTrafficChart();
-    }
-  });
+  window.addEventListener('resize', scheduleTrafficChartRedraw);
+  window.addEventListener('orientationchange', scheduleTrafficChartRedraw);
+  const wrap = document.getElementById('traffic-chart-wrap');
+  if (wrap && typeof ResizeObserver === 'function') {
+    const trafficResizeObserver = new ResizeObserver(() => {
+      scheduleTrafficChartRedraw();
+    });
+    trafficResizeObserver.observe(wrap);
+  }
 })();
 
 document.addEventListener('click', () => hideDashContextMenu());
