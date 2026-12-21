@@ -31,7 +31,7 @@ public sealed class EmbeddedWebRootFileProvider : IFileProvider
     /// </summary>
     /// <param name="assembly">埋め込みリソースを保持する対象アセンブリ。</param>
     /// <param name="resourcePrefix">リソース論理名のプレフィックス（既定：<c>wwwroot</c>）。</param>
-    /// <param name="lastModifiedUtc">応答 <c>Last-Modified</c> に使用する固定 UTC 日時（省略時はアセンブリ更新時刻または起動時刻）。</param>
+    /// <param name="lastModifiedUtc">応答 <c>Last-Modified</c> に使用する固定 UTC 日時（省略時は実行ファイルの更新時刻または起動時刻）。</param>
     /// <remarks>
     /// 注意点：Windows / Linux 間の区切り文字差（<c>\</c> と <c>/</c>）はすべて <c>/</c> へ正規化して登録します。
     /// </remarks>
@@ -44,7 +44,7 @@ public sealed class EmbeddedWebRootFileProvider : IFileProvider
 
         _assembly = assembly;
         _normalizedPrefix = NormalizePrefix(resourcePrefix);
-        _lastModified = TruncateToWholeSeconds(lastModifiedUtc ?? ResolveAssemblyLastModifiedUtc(assembly));
+        _lastModified = TruncateToWholeSeconds(lastModifiedUtc ?? ResolveProcessLastModifiedUtc());
 
         var map = new Dictionary<string, EmbeddedAssetEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (string manifestName in assembly.GetManifestResourceNames())
@@ -295,22 +295,16 @@ public sealed class EmbeddedWebRootFileProvider : IFileProvider
     }
 
     /// <summary>
-    /// [ResolveAssemblyLastModifiedUtc] アセンブリまたは実行ファイルの最終更新時刻（UTC）を取得します。
+    /// [ResolveProcessLastModifiedUtc] 実行ファイルの最終更新時刻（UTC）を取得します。
     /// </summary>
-    /// <param name="assembly">対象アセンブリ。</param>
     /// <returns>解決された UTC 日時（取得不能時は現在 UTC 時刻）。</returns>
     /// <remarks>
-    /// 注意点：単一実行ファイル発行時は <c>assembly.Location</c> が空文字になるため <c>Environment.ProcessPath</c> へフォールバックします。
+    /// 注意点：SingleFile 公開時の <c>IL3000</c> を回避するためアセンブリパスではなく <c>Environment.ProcessPath</c> の更新時刻を参照します。
     /// </remarks>
-    private static DateTimeOffset ResolveAssemblyLastModifiedUtc(Assembly assembly)
+    private static DateTimeOffset ResolveProcessLastModifiedUtc()
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(assembly.Location) && File.Exists(assembly.Location))
-            {
-                return new DateTimeOffset(File.GetLastWriteTimeUtc(assembly.Location), TimeSpan.Zero);
-            }
-
             string? processPath = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(processPath) && File.Exists(processPath))
             {

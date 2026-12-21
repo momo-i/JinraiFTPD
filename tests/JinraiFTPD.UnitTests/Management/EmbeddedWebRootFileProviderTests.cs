@@ -301,5 +301,31 @@ public sealed class EmbeddedWebRootFileProviderTests
             }
         }
     }
+
+    /// <summary>
+    /// [UT_WEBROOT_005_DefaultLastModifiedIsValidUtcAndSourceHasNoAssemblyLocation]
+    /// 既定コンストラクタ時の <see cref="IFileInfo.LastModified"/> が有効な UTC 日時（<c>default</c> 以外）を返すこと、
+    /// および <c>EmbeddedWebRootFileProvider.cs</c> 内に SingleFile 非互換の <c>Assembly.Location</c> 参照が残っていないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBROOT_005_DefaultLastModifiedIsValidUtcAndSourceHasNoAssemblyLocation()
+    {
+        var provider = new EmbeddedWebRootFileProvider(typeof(ManagementApiExtensions).Assembly);
+        IFileInfo index = provider.GetFileInfo("index.html");
+        index.Exists.Should().BeTrue();
+        index.LastModified.Should().NotBe(default);
+        index.LastModified.Offset.Should().Be(TimeSpan.Zero);
+        index.LastModified.Year.Should().BeGreaterThanOrEqualTo(2020);
+
+        string sourcePath = Path.GetFullPath(Path.Combine(
+            WebUiTestAssetLoader.FindWebRootDirectory(),
+            "..",
+            "StaticAssets",
+            "EmbeddedWebRootFileProvider.cs"));
+        File.Exists(sourcePath).Should().BeTrue($"ソースファイル '{sourcePath}' が存在する必要があります");
+        string source = File.ReadAllText(sourcePath, Encoding.UTF8);
+        source.Should().NotContainEquivalentOf("Assembly.Location");
+        source.Should().NotContain(".Location");
+    }
 }
 
