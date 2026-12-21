@@ -81,10 +81,32 @@ public sealed class EmbeddedWebRootFileProviderTests
         // ディレクトリ一覧と Watch
         IDirectoryContents rootContents = provider.GetDirectoryContents("/");
         rootContents.Exists.Should().BeTrue();
-        rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png", "css"]);
+        rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png", "css", "js"]);
         IDirectoryContents cssContents = provider.GetDirectoryContents("/css");
         cssContents.Exists.Should().BeTrue();
         cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css"]);
+        IDirectoryContents jsContents = provider.GetDirectoryContents("/js");
+        jsContents.Exists.Should().BeTrue();
+        jsContents.Select(e => e.Name).Should().Contain([
+            "core.js",
+            "auth.js",
+            "dashboard.js",
+            "users-groups.js",
+            "admins.js",
+            "vfs.js",
+            "vfs-acl-quotas.js",
+            "settings.js",
+            "certificates.js",
+            "certificates-acme.js",
+            "certificates-acme-hooks.js",
+            "certificates-acme-progress.js",
+            "backups.js",
+            "security-logs.js",
+            "maintenance.js",
+            "modules-editors.js",
+            "modules.js",
+            "app.js",
+        ]);
         provider.GetDirectoryContents("/no-such-dir").Exists.Should().BeFalse();
         provider.Watch("**/*").ActiveChangeCallbacks.Should().BeFalse();
     }
@@ -193,9 +215,11 @@ public sealed class EmbeddedWebRootFileProviderTests
                 }
             }
 
-            // 分離済み外部 CSS ファイルが埋め込みリソースから 200 OK・text/css・no-cache・nosniff で配信されること
-            foreach (string cssPath in new[] { "/css/base.css", "/css/layout.css", "/css/components.css", "/css/screens.css" })
+            // 分離済み外部 CSS / JS ファイルがすべて埋め込みリソースから 200 OK・適切な Content-Type・no-cache・nosniff で配信されること
+            string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+            foreach (string cssRelPath in WebUiTestAssetLoader.ExtractLocalStylesheetLinks(indexHtml))
             {
+                string cssPath = "/" + cssRelPath;
                 HttpResponseMessage cssResp = await http.GetAsync(cssPath);
                 cssResp.StatusCode.Should().Be(HttpStatusCode.OK, $"{cssPath} は 200 OK で配信される必要があります");
                 cssResp.Content.Headers.ContentType?.MediaType.Should().Be("text/css", $"{cssPath} は text/css で配信される必要があります");
@@ -203,6 +227,18 @@ public sealed class EmbeddedWebRootFileProviderTests
                 cssResp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? cssXcto).Should().BeTrue();
                 cssXcto!.Should().Contain("nosniff");
                 (await cssResp.Content.ReadAsStringAsync()).Should().NotBeNullOrWhiteSpace();
+            }
+
+            foreach (string jsRelPath in WebUiTestAssetLoader.ExtractLocalScriptLinks(indexHtml))
+            {
+                string jsPath = "/" + jsRelPath;
+                HttpResponseMessage jsResp = await http.GetAsync(jsPath);
+                jsResp.StatusCode.Should().Be(HttpStatusCode.OK, $"{jsPath} は 200 OK で配信される必要があります");
+                jsResp.Content.Headers.ContentType?.MediaType.Should().BeOneOf("text/javascript", "application/javascript");
+                jsResp.Headers.CacheControl?.NoCache.Should().BeTrue($"{jsPath} は Cache-Control: no-cache が必要です");
+                jsResp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? jsXcto).Should().BeTrue();
+                jsXcto!.Should().Contain("nosniff");
+                (await jsResp.Content.ReadAsStringAsync()).Should().NotBeNullOrWhiteSpace();
             }
 
             // 本番では物理追加ファイルも公開しないこと

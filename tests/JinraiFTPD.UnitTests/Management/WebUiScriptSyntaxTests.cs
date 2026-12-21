@@ -252,10 +252,10 @@ public sealed class WebUiScriptSyntaxTests
         combined.Should().NotContain("const out =");
         html.Should().Contain("id=\"backup-export-error\"");
         html.Should().Contain("id=\"backup-restore-error\"");
-        html.Should().Contain("executeBackupExport");
-        html.Should().Contain("previewBackupFile");
-        html.Should().Contain("confirmBackupRestore");
-        html.Should().Contain("scr !== 'SCR-044'");
+        combined.Should().Contain("executeBackupExport");
+        combined.Should().Contain("previewBackupFile");
+        combined.Should().Contain("confirmBackupRestore");
+        combined.Should().Contain("scr !== 'SCR-044'");
 
         // イベント通知(SCR-040 セクション 8) & サーバー設定サイドバーサブメニュー
         html.Should().Contain("id=\"scr040-submenu\"");
@@ -370,7 +370,7 @@ public sealed class WebUiScriptSyntaxTests
         combined.Should().Contain("btn-clamav-health-test");
         combined.Should().Contain("async function testClamAvHealth(");
         combined.Should().Contain("jinrai.security.clamav");
-        html.Should().Contain("接続テスト (ClamAV 疎通確認)");
+        combined.Should().Contain("接続テスト (ClamAV 疎通確認)");
 
         // Step 3-2: モジュール有効化トグル・設定編集フォーム・再起動案内バナー・シークレット保持/クリア
         html.Should().Contain("id=\"modules-restart-banner\"");
@@ -402,6 +402,30 @@ public sealed class WebUiScriptSyntaxTests
             .Should().BeFalse("index.html に <style> 開始タグが残ってはいけません");
         WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html)
             .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css");
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(html)
+            .Should().BeEmpty("index.html にインライン <script> ブロックを残してはいけません");
+        Regex.Matches(html, @"<script\b(?![^>]*\bsrc\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Count.Should().Be(0, "index.html 内の全 <script> タグには src 属性が必要です");
+        WebUiTestAssetLoader.ExtractLocalScriptLinks(html)
+            .Should().Equal(
+                "js/core.js",
+                "js/auth.js",
+                "js/dashboard.js",
+                "js/users-groups.js",
+                "js/admins.js",
+                "js/vfs.js",
+                "js/vfs-acl-quotas.js",
+                "js/settings.js",
+                "js/certificates.js",
+                "js/certificates-acme.js",
+                "js/certificates-acme-hooks.js",
+                "js/certificates-acme-progress.js",
+                "js/backups.js",
+                "js/security-logs.js",
+                "js/maintenance.js",
+                "js/modules-editors.js",
+                "js/modules.js",
+                "js/app.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {

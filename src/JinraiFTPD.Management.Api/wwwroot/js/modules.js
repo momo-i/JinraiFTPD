@@ -1,0 +1,719 @@
+/**
+ * @file modules.js
+ * @description モジュール管理一覧描画・設定保存・共通疎通確認 (ClamAV / LDAP)
+ * @author momo-i
+ * @created 2026-12-21
+ * @updated 2026-12-21
+ */
+
+let modulesLoading = false;
+let clamAvHealthTesting = false;
+let ldapHealthTesting = false;
+let moduleConfigSaving = false;
+
+/**
+ * [createModuleEditPanelElement] SuperAdmin 向けのモジュール有効化トグルおよび設定編集フォーム要素を構築します。
+ * @param {object} mod - GET /api/v1/modules 応答要素
+ * @param {object} effectiveSettings - マスク済み最新設定オブジェクト
+ * @param {boolean} configuredEnabled - 保存済み有効化状態
+ * @returns {{ panelEl: HTMLElement, resetInputs: () => void }} 編集パネル要素とリセット関数
+ * @note すべての動的文字列描画に textContent のみを使用し、シークレットは '********' 維持/空クリア制御を行います。
+ */
+function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled) {
+  const moduleId = String(mod?.id || '');
+  const normalizedId = moduleId.toLowerCase();
+
+  const panel = document.createElement('div');
+  panel.className = 'hidden';
+  panel.style.marginTop = '10px';
+  panel.style.padding = '12px';
+  panel.style.borderRadius = '6px';
+  panel.style.border = '1px solid #334155';
+  panel.style.background = '#020617';
+
+  const cardErrBox = document.createElement('div');
+  cardErrBox.className = 'danger-box hidden';
+  cardErrBox.setAttribute('role', 'alert');
+  cardErrBox.style.marginBottom = '10px';
+  cardErrBox.style.padding = '8px 10px';
+  cardErrBox.style.fontSize = '12px';
+  panel.appendChild(cardErrBox);
+
+  const enableWrap = document.createElement('label');
+  enableWrap.style.display = 'flex';
+  enableWrap.style.alignItems = 'center';
+  enableWrap.style.gap = '8px';
+  enableWrap.style.marginBottom = '10px';
+  enableWrap.style.fontSize = '13px';
+  enableWrap.style.fontWeight = '600';
+  enableWrap.style.cursor = 'pointer';
+
+  const enabledChk = document.createElement('input');
+  enabledChk.type = 'checkbox';
+  enabledChk.checked = Boolean(configuredEnabled);
+  enabledChk.style.width = 'auto';
+  enableWrap.appendChild(enabledChk);
+  enableWrap.appendChild(document.createTextNode('モジュールを有効にする(次回起動時に反映)'));
+  panel.appendChild(enableWrap);
+
+  const addLabeledControl = (parent, labelText, controlEl, extraEl) => {
+    const row = document.createElement('div');
+    row.style.marginBottom = '8px';
+    const lbl = document.createElement('label');
+    lbl.style.display = 'block';
+    lbl.style.fontSize = '12px';
+    lbl.style.color = '#cbd5e1';
+    lbl.style.marginBottom = '4px';
+    lbl.textContent = labelText;
+    row.appendChild(lbl);
+    if (extraEl) row.appendChild(extraEl);
+    row.appendChild(controlEl);
+    parent.appendChild(row);
+  };
+
+  const makeInput = (type, value, placeholder = '') => {
+    const inp = document.createElement('input');
+    inp.type = type;
+    inp.value = value == null ? '' : String(value);
+    if (placeholder) inp.placeholder = placeholder;
+    inp.style.width = '100%';
+    inp.style.boxSizing = 'border-box';
+    return inp;
+  };
+
+  const uiHelpers = { addLabeledControl, makeInput };
+  let editor;
+  if (normalizedId === 'jinrai.notifications.webhook') {
+    editor = buildWebhookModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  } else if (normalizedId === 'jinrai.security.clamav') {
+    editor = buildClamAvModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  } else if (normalizedId === 'jinrai.storage.s3') {
+    editor = buildS3ModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  } else if (normalizedId === 'jinrai.auth.ldap') {
+    editor = buildLdapModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  } else {
+    editor = buildGenericModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  }
+
+  const resetInputs = () => {
+    enabledChk.checked = Boolean(configuredEnabled);
+    editor.resetFields();
+    cardErrBox.classList.add('hidden');
+    cardErrBox.replaceChildren();
+  };
+
+  const btnRow = document.createElement('div');
+  btnRow.style.display = 'flex';
+  btnRow.style.gap = '8px';
+  btnRow.style.flexWrap = 'wrap';
+  btnRow.style.marginTop = '10px';
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'primary small';
+  saveBtn.style.margin = '0';
+  saveBtn.textContent = '保存';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'small';
+  cancelBtn.style.margin = '0';
+  cancelBtn.textContent = 'キャンセル';
+
+  cancelBtn.addEventListener('click', () => {
+    resetInputs();
+    panel.classList.add('hidden');
+  });
+
+  saveBtn.addEventListener('click', () => {
+    let settingsPayload;
+    try {
+      settingsPayload = editor.collectSettings();
+    } catch (err) {
+      renderModuleInlineErrorBox(cardErrBox, [err?.message || '設定値の形式が不正です。']);
+      return;
+    }
+
+    const payload = {
+      enabled: Boolean(enabledChk.checked),
+      settings: settingsPayload,
+    };
+    saveModuleConfiguration(moduleId, payload, saveBtn, cancelBtn, cardErrBox);
+  });
+
+  btnRow.appendChild(saveBtn);
+  btnRow.appendChild(cancelBtn);
+  panel.appendChild(btnRow);
+
+  return { panelEl: panel, resetInputs };
+}
+
+/**
+ * [renderModuleInlineErrorBox] カード内のエラー表示領域へ XSS 安全に箇条書きエラーを描画します。
+ * @param {HTMLElement} boxEl - エラーボックス要素
+ * @param {Array<string>} errors - エラーメッセージ配列
+ * @returns {void} なし
+ */
+function renderModuleInlineErrorBox(boxEl, errors) {
+  if (!boxEl) return;
+  const list = Array.isArray(errors) ? errors.filter(e => String(e || '').trim().length > 0) : [];
+  if (list.length === 0) {
+    boxEl.classList.add('hidden');
+    boxEl.replaceChildren();
+    return;
+  }
+
+  boxEl.replaceChildren();
+  if (list.length === 1) {
+    boxEl.textContent = String(list[0]);
+  } else {
+    const ul = document.createElement('ul');
+    ul.style.margin = '0';
+    ul.style.paddingLeft = '18px';
+    for (const msg of list) {
+      const li = document.createElement('li');
+      li.textContent = String(msg);
+      ul.appendChild(li);
+    }
+    boxEl.appendChild(ul);
+  }
+  boxEl.classList.remove('hidden');
+}
+
+/**
+ * [saveModuleConfiguration] PUT /api/v1/modules/{id} へモジュール設定を保存し、成功時は一覧を再取得します。
+ * @param {string} moduleId - 対象モジュール ID
+ * @param {{ enabled: boolean, settings: object }} payload - 更新ペイロード
+ * @param {HTMLButtonElement} saveBtn - 保存ボタン要素
+ * @param {HTMLButtonElement} cancelBtn - キャンセルボタン要素
+ * @param {HTMLElement} errorBoxEl - カード内エラー表示要素
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function saveModuleConfiguration(moduleId, payload, saveBtn, cancelBtn, errorBoxEl) {
+  if (moduleConfigSaving || modulesLoading) return;
+  moduleConfigSaving = true;
+
+  const reloadBtn = document.getElementById('btn-modules-reload');
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = '保存中...';
+  }
+  if (cancelBtn) cancelBtn.disabled = true;
+  if (reloadBtn) reloadBtn.disabled = true;
+  renderModuleInlineErrorBox(errorBoxEl, []);
+
+  let succeeded = false;
+  let successMsg = '';
+  try {
+    const r = await api(`/api/v1/modules/${encodeURIComponent(moduleId)}`, 'PUT', payload);
+    if (!r.ok) {
+      const errs = extractApiErrorList(r);
+      renderModuleInlineErrorBox(errorBoxEl, errs.length > 0 ? errs : ['モジュール設定の保存に失敗しました。']);
+      return;
+    }
+
+    succeeded = true;
+    successMsg = 'モジュール設定を保存しました。';
+  } catch (err) {
+    renderModuleInlineErrorBox(errorBoxEl, [err?.message || 'モジュール設定の保存中に通信エラーが発生しました。']);
+  } finally {
+    moduleConfigSaving = false;
+    if (saveBtn && saveBtn.isConnected) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = '保存';
+    }
+    if (cancelBtn && cancelBtn.isConnected) {
+      cancelBtn.disabled = false;
+    }
+    if (reloadBtn && !modulesLoading && !clamAvHealthTesting) {
+      reloadBtn.disabled = false;
+    }
+  }
+
+  if (succeeded) {
+    await loadModules({ feedbackMessage: successMsg });
+  }
+}
+
+/**
+ * [renderModulesList] 取得したモジュール一覧を XSS 安全な DOM API のみでカード描画します。
+ * @param {Array<object>} modules - GET /api/v1/modules 応答配列
+ * @returns {void} なし
+ */
+function renderModulesList(modules) {
+  const container = document.getElementById('modules-list-container');
+  const emptyEl = document.getElementById('modules-empty');
+  const summaryEl = document.getElementById('modules-summary-text');
+  const restartBannerEl = document.getElementById('modules-restart-banner');
+  const readOnlyNoticeEl = document.getElementById('modules-readonly-notice');
+  if (!container) return;
+
+  container.replaceChildren();
+  const list = Array.isArray(modules) ? modules : [];
+  const isSuperAdmin = currentRole === 'SuperAdmin';
+  const anyRestartRequired = list.some(m => m?.restartRequired === true);
+
+  if (restartBannerEl) {
+    restartBannerEl.classList.toggle('hidden', !anyRestartRequired);
+  }
+  const restartNowBtn = document.getElementById('btn-modules-restart-now');
+  if (restartNowBtn) {
+    restartNowBtn.classList.toggle('hidden', !(anyRestartRequired && isSuperAdmin));
+    restartNowBtn.disabled = isServerRestartPolling;
+  }
+  if (!anyRestartRequired || !isSuperAdmin) {
+    document.getElementById('modules-restart-confirm-box')?.classList.add('hidden');
+  }
+  if (readOnlyNoticeEl) {
+    readOnlyNoticeEl.classList.toggle('hidden', isSuperAdmin);
+  }
+
+  const enabledCount = list.filter(m => String(m?.state || '').toLowerCase() === 'enabled').length;
+  const disabledCount = list.filter(m => String(m?.state || '').toLowerCase() === 'disabled').length;
+  const errorCount = list.filter(m => String(m?.state || '').toLowerCase() === 'error').length;
+
+  if (summaryEl) {
+    summaryEl.textContent = `合計 ${list.length} 件 (有効: ${enabledCount} / 無効: ${disabledCount} / 異常: ${errorCount})`;
+  }
+
+  if (list.length === 0) {
+    emptyEl?.classList.remove('hidden');
+    return;
+  }
+
+  emptyEl?.classList.add('hidden');
+  for (const mod of list) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.marginBottom = '0';
+    card.style.background = '#0f172a';
+    card.style.border = '1px solid #334155';
+
+    const header = document.createElement('div');
+    header.style.display = 'flex';
+    header.style.justifyContent = 'space-between';
+    header.style.alignItems = 'center';
+    header.style.flexWrap = 'wrap';
+    header.style.gap = '8px';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.style.display = 'flex';
+    titleWrap.style.alignItems = 'center';
+    titleWrap.style.flexWrap = 'wrap';
+    titleWrap.style.gap = '8px';
+
+    const titleEl = document.createElement('strong');
+    titleEl.style.fontSize = '15px';
+    titleEl.textContent = String(mod?.name || mod?.id || '');
+    titleWrap.appendChild(titleEl);
+
+    const verBadge = document.createElement('span');
+    verBadge.style.padding = '2px 8px';
+    verBadge.style.borderRadius = '999px';
+    verBadge.style.fontSize = '11px';
+    verBadge.style.fontWeight = '600';
+    verBadge.style.background = 'rgba(2,132,199,0.22)';
+    verBadge.style.border = '1px solid #38bdf8';
+    verBadge.style.color = '#bae6fd';
+    verBadge.textContent = `v${String(mod?.version || '-')}`;
+    titleWrap.appendChild(verBadge);
+
+    const catBadge = document.createElement('span');
+    catBadge.style.padding = '2px 8px';
+    catBadge.style.borderRadius = '999px';
+    catBadge.style.fontSize = '11px';
+    catBadge.style.fontWeight = '600';
+    catBadge.style.background = 'rgba(51,65,85,0.65)';
+    catBadge.style.border = '1px solid #475569';
+    catBadge.style.color = '#e2e8f0';
+    catBadge.textContent = String(mod?.category || 'General');
+    titleWrap.appendChild(catBadge);
+
+    header.appendChild(titleWrap);
+
+    const badgeGroup = document.createElement('div');
+    badgeGroup.style.display = 'flex';
+    badgeGroup.style.alignItems = 'center';
+    badgeGroup.style.flexWrap = 'wrap';
+    badgeGroup.style.gap = '6px';
+
+    const configuredEnabled = typeof mod?.configuredEnabled === 'boolean'
+      ? mod.configuredEnabled
+      : String(mod?.state || '').toLowerCase() === 'enabled';
+    const isRuntimeEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+    if (mod?.restartRequired === true || configuredEnabled !== isRuntimeEnabled) {
+      const restartBadge = document.createElement('span');
+      restartBadge.style.padding = '3px 10px';
+      restartBadge.style.borderRadius = '999px';
+      restartBadge.style.fontSize = '11px';
+      restartBadge.style.fontWeight = '700';
+      restartBadge.style.background = 'rgba(120,53,15,0.65)';
+      restartBadge.style.border = '1px solid #f59e0b';
+      restartBadge.style.color = '#fde68a';
+      restartBadge.textContent = `再起動待ち (次回起動時: ${configuredEnabled ? '有効' : '無効'})`;
+      badgeGroup.appendChild(restartBadge);
+    }
+
+    const stateStyle = formatModuleStateBadge(mod?.state);
+    const stateBadge = document.createElement('span');
+    stateBadge.style.padding = '3px 10px';
+    stateBadge.style.borderRadius = '999px';
+    stateBadge.style.fontSize = '12px';
+    stateBadge.style.fontWeight = '700';
+    stateBadge.style.background = stateStyle.bg;
+    stateBadge.style.border = `1px solid ${stateStyle.border}`;
+    stateBadge.style.color = stateStyle.color;
+    stateBadge.textContent = stateStyle.label;
+    badgeGroup.appendChild(stateBadge);
+
+    header.appendChild(badgeGroup);
+    card.appendChild(header);
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'muted';
+    metaRow.style.fontSize = '12px';
+    metaRow.style.marginTop = '6px';
+    metaRow.appendChild(document.createTextNode('ID: '));
+    const idCode = document.createElement('code');
+    idCode.textContent = String(mod?.id || '');
+    metaRow.appendChild(idCode);
+    metaRow.appendChild(document.createTextNode(` / 既定状態: ${mod?.defaultEnabled ? '有効' : '無効'}`));
+    card.appendChild(metaRow);
+
+    if (mod?.description) {
+      const descEl = document.createElement('div');
+      descEl.style.marginTop = '6px';
+      descEl.style.fontSize = '13px';
+      descEl.style.color = '#e2e8f0';
+      descEl.textContent = String(mod.description);
+      card.appendChild(descEl);
+    }
+
+    if (Array.isArray(mod?.dependencies) && mod.dependencies.length > 0) {
+      const depRow = document.createElement('div');
+      depRow.className = 'muted';
+      depRow.style.marginTop = '6px';
+      depRow.style.fontSize = '12px';
+      depRow.appendChild(document.createTextNode('依存モジュール: '));
+      mod.dependencies.forEach((depId, idx) => {
+        if (idx > 0) depRow.appendChild(document.createTextNode(', '));
+        const depCode = document.createElement('code');
+        depCode.textContent = String(depId);
+        depRow.appendChild(depCode);
+      });
+      card.appendChild(depRow);
+    }
+
+    if (String(mod?.state || '').toLowerCase() === 'error' && mod?.errorMessage) {
+      const errBox = document.createElement('div');
+      errBox.className = 'danger-box';
+      errBox.style.marginTop = '8px';
+      errBox.style.padding = '8px 10px';
+      errBox.style.fontSize = '12px';
+      const errLabel = document.createElement('strong');
+      errLabel.textContent = 'エラー詳細: ';
+      errBox.appendChild(errLabel);
+      errBox.appendChild(document.createTextNode(String(mod.errorMessage)));
+      card.appendChild(errBox);
+    }
+
+    if (String(mod?.id || '').toLowerCase() === 'jinrai.security.clamav') {
+      const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+      const actionRow = document.createElement('div');
+      actionRow.style.display = 'flex';
+      actionRow.style.alignItems = 'center';
+      actionRow.style.flexWrap = 'wrap';
+      actionRow.style.gap = '10px';
+      actionRow.style.marginTop = '10px';
+
+      const testBtn = document.createElement('button');
+      testBtn.id = 'btn-clamav-health-test';
+      testBtn.type = 'button';
+      testBtn.className = 'small';
+      testBtn.style.margin = '0';
+      testBtn.textContent = '接続テスト (ClamAV 疎通確認)';
+      testBtn.disabled = !isEnabled || clamAvHealthTesting;
+      actionRow.appendChild(testBtn);
+
+      if (!isEnabled) {
+        const hintSpan = document.createElement('span');
+        hintSpan.className = 'muted';
+        hintSpan.style.fontSize = '12px';
+        hintSpan.textContent = 'モジュールを有効にすると接続テストを実行できます';
+        actionRow.appendChild(hintSpan);
+      }
+
+      card.appendChild(actionRow);
+
+      const healthResultBox = document.createElement('div');
+      healthResultBox.id = 'clamav-health-result';
+      healthResultBox.className = 'hidden';
+      healthResultBox.setAttribute('role', 'status');
+      healthResultBox.style.marginTop = '8px';
+      healthResultBox.style.padding = '8px 10px';
+      healthResultBox.style.borderRadius = '6px';
+      healthResultBox.style.fontSize = '12px';
+      card.appendChild(healthResultBox);
+
+      testBtn.addEventListener('click', () => {
+        testClamAvHealth(testBtn, healthResultBox);
+      });
+    }
+
+    if (String(mod?.id || '').toLowerCase() === 'jinrai.auth.ldap') {
+      const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+      const actionRow = document.createElement('div');
+      actionRow.style.display = 'flex';
+      actionRow.style.alignItems = 'center';
+      actionRow.style.flexWrap = 'wrap';
+      actionRow.style.gap = '10px';
+      actionRow.style.marginTop = '10px';
+
+      const testBtn = document.createElement('button');
+      testBtn.id = 'btn-ldap-health-test';
+      testBtn.type = 'button';
+      testBtn.className = 'small';
+      testBtn.style.margin = '0';
+      testBtn.textContent = '接続テスト (LDAP 疎通確認)';
+      testBtn.disabled = !isEnabled || ldapHealthTesting;
+      actionRow.appendChild(testBtn);
+
+      if (!isEnabled) {
+        const hintSpan = document.createElement('span');
+        hintSpan.className = 'muted';
+        hintSpan.style.fontSize = '12px';
+        hintSpan.textContent = 'モジュールを有効化して再起動すると接続テストを実行できます';
+        actionRow.appendChild(hintSpan);
+      }
+
+      card.appendChild(actionRow);
+
+      const healthResultBox = document.createElement('div');
+      healthResultBox.id = 'ldap-health-result';
+      healthResultBox.className = 'hidden';
+      healthResultBox.setAttribute('role', 'status');
+      healthResultBox.style.marginTop = '8px';
+      healthResultBox.style.padding = '8px 10px';
+      healthResultBox.style.borderRadius = '6px';
+      healthResultBox.style.fontSize = '12px';
+      card.appendChild(healthResultBox);
+
+      testBtn.addEventListener('click', () => {
+        testLdapHealth(testBtn, healthResultBox);
+      });
+    }
+
+    const effectiveSettings = mod?.configuredSettings ?? mod?.settings;
+    if (isSuperAdmin) {
+      const editToggleWrap = document.createElement('div');
+      editToggleWrap.style.marginTop = '10px';
+      const editToggleBtn = document.createElement('button');
+      editToggleBtn.type = 'button';
+      editToggleBtn.className = 'small';
+      editToggleBtn.style.margin = '0';
+      editToggleBtn.textContent = '設定を編集';
+      editToggleWrap.appendChild(editToggleBtn);
+      card.appendChild(editToggleWrap);
+
+      const editBundle = createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled);
+      card.appendChild(editBundle.panelEl);
+
+      editToggleBtn.addEventListener('click', () => {
+        const isHidden = editBundle.panelEl.classList.contains('hidden');
+        if (isHidden) {
+          editBundle.resetInputs();
+          editBundle.panelEl.classList.remove('hidden');
+          editToggleBtn.textContent = '編集を閉じる';
+        } else {
+          editBundle.panelEl.classList.add('hidden');
+          editToggleBtn.textContent = '設定を編集';
+        }
+      });
+    }
+
+    const settingsWrap = document.createElement('div');
+    settingsWrap.style.marginTop = '8px';
+    settingsWrap.appendChild(createModuleSettingsViewerElement(effectiveSettings));
+    card.appendChild(settingsWrap);
+
+    container.appendChild(card);
+  }
+}
+
+/**
+ * [runModuleHealthCheck] モジュール疎通確認エンドポイントの排他制御・結果表示・ボタン復元を共通化します。
+ * @param {object} options - 実行パラメータ
+ * @returns {Promise<void>} 完了時に解決する Promise
+ * @note すべての動的文字列を textContent で描画し、実行中は二重押下・再読み込み競合を抑止します。
+ */
+async function runModuleHealthCheck({ setTesting, endpoint, buttonEl, resultEl, idleButtonText, formatResult }) {
+  if (clamAvHealthTesting || ldapHealthTesting || modulesLoading || moduleConfigSaving) return;
+  setTesting(true);
+
+  const reloadBtn = document.getElementById('btn-modules-reload');
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.textContent = '確認中...';
+  }
+  if (reloadBtn) reloadBtn.disabled = true;
+
+  const showHealthResult = (isSuccess, text) => {
+    if (!resultEl) return;
+    resultEl.classList.remove('hidden');
+    resultEl.style.border = isSuccess ? '1px solid #22c55e' : '1px solid #ef4444';
+    resultEl.style.background = isSuccess ? 'rgba(6,78,59,0.28)' : 'rgba(127,29,29,0.32)';
+    resultEl.style.color = isSuccess ? '#86efac' : '#fecaca';
+    resultEl.textContent = text;
+  };
+
+  try {
+    const r = await api(endpoint);
+    const checkedIso = new Date().toISOString();
+    const checkedAt = typeof formatDisplayDateTime === 'function'
+      ? formatDisplayDateTime(checkedIso)
+      : new Date().toLocaleTimeString('ja-JP');
+
+    if (!r.ok || !r.data) {
+      const errs = extractApiErrorList(r);
+      const reason = errs.length > 0 ? errs.join(' / ') : '疎通確認に失敗しました。';
+      showHealthResult(false, `接続テストに失敗しました: ${reason} (確認時刻: ${checkedAt})`);
+      return;
+    }
+
+    const formatted = formatResult(r.data, checkedAt);
+    showHealthResult(formatted.isSuccess, formatted.text);
+  } catch (err) {
+    const reason = err?.message ? String(err.message) : '通信エラーが発生しました。';
+    showHealthResult(false, `接続テストに失敗しました: ${reason}`);
+  } finally {
+    setTesting(false);
+    if (buttonEl && buttonEl.isConnected) {
+      buttonEl.disabled = false;
+      buttonEl.textContent = idleButtonText;
+    }
+    if (reloadBtn && !modulesLoading && !moduleConfigSaving) {
+      reloadBtn.disabled = false;
+    }
+  }
+}
+
+/**
+ * [testClamAvHealth] ClamAV 疎通確認エンドポイント(GET /api/v1/modules/clamav/health)を呼び出し、結果を XSS 安全に表示します。
+ * @param {HTMLButtonElement} buttonEl - 疎通確認ボタン要素
+ * @param {HTMLElement} resultEl - インライン結果表示コンテナ要素
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function testClamAvHealth(buttonEl, resultEl) {
+  await runModuleHealthCheck({
+    setTesting: (v) => { clamAvHealthTesting = v; },
+    endpoint: '/api/v1/modules/clamav/health',
+    buttonEl,
+    resultEl,
+    idleButtonText: '接続テスト (ClamAV 疎通確認)',
+    formatResult: (data, checkedAt) => {
+      const endpointType = String(data.endpointType || 'Tcp');
+      if (data.reachable === true) {
+        const ver = String(data.version || '不明');
+        return {
+          isSuccess: true,
+          text: `接続正常 (ClamAV: ${ver} / 接続種別: ${endpointType} / 確認時刻: ${checkedAt})`,
+        };
+      }
+      return {
+        isSuccess: false,
+        text: `接続失敗: ClamAV (clamd) へ接続できませんでした(接続種別: ${endpointType} / 確認時刻: ${checkedAt})`,
+      };
+    },
+  });
+}
+
+/**
+ * [testLdapHealth] LDAP 疎通確認エンドポイント(GET /api/v1/modules/ldap/health)を呼び出し、結果を XSS 安全に表示します。
+ * @param {HTMLButtonElement} buttonEl - 疎通確認ボタン要素
+ * @param {HTMLElement} resultEl - インライン結果表示コンテナ要素
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function testLdapHealth(buttonEl, resultEl) {
+  await runModuleHealthCheck({
+    setTesting: (v) => { ldapHealthTesting = v; },
+    endpoint: '/api/v1/modules/ldap/health',
+    buttonEl,
+    resultEl,
+    idleButtonText: '接続テスト (LDAP 疎通確認)',
+    formatResult: (data, checkedAt) => {
+      const secMode = String(data.securityMode || 'Ldaps');
+      const endpoint = String(data.endpoint || '-');
+      const bindText = data.bindSucceeded ? '成功' : '失敗';
+      const baseDnText = data.baseDnChecked ? '確認済み' : '失敗';
+      const latencyMs = Number.isFinite(Number(data.latencyMs)) ? Number(data.latencyMs) : 0;
+
+      if (data.reachable === true) {
+        return {
+          isSuccess: true,
+          text: `接続正常 (方式: ${secMode} / 接続先: ${endpoint} / Bind: ${bindText} / BaseDN: ${baseDnText} / 応答時間: ${latencyMs} ms / 確認時刻: ${checkedAt})`,
+        };
+      }
+      const detail = String(data.message || 'LDAP サーバーへ接続できませんでした。');
+      return {
+        isSuccess: false,
+        text: `接続失敗: ${detail} (方式: ${secMode} / 接続先: ${endpoint} / Bind: ${bindText} / BaseDN: ${baseDnText} / 確認時刻: ${checkedAt})`,
+      };
+    },
+  });
+}
+
+/**
+ * [loadModules] サーバーの GET /api/v1/modules エンドポイントからモジュール一覧を取得して表示します。
+ * @param {{ manualRefresh?: boolean, feedbackMessage?: string }} [options] - 手動再読み込みまたは保存完了メッセージオプション
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function loadModules(options = {}) {
+  if (modulesLoading || clamAvHealthTesting || ldapHealthTesting || moduleConfigSaving) return;
+  modulesLoading = true;
+
+  const btn = document.getElementById('btn-modules-reload');
+  const loadingEl = document.getElementById('modules-loading');
+  const emptyEl = document.getElementById('modules-empty');
+  const container = document.getElementById('modules-list-container');
+  const summaryEl = document.getElementById('modules-summary-text');
+
+  renderInlineErrorBox('modules-error-box', []);
+  if (options.manualRefresh || options.feedbackMessage) {
+    renderInlineFeedbackBox('modules-feedback-box', '');
+  }
+  emptyEl?.classList.add('hidden');
+  loadingEl?.classList.remove('hidden');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '読込中...';
+  }
+
+  try {
+    const r = await api('/api/v1/modules');
+    if (!r.ok || !Array.isArray(r.data)) {
+      if (container) container.replaceChildren();
+      if (summaryEl) summaryEl.textContent = '';
+      const errs = extractApiErrorList(r);
+      renderInlineErrorBox('modules-error-box', errs.length > 0 ? errs : ['モジュール一覧の取得に失敗しました。']);
+      return;
+    }
+
+    renderModulesList(r.data);
+    if (options.feedbackMessage) {
+      renderInlineFeedbackBox('modules-feedback-box', options.feedbackMessage);
+    } else if (options.manualRefresh) {
+      renderInlineFeedbackBox('modules-feedback-box', `モジュール一覧を更新しました(${r.data.length} 件)`);
+    }
+  } catch (err) {
+    if (container) container.replaceChildren();
+    if (summaryEl) summaryEl.textContent = '';
+    renderInlineErrorBox('modules-error-box', [err?.message || 'モジュール一覧の取得中に通信エラーが発生しました。']);
+  } finally {
+    modulesLoading = false;
+    loadingEl?.classList.add('hidden');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '再読み込み';
+    }
+  }
+}

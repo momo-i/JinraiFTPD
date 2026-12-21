@@ -130,6 +130,8 @@
 - Desktop 画面ロジックは既存の `MainWindowViewModel.<Domain>.cs` パターンに従い `partial` 分割すること。
 - Desktop の管理 API クライアントは機能ドメイン別の `ManagementApiClient.<Domain>.cs` へ配置し、DTO は `Models/ManagementApi*Dtos.cs` へ整理すること。
 - Rust エンジンの制御サーバー（`rust/jinraiftpd-engine/src/server/`）に新規 FTP コマンドや処理を追加する場合は、`server/mod.rs` へ直接追記せず、責務・コマンド群別のサブモジュール（`session.rs` / `auth.rs` / `data_channel.rs` / `listing.rs` / `transfer.rs` / `file_ops.rs` 等）へ配置すること。
+- Web 管理 UI（`src/JinraiFTPD.Management.Api/wwwroot/`）は `JinraiFTPD.Management.Api` へ埋め込みリソースとして組み込み、`JinraiFTPD.Host.exe` 単体から配信すること（外部 `wwwroot` フォルダの配布を行わない）。
+- `wwwroot/index.html` には HTML マークアップ構造のみを記述し、インライン `<style>` / `<script>` ブロックを追加してはならない。CSS は `wwwroot/css/*.css`、JavaScript は責務別の `wwwroot/js/*.js` へ配置し、各ファイル概ね 800〜1,000 行以内を目安とすること。
 
 ### 5.2 既存共通ヘルパーの再利用ルール（コピペ・重複実装禁止）
 - 類似機能を実装する前に、以下の既存共通ヘルパーを確認・再利用すること：
