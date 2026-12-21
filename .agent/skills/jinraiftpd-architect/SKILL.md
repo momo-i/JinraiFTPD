@@ -1,5 +1,5 @@
 ---
-name: virtualftp-architect
+name: jinraiftpd-architect
 description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rust ハイブリッド型 FTP/FTPS サーバーおよび Avalonia/Web 管理UI）の設計・実装・テスト・レビューを行うための公式アーキテクチャおよび実装規約スキル。JinraiFTPD のコード生成、.proto 契約変更、DBスキーマ変更、VFS/ACL/一時ファイルGC実装、gRPC IPC通信、FTP/FTPS状態機械、管理API/GUI開発、または自動テスト作成を行う際に必ず使用する。
 ---
 
