@@ -3,7 +3,7 @@
 // 機能概要   : Desktop 管理画面（モジュール管理）の一覧表示・有効化切替・設定編集・ClamAV / LDAP 疎通確認管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-22
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -135,6 +135,8 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private bool _isClamAvHealthSuccess;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsReadOnlyMode))]
+    [NotifyPropertyChangedFor(nameof(EditToggleButtonText))]
     private bool _canEdit;
 
     [ObservableProperty]
@@ -180,6 +182,10 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private string _editWebhookTimeoutSeconds = "5";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WebhookAllowInsecureHttpBadgeText))]
+    [NotifyPropertyChangedFor(nameof(WebhookAllowInsecureHttpBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(WebhookAllowInsecureHttpBadgeBorder))]
+    [NotifyPropertyChangedFor(nameof(WebhookAllowInsecureHttpBadgeForeground))]
     private bool _editAllowInsecureHttp;
 
     [ObservableProperty]
@@ -199,6 +205,13 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private string _editClamAvTimeoutSeconds = "30";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedClamAvFailurePolicyOption))]
+    [NotifyPropertyChangedFor(nameof(IsClamAvFailurePolicyDeny))]
+    [NotifyPropertyChangedFor(nameof(ClamAvFailurePolicyBadgeText))]
+    [NotifyPropertyChangedFor(nameof(ClamAvFailurePolicyBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(ClamAvFailurePolicyBadgeBorder))]
+    [NotifyPropertyChangedFor(nameof(ClamAvFailurePolicyBadgeForeground))]
+    [NotifyPropertyChangedFor(nameof(ClamAvFailurePolicyAccentBorder))]
     private string _editClamAvFailurePolicy = "FailClose";
 
     [ObservableProperty]
@@ -206,6 +219,13 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private string _editClamAvMaxScanSizeBytes = "26214400";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedClamAvMaxScanSizePolicyOption))]
+    [NotifyPropertyChangedFor(nameof(IsClamAvMaxScanSizePolicyDeny))]
+    [NotifyPropertyChangedFor(nameof(ClamAvMaxScanSizePolicyBadgeText))]
+    [NotifyPropertyChangedFor(nameof(ClamAvMaxScanSizePolicyBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(ClamAvMaxScanSizePolicyBadgeBorder))]
+    [NotifyPropertyChangedFor(nameof(ClamAvMaxScanSizePolicyBadgeForeground))]
+    [NotifyPropertyChangedFor(nameof(ClamAvMaxScanSizePolicyAccentBorder))]
     private string _editClamAvMaxScanSizePolicy = "FailClose";
 
     [ObservableProperty]
@@ -254,10 +274,15 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowLdapPlainWarning))]
+    [NotifyPropertyChangedFor(nameof(SelectedLdapSecurityModeOption))]
     private string _editLdapSecurityMode = "Ldaps";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowLdapUntrustedCertWarning))]
+    [NotifyPropertyChangedFor(nameof(LdapAllowUntrustedCertBadgeText))]
+    [NotifyPropertyChangedFor(nameof(LdapAllowUntrustedCertBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(LdapAllowUntrustedCertBadgeBorder))]
+    [NotifyPropertyChangedFor(nameof(LdapAllowUntrustedCertBadgeForeground))]
     private bool _editLdapAllowUntrustedCertificate;
 
     [ObservableProperty]
@@ -283,6 +308,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private string _editLdapUserSearchFilter = "(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedLdapUserSearchScopeOption))]
     private string _editLdapUserSearchScope = "Subtree";
 
     [ObservableProperty]
@@ -313,6 +339,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private string _editLdapRequiredGroupsText = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedLdapDefaultUserLevelOption))]
     private string _editLdapDefaultUserLevel = "Normal";
 
     [ObservableProperty]
@@ -675,8 +702,10 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>署名シークレット入力欄へ文字入力可能かどうかを取得します。</summary>
     public bool CanTypeSigningSecret => !ClearSigningSecret;
 
-    /// <summary>「設定を編集」トグルボタンの表示テキストを取得します。</summary>
-    public string EditToggleButtonText => IsEditing ? "編集を閉じる" : "設定を編集";
+    /// <summary>「設定を編集」／閲覧専用時は「設定詳細を表示」トグルボタンの表示テキストを取得します。</summary>
+    public string EditToggleButtonText => CanEdit
+        ? (IsEditing ? "編集を閉じる" : "設定を編集")
+        : (IsEditing ? "設定詳細を閉じる" : "設定詳細を表示");
 
     /// <summary>設定保存ボタンが押下可能かどうかを取得します。</summary>
     public bool CanSaveEdit => CanEdit && !IsSaving;
@@ -1220,9 +1249,8 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
     partial void OnCanEditChanged(bool value)
     {
-        if (!value && IsEditing)
+        if (!value)
         {
-            IsEditing = false;
             ResetEditFields();
         }
 
@@ -1247,11 +1275,6 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
     private void ToggleEdit()
     {
-        if (!CanEdit)
-        {
-            return;
-        }
-
         if (IsEditing)
         {
             IsEditing = false;

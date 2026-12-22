@@ -3,7 +3,7 @@
  * @description モジュール管理一覧描画・設定保存・共通疎通確認 (ClamAV / LDAP)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-22
  */
 
 let modulesLoading = false;
@@ -12,24 +12,27 @@ let ldapHealthTesting = false;
 let moduleConfigSaving = false;
 
 /**
- * [createModuleEditPanelElement] SuperAdmin 向けのモジュール有効化トグルおよび設定編集フォーム要素を構築します。
+ * [createModuleEditPanelElement] モジュール有効化トグルおよび設定編集(または閲覧専用)フォーム要素を構築します。
  * @param {object} mod - GET /api/v1/modules 応答要素
  * @param {object} effectiveSettings - マスク済み最新設定オブジェクト
  * @param {boolean} configuredEnabled - 保存済み有効化状態
+ * @param {boolean} [isReadOnly=false] - 閲覧専用ロール(Operator/Auditor)向け表示の場合は true
  * @returns {{ panelEl: HTMLElement, resetInputs: () => void }} 編集パネル要素とリセット関数
- * @note すべての動的文字列描画に textContent のみを使用し、シークレットは '********' 維持/空クリア制御を行います。
+ * @note すべての動的文字列描画に textContent のみを使用し、閲覧専用時もヘルプツールチップ(?)は操作可能にします。
  */
-function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled) {
+function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled, isReadOnly = false) {
   const moduleId = String(mod?.id || '');
   const normalizedId = moduleId.toLowerCase();
 
   const panel = document.createElement('div');
   panel.className = 'module-edit-panel hidden';
-  panel.style.marginTop = '10px';
-  panel.style.padding = '12px';
-  panel.style.borderRadius = '6px';
-  panel.style.border = '1px solid #334155';
-  panel.style.background = '#020617';
+
+  if (isReadOnly) {
+    const roTag = document.createElement('div');
+    roTag.className = 'module-readonly-tag';
+    roTag.textContent = '閲覧専用 (変更は最高管理者のみ可能)';
+    panel.appendChild(roTag);
+  }
 
   const cardErrBox = document.createElement('div');
   cardErrBox.className = 'danger-box hidden';
@@ -40,32 +43,34 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled)
   panel.appendChild(cardErrBox);
 
   const enableWrap = document.createElement('label');
-  enableWrap.style.display = 'flex';
-  enableWrap.style.alignItems = 'center';
-  enableWrap.style.gap = '8px';
+  enableWrap.className = 'module-check-label';
   enableWrap.style.marginBottom = '10px';
   enableWrap.style.fontSize = '13px';
   enableWrap.style.fontWeight = '600';
-  enableWrap.style.cursor = 'pointer';
 
   const enabledChk = document.createElement('input');
   enabledChk.type = 'checkbox';
   enabledChk.checked = Boolean(configuredEnabled);
-  enabledChk.style.width = 'auto';
   enableWrap.appendChild(enabledChk);
   enableWrap.appendChild(document.createTextNode('モジュールを有効にする(次回起動時に反映)'));
   panel.appendChild(enableWrap);
 
-  const addLabeledControl = (parent, labelText, controlEl, extraEl) => {
+  const addLabeledControl = (parent, labelText, controlEl, extraEl, helpText, labelBadgeEl) => {
     const row = document.createElement('div');
-    row.style.marginBottom = '8px';
+    row.className = 'module-field-row';
+    const labelRow = document.createElement('div');
+    labelRow.className = 'module-field-label-row';
     const lbl = document.createElement('label');
-    lbl.style.display = 'block';
-    lbl.style.fontSize = '12px';
-    lbl.style.color = '#cbd5e1';
-    lbl.style.marginBottom = '4px';
+    lbl.className = 'module-field-label';
     lbl.textContent = labelText;
-    row.appendChild(lbl);
+    labelRow.appendChild(lbl);
+    if (helpText && typeof createFieldHelpTooltip === 'function') {
+      labelRow.appendChild(createFieldHelpTooltip(labelText, helpText));
+    }
+    if (labelBadgeEl) {
+      labelRow.appendChild(labelBadgeEl);
+    }
+    row.appendChild(labelRow);
     if (extraEl) row.appendChild(extraEl);
     row.appendChild(controlEl);
     parent.appendChild(row);
@@ -74,10 +79,9 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled)
   const makeInput = (type, value, placeholder = '') => {
     const inp = document.createElement('input');
     inp.type = type;
+    inp.className = 'module-full-control';
     inp.value = value == null ? '' : String(value);
     if (placeholder) inp.placeholder = placeholder;
-    inp.style.width = '100%';
-    inp.style.boxSizing = 'border-box';
     return inp;
   };
 
@@ -95,56 +99,67 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled)
     editor = buildGenericModuleEditorFields(panel, effectiveSettings, uiHelpers);
   }
 
+  const applyReadOnlyDisabled = () => {
+    if (!isReadOnly) return;
+    panel.querySelectorAll('input, select, textarea').forEach((el) => {
+      el.disabled = true;
+    });
+  };
+  applyReadOnlyDisabled();
+
   const resetInputs = () => {
     enabledChk.checked = Boolean(configuredEnabled);
     editor.resetFields();
+    applyReadOnlyDisabled();
     cardErrBox.classList.add('hidden');
     cardErrBox.replaceChildren();
   };
 
-  const btnRow = document.createElement('div');
-  btnRow.className = 'module-edit-actions';
-  btnRow.style.display = 'flex';
-  btnRow.style.gap = '8px';
-  btnRow.style.flexWrap = 'wrap';
-  btnRow.style.marginTop = '10px';
+  if (!isReadOnly) {
+    const btnRow = document.createElement('div');
+    btnRow.className = 'module-edit-actions';
+    btnRow.style.display = 'flex';
+    btnRow.style.gap = '8px';
+    btnRow.style.flexWrap = 'wrap';
+    btnRow.style.marginTop = '10px';
 
-  const saveBtn = document.createElement('button');
-  saveBtn.type = 'button';
-  saveBtn.className = 'primary small';
-  saveBtn.style.margin = '0';
-  saveBtn.textContent = '保存';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'primary small';
+    saveBtn.style.margin = '0';
+    saveBtn.textContent = '保存';
 
-  const cancelBtn = document.createElement('button');
-  cancelBtn.type = 'button';
-  cancelBtn.className = 'small';
-  cancelBtn.style.margin = '0';
-  cancelBtn.textContent = 'キャンセル';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'small';
+    cancelBtn.style.margin = '0';
+    cancelBtn.textContent = 'キャンセル';
 
-  cancelBtn.addEventListener('click', () => {
-    resetInputs();
-    panel.classList.add('hidden');
-  });
+    cancelBtn.addEventListener('click', () => {
+      resetInputs();
+      panel.classList.add('hidden');
+    });
 
-  saveBtn.addEventListener('click', () => {
-    let settingsPayload;
-    try {
-      settingsPayload = editor.collectSettings();
-    } catch (err) {
-      renderModuleInlineErrorBox(cardErrBox, [err?.message || '設定値の形式が不正です。']);
-      return;
-    }
+    saveBtn.addEventListener('click', () => {
+      let settingsPayload;
+      try {
+        settingsPayload = editor.collectSettings();
+      } catch (err) {
+        renderModuleInlineErrorBox(cardErrBox, [err?.message || '設定値の形式が不正です。']);
+        return;
+      }
 
-    const payload = {
-      enabled: Boolean(enabledChk.checked),
-      settings: settingsPayload,
-    };
-    saveModuleConfiguration(moduleId, payload, saveBtn, cancelBtn, cardErrBox);
-  });
+      const payload = {
+        enabled: Boolean(enabledChk.checked),
+        settings: settingsPayload,
+      };
+      saveModuleConfiguration(moduleId, payload, saveBtn, cancelBtn, cardErrBox);
+    });
 
-  btnRow.appendChild(saveBtn);
-  btnRow.appendChild(cancelBtn);
-  panel.appendChild(btnRow);
+    btnRow.appendChild(saveBtn);
+    btnRow.appendChild(cancelBtn);
+    panel.appendChild(btnRow);
+  }
 
   return { panelEl: panel, resetInputs };
 }
@@ -510,33 +525,34 @@ function renderModulesList(modules) {
     }
 
     const effectiveSettings = mod?.configuredSettings ?? mod?.settings;
-    if (isSuperAdmin) {
-      const editToggleWrap = document.createElement('div');
-      editToggleWrap.className = 'module-edit-toggle-wrap';
-      editToggleWrap.style.marginTop = '10px';
-      const editToggleBtn = document.createElement('button');
-      editToggleBtn.type = 'button';
-      editToggleBtn.className = 'small';
-      editToggleBtn.style.margin = '0';
-      editToggleBtn.textContent = '設定を編集';
-      editToggleWrap.appendChild(editToggleBtn);
-      card.appendChild(editToggleWrap);
+    const isReadOnly = !isSuperAdmin;
+    const openLabel = isReadOnly ? '設定詳細を表示' : '設定を編集';
+    const closeLabel = isReadOnly ? '設定詳細を閉じる' : '編集を閉じる';
+    const editToggleWrap = document.createElement('div');
+    editToggleWrap.className = 'module-edit-toggle-wrap';
+    editToggleWrap.style.marginTop = '10px';
+    const editToggleBtn = document.createElement('button');
+    editToggleBtn.type = 'button';
+    editToggleBtn.className = 'small';
+    editToggleBtn.style.margin = '0';
+    editToggleBtn.textContent = openLabel;
+    editToggleWrap.appendChild(editToggleBtn);
+    card.appendChild(editToggleWrap);
 
-      const editBundle = createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled);
-      card.appendChild(editBundle.panelEl);
+    const editBundle = createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled, isReadOnly);
+    card.appendChild(editBundle.panelEl);
 
-      editToggleBtn.addEventListener('click', () => {
-        const isHidden = editBundle.panelEl.classList.contains('hidden');
-        if (isHidden) {
-          editBundle.resetInputs();
-          editBundle.panelEl.classList.remove('hidden');
-          editToggleBtn.textContent = '編集を閉じる';
-        } else {
-          editBundle.panelEl.classList.add('hidden');
-          editToggleBtn.textContent = '設定を編集';
-        }
-      });
-    }
+    editToggleBtn.addEventListener('click', () => {
+      const isHidden = editBundle.panelEl.classList.contains('hidden');
+      if (isHidden) {
+        editBundle.resetInputs();
+        editBundle.panelEl.classList.remove('hidden');
+        editToggleBtn.textContent = closeLabel;
+      } else {
+        editBundle.panelEl.classList.add('hidden');
+        editToggleBtn.textContent = openLabel;
+      }
+    });
 
     const settingsWrap = document.createElement('div');
     settingsWrap.style.marginTop = '8px';

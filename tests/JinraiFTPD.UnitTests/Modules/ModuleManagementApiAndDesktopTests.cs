@@ -3,7 +3,7 @@
 // 機能概要   : GET /api/v1/modules 管理 API・機密マスキング・Desktop クライアント/ViewModel の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-22
 // ============================================================================
 
 using System.Net;
@@ -821,6 +821,94 @@ public sealed class ModuleManagementApiAndDesktopTests
             new DesktopModuleUpdateRequest(true, new Dictionary<string, object?> { ["TimeoutSeconds"] = 999 }));
         errRes.Should().BeNull();
         client.LastErrorMessages.Should().ContainSingle(m => m.Contains("TimeoutSeconds"));
+    }
+
+    /// <summary>
+    /// [UT_MOD_DESKTOP_005_PolicyDisplayOptionsColorPaletteAndReadOnlyView]
+    /// <see cref="DesktopModuleRowItem"/> の ClamAV/Webhook/LDAP 日本語選択肢・拒否(赤)/許可(緑)リアルタイム配色切替・
+    /// API 値維持(<c>FailClose</c>/<c>FailOpen</c>)・閲覧専用ロールでの詳細表示トグル動作を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_MOD_DESKTOP_005_PolicyDisplayOptionsColorPaletteAndReadOnlyView()
+    {
+        using JsonDocument clamDoc = JsonDocument.Parse("""
+            {
+              "Host": "127.0.0.1",
+              "Port": 3310,
+              "TimeoutSeconds": 30,
+              "FailurePolicy": "FailClose",
+              "MaxScanSizeBytes": 26214400,
+              "MaxScanSizePolicy": "FailOpen",
+              "ChunkSizeBytes": 65536
+            }
+            """);
+
+        var clamStatus = new DesktopModuleStatusItem(
+            Id: DesktopModuleRowItem.ClamAvModuleId,
+            Name: "ClamAV ウイルススキャン",
+            Version: "1.2.0",
+            Category: "Security",
+            Description: "ClamAV",
+            DefaultEnabled: false,
+            Dependencies: [],
+            State: "Disabled",
+            ErrorMessage: null,
+            Settings: clamDoc.RootElement.Clone(),
+            ConfiguredEnabled: false,
+            RestartRequired: false,
+            ConfiguredSettings: clamDoc.RootElement.Clone());
+
+        // 閲覧専用ロール: 詳細は開閉できるが保存不可
+        var roRow = new DesktopModuleRowItem(clamStatus, canEdit: false);
+        roRow.IsReadOnlyMode.Should().BeTrue();
+        roRow.CanSaveEdit.Should().BeFalse();
+        roRow.EditToggleButtonText.Should().Be("設定詳細を表示");
+        roRow.ToggleEditCommand.Execute(null);
+        roRow.IsEditing.Should().BeTrue();
+        roRow.EditToggleButtonText.Should().Be("設定詳細を閉じる");
+
+        // 初期配色: FailClose=赤(#EF4444)、FailOpen=緑(#22C55E)
+        roRow.SelectedClamAvFailurePolicyOption!.Label.Should().Be("アップロードを拒否（安全側）");
+        roRow.IsClamAvFailurePolicyDeny.Should().BeTrue();
+        roRow.ClamAvFailurePolicyBadgeText.Should().Be("拒否");
+        roRow.ClamAvFailurePolicyBadgeBorder.Should().Be("#EF4444");
+        roRow.ClamAvFailurePolicyAccentBorder.Should().Be("#EF4444");
+
+        roRow.SelectedClamAvMaxScanSizePolicyOption!.Label.Should().Be("スキャンをスキップして許可");
+        roRow.IsClamAvMaxScanSizePolicyDeny.Should().BeFalse();
+        roRow.ClamAvMaxScanSizePolicyBadgeText.Should().Be("許可");
+        roRow.ClamAvMaxScanSizePolicyBadgeBorder.Should().Be("#22C55E");
+        roRow.ClamAvMaxScanSizePolicyAccentBorder.Should().Be("#22C55E");
+
+        // 最高管理者: 選択肢変更で配色と内部 API 値が連動する
+        var rwRow = new DesktopModuleRowItem(clamStatus, canEdit: true);
+        rwRow.EditToggleButtonText.Should().Be("設定を編集");
+        rwRow.SelectedClamAvFailurePolicyOption = rwRow.ClamAvFailurePolicyDisplayOptions.Single(o => o.Value == "FailOpen");
+        rwRow.SelectedClamAvMaxScanSizePolicyOption = rwRow.ClamAvMaxScanSizePolicyDisplayOptions.Single(o => o.Value == "FailClose");
+
+        rwRow.ClamAvFailurePolicyBadgeText.Should().Be("許可");
+        rwRow.ClamAvFailurePolicyBadgeBorder.Should().Be("#22C55E");
+        rwRow.ClamAvMaxScanSizePolicyBadgeText.Should().Be("拒否");
+        rwRow.ClamAvMaxScanSizePolicyBadgeBorder.Should().Be("#EF4444");
+        rwRow.SelectedClamAvMaxScanSizePolicyOption.Label.Should().Be("上限超過ファイルを拒否");
+
+        rwRow.TryBuildUpdateRequest(out DesktopModuleUpdateRequest? req, out string? err).Should().BeTrue();
+        err.Should().BeNull();
+        req!.Settings!["FailurePolicy"].Should().Be("FailOpen");
+        req.Settings["MaxScanSizePolicy"].Should().Be("FailClose");
+
+        // Webhook / LDAP チェックボックスの拒否(赤)/許可(緑)バッジ
+        rwRow.WebhookAllowInsecureHttpBadgeText.Should().Be("平文拒否");
+        rwRow.WebhookAllowInsecureHttpBadgeBorder.Should().Be("#EF4444");
+        rwRow.EditAllowInsecureHttp = true;
+        rwRow.WebhookAllowInsecureHttpBadgeText.Should().Be("平文許可");
+        rwRow.WebhookAllowInsecureHttpBadgeBorder.Should().Be("#22C55E");
+
+        rwRow.LdapAllowUntrustedCertBadgeText.Should().Be("未検証拒否");
+        rwRow.LdapAllowUntrustedCertBadgeBorder.Should().Be("#EF4444");
+        rwRow.EditLdapAllowUntrustedCertificate = true;
+        rwRow.LdapAllowUntrustedCertBadgeText.Should().Be("未検証許可");
+        rwRow.LdapAllowUntrustedCertBadgeBorder.Should().Be("#22C55E");
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

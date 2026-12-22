@@ -3,7 +3,7 @@
  * 機能概要   : Web 管理 UI の共通コンポーネント（カード・フォーム・ボタン・テーブル・モーダル・バナー等）スタイル
  * 作成者     : momo-i
  * 作成日     : 2026-12-21
- * 更新日     : 2026-12-21
+ * 更新日     : 2026-12-22
  * ============================================================================ */
 
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
@@ -44,4 +44,27 @@ th.sortable:hover { color: var(--accent); }
 .disconnect-overlay { position: fixed; top: 48px; left: 0; right: 0; bottom: 0; z-index: 250; background: rgba(15,23,42,0.86); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .disconnect-overlay.hidden { display: none; }
 .disconnect-card { background: var(--panel); border: 2px solid var(--danger); border-radius: 10px; padding: 22px 26px; max-width: 520px; width: 100%; box-shadow: 0 20px 50px rgba(0,0,0,0.55); text-align: center; }
+
+/* ポリシー拒否（赤）／許可（緑）セマンティック表示 */
+.policy-badge { display: inline-flex; align-items: center; justify-content: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.45; white-space: nowrap; }
+.policy-badge.policy-tone-deny { background: rgba(127,29,29,0.72); border: 1px solid #ef4444; color: #fecaca; }
+.policy-badge.policy-tone-allow { background: rgba(6,78,59,0.72); border: 1px solid #22c55e; color: #bbf7d0; }
+select.policy-select { transition: border-color 0.15s ease, background-color 0.15s ease; }
+select.policy-select.policy-tone-deny { border-color: rgba(239,68,68,0.65); border-left: 4px solid #ef4444; background-color: rgba(127,29,29,0.18); }
+select.policy-select.policy-tone-allow { border-color: rgba(34,197,94,0.65); border-left: 4px solid #22c55e; background-color: rgba(6,78,59,0.18); }
+select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; }
+.module-edit-panel input:disabled,
+.module-edit-panel textarea:disabled,
+.module-edit-panel select:disabled { opacity: 0.88; cursor: default; color: #e2e8f0; }
+.module-edit-panel .policy-badge { opacity: 1; }
+
+/* モジュール設定項目ヘルプツールチップ（PC: hover / focus、モバイル: タップ開閉） */
+.module-help-tip-wrap { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; }
+.module-help-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; margin: 0; border-radius: 999px; border: 1px solid #475569; background: #1e293b; color: #7dd3fc; font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; }
+.module-help-btn:hover { border-color: #38bdf8; color: #bae6fd; background: #0f172a; }
+.module-help-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.module-help-popover { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(calc(-50% + var(--tip-shift, 0px))); width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 8px 10px; border-radius: 6px; border: 1px solid #38bdf8; background: #0f172a; color: #f8fafc; font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; box-shadow: 0 8px 24px rgba(0,0,0,0.55); z-index: 60; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.14s ease; text-align: left; }
+.module-help-tip-wrap:hover .module-help-popover,
+.module-help-tip-wrap:focus-within .module-help-popover,
+.module-help-tip-wrap.is-open .module-help-popover { opacity: 1; visibility: visible; pointer-events: auto; }
 

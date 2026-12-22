@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-22
 // ============================================================================
 
 using System.Diagnostics;
@@ -637,6 +637,99 @@ public sealed class WebUiScriptSyntaxTests
         modulesJs.Should().Contain("module-card");
         modulesJs.Should().Contain("module-edit-panel");
         modulesJs.Should().Contain("module-edit-actions");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_MOD_UX_001_ModuleSettingsHaveJapaneseLabelsTooltipsAndPolicyTones]
+    /// Web UI（<c>modules-editors.js</c> / <c>modules.js</c> / CSS）および Desktop XAML の全モジュール設定画面で、
+    /// 日本語ラベル・ホバー/タップ対応ツールチップ・拒否(赤)/許可(緑)の色分け・閲覧専用モード・インライン <c>&lt;style&gt;</c>/<c>&lt;script&gt;</c> ゼロが維持されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MOD_UX_001_ModuleSettingsHaveJapaneseLabelsTooltipsAndPolicyTones()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string componentsCss = File.ReadAllText(Path.Combine(webRoot, "css", "components.css"), Encoding.UTF8);
+        string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
+        string modulesEditorsJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules-editors.js"), Encoding.UTF8);
+        string modulesJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules.js"), Encoding.UTF8);
+
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(html).Should().BeEmpty();
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(html).Should().BeEmpty();
+
+        // 日本語ラベル・ClamAV ポリシー文言
+        foreach (string expectedLabel in new[]
+        {
+            "通知先 Webhook URL",
+            "署名シークレット (任意)",
+            "送信タイムアウト (秒)",
+            "平文 HTTP 接続を許可する (開発・検証用)",
+            "接続先ホスト",
+            "接続先ポート",
+            "Unix ドメインソケットパス (任意)",
+            "接続・スキャンタイムアウト (秒)",
+            "スキャン障害時の動作",
+            "最大スキャンサイズ (バイト)",
+            "最大サイズ超過時の動作",
+            "転送チャンクサイズ (バイト)",
+            "アップロードを拒否（安全側）",
+            "スキャンせずアップロードを許可",
+            "上限超過ファイルを拒否",
+            "スキャンをスキップして許可",
+            "既定エンドポイント URL (任意)",
+            "既定リージョン",
+            "既定シークレットアクセスキー (任意)",
+            "マルチパート開始しきい値 (バイト)",
+            "マルチパート分割サイズ (バイト・最小 5 MiB)",
+            "ディレクトリ移動の最大オブジェクト数",
+            "接続暗号化方式",
+            "自己署名・未検証の証明書を許可する",
+            "ベース DN (検索起点)",
+            "バインド DN (任意・サービスアカウント)",
+            "バインドパスワード (任意)",
+            "ログイン必須グループ (任意)",
+            "モジュール設定 (JSON 形式)",
+        })
+        {
+            modulesEditorsJs.Should().Contain(expectedLabel);
+        }
+
+        // ツールチップとアクセシビリティ・タップ開閉
+        modulesEditorsJs.Should().Contain("module-help-tip-wrap");
+        modulesEditorsJs.Should().Contain("module-help-btn");
+        modulesEditorsJs.Should().Contain("module-help-popover");
+        modulesEditorsJs.Should().Contain("role', 'tooltip'");
+        modulesEditorsJs.Should().Contain("aria-expanded");
+        modulesEditorsJs.Should().Contain("aria-describedby");
+        modulesEditorsJs.Should().Contain("is-open");
+
+        // 拒否(赤)/許可(緑)トーン定義と閲覧専用モード
+        modulesEditorsJs.Should().Contain("policy-tone-deny");
+        modulesEditorsJs.Should().Contain("policy-tone-allow");
+        modulesEditorsJs.Should().Contain("policy-badge");
+        modulesEditorsJs.Should().Contain("policy-select");
+        modulesJs.Should().Contain("設定詳細を表示");
+        modulesJs.Should().Contain("閲覧専用 (変更は最高管理者のみ可能)");
+        componentsCss.Should().Contain(".policy-badge.policy-tone-deny");
+        componentsCss.Should().Contain(".policy-badge.policy-tone-allow");
+        componentsCss.Should().Contain("select.policy-select.policy-tone-deny");
+        componentsCss.Should().Contain("select.policy-select.policy-tone-allow");
+        componentsCss.Should().Contain(".module-help-tip-wrap.is-open .module-help-popover");
+        responsiveScreensCss.Should().Contain(".module-help-btn::after");
+
+        // Desktop MainWindow.axaml 同期検証
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("スキャン障害時の動作");
+        axaml.Should().Contain("最大サイズ超過時の動作");
+        axaml.Should().Contain("ClamAvFailurePolicyDisplayOptions");
+        axaml.Should().Contain("ClamAvMaxScanSizePolicyDisplayOptions");
+        axaml.Should().Contain("ClamAvFailurePolicyBadgeText");
+        axaml.Should().Contain("ClamAvMaxScanSizePolicyAccentBorder");
+        axaml.Should().Contain("ToolTip.Tip=");
+        axaml.Should().Contain("ToolTip.ShowOnDisabled=\"True\"");
+        axaml.Should().Contain("IsReadOnly=\"{Binding IsReadOnlyMode}\"");
+        axaml.Should().Contain("閲覧専用 (変更は最高管理者のみ可能)");
     }
 
     /// <summary>

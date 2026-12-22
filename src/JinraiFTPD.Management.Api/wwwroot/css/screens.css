@@ -3,7 +3,7 @@
  * 機能概要   : Web 管理 UI の個別画面（ユーザー一覧・VFS フォルダ選択・設定・証明書・バックアップ・再起動等）固有スタイル
  * 作成者     : momo-i
  * 作成日     : 2026-12-21
- * 更新日     : 2026-12-21
+ * 更新日     : 2026-12-22
  * ============================================================================ */
 
 tr.user-row { cursor: pointer; }
@@ -42,4 +42,28 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .bk-res-server-banner.hidden { display: none !important; }
 .server-restart-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(2,6,23,0.82); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .server-restart-overlay.hidden { display: none !important; }
+
+/* モジュール設定編集フォーム共通レイアウト */
+.module-edit-panel { margin-top: 10px; padding: 12px; border-radius: 6px; border: 1px solid #334155; background: #020617; }
+.module-field-row { margin-bottom: 10px; }
+.module-field-label-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.module-field-label { font-size: 12px; font-weight: 600; color: #cbd5e1; margin: 0; }
+.module-field-hint { font-size: 11px; color: var(--muted); margin-bottom: 4px; overflow-wrap: anywhere; }
+.module-section-heading { font-size: 12px; font-weight: 700; color: #7dd3fc; margin: 12px 0 6px 0; padding-bottom: 4px; border-bottom: 1px solid #1e293b; }
+.module-warn-box { margin-bottom: 8px; padding: 8px 10px; border-radius: 6px; border: 1px solid #f59e0b; background: rgba(245,158,11,0.12); color: #fde68a; font-size: 12px; }
+.module-check-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: #e2e8f0; }
+.module-check-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.module-check-label input[type="checkbox"] { width: auto; margin: 0; }
+.module-policy-row { display: flex; align-items: center; gap: 8px; }
+.module-policy-row > select { flex: 1; min-width: 0; width: 100%; box-sizing: border-box; margin: 0; }
+.module-textarea { width: 100%; box-sizing: border-box; font-family: Consolas, Courier New, monospace; font-size: 12px; }
+.module-readonly-tag { display: inline-flex; align-items: center; margin-bottom: 10px; padding: 4px 10px; border-radius: 6px; border: 1px solid #475569; background: rgba(30,41,59,0.75); color: #cbd5e1; font-size: 12px; font-weight: 600; }
+.module-secret-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.module-secret-set-badge { padding: 1px 7px; border-radius: 999px; font-size: 11px; background: rgba(6,78,59,0.5); border: 1px solid #22c55e; color: #86efac; }
+.module-secret-clear-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #fca5a5; cursor: pointer; }
+.module-secret-clear-label input[type="checkbox"] { width: auto; margin: 0; }
+.module-events-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.module-events-grid label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+.module-events-grid input[type="checkbox"] { width: auto; margin: 0; }
+.module-full-control { width: 100%; box-sizing: border-box; }
 

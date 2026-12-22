@@ -1,10 +1,263 @@
 /**
  * @file modules-editors.js
- * @description モジュール設定ビューア・シークレット共通入力欄・Webhook / ClamAV / S3 / LDAP 専用編集フォーム構築
+ * @description モジュール設定ビューア・共通ヘルプツールチップ・拒否/許可トーン表示・Webhook / ClamAV / S3 / LDAP 専用編集フォーム構築
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-22
  */
+
+let moduleTooltipDismissBound = false;
+let moduleTooltipIdSeq = 1;
+
+/**
+ * [MODULE_FIELD_HELP] 全モジュールの日本語項目ラベルおよび説明文ツールチップの共通定義マップです。
+ */
+const MODULE_FIELD_HELP = {
+  webhook: {
+    url: { label: '通知先 Webhook URL', help: 'イベント通知を JSON POST で送信する先 URL です。本番環境では https:// を指定してください。' },
+    secret: { label: '署名シークレット (任意)', help: 'リクエストの HMAC-SHA256 署名生成に使用する秘密鍵です。受信側で送信元を検証できます。' },
+    events: { label: '通知イベント', help: 'Webhook 通知を送信する対象イベントを選択します。未選択時は通知が送られません。' },
+    timeout: { label: '送信タイムアウト (秒)', help: 'Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。' },
+    allowHttp: { label: '平文 HTTP 接続を許可する (開発・検証用)', help: '開発・検証向けに暗号化なしの http:// URL を許可します。本番環境ではオフを推奨します。' },
+    serverName: { label: '送信元サーバー名 (任意)', help: '通知本文に含めるサーバー識別名です。空欄の場合はサーバーの既定名が使用されます。' },
+  },
+  clamav: {
+    host: { label: '接続先ホスト', help: 'ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。' },
+    port: { label: '接続先ポート', help: 'clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。' },
+    unixSocket: { label: 'Unix ドメインソケットパス (任意)', help: 'Linux 環境で clamd とローカル通信する場合に指定します。指定時は TCP 接続より優先されます。' },
+    timeout: { label: '接続・スキャンタイムアウト (秒)', help: 'clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。' },
+    failurePolicy: { label: 'スキャン障害時の動作', help: 'clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。' },
+    maxScanSize: { label: '最大スキャンサイズ (バイト)', help: 'ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。' },
+    maxScanSizePolicy: { label: '最大サイズ超過時の動作', help: '最大スキャンサイズを超えるファイルがアップロードされた際の挙動を指定します。スキャンせず通す場合は「スキャンをスキップして許可」を選択してください。' },
+    chunkSize: { label: '転送チャンクサイズ (バイト)', help: 'clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。' },
+  },
+  s3: {
+    endpoint: { label: '既定エンドポイント URL (任意)', help: 'MinIO や Wasabi 等の S3 互換ストレージ URL です。AWS S3 標準エンドポイント利用時は空欄にできます。' },
+    region: { label: '既定リージョン', help: 'AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。' },
+    accessKey: { label: '既定アクセスキー ID (任意)', help: '各 S3 マウントで未指定時に使用されるアクセスキー ID です。マウントごとに個別設定することもできます。' },
+    secretKey: { label: '既定シークレットアクセスキー (任意)', help: '各 S3 マウントで未指定時に使用されるシークレットキーです。保存時はマスク表示され、変更時のみ入力します。' },
+    forcePathStyle: { label: '既定で Path-Style URL を使用する (MinIO 等向け)', help: 'endpoint/bucket 形式の URL を使用します。MinIO 等の自己ホスト型 S3 互換サービスではオンを推奨します。' },
+    timeout: { label: '通信タイムアウト (秒)', help: 'S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。' },
+    multipartThreshold: { label: 'マルチパート開始しきい値 (バイト)', help: 'このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。' },
+    multipartPartSize: { label: 'マルチパート分割サイズ (バイト・最小 5 MiB)', help: 'マルチパート転送の 1 パートあたりのサイズです。S3 仕様により最小 5 MiB (5242880 バイト) 以上を指定してください。' },
+    maxRenameObjects: { label: 'ディレクトリ移動の最大オブジェクト数', help: 'ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。' },
+  },
+  ldap: {
+    host: { label: '接続先ホスト (必須)', help: 'LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。' },
+    securityMode: { label: '接続暗号化方式', help: '通信暗号化方式を選択します。通常は「LDAPS (推奨・既定ポート 636)」または「StartTLS」を選択してください。' },
+    port: { label: '接続先ポート', help: 'LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。' },
+    allowUntrusted: { label: '自己署名・未検証の証明書を許可する', help: 'TLS 証明書検証をスキップします。検証環境以外での有効化は中間者攻撃のリスクがあるため非推奨です。' },
+    timeout: { label: '接続・検索タイムアウト (秒)', help: 'LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。' },
+    baseDn: { label: 'ベース DN (検索起点)', help: 'ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。' },
+    bindDn: { label: 'バインド DN (任意・サービスアカウント)', help: 'ユーザー検索時に使用する参照専用アカウントの DN です。匿名検索や Direct Bind では空欄にできます。' },
+    bindPassword: { label: 'バインドパスワード (任意)', help: 'バインド DN 用のパスワードです。保存時はマスク表示され、変更時のみ入力します。' },
+    userDnTemplate: { label: 'ユーザー DN テンプレート (任意・Direct Bind 用)', help: '指定すると検索を省略し {username} を展開した DN で直接認証します。空欄時は Search+Bind モードになります。' },
+    userSearchFilter: { label: 'ユーザー検索フィルター', help: 'ログイン名からユーザーを検索する LDAP フィルターです。{username} プレースホルダーを含めてください。' },
+    userSearchScope: { label: 'ユーザー検索範囲', help: 'ベース DN からの検索対象階層を指定します。通常は「配下すべて」を選択します。' },
+    subjectAttr: { label: '外部ユーザー一意 ID 属性', help: 'ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。' },
+    displayNameAttr: { label: '表示名属性', help: '管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。' },
+    memberOfAttr: { label: '所属グループ参照属性', help: 'ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。' },
+    groupSearchBase: { label: 'グループ検索ベース DN (任意)', help: 'グループを別途検索する場合の起点 DN です。空欄時はベース DN が使用されます。' },
+    groupSearchFilter: { label: 'グループ検索フィルター (任意)', help: 'memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。' },
+    groupNameAttr: { label: 'グループ名属性', help: 'グループエントリからグループ名を取り出す属性名です(既定値: cn)。' },
+    groupMapping: { label: 'グループマッピング (任意)', help: '1 行 1 件で「外部グループ名または DN => JinraiFTPD グループ名」形式で対応付けます。' },
+    defaultGroup: { label: '既定所属グループ (任意)', help: 'すべての LDAP 認証ユーザーに自動付与する JinraiFTPD グループ名です。' },
+    requiredGroups: { label: 'ログイン必須グループ (任意)', help: '1 行 1 グループで指定します。1 件以上設定すると、いずれかに所属するユーザーのみログインできます。' },
+    defaultUserLevel: { label: '既定ユーザー権限レベル', help: 'LDAP 認証ユーザーへ割り当てる既定の権限レベルです。通常は「一般ユーザー」を選択します。' },
+    defaultHomePath: { label: '既定ホーム仮想パス', help: 'LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。' },
+    priority: { label: '認証プロバイダ優先度', help: '値が小さいほど先に評価されます。ローカル認証 (100) の後に評価する場合は既定値 200 を維持してください。' },
+  },
+  generic: {
+    json: { label: 'モジュール設定 (JSON 形式)', help: '専用フォームを持たないモジュールの設定を JSON オブジェクト形式で編集します。マスク値 "********" はそのまま送信すると既存値が維持されます。' },
+  },
+};
+
+/**
+ * [bindGlobalModuleTooltipDismiss] ツールチップ外クリックおよび Escape キーでポップオーバーを閉じるリスナーを一度だけ登録します。
+ * @returns {void} なし
+ */
+function bindGlobalModuleTooltipDismiss() {
+  if (moduleTooltipDismissBound) return;
+  moduleTooltipDismissBound = true;
+
+  const closeAll = () => {
+    document.querySelectorAll('.module-help-tip-wrap.is-open').forEach((el) => {
+      el.classList.remove('is-open');
+      const btn = el.querySelector('.module-help-btn');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
+  };
+
+  document.addEventListener('click', (ev) => {
+    const target = ev.target;
+    if (target instanceof Element && target.closest('.module-help-tip-wrap')) {
+      return;
+    }
+    closeAll();
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      closeAll();
+    }
+  });
+}
+
+/**
+ * [positionModuleHelpPopover] ツールチップがビューポート左右にはみ出さないよう補正量(--tip-shift)を計算します。
+ * @param {HTMLElement} wrapEl - ツールチップラッパー要素
+ * @param {HTMLElement} popoverEl - ポップオーバー要素
+ * @returns {void} なし
+ */
+function positionModuleHelpPopover(wrapEl, popoverEl) {
+  if (!wrapEl || !popoverEl) return;
+  popoverEl.style.setProperty('--tip-shift', '0px');
+  const rect = popoverEl.getBoundingClientRect();
+  if (rect.width <= 0) return;
+
+  const margin = 12;
+  let shift = 0;
+  if (rect.left < margin) {
+    shift = margin - rect.left;
+  } else if (rect.right > window.innerWidth - margin) {
+    shift = (window.innerWidth - margin) - rect.right;
+  }
+  if (shift !== 0) {
+    popoverEl.style.setProperty('--tip-shift', `${Math.round(shift)}px`);
+  }
+}
+
+/**
+ * [createFieldHelpTooltip] マウスオーバー・フォーカス・タップ開閉に対応した「?」ヘルプツールチップ要素を生成します。
+ * @param {string} labelText - 対象項目の日本語ラベル
+ * @param {string} helpText - ツールチップへ表示する説明文
+ * @returns {HTMLElement} ツールチップ要素
+ * @note XSS 安全のため説明文は必ず textContent で設定します。
+ */
+function createFieldHelpTooltip(labelText, helpText) {
+  bindGlobalModuleTooltipDismiss();
+
+  const wrap = document.createElement('span');
+  wrap.className = 'module-help-tip-wrap';
+
+  const tipId = `module-help-tip-${moduleTooltipIdSeq++}`;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'module-help-btn';
+  btn.textContent = '?';
+  btn.setAttribute('aria-label', `${labelText} の説明を表示`);
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-describedby', tipId);
+
+  const popover = document.createElement('span');
+  popover.id = tipId;
+  popover.className = 'module-help-popover';
+  popover.setAttribute('role', 'tooltip');
+  popover.textContent = String(helpText || '');
+
+  const syncPosition = () => positionModuleHelpPopover(wrap, popover);
+
+  wrap.addEventListener('mouseenter', syncPosition);
+  btn.addEventListener('focus', syncPosition);
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const willOpen = !wrap.classList.contains('is-open');
+    document.querySelectorAll('.module-help-tip-wrap.is-open').forEach((other) => {
+      if (other !== wrap) {
+        other.classList.remove('is-open');
+        const otherBtn = other.querySelector('.module-help-btn');
+        if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    wrap.classList.toggle('is-open', willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) {
+      syncPosition();
+    }
+  });
+
+  wrap.appendChild(btn);
+  wrap.appendChild(popover);
+  return wrap;
+}
+
+/**
+ * [applyPolicyTone] 選択状態またはチェック状態に応じて拒否系(赤)/許可系(緑)のスタイルクラスとバッジ文言を更新します。
+ * @param {HTMLElement|null} controlEl - アクセント枠線を付与する入力要素(任意)
+ * @param {HTMLElement|null} badgeEl - ピル型ステータスバッジ要素
+ * @param {boolean} isDeny - 拒否(安全側)の場合は true、許可(通過側)の場合は false
+ * @param {string} [denyLabel='拒否'] - 拒否系表示文言
+ * @param {string} [allowLabel='許可'] - 許可系表示文言
+ * @returns {void} なし
+ */
+function applyPolicyTone(controlEl, badgeEl, isDeny, denyLabel = '拒否', allowLabel = '許可') {
+  if (controlEl) {
+    controlEl.classList.toggle('policy-tone-deny', Boolean(isDeny));
+    controlEl.classList.toggle('policy-tone-allow', !isDeny);
+  }
+  if (badgeEl) {
+    badgeEl.classList.toggle('policy-tone-deny', Boolean(isDeny));
+    badgeEl.classList.toggle('policy-tone-allow', !isDeny);
+    badgeEl.textContent = isDeny ? denyLabel : allowLabel;
+  }
+}
+
+/**
+ * [createPolicyBadgeElement] 拒否系(赤)/許可系(緑)のピル型ステータスバッジ要素を生成します。
+ * @param {boolean} isDeny - 拒否系の場合は true
+ * @param {string} [denyLabel='拒否'] - 拒否系表示文言
+ * @param {string} [allowLabel='許可'] - 許可系表示文言
+ * @returns {HTMLSpanElement} 生成されたバッジ要素
+ */
+function createPolicyBadgeElement(isDeny, denyLabel = '拒否', allowLabel = '許可') {
+  const badge = document.createElement('span');
+  badge.className = 'policy-badge';
+  applyPolicyTone(null, badge, isDeny, denyLabel, allowLabel);
+  return badge;
+}
+
+/**
+ * [createCheckRowWithHelp] チェックボックス・日本語ラベル・ヘルプツールチップ・任意の拒否/許可バッジ付き行を生成します。
+ * @param {string} labelText - 日本語ラベル
+ * @param {string} helpText - ツールチップ説明文
+ * @param {boolean} checked - 初期チェック状態
+ * @param {{ denyLabel: string, allowLabel: string }} [toneConfig] - 反転トーン表示(チェックオフ=拒否/オン=許可)の文言設定
+ * @returns {{ rowEl: HTMLDivElement, chkEl: HTMLInputElement, syncTone: () => void }} 要素群とトーン更新関数
+ */
+function createCheckRowWithHelp(labelText, helpText, checked, toneConfig) {
+  const rowEl = document.createElement('div');
+  rowEl.className = 'module-check-row';
+
+  const labelEl = document.createElement('label');
+  labelEl.className = 'module-check-label';
+
+  const chkEl = document.createElement('input');
+  chkEl.type = 'checkbox';
+  chkEl.checked = Boolean(checked);
+
+  labelEl.appendChild(chkEl);
+  labelEl.appendChild(document.createTextNode(labelText));
+  rowEl.appendChild(labelEl);
+
+  if (helpText) {
+    rowEl.appendChild(createFieldHelpTooltip(labelText, helpText));
+  }
+
+  let badgeEl = null;
+  const syncTone = () => {
+    if (!toneConfig || !badgeEl) return;
+    applyPolicyTone(null, badgeEl, !chkEl.checked, toneConfig.denyLabel, toneConfig.allowLabel);
+  };
+
+  if (toneConfig) {
+    badgeEl = createPolicyBadgeElement(!chkEl.checked, toneConfig.denyLabel, toneConfig.allowLabel);
+    rowEl.appendChild(badgeEl);
+    chkEl.addEventListener('change', syncTone);
+  }
+
+  return { rowEl, chkEl, syncTone };
+}
 
 /**
  * [formatModuleStateBadge] モジュール稼働状態文字列に応じたバッジ表示文言と配色を返します。
@@ -122,12 +375,12 @@ function parseLdapGroupMappingText(rawText) {
     if (!line) continue;
     const sepIdx = line.indexOf('=>');
     if (sepIdx < 0) {
-      throw new Error(`GroupMapping ${i + 1} 行目の形式が不正です。「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください。`);
+      throw new Error(`グループマッピング ${i + 1} 行目の形式が不正です。「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください。`);
     }
     const source = line.slice(0, sepIdx).trim();
     const target = line.slice(sepIdx + 2).trim();
     if (!source || !target) {
-      throw new Error(`GroupMapping ${i + 1} 行目では「=>」の左右両方にグループ名または DN を指定してください。`);
+      throw new Error(`グループマッピング ${i + 1} 行目では「=>」の左右両方にグループ名または DN を指定してください。`);
     }
     result[source] = target;
   }
@@ -164,6 +417,7 @@ function parseLdapRequiredGroupsText(rawText) {
 function createSecretFieldGroup(parent, options) {
   const {
     labelText,
+    helpText,
     hasExisting,
     placeholderWhenExisting,
     placeholderWhenEmpty,
@@ -173,36 +427,22 @@ function createSecretFieldGroup(parent, options) {
   } = options;
 
   const headerRow = document.createElement('div');
-  headerRow.style.display = 'flex';
-  headerRow.style.alignItems = 'center';
-  headerRow.style.gap = '8px';
-  headerRow.style.flexWrap = 'wrap';
-  headerRow.style.marginBottom = '4px';
+  headerRow.className = 'module-secret-meta';
 
   if (hasExisting) {
     const setBadge = document.createElement('span');
-    setBadge.style.padding = '1px 7px';
-    setBadge.style.borderRadius = '999px';
-    setBadge.style.fontSize = '11px';
-    setBadge.style.background = 'rgba(6,78,59,0.5)';
-    setBadge.style.border = '1px solid #22c55e';
-    setBadge.style.color = '#86efac';
+    setBadge.className = 'module-secret-set-badge';
     setBadge.textContent = '設定済み(変更時のみ入力)';
     headerRow.appendChild(setBadge);
   }
 
   const inputEl = makeInput('password', '', hasExisting ? placeholderWhenExisting : placeholderWhenEmpty);
   const clearWrap = document.createElement('label');
+  clearWrap.className = 'module-secret-clear-label';
   clearWrap.style.display = hasExisting ? 'inline-flex' : 'none';
-  clearWrap.style.alignItems = 'center';
-  clearWrap.style.gap = '4px';
-  clearWrap.style.fontSize = '12px';
-  clearWrap.style.color = '#fca5a5';
-  clearWrap.style.cursor = 'pointer';
 
   const clearChkEl = document.createElement('input');
   clearChkEl.type = 'checkbox';
-  clearChkEl.style.width = 'auto';
   clearChkEl.addEventListener('change', () => {
     inputEl.disabled = clearChkEl.checked;
     if (clearChkEl.checked) inputEl.value = '';
@@ -211,7 +451,7 @@ function createSecretFieldGroup(parent, options) {
   clearWrap.appendChild(document.createTextNode(clearLabelText));
   headerRow.appendChild(clearWrap);
 
-  addLabeledControl(parent, labelText, inputEl, headerRow);
+  addLabeledControl(parent, labelText, inputEl, headerRow, helpText);
 
   return {
     inputEl,
@@ -234,6 +474,7 @@ function createSecretFieldGroup(parent, options) {
  */
 function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
   const { addLabeledControl, makeInput } = ui;
+  const h = MODULE_FIELD_HELP.webhook;
   const urlInit = String(getModuleSettingValue(effectiveSettings, 'WebhookUrl', '') ?? '');
   const secretInit = String(getModuleSettingValue(effectiveSettings, 'SigningSecret', '') ?? '');
   const hasExistingSecret = secretInit === '********';
@@ -246,10 +487,11 @@ function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
     : ['PostLogin', 'PostUpload', 'PostDelete', 'MalwareDetected'];
 
   const urlInput = makeInput('text', urlInit, 'https://hooks.example.com/services/...');
-  addLabeledControl(panel, 'WebhookUrl', urlInput);
+  addLabeledControl(panel, h.url.label, urlInput, null, h.url.help);
 
   const secretField = createSecretFieldGroup(panel, {
-    labelText: 'SigningSecret',
+    labelText: h.secret.label,
+    helpText: h.secret.help,
     hasExisting: hasExistingSecret,
     placeholderWhenExisting: '変更する場合のみ新しいシークレットを入力',
     placeholderWhenEmpty: '任意(HMAC-SHA256 署名シークレット)',
@@ -259,35 +501,29 @@ function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
   });
 
   const eventsWrap = document.createElement('div');
-  eventsWrap.style.marginBottom = '8px';
-  const eventsLbl = document.createElement('div');
-  eventsLbl.style.fontSize = '12px';
-  eventsLbl.style.color = '#cbd5e1';
-  eventsLbl.style.marginBottom = '4px';
-  eventsLbl.textContent = '通知イベント (Events)';
-  eventsWrap.appendChild(eventsLbl);
+  eventsWrap.className = 'module-field-row';
+  const eventsLblRow = document.createElement('div');
+  eventsLblRow.className = 'module-field-label-row';
+  const eventsLbl = document.createElement('span');
+  eventsLbl.className = 'module-field-label';
+  eventsLbl.textContent = h.events.label;
+  eventsLblRow.appendChild(eventsLbl);
+  eventsLblRow.appendChild(createFieldHelpTooltip(h.events.label, h.events.help));
+  eventsWrap.appendChild(eventsLblRow);
 
   const eventCheckboxes = [];
   const knownEvents = [
-    { value: 'PostLogin', label: 'PostLogin (ログイン)' },
-    { value: 'PostUpload', label: 'PostUpload (アップロード)' },
-    { value: 'PostDelete', label: 'PostDelete (削除)' },
-    { value: 'MalwareDetected', label: 'MalwareDetected (マルウェア検知)' },
+    { value: 'PostLogin', label: 'ログイン' },
+    { value: 'PostUpload', label: 'アップロード' },
+    { value: 'PostDelete', label: 'ファイル削除' },
+    { value: 'MalwareDetected', label: 'マルウェア検知' },
   ];
   const evGrid = document.createElement('div');
-  evGrid.style.display = 'flex';
-  evGrid.style.flexWrap = 'wrap';
-  evGrid.style.gap = '10px';
+  evGrid.className = 'module-events-grid';
   for (const evDef of knownEvents) {
     const evLabel = document.createElement('label');
-    evLabel.style.display = 'inline-flex';
-    evLabel.style.alignItems = 'center';
-    evLabel.style.gap = '5px';
-    evLabel.style.fontSize = '12px';
-    evLabel.style.cursor = 'pointer';
     const evChk = document.createElement('input');
     evChk.type = 'checkbox';
-    evChk.style.width = 'auto';
     evChk.checked = eventsInit.some(x => x.toLowerCase() === evDef.value.toLowerCase());
     evLabel.appendChild(evChk);
     evLabel.appendChild(document.createTextNode(evDef.label));
@@ -300,25 +536,18 @@ function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
   const timeoutInput = makeInput('number', timeoutInit);
   timeoutInput.min = '1';
   timeoutInput.max = '60';
-  addLabeledControl(panel, 'TimeoutSeconds (1〜60 秒)', timeoutInput);
+  addLabeledControl(panel, h.timeout.label, timeoutInput, null, h.timeout.help);
 
-  const insecureWrap = document.createElement('label');
-  insecureWrap.style.display = 'flex';
-  insecureWrap.style.alignItems = 'center';
-  insecureWrap.style.gap = '8px';
-  insecureWrap.style.marginBottom = '8px';
-  insecureWrap.style.fontSize = '12px';
-  insecureWrap.style.cursor = 'pointer';
-  const insecureChk = document.createElement('input');
-  insecureChk.type = 'checkbox';
-  insecureChk.style.width = 'auto';
-  insecureChk.checked = allowHttpInit;
-  insecureWrap.appendChild(insecureChk);
-  insecureWrap.appendChild(document.createTextNode('開発・検証用に平文 http:// を許可する(AllowInsecureHttp)'));
-  panel.appendChild(insecureWrap);
+  const allowHttpRow = createCheckRowWithHelp(
+    h.allowHttp.label,
+    h.allowHttp.help,
+    allowHttpInit,
+    { denyLabel: '平文拒否', allowLabel: '平文許可' }
+  );
+  panel.appendChild(allowHttpRow.rowEl);
 
   const serverNameInput = makeInput('text', serverNameInit, '任意(未指定時はサーバー既定名)');
-  addLabeledControl(panel, 'ServerName (任意)', serverNameInput);
+  addLabeledControl(panel, h.serverName.label, serverNameInput, null, h.serverName.help);
 
   return {
     collectSettings: () => {
@@ -329,7 +558,7 @@ function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
         SigningSecret: secretField.resolveValue(),
         Events: selectedEvents,
         TimeoutSeconds: Number.isFinite(parsedTimeout) ? parsedTimeout : timeoutInit,
-        AllowInsecureHttp: insecureChk.checked,
+        AllowInsecureHttp: allowHttpRow.chkEl.checked,
         ServerName: serverNameInput.value.trim(),
       };
     },
@@ -337,7 +566,8 @@ function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
       urlInput.value = urlInit;
       secretField.reset();
       timeoutInput.value = String(timeoutInit);
-      insecureChk.checked = allowHttpInit;
+      allowHttpRow.chkEl.checked = allowHttpInit;
+      allowHttpRow.syncTone();
       serverNameInput.value = serverNameInit;
       for (const item of eventCheckboxes) {
         item.chk.checked = eventsInit.some(x => x.toLowerCase() === item.value.toLowerCase());
@@ -355,53 +585,74 @@ function buildWebhookModuleEditorFields(panel, effectiveSettings, ui) {
  */
 function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
   const { addLabeledControl, makeInput } = ui;
+  const h = MODULE_FIELD_HELP.clamav;
   const hostInit = String(getModuleSettingValue(effectiveSettings, 'Host', '127.0.0.1') ?? '127.0.0.1');
   const portInit = Number(getModuleSettingValue(effectiveSettings, 'Port', 3310)) || 3310;
   const unixInit = String(getModuleSettingValue(effectiveSettings, 'UnixSocketPath', '') ?? '');
   const timeoutInit = Number(getModuleSettingValue(effectiveSettings, 'TimeoutSeconds', 30)) || 30;
-  const failureInit = String(getModuleSettingValue(effectiveSettings, 'FailurePolicy', 'FailClose') ?? 'FailClose');
+  const failureInit = String(getModuleSettingValue(effectiveSettings, 'FailurePolicy', 'FailClose') ?? 'FailClose').toLowerCase() === 'failopen'
+    ? 'FailOpen'
+    : 'FailClose';
   const maxSizeInit = Number(getModuleSettingValue(effectiveSettings, 'MaxScanSizeBytes', 26214400)) || 26214400;
-  const maxSizePolicyInit = String(getModuleSettingValue(effectiveSettings, 'MaxScanSizePolicy', 'FailClose') ?? 'FailClose');
+  const maxSizePolicyInit = String(getModuleSettingValue(effectiveSettings, 'MaxScanSizePolicy', 'FailClose') ?? 'FailClose').toLowerCase() === 'failopen'
+    ? 'FailOpen'
+    : 'FailClose';
   const chunkInit = Number(getModuleSettingValue(effectiveSettings, 'ChunkSizeBytes', 65536)) || 65536;
 
   const hostInput = makeInput('text', hostInit, '127.0.0.1');
-  addLabeledControl(panel, 'Host', hostInput);
+  addLabeledControl(panel, h.host.label, hostInput, null, h.host.help);
 
   const portInput = makeInput('number', portInit);
   portInput.min = '1';
   portInput.max = '65535';
-  addLabeledControl(panel, 'Port (1〜65535)', portInput);
+  addLabeledControl(panel, h.port.label, portInput, null, h.port.help);
 
   const unixInput = makeInput('text', unixInit, '任意(例: /run/clamav/clamd.ctl)');
-  addLabeledControl(panel, 'UnixSocketPath (指定時は TCP より優先)', unixInput);
+  addLabeledControl(panel, h.unixSocket.label, unixInput, null, h.unixSocket.help);
 
   const timeoutInput = makeInput('number', timeoutInit);
   timeoutInput.min = '1';
   timeoutInput.max = '300';
-  addLabeledControl(panel, 'TimeoutSeconds (1〜300 秒)', timeoutInput);
+  addLabeledControl(panel, h.timeout.label, timeoutInput, null, h.timeout.help);
 
-  const makePolicySelect = (val) => {
+  const makePolicyField = (val, denyOptionLabel, allowOptionLabel) => {
+    const row = document.createElement('div');
+    row.className = 'module-policy-row';
+
     const sel = document.createElement('select');
-    sel.style.width = '100%';
-    for (const optVal of ['FailClose', 'FailOpen']) {
+    sel.className = 'policy-select module-full-control';
+    for (const [optVal, optLabel] of [
+      ['FailClose', denyOptionLabel],
+      ['FailOpen', allowOptionLabel],
+    ]) {
       const opt = document.createElement('option');
       opt.value = optVal;
-      opt.textContent = optVal === 'FailClose' ? 'FailClose (異常時は拒否)' : 'FailOpen (異常時は許可)';
+      opt.textContent = optLabel;
       sel.appendChild(opt);
     }
-    sel.value = String(val).toLowerCase() === 'failopen' ? 'FailOpen' : 'FailClose';
-    return sel;
+    sel.value = val;
+
+    const badge = createPolicyBadgeElement(val === 'FailClose', '拒否', '許可');
+    const sync = () => applyPolicyTone(sel, badge, sel.value === 'FailClose', '拒否', '許可');
+    sync();
+    sel.addEventListener('change', sync);
+
+    row.appendChild(sel);
+    row.appendChild(badge);
+    return { rowEl: row, selEl: sel, sync };
   };
 
-  const failureSel = makePolicySelect(failureInit);
-  addLabeledControl(panel, 'FailurePolicy', failureSel);
+  const failurePolicy = makePolicyField(
+    failureInit,
+    'アップロードを拒否（安全側）',
+    'スキャンせずアップロードを許可'
+  );
+  addLabeledControl(panel, h.failurePolicy.label, failurePolicy.rowEl, null, h.failurePolicy.help);
 
   const maxSizeInput = makeInput('number', maxSizeInit);
   maxSizeInput.min = '1';
   const maxSizeHint = document.createElement('div');
-  maxSizeHint.className = 'muted';
-  maxSizeHint.style.fontSize = '11px';
-  maxSizeHint.style.marginBottom = '4px';
+  maxSizeHint.className = 'module-field-hint';
   const updateMaxSizeHint = () => {
     const n = Number(maxSizeInput.value);
     maxSizeHint.textContent = Number.isFinite(n) && n > 0
@@ -410,15 +661,19 @@ function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
   };
   updateMaxSizeHint();
   maxSizeInput.addEventListener('input', updateMaxSizeHint);
-  addLabeledControl(panel, 'MaxScanSizeBytes (バイト)', maxSizeInput, maxSizeHint);
+  addLabeledControl(panel, h.maxScanSize.label, maxSizeInput, maxSizeHint, h.maxScanSize.help);
 
-  const maxSizePolicySel = makePolicySelect(maxSizePolicyInit);
-  addLabeledControl(panel, 'MaxScanSizePolicy (上限超過時)', maxSizePolicySel);
+  const maxSizePolicy = makePolicyField(
+    maxSizePolicyInit,
+    '上限超過ファイルを拒否',
+    'スキャンをスキップして許可'
+  );
+  addLabeledControl(panel, h.maxScanSizePolicy.label, maxSizePolicy.rowEl, null, h.maxScanSizePolicy.help);
 
   const chunkInput = makeInput('number', chunkInit);
   chunkInput.min = '4096';
   chunkInput.max = '1048576';
-  addLabeledControl(panel, 'ChunkSizeBytes (4096〜1048576)', chunkInput);
+  addLabeledControl(panel, h.chunkSize.label, chunkInput, null, h.chunkSize.help);
 
   return {
     collectSettings: () => {
@@ -431,9 +686,9 @@ function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
         Port: Number.isFinite(parsedPort) ? parsedPort : portInit,
         UnixSocketPath: unixInput.value.trim(),
         TimeoutSeconds: Number.isFinite(parsedTimeout) ? parsedTimeout : timeoutInit,
-        FailurePolicy: failureSel.value,
+        FailurePolicy: failurePolicy.selEl.value,
         MaxScanSizeBytes: Number.isFinite(parsedMaxSize) ? parsedMaxSize : maxSizeInit,
-        MaxScanSizePolicy: maxSizePolicySel.value,
+        MaxScanSizePolicy: maxSizePolicy.selEl.value,
         ChunkSizeBytes: Number.isFinite(parsedChunk) ? parsedChunk : chunkInit,
       };
     },
@@ -442,10 +697,12 @@ function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
       portInput.value = String(portInit);
       unixInput.value = unixInit;
       timeoutInput.value = String(timeoutInit);
-      failureSel.value = failureInit.toLowerCase() === 'failopen' ? 'FailOpen' : 'FailClose';
+      failurePolicy.selEl.value = failureInit;
+      failurePolicy.sync();
       maxSizeInput.value = String(maxSizeInit);
       updateMaxSizeHint();
-      maxSizePolicySel.value = maxSizePolicyInit.toLowerCase() === 'failopen' ? 'FailOpen' : 'FailClose';
+      maxSizePolicy.selEl.value = maxSizePolicyInit;
+      maxSizePolicy.sync();
       chunkInput.value = String(chunkInit);
     },
   };
@@ -460,6 +717,7 @@ function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
  */
 function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
   const { addLabeledControl, makeInput } = ui;
+  const h = MODULE_FIELD_HELP.s3;
   const endpointInit = String(getModuleSettingValue(effectiveSettings, 'DefaultEndpoint', '') ?? '');
   const regionInit = String(getModuleSettingValue(effectiveSettings, 'DefaultRegion', 'us-east-1') ?? 'us-east-1');
   const accessKeyInit = String(getModuleSettingValue(effectiveSettings, 'DefaultAccessKeyId', '') ?? '');
@@ -472,16 +730,17 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
   const maxRenameInit = Number(getModuleSettingValue(effectiveSettings, 'MaxRenameObjects', 1000)) || 1000;
 
   const endpointInput = makeInput('text', endpointInit, '例: https://s3.ap-northeast-1.amazonaws.com / http://127.0.0.1:9000');
-  addLabeledControl(panel, 'DefaultEndpoint (任意)', endpointInput);
+  addLabeledControl(panel, h.endpoint.label, endpointInput, null, h.endpoint.help);
 
   const regionInput = makeInput('text', regionInit, 'us-east-1');
-  addLabeledControl(panel, 'DefaultRegion', regionInput);
+  addLabeledControl(panel, h.region.label, regionInput, null, h.region.help);
 
   const accessKeyInput = makeInput('text', accessKeyInit, '任意(IAM アクセスキー ID)');
-  addLabeledControl(panel, 'DefaultAccessKeyId (任意)', accessKeyInput);
+  addLabeledControl(panel, h.accessKey.label, accessKeyInput, null, h.accessKey.help);
 
   const secretField = createSecretFieldGroup(panel, {
-    labelText: 'DefaultSecretAccessKey (任意)',
+    labelText: h.secretKey.label,
+    helpText: h.secretKey.help,
     hasExisting: hasExistingSecret,
     placeholderWhenExisting: '変更する場合のみ新しいシークレットを入力',
     placeholderWhenEmpty: '任意(シークレットアクセスキー)',
@@ -490,32 +749,18 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
     makeInput,
   });
 
-  const forcePathWrap = document.createElement('label');
-  forcePathWrap.style.display = 'flex';
-  forcePathWrap.style.alignItems = 'center';
-  forcePathWrap.style.gap = '8px';
-  forcePathWrap.style.marginBottom = '8px';
-  forcePathWrap.style.fontSize = '12px';
-  forcePathWrap.style.cursor = 'pointer';
-  const forcePathChk = document.createElement('input');
-  forcePathChk.type = 'checkbox';
-  forcePathChk.style.width = 'auto';
-  forcePathChk.checked = forcePathInit;
-  forcePathWrap.appendChild(forcePathChk);
-  forcePathWrap.appendChild(document.createTextNode('Path-Style URL を既定で有効にする (MinIO 等向け: DefaultForcePathStyle)'));
-  panel.appendChild(forcePathWrap);
+  const forcePathRow = createCheckRowWithHelp(h.forcePathStyle.label, h.forcePathStyle.help, forcePathInit);
+  panel.appendChild(forcePathRow.rowEl);
 
   const timeoutInput = makeInput('number', timeoutInit);
   timeoutInput.min = '5';
   timeoutInput.max = '600';
-  addLabeledControl(panel, 'TimeoutSeconds (5〜600 秒)', timeoutInput);
+  addLabeledControl(panel, h.timeout.label, timeoutInput, null, h.timeout.help);
 
   const thresholdInput = makeInput('number', thresholdInit);
   thresholdInput.min = '1';
   const thresholdHint = document.createElement('div');
-  thresholdHint.className = 'muted';
-  thresholdHint.style.fontSize = '11px';
-  thresholdHint.style.marginBottom = '4px';
+  thresholdHint.className = 'module-field-hint';
   const updateThresholdHint = () => {
     const n = Number(thresholdInput.value);
     thresholdHint.textContent = Number.isFinite(n) && n > 0
@@ -524,14 +769,12 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
   };
   updateThresholdHint();
   thresholdInput.addEventListener('input', updateThresholdHint);
-  addLabeledControl(panel, 'MultipartThresholdBytes (バイト)', thresholdInput, thresholdHint);
+  addLabeledControl(panel, h.multipartThreshold.label, thresholdInput, thresholdHint, h.multipartThreshold.help);
 
   const partSizeInput = makeInput('number', partSizeInit);
   partSizeInput.min = '5242880';
   const partSizeHint = document.createElement('div');
-  partSizeHint.className = 'muted';
-  partSizeHint.style.fontSize = '11px';
-  partSizeHint.style.marginBottom = '4px';
+  partSizeHint.className = 'module-field-hint';
   const updatePartSizeHint = () => {
     const n = Number(partSizeInput.value);
     partSizeHint.textContent = Number.isFinite(n) && n >= 5242880
@@ -540,12 +783,12 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
   };
   updatePartSizeHint();
   partSizeInput.addEventListener('input', updatePartSizeHint);
-  addLabeledControl(panel, 'MultipartPartSizeBytes (最小 5 MiB 以上)', partSizeInput, partSizeHint);
+  addLabeledControl(panel, h.multipartPartSize.label, partSizeInput, partSizeHint, h.multipartPartSize.help);
 
   const maxRenameInput = makeInput('number', maxRenameInit);
   maxRenameInput.min = '1';
   maxRenameInput.max = '100000';
-  addLabeledControl(panel, 'MaxRenameObjects (ディレクトリ移動上限)', maxRenameInput);
+  addLabeledControl(panel, h.maxRenameObjects.label, maxRenameInput, null, h.maxRenameObjects.help);
 
   return {
     collectSettings: () => {
@@ -558,7 +801,7 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
         DefaultRegion: regionInput.value.trim(),
         DefaultAccessKeyId: accessKeyInput.value.trim(),
         DefaultSecretAccessKey: secretField.resolveValue(),
-        DefaultForcePathStyle: forcePathChk.checked,
+        DefaultForcePathStyle: forcePathRow.chkEl.checked,
         TimeoutSeconds: Number.isFinite(parsedTimeout) ? parsedTimeout : timeoutInit,
         MultipartThresholdBytes: Number.isFinite(parsedThreshold) ? parsedThreshold : thresholdInit,
         MultipartPartSizeBytes: Number.isFinite(parsedPartSize) ? parsedPartSize : partSizeInit,
@@ -570,7 +813,7 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
       regionInput.value = regionInit;
       accessKeyInput.value = accessKeyInit;
       secretField.reset();
-      forcePathChk.checked = forcePathInit;
+      forcePathRow.chkEl.checked = forcePathInit;
       timeoutInput.value = String(timeoutInit);
       thresholdInput.value = String(thresholdInit);
       updateThresholdHint();
@@ -590,6 +833,7 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
  */
 function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
   const { addLabeledControl, makeInput } = ui;
+  const h = MODULE_FIELD_HELP.ldap;
   const hostInit = String(getModuleSettingValue(effectiveSettings, 'Host', '') ?? '');
   const portInit = Number(getModuleSettingValue(effectiveSettings, 'Port', 636)) || 636;
   const rawSecModeInit = String(getModuleSettingValue(effectiveSettings, 'SecurityMode', 'Ldaps') ?? 'Ldaps');
@@ -631,52 +875,44 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
   const effectivePriorityInit = Number.isFinite(priorityInit) ? priorityInit : 200;
 
   const addSectionHeading = (text) => {
-    const h = document.createElement('div');
-    h.style.fontSize = '12px';
-    h.style.fontWeight = '700';
-    h.style.color = '#7dd3fc';
-    h.style.margin = '12px 0 6px 0';
-    h.style.paddingBottom = '4px';
-    h.style.borderBottom = '1px solid #1e293b';
-    h.textContent = text;
-    panel.appendChild(h);
+    const heading = document.createElement('div');
+    heading.className = 'module-section-heading';
+    heading.textContent = text;
+    panel.appendChild(heading);
   };
 
   const makeWarnBox = (text) => {
     const box = document.createElement('div');
-    box.className = 'hidden';
+    box.className = 'module-warn-box hidden';
     box.setAttribute('role', 'alert');
-    box.style.marginBottom = '8px';
-    box.style.padding = '8px 10px';
-    box.style.borderRadius = '6px';
-    box.style.border = '1px solid #f59e0b';
-    box.style.background = 'rgba(245,158,11,0.12)';
-    box.style.color = '#fde68a';
-    box.style.fontSize = '12px';
     box.textContent = text;
     return box;
+  };
+
+  const makeSelect = (options, selectedValue) => {
+    const sel = document.createElement('select');
+    sel.className = 'module-full-control';
+    for (const [val, label] of options) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      opt.selected = val === selectedValue;
+      sel.appendChild(opt);
+    }
+    return sel;
   };
 
   // ① 接続・TLS 設定
   addSectionHeading('① 接続・TLS 設定');
   const hostInput = makeInput('text', hostInit, '例: ldap.example.com');
-  addLabeledControl(panel, 'Host (必須)', hostInput);
+  addLabeledControl(panel, h.host.label, hostInput, null, h.host.help);
 
-  const secModeSel = document.createElement('select');
-  secModeSel.style.width = '100%';
-  secModeSel.style.boxSizing = 'border-box';
-  [
-    ['Ldaps', 'Ldaps (推奨 / 既定ポート 636)'],
-    ['StartTls', 'StartTls (暗号化昇格 / 既定ポート 389)'],
-    ['Plain', 'Plain (非推奨: 平文通信)'],
-  ].forEach(([val, label]) => {
-    const opt = document.createElement('option');
-    opt.value = val;
-    opt.textContent = label;
-    opt.selected = val === secModeInit;
-    secModeSel.appendChild(opt);
-  });
-  addLabeledControl(panel, 'SecurityMode', secModeSel);
+  const secModeSel = makeSelect([
+    ['Ldaps', 'LDAPS (推奨・既定ポート 636)'],
+    ['StartTls', 'StartTLS (暗号化昇格・既定ポート 389)'],
+    ['Plain', '平文通信 (非推奨・既定ポート 389)'],
+  ], secModeInit);
+  addLabeledControl(panel, h.securityMode.label, secModeSel, null, h.securityMode.help);
 
   const plainWarnBox = makeWarnBox('平文 LDAP はパスワードが暗号化されません。LDAPS または StartTLS の利用を強く推奨します。');
   panel.appendChild(plainWarnBox);
@@ -684,7 +920,7 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
   const portInput = makeInput('number', portInit);
   portInput.min = '1';
   portInput.max = '65535';
-  addLabeledControl(panel, 'Port (1〜65535)', portInput);
+  addLabeledControl(panel, h.port.label, portInput, null, h.port.help);
 
   let portUserEdited = portInit !== 636 && portInit !== 389;
   portInput.addEventListener('input', () => {
@@ -692,27 +928,20 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
     portUserEdited = v !== 636 && v !== 389;
   });
 
-  const allowUntrustedWrap = document.createElement('label');
-  allowUntrustedWrap.style.display = 'flex';
-  allowUntrustedWrap.style.alignItems = 'center';
-  allowUntrustedWrap.style.gap = '8px';
-  allowUntrustedWrap.style.marginBottom = '8px';
-  allowUntrustedWrap.style.fontSize = '12px';
-  allowUntrustedWrap.style.cursor = 'pointer';
-  const allowUntrustedChk = document.createElement('input');
-  allowUntrustedChk.type = 'checkbox';
-  allowUntrustedChk.style.width = 'auto';
-  allowUntrustedChk.checked = allowUntrustedInit;
-  allowUntrustedWrap.appendChild(allowUntrustedChk);
-  allowUntrustedWrap.appendChild(document.createTextNode('自己署名証明書を許可 (AllowUntrustedCertificate)'));
-  panel.appendChild(allowUntrustedWrap);
+  const allowUntrustedRow = createCheckRowWithHelp(
+    h.allowUntrusted.label,
+    h.allowUntrusted.help,
+    allowUntrustedInit,
+    { denyLabel: '未検証拒否', allowLabel: '未検証許可' }
+  );
+  panel.appendChild(allowUntrustedRow.rowEl);
 
   const untrustedWarnBox = makeWarnBox('サーバー証明書の検証が無効化されます。テスト環境以外での利用は非推奨です。');
   panel.appendChild(untrustedWarnBox);
 
   const updateSecurityWarnings = () => {
     plainWarnBox.classList.toggle('hidden', secModeSel.value !== 'Plain');
-    untrustedWarnBox.classList.toggle('hidden', !allowUntrustedChk.checked);
+    untrustedWarnBox.classList.toggle('hidden', !allowUntrustedRow.chkEl.checked);
   };
   secModeSel.addEventListener('change', () => {
     if (!portUserEdited) {
@@ -725,120 +954,102 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
     }
     updateSecurityWarnings();
   });
-  allowUntrustedChk.addEventListener('change', updateSecurityWarnings);
+  allowUntrustedRow.chkEl.addEventListener('change', updateSecurityWarnings);
   updateSecurityWarnings();
 
   const timeoutInput = makeInput('number', timeoutInit);
   timeoutInput.min = '1';
   timeoutInput.max = '120';
-  addLabeledControl(panel, 'TimeoutSeconds (1〜120 秒)', timeoutInput);
+  addLabeledControl(panel, h.timeout.label, timeoutInput, null, h.timeout.help);
 
   // ② ディレクトリ検索・バインド設定
   addSectionHeading('② ディレクトリ検索・バインド設定');
   const baseDnInput = makeInput('text', baseDnInit, '例: dc=example,dc=com');
-  addLabeledControl(panel, 'BaseDn (Search+Bind モード時は必須)', baseDnInput);
+  addLabeledControl(panel, h.baseDn.label, baseDnInput, null, h.baseDn.help);
 
   const bindDnInput = makeInput('text', bindDnInit, '例: cn=readonly,dc=example,dc=com');
-  addLabeledControl(panel, 'BindDn (任意: サービスアカウント DN)', bindDnInput);
+  addLabeledControl(panel, h.bindDn.label, bindDnInput, null, h.bindDn.help);
 
   const bindPwdField = createSecretFieldGroup(panel, {
-    labelText: 'BindPassword (任意)',
+    labelText: h.bindPassword.label,
+    helpText: h.bindPassword.help,
     hasExisting: hasExistingBindPwd,
     placeholderWhenExisting: '変更する場合のみ新しいパスワードを入力',
-    placeholderWhenEmpty: '任意(BindDn 指定時に使用)',
+    placeholderWhenEmpty: '任意(バインド DN 指定時に使用)',
     clearLabelText: 'パスワードをクリア',
     addLabeledControl,
     makeInput,
   });
 
   const userDnTemplateInput = makeInput('text', userDnTemplateInit, '空欄時は Search+Bind モード (例: uid={username},ou=users,dc=example,dc=com)');
-  addLabeledControl(panel, 'UserDnTemplate (任意: Direct Bind 用)', userDnTemplateInput);
+  addLabeledControl(panel, h.userDnTemplate.label, userDnTemplateInput, null, h.userDnTemplate.help);
 
   const userFilterInput = makeInput('text', userFilterInit, '(&(objectClass=person)(|(uid={username})(sAMAccountName={username})))');
-  addLabeledControl(panel, 'UserSearchFilter ({username} プレースホルダ必須)', userFilterInput);
+  addLabeledControl(panel, h.userSearchFilter.label, userFilterInput, null, h.userSearchFilter.help);
 
-  const scopeSel = document.createElement('select');
-  scopeSel.style.width = '100%';
-  scopeSel.style.boxSizing = 'border-box';
-  ['Subtree', 'OneLevel', 'Base'].forEach((sc) => {
-    const opt = document.createElement('option');
-    opt.value = sc;
-    opt.textContent = sc;
-    opt.selected = sc === scopeInit;
-    scopeSel.appendChild(opt);
-  });
-  addLabeledControl(panel, 'UserSearchScope', scopeSel);
+  const scopeSel = makeSelect([
+    ['Subtree', '配下すべて'],
+    ['OneLevel', '直下のみ'],
+    ['Base', '基準 DN のみ'],
+  ], scopeInit);
+  addLabeledControl(panel, h.userSearchScope.label, scopeSel, null, h.userSearchScope.help);
 
   const subjectAttrInput = makeInput('text', subjectAttrInit, '例: entryUUID / objectGUID');
-  addLabeledControl(panel, 'SubjectIdAttribute', subjectAttrInput);
+  addLabeledControl(panel, h.subjectAttr.label, subjectAttrInput, null, h.subjectAttr.help);
 
   const displayNameAttrInput = makeInput('text', displayNameAttrInit, 'displayName');
-  addLabeledControl(panel, 'DisplayNameAttribute', displayNameAttrInput);
+  addLabeledControl(panel, h.displayNameAttr.label, displayNameAttrInput, null, h.displayNameAttr.help);
 
   // ③ グループ・権限マッピング
   addSectionHeading('③ グループ・権限マッピング');
   const memberOfAttrInput = makeInput('text', memberOfAttrInit, 'memberOf');
-  addLabeledControl(panel, 'GroupMemberOfAttribute', memberOfAttrInput);
+  addLabeledControl(panel, h.memberOfAttr.label, memberOfAttrInput, null, h.memberOfAttr.help);
 
-  const groupSearchBaseInput = makeInput('text', groupSearchBaseInit, '空欄時は BaseDn を使用');
-  addLabeledControl(panel, 'GroupSearchBaseDn (任意)', groupSearchBaseInput);
+  const groupSearchBaseInput = makeInput('text', groupSearchBaseInit, '空欄時はベース DN を使用');
+  addLabeledControl(panel, h.groupSearchBase.label, groupSearchBaseInput, null, h.groupSearchBase.help);
 
   const groupSearchFilterInput = makeInput('text', groupSearchFilterInit, '例: (&(objectClass=groupOfNames)(member={userDn}))');
-  addLabeledControl(panel, 'GroupSearchFilter (任意)', groupSearchFilterInput);
+  addLabeledControl(panel, h.groupSearchFilter.label, groupSearchFilterInput, null, h.groupSearchFilter.help);
 
   const groupNameAttrInput = makeInput('text', groupNameAttrInit, 'cn');
-  addLabeledControl(panel, 'GroupNameAttribute', groupNameAttrInput);
+  addLabeledControl(panel, h.groupNameAttr.label, groupNameAttrInput, null, h.groupNameAttr.help);
 
   const groupMappingHint = document.createElement('div');
-  groupMappingHint.className = 'muted';
-  groupMappingHint.style.fontSize = '11px';
-  groupMappingHint.style.marginBottom = '4px';
+  groupMappingHint.className = 'module-field-hint';
   groupMappingHint.textContent = '1 行 1 件で「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください(DN 内に = が含まれるため => で区切ります)。';
   const groupMappingTextarea = document.createElement('textarea');
+  groupMappingTextarea.className = 'module-textarea';
   groupMappingTextarea.rows = 4;
   groupMappingTextarea.value = groupMappingInitText;
   groupMappingTextarea.placeholder = '例: CN=FTP Admins,OU=Groups,DC=example,DC=com => ftp-admins';
-  groupMappingTextarea.style.width = '100%';
-  groupMappingTextarea.style.boxSizing = 'border-box';
-  groupMappingTextarea.style.fontFamily = 'Consolas, Courier New, monospace';
-  groupMappingTextarea.style.fontSize = '12px';
-  addLabeledControl(panel, 'GroupMapping (任意)', groupMappingTextarea, groupMappingHint);
+  addLabeledControl(panel, h.groupMapping.label, groupMappingTextarea, groupMappingHint, h.groupMapping.help);
 
   const defaultGroupInput = makeInput('text', defaultGroupInit, '任意(全 LDAP ユーザーに付与する既定グループ)');
-  addLabeledControl(panel, 'DefaultGroup (任意)', defaultGroupInput);
+  addLabeledControl(panel, h.defaultGroup.label, defaultGroupInput, null, h.defaultGroup.help);
 
   const reqGroupsHint = document.createElement('div');
-  reqGroupsHint.className = 'muted';
-  reqGroupsHint.style.fontSize = '11px';
-  reqGroupsHint.style.marginBottom = '4px';
+  reqGroupsHint.className = 'module-field-hint';
   reqGroupsHint.textContent = '1 行 1 グループで入力してください(1 件以上指定すると、いずれかに所属するユーザーのみログイン可能です)。';
   const reqGroupsTextarea = document.createElement('textarea');
+  reqGroupsTextarea.className = 'module-textarea';
   reqGroupsTextarea.rows = 3;
   reqGroupsTextarea.value = requiredGroupsInitText;
   reqGroupsTextarea.placeholder = '例: ftp-users';
-  reqGroupsTextarea.style.width = '100%';
-  reqGroupsTextarea.style.boxSizing = 'border-box';
-  reqGroupsTextarea.style.fontFamily = 'Consolas, Courier New, monospace';
-  reqGroupsTextarea.style.fontSize = '12px';
-  addLabeledControl(panel, 'RequiredGroups (任意)', reqGroupsTextarea, reqGroupsHint);
+  addLabeledControl(panel, h.requiredGroups.label, reqGroupsTextarea, reqGroupsHint, h.requiredGroups.help);
 
-  const userLevelSel = document.createElement('select');
-  userLevelSel.style.width = '100%';
-  userLevelSel.style.boxSizing = 'border-box';
-  ['Normal', 'Guest', 'Super', 'Root'].forEach((lvl) => {
-    const opt = document.createElement('option');
-    opt.value = lvl;
-    opt.textContent = lvl;
-    opt.selected = lvl === userLevelInit;
-    userLevelSel.appendChild(opt);
-  });
-  addLabeledControl(panel, 'DefaultUserLevel', userLevelSel);
+  const userLevelSel = makeSelect([
+    ['Normal', '一般ユーザー'],
+    ['Guest', 'ゲスト'],
+    ['Super', '上位ユーザー'],
+    ['Root', '管理者権限'],
+  ], userLevelInit);
+  addLabeledControl(panel, h.defaultUserLevel.label, userLevelSel, null, h.defaultUserLevel.help);
 
   const defaultHomeInput = makeInput('text', defaultHomeInit, '/');
-  addLabeledControl(panel, 'DefaultHomeVirtualPath', defaultHomeInput);
+  addLabeledControl(panel, h.defaultHomePath.label, defaultHomeInput, null, h.defaultHomePath.help);
 
   const priorityInput = makeInput('number', effectivePriorityInit);
-  addLabeledControl(panel, 'Priority (既定: 200 / ローカル認証 100 の後に評価)', priorityInput);
+  addLabeledControl(panel, h.priority.label, priorityInput, null, h.priority.help);
 
   return {
     collectSettings: () => {
@@ -851,7 +1062,7 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
         Host: hostInput.value.trim(),
         Port: Number.isFinite(parsedPort) ? parsedPort : portInit,
         SecurityMode: secModeSel.value,
-        AllowUntrustedCertificate: allowUntrustedChk.checked,
+        AllowUntrustedCertificate: allowUntrustedRow.chkEl.checked,
         TimeoutSeconds: Number.isFinite(parsedTimeout) ? parsedTimeout : timeoutInit,
         BaseDn: baseDnInput.value.trim(),
         BindDn: bindDnInput.value.trim(),
@@ -878,7 +1089,8 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
       secModeSel.value = secModeInit;
       portInput.value = String(portInit);
       portUserEdited = portInit !== 636 && portInit !== 389;
-      allowUntrustedChk.checked = allowUntrustedInit;
+      allowUntrustedRow.chkEl.checked = allowUntrustedInit;
+      allowUntrustedRow.syncTone();
       timeoutInput.value = String(timeoutInit);
       updateSecurityWarnings();
       baseDnInput.value = baseDnInit;
@@ -912,27 +1124,23 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
  */
 function buildGenericModuleEditorFields(panel, effectiveSettings, ui) {
   const { addLabeledControl } = ui;
+  const h = MODULE_FIELD_HELP.generic;
   const jsonInitText = JSON.stringify(effectiveSettings && typeof effectiveSettings === 'object' ? effectiveSettings : {}, null, 2);
   const jsonHint = document.createElement('div');
-  jsonHint.className = 'muted';
-  jsonHint.style.fontSize = '11px';
-  jsonHint.style.marginBottom = '4px';
+  jsonHint.className = 'module-field-hint';
   jsonHint.textContent = '機密値が "********" の項目はそのまま送信すると既存のシークレットが保持されます。';
 
   const jsonTextarea = document.createElement('textarea');
+  jsonTextarea.className = 'module-textarea';
   jsonTextarea.rows = 6;
   jsonTextarea.value = jsonInitText;
-  jsonTextarea.style.width = '100%';
-  jsonTextarea.style.boxSizing = 'border-box';
-  jsonTextarea.style.fontFamily = 'Consolas, Courier New, monospace';
-  jsonTextarea.style.fontSize = '12px';
-  addLabeledControl(panel, '設定 JSON (Settings)', jsonTextarea, jsonHint);
+  addLabeledControl(panel, h.json.label, jsonTextarea, jsonHint, h.json.help);
 
   return {
     collectSettings: () => {
       const parsed = JSON.parse(jsonTextarea.value || '{}');
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('Settings は JSON オブジェクト形式で入力してください。');
+        throw new Error('モジュール設定は JSON オブジェクト形式で入力してください。');
       }
       return parsed;
     },

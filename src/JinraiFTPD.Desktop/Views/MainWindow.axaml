@@ -4176,7 +4176,7 @@
                       </Border>
                     </StackPanel>
 
-                    <StackPanel Spacing="8" IsVisible="{Binding CanEdit}">
+                    <StackPanel Spacing="8">
                       <Button Content="{Binding EditToggleButtonText}"
                               Command="{Binding ToggleEditCommand}"
                               HorizontalAlignment="Left"
@@ -4192,6 +4192,19 @@
                               Padding="12"
                               IsVisible="{Binding IsEditing}">
                         <StackPanel Spacing="10">
+                          <Border Background="#1E293B"
+                                  BorderBrush="#475569"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="10,4"
+                                  HorizontalAlignment="Left"
+                                  IsVisible="{Binding IsReadOnlyMode}">
+                            <TextBlock Text="閲覧専用 (変更は最高管理者のみ可能)"
+                                       Foreground="#CBD5E1"
+                                       FontSize="12"
+                                       FontWeight="SemiBold" />
+                          </Border>
+
                           <Border Background="#450A0A"
                                   BorderBrush="#EF4444"
                                   BorderThickness="1"
@@ -4206,18 +4219,31 @@
 
                           <CheckBox Content="モジュールを有効にする(次回起動時に反映)"
                                     IsChecked="{Binding EditEnabled}"
+                                    IsEnabled="{Binding CanEdit}"
+                                    ToolTip.Tip="有効にすると次回サーバー起動時からこのモジュールが読み込まれます。"
+                                    ToolTip.ShowOnDisabled="True"
                                     FontWeight="SemiBold" />
 
                           <!-- Webhook 通知モジュール設定フォーム -->
                           <StackPanel Spacing="8" IsVisible="{Binding IsNotificationsWebhookModule}">
                             <StackPanel Spacing="3">
-                              <TextBlock Text="WebhookUrl" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditWebhookUrl}" Watermark="https://hooks.example.com/services/..." />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="通知先 Webhook URL" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="イベント通知を JSON POST で送信する先 URL です。本番環境では https:// を指定してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="イベント通知を JSON POST で送信する先 URL です。本番環境では https:// を指定してください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditWebhookUrl}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="https://hooks.example.com/services/..." ToolTip.Tip="イベント通知を JSON POST で送信する先 URL です。本番環境では https:// を指定してください。" />
                             </StackPanel>
 
                             <StackPanel Spacing="4">
                               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <TextBlock Text="SigningSecret" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                  <TextBlock Text="署名シークレット (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center" ToolTip.Tip="リクエストの HMAC-SHA256 署名生成に使用する秘密鍵です。受信側で送信元を検証できます。" />
+                                  <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="リクエストの HMAC-SHA256 署名生成に使用する秘密鍵です。受信側で送信元を検証できます。">
+                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                  </Border>
+                                </StackPanel>
                                 <Border Background="#064E3B"
                                         BorderBrush="#22C55E"
                                         BorderThickness="1"
@@ -4228,98 +4254,247 @@
                                 </Border>
                                 <CheckBox Content="シークレットをクリア"
                                           IsChecked="{Binding ClearSigningSecret}"
+                                          IsEnabled="{Binding CanEdit}"
                                           Foreground="#FCA5A5"
                                           FontSize="12"
                                           IsVisible="{Binding HasExistingSigningSecret}" />
                               </StackPanel>
                               <TextBox Text="{Binding EditSigningSecret}"
                                        PasswordChar="*"
+                                       IsReadOnly="{Binding IsReadOnlyMode}"
                                        IsEnabled="{Binding CanTypeSigningSecret}"
+                                       ToolTip.Tip="リクエストの HMAC-SHA256 署名生成に使用する秘密鍵です。受信側で送信元を検証できます。"
+                                       ToolTip.ShowOnDisabled="True"
                                        Watermark="変更する場合のみ新しいシークレットを入力" />
                             </StackPanel>
 
                             <StackPanel Spacing="4">
-                              <TextBlock Text="通知イベント (Events)" FontSize="12" Foreground="#CBD5E1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="通知イベント" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="Webhook 通知を送信する対象イベントを選択します。未選択時は通知が送られません。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="Webhook 通知を送信する対象イベントを選択します。未選択時は通知が送られません。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
                               <WrapPanel Orientation="Horizontal">
-                                <CheckBox Content="PostLogin (ログイン)" IsChecked="{Binding EditEventPostLogin}" Margin="0,0,12,0" />
-                                <CheckBox Content="PostUpload (アップロード)" IsChecked="{Binding EditEventPostUpload}" Margin="0,0,12,0" />
-                                <CheckBox Content="PostDelete (削除)" IsChecked="{Binding EditEventPostDelete}" Margin="0,0,12,0" />
-                                <CheckBox Content="MalwareDetected (マルウェア検知)" IsChecked="{Binding EditEventMalwareDetected}" />
+                                <CheckBox Content="ログイン" IsChecked="{Binding EditEventPostLogin}" IsEnabled="{Binding CanEdit}" ToolTip.ShowOnDisabled="True" Margin="0,0,12,0" />
+                                <CheckBox Content="アップロード" IsChecked="{Binding EditEventPostUpload}" IsEnabled="{Binding CanEdit}" ToolTip.ShowOnDisabled="True" Margin="0,0,12,0" />
+                                <CheckBox Content="ファイル削除" IsChecked="{Binding EditEventPostDelete}" IsEnabled="{Binding CanEdit}" ToolTip.ShowOnDisabled="True" Margin="0,0,12,0" />
+                                <CheckBox Content="マルウェア検知" IsChecked="{Binding EditEventMalwareDetected}" IsEnabled="{Binding CanEdit}" ToolTip.ShowOnDisabled="True" />
                               </WrapPanel>
                             </StackPanel>
 
                             <StackPanel Spacing="3">
-                              <TextBlock Text="TimeoutSeconds (1〜60 秒)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditWebhookTimeoutSeconds}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="送信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditWebhookTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。" />
                             </StackPanel>
 
-                            <CheckBox Content="開発・検証用に平文 http:// を許可する(AllowInsecureHttp)"
-                                      IsChecked="{Binding EditAllowInsecureHttp}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                              <CheckBox Content="平文 HTTP 接続を許可する (開発・検証用)"
+                                        IsChecked="{Binding EditAllowInsecureHttp}"
+                                        IsEnabled="{Binding CanEdit}"
+                                        ToolTip.Tip="開発・検証向けに暗号化なしの http:// URL を許可します。本番環境ではオフを推奨します。"
+                                        ToolTip.ShowOnDisabled="True" />
+                              <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="開発・検証向けに暗号化なしの http:// URL を許可します。本番環境ではオフを推奨します。">
+                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
+                              <Border Background="{Binding WebhookAllowInsecureHttpBadgeBackground}"
+                                      BorderBrush="{Binding WebhookAllowInsecureHttpBadgeBorder}"
+                                      BorderThickness="1"
+                                      CornerRadius="999"
+                                      Padding="8,1">
+                                <TextBlock Text="{Binding WebhookAllowInsecureHttpBadgeText}"
+                                           Foreground="{Binding WebhookAllowInsecureHttpBadgeForeground}"
+                                           FontSize="11"
+                                           FontWeight="Bold" />
+                              </Border>
+                            </StackPanel>
 
                             <StackPanel Spacing="3">
-                              <TextBlock Text="ServerName (任意)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditWebhookServerName}" Watermark="未指定時はサーバー既定名" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="送信元サーバー名 (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="通知本文に含めるサーバー識別名です。空欄の場合はサーバーの既定名が使用されます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="通知本文に含めるサーバー識別名です。空欄の場合はサーバーの既定名が使用されます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditWebhookServerName}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="未指定時はサーバー既定名" ToolTip.Tip="通知本文に含めるサーバー識別名です。空欄の場合はサーバーの既定名が使用されます。" />
                             </StackPanel>
                           </StackPanel>
 
                           <!-- ClamAV モジュール設定フォーム -->
                           <StackPanel Spacing="8" IsVisible="{Binding IsClamAvModule}">
                             <StackPanel Spacing="3">
-                              <TextBlock Text="Host" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditClamAvHost}" Watermark="127.0.0.1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続先ホスト" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditClamAvHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="127.0.0.1" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="Port (1〜65535)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditClamAvPort}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditClamAvPort}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="UnixSocketPath (指定時は TCP より優先)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditClamAvUnixSocketPath}" Watermark="任意(例: /run/clamav/clamd.ctl)" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="Unix ドメインソケットパス (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="Linux 環境で clamd とローカル通信する場合に指定します。指定時は TCP 接続より優先されます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="Linux 環境で clamd とローカル通信する場合に指定します。指定時は TCP 接続より優先されます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditClamAvUnixSocketPath}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="任意(例: /run/clamav/clamd.ctl)" ToolTip.Tip="Linux 環境で clamd とローカル通信する場合に指定します。指定時は TCP 接続より優先されます。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="TimeoutSeconds (1〜300 秒)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditClamAvTimeoutSeconds}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続・スキャンタイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditClamAvTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="FailurePolicy" FontSize="12" Foreground="#CBD5E1" />
-                              <ComboBox ItemsSource="{Binding ClamAvFailurePolicyOptions}"
-                                        SelectedItem="{Binding EditClamAvFailurePolicy}"
-                                        HorizontalAlignment="Stretch" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="スキャン障害時の動作" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <ComboBox Grid.Column="0"
+                                          ItemsSource="{Binding ClamAvFailurePolicyDisplayOptions}"
+                                          SelectedItem="{Binding SelectedClamAvFailurePolicyOption}"
+                                          IsEnabled="{Binding CanEdit}"
+                                          BorderBrush="{Binding ClamAvFailurePolicyAccentBorder}"
+                                          BorderThickness="3,1,1,1"
+                                          ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。"
+                                          ToolTip.ShowOnDisabled="True"
+                                          HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption">
+                                      <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Border Grid.Column="1"
+                                        Background="{Binding ClamAvFailurePolicyBadgeBackground}"
+                                        BorderBrush="{Binding ClamAvFailurePolicyBadgeBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="10,2"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding ClamAvFailurePolicyBadgeText}"
+                                             Foreground="{Binding ClamAvFailurePolicyBadgeForeground}"
+                                             FontSize="11"
+                                             FontWeight="Bold" />
+                                </Border>
+                              </Grid>
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="MaxScanSizeBytes (バイト)" FontSize="12" Foreground="#CBD5E1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="最大スキャンサイズ (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
                               <TextBlock Text="{Binding EditClamAvMaxScanSizeMibHint}" FontSize="11" Foreground="#94A3B8" />
-                              <TextBox Text="{Binding EditClamAvMaxScanSizeBytes}" />
+                              <TextBox Text="{Binding EditClamAvMaxScanSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="MaxScanSizePolicy (上限超過時)" FontSize="12" Foreground="#CBD5E1" />
-                              <ComboBox ItemsSource="{Binding ClamAvFailurePolicyOptions}"
-                                        SelectedItem="{Binding EditClamAvMaxScanSizePolicy}"
-                                        HorizontalAlignment="Stretch" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="最大サイズ超過時の動作" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="最大スキャンサイズを超えるファイルがアップロードされた際の挙動を指定します。スキャンせず通す場合は「スキャンをスキップして許可」を選択してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="最大スキャンサイズを超えるファイルがアップロードされた際の挙動を指定します。スキャンせず通す場合は「スキャンをスキップして許可」を選択してください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <ComboBox Grid.Column="0"
+                                          ItemsSource="{Binding ClamAvMaxScanSizePolicyDisplayOptions}"
+                                          SelectedItem="{Binding SelectedClamAvMaxScanSizePolicyOption}"
+                                          IsEnabled="{Binding CanEdit}"
+                                          BorderBrush="{Binding ClamAvMaxScanSizePolicyAccentBorder}"
+                                          BorderThickness="3,1,1,1"
+                                          ToolTip.Tip="最大スキャンサイズを超えるファイルがアップロードされた際の挙動を指定します。スキャンせず通す場合は「スキャンをスキップして許可」を選択してください。"
+                                          ToolTip.ShowOnDisabled="True"
+                                          HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption">
+                                      <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Border Grid.Column="1"
+                                        Background="{Binding ClamAvMaxScanSizePolicyBadgeBackground}"
+                                        BorderBrush="{Binding ClamAvMaxScanSizePolicyBadgeBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="10,2"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding ClamAvMaxScanSizePolicyBadgeText}"
+                                             Foreground="{Binding ClamAvMaxScanSizePolicyBadgeForeground}"
+                                             FontSize="11"
+                                             FontWeight="Bold" />
+                                </Border>
+                              </Grid>
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="ChunkSizeBytes (4096〜1048576)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditClamAvChunkSizeBytes}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="転送チャンクサイズ (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditClamAvChunkSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。" />
                             </StackPanel>
                           </StackPanel>
 
                           <!-- S3 互換ストレージモジュール設定フォーム -->
                           <StackPanel Spacing="8" IsVisible="{Binding IsS3StorageModule}">
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DefaultEndpoint (任意)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditS3DefaultEndpoint}" Watermark="https://s3.ap-northeast-1.amazonaws.com" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="既定エンドポイント URL (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="MinIO や Wasabi 等の S3 互換ストレージ URL です。AWS S3 標準エンドポイント利用時は空欄にできます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="MinIO や Wasabi 等の S3 互換ストレージ URL です。AWS S3 標準エンドポイント利用時は空欄にできます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditS3DefaultEndpoint}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="https://s3.ap-northeast-1.amazonaws.com" ToolTip.Tip="MinIO や Wasabi 等の S3 互換ストレージ URL です。AWS S3 標準エンドポイント利用時は空欄にできます。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DefaultRegion" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditS3DefaultRegion}" Watermark="us-east-1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="既定リージョン" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditS3DefaultRegion}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="us-east-1" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DefaultAccessKeyId (任意)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditS3DefaultAccessKeyId}" Watermark="IAM アクセスキー ID" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="既定アクセスキー ID (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="各 S3 マウントで未指定時に使用されるアクセスキー ID です。マウントごとに個別設定することもできます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="各 S3 マウントで未指定時に使用されるアクセスキー ID です。マウントごとに個別設定することもできます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditS3DefaultAccessKeyId}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="IAM アクセスキー ID" ToolTip.Tip="各 S3 マウントで未指定時に使用されるアクセスキー ID です。マウントごとに個別設定することもできます。" />
                             </StackPanel>
                             <StackPanel Spacing="4">
                               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <TextBlock Text="DefaultSecretAccessKey (任意)" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                  <TextBlock Text="既定シークレットアクセスキー (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center" ToolTip.Tip="各 S3 マウントで未指定時に使用されるシークレットキーです。保存時はマスク表示され、変更時のみ入力します。" />
+                                  <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="各 S3 マウントで未指定時に使用されるシークレットキーです。保存時はマスク表示され、変更時のみ入力します。">
+                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                  </Border>
+                                </StackPanel>
                                 <Border Background="#064E3B"
                                         BorderBrush="#22C55E"
                                         BorderThickness="1"
@@ -4330,34 +4505,66 @@
                                 </Border>
                                 <CheckBox Content="シークレットをクリア"
                                           IsChecked="{Binding ClearS3DefaultSecret}"
+                                          IsEnabled="{Binding CanEdit}"
                                           Foreground="#FCA5A5"
                                           FontSize="12"
                                           IsVisible="{Binding HasExistingS3DefaultSecret}" />
                               </StackPanel>
                               <TextBox Text="{Binding EditS3DefaultSecretAccessKey}"
                                        PasswordChar="*"
+                                       IsReadOnly="{Binding IsReadOnlyMode}"
                                        IsEnabled="{Binding CanTypeS3DefaultSecret}"
+                                       ToolTip.Tip="各 S3 マウントで未指定時に使用されるシークレットキーです。保存時はマスク表示され、変更時のみ入力します。"
+                                       ToolTip.ShowOnDisabled="True"
                                        Watermark="変更する場合のみ新しいシークレットを入力" />
                             </StackPanel>
-                            <CheckBox Content="Path-Style URL を既定で有効にする (DefaultForcePathStyle)"
-                                      IsChecked="{Binding EditS3DefaultForcePathStyle}" />
-                            <StackPanel Spacing="3">
-                              <TextBlock Text="TimeoutSeconds (5〜600 秒)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditS3TimeoutSeconds}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <CheckBox Content="既定で Path-Style URL を使用する (MinIO 等向け)"
+                                        IsChecked="{Binding EditS3DefaultForcePathStyle}"
+                                        IsEnabled="{Binding CanEdit}"
+                                        ToolTip.Tip="endpoint/bucket 形式の URL を使用します。MinIO 等の自己ホスト型 S3 互換サービスではオンを推奨します。"
+                                        ToolTip.ShowOnDisabled="True" />
+                              <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="endpoint/bucket 形式の URL を使用します。MinIO 等の自己ホスト型 S3 互換サービスではオンを推奨します。">
+                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="MultipartThresholdBytes (バイト)" FontSize="12" Foreground="#CBD5E1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="通信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditS3TimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。" />
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="マルチパート開始しきい値 (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
                               <TextBlock Text="{Binding EditS3MultipartThresholdMibHint}" FontSize="11" Foreground="#94A3B8" />
-                              <TextBox Text="{Binding EditS3MultipartThresholdBytes}" />
+                              <TextBox Text="{Binding EditS3MultipartThresholdBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="MultipartPartSizeBytes (最小 5 MiB 以上)" FontSize="12" Foreground="#CBD5E1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="マルチパート分割サイズ (バイト・最小 5 MiB)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="マルチパート転送の 1 パートあたりのサイズです。S3 仕様により最小 5 MiB (5242880 バイト) 以上を指定してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="マルチパート転送の 1 パートあたりのサイズです。S3 仕様により最小 5 MiB (5242880 バイト) 以上を指定してください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
                               <TextBlock Text="{Binding EditS3MultipartPartSizeMibHint}" FontSize="11" Foreground="#94A3B8" />
-                              <TextBox Text="{Binding EditS3MultipartPartSizeBytes}" />
+                              <TextBox Text="{Binding EditS3MultipartPartSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="マルチパート転送の 1 パートあたりのサイズです。S3 仕様により最小 5 MiB (5242880 バイト) 以上を指定してください。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="MaxRenameObjects (ディレクトリ移動上限)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditS3MaxRenameObjects}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="ディレクトリ移動の最大オブジェクト数" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditS3MaxRenameObjects}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。" />
                             </StackPanel>
                           </StackPanel>
 
@@ -4365,14 +4572,33 @@
                           <StackPanel Spacing="8" IsVisible="{Binding IsLdapAuthModule}">
                             <TextBlock Text="① 接続・TLS 設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,4,0,2" />
                             <StackPanel Spacing="3">
-                              <TextBlock Text="Host (必須)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapHost}" Watermark="ldap.example.com" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続先ホスト (必須)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="ldap.example.com" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="SecurityMode" FontSize="12" Foreground="#CBD5E1" />
-                              <ComboBox ItemsSource="{Binding LdapSecurityModeOptions}"
-                                        SelectedItem="{Binding EditLdapSecurityMode}"
-                                        HorizontalAlignment="Stretch" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続暗号化方式" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="通信暗号化方式を選択します。通常は「LDAPS (推奨・既定ポート 636)」または「StartTLS」を選択してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="通信暗号化方式を選択します。通常は「LDAPS (推奨・既定ポート 636)」または「StartTLS」を選択してください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <ComboBox ItemsSource="{Binding LdapSecurityModeDisplayOptions}"
+                                        SelectedItem="{Binding SelectedLdapSecurityModeOption}"
+                                        IsEnabled="{Binding CanEdit}"
+                                        ToolTip.Tip="通信暗号化方式を選択します。通常は「LDAPS (推奨・既定ポート 636)」または「StartTLS」を選択してください。"
+                                        ToolTip.ShowOnDisabled="True"
+                                        HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:DesktopModuleSelectOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
                             </StackPanel>
                             <Border Background="#451A03"
                                     BorderBrush="#F59E0B"
@@ -4386,11 +4612,34 @@
                                          TextWrapping="Wrap" />
                             </Border>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="Port (1〜65535)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapPort}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapPort}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。" />
                             </StackPanel>
-                            <CheckBox Content="自己署名証明書を許可 (AllowUntrustedCertificate)"
-                                      IsChecked="{Binding EditLdapAllowUntrustedCertificate}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                              <CheckBox Content="自己署名・未検証の証明書を許可する"
+                                        IsChecked="{Binding EditLdapAllowUntrustedCertificate}"
+                                        IsEnabled="{Binding CanEdit}"
+                                        ToolTip.Tip="TLS 証明書検証をスキップします。検証環境以外での有効化は中間者攻撃のリスクがあるため非推奨です。"
+                                        ToolTip.ShowOnDisabled="True" />
+                              <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="TLS 証明書検証をスキップします。検証環境以外での有効化は中間者攻撃のリスクがあるため非推奨です。">
+                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
+                              <Border Background="{Binding LdapAllowUntrustedCertBadgeBackground}"
+                                      BorderBrush="{Binding LdapAllowUntrustedCertBadgeBorder}"
+                                      BorderThickness="1"
+                                      CornerRadius="999"
+                                      Padding="8,1">
+                                <TextBlock Text="{Binding LdapAllowUntrustedCertBadgeText}"
+                                           Foreground="{Binding LdapAllowUntrustedCertBadgeForeground}"
+                                           FontSize="11"
+                                           FontWeight="Bold" />
+                              </Border>
+                            </StackPanel>
                             <Border Background="#451A03"
                                     BorderBrush="#F59E0B"
                                     BorderThickness="1"
@@ -4403,22 +4652,42 @@
                                          TextWrapping="Wrap" />
                             </Border>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="TimeoutSeconds (1〜120 秒)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapTimeoutSeconds}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="接続・検索タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。" />
                             </StackPanel>
 
                             <TextBlock Text="② ディレクトリ検索・バインド設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
                             <StackPanel Spacing="3">
-                              <TextBlock Text="BaseDn (Search+Bind モード時は必須)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapBaseDn}" Watermark="dc=example,dc=com" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="ベース DN (検索起点)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapBaseDn}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="dc=example,dc=com" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="BindDn (任意: サービスアカウント DN)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapBindDn}" Watermark="cn=readonly,dc=example,dc=com" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="バインド DN (任意・サービスアカウント)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザー検索時に使用する参照専用アカウントの DN です。匿名検索や Direct Bind では空欄にできます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザー検索時に使用する参照専用アカウントの DN です。匿名検索や Direct Bind では空欄にできます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapBindDn}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="cn=readonly,dc=example,dc=com" ToolTip.Tip="ユーザー検索時に使用する参照専用アカウントの DN です。匿名検索や Direct Bind では空欄にできます。" />
                             </StackPanel>
                             <StackPanel Spacing="4">
                               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <TextBlock Text="BindPassword (任意)" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                  <TextBlock Text="バインドパスワード (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center" ToolTip.Tip="バインド DN 用のパスワードです。保存時はマスク表示され、変更時のみ入力します。" />
+                                  <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="バインド DN 用のパスワードです。保存時はマスク表示され、変更時のみ入力します。">
+                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                  </Border>
+                                </StackPanel>
                                 <Border Background="#064E3B"
                                         BorderBrush="#22C55E"
                                         BorderThickness="1"
@@ -4429,109 +4698,217 @@
                                 </Border>
                                 <CheckBox Content="パスワードをクリア"
                                           IsChecked="{Binding ClearLdapBindPassword}"
+                                          IsEnabled="{Binding CanEdit}"
                                           Foreground="#FCA5A5"
                                           FontSize="12"
                                           IsVisible="{Binding HasExistingLdapBindPassword}" />
                               </StackPanel>
                               <TextBox Text="{Binding EditLdapBindPassword}"
                                        PasswordChar="*"
+                                       IsReadOnly="{Binding IsReadOnlyMode}"
                                        IsEnabled="{Binding CanTypeLdapBindPassword}"
+                                       ToolTip.Tip="バインド DN 用のパスワードです。保存時はマスク表示され、変更時のみ入力します。"
+                                       ToolTip.ShowOnDisabled="True"
                                        Watermark="変更する場合のみ新しいパスワードを入力" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="UserDnTemplate (任意: Direct Bind 用)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapUserDnTemplate}" Watermark="空欄時は Search+Bind モード (例: uid={username},ou=users,dc=example,dc=com)" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="ユーザー DN テンプレート (任意・Direct Bind 用)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="指定すると検索を省略し {username} を展開した DN で直接認証します。空欄時は Search+Bind モードになります。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="指定すると検索を省略し {username} を展開した DN で直接認証します。空欄時は Search+Bind モードになります。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapUserDnTemplate}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="空欄時は Search+Bind モード (例: uid={username},ou=users,dc=example,dc=com)" ToolTip.Tip="指定すると検索を省略し {username} を展開した DN で直接認証します。空欄時は Search+Bind モードになります。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="UserSearchFilter ({username} プレースホルダ必須)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapUserSearchFilter}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="ユーザー検索フィルター" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ログイン名からユーザーを検索する LDAP フィルターです。{username} プレースホルダーを含めてください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ログイン名からユーザーを検索する LDAP フィルターです。{username} プレースホルダーを含めてください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapUserSearchFilter}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ログイン名からユーザーを検索する LDAP フィルターです。{username} プレースホルダーを含めてください。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="UserSearchScope" FontSize="12" Foreground="#CBD5E1" />
-                              <ComboBox ItemsSource="{Binding LdapSearchScopeOptions}"
-                                        SelectedItem="{Binding EditLdapUserSearchScope}"
-                                        HorizontalAlignment="Stretch" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="ユーザー検索範囲" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ベース DN からの検索対象階層を指定します。通常は「配下すべて」を選択します。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ベース DN からの検索対象階層を指定します。通常は「配下すべて」を選択します。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <ComboBox ItemsSource="{Binding LdapSearchScopeDisplayOptions}"
+                                        SelectedItem="{Binding SelectedLdapUserSearchScopeOption}"
+                                        IsEnabled="{Binding CanEdit}"
+                                        ToolTip.Tip="ベース DN からの検索対象階層を指定します。通常は「配下すべて」を選択します。"
+                                        ToolTip.ShowOnDisabled="True"
+                                        HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:DesktopModuleSelectOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="SubjectIdAttribute" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapSubjectIdAttribute}" Watermark="entryUUID / objectGUID" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="外部ユーザー一意 ID 属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapSubjectIdAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="entryUUID / objectGUID" ToolTip.Tip="ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DisplayNameAttribute" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapDisplayNameAttribute}" Watermark="displayName" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="表示名属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapDisplayNameAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="displayName" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。" />
                             </StackPanel>
 
                             <TextBlock Text="③ グループ・権限マッピング" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
                             <StackPanel Spacing="3">
-                              <TextBlock Text="GroupMemberOfAttribute" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapGroupMemberOfAttribute}" Watermark="memberOf" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="所属グループ参照属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapGroupMemberOfAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="memberOf" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="GroupSearchBaseDn (任意)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapGroupSearchBaseDn}" Watermark="空欄時は BaseDn を使用" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="グループ検索ベース DN (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="グループを別途検索する場合の起点 DN です。空欄時はベース DN が使用されます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="グループを別途検索する場合の起点 DN です。空欄時はベース DN が使用されます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapGroupSearchBaseDn}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="空欄時はベース DN を使用" ToolTip.Tip="グループを別途検索する場合の起点 DN です。空欄時はベース DN が使用されます。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="GroupSearchFilter (任意)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapGroupSearchFilter}" Watermark="(&amp;(objectClass=groupOfNames)(member={userDn}))" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="グループ検索フィルター (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapGroupSearchFilter}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="(&amp;(objectClass=groupOfNames)(member={userDn}))" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="GroupNameAttribute" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapGroupNameAttribute}" Watermark="cn" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="グループ名属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です(既定値: cn)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です(既定値: cn)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapGroupNameAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="cn" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です(既定値: cn)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="GroupMapping (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="グループマッピング (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="1 行 1 件で「外部グループ名または DN =&gt; JinraiFTPD グループ名」形式で対応付けます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="1 行 1 件で「外部グループ名または DN =&gt; JinraiFTPD グループ名」形式で対応付けます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
                               <TextBlock Text="1 行 1 件で「外部グループ名またはDN =&gt; JinraiFTPDグループ名」形式で入力してください" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                               <TextBox Text="{Binding EditLdapGroupMappingText}"
+                                       IsReadOnly="{Binding IsReadOnlyMode}"
                                        AcceptsReturn="True"
                                        MinHeight="72"
                                        FontFamily="Consolas, Courier New, monospace"
+                                       ToolTip.Tip="1 行 1 件で「外部グループ名または DN =&gt; JinraiFTPD グループ名」形式で対応付けます。"
                                        Watermark="CN=FTP Admins,OU=Groups,DC=example,DC=com =&gt; ftp-admins" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DefaultGroup (任意)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapDefaultGroup}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="既定所属グループ (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="すべての LDAP 認証ユーザーに自動付与する JinraiFTPD グループ名です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="すべての LDAP 認証ユーザーに自動付与する JinraiFTPD グループ名です。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapDefaultGroup}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="すべての LDAP 認証ユーザーに自動付与する JinraiFTPD グループ名です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="RequiredGroups (任意)" FontSize="12" Foreground="#CBD5E1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="ログイン必須グループ (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="1 行 1 グループで指定します。1 件以上設定すると、いずれかに所属するユーザーのみログインできます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="1 行 1 グループで指定します。1 件以上設定すると、いずれかに所属するユーザーのみログインできます。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
                               <TextBlock Text="1 行 1 グループで入力してください(指定時はいずれかへの所属が必須)" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                               <TextBox Text="{Binding EditLdapRequiredGroupsText}"
+                                       IsReadOnly="{Binding IsReadOnlyMode}"
                                        AcceptsReturn="True"
                                        MinHeight="56"
                                        FontFamily="Consolas, Courier New, monospace"
+                                       ToolTip.Tip="1 行 1 グループで指定します。1 件以上設定すると、いずれかに所属するユーザーのみログインできます。"
                                        Watermark="ftp-users" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DefaultUserLevel" FontSize="12" Foreground="#CBD5E1" />
-                              <ComboBox ItemsSource="{Binding LdapUserLevelOptions}"
-                                        SelectedItem="{Binding EditLdapDefaultUserLevel}"
-                                        HorizontalAlignment="Stretch" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="既定ユーザー権限レベル" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP 認証ユーザーへ割り当てる既定の権限レベルです。通常は「一般ユーザー」を選択します。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP 認証ユーザーへ割り当てる既定の権限レベルです。通常は「一般ユーザー」を選択します。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <ComboBox ItemsSource="{Binding LdapUserLevelDisplayOptions}"
+                                        SelectedItem="{Binding SelectedLdapDefaultUserLevelOption}"
+                                        IsEnabled="{Binding CanEdit}"
+                                        ToolTip.Tip="LDAP 認証ユーザーへ割り当てる既定の権限レベルです。通常は「一般ユーザー」を選択します。"
+                                        ToolTip.ShowOnDisabled="True"
+                                        HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:DesktopModuleSelectOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="DefaultHomeVirtualPath" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapDefaultHomeVirtualPath}" Watermark="/" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="既定ホーム仮想パス" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapDefaultHomeVirtualPath}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="/" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
-                              <TextBlock Text="Priority (既定: 200 / ローカル認証 100 の後に評価)" FontSize="12" Foreground="#CBD5E1" />
-                              <TextBox Text="{Binding EditLdapPriority}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="認証プロバイダ優先度" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="値が小さいほど先に評価されます。ローカル認証 (100) の後に評価する場合は既定値 200 を維持してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="値が小さいほど先に評価されます。ローカル認証 (100) の後に評価する場合は既定値 200 を維持してください。">
+                                  <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                              </StackPanel>
+                              <TextBox Text="{Binding EditLdapPriority}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="値が小さいほど先に評価されます。ローカル認証 (100) の後に評価する場合は既定値 200 を維持してください。" />
                             </StackPanel>
                           </StackPanel>
 
                           <!-- 未知モジュール向け汎用 JSON 編集フォーム -->
                           <StackPanel Spacing="4" IsVisible="{Binding IsGenericConfigurableModule}">
-                            <TextBlock Text="設定 JSON (Settings)" FontSize="12" Foreground="#CBD5E1" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <TextBlock Text="モジュール設定 (JSON 形式)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="専用フォームを持たないモジュールの設定を JSON オブジェクト形式で編集します。マスク値 &quot;********&quot; はそのまま送信すると既存値が維持されます。" />
+                              <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="専用フォームを持たないモジュールの設定を JSON オブジェクト形式で編集します。マスク値 &quot;********&quot; はそのまま送信すると既存値が維持されます。">
+                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
+                            </StackPanel>
                             <TextBlock Text="機密値が &quot;********&quot; の項目はそのまま送信すると既存のシークレットが保持されます。"
                                        FontSize="11"
                                        Foreground="#94A3B8"
                                        TextWrapping="Wrap" />
                             <TextBox Text="{Binding EditGenericSettingsJson}"
+                                     IsReadOnly="{Binding IsReadOnlyMode}"
                                      AcceptsReturn="True"
                                      MinHeight="110"
                                      TextWrapping="Wrap"
                                      FontFamily="Consolas, Courier New, monospace"
+                                     ToolTip.Tip="専用フォームを持たないモジュールの設定を JSON オブジェクト形式で編集します。マスク値 &quot;********&quot; はそのまま送信すると既存値が維持されます。"
                                      FontSize="12" />
                           </StackPanel>
 
-                          <StackPanel Orientation="Horizontal" Spacing="8">
+                          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanEdit}">
                             <Button Content="{Binding SaveButtonText}"
                                     Command="{Binding SaveEditCommand}"
                                     IsEnabled="{Binding CanSaveEdit}"
