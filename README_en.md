@@ -9,6 +9,7 @@
 > - This software is an open-source project independently developed with AI assistance (Gemini / Antigravity) and is provided "**AS IS**", without warranty of any kind, express or implied, including but not limited to merchantability, fitness for a particular purpose, or non-infringement.
 > - The developer bears no liability whatsoever for any direct, indirect, special, incidental, or consequential damages—including those arising from use, misuse, misconfiguration, defects, security vulnerabilities, data loss, or business interruption.
 > - Because this is network-facing server software, users must thoroughly perform operational testing, security verification (such as firewall, TLS, and ACL settings), and backups at their own responsibility before deploying it to any production environment.
+> - Aside from basic file uploads, downloads, and a few core operations, almost all features have not been thoroughly tested in real-world environments. Please thoroughly validate everything in your own environment before use.
 
 A native Windows / Linux **C# (.NET 10) + Rust hybrid FTP / FTPS server** with a cross-platform management console (embedded Web UI / Avalonia Desktop GUI).
 
