@@ -1,0 +1,25 @@
+# JinraiFTPD Rust Engine (jinraiftpd-engine) OSS License Policy for cargo-deny (v0.16+ / schema v2)
+# Ref: .agent/skills/jinraiftpd-architect/references/08_oss_license_compliance.md
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unlicense",
+    "CC0-1.0",
+    "Unicode-3.0",
+]
+
+# Notes:
+# - fnv 1.0.7 declares legacy non-SPDX "Apache-2.0 / MIT", which cargo-deny accepts as "Apache-2.0 OR MIT".
+# - r-efi 6.0.0 (build-only) declares "MIT OR Apache-2.0 OR LGPL-2.1-or-later"; permissive MIT/Apache-2.0 branch is selected.
+# - Any strong copyleft (GPL-*, AGPL-*, SSPL-*) or unlisted license fails `cargo deny check licenses`.
+

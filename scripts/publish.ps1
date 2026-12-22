@@ -28,6 +28,8 @@ $RustDir = Join-Path $RepoRoot "rust\jinraiftpd-engine"
 $HostProj = Join-Path $RepoRoot "src\JinraiFTPD.Host\JinraiFTPD.Host.csproj"
 $DesktopProj = Join-Path $RepoRoot "src\JinraiFTPD.Desktop\JinraiFTPD.Desktop.csproj"
 $ProdSettingsExample = Join-Path $RepoRoot "deploy\appsettings.Production.json.example"
+$LicenseFile = Join-Path $RepoRoot "LICENSE.txt"
+$ThirdPartyNoticesFile = Join-Path $RepoRoot "THIRD-PARTY-NOTICES.md"
 
 function Invoke-Checked {
     param([string]$Message, [scriptblock]$Action)
@@ -111,6 +113,8 @@ foreach ($rid in $TargetRids) {
         throw "Unexpected external wwwroot directory found in server staging output: $unexpectedWwwRoot"
     }
     Copy-Item -Force $ProdSettingsExample (Join-Path $serverStage "appsettings.Production.json.example")
+    Copy-Item -Force $LicenseFile (Join-Path $serverStage "LICENSE.txt")
+    Copy-Item -Force $ThirdPartyNoticesFile (Join-Path $serverStage "THIRD-PARTY-NOTICES.md")
 
     Invoke-Checked "Publishing JinraiFTPD.Desktop ($rid, $publishModeLabel, v$Version)" {
         if ($SingleFile) {
@@ -119,6 +123,8 @@ foreach ($rid in $TargetRids) {
             dotnet publish $DesktopProj -c Release -r $rid --self-contained true -p:PublishSingleFile=false -p:Version=$Version -o $desktopStage
         }
     }
+    Copy-Item -Force $LicenseFile (Join-Path $desktopStage "LICENSE.txt")
+    Copy-Item -Force $ThirdPartyNoticesFile (Join-Path $desktopStage "THIRD-PARTY-NOTICES.md")
 
     $singleFileSuffix = if ($SingleFile) { "-singlefile" } else { "" }
     if ($isWin) {

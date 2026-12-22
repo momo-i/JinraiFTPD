@@ -55,15 +55,16 @@ JinraiFTPD は **MIT ライセンス** で公開される、C# (.NET 10) + Rust 
 
 ---
 
-## 5. 管理対象成果物（Step 2 で自動生成・CI ゲート化予定の基準）
+## 5. 管理対象成果物（自動生成・CI ゲート）
 
-次段階（Step 2）で以下の成果物と自動検証ゲートを整備・運用する。
+以下の成果物と自動検証ゲートを運用する。
 
-| 成果物 | 形式 / ファイル名（予定） | 用途 |
+| 成果物 | ファイル名 / コマンド | 用途 |
 | :--- | :--- | :--- |
-| **第三者ライセンス通知** | `THIRD-PARTY-NOTICES.md` | 配布パッケージ（Windows ZIP / インストーラー / Linux tar.gz / RPM / DEB）へ同梱。NuGet / Cargo の著作権表示・`NOTICE`・ライセンス条文を自動生成。 |
-| **許可リスト検証設定** | Rust `deny.toml` / .NET ライセンス検証設定 | CI（GitHub Actions）で未許可ライセンス・コピーレフト・不明ライセンスの混入を自動ブロック。 |
-| **ソフトウェア部品表（SBOM）** | CycloneDX JSON 形式（`*.cdx.json`） | 各リリース成果物の直接・推移的依存を機械可読で出力し、GitHub Releases へ自動添付。 |
+| **第三者ライセンス通知** | `THIRD-PARTY-NOTICES.md`（`scripts/oss-license-check.ps1 -Mode generate` で生成） | 全配布パッケージ（Windows ZIP / インストーラー / Linux tar.gz / RPM / DEB）へ `LICENSE.txt` とともに同梱。 |
+| **Rust 許可リスト検証** | `rust/jinraiftpd-engine/deny.toml`（`cargo deny --manifest-path rust/jinraiftpd-engine/Cargo.toml check licenses`） | CI（`quality-check`）で未許可ライセンス・コピーレフト・不明クレートの混入を自動ブロック。 |
+| **統合ライセンス＆台帳検証** | `scripts/oss-license-check.ps1 -Mode check` | CI（`quality-check`）およびローカルで NuGet / Cargo 全依存の適合性と `THIRD-PARTY-NOTICES.md` の最新性を自動検証。 |
+| **ソフトウェア部品表（SBOM）** | `JinraiFTPD-v<version>-sbom.cdx.json`（CycloneDX JSON） | `release.yml` で `anchore/sbom-action@v0` により自動生成し、`SHA256SUMS.txt` 検証および GitHub Releases へ添付。 |
 
 ---
 
@@ -82,5 +83,5 @@ JinraiFTPD は **MIT ライセンス** で公開される、C# (.NET 10) + Rust 
 - **自前ソースコード／アセット**: 第三者コードの流用・外部 CDN 依存は未検出。
 - **NuGet（`.NET 10`）**: 配布対象 **74 件**（`MIT`: 59 / `Apache-2.0`: 10 / `PostgreSQL`: 2 / `BSD-3-Clause`: 1 / `ISC`: 1 / `FILE:LICENSE`: 1［`Avalonia.Angle.Windows.Natives` = BSD-3-Clause］）、テスト専用 **19 件**（`MIT`: 10 / `Apache-2.0`: 8 / `licenseUrl`: 1［`xunit.abstractions` = Apache-2.0］）。
 - **Rust（`Cargo.lock` 解決済み）**: 実行バイナリ／ビルド対象 **158 件**（通常依存 **126 件** + ビルド専用 **32 件** / dev 専用 **0 件**）。強コピーレフト必須依存なし。`r-efi`（ビルド専用）は `MIT OR Apache-2.0 OR LGPL-2.1-or-later` のマルチライセンスのため `MIT` / `Apache-2.0` 側を選択して利用可能。`fnv` は非 SPDX 表記 `Apache-2.0 / MIT` のため `deny.toml` で例外指定が必要。
-- **Step 2 是正予定**: `rust/jinraiftpd-engine/Cargo.toml` の `license = "Proprietary"` 表記は公開 `LICENSE.txt`（MIT）と整合させるため `"MIT"` への統一を推奨（本ステップでは未変更）。
+- **Step 2 実装済み項目**: `rust/jinraiftpd-engine/Cargo.toml` の `license = "MIT"` 是正、`rust/jinraiftpd-engine/deny.toml` 新設、`scripts/oss-license-check.ps1` による自動検証と `THIRD-PARTY-NOTICES.md` 決定論的生成、全配布パッケージへの `LICENSE.txt` / `THIRD-PARTY-NOTICES.md` 同梱、および GitHub Actions（`release.yml`）へのライセンスゲート＆CycloneDX SBOM 生成・検証統合を完了。
 

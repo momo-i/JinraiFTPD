@@ -117,6 +117,8 @@ Name: "{commonappdata}\JinraiFTPD\logs"; Flags: uninsneveruninstall
 Source: "{#ServerSourceDir}\JinraiFTPD.Host.exe"; DestDir: "{app}"; Components: server; Flags: ignoreversion
 Source: "{#ServerSourceDir}\jinraiftpd-engine.exe"; DestDir: "{app}"; Components: server; Flags: ignoreversion
 Source: "{#ServerSourceDir}\appsettings.Production.json.example"; DestDir: "{app}"; Components: server; Flags: ignoreversion
+Source: "..\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#DesktopSourceDir}\JinraiFTPD.Desktop.exe"; DestDir: "{app}"; Components: desktop; Flags: ignoreversion
 
 [InstallDelete]

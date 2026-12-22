@@ -31,6 +31,16 @@ contents:
     file_info:
       mode: 0644
 
+  - src: ./LICENSE.txt
+    dst: /usr/share/doc/jinraiftpd/LICENSE.txt
+    file_info:
+      mode: 0644
+
+  - src: ./THIRD-PARTY-NOTICES.md
+    dst: /usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES.md
+    file_info:
+      mode: 0644
+
 scripts:
   postinstall: ./packaging/scripts/postinstall.sh
   preremove: ./packaging/scripts/preremove.sh

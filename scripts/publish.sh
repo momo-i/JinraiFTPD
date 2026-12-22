@@ -47,6 +47,8 @@ RUST_DIR="$REPO_ROOT/rust/jinraiftpd-engine"
 HOST_PROJ="$REPO_ROOT/src/JinraiFTPD.Host/JinraiFTPD.Host.csproj"
 DESKTOP_PROJ="$REPO_ROOT/src/JinraiFTPD.Desktop/JinraiFTPD.Desktop.csproj"
 PROD_SETTINGS="$REPO_ROOT/deploy/appsettings.Production.json.example"
+LICENSE_FILE="$REPO_ROOT/LICENSE.txt"
+THIRD_PARTY_NOTICES_FILE="$REPO_ROOT/THIRD-PARTY-NOTICES.md"
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
   echo "==> Building Rust engine (release)"
@@ -96,10 +98,14 @@ for rid in "${TARGET_RIDS[@]}"; do
     exit 1
   fi
   cp "$PROD_SETTINGS" "$SERVER_STAGE/appsettings.Production.json.example"
+  cp "$LICENSE_FILE" "$SERVER_STAGE/LICENSE.txt"
+  cp "$THIRD_PARTY_NOTICES_FILE" "$SERVER_STAGE/THIRD-PARTY-NOTICES.md"
 
   echo "==> Publishing JinraiFTPD.Desktop ($rid)"
   dotnet publish "$DESKTOP_PROJ" -c Release -r "$rid" --self-contained true -p:PublishSingleFile=false -o "$DESKTOP_STAGE"
   chmod 0755 "$DESKTOP_STAGE/JinraiFTPD.Desktop"
+  cp "$LICENSE_FILE" "$DESKTOP_STAGE/LICENSE.txt"
+  cp "$THIRD_PARTY_NOTICES_FILE" "$DESKTOP_STAGE/THIRD-PARTY-NOTICES.md"
 
   tar -czf "$ARTIFACTS_DIR/jinraiftpd-server-$rid-v$VERSION.tar.gz" -C "$SERVER_STAGE" .
   tar -czf "$ARTIFACTS_DIR/jinraiftpd-desktop-$rid-v$VERSION.tar.gz" -C "$DESKTOP_STAGE" .

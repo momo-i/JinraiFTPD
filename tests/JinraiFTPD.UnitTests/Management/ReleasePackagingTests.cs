@@ -547,6 +547,68 @@ public sealed class ReleasePackagingTests
     }
 
     /// <summary>
+    /// [UT_REL_008_OssLicenseComplianceAssetsPackagingAndCiGatesAreConfigured]
+    /// OSS ライセンス管理資産（<c>THIRD-PARTY-NOTICES.md</c>・<c>deny.toml</c>・<c>oss-license-check.ps1</c>）、
+    /// <c>Cargo.toml</c> の MIT 表記、全配布パッケージ同梱設定、および GitHub Actions のライセンスゲート・CycloneDX SBOM 設定を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_008_OssLicenseComplianceAssetsPackagingAndCiGatesAreConfigured()
+    {
+        string repoRoot = FindRepoRoot();
+
+        string noticesPath = Path.Combine(repoRoot, "THIRD-PARTY-NOTICES.md");
+        string denyPath = Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "deny.toml");
+        string checkScriptPath = Path.Combine(repoRoot, "scripts", "oss-license-check.ps1");
+        File.Exists(noticesPath).Should().BeTrue();
+        File.Exists(denyPath).Should().BeTrue();
+        File.Exists(checkScriptPath).Should().BeTrue();
+
+        AssertStrictCrLf(File.ReadAllBytes(noticesPath), "THIRD-PARTY-NOTICES.md");
+        AssertStrictCrLf(File.ReadAllBytes(denyPath), "rust/jinraiftpd-engine/deny.toml");
+        AssertStrictCrLf(File.ReadAllBytes(checkScriptPath), "scripts/oss-license-check.ps1");
+
+        string cargoToml = File.ReadAllText(Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "Cargo.toml"));
+        cargoToml.Should().Contain("license = \"MIT\"");
+        cargoToml.Should().NotContain("license = \"Proprietary\"");
+
+        string denyToml = File.ReadAllText(denyPath);
+        denyToml.Should().Contain("[licenses]");
+        denyToml.Should().Contain("version = 2");
+        denyToml.Should().Contain("\"MIT\"");
+        denyToml.Should().Contain("\"Apache-2.0\"");
+        denyToml.Should().Contain("\"BSD-3-Clause\"");
+        denyToml.Should().Contain("\"ISC\"");
+
+        string iss = File.ReadAllText(Path.Combine(repoRoot, "installer", "jinraiftpd.iss"));
+        iss.Should().Contain("Source: \"..\\LICENSE.txt\"; DestDir: \"{app}\"; Flags: ignoreversion");
+        iss.Should().Contain("Source: \"..\\THIRD-PARTY-NOTICES.md\"; DestDir: \"{app}\"; Flags: ignoreversion");
+
+        string publishPs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.ps1"));
+        publishPs1.Should().Contain("LICENSE.txt");
+        publishPs1.Should().Contain("THIRD-PARTY-NOTICES.md");
+
+        string publishSh = File.ReadAllText(Path.Combine(repoRoot, "scripts", "publish.sh"));
+        publishSh.Should().Contain("LICENSE.txt");
+        publishSh.Should().Contain("THIRD-PARTY-NOTICES.md");
+
+        string nfpm = File.ReadAllText(Path.Combine(repoRoot, "packaging", "nfpm.yaml"));
+        nfpm.Should().Contain("/usr/share/doc/jinraiftpd/LICENSE.txt");
+        nfpm.Should().Contain("/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES.md");
+
+        string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        workflow.Should().Contain("taiki-e/install-action@cargo-deny");
+        workflow.Should().Contain("cargo deny --manifest-path rust/jinraiftpd-engine/Cargo.toml check licenses");
+        workflow.Should().Contain("scripts/oss-license-check.ps1 -Mode check");
+        workflow.Should().Contain("anchore/sbom-action@v0");
+        workflow.Should().Contain("upload-artifact: false");
+        workflow.Should().Contain("upload-release-assets: false");
+        workflow.Should().Contain("cyclonedx-json");
+        workflow.Should().Contain("JinraiFTPD-v${VER}-sbom.cdx.json");
+        workflow.Should().Contain("CycloneDX");
+        workflow.Should().Contain("THIRD-PARTY-NOTICES.md");
+    }
+
+    /// <summary>
     /// [Assert24BitBmp] 指定パスの BMP 画像が存在し、24-bit 非圧縮 DIB ヘッダおよび期待サイズであることを検証します。
     /// </summary>
     /// <param name="bmpPath">検証対象 BMP ファイルの絶対パス。</param>

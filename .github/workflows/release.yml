@@ -120,6 +120,22 @@ jobs:
             exit 1
           fi
 
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Check Rust crate licenses (cargo deny)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo deny --manifest-path rust/jinraiftpd-engine/Cargo.toml check licenses
+
+      - name: Check .NET & Cargo OSS licenses and THIRD-PARTY-NOTICES.md
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File scripts/oss-license-check.ps1 -Mode check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   test:
     name: Automated Tests (.NET + Rust)
     needs: quality-check
@@ -441,12 +457,31 @@ jobs:
             exit 1
           fi
           cp deploy/appsettings.Production.json.example artifacts/linux-stage/appsettings.Production.json.example
+          cp LICENSE.txt artifacts/linux-stage/LICENSE.txt
+          cp THIRD-PARTY-NOTICES.md artifacts/linux-stage/THIRD-PARTY-NOTICES.md
 
           chmod 0755 packaging/scripts/postinstall.sh packaging/scripts/preremove.sh
           tar -czf "artifacts/jinraiftpd-server-linux-x64-v${VER}.tar.gz" -C artifacts/linux-stage .
 
           APP_VERSION="${VER}" nfpm package -f packaging/nfpm.yaml -p deb -t "artifacts/jinraiftpd_${VER}_amd64.deb"
           APP_VERSION="${VER}" nfpm package -f packaging/nfpm.yaml -p rpm -t "artifacts/jinraiftpd-${VER}-1.x86_64.rpm"
+
+      - name: Restore .NET solution for SBOM
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore JinraiFTPD.slnx
+
+      - name: Generate CycloneDX SBOM
+        if: matrix.platform == 'linux'
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: artifacts/JinraiFTPD-v${{ steps.meta_lin.outputs.version }}-sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Upload Linux artifacts to Draft Release
         if: matrix.platform == 'linux'
@@ -457,7 +492,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           TAG="${{ needs.prepare-release.outputs.release_tag }}"
-          files=(artifacts/*.tar.gz artifacts/*.deb artifacts/*.rpm)
+          files=(artifacts/*.tar.gz artifacts/*.deb artifacts/*.rpm artifacts/JinraiFTPD-v*-sbom.cdx.json)
           if [[ ${#files[@]} -eq 0 ]]; then
             echo "No Linux release artifacts found in artifacts/." >&2
             exit 1
@@ -557,6 +592,7 @@ jobs:
             "jinraiftpd-server-linux-x64-v${VER}.tar.gz"
             "jinraiftpd_${VER}_amd64.deb"
             "jinraiftpd-${VER}-1.x86_64.rpm"
+            "JinraiFTPD-v${VER}-sbom.cdx.json"
           )
 
           cd dist
@@ -602,6 +638,38 @@ jobs:
           fi
           if rpm -qlp "$RPM_FILE" | grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)'; then
             echo "Unexpected external wwwroot directory found in $RPM_FILE." >&2
+            exit 1
+          fi
+
+          # Verify CycloneDX SBOM JSON format
+          SBOM_FILE="JinraiFTPD-v${VER}-sbom.cdx.json"
+          BOM_FORMAT="$(jq -r '.bomFormat // empty' "$SBOM_FILE")"
+          if [[ "$BOM_FORMAT" != "CycloneDX" ]]; then
+            echo "Invalid SBOM bomFormat in $SBOM_FILE: '$BOM_FORMAT' (expected 'CycloneDX')." >&2
+            exit 1
+          fi
+
+          # Verify THIRD-PARTY-NOTICES.md is bundled in all archive/package artifacts
+          for z in \
+            "jinraiftpd-server-win-x64-v${VER}.zip" \
+            "jinraiftpd-desktop-win-x64-v${VER}.zip" \
+            "jinraiftpd-server-win-x64-singlefile-v${VER}.zip" \
+            "jinraiftpd-desktop-win-x64-singlefile-v${VER}.zip"; do
+            if ! unzip -Z1 "$z" | grep -Eq '^THIRD-PARTY-NOTICES\.md$'; then
+              echo "Missing THIRD-PARTY-NOTICES.md in $z." >&2
+              exit 1
+            fi
+          done
+          if ! tar -tzf "$LINUX_TAR" | grep -Eq '^(\./)?THIRD-PARTY-NOTICES\.md$'; then
+            echo "Missing THIRD-PARTY-NOTICES.md in $LINUX_TAR." >&2
+            exit 1
+          fi
+          if ! dpkg-deb -c "$DEB_FILE" | grep -Eq '/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES\.md$'; then
+            echo "Missing THIRD-PARTY-NOTICES.md in $DEB_FILE." >&2
+            exit 1
+          fi
+          if ! rpm -qlp "$RPM_FILE" | grep -Eq '^/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES\.md$'; then
+            echo "Missing THIRD-PARTY-NOTICES.md in $RPM_FILE." >&2
             exit 1
           fi
 
@@ -674,6 +742,7 @@ jobs:
             "jinraiftpd-server-linux-x64-v${VER}.tar.gz"
             "jinraiftpd_${VER}_amd64.deb"
             "jinraiftpd-${VER}-1.x86_64.rpm"
+            "JinraiFTPD-v${VER}-sbom.cdx.json"
             "SHA256SUMS.txt"
           )
 
