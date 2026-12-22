@@ -45,6 +45,7 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | 共通ドキュメントコメント規約（ファイルヘッダ・関数/メソッドヘッダ：C#/Rust/JS） | [`references/07_coding_standards.md`](references/07_coding_standards.md) | コーディング標準 v1.0 |
 | C# (.NET 10 / EF Core / ASP.NET Core / Avalonia) コーディング規約 | `references/07_coding_standards_csharp.md` | 詳細設計 第7.1節 |
 | Rust (tokio / tonic / rustls) コーディング規約 | `references/08_coding_standards_rust.md` | 詳細設計 第7.2節 |
+| OSS ライセンス管理・依存ライブラリ審査・第三者コード流用禁止・SBOM/NOTICE 基準 | [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) | OSS ライセンス管理規約 v1.0 |
 | 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
 | モジュール拡張（`IJinraiModule` / `IFtpEventHook`）・プロセス外プラグイン基盤（v1.1 以降） | `references/10_module_plugin_design.md` | モジュール・プラグイン拡張設計書 v1.0 (Draft) |
 
@@ -72,3 +73,6 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 - [ ] **Web UI モバイル対応規約の遵守**：Web UI へ画面・テーブル・フォームを追加・変更する場合は、ブレークポイント（`1024px` / `768px` / `480px`）のレスポンシブ CSS、カード化用 `data-label`、入力 `font-size >= 16px`、タップ領域 `min-height: 44px`、`overflow-wrap: anywhere` を適用する（詳細は [`references/07_coding_standards.md`](references/07_coding_standards.md) 第 5.4 節を参照）。
 - [ ] **既存共通ヘルパーの事前確認と再利用**：シークレット処理・モジュール API 認可・Web / Desktop のモジュール UI 処理・Desktop API 通信（`SendJsonAsync<T>` / `SendNoContentAsync` 等）の実装前に、[`references/07_coding_standards.md`](references/07_coding_standards.md) 第 5 章の既存共通ヘルパーを確認・再利用し、重複実装を避ける。
 - [ ] **未使用 `using`（`IDE0005`）および不要コードのゼロ確認**：実装・リファクタリング完了時に、変更ファイルへ未使用 `using` や未使用のプライベート関数・変数が残っていないことを必ず検証する。
+- [ ] **新規 NuGet / Cargo 依存追加前のライセンス確認**：標準許可・事前承認・原則禁止の 3 段階区分に従い、未確認ライセンスのライブラリは使用しない。
+- [ ] **第三者コードの無断流用禁止・権利表示保持**：外部 OSS からの無断流用を禁止し、著作権／ライセンス表示および `NOTICE` を保持する（AI 実装時に参考移植した場合は出典とライセンスを明示する）。
+- [ ] **コピーレフト・独自条文の事前承認徹底**：弱コピーレフト系・独自条文（`LicenseFile` / `LicenseUrl` のみ含む）は導入前にユーザー承認を得て、強コピーレフト（`GPL` / `AGPL` / `SSPL` 等）は導入しない（詳細は [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) を参照）。
