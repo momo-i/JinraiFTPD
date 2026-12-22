@@ -626,17 +626,22 @@ jobs:
             exit 1
           fi
 
-          # Verify external wwwroot directory is not bundled (assets are embedded inside JinraiFTPD.Host)
+          # Capture archive/package file listings once to avoid SIGPIPE under `set -o pipefail` with `grep -Eq`
           LINUX_TAR="jinraiftpd-server-linux-x64-v${VER}.tar.gz"
-          if tar -tzf "$LINUX_TAR" | grep -Eq '^(\./)?wwwroot(/|$)'; then
+          LINUX_TAR_LIST="$(tar -tzf "$LINUX_TAR")"
+          DEB_LIST="$(dpkg-deb -c "$DEB_FILE")"
+          RPM_LIST="$(rpm -qlp "$RPM_FILE")"
+
+          # Verify external wwwroot directory is not bundled (assets are embedded inside JinraiFTPD.Host)
+          if grep -Eq '^(\./)?wwwroot(/|$)' <<< "$LINUX_TAR_LIST"; then
             echo "Unexpected external wwwroot directory found in $LINUX_TAR." >&2
             exit 1
           fi
-          if dpkg-deb -c "$DEB_FILE" | grep -Eq '/opt/jinraiftpd/wwwroot(/|$)'; then
+          if grep -Eq '/opt/jinraiftpd/wwwroot(/|$)' <<< "$DEB_LIST"; then
             echo "Unexpected external wwwroot directory found in $DEB_FILE." >&2
             exit 1
           fi
-          if rpm -qlp "$RPM_FILE" | grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)'; then
+          if grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)' <<< "$RPM_LIST"; then
             echo "Unexpected external wwwroot directory found in $RPM_FILE." >&2
             exit 1
           fi
@@ -655,20 +660,21 @@ jobs:
             "jinraiftpd-desktop-win-x64-v${VER}.zip" \
             "jinraiftpd-server-win-x64-singlefile-v${VER}.zip" \
             "jinraiftpd-desktop-win-x64-singlefile-v${VER}.zip"; do
-            if ! unzip -Z1 "$z" | grep -Eq '^THIRD-PARTY-NOTICES\.md$'; then
+            ZIP_LIST="$(unzip -Z1 "$z")"
+            if ! grep -Eq '^THIRD-PARTY-NOTICES\.md$' <<< "$ZIP_LIST"; then
               echo "Missing THIRD-PARTY-NOTICES.md in $z." >&2
               exit 1
             fi
           done
-          if ! tar -tzf "$LINUX_TAR" | grep -Eq '^(\./)?THIRD-PARTY-NOTICES\.md$'; then
+          if ! grep -Eq '^(\./)?THIRD-PARTY-NOTICES\.md$' <<< "$LINUX_TAR_LIST"; then
             echo "Missing THIRD-PARTY-NOTICES.md in $LINUX_TAR." >&2
             exit 1
           fi
-          if ! dpkg-deb -c "$DEB_FILE" | grep -Eq '/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES\.md$'; then
+          if ! grep -Eq '/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES\.md$' <<< "$DEB_LIST"; then
             echo "Missing THIRD-PARTY-NOTICES.md in $DEB_FILE." >&2
             exit 1
           fi
-          if ! rpm -qlp "$RPM_FILE" | grep -Eq '^/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES\.md$'; then
+          if ! grep -Eq '^/usr/share/doc/jinraiftpd/THIRD-PARTY-NOTICES\.md$' <<< "$RPM_LIST"; then
             echo "Missing THIRD-PARTY-NOTICES.md in $RPM_FILE." >&2
             exit 1
           fi

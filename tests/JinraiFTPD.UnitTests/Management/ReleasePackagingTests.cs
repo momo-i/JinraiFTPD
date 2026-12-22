@@ -484,9 +484,12 @@ public sealed class ReleasePackagingTests
         string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
         workflow.Should().NotContain("cp -r src/JinraiFTPD.Management.Api/wwwroot");
         workflow.Should().Contain("Unexpected external wwwroot directory found in artifacts/linux-stage/wwwroot.");
-        workflow.Should().Contain("tar -tzf \"$LINUX_TAR\" | grep -Eq '^(\\./)?wwwroot(/|$)'");
-        workflow.Should().Contain("dpkg-deb -c \"$DEB_FILE\" | grep -Eq '/opt/jinraiftpd/wwwroot(/|$)'");
-        workflow.Should().Contain("rpm -qlp \"$RPM_FILE\" | grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)'");
+        workflow.Should().Contain("LINUX_TAR_LIST=\"$(tar -tzf \"$LINUX_TAR\")\"");
+        workflow.Should().Contain("DEB_LIST=\"$(dpkg-deb -c \"$DEB_FILE\")\"");
+        workflow.Should().Contain("RPM_LIST=\"$(rpm -qlp \"$RPM_FILE\")\"");
+        workflow.Should().Contain("grep -Eq '^(\\./)?wwwroot(/|$)' <<< \"$LINUX_TAR_LIST\"");
+        workflow.Should().Contain("grep -Eq '/opt/jinraiftpd/wwwroot(/|$)' <<< \"$DEB_LIST\"");
+        workflow.Should().Contain("grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)' <<< \"$RPM_LIST\"");
     }
 
     /// <summary>
@@ -606,6 +609,10 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("JinraiFTPD-v${VER}-sbom.cdx.json");
         workflow.Should().Contain("CycloneDX");
         workflow.Should().Contain("THIRD-PARTY-NOTICES.md");
+        workflow.Should().Contain("ZIP_LIST=\"$(unzip -Z1 \"$z\")\"");
+        workflow.Should().Contain("grep -Eq '^THIRD-PARTY-NOTICES\\.md$' <<< \"$ZIP_LIST\"");
+        Regex.IsMatch(workflow, @"\|\s*grep\s+-[A-Za-z]*q\b", RegexOptions.CultureInvariant)
+            .Should().BeFalse("release.yml では pipefail 下の SIGPIPE 誤検知を防ぐため `| grep -q` / `| grep -Eq` を使用せずヒアストリングで検査する必要があります");
     }
 
     /// <summary>
