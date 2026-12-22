@@ -3,7 +3,7 @@
  * @description 認証・ログアウト・Passkey (WebAuthn)・初回セットアップウィザード・画面ルーティング・設定サブメニュー制御
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-22
  */
 
 /**
@@ -162,6 +162,7 @@ const SCREEN_TITLE_MAP = {
  */
 function showScreen(id) {
   if (!isServerConnected) return;
+  if (typeof hideModuleHelpTooltip === 'function') hideModuleHelpTooltip();
   if (currentActiveScreenId === 'SCR-041' && id !== 'SCR-041' && typeof pauseAcmeProgressPolling === 'function') {
     pauseAcmeProgressPolling();
   }

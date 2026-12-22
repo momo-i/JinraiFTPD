@@ -6,8 +6,11 @@
  * @updated 2026-12-22
  */
 
+const MODULE_HELP_POPOVER_ID = 'module-help-tooltip-popover';
 let moduleTooltipDismissBound = false;
-let moduleTooltipIdSeq = 1;
+let moduleTooltipPopoverEl = null;
+let activeModuleTooltipBtn = null;
+let moduleTooltipPinned = false;
 
 /**
  * [MODULE_FIELD_HELP] 全モジュールの日本語項目ラベルおよび説明文ツールチップの共通定義マップです。
@@ -73,112 +76,233 @@ const MODULE_FIELD_HELP = {
 };
 
 /**
- * [bindGlobalModuleTooltipDismiss] ツールチップ外クリックおよび Escape キーでポップオーバーを閉じるリスナーを一度だけ登録します。
+ * [hideModuleHelpTooltip] 表示中の共有ヘルプツールチップを閉じ、関連する ARIA 属性とピン留め状態を初期化します。
  * @returns {void} なし
+ */
+function hideModuleHelpTooltip() {
+  if (activeModuleTooltipBtn) {
+    activeModuleTooltipBtn.setAttribute('aria-expanded', 'false');
+    activeModuleTooltipBtn.removeAttribute('aria-describedby');
+    activeModuleTooltipBtn.classList.remove('is-active');
+    activeModuleTooltipBtn = null;
+  }
+  moduleTooltipPinned = false;
+  if (moduleTooltipPopoverEl) {
+    moduleTooltipPopoverEl.classList.remove('is-open');
+    moduleTooltipPopoverEl.setAttribute('aria-hidden', 'true');
+  }
+}
+
+/**
+ * [bindGlobalModuleTooltipDismiss] ツールチップ外クリック・Escape キー・スクロール・リサイズでポップオーバーを閉じるリスナーを一度だけ登録します。
+ * @returns {void} なし
+ * @note main 等の内部スクロールコンテナを検知するため document の capture フェーズで scroll を監視します。
  */
 function bindGlobalModuleTooltipDismiss() {
   if (moduleTooltipDismissBound) return;
   moduleTooltipDismissBound = true;
 
-  const closeAll = () => {
-    document.querySelectorAll('.module-help-tip-wrap.is-open').forEach((el) => {
-      el.classList.remove('is-open');
-      const btn = el.querySelector('.module-help-btn');
-      if (btn) btn.setAttribute('aria-expanded', 'false');
-    });
-  };
-
   document.addEventListener('click', (ev) => {
     const target = ev.target;
-    if (target instanceof Element && target.closest('.module-help-tip-wrap')) {
+    if (target instanceof Element && (target.closest(`#${MODULE_HELP_POPOVER_ID}`) || target.closest('.module-help-btn'))) {
       return;
     }
-    closeAll();
+    hideModuleHelpTooltip();
   });
 
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
-      closeAll();
+      hideModuleHelpTooltip();
     }
   });
+
+  document.addEventListener('scroll', hideModuleHelpTooltip, true);
+  window.addEventListener('scroll', hideModuleHelpTooltip, { passive: true });
+  window.addEventListener('resize', hideModuleHelpTooltip);
 }
 
 /**
- * [positionModuleHelpPopover] ツールチップがビューポート左右にはみ出さないよう補正量(--tip-shift)を計算します。
- * @param {HTMLElement} wrapEl - ツールチップラッパー要素
- * @param {HTMLElement} popoverEl - ポップオーバー要素
+ * [ensureModuleHelpTooltipPopover] body 直下に共有の fixed ヘルプツールチップ要素を遅延生成し、グローバル閉じるリスナーを登録します。
+ * @returns {HTMLElement} 共有ツールチップ要素
+ */
+function ensureModuleHelpTooltipPopover() {
+  if (!moduleTooltipPopoverEl || !moduleTooltipPopoverEl.isConnected) {
+    const existing = document.getElementById(MODULE_HELP_POPOVER_ID);
+    if (existing instanceof HTMLElement) {
+      moduleTooltipPopoverEl = existing;
+    } else {
+      const popover = document.createElement('div');
+      popover.id = MODULE_HELP_POPOVER_ID;
+      popover.className = 'module-help-popover';
+      popover.setAttribute('role', 'tooltip');
+      popover.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(popover);
+      moduleTooltipPopoverEl = popover;
+    }
+  }
+  bindGlobalModuleTooltipDismiss();
+  return moduleTooltipPopoverEl;
+}
+
+/**
+ * [computeModuleTooltipSafeBounds] サイドバーや固定ヘッダーを避けたツールチップ配置可能な安全領域(ビューポート座標)を算出します。
+ * @returns {{ minLeft: number, maxRight: number, minTop: number, maxBottom: number }} 4 方向の安全境界(px)
+ */
+function computeModuleTooltipSafeBounds() {
+  const margin = 12;
+  let minLeft = margin;
+  const maxRight = Math.max(margin, window.innerWidth - margin);
+
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar) {
+    const sStyle = window.getComputedStyle(sidebar);
+    const sRect = sidebar.getBoundingClientRect();
+    if (sStyle.display !== 'none' && sStyle.position !== 'fixed' && sRect.width > 0 && sRect.right > 0 && sRect.left <= 1) {
+      minLeft = Math.max(margin, Math.ceil(sRect.right) + margin);
+    }
+  }
+
+  let minTop = margin;
+  const topBars = [document.querySelector('header'), document.getElementById('mobile-topbar')];
+  topBars.forEach((bar) => {
+    if (!bar) return;
+    const bStyle = window.getComputedStyle(bar);
+    const bRect = bar.getBoundingClientRect();
+    if (bStyle.display !== 'none' && bRect.height > 0 && bRect.bottom > 0 && bRect.top <= 4) {
+      minTop = Math.max(minTop, Math.ceil(bRect.bottom) + 8);
+    }
+  });
+
+  const maxBottom = Math.max(minTop, window.innerHeight - margin);
+  return { minLeft, maxRight, minTop, maxBottom };
+}
+
+/**
+ * [positionModuleHelpPopover] 共有ツールチップを安全領域内へ 4 方向クランプし、上側に入りきらない場合は下側へ自動反転して配置します。
+ * @param {HTMLElement} triggerEl - 基点となる「?」ボタン要素
+ * @param {HTMLElement} popoverEl - 共有ツールチップ要素
  * @returns {void} なし
  */
-function positionModuleHelpPopover(wrapEl, popoverEl) {
-  if (!wrapEl || !popoverEl) return;
-  popoverEl.style.setProperty('--tip-shift', '0px');
-  const rect = popoverEl.getBoundingClientRect();
-  if (rect.width <= 0) return;
+function positionModuleHelpPopover(triggerEl, popoverEl) {
+  if (!triggerEl || !popoverEl) return;
+  const bounds = computeModuleTooltipSafeBounds();
+  const availableW = Math.max(160, bounds.maxRight - bounds.minLeft);
+  popoverEl.style.maxWidth = `${Math.min(340, availableW)}px`;
+  popoverEl.style.left = '0px';
+  popoverEl.style.top = '0px';
 
-  const margin = 12;
-  let shift = 0;
-  if (rect.left < margin) {
-    shift = margin - rect.left;
-  } else if (rect.right > window.innerWidth - margin) {
-    shift = (window.innerWidth - margin) - rect.right;
+  const triggerRect = triggerEl.getBoundingClientRect();
+  const tipRect = popoverEl.getBoundingClientRect();
+  const tipW = tipRect.width;
+  const tipH = tipRect.height;
+
+  const preferredLeft = triggerRect.left - 12;
+  const maxLeft = Math.max(bounds.minLeft, bounds.maxRight - tipW);
+  const clampedLeft = Math.min(Math.max(preferredLeft, bounds.minLeft), maxLeft);
+
+  const gap = 8;
+  const aboveTop = triggerRect.top - tipH - gap;
+  const belowTop = triggerRect.bottom + gap;
+  let placement = 'top';
+  let top = aboveTop;
+  if (aboveTop < bounds.minTop) {
+    const spaceAbove = Math.max(0, triggerRect.top - bounds.minTop);
+    const spaceBelow = Math.max(0, bounds.maxBottom - triggerRect.bottom);
+    if (belowTop + tipH <= bounds.maxBottom || spaceBelow >= spaceAbove) {
+      placement = 'bottom';
+      top = belowTop;
+    }
   }
-  if (shift !== 0) {
-    popoverEl.style.setProperty('--tip-shift', `${Math.round(shift)}px`);
-  }
+  const maxTop = Math.max(bounds.minTop, bounds.maxBottom - tipH);
+  const clampedTop = Math.min(Math.max(top, bounds.minTop), maxTop);
+
+  popoverEl.style.left = `${Math.round(clampedLeft)}px`;
+  popoverEl.style.top = `${Math.round(clampedTop)}px`;
+  popoverEl.dataset.placement = placement;
 }
 
 /**
- * [createFieldHelpTooltip] マウスオーバー・フォーカス・タップ開閉に対応した「?」ヘルプツールチップ要素を生成します。
- * @param {string} labelText - 対象項目の日本語ラベル
- * @param {string} helpText - ツールチップへ表示する説明文
- * @returns {HTMLElement} ツールチップ要素
+ * [showModuleHelpTooltip] 指定した「?」ボタンの説明文を共有 fixed ポータルに表示し、動的クランプ配置を適用します。
+ * @param {HTMLButtonElement} btnEl - 表示基点となる「?」ボタン要素
+ * @param {boolean} [pinned=false] - クリック/タップによるピン留め表示の場合は true
+ * @returns {void} なし
  * @note XSS 安全のため説明文は必ず textContent で設定します。
  */
+function showModuleHelpTooltip(btnEl, pinned = false) {
+  if (!btnEl || !btnEl.isConnected) {
+    hideModuleHelpTooltip();
+    return;
+  }
+  const text = String(btnEl.dataset.tooltip || '');
+  if (!text) {
+    hideModuleHelpTooltip();
+    return;
+  }
+
+  if (activeModuleTooltipBtn && activeModuleTooltipBtn !== btnEl) {
+    activeModuleTooltipBtn.setAttribute('aria-expanded', 'false');
+    activeModuleTooltipBtn.removeAttribute('aria-describedby');
+    activeModuleTooltipBtn.classList.remove('is-active');
+  }
+
+  const popover = ensureModuleHelpTooltipPopover();
+  popover.textContent = text;
+  activeModuleTooltipBtn = btnEl;
+  moduleTooltipPinned = Boolean(pinned);
+
+  positionModuleHelpPopover(btnEl, popover);
+
+  popover.classList.add('is-open');
+  popover.setAttribute('aria-hidden', 'false');
+  btnEl.setAttribute('aria-expanded', 'true');
+  btnEl.setAttribute('aria-describedby', MODULE_HELP_POPOVER_ID);
+  btnEl.classList.toggle('is-active', moduleTooltipPinned);
+}
+
+/**
+ * [createFieldHelpTooltip] マウスオーバー・フォーカス・タップ開閉に対応した「?」ヘルプツールチップボタンラッパーを生成します。
+ * @param {string} labelText - 対象項目の日本語ラベル
+ * @param {string} helpText - ツールチップへ表示する説明文
+ * @returns {HTMLElement} ツールチップラッパー要素
+ * @note 説明文は data-tooltip へ保持し、表示時は body 直下の共有ポップオーバーへ textContent のみで描画します。
+ */
 function createFieldHelpTooltip(labelText, helpText) {
-  bindGlobalModuleTooltipDismiss();
+  ensureModuleHelpTooltipPopover();
 
   const wrap = document.createElement('span');
   wrap.className = 'module-help-tip-wrap';
 
-  const tipId = `module-help-tip-${moduleTooltipIdSeq++}`;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'module-help-btn';
   btn.textContent = '?';
+  btn.dataset.tooltip = String(helpText || '');
   btn.setAttribute('aria-label', `${labelText} の説明を表示`);
   btn.setAttribute('aria-expanded', 'false');
-  btn.setAttribute('aria-describedby', tipId);
 
-  const popover = document.createElement('span');
-  popover.id = tipId;
-  popover.className = 'module-help-popover';
-  popover.setAttribute('role', 'tooltip');
-  popover.textContent = String(helpText || '');
-
-  const syncPosition = () => positionModuleHelpPopover(wrap, popover);
-
-  wrap.addEventListener('mouseenter', syncPosition);
-  btn.addEventListener('focus', syncPosition);
+  btn.addEventListener('mouseenter', () => {
+    if (!moduleTooltipPinned) showModuleHelpTooltip(btn, false);
+  });
+  btn.addEventListener('mouseleave', () => {
+    if (!moduleTooltipPinned && activeModuleTooltipBtn === btn) hideModuleHelpTooltip();
+  });
+  btn.addEventListener('focus', () => {
+    if (!moduleTooltipPinned) showModuleHelpTooltip(btn, false);
+  });
+  btn.addEventListener('blur', () => {
+    if (!moduleTooltipPinned && activeModuleTooltipBtn === btn) hideModuleHelpTooltip();
+  });
   btn.addEventListener('click', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    const willOpen = !wrap.classList.contains('is-open');
-    document.querySelectorAll('.module-help-tip-wrap.is-open').forEach((other) => {
-      if (other !== wrap) {
-        other.classList.remove('is-open');
-        const otherBtn = other.querySelector('.module-help-btn');
-        if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
-      }
-    });
-    wrap.classList.toggle('is-open', willOpen);
-    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    if (willOpen) {
-      syncPosition();
+    if (moduleTooltipPinned && activeModuleTooltipBtn === btn) {
+      hideModuleHelpTooltip();
+    } else {
+      showModuleHelpTooltip(btn, true);
     }
   });
 
   wrap.appendChild(btn);
-  wrap.appendChild(popover);
   return wrap;
 }
 

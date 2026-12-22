@@ -653,6 +653,7 @@ public sealed class WebUiScriptSyntaxTests
         string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
         string modulesEditorsJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules-editors.js"), Encoding.UTF8);
         string modulesJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules.js"), Encoding.UTF8);
+        string authJs = File.ReadAllText(Path.Combine(webRoot, "js", "auth.js"), Encoding.UTF8);
 
         WebUiTestAssetLoader.ExtractInlineStyleBlocks(html).Should().BeEmpty();
         WebUiTestAssetLoader.ExtractInlineScriptBlocks(html).Should().BeEmpty();
@@ -694,14 +695,25 @@ public sealed class WebUiScriptSyntaxTests
             modulesEditorsJs.Should().Contain(expectedLabel);
         }
 
-        // ツールチップとアクセシビリティ・タップ開閉
+        // ツールチップとアクセシビリティ・body 直下 fixed ポータル配置・タップ開閉
         modulesEditorsJs.Should().Contain("module-help-tip-wrap");
         modulesEditorsJs.Should().Contain("module-help-btn");
         modulesEditorsJs.Should().Contain("module-help-popover");
+        modulesEditorsJs.Should().Contain("module-help-tooltip-popover");
+        modulesEditorsJs.Should().Contain("document.body.appendChild");
+        modulesEditorsJs.Should().Contain("hideModuleHelpTooltip");
+        modulesEditorsJs.Should().Contain("computeModuleTooltipSafeBounds");
+        modulesEditorsJs.Should().Contain("getBoundingClientRect");
+        modulesEditorsJs.Should().Contain("dataset.tooltip");
+        modulesEditorsJs.Should().Contain("addEventListener('scroll'");
+        modulesEditorsJs.Should().Contain("addEventListener('resize'");
         modulesEditorsJs.Should().Contain("role', 'tooltip'");
         modulesEditorsJs.Should().Contain("aria-expanded");
         modulesEditorsJs.Should().Contain("aria-describedby");
         modulesEditorsJs.Should().Contain("is-open");
+        modulesEditorsJs.Should().NotContain("--tip-shift");
+        authJs.Should().Contain("hideModuleHelpTooltip");
+        modulesJs.Should().Contain("hideModuleHelpTooltip");
 
         // 拒否(赤)/許可(緑)トーン定義と閲覧専用モード
         modulesEditorsJs.Should().Contain("policy-tone-deny");
@@ -714,7 +726,11 @@ public sealed class WebUiScriptSyntaxTests
         componentsCss.Should().Contain(".policy-badge.policy-tone-allow");
         componentsCss.Should().Contain("select.policy-select.policy-tone-deny");
         componentsCss.Should().Contain("select.policy-select.policy-tone-allow");
-        componentsCss.Should().Contain(".module-help-tip-wrap.is-open .module-help-popover");
+        componentsCss.Should().Contain(".module-help-popover { position: fixed;");
+        componentsCss.Should().Contain(".module-help-popover.is-open");
+        componentsCss.Should().NotContain(".module-help-tip-wrap:hover .module-help-popover");
+        componentsCss.Should().NotContain(".module-help-tip-wrap.is-open .module-help-popover");
+        componentsCss.Should().NotContain("--tip-shift");
         responsiveScreensCss.Should().Contain(".module-help-btn::after");
 
         // Desktop MainWindow.axaml 同期検証

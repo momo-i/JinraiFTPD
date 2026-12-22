@@ -721,6 +721,7 @@ async function loadModules(options = {}) {
       return;
     }
 
+    if (typeof hideModuleHelpTooltip === 'function') hideModuleHelpTooltip();
     renderModulesList(r.data);
     if (options.feedbackMessage) {
       renderInlineFeedbackBox('modules-feedback-box', options.feedbackMessage);

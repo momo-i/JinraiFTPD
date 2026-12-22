@@ -479,7 +479,7 @@
   }
 
   .module-help-popover {
-    max-width: min(290px, calc(100vw - 24px));
+    max-width: min(320px, calc(100vw - 24px));
   }
 
   .module-field-label-row {
