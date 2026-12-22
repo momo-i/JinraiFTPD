@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-22
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -487,6 +487,63 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("tar -tzf \"$LINUX_TAR\" | grep -Eq '^(\\./)?wwwroot(/|$)'");
         workflow.Should().Contain("dpkg-deb -c \"$DEB_FILE\" | grep -Eq '/opt/jinraiftpd/wwwroot(/|$)'");
         workflow.Should().Contain("rpm -qlp \"$RPM_FILE\" | grep -Eq '^/opt/jinraiftpd/wwwroot(/|$)'");
+    }
+
+    /// <summary>
+    /// [UT_REL_007_SecurityPolicyAndReadmeDisclaimer_AreCurrentAndProperlyPositioned]
+    /// <c>SECURITY.md</c> の日英サポート対象テーブルが <c>VERSION</c> の <c>Major.Minor.x</c> をサポート対象として記載していること、
+    /// および <c>README.md</c> / <c>README_en.md</c> の免責事項が上部 Note 直下かつ主要セクション前に重複なく配置されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_007_SecurityPolicyAndReadmeDisclaimer_AreCurrentAndProperlyPositioned()
+    {
+        string repoRoot = FindRepoRoot();
+        string versionText = File.ReadAllText(Path.Combine(repoRoot, "VERSION")).Trim();
+        Match verMatch = Regex.Match(versionText, @"^(\d+)\.(\d+)\.\d+");
+        verMatch.Success.Should().BeTrue($"VERSION ファイルの形式が不正です: '{versionText}'");
+        string supportedBranch = $"{verMatch.Groups[1].Value}.{verMatch.Groups[2].Value}.x";
+        string escapedBranch = Regex.Escape(supportedBranch);
+        var supportedRowPattern = new Regex(
+            $@"^\|\s*`{escapedBranch}`[^|\r\n]*\|\s*:white_check_mark:",
+            RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        string securityPath = Path.Combine(repoRoot, "SECURITY.md");
+        string security = File.ReadAllText(securityPath);
+        int enHeadingIdx = security.IndexOf("## English", StringComparison.Ordinal);
+        enHeadingIdx.Should().BeGreaterThan(0, "SECURITY.md に '## English' セクションが必要です");
+        string securityJa = security[..enHeadingIdx];
+        string securityEn = security[enHeadingIdx..];
+
+        supportedRowPattern.IsMatch(securityJa)
+            .Should().BeTrue($"SECURITY.md の日本語サポート対象テーブルに `{supportedBranch}` の :white_check_mark: 行が必要です");
+        supportedRowPattern.IsMatch(securityEn)
+            .Should().BeTrue($"SECURITY.md の英語サポート対象テーブルに `{supportedBranch}` の :white_check_mark: 行が必要です");
+
+        string readmePath = Path.Combine(repoRoot, "README.md");
+        string readme = File.ReadAllText(readmePath);
+        int jaNoteIdx = readme.IndexOf("> [!NOTE]", StringComparison.Ordinal);
+        int jaDisclaimerIdx = readme.IndexOf("免責事項", StringComparison.Ordinal);
+        int jaArchIdx = readme.IndexOf("## アーキテクチャ概要", StringComparison.Ordinal);
+        jaNoteIdx.Should().BeGreaterThanOrEqualTo(0);
+        jaDisclaimerIdx.Should().BeGreaterThan(jaNoteIdx, "README.md の免責事項は上部 Note の直後へ配置する必要があります");
+        jaArchIdx.Should().BeGreaterThan(jaDisclaimerIdx, "README.md の免責事項は主要セクションより前に配置する必要があります");
+        Regex.Matches(readme, "免責事項", RegexOptions.CultureInvariant).Count
+            .Should().Be(1, "README.md の免責事項が重複してはいけません");
+
+        string readmeEnPath = Path.Combine(repoRoot, "README_en.md");
+        string readmeEn = File.ReadAllText(readmeEnPath);
+        int enNoteIdx = readmeEn.IndexOf("> [!NOTE]", StringComparison.Ordinal);
+        int enDisclaimerIdx = readmeEn.IndexOf("Disclaimer", StringComparison.Ordinal);
+        int enArchIdx = readmeEn.IndexOf("## Architecture Overview", StringComparison.Ordinal);
+        enNoteIdx.Should().BeGreaterThanOrEqualTo(0);
+        enDisclaimerIdx.Should().BeGreaterThan(enNoteIdx, "README_en.md の Disclaimer は上部 Note の直後へ配置する必要があります");
+        enArchIdx.Should().BeGreaterThan(enDisclaimerIdx, "README_en.md の Disclaimer は主要セクションより前に配置する必要があります");
+        Regex.Matches(readmeEn, "Disclaimer", RegexOptions.CultureInvariant).Count
+            .Should().Be(1, "README_en.md の Disclaimer が重複してはいけません");
+
+        AssertStrictCrLf(File.ReadAllBytes(securityPath), "SECURITY.md");
+        AssertStrictCrLf(File.ReadAllBytes(readmePath), "README.md");
+        AssertStrictCrLf(File.ReadAllBytes(readmeEnPath), "README_en.md");
     }
 
     /// <summary>

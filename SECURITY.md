@@ -12,8 +12,10 @@
 
 | バージョン | サポート状況 |
 | :--- | :--- |
-| `1.1.x`（最新安定版） | :white_check_mark: サポート対象 |
-| `1.0.x`（保守ブランチ） | :white_check_mark: セキュリティ修正のみ |
+| `1.3.x`（最新安定版） | :white_check_mark: サポート対象 |
+| `1.2.x` | :x: サポート終了 |
+| `1.1.x` | :x: サポート終了 |
+| `1.0.x` | :x: サポート終了 |
 | `< 1.0.0`（Beta / RC） | :x: サポート終了 |
 
 ### 脆弱性の報告方法
@@ -44,8 +46,10 @@ The following versions of JinraiFTPD are currently receiving security updates:
 
 | Version | Supported |
 | :--- | :--- |
-| `1.1.x` (Latest Stable) | :white_check_mark: Supported |
-| `1.0.x` (Maintenance) | :white_check_mark: Security fixes only |
+| `1.3.x` (Latest Stable) | :white_check_mark: Supported |
+| `1.2.x` | :x: Not supported |
+| `1.1.x` | :x: Not supported |
+| `1.0.x` | :x: Not supported |
 | `< 1.0.0` (Beta / RC) | :x: Not supported |
 
 ### Reporting a Vulnerability

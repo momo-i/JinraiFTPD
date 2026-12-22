@@ -4,6 +4,12 @@
 > **About AI-Driven Development**
 > JinraiFTPD is a project built from scratch where requirements definition, design, and implementation instructions were formulated with **Gemini**, and **Antigravity** implemented the code, tests, and build pipelines based on those instructions.
 
+> [!WARNING]
+> **Disclaimer**
+> - This software is an open-source project independently developed with AI assistance (Gemini / Antigravity) and is provided "**AS IS**", without warranty of any kind, express or implied, including but not limited to merchantability, fitness for a particular purpose, or non-infringement.
+> - The developer bears no liability whatsoever for any direct, indirect, special, incidental, or consequential damages—including those arising from use, misuse, misconfiguration, defects, security vulnerabilities, data loss, or business interruption.
+> - Because this is network-facing server software, users must thoroughly perform operational testing, security verification (such as firewall, TLS, and ACL settings), and backups at their own responsibility before deploying it to any production environment.
+
 A native Windows / Linux **C# (.NET 10) + Rust hybrid FTP / FTPS server** with a cross-platform management console (embedded Web UI / Avalonia Desktop GUI).
 
 ## Architecture Overview
@@ -127,12 +133,6 @@ git push origin v1.3.0
 ## Security
 
 If you discover a security vulnerability, please do not report it in a public GitHub Issue or Pull Request. Follow the private reporting procedure (GitHub Security Advisories) described in [`SECURITY.md`](SECURITY.md).
-
-## Disclaimer
-
-- This software is an open-source project independently developed with AI assistance (Gemini / Antigravity) and is provided "**AS IS**", without warranty of any kind, express or implied, including but not limited to merchantability, fitness for a particular purpose, or non-infringement.
-- The developer bears no liability whatsoever for any direct, indirect, special, incidental, or consequential damages—including those arising from use, misuse, misconfiguration, defects, security vulnerabilities, data loss, or business interruption.
-- Because this is network-facing server software, users must thoroughly perform operational testing, security verification (such as firewall, TLS, and ACL settings), and backups at their own responsibility before deploying it to any production environment.
 
 ## License
 
