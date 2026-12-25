@@ -168,6 +168,9 @@ function showScreen(id) {
   if (currentActiveScreenId === 'SCR-041' && id !== 'SCR-041' && typeof pauseAcmeProgressPolling === 'function') {
     pauseAcmeProgressPolling();
   }
+  if ((currentActiveScreenId === 'SCR-050' && id !== 'SCR-050') || id === 'SCR-050') {
+    if (typeof clearUpdateNotices === 'function') clearUpdateNotices();
+  }
   if (currentActiveScreenId === 'SCR-010' && id !== 'SCR-010') {
     if (typeof stopTrafficAuto === 'function') stopTrafficAuto();
     if (typeof dashTimer !== 'undefined' && dashTimer) {

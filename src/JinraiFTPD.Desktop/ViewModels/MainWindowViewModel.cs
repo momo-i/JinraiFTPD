@@ -925,6 +925,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             ResetAcmeProgressSelectionUi();
         }
+        if ((string.Equals(previousScreen, "SCR-050", StringComparison.Ordinal) &&
+            !string.Equals(item.ScreenId, "SCR-050", StringComparison.Ordinal))
+            || string.Equals(item.ScreenId, "SCR-050", StringComparison.Ordinal))
+        {
+            UpdateFeedbackMessage = string.Empty;
+        }
 
         ActiveScreenId = item.ScreenId;
         ActiveScreenTitle = item.Title;
@@ -979,6 +985,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         else if (item.ScreenId == "SCR-050")
         {
+            UpdateFeedbackMessage = string.Empty;
             _ = LoadSystemInfoAsync();
         }
         else if (item.ScreenId == "SCR-044")

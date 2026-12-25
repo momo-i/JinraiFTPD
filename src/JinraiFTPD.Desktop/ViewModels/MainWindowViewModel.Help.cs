@@ -169,6 +169,8 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty]
     private string _updateFeedbackMessage = string.Empty;
 
+    private DateTimeOffset? _lastUpdateCheckedAtUtc;
+
     [ObservableProperty]
     private bool _updateCheckEnabled = true;
 
@@ -186,6 +188,7 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public Task LoadSystemInfoAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
+        UpdateFeedbackMessage = string.Empty;
         DesktopSystemInfo? info = await _apiClient.GetSystemInfoAsync(ct);
         if (info is null)
         {
@@ -236,6 +239,7 @@ public sealed partial class MainWindowViewModel
     {
         if (IsUpdateChecking) return;
         IsUpdateChecking = true;
+        DateTimeOffset? prevCheckedAtUtc = _lastUpdateCheckedAtUtc;
         UpdateErrorMessage = string.Empty;
         UpdateFeedbackMessage = string.Empty;
         try
@@ -251,16 +255,57 @@ public sealed partial class MainWindowViewModel
             ApplyUpdateStatus(status);
             if (string.IsNullOrWhiteSpace(status.LastError))
             {
-                UpdateFeedbackMessage = status.UpdateAvailable
-                    ? $"新しいバージョン v{status.LatestVersion} が見つかりました。"
-                    : (!status.Enabled ? "アップデート確認は無効に設定されています。" : "アップデート確認を完了しました。");
+                UpdateFeedbackMessage = BuildManualUpdateCheckFeedback(status, prevCheckedAtUtc);
                 OperationFeedback = UpdateFeedbackMessage;
+            }
+            else
+            {
+                OperationFeedback = status.LastError;
             }
         }
         finally
         {
             IsUpdateChecking = false;
         }
+    }
+
+    /// <summary>
+    /// [ClearUpdateFeedback] アップデート確認のステータス通知メッセージをクリアして非表示にします。
+    /// </summary>
+    [RelayCommand]
+    public void ClearUpdateFeedback() => UpdateFeedbackMessage = string.Empty;
+
+    /// <summary>
+    /// [ClearUpdateError] アップデート確認のエラー通知メッセージをクリアして非表示にします。
+    /// </summary>
+    [RelayCommand]
+    public void ClearUpdateError() => UpdateErrorMessage = string.Empty;
+
+    /// <summary>
+    /// [BuildManualUpdateCheckFeedback] 手動アップデート確認 API 応答から表示用フィードバック文言を生成します。
+    /// </summary>
+    public static string BuildManualUpdateCheckFeedback(
+        DesktopUpdateStatus status,
+        DateTimeOffset? previousLastCheckedAtUtc)
+    {
+        if (!status.Enabled || status.Status == UpdateCheckStatuses.Disabled)
+        {
+            return "アップデート確認は無効に設定されています。";
+        }
+
+        if (status.UpdateAvailable || status.Status == UpdateCheckStatuses.UpdateAvailable)
+        {
+            return !string.IsNullOrWhiteSpace(status.LatestVersion)
+                ? $"新しいバージョン（v{status.LatestVersion}）が利用可能です。"
+                : "新しいバージョンが利用可能です。";
+        }
+
+        bool isCached = previousLastCheckedAtUtc.HasValue
+            && status.LastCheckedAtUtc.HasValue
+            && previousLastCheckedAtUtc.Value == status.LastCheckedAtUtc.Value;
+        return isCached
+            ? "更新がありません。（キャッシュ済みの最新確認結果です）"
+            : "更新がありません。";
     }
 
     /// <summary>
@@ -332,6 +377,7 @@ public sealed partial class MainWindowViewModel
         UpdateLastCheckedDisplay = status.LastCheckedAtUtc.HasValue
             ? FormatUiDateTime(status.LastCheckedAtUtc.Value, "yyyy/MM/dd HH:mm:ss")
             : "-";
+        _lastUpdateCheckedAtUtc = status.LastCheckedAtUtc;
         UpdatePublishedAtDisplay = status.PublishedAtUtc.HasValue
             ? FormatUiDateTime(status.PublishedAtUtc.Value, "yyyy/MM/dd HH:mm:ss")
             : "-";
@@ -390,6 +436,7 @@ public sealed partial class MainWindowViewModel
     /// </summary>
     private void ResetUpdateUiOnLogout()
     {
+        _lastUpdateCheckedAtUtc = null;
         HasUpdateAvailable = false;
         UpdateErrorMessage = string.Empty;
         UpdateFeedbackMessage = string.Empty;

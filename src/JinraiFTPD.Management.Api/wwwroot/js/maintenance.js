@@ -507,6 +507,7 @@ let cachedSystemInfo = null;
  * @returns {Promise<void>} 完了時に解決する Promise
  */
 async function loadSystemInfo() {
+  if (typeof clearUpdateFeedback === 'function') clearUpdateFeedback();
   const r = await api('/api/v1/system/info');
   if (!r.ok || !r.data) {
     const msgEl = document.getElementById('sysinfo-copy-msg');
@@ -615,27 +616,83 @@ function syncUpdateNavBadge(status) {
 }
 
 /**
- * [showUpdateFeedback] アップデート確認カード内のフィードバック表示を更新します。
+ * [showUpdateFeedback] アップデート確認カード内のフィードバック表示を XSS 安全（textContent のみ）に更新します。
  * @param {string} message - 表示メッセージ（空文字で非表示）
  * @returns {void} なし
  */
 function showUpdateFeedback(message) {
-  const el = document.getElementById('update-feedback-box');
-  if (!el) return;
-  el.textContent = message || '';
-  el.classList.toggle('hidden', !message);
+  const boxEl = document.getElementById('update-feedback-box');
+  const textEl = document.getElementById('update-feedback-text');
+  if (!boxEl) return;
+  const text = message || '';
+  if (textEl) textEl.textContent = text;
+  else boxEl.textContent = text;
+  boxEl.classList.toggle('hidden', !text);
 }
 
 /**
- * [showUpdateError] アップデート確認カード内のエラー表示を更新します。
+ * [showUpdateError] アップデート確認カード内のエラー表示を XSS 安全（textContent のみ）に更新します。
  * @param {string} message - エラーメッセージ（空文字で非表示）
  * @returns {void} なし
  */
 function showUpdateError(message) {
-  const el = document.getElementById('update-error-box');
-  if (!el) return;
-  el.textContent = message || '';
-  el.classList.toggle('hidden', !message);
+  const boxEl = document.getElementById('update-error-box');
+  const textEl = document.getElementById('update-error-text');
+  if (!boxEl) return;
+  const text = message || '';
+  if (textEl) textEl.textContent = text;
+  else boxEl.textContent = text;
+  boxEl.classList.toggle('hidden', !text);
+}
+
+/**
+ * [clearUpdateFeedback] アップデート確認カード内のフィードバック通知バナーをクリアして非表示にします。
+ * @returns {void} なし
+ */
+function clearUpdateFeedback() {
+  showUpdateFeedback('');
+}
+
+/**
+ * [clearUpdateError] アップデート確認カード内のエラー通知バナーをクリアして非表示にします。
+ * @returns {void} なし
+ */
+function clearUpdateError() {
+  showUpdateError('');
+}
+
+/**
+ * [clearUpdateNotices] アップデート確認カード内のフィードバック・エラー通知バナーをまとめてクリアします。
+ * @returns {void} なし
+ */
+function clearUpdateNotices() {
+  clearUpdateFeedback();
+  clearUpdateError();
+}
+
+/**
+ * [buildManualUpdateCheckMessage] 手動アップデート確認 API 応答から利用者向けメッセージを生成します。
+ * @param {object} status - アップデート確認状態 DTO
+ * @param {string|null} previousLastCheckedAtUtc - 確認実行前の最終確認日時（クールダウン／キャッシュ判定用）
+ * @returns {string} 表示メッセージ
+ */
+function buildManualUpdateCheckMessage(status, previousLastCheckedAtUtc) {
+  if (!status || !status.enabled || status.status === 'Disabled') {
+    return 'アップデート確認は無効に設定されています。';
+  }
+  if (status.updateAvailable === true || status.status === 'UpdateAvailable') {
+    return status.latestVersion
+      ? `新しいバージョン（v${status.latestVersion}）が利用可能です。`
+      : '新しいバージョンが利用可能です。';
+  }
+  const isCached = Boolean(
+    previousLastCheckedAtUtc
+    && status.lastCheckedAtUtc
+    && status.lastCheckedAtUtc === previousLastCheckedAtUtc
+  );
+  return isCached
+    ? '更新がありません。（キャッシュ済みの最新確認結果です）'
+    : '更新がありません。';
 }
 
 /**
@@ -761,6 +818,7 @@ async function runManualUpdateCheck() {
   if (updateCheckBusy) return;
   updateCheckBusy = true;
   const btn = document.getElementById('btn-update-check-now');
+  const prevCheckedAt = cachedUpdateStatus?.lastCheckedAtUtc || null;
   showUpdateFeedback('');
   showUpdateError('');
   if (btn) {
@@ -776,10 +834,7 @@ async function runManualUpdateCheck() {
     cachedUpdateStatus = r.data;
     renderUpdateStatusCard();
     if (!r.data.lastError) {
-      showUpdateFeedback(
-        r.data.updateAvailable
-          ? `新しいバージョン v${r.data.latestVersion} が見つかりました。`
-          : (!r.data.enabled ? 'アップデート確認は無効に設定されています。' : 'アップデート確認を完了しました。'));
+      showUpdateFeedback(buildManualUpdateCheckMessage(r.data, prevCheckedAt));
     }
   } catch (err) {
     showUpdateError(err?.message || 'アップデート確認中に通信エラーが発生しました。');

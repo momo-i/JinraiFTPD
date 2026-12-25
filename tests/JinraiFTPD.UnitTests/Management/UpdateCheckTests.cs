@@ -489,7 +489,11 @@ public sealed class UpdateCheckTests
             vm.UpdateCurrentVersion.Should().Be("v1.3.1");
             vm.UpdateLatestVersion.Should().Be("v1.5.0");
             vm.UpdateStatusText.Should().Be("新バージョンあり");
+            vm.UpdateFeedbackMessage.Should().Be("新しいバージョン（v1.5.0）が利用可能です。");
             vm.HasUpdateReleaseNotes.Should().BeTrue();
+
+            vm.ClearUpdateFeedbackCommand.Execute(null);
+            vm.UpdateFeedbackMessage.Should().BeEmpty();
 
             string? openedUrl = null;
             vm.OpenExternalUrl = url => openedUrl = url;
@@ -508,6 +512,51 @@ public sealed class UpdateCheckTests
         {
             await app.StopAsync();
         }
+    }
+
+    /// <summary>
+    /// [UT_UPD_006_DesktopViewModel_ManualCheckMessagesAndClearCommands]
+    /// 手動アップデート確認後のフィードバック文言（新バージョンあり／更新なし／キャッシュ返却／エラー／無効）
+    /// および通知クリアコマンドの挙動を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_UPD_006_DesktopViewModel_ManualCheckMessagesAndClearCommands()
+    {
+        DateTimeOffset t1 = new(2026, 12, 25, 6, 0, 0, TimeSpan.Zero);
+        DateTimeOffset t2 = t1.AddMinutes(5);
+
+        DesktopUpdateStatus available = new(
+            "1.4.0", "1.5.0", true, "v1.5.0",
+            UpdateVersionComparer.DefaultReleasesPageUrl, null, t1, t2,
+            true, 24, UpdateCheckStatuses.UpdateAvailable, null);
+        MainWindowViewModel.BuildManualUpdateCheckFeedback(available, t1)
+            .Should().Be("新しいバージョン（v1.5.0）が利用可能です。");
+
+        DesktopUpdateStatus upToDateFresh = new(
+            "1.4.0", "1.4.0", false, "v1.4.0",
+            UpdateVersionComparer.DefaultReleasesPageUrl, null, t1, t2,
+            true, 24, UpdateCheckStatuses.UpToDate, null);
+        MainWindowViewModel.BuildManualUpdateCheckFeedback(upToDateFresh, t1)
+            .Should().Be("更新がありません。");
+
+        DesktopUpdateStatus upToDateCached = upToDateFresh with { LastCheckedAtUtc = t1 };
+        string cachedMsg = MainWindowViewModel.BuildManualUpdateCheckFeedback(upToDateCached, t1);
+        cachedMsg.Should().StartWith("更新がありません。");
+        cachedMsg.Should().Contain("キャッシュ");
+
+        DesktopUpdateStatus disabled = upToDateFresh with { Enabled = false, Status = UpdateCheckStatuses.Disabled };
+        MainWindowViewModel.BuildManualUpdateCheckFeedback(disabled, t1)
+            .Should().Be("アップデート確認は無効に設定されています。");
+
+        var vm = new MainWindowViewModel(new ManagementApiClient(new HttpClient()));
+        vm.UpdateFeedbackMessage = "更新がありません。";
+        vm.UpdateErrorMessage = "確認エラー";
+        vm.ClearUpdateFeedbackCommand.Execute(null);
+        vm.UpdateFeedbackMessage.Should().BeEmpty();
+        vm.UpdateErrorMessage.Should().Be("確認エラー");
+
+        vm.ClearUpdateErrorCommand.Execute(null);
+        vm.UpdateErrorMessage.Should().BeEmpty();
     }
 
     private sealed class TestDbScope : IAsyncDisposable

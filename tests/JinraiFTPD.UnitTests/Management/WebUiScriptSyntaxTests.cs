@@ -383,6 +383,21 @@ public sealed class WebUiScriptSyntaxTests
         combined.Should().Contain("シークレットをクリア");
         combined.Should().Contain("設定を編集");
         html.Should().Contain("変更を反映するには JinraiFTPD サーバーを再起動してください。");
+
+        // アップデート確認通知バナー: 文言明確化・閉じるボタン・画面遷移クリア
+        string componentsCss = File.ReadAllText(Path.Combine(WebUiTestAssetLoader.FindWebRootDirectory(), "css", "components.css"), Encoding.UTF8);
+        html.Should().Contain("id=\"update-feedback-text\"");
+        html.Should().Contain("id=\"btn-update-feedback-close\"");
+        html.Should().Contain("id=\"update-error-text\"");
+        html.Should().Contain("id=\"btn-update-error-close\"");
+        html.Should().Contain("aria-label=\"通知を閉じる\"");
+        componentsCss.Should().Contain(".update-notice-dismissible.hidden { display: none; }");
+        combined.Should().Contain("function clearUpdateFeedback(");
+        combined.Should().Contain("function clearUpdateError(");
+        combined.Should().Contain("function clearUpdateNotices(");
+        combined.Should().Contain("function buildManualUpdateCheckMessage(");
+        combined.Should().Contain("更新がありません。");
+        combined.Should().Contain("新しいバージョン（v");
     }
 
     /// <summary>

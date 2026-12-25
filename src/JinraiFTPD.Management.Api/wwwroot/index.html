@@ -2809,8 +2809,14 @@
             <h3 style="margin:0;">アップデート確認</h3>
             <button id="btn-update-check-now" type="button" class="primary" onclick="runManualUpdateCheck()">今すぐ確認</button>
           </div>
-          <div id="update-feedback-box" class="update-feedback-box hidden" role="status"></div>
-          <div id="update-error-box" class="danger-box hidden" role="alert"></div>
+          <div id="update-feedback-box" class="update-feedback-box update-notice-dismissible hidden" role="status">
+            <span id="update-feedback-text" class="update-notice-text"></span>
+            <button id="btn-update-feedback-close" type="button" class="update-notice-close-btn" aria-label="通知を閉じる" onclick="clearUpdateFeedback()">×</button>
+          </div>
+          <div id="update-error-box" class="danger-box update-notice-dismissible hidden" role="alert">
+            <span id="update-error-text" class="update-notice-text"></span>
+            <button id="btn-update-error-close" type="button" class="update-notice-close-btn" aria-label="通知を閉じる" onclick="clearUpdateError()">×</button>
+          </div>
           <div class="update-status-grid">
             <div><span class="muted">現在バージョン:</span> <code id="update-current-ver">-</code></div>
             <div><span class="muted">最新バージョン:</span> <code id="update-latest-ver">-</code></div>
