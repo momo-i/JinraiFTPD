@@ -44,7 +44,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
   - CLI サービス管理コマンド（`service install / uninstall / start / stop / status`）および Desktop GUI からのサービス登録（UAC / `pkexec`）
-- **拡張モジュール基盤（モジュラーモノリス / v1.4.1）**
+- **拡張モジュール基盤（モジュラーモノリス / v1.4.2）**
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（カスタム Webhook 通知：FTP ログイン・アップロード・削除・マルウェア検知イベントの HMAC-SHA256 署名付きカスタム JSON Webhook 通知）
   - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
@@ -110,27 +110,27 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "1.4.1" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.4.2" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "1.4.1" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.4.2" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "1.4.1" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.4.2" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.4.1 --runtime linux-x64
+./scripts/publish.sh --version 1.4.2 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により品質チェック・自動テスト・Windows / Linux の全パッケージ生成・リリース前検証・`SHA256SUMS.txt` 生成が自動実行され、[`CHANGELOG.md`](CHANGELOG.md) から抽出したリリースノートとともに GitHub Releases へ公開されます（`v1.0.0` 以降は正式版／Stable リリースとして公開）。
 
 ```powershell
-git tag v1.4.1
-git push origin v1.4.1
+git tag v1.4.2
+git push origin v1.4.2
 ```
 
 ## 変更履歴

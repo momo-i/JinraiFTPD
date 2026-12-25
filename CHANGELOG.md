@@ -3,6 +3,14 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.4.2] - 2026-12-26
+
+### 改善（アップデート通知 / UI・UX）
+- ヘルプ＆バージョン情報画面（Web UI / Desktop UI）のリリースノート表示を、外部依存なしの安全な Markdown レンダリング（見出し・箇条書き・太字・インラインコード・安全な GitHub リンク）へ対応
+- 全画面共通のヘッダー更新通知バナーを追加し、詳細（ヘルプ画面）へのワンクリック遷移およびバックエンド定期チェック結果のフロントエンド自動反映に対応
+- アップデート通知の柔軟な抑制制御（「このバージョンをスキップ」「日数指定で後で通知（スヌーズ）」「抑制解除」）をバックエンド設定へ永続化し、Web UI / Desktop UI 間で共有可能に
+- 開発環境（`Development`）限定でアップデート通知 UI を検証できる現在バージョンシミュレーション設定（`UpdateCheck:DevelopmentSimulatedCurrentVersion`）を追加
+
 ## [1.4.1] - 2026-12-25
 
 ### 改善（UI / UX）
@@ -95,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.4.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.0...v1.3.1
