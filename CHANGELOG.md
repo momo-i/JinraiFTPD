@@ -3,6 +3,12 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.4.1] - 2026-12-25
+
+### 改善（UI / UX）
+- アップデート確認画面（Web UI / Desktop UI）の「今すぐ確認」実行後のメッセージを結果に応じて明確化（更新がない場合は「更新がありません。」、キャッシュ返却時はその旨を補足、新バージョンあり時は「新しいバージョン（vX.Y.Z）が利用可能です。」を表示）し、通知バナーの閉じる／クリア機能および画面遷移時の自動リセットを追加
+- 拡張モジュール `jinrai.notifications.webhook` の表示名を「カスタム Webhook 通知」へ変更し、サーバー設定「8. イベント通知(Webhook / メール)」とモジュール管理「カスタム Webhook 通知」を相互にワンクリックで開ける双方向ナビゲーション導線（Web UI のスムーズスクロール＆ハイライト／Desktop UI のカード強調表示）を追加
+
 ## [1.4.0] - 2026-12-25
 
 ### 追加
@@ -89,6 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.4.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.2.1...v1.3.0
