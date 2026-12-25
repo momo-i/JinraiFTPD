@@ -91,7 +91,7 @@
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">監査ログ &amp; 検証</button>
       <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">バックアップ &amp; リストア</button>
       <button data-scr="SCR-045" onclick="showScreen('SCR-045'); loadModules();">モジュール管理</button>
-      <button data-scr="SCR-050" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;">ヘルプ &amp; バージョン情報</button>
+      <button data-scr="SCR-050" class="sidebar-help-btn" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;"><span>ヘルプ &amp; バージョン情報</span><span id="nav-update-badge" class="nav-update-badge hidden" aria-label="新しいバージョンがあります">NEW</span></button>
     </nav>
     <main>
       <div id="global-maintenance-banner" class="global-maintenance-banner hidden" hidden role="status" aria-live="polite">
@@ -2626,6 +2626,47 @@
             <div><span class="muted">OS / アーキテクチャ:</span> <code id="sysinfo-os">-</code></div>
             <div><span class="muted">サーバー起動日時:</span> <strong id="sysinfo-started-at">-</strong></div>
             <div style="grid-column:1 / -1;"><span class="muted">データディレクトリ:</span> <code id="sysinfo-data-dir" style="word-break:break-all;">-</code></div>
+          </div>
+        </div>
+
+        <div class="card" id="update-check-card">
+          <div class="update-header-row">
+            <h3 style="margin:0;">アップデート確認</h3>
+            <button id="btn-update-check-now" type="button" class="primary" onclick="runManualUpdateCheck()">今すぐ確認</button>
+          </div>
+          <div id="update-feedback-box" class="update-feedback-box hidden" role="status"></div>
+          <div id="update-error-box" class="danger-box hidden" role="alert"></div>
+          <div class="update-status-grid">
+            <div><span class="muted">現在バージョン:</span> <code id="update-current-ver">-</code></div>
+            <div><span class="muted">最新バージョン:</span> <code id="update-latest-ver">-</code></div>
+            <div><span class="muted">ステータス:</span> <span id="update-status-badge" class="health-badge health-warn">未確認</span></div>
+            <div><span class="muted">最終確認日時:</span> <strong id="update-last-checked">-</strong></div>
+            <div><span class="muted">公開日時:</span> <strong id="update-published-at">-</strong></div>
+          </div>
+          <div id="update-available-banner" class="update-available-banner hidden" role="status">
+            <div class="update-available-header">
+              <strong id="update-release-title">新しいバージョンが利用可能です</strong>
+              <a id="update-release-link" class="update-release-link" href="https://github.com/momo-i/JinraiFTPD/releases" target="_blank" rel="noopener noreferrer">GitHub Releases を開く</a>
+            </div>
+            <pre id="update-release-notes" class="update-release-notes hidden"></pre>
+          </div>
+          <div class="update-settings-row">
+            <label class="update-enable-label">
+              <input id="chk-update-enabled" type="checkbox" checked onchange="saveUpdateCheckSettings()" />
+              <span>起動時・定期アップデート確認を有効にする</span>
+            </label>
+            <label class="update-interval-label">
+              <span class="muted">確認間隔:</span>
+              <select id="sel-update-interval" onchange="saveUpdateCheckSettings()">
+                <option value="1">1 時間ごと</option>
+                <option value="6">6 時間ごと</option>
+                <option value="12">12 時間ごと</option>
+                <option value="24" selected>24 時間ごと</option>
+                <option value="72">72 時間ごと</option>
+                <option value="168">168 時間ごと (7 日)</option>
+              </select>
+            </label>
+            <span id="update-settings-readonly-note" class="muted hidden">設定変更は最高管理者のみ可能です</span>
           </div>
         </div>
 

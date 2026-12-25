@@ -3,9 +3,10 @@
 // 機能概要   : システム情報・ヘルプガイド・CLI リファレンス・OSS ライセンス表示ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 
+using System.Diagnostics;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -114,6 +115,68 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty]
     private string _helpCopyFeedbackMessage = string.Empty;
 
+    /// <summary>外部 URL を開く処理（テスト用に差し替え可能）。</summary>
+    public Action<string>? OpenExternalUrl { get; set; }
+
+    /// <summary>定期アップデート確認間隔の選択肢（時間）。</summary>
+    public IReadOnlyList<int> UpdateCheckIntervalOptions { get; } = [1, 6, 12, 24, 72, 168];
+
+    [ObservableProperty]
+    private bool _hasUpdateAvailable;
+
+    [ObservableProperty]
+    private bool _isUpdateChecking;
+
+    [ObservableProperty]
+    private string _updateCurrentVersion = "-";
+
+    [ObservableProperty]
+    private string _updateLatestVersion = "-";
+
+    [ObservableProperty]
+    private string _updateStatusText = "未確認";
+
+    [ObservableProperty]
+    private string _updateStatusBadgeBackground = "#78350F";
+
+    [ObservableProperty]
+    private string _updateStatusBadgeBorder = "#F59E0B";
+
+    [ObservableProperty]
+    private string _updateStatusBadgeForeground = "#FDE68A";
+
+    [ObservableProperty]
+    private string _updateLastCheckedDisplay = "-";
+
+    [ObservableProperty]
+    private string _updatePublishedAtDisplay = "-";
+
+    [ObservableProperty]
+    private string _updateReleaseName = string.Empty;
+
+    [ObservableProperty]
+    private string _updateReleaseUrl = UpdateVersionComparer.DefaultReleasesPageUrl;
+
+    [ObservableProperty]
+    private string _updateReleaseNotesSummary = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasUpdateReleaseNotes;
+
+    [ObservableProperty]
+    private string _updateErrorMessage = string.Empty;
+
+    [ObservableProperty]
+    private string _updateFeedbackMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _updateCheckEnabled = true;
+
+    [ObservableProperty]
+    private int _updateCheckIntervalHours = UpdateCheckSettings.DefaultIntervalHours;
+
+    /// <summary>アップデート確認設定を変更できるか（SuperAdmin のみ true）。</summary>
+    public bool CanEditUpdateSettings => CanAdminister;
 
     /// <summary>
     /// [LoadSystemInfoAsync] 認証済み管理者向けに GET /api/v1/system/info を呼び出し SCR-050 表示項目を更新します。
@@ -139,8 +202,198 @@ public sealed partial class MainWindowViewModel
         SystemOsDescription = info.OsDescription;
         SystemDataDirectory = info.DataDirectory;
         SystemServerStartedAtDisplay = FormatUiDateTime(info.ServerStartedAtUtc, "yyyy/MM/dd HH:mm:ss");
+        await LoadUpdateStatusAsync(ct);
         OperationFeedback = "システム・バージョン情報を更新しました。";
     });
+
+    /// <summary>
+    /// [LoadUpdateStatusAsync] GET /api/v1/system/update-status を取得して SCR-050 およびナビゲーションバッジを更新します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    public async Task LoadUpdateStatusAsync(CancellationToken ct = default)
+    {
+        if (!IsAuthenticated)
+        {
+            ResetUpdateUiOnLogout();
+            return;
+        }
+
+        DesktopUpdateStatus? status = await _apiClient.GetUpdateStatusAsync(ct);
+        if (status is null)
+        {
+            return;
+        }
+
+        ApplyUpdateStatus(status);
+    }
+
+    /// <summary>
+    /// [CheckForUpdatesNowAsync] POST /api/v1/system/update-check を呼び出して手動で最新バージョンを確認します。
+    /// </summary>
+    [RelayCommand]
+    public async Task CheckForUpdatesNowAsync()
+    {
+        if (IsUpdateChecking) return;
+        IsUpdateChecking = true;
+        UpdateErrorMessage = string.Empty;
+        UpdateFeedbackMessage = string.Empty;
+        try
+        {
+            DesktopUpdateStatus? status = await _apiClient.TriggerUpdateCheckAsync();
+            if (status is null)
+            {
+                UpdateErrorMessage = _apiClient.LastErrorMessage ?? "アップデート確認に失敗しました。";
+                OperationFeedback = UpdateErrorMessage;
+                return;
+            }
+
+            ApplyUpdateStatus(status);
+            if (string.IsNullOrWhiteSpace(status.LastError))
+            {
+                UpdateFeedbackMessage = status.UpdateAvailable
+                    ? $"新しいバージョン v{status.LatestVersion} が見つかりました。"
+                    : (!status.Enabled ? "アップデート確認は無効に設定されています。" : "アップデート確認を完了しました。");
+                OperationFeedback = UpdateFeedbackMessage;
+            }
+        }
+        finally
+        {
+            IsUpdateChecking = false;
+        }
+    }
+
+    /// <summary>
+    /// [SaveUpdateSettingsAsync] 自動確認 ON/OFF および確認間隔を PUT /api/v1/system/update-settings へ保存します。
+    /// </summary>
+    [RelayCommand]
+    public async Task SaveUpdateSettingsAsync()
+    {
+        if (IsUpdateChecking || !CanAdminister) return;
+        IsUpdateChecking = true;
+        UpdateErrorMessage = string.Empty;
+        UpdateFeedbackMessage = string.Empty;
+        try
+        {
+            DesktopUpdateStatus? status = await _apiClient.SaveUpdateCheckSettingsAsync(
+                UpdateCheckEnabled,
+                UpdateCheckIntervalHours);
+            if (status is null)
+            {
+                UpdateErrorMessage = _apiClient.LastErrorMessage ?? "アップデート確認設定の保存に失敗しました。";
+                OperationFeedback = UpdateErrorMessage;
+                return;
+            }
+
+            ApplyUpdateStatus(status);
+            UpdateFeedbackMessage = status.Enabled
+                ? $"定期アップデート確認を有効にしました(間隔: {status.CheckIntervalHours} 時間ごと)。"
+                : "起動時・定期アップデート確認を無効にしました。";
+            OperationFeedback = UpdateFeedbackMessage;
+        }
+        finally
+        {
+            IsUpdateChecking = false;
+        }
+    }
+
+    /// <summary>
+    /// [OpenReleasePage] 検証済みの GitHub Releases URL を既定ブラウザで開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenReleasePage()
+    {
+        string safeUrl = UpdateVersionComparer.SanitizeReleaseUrl(UpdateReleaseUrl);
+        if (OpenExternalUrl is not null)
+        {
+            OpenExternalUrl(safeUrl);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(safeUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            UpdateErrorMessage = $"ブラウザの起動に失敗しました: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// [ApplyUpdateStatus] 取得したアップデート状態 DTO を ViewModel プロパティへ反映します。
+    /// </summary>
+    /// <param name="status">API から取得した状態 DTO。</param>
+    public void ApplyUpdateStatus(DesktopUpdateStatus status)
+    {
+        OnPropertyChanged(nameof(CanEditUpdateSettings));
+        UpdateCurrentVersion = string.IsNullOrWhiteSpace(status.CurrentVersion) ? "-" : $"v{status.CurrentVersion}";
+        UpdateLatestVersion = string.IsNullOrWhiteSpace(status.LatestVersion) ? "-" : $"v{status.LatestVersion}";
+        UpdateLastCheckedDisplay = status.LastCheckedAtUtc.HasValue
+            ? FormatUiDateTime(status.LastCheckedAtUtc.Value, "yyyy/MM/dd HH:mm:ss")
+            : "-";
+        UpdatePublishedAtDisplay = status.PublishedAtUtc.HasValue
+            ? FormatUiDateTime(status.PublishedAtUtc.Value, "yyyy/MM/dd HH:mm:ss")
+            : "-";
+        HasUpdateAvailable = status.UpdateAvailable;
+        UpdateReleaseName = string.IsNullOrWhiteSpace(status.ReleaseName)
+            ? (string.IsNullOrWhiteSpace(status.LatestVersion) ? string.Empty : $"v{status.LatestVersion}")
+            : status.ReleaseName;
+        UpdateReleaseUrl = UpdateVersionComparer.SanitizeReleaseUrl(status.ReleaseUrl);
+        UpdateReleaseNotesSummary = status.ReleaseNotesSummary?.Trim() ?? string.Empty;
+        HasUpdateReleaseNotes = UpdateReleaseNotesSummary.Length > 0;
+        UpdateCheckEnabled = status.Enabled;
+        UpdateCheckIntervalHours = status.CheckIntervalHours is >= UpdateCheckSettings.MinIntervalHours and <= UpdateCheckSettings.MaxIntervalHours
+            ? status.CheckIntervalHours
+            : UpdateCheckSettings.DefaultIntervalHours;
+        UpdateErrorMessage = status.LastError ?? string.Empty;
+
+        if (status.Status == UpdateCheckStatuses.UpdateAvailable || status.UpdateAvailable)
+        {
+            UpdateStatusText = "新バージョンあり";
+            UpdateStatusBadgeBackground = "#78350F";
+            UpdateStatusBadgeBorder = "#F59E0B";
+            UpdateStatusBadgeForeground = "#FDE68A";
+        }
+        else if (status.Status == UpdateCheckStatuses.UpToDate)
+        {
+            UpdateStatusText = "最新です";
+            UpdateStatusBadgeBackground = "#064E3B";
+            UpdateStatusBadgeBorder = "#22C55E";
+            UpdateStatusBadgeForeground = "#BBF7D0";
+        }
+        else if (status.Status == UpdateCheckStatuses.Disabled || !status.Enabled)
+        {
+            UpdateStatusText = "無効";
+            UpdateStatusBadgeBackground = "#334155";
+            UpdateStatusBadgeBorder = "#64748B";
+            UpdateStatusBadgeForeground = "#E2E8F0";
+        }
+        else if (status.Status == UpdateCheckStatuses.Error)
+        {
+            UpdateStatusText = "確認エラー";
+            UpdateStatusBadgeBackground = "#7F1D1D";
+            UpdateStatusBadgeBorder = "#EF4444";
+            UpdateStatusBadgeForeground = "#FECACA";
+        }
+        else
+        {
+            UpdateStatusText = "未確認";
+            UpdateStatusBadgeBackground = "#78350F";
+            UpdateStatusBadgeBorder = "#F59E0B";
+            UpdateStatusBadgeForeground = "#FDE68A";
+        }
+    }
+
+    /// <summary>
+    /// [ResetUpdateUiOnLogout] ログアウト・セッション失効・切断時にアップデート通知バッジおよび一時表示を初期化します。
+    /// </summary>
+    private void ResetUpdateUiOnLogout()
+    {
+        HasUpdateAvailable = false;
+        UpdateErrorMessage = string.Empty;
+        UpdateFeedbackMessage = string.Empty;
+    }
 
     /// <summary>
     /// [BuildEnvironmentInfoCopyText] 不具合報告や調査用に貼り付けやすい整形済み環境情報テキストを生成します。

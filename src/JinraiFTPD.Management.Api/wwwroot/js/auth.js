@@ -3,7 +3,7 @@
  * @description 認証・ログアウト・Passkey (WebAuthn)・初回セットアップウィザード・画面ルーティング・設定サブメニュー制御
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-22
+ * @updated 2026-12-25
  */
 
 /**
@@ -103,6 +103,7 @@ function handleSessionExpired(reason = 'セッションが終了しました。�
   toggleDashboardAuto();
   stopTrafficAuto();
   resetMaintenanceUiOnLogout();
+  if (typeof syncUpdateNavBadge === 'function') syncUpdateNavBadge(null);
   updateSidebar();
   showScreen('SCR-003');
   showLoginNotice(reason);
@@ -132,6 +133,7 @@ async function doLogout() {
   toggleDashboardAuto();
   stopTrafficAuto();
   resetMaintenanceUiOnLogout();
+  if (typeof syncUpdateNavBadge === 'function') syncUpdateNavBadge(null);
   updateSidebar();
   showScreen('SCR-003');
   void refreshBootstrapPasskeyFlag();
@@ -829,6 +831,7 @@ function setAuth(u, r) {
     toggleDashboardAuto();
     loadTrafficHistory();
     toggleTrafficAuto();
+    if (typeof loadUpdateStatus === 'function') void loadUpdateStatus({ silent: true });
   });
 }
 

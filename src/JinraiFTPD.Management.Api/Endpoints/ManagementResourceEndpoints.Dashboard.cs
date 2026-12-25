@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード・システム状態・トラフィック統計・テレメトリ WebSocket・セッション/転送制御エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 using System.Net;
 using System.Net.NetworkInformation;
@@ -21,6 +21,7 @@ using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;
 using JinraiFTPD.Management.Api.Models;
+using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
 
 namespace JinraiFTPD.Management.Api.Endpoints;
@@ -74,6 +75,64 @@ public static partial class ManagementResourceEndpoints
             ManagementHostRuntimeInfo? runtimeInfo = http.RequestServices.GetService<ManagementHostRuntimeInfo>();
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
+        });
+
+        group.MapGet("/system/update-status", async (
+            HttpContext http,
+            UpdateCheckService updateCheckService,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(await updateCheckService.GetStatusAsync(ct));
+        });
+
+        group.MapPost("/system/update-check", async (
+            HttpContext http,
+            UpdateCheckService updateCheckService,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(await updateCheckService.CheckForUpdatesAsync(isManual: true, ct));
+        });
+
+        group.MapPut("/system/update-settings", async (
+            UpdateCheckSettingsRequest req,
+            HttpContext http,
+            UpdateCheckService updateCheckService,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            if (req.CheckIntervalHours is < UpdateCheckSettings.MinIntervalHours or > UpdateCheckSettings.MaxIntervalHours)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"確認間隔は {UpdateCheckSettings.MinIntervalHours}〜{UpdateCheckSettings.MaxIntervalHours} 時間の範囲で指定してください。",
+                });
+            }
+
+            UpdateStatusResponse updated = await updateCheckService.UpdateSettingsAsync(req.Enabled, req.CheckIntervalHours, ct);
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    ActorType: "Admin",
+                    ActorId: GetActorId(http),
+                    SourceIp: ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress),
+                    Action: "UPDATE_CHECK_SETTINGS_UPDATED",
+                    TargetResource: UpdateCheckSettings.SettingsKey,
+                    Result: "Success",
+                    DetailJson: JsonSerializer.Serialize(new
+                    {
+                        enabled = updated.Enabled,
+                        checkIntervalHours = updated.CheckIntervalHours,
+                    })),
+                ct);
+            return Results.Ok(updated);
         });
 
         group.MapGet("/dashboard/snapshot", async (long? sinceLogId, string? minLevel, HttpContext http, JinraiFtpdDbContext db, CancellationToken ct) =>

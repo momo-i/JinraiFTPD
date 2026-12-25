@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -351,6 +351,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RefreshNavigationItems();
         NavigateToScreenId("SCR-010");
         _ = LoadDisplayTimeZonePreferenceAsync();
+        _ = LoadUpdateStatusAsync();
         UpdateDashboardPollingLoop();
         UpdateHealthPollingLoop();
     }
@@ -477,6 +478,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
         ResetMaintenanceUiOnLogout();
+        ResetUpdateUiOnLogout();
         IsAuthenticated = false;
         IsServerConnected = true;
         IsConnectionLost = false;
@@ -696,6 +698,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
         ResetMaintenanceUiOnLogout();
+        ResetUpdateUiOnLogout();
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
         LoginNoticeMessage = string.Empty;
@@ -877,6 +880,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
         ResetMaintenanceUiOnLogout();
+        ResetUpdateUiOnLogout();
         LoginPassword = string.Empty;
         LoginTotpCode = string.Empty;
         LoginNoticeMessage = string.Empty;

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Text.Json;
@@ -1710,6 +1710,32 @@ public sealed record ModuleConfigurationUpdateResponse(
     bool RestartRequired,
     IReadOnlyDictionary<string, object?>? ConfiguredSettings,
     string Message);
+
+/// <summary>
+/// [UpdateStatusResponse] アップデート確認状態スナップショット（<c>GET /api/v1/system/update-status</c> / <c>POST /api/v1/system/update-check</c> / <c>PUT /api/v1/system/update-settings</c>）の応答 DTO です。
+/// </summary>
+public sealed record UpdateStatusResponse(
+    string CurrentVersion,
+    string? LatestVersion,
+    bool UpdateAvailable,
+    string? ReleaseName,
+    string ReleaseUrl,
+    string? ReleaseNotesSummary,
+    DateTimeOffset? PublishedAtUtc,
+    DateTimeOffset? LastCheckedAtUtc,
+    bool Enabled,
+    int CheckIntervalHours,
+    string Status,
+    string? LastError);
+
+/// <summary>
+/// [UpdateCheckSettingsRequest] アップデート確認設定更新（<c>PUT /api/v1/system/update-settings</c>）のリクエスト DTO です。
+/// </summary>
+/// <param name="Enabled">起動時・定期アップデート確認を有効化する場合は <see langword="true"/>。</param>
+/// <param name="CheckIntervalHours">定期確認間隔（1〜168 時間）。</param>
+public sealed record UpdateCheckSettingsRequest(
+    bool Enabled,
+    int CheckIntervalHours);
 
 
 

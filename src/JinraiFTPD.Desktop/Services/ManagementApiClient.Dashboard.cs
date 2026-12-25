@@ -3,7 +3,7 @@
 // 機能概要   : ヘルスチェック・システム状態/情報・ダッシュボード・トラフィック履歴・WebSocket テレメトリ・セッション/転送制御 API
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Net;
@@ -78,6 +78,40 @@ public sealed partial class ManagementApiClient
         SendJsonAsync<DesktopSystemInfo>(
             HttpMethod.Get,
             "/api/v1/system/info",
+            ct: ct);
+
+    /// <summary>
+    /// [GetUpdateStatusAsync] 現在のアップデート確認状態（GET /api/v1/system/update-status）を取得します。
+    /// </summary>
+    public Task<DesktopUpdateStatus?> GetUpdateStatusAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopUpdateStatus>(
+            HttpMethod.Get,
+            "/api/v1/system/update-status",
+            fallbackError: "アップデート情報の取得に失敗しました。",
+            ct: ct);
+
+    /// <summary>
+    /// [TriggerUpdateCheckAsync] 手動アップデート確認（POST /api/v1/system/update-check）を実行します。
+    /// </summary>
+    public Task<DesktopUpdateStatus?> TriggerUpdateCheckAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopUpdateStatus>(
+            HttpMethod.Post,
+            "/api/v1/system/update-check",
+            fallbackError: "アップデート確認の実行に失敗しました。",
+            ct: ct);
+
+    /// <summary>
+    /// [SaveUpdateCheckSettingsAsync] アップデート確認設定（PUT /api/v1/system/update-settings）を保存します。
+    /// </summary>
+    public Task<DesktopUpdateStatus?> SaveUpdateCheckSettingsAsync(
+        bool enabled,
+        int checkIntervalHours,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopUpdateStatus>(
+            HttpMethod.Put,
+            "/api/v1/system/update-settings",
+            requestBody: new DesktopUpdateCheckSettingsRequest(enabled, checkIntervalHours),
+            fallbackError: "アップデート確認設定の保存に失敗しました。",
             ct: ct);
 
     /// <summary>

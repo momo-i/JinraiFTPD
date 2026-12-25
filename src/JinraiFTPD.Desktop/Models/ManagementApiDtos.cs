@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する認証・システム・ユーザー・VFS・設定・監査ログ・モジュール DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Text.Json;
@@ -283,6 +283,30 @@ public sealed record DesktopSystemInfo(
     string OsDescription,
     string DataDirectory,
     DateTimeOffset ServerStartedAtUtc);
+
+/// <summary>
+/// アップデート確認 API（GET /api/v1/system/update-status / POST update-check / PUT update-settings）の応答を表すレコードです。
+/// </summary>
+public sealed record DesktopUpdateStatus(
+    string CurrentVersion,
+    string? LatestVersion,
+    bool UpdateAvailable,
+    string? ReleaseName,
+    string ReleaseUrl,
+    string? ReleaseNotesSummary,
+    DateTimeOffset? PublishedAtUtc,
+    DateTimeOffset? LastCheckedAtUtc,
+    bool Enabled,
+    int CheckIntervalHours,
+    string Status,
+    string? LastError);
+
+/// <summary>
+/// アップデート確認設定更新 API（PUT /api/v1/system/update-settings）のリクエストを表すレコードです。
+/// </summary>
+public sealed record DesktopUpdateCheckSettingsRequest(
+    bool Enabled,
+    int CheckIntervalHours);
 
 /// <summary>
 /// サーバー側ドライブまたはサブディレクトリの単一参照エントリを表すレコードです。

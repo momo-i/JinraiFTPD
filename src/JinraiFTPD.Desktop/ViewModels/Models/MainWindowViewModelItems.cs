@@ -3,7 +3,7 @@
 // 機能概要   : MainWindowViewModel が使用する公開レコード・グリッド行アイテム・選択肢モデル定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using JinraiFTPD.Desktop.Services;
@@ -21,6 +21,7 @@ namespace JinraiFTPD.Desktop.ViewModels;
 public sealed record ScreenNavigationItem(string ScreenId, string Title)
 {
     public bool IsSettingsItem => string.Equals(ScreenId, "SCR-040", StringComparison.Ordinal);
+    public bool IsHelpItem => string.Equals(ScreenId, "SCR-050", StringComparison.Ordinal);
 }
 
 /// <summary>

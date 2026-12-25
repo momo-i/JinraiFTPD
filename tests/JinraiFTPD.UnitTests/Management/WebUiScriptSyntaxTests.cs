@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-22
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Diagnostics;
@@ -240,7 +240,8 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain(">監査ログ &amp; 検証</button>");
         html.Should().Contain(">監査ログ &amp; 検証</h2>");
         html.Should().NotContain("SCR-043 監査ログ &amp; 検証");
-        html.Should().Contain(">ヘルプ &amp; バージョン情報</button>");
+        html.Should().Contain("<span>ヘルプ &amp; バージョン情報</span><span id=\"nav-update-badge\"");
+        html.Should().Contain("id=\"update-check-card\"");
         html.Should().Contain(">ヘルプ &amp; バージョン情報</h2>");
         html.Should().NotContain("SCR-050 ヘルプ &amp; バージョン情報");
         html.Should().Contain("data-scr=\"SCR-044\"");

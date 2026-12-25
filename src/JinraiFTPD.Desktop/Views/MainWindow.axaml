@@ -61,15 +61,29 @@
                           HorizontalContentAlignment="Left"
                           Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
                           CommandParameter="{Binding}" />
-                  <Button Grid.Column="1"
-                          Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SettingsSubmenuChevron}"
-                          Width="28"
-                          Padding="0"
-                          HorizontalContentAlignment="Center"
-                          VerticalContentAlignment="Center"
-                          IsVisible="{Binding IsSettingsItem}"
-                          ToolTip.Tip="サーバー設定のセクション一覧を展開 / 折りたたみ"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleSettingsSubmenuCommand}" />
+                  <Panel Grid.Column="1">
+                    <Button Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SettingsSubmenuChevron}"
+                            Width="28"
+                            Padding="0"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            IsVisible="{Binding IsSettingsItem}"
+                            ToolTip.Tip="サーバー設定のセクション一覧を展開 / 折りたたみ"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleSettingsSubmenuCommand}" />
+                    <Border IsVisible="{Binding IsHelpItem}"
+                            Background="Transparent"
+                            VerticalAlignment="Center">
+                      <Border IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).HasUpdateAvailable}"
+                              Background="#0284C7"
+                              BorderBrush="#38BDF8"
+                              BorderThickness="1"
+                              CornerRadius="999"
+                              Padding="6,1"
+                              ToolTip.Tip="新しいバージョンが利用可能です">
+                        <TextBlock Text="NEW" FontSize="10" FontWeight="Bold" Foreground="#F8FAFC" />
+                      </Border>
+                    </Border>
+                  </Panel>
                 </Grid>
                 <Border IsVisible="{Binding IsSettingsItem}"
                         Margin="10,2,0,2"
@@ -4986,6 +5000,84 @@
                   <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding SystemDataDirectory}" FontFamily="Consolas" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
                 </Grid>
               </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- 1.5. アップデート確認カード -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="アップデート確認" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="今すぐ確認" Command="{Binding CheckForUpdatesNowCommand}" IsEnabled="{Binding !IsUpdateChecking}" />
+              </Grid>
+
+              <Border Background="#062E24" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding UpdateFeedbackMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding UpdateFeedbackMessage}" Foreground="#86EFAC" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding UpdateErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding UpdateErrorMessage}" Foreground="#FECACA" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+                <Grid ColumnDefinitions="160,*,160,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="現在バージョン:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding UpdateCurrentVersion}" FontFamily="Consolas" Foreground="#E2E8F0" />
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="最新バージョン:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding UpdateLatestVersion}" FontFamily="Consolas" Foreground="#38BDF8" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="ステータス:" Foreground="#94A3B8" VerticalAlignment="Center" />
+                  <Border Grid.Row="1" Grid.Column="1"
+                          HorizontalAlignment="Left"
+                          Background="{Binding UpdateStatusBadgeBackground}"
+                          BorderBrush="{Binding UpdateStatusBadgeBorder}"
+                          BorderThickness="1"
+                          CornerRadius="999"
+                          Padding="8,2">
+                    <TextBlock Text="{Binding UpdateStatusText}" Foreground="{Binding UpdateStatusBadgeForeground}" FontSize="12" FontWeight="SemiBold" />
+                  </Border>
+                  <TextBlock Grid.Row="1" Grid.Column="2" Text="最終確認日時:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding UpdateLastCheckedDisplay}" FontWeight="SemiBold" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="公開日時:" Foreground="#94A3B8" />
+                  <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding UpdatePublishedAtDisplay}" Foreground="#CBD5E1" />
+                </Grid>
+              </Border>
+
+              <Border Background="#082F49" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" IsVisible="{Binding HasUpdateAvailable}">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" Text="{Binding UpdateReleaseName, StringFormat='新しいバージョンが利用可能です ({0})'}" Foreground="#E0F2FE" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Button Grid.Column="1" Content="リリースページを開く" Command="{Binding OpenReleasePageCommand}" />
+                  </Grid>
+                  <TextBox Text="{Binding UpdateReleaseNotesSummary}"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           TextWrapping="Wrap"
+                           MaxHeight="180"
+                           FontFamily="Consolas"
+                           FontSize="12"
+                           IsVisible="{Binding HasUpdateReleaseNotes}" />
+                </StackPanel>
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <CheckBox Content="起動時・定期アップデート確認を有効にする"
+                          IsChecked="{Binding UpdateCheckEnabled}"
+                          IsEnabled="{Binding CanEditUpdateSettings}" />
+                <TextBlock Text="確認間隔(時間):" Foreground="#94A3B8" VerticalAlignment="Center" />
+                <ComboBox Width="90"
+                          ItemsSource="{Binding UpdateCheckIntervalOptions}"
+                          SelectedItem="{Binding UpdateCheckIntervalHours}"
+                          IsEnabled="{Binding CanEditUpdateSettings}" />
+                <Button Content="設定を保存"
+                        Command="{Binding SaveUpdateSettingsCommand}"
+                        IsEnabled="{Binding CanEditUpdateSettings}" />
+                <TextBlock Text="設定変更は最高管理者のみ可能です"
+                           Foreground="#94A3B8"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding !CanEditUpdateSettings}" />
+              </StackPanel>
             </StackPanel>
           </Border>
 
