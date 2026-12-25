@@ -112,3 +112,10 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .retention-badge-zip { background: rgba(2,132,199,0.22); border: 1px solid #38bdf8; color: #bae6fd; }
 .retention-preview-panel { margin-top: 12px; padding: 12px; border: 1px solid #38bdf8; border-radius: 6px; background: rgba(8,47,73,0.28); }
 
+/* イベント通知 <-> カスタム Webhook 通知 双方向導線 */
+.webhook-crosslink-box { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: rgba(15,23,42,0.55); display: flex; flex-direction: column; gap: 8px; }
+.webhook-crosslink-text { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted, #94a3b8); overflow-wrap: anywhere; }
+.webhook-crosslink-btn { align-self: flex-start; margin: 0; white-space: normal; text-align: left; }
+.module-card.module-card-highlight { border-color: #38bdf8 !important; box-shadow: 0 0 0 2px rgba(56,189,248,0.45), 0 0 18px rgba(56,189,248,0.22); transition: box-shadow 0.25s ease, border-color 0.25s ease; }
+.module-card:focus { outline: none; }
+

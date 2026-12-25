@@ -46,7 +46,7 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
 - **Extension Module Platform (Modular Monolith / v1.4.0)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
-  - Reference official module `JinraiFTPD.Module.Notifications` (HMAC-SHA256 signed JSON Webhooks for FTP login, upload, and delete events)
+  - Reference official module `JinraiFTPD.Module.Notifications` (Custom Webhook Notification: HMAC-SHA256 signed custom JSON Webhooks for FTP login, upload, delete, and malware detection events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
   - Storage extension module `JinraiFTPD.Module.Storage.S3` (S3-compatible object storage mounts for Amazon S3 / MinIO / Cloudflare R2 with AWS SigV4 signing, multipart upload, and module-level default credential inheritance)
   - Authentication extension module `JinraiFTPD.Module.Auth.Ldap` (pure .NET 10 LDAP v3 client with zero `libldap` dependency, LDAPS / StartTLS, Search+Bind / Direct Bind, group mapping with `RequiredGroups` enforcement, and configuration & health check in management consoles)

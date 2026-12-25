@@ -59,6 +59,16 @@ document.addEventListener('click', () => hideDashContextMenu());
 
 initMobileNavigation();
 
+(function bindWebhookCrossLinks() {
+  const gotoCustomBtn = document.getElementById('btn-goto-custom-webhook-module');
+  if (!gotoCustomBtn) return;
+  gotoCustomBtn.addEventListener('click', () => {
+    if (typeof navigateToModuleCard === 'function') {
+      void navigateToModuleCard('jinrai.notifications.webhook');
+    }
+  });
+})();
+
 (function initSettingsScrollSpy() {
   const mainEl = document.querySelector('main');
   if (!mainEl) return;

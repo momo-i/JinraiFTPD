@@ -1541,6 +1541,10 @@
                 <button id="btn-test-webhook" type="button" class="small" style="padding:6px 12px;" onclick="sendTestWebhookNotification()">Webhook テスト送信</button>
               </div>
               <div id="s-notify-wh-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
+              <div class="webhook-crosslink-box">
+                <p class="webhook-crosslink-text">HMAC-SHA256 署名付き JSON 送信や FTP イベント個別指定など、高度なカスタム Webhook 連携を利用したい場合は、モジュール管理の「カスタム Webhook 通知」を使用してください。</p>
+                <button id="btn-goto-custom-webhook-module" type="button" class="small webhook-crosslink-btn">カスタム Webhook 通知（モジュール管理）を開く</button>
+              </div>
             </div>
 
             <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:#0b1220;">

@@ -10,6 +10,7 @@ let modulesLoading = false;
 let clamAvHealthTesting = false;
 let ldapHealthTesting = false;
 let moduleConfigSaving = false;
+let moduleCardHighlightTimer = null;
 
 /**
  * [createModuleEditPanelElement] モジュール有効化トグルおよび設定編集(または閲覧専用)フォーム要素を構築します。
@@ -301,6 +302,8 @@ function renderModulesList(modules) {
   for (const mod of list) {
     const card = document.createElement('div');
     card.className = 'card module-card';
+    card.dataset.moduleId = String(mod?.id || '').toLowerCase();
+    card.tabIndex = -1;
     card.style.marginBottom = '0';
     card.style.background = '#0f172a';
     card.style.border = '1px solid #334155';
@@ -406,6 +409,29 @@ function renderModulesList(modules) {
       descEl.style.color = '#e2e8f0';
       descEl.textContent = String(mod.description);
       card.appendChild(descEl);
+    }
+
+    if (String(mod?.id || '').toLowerCase() === 'jinrai.notifications.webhook') {
+      const linkBox = document.createElement('div');
+      linkBox.className = 'webhook-crosslink-box';
+
+      const linkText = document.createElement('p');
+      linkText.className = 'webhook-crosslink-text';
+      linkText.textContent = 'Discord やメール等の一般的なイベント通知は、サーバー設定の「イベント通知(Webhook / メール)」から設定できます。';
+      linkBox.appendChild(linkText);
+
+      const linkBtn = document.createElement('button');
+      linkBtn.id = 'btn-goto-settings-event-notifications';
+      linkBtn.type = 'button';
+      linkBtn.className = 'small webhook-crosslink-btn';
+      linkBtn.textContent = 'イベント通知設定（サーバー設定）を開く';
+      linkBtn.addEventListener('click', () => {
+        if (typeof jumpToSettingsSection === 'function') {
+          jumpToSettingsSection('scr040-sec-8');
+        }
+      });
+      linkBox.appendChild(linkBtn);
+      card.appendChild(linkBox);
     }
 
     if (Array.isArray(mod?.dependencies) && mod.dependencies.length > 0) {
@@ -686,12 +712,59 @@ async function testLdapHealth(buttonEl, resultEl) {
 }
 
 /**
- * [loadModules] サーバーの GET /api/v1/modules エンドポイントからモジュール一覧を取得して表示します。
- * @param {{ manualRefresh?: boolean, feedbackMessage?: string }} [options] - 手動再読み込みまたは保存完了メッセージオプション
+ * [focusAndHighlightModuleCard] 指定モジュール ID のカードへスムーズスクロールし、短時間ハイライトおよびフォーカスします。
+ * @param {string} moduleId - 対象モジュール ID
+ * @returns {void} なし
+ */
+function focusAndHighlightModuleCard(moduleId) {
+  const normalized = String(moduleId || '').trim().toLowerCase();
+  if (!normalized) return;
+
+  const cards = Array.from(document.querySelectorAll('#modules-list-container .module-card'));
+  cards.forEach(c => c.classList.remove('module-card-highlight'));
+  const target = cards.find(c => c.dataset.moduleId === normalized);
+  if (!target) return;
+
+  if (moduleCardHighlightTimer) {
+    clearTimeout(moduleCardHighlightTimer);
+    moduleCardHighlightTimer = null;
+  }
+
+  target.classList.add('module-card-highlight');
+  if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  if (typeof target.focus === 'function') {
+    target.focus({ preventScroll: true });
+  }
+
+  moduleCardHighlightTimer = setTimeout(() => {
+    target.classList.remove('module-card-highlight');
+    moduleCardHighlightTimer = null;
+  }, 2600);
+}
+
+/**
+ * [navigateToModuleCard] モジュール管理画面（SCR-045）へ遷移し、一覧描画完了後に対象モジュールカードへスクロール・強調表示します。
+ * @param {string} moduleId - 対象モジュール ID
  * @returns {Promise<void>} 完了時に解決する Promise
  */
+async function navigateToModuleCard(moduleId) {
+  if (!isServerConnected) return;
+  showScreen('SCR-045');
+  const startedLoad = await loadModules({ focusModuleId: moduleId });
+  if (!startedLoad) {
+    requestAnimationFrame(() => focusAndHighlightModuleCard(moduleId));
+  }
+}
+
+/**
+ * [loadModules] サーバーの GET /api/v1/modules エンドポイントからモジュール一覧を取得して表示します。
+ * @param {{ manualRefresh?: boolean, feedbackMessage?: string, focusModuleId?: string }} [options] - 手動再読み込み・保存完了・強調表示対象オプション
+ * @returns {Promise<boolean>} 読み込み処理を実行した場合は true、他処理実行中でスキップした場合は false
+ */
 async function loadModules(options = {}) {
-  if (modulesLoading || clamAvHealthTesting || ldapHealthTesting || moduleConfigSaving) return;
+  if (modulesLoading || clamAvHealthTesting || ldapHealthTesting || moduleConfigSaving) return false;
   modulesLoading = true;
 
   const btn = document.getElementById('btn-modules-reload');
@@ -718,20 +791,25 @@ async function loadModules(options = {}) {
       if (summaryEl) summaryEl.textContent = '';
       const errs = extractApiErrorList(r);
       renderInlineErrorBox('modules-error-box', errs.length > 0 ? errs : ['モジュール一覧の取得に失敗しました。']);
-      return;
+      return true;
     }
 
     if (typeof hideModuleHelpTooltip === 'function') hideModuleHelpTooltip();
     renderModulesList(r.data);
+    if (options.focusModuleId) {
+      requestAnimationFrame(() => focusAndHighlightModuleCard(options.focusModuleId));
+    }
     if (options.feedbackMessage) {
       renderInlineFeedbackBox('modules-feedback-box', options.feedbackMessage);
     } else if (options.manualRefresh) {
       renderInlineFeedbackBox('modules-feedback-box', `モジュール一覧を更新しました(${r.data.length} 件)`);
     }
+    return true;
   } catch (err) {
     if (container) container.replaceChildren();
     if (summaryEl) summaryEl.textContent = '';
     renderInlineErrorBox('modules-error-box', [err?.message || 'モジュール一覧の取得中に通信エラーが発生しました。']);
+    return true;
   } finally {
     modulesLoading = false;
     loadingEl?.classList.add('hidden');

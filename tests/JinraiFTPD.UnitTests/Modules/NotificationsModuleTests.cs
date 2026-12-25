@@ -1,9 +1,9 @@
 // ============================================================================
 // ファイル名 : NotificationsModuleTests.cs
-// 機能概要   : JinraiFTPD.Module.Notifications（Webhook 通知モジュール）の疎結合・設定検証・HMAC署名・フック連携テスト
+// 機能概要   : JinraiFTPD.Module.Notifications（カスタム Webhook 通知モジュール）の疎結合・設定検証・HMAC署名・フック連携テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Net;
@@ -43,10 +43,19 @@ public sealed class NotificationsModuleTests
         var module = new NotificationsModule();
 
         module.Manifest.Id.Should().Be("jinrai.notifications.webhook");
-        module.Manifest.Name.Should().Be("Webhook 通知");
+        module.Manifest.Name.Should().Be("カスタム Webhook 通知");
+        module.Manifest.Description.Should().Contain("HMAC-SHA256");
+        module.Manifest.Description.Should().Contain("マルウェア検知");
         module.Manifest.Category.Should().Be("Notification");
         module.Manifest.DefaultEnabled.Should().BeFalse();
         module.Manifest.Version.Should().Be(expectedVersion);
+
+        var channel = new WebhookNotificationChannel(
+            new WebhookNotificationOptions { WebhookUrl = "https://hooks.example.com/hook" },
+            new SingleHandlerHttpClientFactory(new RecordingHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK))),
+            NullLogger<WebhookNotificationChannel>.Instance);
+        channel.ChannelId.Should().Be("jinrai.notifications.webhook");
+        channel.DisplayName.Should().Be("カスタム Webhook 通知");
     }
 
     /// <summary>

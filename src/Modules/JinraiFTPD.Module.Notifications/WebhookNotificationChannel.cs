@@ -1,9 +1,9 @@
 // ============================================================================
 // ファイル名 : WebhookNotificationChannel.cs
-// 機能概要   : HMAC-SHA256 署名付与および安全ログ対応の Webhook 通知チャネル実装
+// 機能概要   : HMAC-SHA256 署名付与および安全ログ対応のカスタム Webhook 通知チャネル実装
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Net.Http.Headers;
@@ -68,7 +68,7 @@ public sealed class WebhookNotificationChannel : INotificationChannel
     /// <summary>
     /// [DisplayName] 管理 UI 等へ表示するチャネル名を取得します。
     /// </summary>
-    public string DisplayName => "Webhook 通知";
+    public string DisplayName => "カスタム Webhook 通知";
 
     /// <summary>
     /// [ComputeHmacSha256Signature] UTF-8 リクエストボディに対する <c>sha256=&lt;hex&gt;</c> 形式の HMAC-SHA256 署名を生成します。

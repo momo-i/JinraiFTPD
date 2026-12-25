@@ -50,7 +50,7 @@ public sealed class ModuleManagementApiAndDesktopTests
         registry.Upsert(new JinraiModuleStatus(
             new JinraiModuleManifest(
                 Id: "jinrai.notifications.webhook",
-                Name: "Webhook 通知",
+                Name: "カスタム Webhook 通知",
                 Version: "1.0.0",
                 Category: "Notification",
                 Description: "Webhook 送信モジュール",
@@ -121,7 +121,7 @@ public sealed class ModuleManagementApiAndDesktopTests
                 list!.Should().HaveCount(3);
 
                 list[0].Id.Should().Be("jinrai.notifications.webhook");
-                list[0].Name.Should().Be("Webhook 通知");
+                list[0].Name.Should().Be("カスタム Webhook 通知");
                 list[0].Version.Should().Be("1.0.0");
                 list[0].Category.Should().Be("Notification");
                 list[0].DefaultEnabled.Should().BeFalse();
@@ -316,7 +316,7 @@ public sealed class ModuleManagementApiAndDesktopTests
             [
               {
                 "id": "jinrai.notifications.webhook",
-                "name": "Webhook 通知",
+                "name": "カスタム Webhook 通知",
                 "version": "1.0.0",
                 "category": "Notification",
                 "description": "FTP イベント Webhook",
@@ -395,7 +395,7 @@ public sealed class ModuleManagementApiAndDesktopTests
                     [
                       {
                         "id": "jinrai.notifications.webhook",
-                        "name": "Webhook 通知",
+                        "name": "カスタム Webhook 通知",
                         "version": "1.0.0",
                         "category": "Notification",
                         "description": "Webhook 送信",
@@ -648,7 +648,7 @@ public sealed class ModuleManagementApiAndDesktopTests
                     [
                       {
                         "id": "jinrai.notifications.webhook",
-                        "name": "Webhook 通知",
+                        "name": "カスタム Webhook 通知",
                         "version": "1.1.0",
                         "category": "Notification",
                         "description": "Webhook",
@@ -709,7 +709,7 @@ public sealed class ModuleManagementApiAndDesktopTests
                 string respJson = $$"""
                     {
                       "id": "jinrai.notifications.webhook",
-                      "name": "Webhook 通知",
+                      "name": "カスタム Webhook 通知",
                       "version": "1.1.0",
                       "category": "Notification",
                       "description": "Webhook",
@@ -909,6 +909,91 @@ public sealed class ModuleManagementApiAndDesktopTests
         rwRow.EditLdapAllowUntrustedCertificate = true;
         rwRow.LdapAllowUntrustedCertBadgeText.Should().Be("未検証許可");
         rwRow.LdapAllowUntrustedCertBadgeBorder.Should().Be("#22C55E");
+    }
+
+    /// <summary>
+    /// [UT_MOD_DESKTOP_006_WebhookBidirectionalNavigationAndHighlight]
+    /// サーバー設定「8. イベント通知(Webhook / メール)」とモジュール管理「カスタム Webhook 通知」間の双方向ナビゲーションおよび
+    /// 対象モジュールカードの強調表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_MOD_DESKTOP_006_WebhookBidirectionalNavigationAndHighlight()
+    {
+        const string json = """
+            [
+              {
+                "id": "jinrai.notifications.webhook",
+                "name": "カスタム Webhook 通知",
+                "version": "1.4.0",
+                "category": "Notification",
+                "description": "カスタム JSON Webhook",
+                "defaultEnabled": false,
+                "dependencies": [],
+                "state": "Disabled",
+                "errorMessage": null,
+                "settings": {}
+              },
+              {
+                "id": "jinrai.security.clamav",
+                "name": "ClamAV 連携",
+                "version": "1.4.0",
+                "category": "Security",
+                "description": "ウイルススキャン",
+                "defaultEnabled": false,
+                "dependencies": [],
+                "state": "Disabled",
+                "errorMessage": null,
+                "settings": {}
+              }
+            ]
+            """;
+
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            if (req.RequestUri?.AbsolutePath == "/api/v1/modules")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var client = new ManagementApiClient(http);
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+        };
+        vm.ApplyAuthenticatedSession("super1", "SuperAdmin");
+
+        string? scrolledSection = null;
+        vm.ScrollToSettingsSection = sec => scrolledSection = sec;
+
+        // サーバー設定 -> モジュール管理（カスタム Webhook 通知を強調）
+        vm.OpenCustomWebhookModuleCommand.Execute(null);
+        vm.ActiveScreenId.Should().Be("SCR-045");
+        vm.HighlightedModuleId.Should().Be("jinrai.notifications.webhook");
+        await vm.LoadModulesAsync();
+
+        DesktopModuleRowItem webhookRow = vm.ModuleItems.Single(m => m.Id == "jinrai.notifications.webhook");
+        DesktopModuleRowItem clamAvRow = vm.ModuleItems.Single(m => m.Id == "jinrai.security.clamav");
+        webhookRow.Name.Should().Be("カスタム Webhook 通知");
+        webhookRow.IsHighlighted.Should().BeTrue();
+        webhookRow.CardBorderBrush.Should().Be("#38BDF8");
+        clamAvRow.IsHighlighted.Should().BeFalse();
+
+        // モジュール管理（カスタム Webhook 通知）-> サーバー設定セクション8
+        webhookRow.OpenEventNotificationSettingsCommand.Execute(null);
+        vm.ActiveScreenId.Should().Be("SCR-040");
+        vm.IsSettingsSubmenuExpanded.Should().BeTrue();
+        vm.ActiveSettingsSectionId.Should().Be("scr040-sec-8");
+        scrolledSection.Should().Be("scr040-sec-8");
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

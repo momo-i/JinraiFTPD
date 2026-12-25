@@ -3,7 +3,7 @@
 // 機能概要   : Desktop 管理画面（モジュール管理）の一覧表示・有効化切替・設定編集・ClamAV / LDAP 疎通確認管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-22
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -45,6 +45,18 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     private readonly Func<DesktopModuleRowItem, Task>? _testClamAvHealthAction;
     private readonly Func<DesktopModuleRowItem, Task>? _testLdapHealthAction;
     private readonly Func<DesktopModuleRowItem, Task>? _saveModuleAction;
+    private readonly Action? _openEventNotificationSettingsAction;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CardBackground))]
+    [NotifyPropertyChangedFor(nameof(CardBorderBrush))]
+    private bool _isHighlighted;
+
+    /// <summary>モジュールカードの背景色（ハイライト時は強調色）を取得します。</summary>
+    public string CardBackground => IsHighlighted ? "#0C1E33" : "#0F172A";
+
+    /// <summary>モジュールカードの枠線色（ハイライト時はシアン強調）を取得します。</summary>
+    public string CardBorderBrush => IsHighlighted ? "#38BDF8" : "#334155";
 
     // 初期設定スナップショット（キャンセル時のフォームリセット用）
     private readonly bool _initialConfiguredEnabled;
@@ -360,17 +372,20 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <param name="canEdit">最高管理者（<c>SuperAdmin</c>）として編集操作が可能かどうか。</param>
     /// <param name="saveModuleAction">設定保存ボタン押下時に実行する非同期ハンドラ（任意）。</param>
     /// <param name="testLdapHealthAction">LDAP 疎通確認ボタン押下時に実行する非同期ハンドラ（任意）。</param>
+    /// <param name="openEventNotificationSettingsAction">サーバー設定「8. イベント通知(Webhook / メール)」へ遷移するハンドラ（任意）。</param>
     public DesktopModuleRowItem(
         DesktopModuleStatusItem source,
         Func<DesktopModuleRowItem, Task>? testClamAvHealthAction = null,
         bool canEdit = false,
         Func<DesktopModuleRowItem, Task>? saveModuleAction = null,
-        Func<DesktopModuleRowItem, Task>? testLdapHealthAction = null)
+        Func<DesktopModuleRowItem, Task>? testLdapHealthAction = null,
+        Action? openEventNotificationSettingsAction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _testClamAvHealthAction = testClamAvHealthAction;
         _testLdapHealthAction = testLdapHealthAction;
         _saveModuleAction = saveModuleAction;
+        _openEventNotificationSettingsAction = openEventNotificationSettingsAction;
         _canEdit = canEdit;
 
         Id = source.Id;
@@ -627,8 +642,14 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
     /// <summary>本行が ClamAV モジュール（<c>jinrai.security.clamav</c>）かどうかを取得します。</summary>
     public bool IsClamAvModule { get; }
 
-    /// <summary>本行が Webhook 通知モジュール（<c>jinrai.notifications.webhook</c>）かどうかを取得します。</summary>
+    /// <summary>本行がカスタム Webhook 通知モジュール（<c>jinrai.notifications.webhook</c>）かどうかを取得します。</summary>
     public bool IsNotificationsWebhookModule { get; }
+
+    /// <summary>
+    /// [OpenEventNotificationSettings] サーバー設定「8. イベント通知(Webhook / メール)」へ遷移します。
+    /// </summary>
+    [RelayCommand]
+    private void OpenEventNotificationSettings() => _openEventNotificationSettingsAction?.Invoke();
 
     /// <summary>本行が S3 互換ストレージモジュール（<c>jinrai.storage.s3</c>）かどうかを取得します。</summary>
     public bool IsS3StorageModule { get; }
@@ -1469,6 +1490,40 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty]
     private string _modulesSummaryText = string.Empty;
 
+    private string? _pendingHighlightModuleId;
+
+    [ObservableProperty]
+    private string _highlightedModuleId = string.Empty;
+
+    /// <summary>
+    /// [OpenCustomWebhookModule] モジュール管理画面（SCR-045）へ遷移し、<c>jinrai.notifications.webhook</c> カードを強調表示します。
+    /// </summary>
+    [RelayCommand]
+    public void OpenCustomWebhookModule()
+    {
+        if (IsConnectionLost)
+        {
+            return;
+        }
+
+        _pendingHighlightModuleId = DesktopModuleRowItem.WebhookModuleId;
+        HighlightedModuleId = DesktopModuleRowItem.WebhookModuleId;
+        ScreenNavigationItem modulesNav = NavigationItems.FirstOrDefault(n => n.ScreenId == "SCR-045")
+            ?? new ScreenNavigationItem("SCR-045", "モジュール管理");
+        NavigateTo(modulesNav);
+        ApplyModuleHighlight(DesktopModuleRowItem.WebhookModuleId);
+    }
+
+    private void ApplyModuleHighlight(string? moduleId)
+    {
+        string target = moduleId?.Trim() ?? string.Empty;
+        foreach (DesktopModuleRowItem item in ModuleItems)
+        {
+            item.IsHighlighted = !string.IsNullOrEmpty(target)
+                && string.Equals(item.Id, target, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     /// <summary>読み込み完了済み・エラーなし状態でモジュールが 0 件かを取得します。</summary>
     public bool HasNoModules => !IsModulesLoading && !HasModulesError && ModuleItems.Count == 0;
 
@@ -1577,6 +1632,11 @@ public sealed partial class MainWindowViewModel
             ModulesFeedbackMessage = string.Empty;
         }
 
+        if (manualRefresh)
+        {
+            HighlightedModuleId = string.Empty;
+        }
+
         try
         {
             IReadOnlyList<DesktopModuleStatusItem>? items = await _apiClient.GetModulesAsync(ct);
@@ -1604,7 +1664,8 @@ public sealed partial class MainWindowViewModel
                     testClamAvHealthAction: r => TestClamAvHealthAsync(r),
                     canEdit: CanAdminister,
                     saveModuleAction: r => SaveModuleConfigurationAsync(r),
-                    testLdapHealthAction: r => TestLdapHealthAsync(r)));
+                    testLdapHealthAction: r => TestLdapHealthAsync(r),
+                    openEventNotificationSettingsAction: () => JumpToSettingsSection("scr040-sec-8")));
 
                 if (item.RestartRequired)
                 {
@@ -1626,6 +1687,14 @@ public sealed partial class MainWindowViewModel
             }
 
             HasModulesRestartRequired = anyRestartRequired;
+            string? highlightTarget = !string.IsNullOrWhiteSpace(_pendingHighlightModuleId)
+                ? _pendingHighlightModuleId
+                : HighlightedModuleId;
+            if (!string.IsNullOrWhiteSpace(highlightTarget))
+            {
+                ApplyModuleHighlight(highlightTarget);
+            }
+            _pendingHighlightModuleId = null;
             ModulesSummaryText = $"合計 {items.Count} 件 (有効: {enabledCount} / 無効: {disabledCount} / 異常: {errorCount})";
             if (!string.IsNullOrWhiteSpace(feedbackMessage))
             {

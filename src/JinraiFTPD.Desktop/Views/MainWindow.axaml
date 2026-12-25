@@ -2186,6 +2186,25 @@
                             IsVisible="{Binding HasWebhookTestFeedback}">
                       <TextBlock Text="{Binding WebhookTestFeedback}" Foreground="{Binding WebhookTestForeground}" FontSize="12" TextWrapping="Wrap" />
                     </Border>
+                    <Border Background="#0F172A"
+                            BorderBrush="#334155"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8">
+                      <StackPanel Spacing="6">
+                        <TextBlock Text="HMAC-SHA256 署名付き JSON 送信や FTP イベント個別指定など、高度なカスタム Webhook 連携を利用したい場合は、モジュール管理の「カスタム Webhook 通知」を使用してください。"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                        <Button Content="カスタム Webhook 通知（モジュール管理）を開く"
+                                Command="{Binding OpenCustomWebhookModuleCommand}"
+                                HorizontalAlignment="Left"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                      </StackPanel>
+                    </Border>
                   </StackPanel>
                 </Border>
 
@@ -4285,8 +4304,8 @@
           <ItemsControl ItemsSource="{Binding ModuleItems}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:DesktopModuleRowItem">
-                <Border Background="#0F172A"
-                        BorderBrush="#334155"
+                <Border Background="{Binding CardBackground}"
+                        BorderBrush="{Binding CardBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="8"
                         Padding="14"
@@ -4331,6 +4350,27 @@
                     </StackPanel>
 
                     <TextBlock Text="{Binding Description}" Foreground="#E2E8F0" FontSize="13" TextWrapping="Wrap" />
+
+                    <Border Background="#0B1220"
+                            BorderBrush="#334155"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,8"
+                            IsVisible="{Binding IsNotificationsWebhookModule}">
+                      <StackPanel Spacing="6">
+                        <TextBlock Text="Discord やメール等の一般的なイベント通知は、サーバー設定の「イベント通知(Webhook / メール)」から設定できます。"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                        <Button Content="イベント通知設定（サーバー設定）を開く"
+                                Command="{Binding OpenEventNotificationSettingsCommand}"
+                                HorizontalAlignment="Left"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                      </StackPanel>
+                    </Border>
 
                     <TextBlock Text="{Binding DependenciesText, StringFormat='依存モジュール: {0}'}"
                                Foreground="#94A3B8"
