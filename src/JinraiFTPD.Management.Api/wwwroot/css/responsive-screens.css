@@ -536,6 +536,30 @@
     font-size: 16px;
   }
 
+  .retention-header-row,
+  .retention-header-actions,
+  .retention-schedule-bar,
+  .retention-mount-row,
+  .retention-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .retention-mount-row select {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .retention-header-actions button,
+  .retention-form-actions button,
+  .retention-schedule-bar button {
+    width: 100%;
+  }
+
+  .retention-form-grid {
+    grid-template-columns: 1fr;
+  }
+
   #SCR-050 details,
   #SCR-050 li,
   #SCR-050 p {

@@ -1737,6 +1737,108 @@ public sealed record UpdateCheckSettingsRequest(
     bool Enabled,
     int CheckIntervalHours);
 
+/// <summary>
+/// [VfsRetentionSettingsDto] VFS ファイル保持ポリシー定期アーカイブ設定の DTO です。
+/// </summary>
+public sealed record VfsRetentionSettingsDto(
+    bool SchedulerEnabled,
+    int CheckIntervalMinutes,
+    int MaxFilesPerRun);
+
+/// <summary>
+/// [VfsRetentionPolicyDto] VFS ファイル保持ポリシー単件 DTO です。
+/// </summary>
+public sealed record VfsRetentionPolicyDto(
+    string Id,
+    string Name,
+    bool Enabled,
+    string TargetVirtualPath,
+    bool IncludeSubdirectories,
+    string FilePattern,
+    string ExcludePatterns,
+    string AgeBasis,
+    int RetentionDays,
+    string Action,
+    string? ArchiveDestinationPath,
+    bool DeleteEmptyDirectories,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// [VfsRetentionMountCandidateDto] ポリシー設定画面で選択可能な VFS マウント候補 DTO です。
+/// </summary>
+public sealed record VfsRetentionMountCandidateDto(
+    string VirtualPath,
+    string ProviderType,
+    bool IsReadOnly,
+    bool Supported);
+
+/// <summary>
+/// [VfsRetentionPoliciesListResponse] ポリシー一覧と利用可能なマウント候補一覧を返す応答 DTO です。
+/// </summary>
+public sealed record VfsRetentionPoliciesListResponse(
+    IReadOnlyList<VfsRetentionPolicyDto> Policies,
+    IReadOnlyList<VfsRetentionMountCandidateDto> MountCandidates);
+
+/// <summary>
+/// [VfsRetentionPolicyUpsertRequest] ポリシー新規作成・更新リクエスト DTO です。
+/// </summary>
+public sealed record VfsRetentionPolicyUpsertRequest(
+    string Name,
+    bool Enabled,
+    string TargetVirtualPath,
+    bool IncludeSubdirectories,
+    string FilePattern,
+    string? ExcludePatterns,
+    string AgeBasis,
+    int RetentionDays,
+    string Action,
+    string? ArchiveDestinationPath,
+    bool DeleteEmptyDirectories);
+
+/// <summary>
+/// [VfsRetentionRunRequest] 個別ポリシー手動実行リクエスト DTO です。
+/// </summary>
+/// <param name="ConfirmDelete"><c>Action == Delete</c> の本番削除を明示確認するフラグ（必須）。</param>
+public sealed record VfsRetentionRunRequest(bool ConfirmDelete = false);
+
+/// <summary>
+/// [VfsRetentionRunAllRequest] 有効なアーカイブ系ポリシー一括実行リクエスト DTO です。
+/// </summary>
+/// <param name="DryRun">Dry-Run として実行する場合は true。</param>
+public sealed record VfsRetentionRunAllRequest(bool DryRun = false);
+
+/// <summary>
+/// [VfsRetentionPreviewFileDto] Dry-Run 実行時の対象ファイルプレビュー 1 行 DTO です。
+/// </summary>
+public sealed record VfsRetentionPreviewFileDto(
+    string RelativePath,
+    long SizeBytes,
+    DateTimeOffset BasisTimestampUtc,
+    string PlannedAction);
+
+/// <summary>
+/// [VfsRetentionRunResultDto] 保持ポリシー実行結果・履歴 1 件 DTO です。
+/// </summary>
+public sealed record VfsRetentionRunResultDto(
+    string Id,
+    string PolicyId,
+    string PolicyName,
+    string Action,
+    bool IsDryRun,
+    string Trigger,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset CompletedAtUtc,
+    int ScannedCount,
+    int MatchedCount,
+    int ProcessedCount,
+    int SkippedCount,
+    int ErrorCount,
+    long ReclaimedBytes,
+    string Status,
+    string SummaryMessage,
+    IReadOnlyList<VfsRetentionPreviewFileDto> PreviewFiles);
+
 
 
 

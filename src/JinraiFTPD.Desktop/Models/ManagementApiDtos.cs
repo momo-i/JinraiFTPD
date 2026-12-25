@@ -309,6 +309,106 @@ public sealed record DesktopUpdateCheckSettingsRequest(
     int CheckIntervalHours);
 
 /// <summary>
+/// VFS ファイル保持ポリシーの定期アーカイブスケジュール設定を表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionSettings(
+    bool SchedulerEnabled,
+    int CheckIntervalMinutes,
+    int MaxFilesPerRun);
+
+/// <summary>
+/// VFS ファイル保持ポリシー単件を表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionPolicy(
+    string Id,
+    string Name,
+    bool Enabled,
+    string TargetVirtualPath,
+    bool IncludeSubdirectories,
+    string FilePattern,
+    string ExcludePatterns,
+    string AgeBasis,
+    int RetentionDays,
+    string Action,
+    string? ArchiveDestinationPath,
+    bool DeleteEmptyDirectories,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// VFS マウント候補を表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionMountCandidate(
+    string VirtualPath,
+    string ProviderType,
+    bool IsReadOnly,
+    bool Supported);
+
+/// <summary>
+/// 保持ポリシー一覧およびマウント候補一覧 API 応答を表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionPoliciesResponse(
+    IReadOnlyList<DesktopVfsRetentionPolicy> Policies,
+    IReadOnlyList<DesktopVfsRetentionMountCandidate> MountCandidates);
+
+/// <summary>
+/// 保持ポリシー新規作成・更新リクエストを表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionPolicyUpsertRequest(
+    string Name,
+    bool Enabled,
+    string TargetVirtualPath,
+    bool IncludeSubdirectories,
+    string FilePattern,
+    string? ExcludePatterns,
+    string AgeBasis,
+    int RetentionDays,
+    string Action,
+    string? ArchiveDestinationPath,
+    bool DeleteEmptyDirectories);
+
+/// <summary>
+/// 個別保持ポリシー手動実行リクエストを表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionRunRequest(bool ConfirmDelete = false);
+
+/// <summary>
+/// 有効アーカイブポリシー一括実行リクエストを表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionRunAllRequest(bool DryRun = false);
+
+/// <summary>
+/// Dry-Run 対象ファイルプレビュー 1 行を表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionPreviewFile(
+    string RelativePath,
+    long SizeBytes,
+    DateTimeOffset BasisTimestampUtc,
+    string PlannedAction);
+
+/// <summary>
+/// 保持ポリシー実行結果・履歴 1 件を表すレコードです。
+/// </summary>
+public sealed record DesktopVfsRetentionRunResult(
+    string Id,
+    string PolicyId,
+    string PolicyName,
+    string Action,
+    bool IsDryRun,
+    string Trigger,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset CompletedAtUtc,
+    int ScannedCount,
+    int MatchedCount,
+    int ProcessedCount,
+    int SkippedCount,
+    int ErrorCount,
+    long ReclaimedBytes,
+    string Status,
+    string SummaryMessage,
+    IReadOnlyList<DesktopVfsRetentionPreviewFile> PreviewFiles);
+
+/// <summary>
 /// サーバー側ドライブまたはサブディレクトリの単一参照エントリを表すレコードです。
 /// </summary>
 public sealed record DesktopFilesystemEntry(

@@ -91,6 +91,9 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<UpdateCheckOptions>(_ => new UpdateCheckOptions());
         services.TryAddSingleton<UpdateCheckService>();
         services.AddHostedService<UpdateCheckBackgroundService>();
+        services.TryAddSingleton<VfsRetentionOptions>(_ => new VfsRetentionOptions());
+        services.TryAddSingleton<VfsRetentionService>();
+        services.AddHostedService<VfsRetentionBackgroundService>();
         services.TryAddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStorageProviderFactory, LocalStorageProviderFactory>());
         services.TryAddSingleton<IStorageProviderRegistry, StorageProviderRegistry>();

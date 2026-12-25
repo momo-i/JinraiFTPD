@@ -3,7 +3,7 @@
  * @description VFS ACL ルール管理・ストレージクォータ管理・一時ファイル手動 GC
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-25
  */
 
 /**
@@ -512,6 +512,7 @@ async function loadQuotas() {
   }
   cachedQuotas = Array.isArray(qRes.data) ? qRes.data : [];
   renderQuotasTable();
+  if (typeof loadRetentionData === 'function') void loadRetentionData();
 }
 
 /**

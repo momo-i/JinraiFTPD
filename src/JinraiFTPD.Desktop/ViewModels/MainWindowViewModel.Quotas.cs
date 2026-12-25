@@ -176,6 +176,7 @@ public sealed partial class MainWindowViewModel
 
         RebuildQuotaPrincipalOptions(prevPrincipalId);
         RebuildQuotaRows();
+        _ = LoadRetentionDataAsync(ct);
         OperationFeedback = $"Quota 設定を {QuotaRows.Count} 件読み込みました。";
     });
 

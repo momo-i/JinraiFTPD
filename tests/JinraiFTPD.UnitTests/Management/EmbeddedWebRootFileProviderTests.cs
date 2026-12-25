@@ -95,6 +95,7 @@ public sealed class EmbeddedWebRootFileProviderTests
             "admins.js",
             "vfs.js",
             "vfs-acl-quotas.js",
+            "retention.js",
             "settings.js",
             "certificates.js",
             "certificates-acme.js",

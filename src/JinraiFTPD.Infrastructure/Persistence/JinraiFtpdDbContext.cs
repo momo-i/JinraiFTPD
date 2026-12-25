@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +35,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
     public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
+    public DbSet<VfsRetentionPolicyEntity> VfsRetentionPolicies => Set<VfsRetentionPolicyEntity>();
+    public DbSet<VfsRetentionRunEntity> VfsRetentionRuns => Set<VfsRetentionRunEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -59,6 +61,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
         ConfigureSettings(modelBuilder);
         ConfigureAuditLogs(modelBuilder);
         ConfigureIpBlocks(modelBuilder);
+        ConfigureVfsRetentionPolicies(modelBuilder);
+        ConfigureVfsRetentionRuns(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -233,6 +237,43 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             );
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_ip_blocks_ip_address" ON "ip_blocks" ("ip_address");
             CREATE INDEX IF NOT EXISTS "IX_ip_blocks_expires_at_utc" ON "ip_blocks" ("expires_at_utc");
+            CREATE TABLE IF NOT EXISTS "vfs_retention_policies" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_vfs_retention_policies" PRIMARY KEY,
+                "name" TEXT NOT NULL,
+                "enabled" INTEGER NOT NULL DEFAULT 0,
+                "target_virtual_path" TEXT NOT NULL,
+                "include_subdirectories" INTEGER NOT NULL DEFAULT 1,
+                "file_pattern" TEXT NOT NULL DEFAULT '*',
+                "exclude_patterns" TEXT NOT NULL DEFAULT '',
+                "age_basis" TEXT NOT NULL DEFAULT 'LastWriteTimeUtc',
+                "retention_days" INTEGER NOT NULL,
+                "action" TEXT NOT NULL,
+                "archive_destination_path" TEXT NULL,
+                "delete_empty_directories" INTEGER NOT NULL DEFAULT 0,
+                "created_at_utc" TEXT NOT NULL,
+                "updated_at_utc" TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_vfs_retention_policies_target_virtual_path" ON "vfs_retention_policies" ("target_virtual_path");
+            CREATE TABLE IF NOT EXISTS "vfs_retention_runs" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_vfs_retention_runs" PRIMARY KEY,
+                "policy_id" TEXT NOT NULL,
+                "policy_name" TEXT NOT NULL,
+                "action" TEXT NOT NULL,
+                "is_dry_run" INTEGER NOT NULL DEFAULT 0,
+                "trigger" TEXT NOT NULL,
+                "started_at_utc" TEXT NOT NULL,
+                "completed_at_utc" TEXT NOT NULL,
+                "scanned_count" INTEGER NOT NULL DEFAULT 0,
+                "matched_count" INTEGER NOT NULL DEFAULT 0,
+                "processed_count" INTEGER NOT NULL DEFAULT 0,
+                "skipped_count" INTEGER NOT NULL DEFAULT 0,
+                "error_count" INTEGER NOT NULL DEFAULT 0,
+                "reclaimed_bytes" INTEGER NOT NULL DEFAULT 0,
+                "status" TEXT NOT NULL,
+                "summary_message" TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS "IX_vfs_retention_runs_started_at_utc" ON "vfs_retention_runs" ("started_at_utc");
+            CREATE INDEX IF NOT EXISTS "IX_vfs_retention_runs_policy_id" ON "vfs_retention_runs" ("policy_id");
             """,
             ct);
     }
@@ -680,6 +721,65 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(128);
             b.HasIndex(x => x.IpAddress).IsUnique();
             b.HasIndex(x => x.ExpiresAtUtc);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureVfsRetentionPolicies] <see cref="VfsRetentionPolicyEntity"/> のテーブルおよびインデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureVfsRetentionPolicies(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<VfsRetentionPolicyEntity>(b =>
+        {
+            b.ToTable("vfs_retention_policies");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").HasMaxLength(64);
+            b.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Enabled).HasColumnName("enabled").HasDefaultValue(false);
+            b.Property(x => x.TargetVirtualPath).HasColumnName("target_virtual_path").HasMaxLength(1024).IsRequired();
+            b.Property(x => x.IncludeSubdirectories).HasColumnName("include_subdirectories").HasDefaultValue(true);
+            b.Property(x => x.FilePattern).HasColumnName("file_pattern").HasMaxLength(1024).HasDefaultValue("*");
+            b.Property(x => x.ExcludePatterns).HasColumnName("exclude_patterns").HasMaxLength(2048).HasDefaultValue(string.Empty);
+            b.Property(x => x.AgeBasis).HasColumnName("age_basis").HasMaxLength(32).HasDefaultValue("LastWriteTimeUtc");
+            b.Property(x => x.RetentionDays).HasColumnName("retention_days");
+            b.Property(x => x.Action).HasColumnName("action").HasMaxLength(32).IsRequired();
+            b.Property(x => x.ArchiveDestinationPath).HasColumnName("archive_destination_path").HasMaxLength(1024);
+            b.Property(x => x.DeleteEmptyDirectories).HasColumnName("delete_empty_directories").HasDefaultValue(false);
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            b.HasIndex(x => x.TargetVirtualPath);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureVfsRetentionRuns] <see cref="VfsRetentionRunEntity"/> のテーブルおよびインデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureVfsRetentionRuns(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<VfsRetentionRunEntity>(b =>
+        {
+            b.ToTable("vfs_retention_runs");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").HasMaxLength(64);
+            b.Property(x => x.PolicyId).HasColumnName("policy_id").HasMaxLength(64).IsRequired();
+            b.Property(x => x.PolicyName).HasColumnName("policy_name").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Action).HasColumnName("action").HasMaxLength(32).IsRequired();
+            b.Property(x => x.IsDryRun).HasColumnName("is_dry_run").HasDefaultValue(false);
+            b.Property(x => x.Trigger).HasColumnName("trigger").HasMaxLength(32).IsRequired();
+            b.Property(x => x.StartedAtUtc).HasColumnName("started_at_utc");
+            b.Property(x => x.CompletedAtUtc).HasColumnName("completed_at_utc");
+            b.Property(x => x.ScannedCount).HasColumnName("scanned_count");
+            b.Property(x => x.MatchedCount).HasColumnName("matched_count");
+            b.Property(x => x.ProcessedCount).HasColumnName("processed_count");
+            b.Property(x => x.SkippedCount).HasColumnName("skipped_count");
+            b.Property(x => x.ErrorCount).HasColumnName("error_count");
+            b.Property(x => x.ReclaimedBytes).HasColumnName("reclaimed_bytes");
+            b.Property(x => x.Status).HasColumnName("status").HasMaxLength(32).IsRequired();
+            b.Property(x => x.SummaryMessage).HasColumnName("summary_message").HasMaxLength(1024).HasDefaultValue(string.Empty);
+            b.HasIndex(x => x.StartedAtUtc);
+            b.HasIndex(x => x.PolicyId);
         });
     }
 

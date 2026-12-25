@@ -1018,6 +1018,181 @@
             <div id="gc-error-msg" class="hidden" style="color:#fecaca;font-size:12px;margin-bottom:8px;"></div>
           </div>
         </div>
+
+        <div class="card" id="retention-policy-card">
+          <div class="retention-header-row">
+            <h2 style="margin:0;">ファイル保持ポリシー (自動アーカイブ・手動削除)</h2>
+            <div class="retention-header-actions">
+              <button type="button" class="small" onclick="loadRetentionData()">一覧更新</button>
+              <button id="btn-retention-run-all" type="button" class="primary" onclick="runAllArchivePolicies()">有効アーカイブを一括実行</button>
+            </div>
+          </div>
+          <p class="muted" style="margin-top:0;margin-bottom:10px;font-size:13px;">
+            ファイルの<strong>自動削除は行いません</strong>。定期実行・一括実行の対象は <code>ArchiveMove</code> / <code>ArchiveZip</code> のみです。<code>Delete</code> ポリシーは個別手動実行かつ確認チェック時のみ実行できます。
+          </p>
+          <div id="retention-feedback-box" class="update-feedback-box hidden" role="status"></div>
+          <div id="retention-error-box" class="danger-box hidden" role="alert"></div>
+
+          <div class="retention-schedule-bar">
+            <label class="retention-check-label">
+              <input id="ret-scheduler-enabled" type="checkbox" />
+              <span>定期アーカイブを有効にする (削除ポリシーは常に手動のみ)</span>
+            </label>
+            <label class="retention-inline-field">
+              <span class="muted">実行間隔 (分):</span>
+              <input id="ret-interval-minutes" type="number" min="15" max="10080" value="360" style="width:96px;" />
+            </label>
+            <label class="retention-inline-field">
+              <span class="muted">最大処理件数/回:</span>
+              <input id="ret-max-files" type="number" min="1" max="50000" value="1000" style="width:96px;" />
+            </label>
+            <button id="btn-ret-save-settings" type="button" class="primary" onclick="saveRetentionSettings()">スケジュール保存</button>
+          </div>
+
+          <div class="retention-form-panel">
+            <h3 id="ret-form-title" style="margin:0 0 8px 0;">保持ポリシーの新規作成</h3>
+            <div class="retention-form-grid">
+              <label class="retention-form-field">
+                <span>ルール名 *</span>
+                <input id="ret-name" type="text" placeholder="例: 古いログを ZIP 退避" />
+              </label>
+              <label class="retention-form-field">
+                <span>対象 VFS パス *</span>
+                <div class="retention-mount-row">
+                  <input id="ret-target-path" type="text" value="/" placeholder="/" />
+                  <select id="ret-mount-select" onchange="onRetentionMountSelected(this.value)">
+                    <option value="">-- マウント選択 --</option>
+                  </select>
+                </div>
+              </label>
+              <label class="retention-form-field">
+                <span>保持日数 (1〜3650 日) *</span>
+                <input id="ret-days" type="number" min="1" max="3650" value="30" />
+              </label>
+              <label class="retention-form-field">
+                <span>日時判定基準</span>
+                <select id="ret-age-basis">
+                  <option value="LastWriteTimeUtc">最終更新日時 (UTC)</option>
+                  <option value="CreationTimeUtc">作成日時 (UTC)</option>
+                </select>
+              </label>
+              <label class="retention-form-field">
+                <span>アクション</span>
+                <select id="ret-action" onchange="onRetentionActionChanged()">
+                  <option value="ArchiveZip">ArchiveZip (ZIP 圧縮退避・自動実行可)</option>
+                  <option value="ArchiveMove">ArchiveMove (階層維持移動・自動実行可)</option>
+                  <option value="Delete">Delete (削除・手動実行のみ)</option>
+                </select>
+              </label>
+              <label id="ret-archive-dest-wrap" class="retention-form-field">
+                <span>アーカイブ先パス (絶対物理パスまたは VFS パス) *</span>
+                <input id="ret-archive-dest" type="text" placeholder="例: /archive または D:\ftp-archive" />
+              </label>
+              <label class="retention-form-field">
+                <span>対象ファイルパターン (カンマ区切り)</span>
+                <input id="ret-file-pattern" type="text" value="*" placeholder="*.log, *.bak" />
+              </label>
+              <label class="retention-form-field">
+                <span>除外パターン (カンマ区切り・任意)</span>
+                <input id="ret-exclude-patterns" type="text" placeholder="*.keep, important/*" />
+              </label>
+            </div>
+            <div id="ret-delete-policy-warn" class="danger-box hidden" style="margin-top:8px;">
+              <strong>注意:</strong> 削除 (<code>Delete</code>) は自動実行・一括実行されず、個別手動実行かつ確認時のみ実行されます。
+            </div>
+            <div class="retention-form-checks">
+              <label class="retention-check-label">
+                <input id="ret-include-subdirs" type="checkbox" checked />
+                <span>サブディレクトリも対象にする</span>
+              </label>
+              <label class="retention-check-label">
+                <input id="ret-delete-empty-dirs" type="checkbox" />
+                <span>処理後に空サブディレクトリを削除する (ルート・退避先は保護)</span>
+              </label>
+              <label class="retention-check-label">
+                <input id="ret-enabled" type="checkbox" />
+                <span id="ret-enabled-label">定期アーカイブを有効にする</span>
+              </label>
+            </div>
+            <div class="retention-form-actions">
+              <button id="btn-ret-save-policy" type="button" class="primary" onclick="saveRetentionPolicy()">ポリシーを作成</button>
+              <button id="btn-ret-cancel-edit" type="button" class="small hidden" onclick="resetRetentionForm()">編集キャンセル</button>
+            </div>
+          </div>
+
+          <h3 style="margin:12px 0 6px 0;">登録済み保持ポリシー一覧</h3>
+          <div class="sticky-table-wrap compact">
+            <table class="mobile-card-table retention-table">
+              <thead>
+                <tr>
+                  <th>ルール名</th>
+                  <th>対象パス</th>
+                  <th>保持日数</th>
+                  <th>アクション</th>
+                  <th>定期実行</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="ret-policies-tbody">
+                <tr><td colspan="6" class="muted">登録されている保持ポリシーはありません</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div id="ret-delete-confirm-box" class="danger-box hidden" style="margin-top:12px;">
+            <strong id="ret-delete-confirm-title">手動削除の最終確認</strong>
+            <p style="margin:6px 0;font-size:13px;">この操作は<strong>元に戻せません</strong>。事前に「テスト実行 (Dry-Run)」で対象ファイルを確認してください。</p>
+            <label class="retention-check-label" style="margin-bottom:8px;">
+              <input id="ret-delete-confirm-chk" type="checkbox" onchange="onRetentionDeleteConfirmChanged()" />
+              <span>対象ファイルが完全に削除されることを理解しました</span>
+            </label>
+            <div class="retention-form-actions">
+              <button id="btn-ret-confirm-delete-run" type="button" class="danger" disabled onclick="executeConfirmedRetentionDelete()">削除を確定実行</button>
+              <button type="button" class="small" onclick="cancelRetentionDeleteConfirm()">キャンセル</button>
+            </div>
+          </div>
+
+          <div id="ret-preview-panel" class="retention-preview-panel hidden">
+            <div class="retention-header-row">
+              <h3 id="ret-preview-title" style="margin:0;">Dry-Run プレビュー結果</h3>
+              <button type="button" class="small" onclick="closeRetentionPreview()">閉じる</button>
+            </div>
+            <p id="ret-preview-summary" class="muted" style="margin:4px 0 8px 0;font-size:13px;"></p>
+            <div class="sticky-table-wrap compact">
+              <table class="mobile-card-table">
+                <thead>
+                  <tr>
+                    <th>相対パス</th>
+                    <th>サイズ</th>
+                    <th>基準日時</th>
+                    <th>予定アクション</th>
+                  </tr>
+                </thead>
+                <tbody id="ret-preview-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <h3 style="margin:14px 0 6px 0;">直近の実行履歴 (最新 50 件)</h3>
+          <div class="sticky-table-wrap compact">
+            <table class="mobile-card-table retention-history-table">
+              <thead>
+                <tr>
+                  <th>実行日時</th>
+                  <th>ルール名</th>
+                  <th>アクション</th>
+                  <th>トリガー</th>
+                  <th>状態</th>
+                  <th>件数 / 容量</th>
+                  <th>概要</th>
+                </tr>
+              </thead>
+              <tbody id="ret-history-tbody">
+                <tr><td colspan="7" class="muted">実行履歴はありません</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <section id="SCR-040" class="card screen hidden">
@@ -2919,6 +3094,7 @@
   <script src="/js/admins.js"></script>
   <script src="/js/vfs.js"></script>
   <script src="/js/vfs-acl-quotas.js"></script>
+  <script src="/js/retention.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/certificates.js"></script>
   <script src="/js/certificates-acme.js"></script>

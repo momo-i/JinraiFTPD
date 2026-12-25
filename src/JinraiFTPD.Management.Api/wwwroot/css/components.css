@@ -85,3 +85,24 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .update-settings-row input[type="checkbox"] { margin: 0; }
 .update-settings-row select { margin: 0; }
 
+/* VFS ファイル保持ポリシー (SCR-032) */
+.retention-header-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.retention-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.retention-schedule-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: rgba(15,23,42,0.45); margin-bottom: 12px; font-size: 13px; }
+.retention-check-label,
+.retention-inline-field { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.retention-check-label input[type="checkbox"] { margin: 0; }
+.retention-form-panel { padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: rgba(15,23,42,0.45); }
+.retention-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.retention-form-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.retention-form-field input,
+.retention-form-field select { margin: 0; width: 100%; box-sizing: border-box; }
+.retention-mount-row { display: flex; gap: 6px; }
+.retention-mount-row input { flex: 1 1 auto; }
+.retention-mount-row select { flex: 0 0 155px; }
+.retention-form-checks { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 13px; }
+.retention-form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.retention-row-ops { display: flex; flex-wrap: wrap; gap: 4px; }
+.retention-badge-zip { background: rgba(2,132,199,0.22); border: 1px solid #38bdf8; color: #bae6fd; }
+.retention-preview-panel { margin-top: 12px; padding: 12px; border: 1px solid #38bdf8; border-radius: 6px; background: rgba(8,47,73,0.28); }
+

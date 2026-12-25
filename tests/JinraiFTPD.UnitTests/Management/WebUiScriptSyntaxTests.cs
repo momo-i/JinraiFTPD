@@ -416,6 +416,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/admins.js",
                 "js/vfs.js",
                 "js/vfs-acl-quotas.js",
+                "js/retention.js",
                 "js/settings.js",
                 "js/certificates.js",
                 "js/certificates-acme.js",

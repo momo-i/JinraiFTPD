@@ -1591,6 +1591,222 @@
               </Border>
             </StackPanel>
           </Border>
+
+          <!-- 最下段カード: VFS ファイル保持ポリシー (自動アーカイブ・手動削除専用) -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="ファイル保持ポリシー (自動アーカイブ・手動削除)" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="一覧更新" Command="{Binding LoadRetentionDataCommand}" />
+                <Button Grid.Column="2" Content="有効アーカイブを一括実行" Command="{Binding RunAllArchivePoliciesCommand}" IsEnabled="{Binding CanAdminister}" />
+              </Grid>
+              <TextBlock Text="ファイルの自動削除は一切行いません。定期実行・一括実行の対象は ArchiveMove / ArchiveZip のみです。Delete ポリシーは個別手動実行かつ確認チェック時のみ実行できます。"
+                         Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+              <Border Background="#062E24" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8"
+                      IsVisible="{Binding RetentionFeedbackMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding RetentionFeedbackMessage}" Foreground="#86EFAC" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8"
+                      IsVisible="{Binding RetentionErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding RetentionErrorMessage}" Foreground="#FECACA" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+
+              <!-- 全体スケジュール設定 -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <CheckBox Content="定期アーカイブを有効にする (削除ポリシーは常に手動のみ)"
+                            IsChecked="{Binding RetentionSchedulerEnabled}"
+                            IsEnabled="{Binding CanAdminister}"
+                            Margin="0,0,14,4" />
+                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4">
+                    <TextBlock Text="間隔(分):" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" />
+                    <NumericUpDown Width="110" Minimum="15" Maximum="10080" Value="{Binding RetentionCheckIntervalMinutes}" IsEnabled="{Binding CanAdminister}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4">
+                    <TextBlock Text="最大件数/回:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" />
+                    <NumericUpDown Width="110" Minimum="1" Maximum="50000" Value="{Binding RetentionMaxFilesPerRun}" IsEnabled="{Binding CanAdminister}" />
+                  </StackPanel>
+                  <Button Content="スケジュール保存" Command="{Binding SaveRetentionSettingsCommand}" IsEnabled="{Binding CanAdminister}" Margin="0,0,0,4" />
+                </WrapPanel>
+              </Border>
+
+              <!-- 作成・編集フォーム -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding RetentionFormTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                    <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="ルール名 *" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Text="{Binding RetentionNameInput}" Watermark="例: 古いログを ZIP 退避" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="対象 VFS パス *" FontSize="12" Foreground="#CBD5E1" />
+                      <Grid ColumnDefinitions="*,180" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Text="{Binding RetentionTargetVirtualPathInput}" Watermark="/" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding RetentionMountCandidates}" SelectedItem="{Binding SelectedRetentionMountCandidate}" PlaceholderText="マウント選択">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="svc:DesktopVfsRetentionMountCandidate">
+                              <TextBlock Text="{Binding VirtualPath}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                      </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="保持日数 (1〜3650 日) *" FontSize="12" Foreground="#CBD5E1" />
+                      <NumericUpDown Minimum="1" Maximum="3650" Value="{Binding RetentionDaysInput}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="日時判定基準" FontSize="12" Foreground="#CBD5E1" />
+                      <ComboBox ItemsSource="{Binding RetentionAgeBasisOptions}" SelectedItem="{Binding RetentionAgeBasisInput}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="アクション" FontSize="12" Foreground="#CBD5E1" />
+                      <ComboBox ItemsSource="{Binding RetentionActionOptions}" SelectedItem="{Binding RetentionActionInput}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="2" Grid.Column="1" Spacing="3" IsVisible="{Binding IsRetentionArchiveSelected}">
+                      <TextBlock Text="アーカイブ先パス (絶対物理パス / VFS パス) *" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Text="{Binding RetentionArchiveDestinationInput}" Watermark="例: /archive または D:\ftp-archive" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="3" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="対象ファイルパターン (カンマ区切り)" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Text="{Binding RetentionFilePatternInput}" Watermark="*.log, *.bak" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="除外パターン (カンマ区切り・任意)" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Text="{Binding RetentionExcludePatternsInput}" Watermark="*.keep, important/*" />
+                    </StackPanel>
+                  </Grid>
+
+                  <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsRetentionDeleteSelected}">
+                    <TextBlock Text="注意: 削除 (Delete) は自動実行・一括実行されず、個別手動実行かつ確認時のみ実行されます。" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+
+                  <WrapPanel Orientation="Horizontal">
+                    <CheckBox Content="サブディレクトリも対象にする" IsChecked="{Binding RetentionIncludeSubdirectoriesInput}" Margin="0,0,14,4" />
+                    <CheckBox Content="空サブディレクトリを削除する (ルート・退避先保護)" IsChecked="{Binding RetentionDeleteEmptyDirectoriesInput}" Margin="0,0,14,4" />
+                    <CheckBox Content="定期アーカイブを有効にする" IsChecked="{Binding RetentionEnabledInput}" Margin="0,0,14,4" />
+                  </WrapPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="{Binding RetentionSaveButtonText}" Command="{Binding SaveRetentionPolicyCommand}" IsEnabled="{Binding CanAdminister}" />
+                    <Button Content="編集キャンセル" Command="{Binding ResetRetentionFormCommand}" IsVisible="{Binding IsRetentionEditing}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- ポリシー一覧 -->
+              <TextBlock Text="登録済み保持ポリシー一覧" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <StackPanel>
+                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">
+                    <Grid ColumnDefinitions="1.3*,1.1*,75,130,115,240" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="ルール名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="対象パス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="保持日数" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="アクション" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="4" Text="定期実行" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="5" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                  </Border>
+                  <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Padding="4">
+                    <ItemsControl ItemsSource="{Binding RetentionPolicyRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopRetentionPolicyRow">
+                          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                            <Grid ColumnDefinitions="1.3*,1.1*,75,130,115,240" ColumnSpacing="8">
+                              <TextBlock Grid.Column="0" Text="{Binding Policy.Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="1" Text="{Binding Policy.TargetVirtualPath}" FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="2" Text="{Binding RetentionDaysDisplay}" VerticalAlignment="Center" />
+                              <Border Grid.Column="3" Background="{Binding ActionBadgeBackground}" BorderBrush="{Binding ActionBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ActionBadgeText}" Foreground="{Binding ActionBadgeForeground}" FontSize="11" FontWeight="SemiBold" />
+                              </Border>
+                              <TextBlock Grid.Column="4" Text="{Binding ScheduleDisplay}" FontSize="12" VerticalAlignment="Center" />
+                              <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Button Content="テスト" Padding="6,3" FontSize="11" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DryRunRetentionPolicyCommand}" CommandParameter="{Binding}" />
+                                <Button Content="実行" Padding="6,3" FontSize="11" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestManualRunRetentionPolicyCommand}" CommandParameter="{Binding}" IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}" />
+                                <Button Content="編集" Padding="6,3" FontSize="11" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).EditRetentionPolicyCommand}" CommandParameter="{Binding}" IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}" />
+                                <Button Content="削除" Padding="6,3" FontSize="11" Background="#991B1B" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteRetentionPolicyCommand}" CommandParameter="{Binding}" IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}" />
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                  <TextBlock Text="登録されている保持ポリシーはありません" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsRetentionPoliciesEmpty}" />
+                </StackPanel>
+              </Border>
+
+              <!-- 手動削除最終確認パネル -->
+              <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="2" CornerRadius="6" Padding="10" IsVisible="{Binding HasPendingDeleteRunPolicy}">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding PendingDeleteRunPolicyRow.Policy.Name, StringFormat='手動削除の最終確認: 「{0}」'}" Foreground="#FECACA" FontWeight="Bold" />
+                  <TextBlock Text="この操作は元に戻せません。事前にテスト実行 (Dry-Run) で対象ファイルを確認してください。" Foreground="#F8FAFC" FontSize="12" TextWrapping="Wrap" />
+                  <CheckBox Content="対象ファイルが完全に削除されることを理解しました" IsChecked="{Binding ConfirmManualDeleteChecked}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="削除を確定実行" Background="#991B1B" Command="{Binding ConfirmManualDeleteRunCommand}" IsEnabled="{Binding CanExecuteConfirmedManualDelete}" />
+                    <Button Content="キャンセル" Command="{Binding CancelManualDeleteRunCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Dry-Run プレビュー -->
+              <Border Background="#082F49" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasRetentionPreview}">
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding RetentionPreviewTitle}" Foreground="#7DD3FC" FontWeight="Bold" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="閉じる" Command="{Binding CloseRetentionPreviewCommand}" />
+                  </Grid>
+                  <TextBlock Text="{Binding RetentionPreviewSummary}" Foreground="#E0F2FE" FontSize="12" TextWrapping="Wrap" />
+                  <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding RetentionPreviewRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopRetentionPreviewRow">
+                          <Grid ColumnDefinitions="*,90,145,100" ColumnSpacing="8" Margin="0,2">
+                            <TextBlock Grid.Column="0" Text="{Binding RelativePath}" FontFamily="Consolas" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Text="{Binding SizeDisplay}" FontSize="11.5" />
+                            <TextBlock Grid.Column="2" Text="{Binding TimestampDisplay}" FontSize="11.5" Foreground="#CBD5E1" />
+                            <TextBlock Grid.Column="3" Text="{Binding PlannedAction}" FontSize="11.5" Foreground="#7DD3FC" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Border>
+
+              <!-- 実行履歴 -->
+              <TextBlock Text="直近の実行履歴 (最新 50 件)" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <StackPanel>
+                  <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Padding="6">
+                    <ItemsControl ItemsSource="{Binding RetentionHistoryRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopRetentionHistoryRow">
+                          <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="140,1.1*,90,75,85,120,*" ColumnSpacing="6">
+                              <TextBlock Grid.Column="0" Text="{Binding StartedAtDisplay}" FontSize="11" Foreground="#94A3B8" />
+                              <TextBlock Grid.Column="1" Text="{Binding PolicyName}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="2" Text="{Binding Action}" FontSize="11" />
+                              <TextBlock Grid.Column="3" Text="{Binding Trigger}" FontSize="11" />
+                              <TextBlock Grid.Column="4" Text="{Binding Status}" FontSize="11" />
+                              <TextBlock Grid.Column="5" Text="{Binding SummaryDisplay}" FontSize="11" />
+                              <TextBlock Grid.Column="6" Text="{Binding Message}" FontSize="11" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                  <TextBlock Text="実行履歴はありません" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsRetentionHistoryEmpty}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <!-- SCR-040 -->
