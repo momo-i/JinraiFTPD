@@ -10,6 +10,7 @@ document.addEventListener('visibilitychange', () => {
   scheduleHealthCheck();
   if (!document.hidden) {
     runHealthCheck();
+    if (typeof handleUpdateVisibilityResume === 'function') handleUpdateVisibilityResume();
   }
 });
 
@@ -58,6 +59,7 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('click', () => hideDashContextMenu());
 
 initMobileNavigation();
+if (typeof initUpdateNotificationsUi === 'function') initUpdateNotificationsUi();
 
 (function bindWebhookCrossLinks() {
   const gotoCustomBtn = document.getElementById('btn-goto-custom-webhook-module');

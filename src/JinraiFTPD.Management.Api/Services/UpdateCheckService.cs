@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Releases 最新版 API を参照し、ETag キャッシュ・クールダウン・安全フォールバック付きで更新状態を提供するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-25
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
@@ -165,31 +165,17 @@ public sealed class UpdateCheckService : IDisposable
         }
 
         await EnsureSettingsLoadedAsync(ct);
-        var next = new UpdateCheckSettings(enabled, checkIntervalHours);
-        string json = JsonSerializer.Serialize(next, JsonOptions);
-
-        using (IServiceScope scope = _scopeFactory.CreateScope())
+        UpdateCheckSettings next;
+        lock (_stateLock)
         {
-            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
-            SettingEntity? entity = await db.Settings.FirstOrDefaultAsync(s => s.Key == UpdateCheckSettings.SettingsKey, ct);
-            if (entity is null)
+            next = (_settings with
             {
-                db.Settings.Add(new SettingEntity
-                {
-                    Key = UpdateCheckSettings.SettingsKey,
-                    Value = json,
-                    Generation = 1,
-                    RequiresRestart = false,
-                });
-            }
-            else
-            {
-                entity.Value = json;
-                entity.Generation++;
-            }
-
-            await db.SaveChangesAsync(ct);
+                Enabled = enabled,
+                CheckIntervalHours = checkIntervalHours,
+            }).Normalize();
         }
+
+        await PersistSettingsAsync(next, ct);
 
         lock (_stateLock)
         {
@@ -218,6 +204,131 @@ public sealed class UpdateCheckService : IDisposable
         }
 
         return BuildSnapshot();
+    }
+
+    /// <summary>
+    /// [UpdateNotificationPreferenceAsync] アップデート通知のスキップ／スヌーズ／解除設定を更新・永続化し、最新スナップショットを返します。
+    /// </summary>
+    /// <param name="action">操作種別（<c>skip</c> / <c>snooze</c> / <c>clear</c>）。</param>
+    /// <param name="version">対象バージョン（省略時は検出済みの最新バージョン）。</param>
+    /// <param name="snoozeDays">スヌーズ日数（<c>snooze</c> 時は 1〜90 日）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>更新後の <see cref="UpdateStatusResponse"/>。</returns>
+    public async Task<UpdateStatusResponse> UpdateNotificationPreferenceAsync(
+        string? action,
+        string? version,
+        int? snoozeDays,
+        CancellationToken ct = default)
+    {
+        string normalizedAction = action?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (normalizedAction is not UpdateNotificationPreferenceActions.Skip
+            and not UpdateNotificationPreferenceActions.Snooze
+            and not UpdateNotificationPreferenceActions.Clear)
+        {
+            throw new ArgumentException("action は skip / snooze / clear のいずれかを指定してください。", nameof(action));
+        }
+
+        await EnsureSettingsLoadedAsync(ct);
+
+        UpdateCheckSettings current;
+        string? detectedLatest;
+        lock (_stateLock)
+        {
+            current = _settings;
+            detectedLatest = _latestVersion;
+        }
+
+        UpdateCheckSettings next;
+        switch (normalizedAction)
+        {
+            case UpdateNotificationPreferenceActions.Skip:
+            {
+                string targetVer = UpdateVersionComparer.NormalizeVersionTag(
+                    string.IsNullOrWhiteSpace(version) ? detectedLatest : version);
+                if (!UpdateVersionComparer.TryParseSemVer(targetVer, out _))
+                {
+                    throw new ArgumentException("スキップ対象の有効なバージョンを指定できませんでした。", nameof(version));
+                }
+
+                next = (current with
+                {
+                    SkippedVersion = targetVer,
+                    SnoozedUntilUtc = null,
+                    SnoozedVersion = null,
+                }).Normalize();
+                break;
+            }
+            case UpdateNotificationPreferenceActions.Snooze:
+            {
+                if (!snoozeDays.HasValue
+                    || snoozeDays.Value < UpdateCheckSettings.MinSnoozeDays
+                    || snoozeDays.Value > UpdateCheckSettings.MaxSnoozeDays)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(snoozeDays),
+                        snoozeDays,
+                        $"snoozeDays は {UpdateCheckSettings.MinSnoozeDays}〜{UpdateCheckSettings.MaxSnoozeDays} 日の範囲で指定してください。");
+                }
+
+                string? rawSnoozeVer = string.IsNullOrWhiteSpace(version) ? detectedLatest : version;
+                string normalizedSnoozeVer = UpdateVersionComparer.NormalizeVersionTag(rawSnoozeVer);
+                string? validSnoozeVer = UpdateVersionComparer.TryParseSemVer(normalizedSnoozeVer, out _)
+                    ? normalizedSnoozeVer
+                    : null;
+
+                DateTimeOffset snoozedUntil = _timeProvider.GetUtcNow().AddDays(snoozeDays.Value);
+                next = (current with
+                {
+                    SkippedVersion = null,
+                    SnoozedUntilUtc = snoozedUntil,
+                    SnoozedVersion = validSnoozeVer,
+                }).Normalize();
+                break;
+            }
+            default:
+                next = (current with
+                {
+                    SkippedVersion = null,
+                    SnoozedUntilUtc = null,
+                    SnoozedVersion = null,
+                }).Normalize();
+                break;
+        }
+
+        await PersistSettingsAsync(next, ct);
+
+        lock (_stateLock)
+        {
+            _settings = next;
+            _settingsLoaded = true;
+        }
+
+        return BuildSnapshot();
+    }
+
+    private async Task PersistSettingsAsync(UpdateCheckSettings next, CancellationToken ct)
+    {
+        string json = JsonSerializer.Serialize(next, JsonOptions);
+        using IServiceScope scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+        SettingEntity? entity = await db.Settings.FirstOrDefaultAsync(s => s.Key == UpdateCheckSettings.SettingsKey, ct);
+        if (entity is null)
+        {
+            db.Settings.Add(new SettingEntity
+            {
+                Key = UpdateCheckSettings.SettingsKey,
+                Value = json,
+                Generation = 1,
+                RequiresRestart = false,
+            });
+        }
+        else
+        {
+            entity.Value = json;
+            entity.Generation++;
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -477,8 +588,23 @@ public sealed class UpdateCheckService : IDisposable
 
     private UpdateStatusResponse BuildSnapshot()
     {
+        DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
         lock (_stateLock)
         {
+            bool isSkipped = _updateAvailable
+                && !string.IsNullOrWhiteSpace(_latestVersion)
+                && !string.IsNullOrWhiteSpace(_settings.SkippedVersion)
+                && UpdateVersionComparer.IsSameVersion(_latestVersion, _settings.SkippedVersion);
+
+            bool isSnoozed = _updateAvailable
+                && _settings.SnoozedUntilUtc.HasValue
+                && _settings.SnoozedUntilUtc.Value > nowUtc
+                && (string.IsNullOrWhiteSpace(_settings.SnoozedVersion)
+                    || (!string.IsNullOrWhiteSpace(_latestVersion)
+                        && !UpdateVersionComparer.IsNewerVersion(_settings.SnoozedVersion, _latestVersion)));
+
+            bool shouldShowBanner = _updateAvailable && !isSkipped && !isSnoozed;
+
             return new UpdateStatusResponse(
                 CurrentVersion: _currentVersion,
                 LatestVersion: _latestVersion,
@@ -491,7 +617,12 @@ public sealed class UpdateCheckService : IDisposable
                 Enabled: _settings.Enabled,
                 CheckIntervalHours: _settings.CheckIntervalHours,
                 Status: _status,
-                LastError: _lastError);
+                LastError: _lastError,
+                SkippedVersion: _settings.SkippedVersion,
+                SnoozedUntilUtc: _settings.SnoozedUntilUtc,
+                IsSkipped: isSkipped,
+                IsSnoozed: isSnoozed,
+                ShouldShowBanner: shouldShowBanner);
         }
     }
 

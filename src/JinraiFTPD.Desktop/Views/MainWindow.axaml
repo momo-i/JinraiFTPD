@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:core="using:JinraiFTPD.Core"
+        xmlns:controls="using:JinraiFTPD.Desktop.Controls"
         xmlns:vm="using:JinraiFTPD.Desktop.ViewModels"
         xmlns:svc="using:JinraiFTPD.Desktop.Services"
         x:Class="JinraiFTPD.Desktop.Views.MainWindow"
@@ -73,7 +74,7 @@
                     <Border IsVisible="{Binding IsHelpItem}"
                             Background="Transparent"
                             VerticalAlignment="Center">
-                      <Border IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).HasUpdateAvailable}"
+                      <Border IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShouldShowUpdateBanner}"
                               Background="#0284C7"
                               BorderBrush="#38BDF8"
                               BorderThickness="1"
@@ -162,6 +163,36 @@
                        FontSize="13"
                        FontWeight="SemiBold"
                        TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#082F49"
+                  BorderBrush="#38BDF8"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="12,8"
+                  IsVisible="{Binding ShouldShowUpdateBanner}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding UpdateBannerText}"
+                         Foreground="#E0F2FE"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         TextWrapping="Wrap" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button Content="詳細を確認" Command="{Binding OpenHelpForUpdateCommand}" />
+                <ComboBox Width="90"
+                          ItemsSource="{Binding BannerSnoozeOptions}"
+                          SelectedItem="{Binding SelectedBannerSnoozeOption}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+UpdateSnoozeOption">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="後で通知" Command="{Binding SnoozeUpdateFromBannerCommand}" />
+                <Button Content="このバージョンをスキップ" Command="{Binding SkipCurrentUpdateVersionCommand}" />
+              </StackPanel>
+            </Grid>
           </Border>
           <TextBlock Text="{Binding ActiveScreenTitle}" FontSize="20" FontWeight="Bold" />
 
@@ -5305,20 +5336,49 @@
                 </Grid>
               </Border>
 
+              <Border Background="#422006" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasUpdateSuppression}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0" Text="{Binding UpdateSuppressionStatusText}" Foreground="#FDE68A" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button Grid.Column="1" Content="通知抑制を解除" Command="{Binding ClearUpdateSuppressionCommand}" />
+                </Grid>
+              </Border>
+
               <Border Background="#082F49" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" IsVisible="{Binding HasUpdateAvailable}">
                 <StackPanel Spacing="8">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                     <TextBlock Grid.Column="0" Text="{Binding UpdateReleaseName, StringFormat='新しいバージョンが利用可能です ({0})'}" Foreground="#E0F2FE" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button Grid.Column="1" Content="リリースページを開く" Command="{Binding OpenReleasePageCommand}" />
                   </Grid>
-                  <TextBox Text="{Binding UpdateReleaseNotesSummary}"
-                           IsReadOnly="True"
-                           AcceptsReturn="True"
-                           TextWrapping="Wrap"
-                           MaxHeight="180"
-                           FontFamily="Consolas"
-                           FontSize="12"
-                           IsVisible="{Binding HasUpdateReleaseNotes}" />
+                  <Border Background="#0F172A"
+                          BorderBrush="#334155"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="10"
+                          IsVisible="{Binding HasUpdateReleaseNotes}">
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding UpdateReleaseNoteBlocks}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="core:ReleaseNotesBlock">
+                            <TextBlock controls:ReleaseNotesMarkdown.Block="{Binding}"
+                                       controls:ReleaseNotesMarkdown.LinkCommand="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenExternalMarkdownLinkCommand}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ComboBox Width="96"
+                              ItemsSource="{Binding HelpSnoozeOptions}"
+                              SelectedItem="{Binding SelectedHelpSnoozeOption}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+UpdateSnoozeOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Content="後で通知" Command="{Binding SnoozeUpdateFromHelpCommand}" />
+                    <Button Content="このバージョンをスキップ" Command="{Binding SkipCurrentUpdateVersionCommand}" />
+                  </StackPanel>
                 </StackPanel>
               </Border>
 

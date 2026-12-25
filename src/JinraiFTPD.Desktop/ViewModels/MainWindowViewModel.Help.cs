@@ -6,6 +6,7 @@
 // 更新日     : 2026-12-25
 // ============================================================================
 
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -118,11 +119,62 @@ public sealed partial class MainWindowViewModel
     /// <summary>外部 URL を開く処理（テスト用に差し替え可能）。</summary>
     public Action<string>? OpenExternalUrl { get; set; }
 
+    /// <summary>スヌーズ期間選択肢（日数と表示ラベル対）です。</summary>
+    public sealed record UpdateSnoozeOption(int Days, string Label);
+
+    private static readonly TimeSpan UpdateStatusPollInterval = TimeSpan.FromMinutes(15);
+    private CancellationTokenSource? _updatePollCts;
+
     /// <summary>定期アップデート確認間隔の選択肢（時間）。</summary>
     public IReadOnlyList<int> UpdateCheckIntervalOptions { get; } = [1, 6, 12, 24, 72, 168];
 
+    /// <summary>ヘッダー通知バナー用のスヌーズ日数選択肢。</summary>
+    public IReadOnlyList<UpdateSnoozeOption> BannerSnoozeOptions { get; } =
+    [
+        new(1, "1日後"),
+        new(3, "3日後"),
+        new(7, "7日後"),
+    ];
+
+    /// <summary>ヘルプ画面（SCR-050）用のスヌーズ日数選択肢。</summary>
+    public IReadOnlyList<UpdateSnoozeOption> HelpSnoozeOptions { get; } =
+    [
+        new(1, "1日後"),
+        new(3, "3日後"),
+        new(7, "7日後"),
+        new(14, "14日後"),
+        new(30, "30日後"),
+    ];
+
+    [ObservableProperty]
+    private UpdateSnoozeOption? _selectedBannerSnoozeOption;
+
+    [ObservableProperty]
+    private UpdateSnoozeOption? _selectedHelpSnoozeOption;
+
     [ObservableProperty]
     private bool _hasUpdateAvailable;
+
+    [ObservableProperty]
+    private bool _shouldShowUpdateBanner;
+
+    [ObservableProperty]
+    private bool _isUpdateSkipped;
+
+    [ObservableProperty]
+    private bool _isUpdateSnoozed;
+
+    [ObservableProperty]
+    private bool _hasUpdateSuppression;
+
+    [ObservableProperty]
+    private string _updateBannerText = string.Empty;
+
+    [ObservableProperty]
+    private string _updateSuppressionStatusText = string.Empty;
+
+    /// <summary>整形済みリリースノート Markdown ブロックコレクション。</summary>
+    public ObservableCollection<ReleaseNotesBlock> UpdateReleaseNoteBlocks { get; } = [];
 
     [ObservableProperty]
     private bool _isUpdateChecking;
@@ -346,9 +398,24 @@ public sealed partial class MainWindowViewModel
     /// [OpenReleasePage] 検証済みの GitHub Releases URL を既定ブラウザで開きます。
     /// </summary>
     [RelayCommand]
-    public void OpenReleasePage()
+    public void OpenReleasePage() => OpenSafeExternalUrl(UpdateVersionComparer.SanitizeReleaseUrl(UpdateReleaseUrl));
+
+    /// <summary>
+    /// [OpenExternalMarkdownLink] リリースノート Markdown 内の安全な HTTPS リンクを既定ブラウザで開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenExternalMarkdownLink(string? url)
     {
-        string safeUrl = UpdateVersionComparer.SanitizeReleaseUrl(UpdateReleaseUrl);
+        if (!ReleaseNotesMarkdownParser.IsSafeHttpsUrl(url, out string safeUrl))
+        {
+            return;
+        }
+
+        OpenSafeExternalUrl(safeUrl);
+    }
+
+    private void OpenSafeExternalUrl(string safeUrl)
+    {
         if (OpenExternalUrl is not null)
         {
             OpenExternalUrl(safeUrl);
@@ -362,6 +429,147 @@ public sealed partial class MainWindowViewModel
         catch (Exception ex)
         {
             UpdateErrorMessage = $"ブラウザの起動に失敗しました: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// [OpenHelpForUpdate] ヘッダー通知バナーの「詳細を確認」から SCR-050 を開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenHelpForUpdate()
+    {
+        if (IsConnectionLost)
+        {
+            return;
+        }
+
+        ScreenNavigationItem helpNav = NavigationItems.FirstOrDefault(n => n.ScreenId == "SCR-050")
+            ?? new ScreenNavigationItem("SCR-050", "ヘルプ & バージョン情報");
+        NavigateTo(helpNav);
+    }
+
+    /// <summary>
+    /// [SnoozeUpdateFromBannerAsync] ヘッダー更新バナーから指定日数だけ再通知をスヌーズします。
+    /// </summary>
+    [RelayCommand]
+    public Task SnoozeUpdateFromBannerAsync()
+        => SaveUpdateNotificationPreferenceAsync(
+            UpdateNotificationPreferenceActions.Snooze,
+            SelectedBannerSnoozeOption?.Days ?? UpdateCheckSettings.DefaultSnoozeDays);
+
+    /// <summary>
+    /// [SnoozeUpdateFromHelpAsync] SCR-050 から指定日数だけ再通知をスヌーズします。
+    /// </summary>
+    [RelayCommand]
+    public Task SnoozeUpdateFromHelpAsync()
+        => SaveUpdateNotificationPreferenceAsync(
+            UpdateNotificationPreferenceActions.Snooze,
+            SelectedHelpSnoozeOption?.Days ?? UpdateCheckSettings.DefaultSnoozeDays);
+
+    /// <summary>
+    /// [SkipCurrentUpdateVersionAsync] 現在検出されている最新バージョンの通知をスキップします。
+    /// </summary>
+    [RelayCommand]
+    public Task SkipCurrentUpdateVersionAsync()
+        => SaveUpdateNotificationPreferenceAsync(UpdateNotificationPreferenceActions.Skip, null);
+
+    /// <summary>
+    /// [ClearUpdateSuppressionAsync] スキップ／スヌーズの通知抑制設定をすべて解除します。
+    /// </summary>
+    [RelayCommand]
+    public Task ClearUpdateSuppressionAsync()
+        => SaveUpdateNotificationPreferenceAsync(UpdateNotificationPreferenceActions.Clear, null);
+
+    private async Task SaveUpdateNotificationPreferenceAsync(string action, int? snoozeDays)
+    {
+        if (!IsAuthenticated || IsUpdateChecking)
+        {
+            return;
+        }
+
+        IsUpdateChecking = true;
+        UpdateErrorMessage = string.Empty;
+        UpdateFeedbackMessage = string.Empty;
+        try
+        {
+            string? targetVer = action == UpdateNotificationPreferenceActions.Clear
+                ? null
+                : UpdateVersionComparer.NormalizeVersionTag(UpdateLatestVersion);
+            if (targetVer == "-") targetVer = null;
+
+            DesktopUpdateStatus? status = await _apiClient.SaveUpdateNotificationPreferenceAsync(
+                action,
+                targetVer,
+                snoozeDays);
+            if (status is null)
+            {
+                UpdateErrorMessage = _apiClient.LastErrorMessage ?? "通知抑制設定の更新に失敗しました。";
+                OperationFeedback = UpdateErrorMessage;
+                return;
+            }
+
+            ApplyUpdateStatus(status);
+            UpdateFeedbackMessage = action switch
+            {
+                UpdateNotificationPreferenceActions.Skip => $"v{status.SkippedVersion ?? status.LatestVersion ?? "-"} の更新通知をスキップしました。",
+                UpdateNotificationPreferenceActions.Snooze => $"{snoozeDays ?? UpdateCheckSettings.DefaultSnoozeDays} 日間、更新通知をスヌーズしました。",
+                _ => "更新通知の抑制設定を解除しました。",
+            };
+            OperationFeedback = UpdateFeedbackMessage;
+        }
+        finally
+        {
+            IsUpdateChecking = false;
+        }
+    }
+
+    /// <summary>
+    /// [StartUpdateStatusPollingLoop] ログイン中にキャッシュ済みアップデート状態を 15 分周期で軽量取得します。
+    /// </summary>
+    public void StartUpdateStatusPollingLoop()
+    {
+        StopUpdateStatusPollingLoop();
+        if (!IsAuthenticated || !EnableBackgroundHealthPolling)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _updatePollCts = cts;
+        _ = RunUpdateStatusPollingAsync(cts.Token);
+    }
+
+    /// <summary>
+    /// [StopUpdateStatusPollingLoop] アップデート状態定期同期タイマーを停止します。
+    /// </summary>
+    public void StopUpdateStatusPollingLoop()
+    {
+        CancellationTokenSource? cts = Interlocked.Exchange(ref _updatePollCts, null);
+        if (cts is not null)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+    }
+
+    private async Task RunUpdateStatusPollingAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(UpdateStatusPollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (!IsAuthenticated || IsConnectionLost)
+                {
+                    break;
+                }
+
+                await LoadUpdateStatusAsync(ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown on logout / disconnect
         }
     }
 
@@ -382,12 +590,53 @@ public sealed partial class MainWindowViewModel
             ? FormatUiDateTime(status.PublishedAtUtc.Value, "yyyy/MM/dd HH:mm:ss")
             : "-";
         HasUpdateAvailable = status.UpdateAvailable;
+        IsUpdateSkipped = status.IsSkipped;
+        IsUpdateSnoozed = status.IsSnoozed;
+        HasUpdateSuppression = status.IsSkipped || status.IsSnoozed;
+        ShouldShowUpdateBanner = IsAuthenticated
+            && (status.ShouldShowBanner || (status.UpdateAvailable && !status.IsSkipped && !status.IsSnoozed && !status.ShouldShowBanner && status.SkippedVersion is null && status.SnoozedUntilUtc is null));
+        if (!status.ShouldShowBanner && (status.IsSkipped || status.IsSnoozed))
+        {
+            ShouldShowUpdateBanner = false;
+        }
+        else
+        {
+            ShouldShowUpdateBanner = IsAuthenticated && status.ShouldShowBanner;
+        }
+
+        UpdateBannerText = !string.IsNullOrWhiteSpace(status.LatestVersion)
+            ? $"新しいバージョン（v{status.LatestVersion}）が利用可能です"
+            : "新しいバージョンが利用可能です";
+
+        if (status.IsSkipped)
+        {
+            string skipVer = status.SkippedVersion ?? status.LatestVersion ?? "-";
+            UpdateSuppressionStatusText = $"v{skipVer} をスキップ中です（さらに新しいバージョンが出ると再通知されます）";
+        }
+        else if (status.IsSnoozed)
+        {
+            string untilStr = status.SnoozedUntilUtc.HasValue
+                ? FormatUiDateTime(status.SnoozedUntilUtc.Value, "yyyy/MM/dd HH:mm")
+                : "-";
+            UpdateSuppressionStatusText = $"{untilStr} までスヌーズ中です（さらに新しいバージョンが出ると自動解除されます）";
+        }
+        else
+        {
+            UpdateSuppressionStatusText = string.Empty;
+        }
+
         UpdateReleaseName = string.IsNullOrWhiteSpace(status.ReleaseName)
             ? (string.IsNullOrWhiteSpace(status.LatestVersion) ? string.Empty : $"v{status.LatestVersion}")
             : status.ReleaseName;
         UpdateReleaseUrl = UpdateVersionComparer.SanitizeReleaseUrl(status.ReleaseUrl);
         UpdateReleaseNotesSummary = status.ReleaseNotesSummary?.Trim() ?? string.Empty;
         HasUpdateReleaseNotes = UpdateReleaseNotesSummary.Length > 0;
+        UpdateReleaseNoteBlocks.Clear();
+        foreach (ReleaseNotesBlock block in ReleaseNotesMarkdownParser.Parse(UpdateReleaseNotesSummary))
+        {
+            UpdateReleaseNoteBlocks.Add(block);
+        }
+
         UpdateCheckEnabled = status.Enabled;
         UpdateCheckIntervalHours = status.CheckIntervalHours is >= UpdateCheckSettings.MinIntervalHours and <= UpdateCheckSettings.MaxIntervalHours
             ? status.CheckIntervalHours
@@ -396,7 +645,9 @@ public sealed partial class MainWindowViewModel
 
         if (status.Status == UpdateCheckStatuses.UpdateAvailable || status.UpdateAvailable)
         {
-            UpdateStatusText = "新バージョンあり";
+            UpdateStatusText = status.IsSkipped
+                ? "スキップ中"
+                : (status.IsSnoozed ? "スヌーズ中" : "新バージョンあり");
             UpdateStatusBadgeBackground = "#78350F";
             UpdateStatusBadgeBorder = "#F59E0B";
             UpdateStatusBadgeForeground = "#FDE68A";
@@ -436,8 +687,16 @@ public sealed partial class MainWindowViewModel
     /// </summary>
     private void ResetUpdateUiOnLogout()
     {
+        StopUpdateStatusPollingLoop();
         _lastUpdateCheckedAtUtc = null;
         HasUpdateAvailable = false;
+        ShouldShowUpdateBanner = false;
+        IsUpdateSkipped = false;
+        IsUpdateSnoozed = false;
+        HasUpdateSuppression = false;
+        UpdateBannerText = string.Empty;
+        UpdateSuppressionStatusText = string.Empty;
+        UpdateReleaseNoteBlocks.Clear();
         UpdateErrorMessage = string.Empty;
         UpdateFeedbackMessage = string.Empty;
     }

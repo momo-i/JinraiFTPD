@@ -135,6 +135,55 @@ public static partial class ManagementResourceEndpoints
             return Results.Ok(updated);
         });
 
+        group.MapPut("/system/update-notification-preference", async (
+            UpdateNotificationPreferenceRequest req,
+            HttpContext http,
+            UpdateCheckService updateCheckService,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            UpdateStatusResponse updated;
+            try
+            {
+                updated = await updateCheckService.UpdateNotificationPreferenceAsync(
+                    req.Action,
+                    req.Version,
+                    req.SnoozeDays,
+                    ct);
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    ActorType: "Admin",
+                    ActorId: GetActorId(http),
+                    SourceIp: ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress),
+                    Action: "UPDATE_NOTIFICATION_PREFERENCE_UPDATED",
+                    TargetResource: UpdateCheckSettings.SettingsKey,
+                    Result: "Success",
+                    DetailJson: JsonSerializer.Serialize(new
+                    {
+                        action = req.Action,
+                        skippedVersion = updated.SkippedVersion,
+                        snoozedUntilUtc = updated.SnoozedUntilUtc,
+                        isSkipped = updated.IsSkipped,
+                        isSnoozed = updated.IsSnoozed,
+                        shouldShowBanner = updated.ShouldShowBanner,
+                    })),
+                ct);
+            return Results.Ok(updated);
+        });
+
         group.MapGet("/dashboard/snapshot", async (long? sinceLogId, string? minLevel, HttpContext http, JinraiFtpdDbContext db, CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)

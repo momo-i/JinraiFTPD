@@ -3,7 +3,7 @@
 // 機能概要   : SemVer 2.0.0 準拠のバージョン比較・GitHub Releases URL サニタイズ・設定モデルを提供する純粋ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-25
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Globalization;
@@ -15,9 +15,15 @@ namespace JinraiFTPD.Core;
 /// </summary>
 /// <param name="Enabled">起動時・定期アップデート確認を有効化する場合は <see langword="true"/>。</param>
 /// <param name="CheckIntervalHours">定期確認間隔（時間）。許容範囲は 1〜168 時間。</param>
+/// <param name="SkippedVersion">スキップ指定された正規化済みバージョン（例：<c>1.4.1</c>）。</param>
+/// <param name="SnoozedUntilUtc">再通知を保留する UTC 日時。</param>
+/// <param name="SnoozedVersion">スヌーズ対象となった正規化済みバージョン（さらに新しいバージョン検出時は自動解除）。</param>
 public sealed record UpdateCheckSettings(
     bool Enabled = true,
-    int CheckIntervalHours = UpdateCheckSettings.DefaultIntervalHours)
+    int CheckIntervalHours = UpdateCheckSettings.DefaultIntervalHours,
+    string? SkippedVersion = null,
+    DateTimeOffset? SnoozedUntilUtc = null,
+    string? SnoozedVersion = null)
 {
     /// <summary><c>settings</c> テーブルに保存する際のキー名。</summary>
     public const string SettingsKey = "system.update_check";
@@ -31,8 +37,17 @@ public sealed record UpdateCheckSettings(
     /// <summary>既定の確認間隔（時間）。</summary>
     public const int DefaultIntervalHours = 24;
 
+    /// <summary>スヌーズ日数の最小値（日）。</summary>
+    public const int MinSnoozeDays = 1;
+
+    /// <summary>スヌーズ日数の最大値（日）。</summary>
+    public const int MaxSnoozeDays = 90;
+
+    /// <summary>スヌーズ日数の既定値（日）。</summary>
+    public const int DefaultSnoozeDays = 3;
+
     /// <summary>
-    /// [Normalize] 確認間隔を許容範囲内（1〜168 時間）へ丸めた設定を返します。
+    /// [Normalize] 確認間隔・スキップ／スヌーズ対象バージョン・日時を安全な範囲へ正規化した設定を返します。
     /// </summary>
     /// <returns>正規化済みの <see cref="UpdateCheckSettings"/>。</returns>
     public UpdateCheckSettings Normalize()
@@ -40,8 +55,37 @@ public sealed record UpdateCheckSettings(
         int clamped = CheckIntervalHours is >= MinIntervalHours and <= MaxIntervalHours
             ? CheckIntervalHours
             : DefaultIntervalHours;
-        return new UpdateCheckSettings(Enabled, clamped);
+
+        string? normalizedSkipped = UpdateVersionComparer.NormalizeVersionTag(SkippedVersion);
+        if (!UpdateVersionComparer.TryParseSemVer(normalizedSkipped, out _))
+        {
+            normalizedSkipped = null;
+        }
+
+        string? normalizedSnoozed = UpdateVersionComparer.NormalizeVersionTag(SnoozedVersion);
+        if (!UpdateVersionComparer.TryParseSemVer(normalizedSnoozed, out _))
+        {
+            normalizedSnoozed = null;
+        }
+
+        DateTimeOffset? utcSnoozedUntil = SnoozedUntilUtc?.ToUniversalTime();
+        return new UpdateCheckSettings(Enabled, clamped, normalizedSkipped, utcSnoozedUntil, normalizedSnoozed);
     }
+}
+
+/// <summary>
+/// [UpdateNotificationPreferenceActions] 通知抑制設定 API（スキップ／スヌーズ／解除）のアクション定数を定義します。
+/// </summary>
+public static class UpdateNotificationPreferenceActions
+{
+    /// <summary>指定バージョン（または最新検出バージョン）をスキップ。</summary>
+    public const string Skip = "skip";
+
+    /// <summary>指定日数だけ再通知を保留（スヌーズ）。</summary>
+    public const string Snooze = "snooze";
+
+    /// <summary>スキップ・スヌーズ設定をすべて解除。</summary>
+    public const string Clear = "clear";
 }
 
 /// <summary>
@@ -249,6 +293,23 @@ public static class UpdateVersionComparer
         }
 
         return Compare(latest, current) > 0;
+    }
+
+    /// <summary>
+    /// [IsSameVersion] 2 つのバージョン文字列が同一の有効な SemVer であるかを判定します。
+    /// </summary>
+    /// <param name="left">左辺バージョン文字列。</param>
+    /// <param name="right">右辺バージョン文字列。</param>
+    /// <returns>双方が有効な SemVer かつ等しい場合のみ <see langword="true"/>。</returns>
+    public static bool IsSameVersion(string? left, string? right)
+    {
+        if (!TryParseSemVer(left, out ParsedSemVer lVer)
+            || !TryParseSemVer(right, out ParsedSemVer rVer))
+        {
+            return false;
+        }
+
+        return Compare(lVer, rVer) == 0;
     }
 
     /// <summary>

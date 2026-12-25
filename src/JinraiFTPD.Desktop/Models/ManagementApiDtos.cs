@@ -285,7 +285,7 @@ public sealed record DesktopSystemInfo(
     DateTimeOffset ServerStartedAtUtc);
 
 /// <summary>
-/// アップデート確認 API（GET /api/v1/system/update-status / POST update-check / PUT update-settings）の応答を表すレコードです。
+/// アップデート確認 API（GET /api/v1/system/update-status / POST update-check / PUT update-settings / PUT update-notification-preference）の応答を表すレコードです。
 /// </summary>
 public sealed record DesktopUpdateStatus(
     string CurrentVersion,
@@ -299,7 +299,12 @@ public sealed record DesktopUpdateStatus(
     bool Enabled,
     int CheckIntervalHours,
     string Status,
-    string? LastError);
+    string? LastError,
+    string? SkippedVersion = null,
+    DateTimeOffset? SnoozedUntilUtc = null,
+    bool IsSkipped = false,
+    bool IsSnoozed = false,
+    bool ShouldShowBanner = false);
 
 /// <summary>
 /// アップデート確認設定更新 API（PUT /api/v1/system/update-settings）のリクエストを表すレコードです。
@@ -307,6 +312,14 @@ public sealed record DesktopUpdateStatus(
 public sealed record DesktopUpdateCheckSettingsRequest(
     bool Enabled,
     int CheckIntervalHours);
+
+/// <summary>
+/// アップデート通知抑制設定 API（PUT /api/v1/system/update-notification-preference）のリクエストを表すレコードです。
+/// </summary>
+public sealed record DesktopUpdateNotificationPreferenceRequest(
+    string Action,
+    string? Version = null,
+    int? SnoozeDays = null);
 
 /// <summary>
 /// VFS ファイル保持ポリシーの定期アーカイブスケジュール設定を表すレコードです。

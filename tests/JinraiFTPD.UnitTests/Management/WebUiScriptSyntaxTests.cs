@@ -414,6 +414,31 @@ public sealed class WebUiScriptSyntaxTests
         appJs.Should().Contain("btn-goto-custom-webhook-module");
         appJs.Should().Contain("addEventListener('click'");
         appJs.Should().Contain("navigateToModuleCard('jinrai.notifications.webhook')");
+
+        // アップデート通知 UX 強化: ヘッダー更新バナー・スキップ/スヌーズ・定期同期・ゼロ依存安全 Markdown（innerHTML / onclick なし）
+        string updateJs = File.ReadAllText(Path.Combine(WebUiTestAssetLoader.FindWebRootDirectory(), "js", "update-notifications.js"), Encoding.UTF8);
+        html.Should().Contain("id=\"global-update-banner\"");
+        html.Should().Contain("id=\"btn-global-update-details\"");
+        html.Should().Contain("id=\"btn-global-update-snooze\"");
+        html.Should().Contain("id=\"btn-global-update-skip\"");
+        html.Should().Contain("id=\"update-suppression-bar\"");
+        html.Should().Contain("id=\"btn-update-clear-suppression\"");
+        html.Should().Contain("id=\"sel-help-update-snooze\"");
+        html.Should().Contain("id=\"btn-help-update-snooze\"");
+        html.Should().Contain("id=\"btn-help-update-skip\"");
+        foreach (string btnId in new[] { "btn-global-update-details", "btn-global-update-snooze", "btn-global-update-skip", "btn-update-clear-suppression", "btn-help-update-snooze", "btn-help-update-skip" })
+        {
+            Regex.IsMatch(html, $@"<button[^>]*id=""{btnId}""[^>]*\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                .Should().BeFalse($"{btnId} にはインライン onclick を付与せず addEventListener で登録する必要があります");
+        }
+        updateJs.Should().NotContain("innerHTML");
+        updateJs.Should().NotContain("outerHTML");
+        updateJs.Should().Contain("function renderSafeMarkdownReleaseNotes(");
+        updateJs.Should().Contain("function saveUpdateNotificationPreference(");
+        updateJs.Should().Contain("function startUpdateStatusPolling(");
+        updateJs.Should().Contain("/api/v1/system/update-notification-preference");
+        componentsCss.Should().Contain(".global-update-banner.hidden { display: none; }");
+        componentsCss.Should().Contain(".md-release-notes .md-code");
     }
 
     /// <summary>
@@ -456,6 +481,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/backups.js",
                 "js/security-logs.js",
                 "js/maintenance.js",
+                "js/update-notifications.js",
                 "js/modules-editors.js",
                 "js/modules.js",
                 "js/app.js");

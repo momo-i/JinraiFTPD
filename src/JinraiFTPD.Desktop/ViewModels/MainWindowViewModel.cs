@@ -345,6 +345,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedDashboardInterval ??= DashboardIntervalOptions[0];
         SelectedDashboardLogLevel ??= DashboardLogLevelOptions[0];
         SelectedDisplayTimeZoneOption ??= DisplayTimeZoneOptions[0];
+        SelectedBannerSnoozeOption ??= BannerSnoozeOptions[1];
+        SelectedHelpSnoozeOption ??= HelpSnoozeOptions[1];
         UpdateDisplayTimeZonePreview();
         _auditDateUserModified = false;
         InitializeDefaultAuditDateRange();
@@ -352,6 +354,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         NavigateToScreenId("SCR-010");
         _ = LoadDisplayTimeZonePreferenceAsync();
         _ = LoadUpdateStatusAsync();
+        StartUpdateStatusPollingLoop();
         UpdateDashboardPollingLoop();
         UpdateHealthPollingLoop();
     }

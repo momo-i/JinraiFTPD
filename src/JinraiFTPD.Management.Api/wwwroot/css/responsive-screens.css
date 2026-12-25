@@ -519,13 +519,22 @@
 
   .update-header-row,
   .update-available-header,
-  .update-settings-row {
+  .update-settings-row,
+  .global-update-banner,
+  .global-update-actions,
+  .update-suppression-bar,
+  .update-pref-actions {
     flex-direction: column;
     align-items: stretch;
   }
 
   .update-header-row button,
-  .update-release-link {
+  .update-release-link,
+  .global-update-actions button,
+  .global-update-actions select,
+  .update-suppression-bar button,
+  .update-pref-actions button,
+  .update-pref-actions select {
     width: 100%;
     justify-content: center;
     box-sizing: border-box;

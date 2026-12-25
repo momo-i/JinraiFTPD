@@ -115,6 +115,21 @@ public sealed partial class ManagementApiClient
             ct: ct);
 
     /// <summary>
+    /// [SaveUpdateNotificationPreferenceAsync] スキップ／スヌーズ／解除設定（PUT /api/v1/system/update-notification-preference）を保存します。
+    /// </summary>
+    public Task<DesktopUpdateStatus?> SaveUpdateNotificationPreferenceAsync(
+        string action,
+        string? version = null,
+        int? snoozeDays = null,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopUpdateStatus>(
+            HttpMethod.Put,
+            "/api/v1/system/update-notification-preference",
+            requestBody: new DesktopUpdateNotificationPreferenceRequest(action, version, snoozeDays),
+            fallbackError: "通知抑制設定の更新に失敗しました。",
+            ct: ct);
+
+    /// <summary>
     /// [GetDashboardSnapshotAsync] ダッシュボード表示用のサーバー統計・接続中セッション・差分ログを取得します。
     /// </summary>
     public Task<DesktopDashboardSnapshot?> GetDashboardSnapshotAsync(long sinceLogId = 0, CancellationToken ct = default) =>

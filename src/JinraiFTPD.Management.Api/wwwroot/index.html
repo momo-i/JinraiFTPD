@@ -97,6 +97,19 @@
       <div id="global-maintenance-banner" class="global-maintenance-banner hidden" hidden role="status" aria-live="polite">
         <span id="global-maintenance-banner-text"></span>
       </div>
+      <div id="global-update-banner" class="global-update-banner hidden" hidden role="status" aria-live="polite">
+        <span id="global-update-banner-text" class="global-update-banner-text"></span>
+        <div class="global-update-actions">
+          <button id="btn-global-update-details" type="button" class="small primary">詳細を確認</button>
+          <select id="sel-global-update-snooze" class="global-update-snooze-select" aria-label="スヌーズ日数">
+            <option value="1">1日後</option>
+            <option value="3" selected>3日後</option>
+            <option value="7">7日後</option>
+          </select>
+          <button id="btn-global-update-snooze" type="button" class="small">後で通知</button>
+          <button id="btn-global-update-skip" type="button" class="small">このバージョンをスキップ</button>
+        </div>
+      </div>
       <section id="SCR-002" class="card screen hidden">
         <h2>初回セットアップウィザード</h2>
         <div id="setup-indicator" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
@@ -2828,12 +2841,27 @@
             <div><span class="muted">最終確認日時:</span> <strong id="update-last-checked">-</strong></div>
             <div><span class="muted">公開日時:</span> <strong id="update-published-at">-</strong></div>
           </div>
+          <div id="update-suppression-bar" class="update-suppression-bar hidden" role="status">
+            <span id="update-suppression-text" class="update-suppression-text"></span>
+            <button id="btn-update-clear-suppression" type="button" class="small">通知抑制を解除</button>
+          </div>
           <div id="update-available-banner" class="update-available-banner hidden" role="status">
             <div class="update-available-header">
               <strong id="update-release-title">新しいバージョンが利用可能です</strong>
               <a id="update-release-link" class="update-release-link" href="https://github.com/momo-i/JinraiFTPD/releases" target="_blank" rel="noopener noreferrer">GitHub Releases を開く</a>
             </div>
-            <pre id="update-release-notes" class="update-release-notes hidden"></pre>
+            <div id="update-release-notes" class="update-release-notes md-release-notes hidden"></div>
+            <div class="update-pref-actions">
+              <select id="sel-help-update-snooze" aria-label="スヌーズ期間">
+                <option value="1">1日後</option>
+                <option value="3" selected>3日後</option>
+                <option value="7">7日後</option>
+                <option value="14">14日後</option>
+                <option value="30">30日後</option>
+              </select>
+              <button id="btn-help-update-snooze" type="button" class="small">後で通知</button>
+              <button id="btn-help-update-skip" type="button" class="small">このバージョンをスキップ</button>
+            </div>
           </div>
           <div class="update-settings-row">
             <label class="update-enable-label">
@@ -3113,6 +3141,7 @@
   <script src="/js/backups.js"></script>
   <script src="/js/security-logs.js"></script>
   <script src="/js/maintenance.js"></script>
+  <script src="/js/update-notifications.js"></script>
   <script src="/js/modules-editors.js"></script>
   <script src="/js/modules.js"></script>
   <script src="/js/app.js"></script>

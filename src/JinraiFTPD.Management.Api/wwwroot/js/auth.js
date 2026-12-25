@@ -103,7 +103,9 @@ function handleSessionExpired(reason = 'セッションが終了しました。�
   toggleDashboardAuto();
   stopTrafficAuto();
   resetMaintenanceUiOnLogout();
+  if (typeof stopUpdateStatusPolling === 'function') stopUpdateStatusPolling();
   if (typeof syncUpdateNavBadge === 'function') syncUpdateNavBadge(null);
+  if (typeof syncGlobalUpdateBanner === 'function') syncGlobalUpdateBanner(null);
   updateSidebar();
   showScreen('SCR-003');
   showLoginNotice(reason);
@@ -133,7 +135,9 @@ async function doLogout() {
   toggleDashboardAuto();
   stopTrafficAuto();
   resetMaintenanceUiOnLogout();
+  if (typeof stopUpdateStatusPolling === 'function') stopUpdateStatusPolling();
   if (typeof syncUpdateNavBadge === 'function') syncUpdateNavBadge(null);
+  if (typeof syncGlobalUpdateBanner === 'function') syncGlobalUpdateBanner(null);
   updateSidebar();
   showScreen('SCR-003');
   void refreshBootstrapPasskeyFlag();
@@ -835,6 +839,7 @@ function setAuth(u, r) {
     loadTrafficHistory();
     toggleTrafficAuto();
     if (typeof loadUpdateStatus === 'function') void loadUpdateStatus({ silent: true });
+    if (typeof startUpdateStatusPolling === 'function') startUpdateStatusPolling();
   });
 }
 

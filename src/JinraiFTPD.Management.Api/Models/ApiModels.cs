@@ -1712,7 +1712,7 @@ public sealed record ModuleConfigurationUpdateResponse(
     string Message);
 
 /// <summary>
-/// [UpdateStatusResponse] アップデート確認状態スナップショット（<c>GET /api/v1/system/update-status</c> / <c>POST /api/v1/system/update-check</c> / <c>PUT /api/v1/system/update-settings</c>）の応答 DTO です。
+/// [UpdateStatusResponse] アップデート確認状態スナップショット（<c>GET /api/v1/system/update-status</c> / <c>POST /api/v1/system/update-check</c> / <c>PUT /api/v1/system/update-settings</c> / <c>PUT /api/v1/system/update-notification-preference</c>）の応答 DTO です。
 /// </summary>
 public sealed record UpdateStatusResponse(
     string CurrentVersion,
@@ -1726,7 +1726,12 @@ public sealed record UpdateStatusResponse(
     bool Enabled,
     int CheckIntervalHours,
     string Status,
-    string? LastError);
+    string? LastError,
+    string? SkippedVersion = null,
+    DateTimeOffset? SnoozedUntilUtc = null,
+    bool IsSkipped = false,
+    bool IsSnoozed = false,
+    bool ShouldShowBanner = false);
 
 /// <summary>
 /// [UpdateCheckSettingsRequest] アップデート確認設定更新（<c>PUT /api/v1/system/update-settings</c>）のリクエスト DTO です。
@@ -1736,6 +1741,17 @@ public sealed record UpdateStatusResponse(
 public sealed record UpdateCheckSettingsRequest(
     bool Enabled,
     int CheckIntervalHours);
+
+/// <summary>
+/// [UpdateNotificationPreferenceRequest] アップデート通知のスキップ／スヌーズ／解除設定更新（<c>PUT /api/v1/system/update-notification-preference</c>）のリクエスト DTO です。
+/// </summary>
+/// <param name="Action">操作種別（<c>skip</c> / <c>snooze</c> / <c>clear</c>）。</param>
+/// <param name="Version">対象バージョン（省略時は現在検出済みの最新バージョン）。</param>
+/// <param name="SnoozeDays">スヌーズ日数（<c>snooze</c> 時は 1〜90 日）。</param>
+public sealed record UpdateNotificationPreferenceRequest(
+    string Action,
+    string? Version = null,
+    int? SnoozeDays = null);
 
 /// <summary>
 /// [VfsRetentionSettingsDto] VFS ファイル保持ポリシー定期アーカイブ設定の DTO です。

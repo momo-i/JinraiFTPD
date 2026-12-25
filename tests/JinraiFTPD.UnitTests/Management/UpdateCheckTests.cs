@@ -559,6 +559,236 @@ public sealed class UpdateCheckTests
         vm.UpdateErrorMessage.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// [UT_UPD_007_SkipAndSnoozePreference_LifecycleAndNewerVersionAutoReset]
+    /// スキップ／スヌーズ設定時に <c>ShouldShowBanner == false</c> になり、
+    /// 期限経過・<c>clear</c>・およびさらに新しいバージョン検出時に自動で <c>ShouldShowBanner == true</c> へ復帰することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_UPD_007_SkipAndSnoozePreference_LifecycleAndNewerVersionAutoReset()
+    {
+        await using TestDbScope dbScope = await TestDbScope.CreateAsync();
+        var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        string currentTag = "v1.4.1";
+
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            string json = $$"""
+                {
+                  "tag_name": "{{currentTag}}",
+                  "name": "JinraiFTPD {{currentTag}}",
+                  "html_url": "https://github.com/momo-i/JinraiFTPD/releases/tag/{{currentTag}}",
+                  "body": "### 追加\n- **新機能** `code` [詳細](https://github.com/momo-i/JinraiFTPD/releases)",
+                  "published_at": "2026-12-26T00:00:00Z"
+                }
+                """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            });
+        });
+
+        using var svc = new UpdateCheckService(
+            dbScope.ScopeFactory,
+            clock,
+            NullLogger<UpdateCheckService>.Instance,
+            new ManagementHostRuntimeInfo("JinraiFTPD", "1.4.0", Path.GetTempPath(), clock.GetUtcNow()),
+            new UpdateCheckOptions(ManualCheckCooldown: TimeSpan.Zero, InitialStartupDelay: TimeSpan.FromHours(1)),
+            handler);
+
+        UpdateStatusResponse initial = await svc.CheckForUpdatesAsync(isManual: true);
+        initial.UpdateAvailable.Should().BeTrue();
+        initial.IsSkipped.Should().BeFalse();
+        initial.IsSnoozed.Should().BeFalse();
+        initial.ShouldShowBanner.Should().BeTrue();
+
+        // 1) skip: 同一バージョン中は抑制
+        UpdateStatusResponse skipped = await svc.UpdateNotificationPreferenceAsync("skip", "v1.4.1", null);
+        skipped.SkippedVersion.Should().Be("1.4.1");
+        skipped.IsSkipped.Should().BeTrue();
+        skipped.IsSnoozed.Should().BeFalse();
+        skipped.ShouldShowBanner.Should().BeFalse();
+
+        // 2) 新しいバージョン 1.4.2 検出時は自動で skip 解除扱いになりバナー復帰
+        currentTag = "v1.4.2";
+        UpdateStatusResponse newerAfterSkip = await svc.CheckForUpdatesAsync(isManual: true);
+        newerAfterSkip.UpdateAvailable.Should().BeTrue();
+        newerAfterSkip.LatestVersion.Should().Be("1.4.2");
+        newerAfterSkip.IsSkipped.Should().BeFalse();
+        newerAfterSkip.ShouldShowBanner.Should().BeTrue();
+
+        // 3) snooze 3日: 期限内は抑制、期限経過後は復帰
+        UpdateStatusResponse snoozed = await svc.UpdateNotificationPreferenceAsync("snooze", "1.4.2", 3);
+        snoozed.IsSnoozed.Should().BeTrue();
+        snoozed.IsSkipped.Should().BeFalse();
+        snoozed.ShouldShowBanner.Should().BeFalse();
+
+        clock.Advance(TimeSpan.FromDays(3) + TimeSpan.FromSeconds(1));
+        UpdateStatusResponse afterExpiry = await svc.GetStatusAsync();
+        afterExpiry.IsSnoozed.Should().BeFalse();
+        afterExpiry.ShouldShowBanner.Should().BeTrue();
+
+        // 4) さらに新しいバージョン 1.5.0 検出時は期限内スヌーズも自動解除
+        await svc.UpdateNotificationPreferenceAsync("snooze", "1.4.2", 7);
+        currentTag = "v1.5.0";
+        UpdateStatusResponse newerAfterSnooze = await svc.CheckForUpdatesAsync(isManual: true);
+        newerAfterSnooze.LatestVersion.Should().Be("1.5.0");
+        newerAfterSnooze.IsSnoozed.Should().BeFalse();
+        newerAfterSnooze.ShouldShowBanner.Should().BeTrue();
+
+        // 5) skip 後に clear で完全解除
+        await svc.UpdateNotificationPreferenceAsync("skip", "1.5.0", null);
+        UpdateStatusResponse cleared = await svc.UpdateNotificationPreferenceAsync("clear", null, null);
+        cleared.SkippedVersion.Should().BeNull();
+        cleared.SnoozedUntilUtc.Should().BeNull();
+        cleared.IsSkipped.Should().BeFalse();
+        cleared.IsSnoozed.Should().BeFalse();
+        cleared.ShouldShowBanner.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// [UT_UPD_008_NotificationPreferenceApi_ValidationAndDesktopIntegration]
+    /// <c>PUT /api/v1/system/update-notification-preference</c> の認証・<c>snoozeDays</c> 範囲検証（400）および
+    /// Desktop <see cref="MainWindowViewModel"/> でのスキップ／スヌーズ／解除／Markdown ブロック生成を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_UPD_008_NotificationPreferenceApi_ValidationAndDesktopIntegration()
+    {
+        await using var sqlite = new SqliteConnection("Data Source=:memory:");
+        await sqlite.OpenAsync();
+
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            const string json = """
+                {
+                  "tag_name": "v1.5.0",
+                  "name": "JinraiFTPD v1.5.0",
+                  "html_url": "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.5.0",
+                  "body": "### 追加\n- **通知強化** `ShouldShowBanner`\n- [Release](https://github.com/momo-i/JinraiFTPD/releases)",
+                  "published_at": "2026-12-26T00:00:00Z"
+                }
+                """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            });
+        });
+
+        var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton(new ManagementHostRuntimeInfo("JinraiFTPD", "1.4.1", Path.GetTempPath(), clock.GetUtcNow()));
+        builder.Services.AddSingleton(new UpdateCheckOptions(
+            ManualCheckCooldown: TimeSpan.Zero,
+            InitialStartupDelay: TimeSpan.FromHours(1)));
+        builder.Services.AddSingleton<UpdateCheckService>(sp => new UpdateCheckService(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UpdateCheckService>>(),
+            sp.GetService<ManagementHostRuntimeInfo>(),
+            sp.GetService<UpdateCheckOptions>(),
+            handler));
+        builder.Services.AddJinraiFtpdManagementApi();
+
+        await using WebApplication app = builder.Build();
+        using (IServiceScope scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            await db.EnsureSqliteSchemaColumnsAsync();
+        }
+
+        app.UseJinraiFtpdManagementApi();
+        await app.StartAsync();
+
+        try
+        {
+            var sessions = app.Services.GetRequiredService<ManagementSessionService>();
+            string opToken = sessions.CreateSession(Guid.CreateVersion7(), "op1", "Operator").Token;
+            string baseUrl = app.Urls.First();
+
+            using var rawHttp = new HttpClient { BaseAddress = new Uri(baseUrl) };
+            (await rawHttp.PutAsJsonAsync(
+                "/api/v1/system/update-notification-preference",
+                new UpdateNotificationPreferenceRequest("clear"))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+            foreach (int invalidDays in new[] { 0, -5, 91 })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Put, "/api/v1/system/update-notification-preference");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opToken);
+                req.Content = JsonContent.Create(new UpdateNotificationPreferenceRequest("snooze", "1.5.0", invalidDays));
+                (await rawHttp.SendAsync(req)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            var client = new ManagementApiClient(new HttpClient { BaseAddress = new Uri(baseUrl) });
+            client.SetBearerToken(opToken);
+            var vm = new MainWindowViewModel(client) { EnableBackgroundHealthPolling = false };
+            vm.CurrentRole = "Operator";
+            vm.IsAuthenticated = true;
+
+            await vm.CheckForUpdatesNowCommand.ExecuteAsync(null);
+            vm.ShouldShowUpdateBanner.Should().BeTrue();
+            vm.UpdateReleaseNoteBlocks.Should().NotBeEmpty();
+
+            await vm.SkipCurrentUpdateVersionCommand.ExecuteAsync(null);
+            vm.IsUpdateSkipped.Should().BeTrue();
+            vm.ShouldShowUpdateBanner.Should().BeFalse();
+            vm.HasUpdateSuppression.Should().BeTrue();
+            vm.UpdateSuppressionStatusText.Should().Contain("v1.5.0 をスキップ中");
+
+            await vm.ClearUpdateSuppressionCommand.ExecuteAsync(null);
+            vm.IsUpdateSkipped.Should().BeFalse();
+            vm.ShouldShowUpdateBanner.Should().BeTrue();
+
+            vm.SelectedBannerSnoozeOption = vm.BannerSnoozeOptions[0]; // 1日後
+            await vm.SnoozeUpdateFromBannerCommand.ExecuteAsync(null);
+            vm.IsUpdateSnoozed.Should().BeTrue();
+            vm.ShouldShowUpdateBanner.Should().BeFalse();
+            vm.UpdateSuppressionStatusText.Should().Contain("スヌーズ中");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// [UT_UPD_009_ReleaseNotesMarkdownParser_ParsesSyntaxAndBlocksUnsafeSchemes]
+    /// <see cref="ReleaseNotesMarkdownParser"/> が見出し・ネスト箇条書き・太字・インラインコード・安全 HTTPS リンクを解析し、
+    /// <c>javascript:</c>・<c>data:</c>・<c>http:</c> スキームをリンク化せずプレーンテキストとして扱うことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_UPD_009_ReleaseNotesMarkdownParser_ParsesSyntaxAndBlocksUnsafeSchemes()
+    {
+        const string md = """
+            ### 追加
+            - **太字項目** と `inlineCode`
+              - ネスト項目 https://github.com/momo-i/JinraiFTPD/releases
+            - [安全なリンク](https://github.com/momo-i/JinraiFTPD/compare/v1.4.0...v1.4.1)
+            - [危険JS](javascript:alert(1)) [危険Data](data:text/html,<script>) [HTTP](http://example.com)
+
+            段落テキスト
+            """;
+
+        IReadOnlyList<ReleaseNotesBlock> blocks = ReleaseNotesMarkdownParser.Parse(md);
+        blocks.Should().HaveCount(6);
+        blocks[0].Kind.Should().Be(ReleaseNotesBlockKind.Heading3);
+        blocks[1].Kind.Should().Be(ReleaseNotesBlockKind.BulletItem);
+        blocks[1].IndentLevel.Should().Be(0);
+        blocks[1].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Bold && i.Text == "太字項目");
+        blocks[1].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Code && i.Text == "inlineCode");
+        blocks[2].IndentLevel.Should().Be(1);
+        blocks[2].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Link && i.Url == "https://github.com/momo-i/JinraiFTPD/releases");
+        blocks[3].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Link && i.Text == "安全なリンク");
+        blocks[4].Inlines.Should().NotContain(i => i.Kind == ReleaseNotesInlineKind.Link);
+        blocks[4].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Text && i.Text == "危険JS");
+        blocks[4].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Text && i.Text == "危険Data");
+        blocks[4].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Text && i.Text == "HTTP");
+        blocks[5].Kind.Should().Be(ReleaseNotesBlockKind.Paragraph);
+    }
+
     private sealed class TestDbScope : IAsyncDisposable
     {
         private readonly SqliteConnection _connection;
