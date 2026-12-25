@@ -20,6 +20,7 @@ target/
 
 # Local runtime data / DB / logs / certs / tokens
 data/
+.dev-data/
 logs/
 *.db
 *.db-shm

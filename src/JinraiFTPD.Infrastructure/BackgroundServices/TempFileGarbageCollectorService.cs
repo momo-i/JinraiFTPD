@@ -3,9 +3,10 @@
 // 機能概要   : 有効なマウント上に残存する期限切れ一時ファイルを定期回収し監査ログを記録するバックグラウンドサービス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-25
 // ============================================================================
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using JinraiFTPD.Application.Auditing;
@@ -75,7 +76,7 @@ public sealed record TempFileGarbageCollectorOptions(
 /// </summary>
 /// <param name="mountStorageAccessor">有効マウントのストレージプロバイダを取得するアクセサ。</param>
 /// <param name="activeHandleRegistry">現在転送中の一時ファイルを判定するレジストリ。</param>
-/// <param name="auditLogService">削除結果を記録する監査ログサービス。</param>
+/// <param name="scopeFactory">削除結果を記録する監査ログサービスを都度スコープ解決するためのファクトリ。</param>
 /// <param name="logger">ログ出力用ロガー。</param>
 /// <param name="options">GC 実行設定（省略時は <see cref="TempFileGarbageCollectorOptions.Default"/>）。</param>
 /// <param name="timeProvider">時刻およびタイマー制御用プロバイダ（省略時は <see cref="TimeProvider.System"/>）。</param>
@@ -85,7 +86,7 @@ public sealed record TempFileGarbageCollectorOptions(
 public sealed class TempFileGarbageCollectorService(
     IMountStorageAccessor mountStorageAccessor,
     IActiveHandleRegistry activeHandleRegistry,
-    IAuditLogService auditLogService,
+    IServiceScopeFactory scopeFactory,
     ILogger<TempFileGarbageCollectorService> logger,
     TempFileGarbageCollectorOptions? options = null,
     TimeProvider? timeProvider = null,
@@ -180,6 +181,8 @@ public sealed class TempFileGarbageCollectorService(
                 {
                     deletedCount++;
                     freedBytes += Math.Max(0L, tempEntry.SizeBytes);
+                    using IServiceScope scope = scopeFactory.CreateScope();
+                    var auditLogService = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
                     await auditLogService.RecordAsync(
                         new AuditLogEntryInput(
                             ActorType: "SystemGC",

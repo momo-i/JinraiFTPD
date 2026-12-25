@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host.exe の CLI 引数パーサー・help/version 表示・--data-dir 解決・保守サブコマンド振り分け
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Diagnostics;
@@ -373,6 +373,156 @@ public static class HostCli
         }
 
         return normalizedCwd;
+    }
+
+    /// <summary>
+    /// [ResolveHostEnvironmentName] 環境変数から実行環境名（<c>ASPNETCORE_ENVIRONMENT</c> → <c>DOTNET_ENVIRONMENT</c> → <c>Production</c>）を解決します。
+    /// </summary>
+    /// <param name="aspNetCoreEnvOverride">テスト用 <c>ASPNETCORE_ENVIRONMENT</c> 上書き値。</param>
+    /// <param name="dotnetEnvOverride">テスト用 <c>DOTNET_ENVIRONMENT</c> 上書き値。</param>
+    /// <returns>解決された実行環境名。</returns>
+    public static string ResolveHostEnvironmentName(
+        string? aspNetCoreEnvOverride = null,
+        string? dotnetEnvOverride = null)
+    {
+        string? aspNetEnv = aspNetCoreEnvOverride ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        if (!string.IsNullOrWhiteSpace(aspNetEnv))
+        {
+            return aspNetEnv.Trim();
+        }
+
+        string? dotnetEnv = dotnetEnvOverride ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+        if (!string.IsNullOrWhiteSpace(dotnetEnv))
+        {
+            return dotnetEnv.Trim();
+        }
+
+        return Environments.Production;
+    }
+
+    /// <summary>
+    /// [TryFindRepositoryRoot] 指定ディレクトリ群から親ディレクトリを遡り、ソリューションまたは Rust エンジン構成が存在するリポジトリルートを検出します。
+    /// </summary>
+    /// <param name="startDirectory">最初に探索するディレクトリパス。</param>
+    /// <param name="fallbackDirectory">先に見つからない場合に探索する補助ディレクトリパス。</param>
+    /// <returns>検出されたリポジトリルートの絶対パス（見つからない場合は null）。</returns>
+    public static string? TryFindRepositoryRoot(string? startDirectory, string? fallbackDirectory = null)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string? candidateStart in new[] { startDirectory, fallbackDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(candidateStart))
+            {
+                continue;
+            }
+
+            DirectoryInfo? current;
+            try
+            {
+                current = new DirectoryInfo(Path.GetFullPath(candidateStart));
+            }
+            catch
+            {
+                continue;
+            }
+
+            while (current is not null && seen.Add(current.FullName))
+            {
+                if (File.Exists(Path.Combine(current.FullName, "JinraiFTPD.slnx"))
+                    || File.Exists(Path.Combine(current.FullName, "rust", "jinraiftpd-engine", "Cargo.toml")))
+                {
+                    return current.FullName;
+                }
+
+                current = current.Parent;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// [ResolveDevelopmentRuntimeDirectories] <c>Development</c> 起動時かつ CLI/環境変数未指定の場合に、データ・ログ保存先をリポジトリ直下の <c>.dev-data/</c> 配下へ分離します。
+    /// </summary>
+    /// <param name="isDevelopment">開発環境かどうか。</param>
+    /// <param name="cliDataDir">CLI の <c>--data-dir</c> 指定値。</param>
+    /// <param name="cliLogDir">CLI の <c>--log-dir</c> 指定値。</param>
+    /// <param name="effectiveDataDir">既存ルールで解決済みのデータディレクトリ。</param>
+    /// <param name="effectiveLogDir">既存ルールで解決済みのログディレクトリ。</param>
+    /// <param name="contentRoot">コンテンツルート。</param>
+    /// <param name="appBaseDirectory">アプリケーション基底ディレクトリ。</param>
+    /// <param name="envDataDirOverride">テスト用 <c>JINRAIFTPD_DATA_DIR</c> 上書き値。</param>
+    /// <param name="envLogDirOverride">テスト用 <c>JINRAIFTPD_LOG_DIR</c> 上書き値。</param>
+    /// <returns>最終的なデータディレクトリおよびログディレクトリのタプル。</returns>
+    public static (string DataDirectory, string LogDirectory) ResolveDevelopmentRuntimeDirectories(
+        bool isDevelopment,
+        string? cliDataDir,
+        string? cliLogDir,
+        string effectiveDataDir,
+        string effectiveLogDir,
+        string contentRoot,
+        string? appBaseDirectory = null,
+        string? envDataDirOverride = null,
+        string? envLogDirOverride = null)
+    {
+        if (!isDevelopment)
+        {
+            return (effectiveDataDir, effectiveLogDir);
+        }
+
+        string? repoRoot = TryFindRepositoryRoot(contentRoot, appBaseDirectory);
+        if (string.IsNullOrWhiteSpace(repoRoot))
+        {
+            return (effectiveDataDir, effectiveLogDir);
+        }
+
+        string? envDataDir = envDataDirOverride ?? Environment.GetEnvironmentVariable(DataDirEnvVarName);
+        string? envLogDir = envLogDirOverride ?? Environment.GetEnvironmentVariable(LogDirEnvVarName);
+
+        string resolvedDataDir = string.IsNullOrWhiteSpace(cliDataDir) && string.IsNullOrWhiteSpace(envDataDir)
+            ? Path.Combine(repoRoot, ".dev-data", "data")
+            : effectiveDataDir;
+        string resolvedLogDir = string.IsNullOrWhiteSpace(cliLogDir) && string.IsNullOrWhiteSpace(envLogDir)
+            ? Path.Combine(repoRoot, ".dev-data", "logs")
+            : effectiveLogDir;
+
+        return (resolvedDataDir, resolvedLogDir);
+    }
+
+    /// <summary>
+    /// [ResolveDevelopmentWebRootPath] <c>Development</c> 起動時に <c>src/JinraiFTPD.Management.Api/wwwroot</c> の物理パスを解決し、存在しない場合や本番時は既定パスを返します。
+    /// </summary>
+    /// <param name="isDevelopment">開発環境かどうか。</param>
+    /// <param name="contentRoot">コンテンツルート。</param>
+    /// <param name="appBaseDirectory">アプリケーション基底ディレクトリ。</param>
+    /// <returns>解決済みの <c>WebRootPath</c>。</returns>
+    public static string ResolveDevelopmentWebRootPath(
+        bool isDevelopment,
+        string contentRoot,
+        string? appBaseDirectory = null)
+    {
+        string defaultWebRoot = Path.Combine(contentRoot, "wwwroot");
+        if (!isDevelopment)
+        {
+            return defaultWebRoot;
+        }
+
+        if (File.Exists(Path.Combine(defaultWebRoot, "index.html")))
+        {
+            return defaultWebRoot;
+        }
+
+        string? repoRoot = TryFindRepositoryRoot(contentRoot, appBaseDirectory);
+        if (!string.IsNullOrWhiteSpace(repoRoot))
+        {
+            string apiWebRoot = Path.Combine(repoRoot, "src", "JinraiFTPD.Management.Api", "wwwroot");
+            if (Directory.Exists(apiWebRoot))
+            {
+                return apiWebRoot;
+            }
+        }
+
+        return defaultWebRoot;
     }
 
     /// <summary>
@@ -1060,10 +1210,18 @@ public static class HostCli
     /// [TryProbeRustEngineVersion] 同梱 Rust エンジンバイナリからバージョン文字列を取得します（取得不可時は null）。
     /// </summary>
     /// <param name="configuredEngineExecutablePath">設定上の Rust エンジン実行ファイルパス。</param>
+    /// <param name="isDevelopment">開発環境（<c>Development</c>）でのリポジトリ内ビルド成果物探索を許可する場合は true。</param>
+    /// <param name="contentRootPath">探索基点となるコンテンツルートパス（任意）。</param>
     /// <returns>バージョン文字列（取得できない場合は null）。</returns>
-    internal static string? TryProbeRustEngineVersion(string configuredEngineExecutablePath = "jinraiftpd-engine")
+    internal static string? TryProbeRustEngineVersion(
+        string configuredEngineExecutablePath = "jinraiftpd-engine",
+        bool isDevelopment = false,
+        string? contentRootPath = null)
     {
-        string resolvedEngine = RustEngineSupervisorService.ResolveExecutablePath(configuredEngineExecutablePath);
+        string resolvedEngine = RustEngineSupervisorService.ResolveExecutablePath(
+            configuredEngineExecutablePath,
+            isDevelopment,
+            contentRootPath);
         return ProbeRustEngineVersion(resolvedEngine);
     }
 

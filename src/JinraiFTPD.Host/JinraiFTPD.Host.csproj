@@ -30,6 +30,10 @@
     <ProjectReference Include="..\Modules\JinraiFTPD.Module.Storage.S3\JinraiFTPD.Module.Storage.S3.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Update="appsettings.Development.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
   <!-- SingleFile バンドル時に参照プロジェクト側 Management.Api の runtimeconfig.json が誤って除外警告(NETSDK1236)を出さないよう公開対象から除外 -->
   <Target Name="ExcludeReferencedRuntimeConfigFromSingleFile"
           BeforeTargets="_ComputeFilesToBundle"

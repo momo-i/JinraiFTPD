@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Net;
@@ -57,9 +57,13 @@ string effectiveContentRoot = HostCli.ResolveEffectiveContentRoot(
     cli.ContentRoot,
     isWindowsServiceHost || isSystemdServiceHost);
 
+string bootstrapEnvironmentName = HostCli.ResolveHostEnvironmentName();
+bool isDevelopmentEnv = string.Equals(bootstrapEnvironmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
+
 var bootstrapConfig = new ConfigurationBuilder()
     .SetBasePath(effectiveContentRoot)
     .AddJsonFile("appsettings.json", optional: true)
+    .AddJsonFile($"appsettings.{bootstrapEnvironmentName}.json", optional: true)
     .AddEnvironmentVariables()
     .Build();
 
@@ -70,6 +74,17 @@ var bootstrapConfig = new ConfigurationBuilder()
     effectiveContentRoot,
     AppContext.BaseDirectory,
     isSystemdService: isSystemdServiceHost);
+if (isDevelopmentEnv && !isWindowsServiceHost && !isSystemdServiceHost)
+{
+    (effectiveDataDir, effectiveLogDir) = HostCli.ResolveDevelopmentRuntimeDirectories(
+        isDevelopment: true,
+        cli.DataDir,
+        cli.LogDir,
+        effectiveDataDir,
+        effectiveLogDir,
+        effectiveContentRoot,
+        AppContext.BaseDirectory);
+}
 string serverConfigPath = HostCli.ResolveServerConfigPath(
     cli.DataDir,
     effectiveDataDir,
@@ -106,6 +121,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
     var cycleBootstrapConfig = new ConfigurationBuilder()
         .SetBasePath(effectiveContentRoot)
         .AddJsonFile("appsettings.json", optional: true)
+        .AddJsonFile($"appsettings.{bootstrapEnvironmentName}.json", optional: true)
         .AddEnvironmentVariables()
         .Build();
 
@@ -181,6 +197,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
         effectiveLogDir,
         effectiveContentRoot,
         hostingMode,
+        bootstrapEnvironmentName,
         bindResolution,
         resolvedPorts);
 
@@ -205,6 +222,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
             effectiveLogDir,
             effectiveContentRoot,
             hostingMode,
+            bootstrapEnvironmentName,
             bindResolution,
             resolvedPorts);
         try
@@ -377,6 +395,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     string defaultLogDir,
     string contentRoot,
     string hostingMode,
+    string environmentName,
     ManagementBindResolution bindResolution,
     ServerPortResolutionResult resolvedPorts)
 {
@@ -390,11 +409,17 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         Directory.CreateDirectory(defaultLogDir);
     }
 
+    bool isDevelopment = string.Equals(environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
+    string resolvedWebRootPath = HostCli.ResolveDevelopmentWebRootPath(
+        isDevelopment,
+        contentRoot,
+        AppContext.BaseDirectory);
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     {
         Args = Array.Empty<string>(),
+        EnvironmentName = environmentName,
         ContentRootPath = contentRoot,
-        WebRootPath = Path.Combine(contentRoot, "wwwroot"),
+        WebRootPath = resolvedWebRootPath,
     });
     if (!string.IsNullOrWhiteSpace(resolvedPorts.ServerConfigFilePath))
     {
@@ -437,7 +462,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         HostVersion: SystemInfoService.ResolveAssemblyVersion(typeof(HostCli).Assembly),
         DataDirectory: Path.GetFullPath(dataDir),
         ServerStartedAtUtc: DateTimeOffset.UtcNow,
-        FallbackEngineVersion: HostCli.TryProbeRustEngineVersion(engineOptions.ExecutablePath),
+        FallbackEngineVersion: HostCli.TryProbeRustEngineVersion(engineOptions.ExecutablePath, isDevelopment, contentRoot),
         DefaultLogDirectory: Path.GetFullPath(defaultLogDir)));
     builder.Services.AddSingleton<VfsPathNormalizer>();
     builder.Services.AddSingleton<AclEvaluator>();

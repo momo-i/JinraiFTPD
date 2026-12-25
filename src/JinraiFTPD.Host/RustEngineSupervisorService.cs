@@ -3,9 +3,10 @@
 // 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-25
 // ============================================================================
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
@@ -32,6 +33,7 @@ namespace JinraiFTPD.Host;
 /// <param name="DataDirectory">FTPS 証明書等を格納するデータディレクトリパス。null の場合はカレントディレクトリ配下の data を使用します。</param>
 /// <param name="PasvMinPort">PASV データ接続ポート範囲の最小値。</param>
 /// <param name="PasvMaxPort">PASV データ接続ポート範囲の最大値。</param>
+/// <param name="DisabledInDevelopment"><c>Development</c> 環境でエンジン自動起動をスキップして Web UI / 管理 API のみ起動する場合は true（本番では常に無視）。</param>
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
@@ -45,7 +47,8 @@ public sealed record EngineSupervisorOptions(
     TimeSpan? MaxBackoff = null,
     string? DataDirectory = null,
     int PasvMinPort = 50000,
-    int PasvMaxPort = 50100);
+    int PasvMaxPort = 50100,
+    bool DisabledInDevelopment = false);
 
 /// <summary>
 /// Rust 製 FTP/FTPS エンジン子プロセスのライフサイクルを管理し、異常終了時のクリーンアップと指数バックオフ再起動を行うバックグラウンドサービスです。
@@ -59,6 +62,7 @@ public sealed record EngineSupervisorOptions(
 /// <param name="telemetry">エンジンの起動・切断・ログを記録するテレメトリーサービス。null の場合は記録を省略します。</param>
 /// <param name="settingsNotifier">サーバー実行時設定（待受 IP ファミリ・モード等）を参照する通知ストア（任意）。</param>
 /// <param name="maintenanceCoordinator">グレースフル停止時のドレイン待機を行うメンテナンスコーディネーター（任意）。</param>
+/// <param name="hostEnvironment">実行環境情報（<c>Development</c> 判定およびリポジトリルート探索に使用・任意）。</param>
 /// <remarks>
 /// 注意点：停止時にはメンテナンスモードを有効化して新規接続を遮断し、進行中の転送完了（またはタイムアウト）を待ってからプロセスツリーを終了します。
 /// </remarks>
@@ -71,7 +75,8 @@ public sealed class RustEngineSupervisorService(
     EngineEventHub? eventHub = null,
     IDashboardTelemetryService? telemetry = null,
     IServerSettingsRuntimeNotifier? settingsNotifier = null,
-    IMaintenanceCoordinator? maintenanceCoordinator = null) : BackgroundService
+    IMaintenanceCoordinator? maintenanceCoordinator = null,
+    IHostEnvironment? hostEnvironment = null) : BackgroundService
 {
     private readonly EngineSupervisorOptions _options = options ?? new EngineSupervisorOptions();
     private volatile bool _isShuttingDown;
@@ -202,6 +207,32 @@ public sealed class RustEngineSupervisorService(
     /// </remarks>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        bool isDevelopment = hostEnvironment?.IsDevelopment() == true;
+        if (_options.DisabledInDevelopment)
+        {
+            if (isDevelopment)
+            {
+                logger.LogInformation(
+                    "RustEngineSupervisorService is skipped because Engine:DisabledInDevelopment=true in Development environment (Web UI / Management API only mode).");
+                telemetry?.AppendLog(
+                    JinraiFtpdLogLevel.Info,
+                    "SYSTEM",
+                    "Development 環境で Engine:DisabledInDevelopment=true が指定されたため、Rust エンジンの起動をスキップしました。");
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown
+                }
+
+                return;
+            }
+
+            logger.LogWarning("Engine:DisabledInDevelopment=true is ignored outside Development environment.");
+        }
+
         if (_options.ExternalManualMode)
         {
             logger.LogInformation(
@@ -266,7 +297,17 @@ public sealed class RustEngineSupervisorService(
     /// </remarks>
     private async Task<bool> RunSingleEngineProcessAsync(CancellationToken stoppingToken)
     {
-        string exePath = ResolveExecutablePath(_options.ExecutablePath);
+        bool isDevelopment = hostEnvironment?.IsDevelopment() == true;
+        string exePath = ResolveExecutablePath(
+            _options.ExecutablePath,
+            isDevelopment,
+            hostEnvironment?.ContentRootPath);
+        if (isDevelopment && !IsExecutableResolvable(exePath))
+        {
+            LogMissingDevelopmentEngine(exePath);
+            return false;
+        }
+
         string ipcEndpoint = OperatingSystem.IsWindows()
             ? $@"\\.\pipe\JinraiFTPD.Engine.{ipcOptions.InstanceId}"
             : ipcOptions.UnixSocketPath;
@@ -375,11 +416,83 @@ public sealed class RustEngineSupervisorService(
         {
             return true;
         }
+        catch (Win32Exception ex) when (isDevelopment && ex.NativeErrorCode == 2)
+        {
+            LogMissingDevelopmentEngine(exePath);
+            return false;
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error running Rust engine process '{ExecutablePath}'.", exePath);
             return false;
         }
+    }
+
+    /// <summary>
+    /// [LogMissingDevelopmentEngine] Development 環境で Rust エンジンバイナリが見つからない際に、スタックトレースを伴わない案内ログを出力します。
+    /// </summary>
+    /// <param name="exePath">解決を試みた実行ファイルパス。</param>
+    private void LogMissingDevelopmentEngine(string exePath)
+    {
+        logger.LogError(
+            "Rust engine binary '{ExecutablePath}' was not found in Development environment. " +
+            "Build it with: cargo build --manifest-path rust/jinraiftpd-engine/Cargo.toml " +
+            "(or launch with Engine:DisabledInDevelopment=true for Web UI / API only mode).",
+            exePath);
+        telemetry?.AppendLog(
+            JinraiFtpdLogLevel.Error,
+            "SYSTEM",
+            $"Rust エンジンバイナリ '{exePath}' が見つかりません。'cargo build --manifest-path rust/jinraiftpd-engine/Cargo.toml' でビルドするか、Web UI のみ起動時は Engine:DisabledInDevelopment=true を指定してください。");
+    }
+
+    /// <summary>
+    /// [IsExecutableResolvable] 指定された実行ファイルパスが実ファイルまたは <c>PATH</c> 上に存在するかどうかを確認します。
+    /// </summary>
+    /// <param name="exePath">確認対象の実行ファイルパスまたはコマンド名。</param>
+    /// <returns>存在すると判断された場合は true。</returns>
+    internal static bool IsExecutableResolvable(string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return false;
+        }
+
+        if (Path.IsPathRooted(exePath))
+        {
+            return File.Exists(exePath);
+        }
+
+        string exeName = OperatingSystem.IsWindows() && !exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? exePath + ".exe"
+            : exePath;
+
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, exeName)))
+        {
+            return true;
+        }
+
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(pathEnv))
+        {
+            return false;
+        }
+
+        foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(dir, exeName)))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore invalid PATH entries
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -425,20 +538,65 @@ public sealed class RustEngineSupervisorService(
     /// <param name="configuredPath">設定ファイルで指定された実行ファイルパスまたは名前。</param>
     /// <returns>解決された実行ファイルパス。</returns>
     /// <remarks>
-    /// 注意点：Windows 環境で相対パスかつ .exe 拡張子がない場合は自動的に .exe を補完して同階層を検索します。
+    /// 注意点：Windows 環境で相対パスかつ .exe 拡張子がない場合は自動的に .exe を補完して同階層を検索します。本番向けのためリポジトリ内探索は行いません。
     /// </remarks>
     internal static string ResolveExecutablePath(string configuredPath)
+        => ResolveExecutablePath(configuredPath, isDevelopment: false);
+
+    /// <summary>
+    /// [ResolveExecutablePath] 実行環境に応じてエンジン実行ファイルパスを解決します。<c>Development</c> 環境に限りリポジトリ内の <c>target/debug</c> → <c>target/release</c> を自動探索します。
+    /// </summary>
+    /// <param name="configuredPath">設定ファイルで指定された実行ファイルパスまたは名前。</param>
+    /// <param name="isDevelopment"><c>Development</c> 環境としてリポジトリ内フォールバック探索を有効化する場合は true。</param>
+    /// <param name="contentRootPath">リポジトリ探索の基点となるコンテンツルートパス（任意）。</param>
+    /// <param name="appBaseDirectory">テスト用に差し替え可能なアプリケーション基底ディレクトリ（任意）。</param>
+    /// <param name="isWindowsOverride">テスト用に差し替え可能な Windows OS 判定フラグ（任意）。</param>
+    /// <returns>解決された実行ファイルパス。</returns>
+    internal static string ResolveExecutablePath(
+        string configuredPath,
+        bool isDevelopment,
+        string? contentRootPath = null,
+        string? appBaseDirectory = null,
+        bool? isWindowsOverride = null)
     {
         if (Path.IsPathRooted(configuredPath))
         {
             return configuredPath;
         }
 
-        string exeName = OperatingSystem.IsWindows() && !configuredPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        string exeName = isWindows && !configuredPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? configuredPath + ".exe"
             : configuredPath;
 
-        string sideBySide = Path.Combine(AppContext.BaseDirectory, exeName);
-        return File.Exists(sideBySide) ? sideBySide : configuredPath;
+        string baseDir = string.IsNullOrWhiteSpace(appBaseDirectory)
+            ? AppContext.BaseDirectory
+            : appBaseDirectory;
+        string sideBySide = Path.Combine(baseDir, exeName);
+        if (File.Exists(sideBySide))
+        {
+            return sideBySide;
+        }
+
+        if (isDevelopment)
+        {
+            string? repoRoot = HostCli.TryFindRepositoryRoot(contentRootPath, baseDir);
+            if (!string.IsNullOrWhiteSpace(repoRoot))
+            {
+                string debugCandidate = Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "target", "debug", exeName);
+                if (File.Exists(debugCandidate))
+                {
+                    return debugCandidate;
+                }
+
+                string releaseCandidate = Path.Combine(repoRoot, "rust", "jinraiftpd-engine", "target", "release", exeName);
+                if (File.Exists(releaseCandidate))
+                {
+                    return releaseCandidate;
+                }
+            }
+        }
+
+        return configuredPath;
     }
 }

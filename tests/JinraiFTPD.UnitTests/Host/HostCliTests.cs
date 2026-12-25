@@ -3,13 +3,18 @@
 // 機能概要   : JinraiFTPD.Host CLI 引数パーサー（help / version / usage / --data-dir / admin reset-mfa）の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Core;
+using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Host;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -345,6 +350,193 @@ public sealed class HostCliTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    /// <summary>
+    /// [UT_DEV_001_ResolveExecutablePath_DevelopmentFallsBackToRepoTarget_ProductionDoesNot]
+    /// <c>Development</c> 環境ではリポジトリ内の <c>target/debug</c> → <c>target/release</c> を自動探索し、
+    /// <c>Production</c> 環境では同階層に無ければフォールバックしないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DEV_001_ResolveExecutablePath_DevelopmentFallsBackToRepoTarget_ProductionDoesNot()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"jinrai-dev-resolve-{Guid.NewGuid():N}");
+        string hostDir = Path.Combine(tempRoot, "src", "JinraiFTPD.Host");
+        string binDir = Path.Combine(hostDir, "bin", "Debug", "net10.0");
+        string debugDir = Path.Combine(tempRoot, "rust", "jinraiftpd-engine", "target", "debug");
+        string releaseDir = Path.Combine(tempRoot, "rust", "jinraiftpd-engine", "target", "release");
+        Directory.CreateDirectory(binDir);
+        Directory.CreateDirectory(debugDir);
+        Directory.CreateDirectory(releaseDir);
+
+        try
+        {
+            File.WriteAllText(Path.Combine(tempRoot, "JinraiFTPD.slnx"), string.Empty);
+            string exeName = OperatingSystem.IsWindows() ? "jinraiftpd-engine.exe" : "jinraiftpd-engine";
+            string releaseExe = Path.Combine(releaseDir, exeName);
+            string debugExe = Path.Combine(debugDir, exeName);
+            File.WriteAllBytes(releaseExe, [0x01]);
+
+            // release のみ存在する場合: Development は release を検出、Production はフォールバックしない
+            RustEngineSupervisorService.ResolveExecutablePath(
+                "jinraiftpd-engine",
+                isDevelopment: true,
+                contentRootPath: hostDir,
+                appBaseDirectory: binDir).Should().Be(releaseExe);
+
+            RustEngineSupervisorService.ResolveExecutablePath(
+                "jinraiftpd-engine",
+                isDevelopment: false,
+                contentRootPath: hostDir,
+                appBaseDirectory: binDir).Should().Be("jinraiftpd-engine");
+
+            // debug も存在する場合: Development は debug を優先
+            File.WriteAllBytes(debugExe, [0x02]);
+            RustEngineSupervisorService.ResolveExecutablePath(
+                "jinraiftpd-engine",
+                isDevelopment: true,
+                contentRootPath: hostDir,
+                appBaseDirectory: binDir).Should().Be(debugExe);
+
+            // アプリ同階層に存在する場合は最優先
+            string sideBySideExe = Path.Combine(binDir, exeName);
+            File.WriteAllBytes(sideBySideExe, [0x03]);
+            RustEngineSupervisorService.ResolveExecutablePath(
+                "jinraiftpd-engine",
+                isDevelopment: true,
+                contentRootPath: hostDir,
+                appBaseDirectory: binDir).Should().Be(sideBySideExe);
+            RustEngineSupervisorService.ResolveExecutablePath(
+                "jinraiftpd-engine",
+                isDevelopment: false,
+                contentRootPath: hostDir,
+                appBaseDirectory: binDir).Should().Be(sideBySideExe);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_DEV_002_RustEngineSupervisor_DisabledInDevelopment_SkipsOnlyInDevelopment]
+    /// <c>Engine:DisabledInDevelopment=true</c> が <c>Development</c> 環境でプロセス起動をスキップしてキャンセル待機終了することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DEV_002_RustEngineSupervisor_DisabledInDevelopment_SkipsOnlyInDevelopment()
+    {
+        var handleTable = new HandleTable();
+        var sessionManager = new InMemorySessionManager(new StubDevUserAuthenticator());
+        var env = new StubHostEnvironment(Environments.Development, AppContext.BaseDirectory);
+        var options = new EngineSupervisorOptions(
+            ExecutablePath: "nonexistent-engine-should-not-start",
+            DisabledInDevelopment: true);
+
+        using var service = new RustEngineSupervisorService(
+            handleTable,
+            sessionManager,
+            new IpcTransportOptions(),
+            NullLogger<RustEngineSupervisorService>.Instance,
+            options,
+            hostEnvironment: env);
+
+        using var cts = new CancellationTokenSource();
+        await service.StartAsync(cts.Token);
+        await Task.Delay(150);
+        cts.Cancel();
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// [UT_DEV_003_HostCli_DevelopmentWebRootAndRuntimeDirectories_IsolateDevDataAndPreserveProduction]
+    /// <c>ResolveHostEnvironmentName</c>・<c>ResolveDevelopmentRuntimeDirectories</c>・<c>ResolveDevelopmentWebRootPath</c> が
+    /// 開発時に <c>.dev-data/</c> および <c>src/JinraiFTPD.Management.Api/wwwroot</c> へ解決しつつ本番挙動を不変に保つことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DEV_003_HostCli_DevelopmentWebRootAndRuntimeDirectories_IsolateDevDataAndPreserveProduction()
+    {
+        HostCli.ResolveHostEnvironmentName("Development", "Production").Should().Be("Development");
+        HostCli.ResolveHostEnvironmentName(null, "Staging").Should().Be("Staging");
+        HostCli.ResolveHostEnvironmentName("", "").Should().Be(Environments.Production);
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"jinrai-dev-paths-{Guid.NewGuid():N}");
+        string hostDir = Path.Combine(tempRoot, "src", "JinraiFTPD.Host");
+        string apiWebRoot = Path.Combine(tempRoot, "src", "JinraiFTPD.Management.Api", "wwwroot");
+        Directory.CreateDirectory(hostDir);
+        Directory.CreateDirectory(apiWebRoot);
+
+        try
+        {
+            File.WriteAllText(Path.Combine(tempRoot, "JinraiFTPD.slnx"), string.Empty);
+
+            string prodData = Path.Combine(hostDir, "data");
+            string prodLogs = Path.Combine(hostDir, "logs");
+
+            (string devData, string devLogs) = HostCli.ResolveDevelopmentRuntimeDirectories(
+                isDevelopment: true,
+                cliDataDir: null,
+                cliLogDir: null,
+                prodData,
+                prodLogs,
+                hostDir,
+                envDataDirOverride: "",
+                envLogDirOverride: "");
+            devData.Should().Be(Path.Combine(tempRoot, ".dev-data", "data"));
+            devLogs.Should().Be(Path.Combine(tempRoot, ".dev-data", "logs"));
+
+            // CLI 指定時は明示パスを維持
+            (string customData, string customLogs) = HostCli.ResolveDevelopmentRuntimeDirectories(
+                isDevelopment: true,
+                cliDataDir: @"C:\custom\data",
+                cliLogDir: null,
+                @"C:\custom\data",
+                prodLogs,
+                hostDir,
+                envDataDirOverride: "",
+                envLogDirOverride: "");
+            customData.Should().Be(@"C:\custom\data");
+            customLogs.Should().Be(Path.Combine(tempRoot, ".dev-data", "logs"));
+
+            // Production は変更しない
+            (string keptData, string keptLogs) = HostCli.ResolveDevelopmentRuntimeDirectories(
+                isDevelopment: false,
+                cliDataDir: null,
+                cliLogDir: null,
+                prodData,
+                prodLogs,
+                hostDir);
+            keptData.Should().Be(prodData);
+            keptLogs.Should().Be(prodLogs);
+
+            // WebRootPath 解決
+            HostCli.ResolveDevelopmentWebRootPath(isDevelopment: true, hostDir).Should().Be(apiWebRoot);
+            HostCli.ResolveDevelopmentWebRootPath(isDevelopment: false, hostDir).Should().Be(Path.Combine(hostDir, "wwwroot"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    private sealed class StubDevUserAuthenticator : IUserAuthenticator
+    {
+        public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(string username, string password, CancellationToken ct = default) =>
+            Task.FromResult(VfsResult<AuthenticatedUser>.Success(new AuthenticatedUser(
+                Guid.NewGuid(), username, new VirtualPath("/"), 0, [], "Normal")));
+    }
+
+    private sealed class StubHostEnvironment(string environmentName, string contentRootPath) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "JinraiFTPD.Host";
+        public string ContentRootPath { get; set; } = contentRootPath;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }
 

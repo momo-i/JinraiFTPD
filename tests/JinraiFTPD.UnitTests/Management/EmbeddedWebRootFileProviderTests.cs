@@ -3,7 +3,7 @@
 // 機能概要   : ゼロ依存 EmbeddedWebRootFileProvider の単体テストおよび本番/開発モード別 HTTP 配信検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Net;
@@ -292,6 +292,11 @@ public sealed class EmbeddedWebRootFileProviderTests
             prodProvider.Should().BeOfType<EmbeddedWebRootFileProvider>();
             prodProvider.GetFileInfo("override-test.html").Exists.Should().BeFalse("Production では物理 wwwroot を参照してはいけません");
             prodProvider.GetFileInfo("index.html").Exists.Should().BeTrue();
+
+            string nonExistentPath = Path.Combine(Path.GetTempPath(), $"jinraiftpd-missing-wwwroot-{Guid.NewGuid():N}");
+            IFileProvider fallbackProvider = ManagementApiExtensions.CreateWebRootFileProvider(isDevelopment: true, nonExistentPath);
+            fallbackProvider.Should().BeOfType<EmbeddedWebRootFileProvider>("Development でも物理 wwwroot が未存在なら例外を出さず埋め込みリソースへフォールバックする必要があります");
+            fallbackProvider.GetFileInfo("index.html").Exists.Should().BeTrue();
         }
         finally
         {
