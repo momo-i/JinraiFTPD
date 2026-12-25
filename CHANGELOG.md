@@ -1,0 +1,99 @@
+# Changelog / 変更履歴
+
+All notable changes to **JinraiFTPD** are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
+
+## [1.4.0] - 2026-12-25
+
+### 追加
+- **アップデート通知機能（GitHub Releases 連携）**
+  - 定期自動チェックおよび `ETag` キャッシュに対応したバックグラウンド更新確認サービスを追加
+  - Web / Desktop 管理画面での現在・最新バージョン確認、手動チェック、ON/OFF 設定、およびサイドバー通知バッジを追加
+- **VFS ファイル保持ポリシー機能**
+  - `ArchiveMove`（階層維持移動）および `ArchiveZip`（ZIP 圧縮アーカイブ）の定期／手動実行を追加
+  - `Delete`（削除）アクションを定期実行・一括実行からハードガードで除外し、個別手動実行かつ明示確認（`confirmDelete`）必須の安全仕様を実装
+  - 事前確認用 Dry-Run プレビュー、実行履歴管理、および監査ログ連携を実装
+  - ドライブルート・UNC ルート・OS システム重要領域・JinraiFTPD 自身の保護ディレクトリ（およびその親ディレクトリ）をポリシー保存時と実行直前の二重チェックで拒否する多層ハードブロック安全ガード（`RetentionPathSafetyGuard`）を追加
+
+### 修正・開発体験改善
+- Visual Studio 2026 での `Development` 環境起動プロファイル整備、開発用ポート／データディレクトリ（`.dev-data/`）分離、および Rust エンジンバイナリの自動探索を追加
+- `BackgroundService` 終了時の `OperationCanceledException` を明示的に捕捉し、デバッグ終了時の未処理例外停止を解消
+
+## [1.3.1] - 2026-12-23
+
+### 修正
+- 約 1 MB 以上の大容量 FTPS `STOR` アップロードが 0 KB のまま停止し、一時ファイル（`.vftp.part.*.tmp`）とセッションが残留する不具合を修正
+- Windows インストーラーの上書き更新時に旧バージョンの `{app}\wwwroot` フォルダが削除されなかった不具合を修正
+- Web 管理 UI（`SCR-045` モジュール設定）の項目説明ツールチップを `fixed` 動的クランプ配置へ変更し、サイドバー・画面端での見切れを解消
+- `.github/workflows/release.yml` のアーカイブ検証において、`set -euo pipefail` と `grep -Eq` による SIGPIPE 誤検知を解消
+
+### 改善・セキュリティ / コンプライアンス
+- Web / Desktop モジュール設定画面の項目名を日本語化し、マウスオーバー／タップ対応ツールチップ説明および許可系・拒否系の色分け表示を追加
+- OSS ライセンス自動検証（`scripts/oss-license-check.ps1` / `cargo-deny`）、`THIRD-PARTY-NOTICES.md` の自動生成・全配布パッケージ同梱、および CycloneDX SBOM 出力・CI ゲートを導入
+- `Cargo.toml` のライセンス表記を MIT へ整合し、`cargo fmt` による Rust コード整形を実施
+- `README.md` / `README_en.md` の免責事項を上部の Note 直下へ移動し、`SECURITY.md` のサポート対象バージョンを最新化
+
+## [1.3.0] - 2026-12-21
+
+### 改善・リファクタリング
+- `ManagementResourceEndpoints`（管理 API）を機能ドメイン別の `partial` ファイルへ分割
+- Desktop `ManagementApiClient` の HTTP 通信・401 検知・エラー解析を共通ヘルパー化し、機能ドメイン別 `partial` ファイルへ分割
+- Desktop `MainWindowViewModel` を画面・ドメイン別の `partial` ファイルへ分割
+- Rust エンジン `server/mod.rs` を責務・コマンド群別サブモジュールへ分割
+- アーキテクトスキル（`jinraiftpd-architect`）のディレクトリ名・スキル名を統一し、ファイル分割・重複防止規約を追記
+
+### 追加・変更
+- Web 管理 UI の静的アセット（`wwwroot`）を CSS（`wwwroot/css/*.css`）および JS（`wwwroot/js/*.js`）へ責務別に分離し、アセンブリ埋め込み配信へ移行（配布パッケージ／インストーラーから外部 `wwwroot` 同梱を撤廃）
+- Linux SingleFile 公開時の `IL3000` エラー解消のため `EmbeddedWebRootFileProvider` の `Assembly.Location` 参照を廃止
+- Web 管理 UI をスマートフォン／タブレット対応のレスポンシブ・モバイル UI へ最適化（`responsive.css`、オフキャンバス・ドロワーナビ、監視・即応系および管理・設定系画面の最適化）
+
+## [1.2.1] - 2026-12-21
+
+### 追加
+- 安全なインプロセス・ホスト再起動機能（`POST /api/v1/maintenance/restart` API、Web / Desktop 管理 UI の再起動ボタン、および自動復帰ポーリング）を追加
+- Windows インストーラーに既存停止中 Windows サービスへの対応（追加タスク画面の状態補足表示、完了画面への案内追記、および既定 OFF の任意開始チェックボックス）を追加
+
+### 修正
+- Windows インストーラー完了画面からの既存サービス開始エントリに `runascurrentuser` を付与し、管理者権限で正しく実行されるよう修正
+
+## [1.2.0] - 2026-12-20
+
+### 追加
+- アップロード確定前検証フック（`OnUploadVerifyAsync`）および ClamAV 連携モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン、既定 `FailClose`、マルウェア検知時の通知連携、管理 UI 疎通確認ボタン）を実装
+- S3 互換ストレージ拡張基盤（`IStorageProviderFactory` / `IStorageProviderRegistry`）およびモジュール `JinraiFTPD.Module.Storage.S3`（純粋 .NET 10 AWS SigV4 クライアント、マルチパートアップロード、Web / Desktop の VFS マウント画面 S3 対応・既定設定フォーム）を実装
+- 外部認証プロバイダ拡張基盤（`IFtpAuthProvider`）および LDAP 認証モジュール `JinraiFTPD.Module.Auth.Ldap`（純粋 .NET 10 LDAP v3 クライアント、LDAPS / StartTLS、Search+Bind / Direct Bind、グループマッピング、Web / Desktop の専用設定フォーム・疎通確認ボタン）を実装
+- モジュール設定の永続化ストアと更新管理 API `PUT /api/v1/modules/{id}`、および Web（`SCR-045`）/ Desktop 管理画面での有効化切替・設定編集フォームを実装
+
+### 改善・CI
+- シークレットマスキング規則・モジュール設定バリデーション・ヘルスチェック RBAC 判定を `Contracts` 軸で共通化し、Web / Desktop モジュール編集 UI の重複処理を整理
+- 不要な `using` と未使用コードを整理し、`docs` 配下のローカル Office 設計書を `.gitignore` へ追加
+- GitHub Actions の Artifact ストレージ上限対策として、`.github/workflows/release.yml` を Draft Release 直アップロード方式へ移行
+
+## [1.1.0] - 2026-12-17
+
+### 追加
+- 拡張モジュール基盤（モジュラーモノリス Phase 1）を実装：`JinraiFTPD.Contracts`（共通契約定義）、依存順モジュールローダー、`FtpEventHookDispatcher`、および IPC 連携
+- リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（FTP イベントの HMAC-SHA256 署名付き Webhook 通知）を追加
+- 管理 API `GET /api/v1/modules` および Web UI / Desktop の「モジュール管理」画面を追加し、左サイドメニューの独立項目（`SCR-045`）として配置
+
+### ドキュメント・CI
+- パブリック公開に向けて `README.md` / `README_en.md` の免責事項・ライセンス表記および `SECURITY.md` を整備
+- `.github/workflows/release.yml` の CI 対象ブランチに `release/*` / `dev/*` を追加し、リリース時の `master` / タグ重複 CI 実行を抑止する `concurrency` 設定へ調整
+
+## [1.0.0] - 2026-12-16
+
+### 初回正式リリース
+- Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッド型 FTP / FTPS サーバー**（Explicit / Implicit FTPS、TLS 1.2 / 1.3、TLS Session Resumption 強制、`PROT P` 必須化、Bounce / PASV ハイジャック対策）
+- 6 段階仮想パス正規化・OS ハンドル安全走査（`openat O_NOFOLLOW` / `OPEN_REPARSE_POINT`）を備えた仮想ファイルシステム（VFS）、階層的 ACL、Quota 管理、孤立一時ファイル GC
+- 組み込み Web 管理 UI およびクロスプラットフォーム Avalonia Desktop GUI（WebAuthn パスキー、ID/PW + TOTP MFA、Ed25519 公開鍵認証、リアルタイム転送グラフ・ログ・セッション監視）
+- 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
+- Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
+
+[1.4.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.1...v1.4.0
+[1.3.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.2.1...v1.3.0
+[1.2.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/momo-i/JinraiFTPD/releases/tag/v1.0.0
+

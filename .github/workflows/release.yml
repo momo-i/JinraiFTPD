@@ -729,6 +729,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository (full history for changelog links)
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       - name: Verify attached assets and publish Draft Release
         shell: bash
         env:
@@ -767,10 +772,66 @@ jobs:
             fi
           done
 
-          gh api -X POST "repos/${{ github.repository }}/releases/generate-notes" \
-            -f tag_name="$RELEASE_TAG" \
-            -f target_commitish="${{ github.sha }}" \
-            --jq '.body' > release-notes.md
+          rm -f release-notes.md
+          if [[ -f CHANGELOG.md ]]; then
+            extracted="$(tr -d '\r' < CHANGELOG.md | awk -v ver="$VER" '
+              BEGIN { in_sec = 0 }
+              {
+                if (in_sec == 0) {
+                  if (index($0, "## [" ver "]") == 1) {
+                    in_sec = 1
+                    next
+                  }
+                } else {
+                  if ($0 ~ /^## \[/ || $0 ~ /^\[[0-9A-Za-z._-]+\]:[[:space:]]+https?:\/\//) {
+                    exit
+                  }
+                  print
+                }
+              }
+            ' | awk '
+              { lines[NR] = $0 }
+              END {
+                start = 1
+                while (start <= NR && lines[start] ~ /^[[:space:]]*$/) start++
+                end = NR
+                while (end >= start && lines[end] ~ /^[[:space:]]*$/) end--
+                for (i = start; i <= end; i++) print lines[i]
+              }
+            ')"
+
+            if [[ -n "$extracted" ]]; then
+              PREV_TAG="$(git tag --list 'v*' --sort=-version:refname | awk -v cur="$RELEASE_TAG" '
+                BEGIN { seen = 0 }
+                {
+                  if ($0 == cur) { seen = 1; next }
+                  if (seen == 1 && $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) { print; exit }
+                }
+              ')"
+              if [[ -z "$PREV_TAG" ]]; then
+                PREV_TAG="$(git tag --list 'v*' --sort=-version:refname | awk -v cur="$RELEASE_TAG" '
+                  $0 != cur && $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print; exit }
+                ')"
+              fi
+
+              {
+                printf '%s\n' "$extracted"
+                if [[ -n "$PREV_TAG" ]]; then
+                  printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${{ github.repository }}" "$PREV_TAG" "$RELEASE_TAG"
+                fi
+              } > release-notes.md
+              echo "Extracted release notes for v${VER} from CHANGELOG.md (prev_tag=${PREV_TAG:-none})."
+            else
+              echo "::warning::Section '## [${VER}]' was not found or empty in CHANGELOG.md. Falling back to GitHub generate-notes."
+            fi
+          fi
+
+          if [[ ! -s release-notes.md ]]; then
+            gh api -X POST "repos/${{ github.repository }}/releases/generate-notes" \
+              -f tag_name="$RELEASE_TAG" \
+              -f target_commitish="${{ github.sha }}" \
+              --jq '.body' > release-notes.md
+          fi
 
           if [[ ! -s release-notes.md ]]; then
             echo "JinraiFTPD ${RELEASE_TAG}" > release-notes.md

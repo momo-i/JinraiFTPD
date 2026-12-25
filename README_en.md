@@ -39,10 +39,12 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - **Automatic IP Blocking**: Consecutive login failure detection for FTP and the management console, CIDR whitelisting, and manual add/remove controls
   - **Maintenance Mode & Graceful Shutdown**: Rejects new FTP connections with `421` while keeping the management console accessible, and safely stops after ongoing transfers complete
   - **Audit Logs & Log Maintenance**: Tamper verification via SHA-256 hash chain, CSV (with UTF-8 BOM) / JSON export, retention period management for access/system logs, and `.gz` compressed rotation
+  - **Update Notifications (GitHub Releases)**: Scheduled automatic checks with `ETag` caching, version inspection and manual check controls in Web / Desktop management consoles, ON/OFF toggle, and sidebar notification badges
+  - **VFS File Retention Policies**: Scheduled/manual execution for move-to-archive and ZIP archive actions, hard-guarded manual-only deletion, Dry-Run previews, execution history with audit logging, and multi-layer dangerous-path protection (blocking drive roots, OS system directories, and JinraiFTPD's own directories)
 - **OS Service Integration**
   - Native Windows Service and Linux `systemd` (`Type=notify`) support
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
-- **Extension Module Platform (Modular Monolith / v1.3.1)**
+- **Extension Module Platform (Modular Monolith / v1.4.0)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (HMAC-SHA256 signed JSON Webhooks for FTP login, upload, and delete events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
@@ -108,28 +110,32 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "1.3.1" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.4.0" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "1.3.1" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.4.0" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "1.3.1" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.4.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.3.1 --runtime linux-x64
+./scripts/publish.sh --version 1.4.0 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
-Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases (`v1.0.0` and later are published as General Availability / Stable releases).
+Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases with release notes automatically extracted from [`CHANGELOG.md`](CHANGELOG.md) (`v1.0.0` and later are published as General Availability / Stable releases).
 
 ```powershell
-git tag v1.3.1
-git push origin v1.3.1
+git tag v1.4.0
+git push origin v1.4.0
 ```
+
+## Changelog
+
+See [`CHANGELOG.md`](CHANGELOG.md) for detailed release notes across versions.
 
 ## Security
 

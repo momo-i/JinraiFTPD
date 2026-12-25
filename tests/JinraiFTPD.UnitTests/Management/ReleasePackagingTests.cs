@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-22
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -613,6 +613,63 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("grep -Eq '^THIRD-PARTY-NOTICES\\.md$' <<< \"$ZIP_LIST\"");
         Regex.IsMatch(workflow, @"\|\s*grep\s+-[A-Za-z]*q\b", RegexOptions.CultureInvariant)
             .Should().BeFalse("release.yml では pipefail 下の SIGPIPE 誤検知を防ぐため `| grep -q` / `| grep -Eq` を使用せずヒアストリングで検査する必要があります");
+    }
+
+    /// <summary>
+    /// [UT_REL_009_ChangelogAndWorkflowReleaseNotesExtraction_AreConfiguredAndUpToDate]
+    /// <c>CHANGELOG.md</c> に現行 <c>VERSION</c> の見出しと本文・過去リリース履歴・比較リンクが存在し、
+    /// <c>.github/workflows/release.yml</c> にリリースノート自動抽出と <c>generate-notes</c> フォールバックが組み込まれていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_009_ChangelogAndWorkflowReleaseNotesExtraction_AreConfiguredAndUpToDate()
+    {
+        string repoRoot = FindRepoRoot();
+        string expectedVersion = File.ReadAllText(Path.Combine(repoRoot, "VERSION")).Trim();
+        string changelogPath = Path.Combine(repoRoot, "CHANGELOG.md");
+        File.Exists(changelogPath).Should().BeTrue("リポジトリルートに CHANGELOG.md が存在する必要があります");
+        AssertStrictCrLf(File.ReadAllBytes(changelogPath), "CHANGELOG.md");
+
+        string changelog = File.ReadAllText(changelogPath);
+        string[] lines = changelog.Split(["\r\n"], StringSplitOptions.None);
+        int headingIndex = Array.FindIndex(
+            lines,
+            line => Regex.IsMatch(line, $@"^## \[{Regex.Escape(expectedVersion)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", RegexOptions.CultureInvariant));
+        headingIndex.Should().BeGreaterThanOrEqualTo(
+            0,
+            $"CHANGELOG.md に現行バージョン見出し '## [{expectedVersion}] - YYYY-MM-DD' が存在する必要があります");
+
+        var bodyLines = new List<string>();
+        for (int i = headingIndex + 1; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (line.StartsWith("## [", StringComparison.Ordinal)
+                || Regex.IsMatch(line, @"^\[[0-9A-Za-z._-]+\]:\s+https?://", RegexOptions.CultureInvariant))
+            {
+                break;
+            }
+
+            if (!string.IsNullOrWhiteSpace(line))
+            {
+                bodyLines.Add(line);
+            }
+        }
+
+        bodyLines.Should().NotBeEmpty($"CHANGELOG.md の [{expectedVersion}] セクションにリリースノート本文が必要です");
+
+        foreach (string pastVer in new[] { "1.0.0", "1.1.0", "1.2.0", "1.2.1", "1.3.0", "1.3.1" })
+        {
+            changelog.Should().Contain($"## [{pastVer}] - ");
+            changelog.Should().Contain($"[{pastVer}]: https://github.com/momo-i/JinraiFTPD/");
+        }
+
+        changelog.Should().Contain($"[{expectedVersion}]: https://github.com/momo-i/JinraiFTPD/compare/");
+
+        string workflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        workflow.Should().Contain("fetch-depth: 0");
+        workflow.Should().Contain("CHANGELOG.md");
+        workflow.Should().Contain("**Full Changelog**:");
+        workflow.Should().Contain("--notes-file release-notes.md");
+        workflow.Should().Contain("releases/generate-notes");
     }
 
     /// <summary>
