@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using FluentValidation;
@@ -88,7 +88,14 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<AutoBackupRunLock>();
         services.AddScoped<AutoBackupService>();
         services.AddHostedService<AutoBackupSchedulerHostedService>();
-        services.TryAddSingleton<UpdateCheckOptions>(_ => new UpdateCheckOptions());
+        services.TryAddSingleton<UpdateCheckOptions>(sp =>
+        {
+            IHostEnvironment? env = sp.GetService<IHostEnvironment>();
+            string? simulated = env?.IsDevelopment() == true
+                ? sp.GetService<IConfiguration>()?[UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey]
+                : null;
+            return new UpdateCheckOptions(DevelopmentSimulatedCurrentVersion: simulated);
+        });
         services.TryAddSingleton<UpdateCheckService>();
         services.AddHostedService<UpdateCheckBackgroundService>();
         services.TryAddSingleton<VfsRetentionOptions>(_ => new VfsRetentionOptions());

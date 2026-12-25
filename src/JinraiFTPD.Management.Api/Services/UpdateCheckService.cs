@@ -25,12 +25,19 @@ namespace JinraiFTPD.Management.Api.Services;
 /// <param name="HttpTimeout">HTTP 通信タイムアウト（未指定時は 10 秒）。</param>
 /// <param name="ManualCheckCooldown">手動チェック連打防止クールダウン（未指定時は 60 秒）。</param>
 /// <param name="InitialStartupDelay">ホスト起動後の初回定期チェック待機時間（未指定時は 8 秒）。</param>
+/// <param name="DevelopmentSimulatedCurrentVersion">
+/// Development 環境限定で現在バージョンを一時上書きする検証用 SemVer（<c>IHostEnvironment.IsDevelopment()</c> が <see langword="true"/> の場合のみ有効。Production では完全無視）。
+/// </param>
 public sealed record UpdateCheckOptions(
     string ApiUrl = UpdateVersionComparer.DefaultReleasesApiUrl,
     TimeSpan HttpTimeout = default,
     TimeSpan ManualCheckCooldown = default,
-    TimeSpan InitialStartupDelay = default)
+    TimeSpan InitialStartupDelay = default,
+    string? DevelopmentSimulatedCurrentVersion = null)
 {
+    /// <summary>Development 環境限定の検証用現在バージョン上書き設定キー。</summary>
+    public const string DevelopmentSimulatedCurrentVersionConfigKey = "UpdateCheck:DevelopmentSimulatedCurrentVersion";
+
     /// <summary>有効な HTTP タイムアウトを取得します。</summary>
     public TimeSpan EffectiveHttpTimeout => HttpTimeout > TimeSpan.Zero ? HttpTimeout : TimeSpan.FromSeconds(10);
 
@@ -83,13 +90,17 @@ public sealed class UpdateCheckService : IDisposable
     /// <param name="runtimeInfo">ホスト起動時メタデータ（現在バージョン取得に使用・任意）。</param>
     /// <param name="options">エンドポイントや待機時間のオプション（任意）。</param>
     /// <param name="httpMessageHandler">テスト用の差し替え HTTP ハンドラ（任意）。</param>
+    /// <param name="hostEnvironment">実行環境情報（Development 限定の現在バージョン上書き判定に使用・任意）。</param>
+    /// <param name="configuration">アプリケーション構成（Development 限定の検証用バージョン読取に使用・任意）。</param>
     public UpdateCheckService(
         IServiceScopeFactory scopeFactory,
         TimeProvider timeProvider,
         ILogger<UpdateCheckService> logger,
         ManagementHostRuntimeInfo? runtimeInfo = null,
         UpdateCheckOptions? options = null,
-        HttpMessageHandler? httpMessageHandler = null)
+        HttpMessageHandler? httpMessageHandler = null,
+        IHostEnvironment? hostEnvironment = null,
+        IConfiguration? configuration = null)
     {
         _scopeFactory = scopeFactory;
         _timeProvider = timeProvider;
@@ -100,7 +111,34 @@ public sealed class UpdateCheckService : IDisposable
             ? runtimeInfo.HostVersion
             : AppVersionInfo.Resolve(Assembly.GetEntryAssembly() ?? typeof(UpdateCheckService).Assembly);
         string normalized = UpdateVersionComparer.NormalizeVersionTag(resolvedVersion);
-        _currentVersion = string.IsNullOrEmpty(normalized) ? AppVersionInfo.UnknownVersionFallback : normalized;
+        string actualCurrentVersion = string.IsNullOrEmpty(normalized) ? AppVersionInfo.UnknownVersionFallback : normalized;
+        _currentVersion = actualCurrentVersion;
+
+        if (hostEnvironment?.IsDevelopment() == true)
+        {
+            string? simulatedRaw = !string.IsNullOrWhiteSpace(_options.DevelopmentSimulatedCurrentVersion)
+                ? _options.DevelopmentSimulatedCurrentVersion
+                : configuration?[UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey];
+            if (!string.IsNullOrWhiteSpace(simulatedRaw))
+            {
+                string normalizedSimulated = UpdateVersionComparer.NormalizeVersionTag(simulatedRaw);
+                if (UpdateVersionComparer.TryParseSemVer(normalizedSimulated, out _))
+                {
+                    _currentVersion = normalizedSimulated;
+                    _logger.LogInformation(
+                        "Development mode: UpdateCheckService CurrentVersion is overridden to simulated version '{SimulatedVersion}' (actual: '{ActualVersion}').",
+                        _currentVersion,
+                        actualCurrentVersion);
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Development mode: Ignored invalid UpdateCheck:DevelopmentSimulatedCurrentVersion value '{SimulatedRaw}'. Using actual version '{ActualVersion}'.",
+                        simulatedRaw,
+                        actualCurrentVersion);
+                }
+            }
+        }
 
         bool ownsHandler = httpMessageHandler is null;
         HttpMessageHandler handler = httpMessageHandler ?? new SocketsHttpHandler

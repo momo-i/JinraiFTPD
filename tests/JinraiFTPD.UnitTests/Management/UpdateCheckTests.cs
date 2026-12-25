@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Releases 連携アップデート通知機能（SemVer 比較・ETag・クールダウン・例外隔離・API・Desktop VM）の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-25
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
@@ -16,7 +16,10 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using JinraiFTPD.Core;
 using JinraiFTPD.Desktop.Services;
@@ -787,6 +790,187 @@ public sealed class UpdateCheckTests
         blocks[4].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Text && i.Text == "危険Data");
         blocks[4].Inlines.Should().Contain(i => i.Kind == ReleaseNotesInlineKind.Text && i.Text == "HTTP");
         blocks[5].Kind.Should().Be(ReleaseNotesBlockKind.Paragraph);
+    }
+
+    /// <summary>
+    /// [UT_UPD_010_DevelopmentSimulatedCurrentVersion_AppliesOnlyInDevelopment]
+    /// <c>UpdateCheck:DevelopmentSimulatedCurrentVersion</c> が Development 環境で有効な SemVer 指定時のみ適用され、
+    /// 空文字・不正値では実バージョンへフォールバックし、Production / Staging / null 環境では完全に無視されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_UPD_010_DevelopmentSimulatedCurrentVersion_AppliesOnlyInDevelopment()
+    {
+        await using TestDbScope dbScope = await TestDbScope.CreateAsync();
+        var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 26, 6, 0, 0, TimeSpan.Zero));
+        var runtimeInfo = new ManagementHostRuntimeInfo("JinraiFTPD", "1.4.1", Path.GetTempPath(), clock.GetUtcNow());
+
+        static HttpResponseMessage CreateReleaseResponse(string tagName) =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new
+                    {
+                        tag_name = tagName,
+                        name = $"JinraiFTPD {tagName}",
+                        html_url = $"https://github.com/momo-i/JinraiFTPD/releases/tag/{tagName}",
+                        body = "Simulated release check.",
+                        published_at = "2026-12-25T05:30:00Z",
+                    }),
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(CreateReleaseResponse("v1.4.1")));
+
+        // 1a. Development + IConfiguration に有効な SemVer ("v1.2.0") -> 正規化され "1.2.0" として上書き
+        IConfiguration devConfigValid = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey] = "v1.2.0",
+            })
+            .Build();
+        using (var svc = new UpdateCheckService(
+            dbScope.ScopeFactory,
+            clock,
+            NullLogger<UpdateCheckService>.Instance,
+            runtimeInfo,
+            new UpdateCheckOptions(ManualCheckCooldown: TimeSpan.Zero),
+            handler,
+            new StubHostEnvironment(Environments.Development),
+            devConfigValid))
+        {
+            UpdateStatusResponse status = await svc.CheckForUpdatesAsync(isManual: true);
+            status.CurrentVersion.Should().Be("1.2.0");
+            status.UpdateAvailable.Should().BeTrue();
+            status.Status.Should().Be(UpdateCheckStatuses.UpdateAvailable);
+            status.ShouldShowBanner.Should().BeTrue();
+        }
+
+        // 1b. Development + UpdateCheckOptions に有効な SemVer ("1.3.0") -> "1.3.0" として上書き
+        using (var svc = new UpdateCheckService(
+            dbScope.ScopeFactory,
+            clock,
+            NullLogger<UpdateCheckService>.Instance,
+            runtimeInfo,
+            new UpdateCheckOptions(ManualCheckCooldown: TimeSpan.Zero, DevelopmentSimulatedCurrentVersion: "1.3.0"),
+            handler,
+            new StubHostEnvironment(Environments.Development),
+            configuration: null))
+        {
+            UpdateStatusResponse status = await svc.CheckForUpdatesAsync(isManual: true);
+            status.CurrentVersion.Should().Be("1.3.0");
+            status.UpdateAvailable.Should().BeTrue();
+            status.Status.Should().Be(UpdateCheckStatuses.UpdateAvailable);
+            status.ShouldShowBanner.Should().BeTrue();
+        }
+
+        // 2. Development + 空文字・不正 SemVer -> 実バージョン "1.4.1" へフォールバック
+        foreach (string invalidValue in new[] { "", "   ", "not-a-semver" })
+        {
+            IConfiguration devConfigInvalid = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey] = invalidValue,
+                })
+                .Build();
+            using var svc = new UpdateCheckService(
+                dbScope.ScopeFactory,
+                clock,
+                NullLogger<UpdateCheckService>.Instance,
+                runtimeInfo,
+                new UpdateCheckOptions(ManualCheckCooldown: TimeSpan.Zero),
+                handler,
+                new StubHostEnvironment(Environments.Development),
+                devConfigInvalid);
+
+            UpdateStatusResponse status = await svc.CheckForUpdatesAsync(isManual: true);
+            status.CurrentVersion.Should().Be("1.4.1");
+            status.UpdateAvailable.Should().BeFalse();
+        }
+
+        // 3. Production / Staging / null 環境 + IConfiguration & Options の両方に有効値 -> 完全無視
+        IConfiguration nonDevConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey] = "1.0.0",
+            })
+            .Build();
+        IHostEnvironment?[] nonDevEnvironments =
+        [
+            new StubHostEnvironment(Environments.Production),
+            new StubHostEnvironment(Environments.Staging),
+            null,
+        ];
+        foreach (IHostEnvironment? env in nonDevEnvironments)
+        {
+            using var svc = new UpdateCheckService(
+                dbScope.ScopeFactory,
+                clock,
+                NullLogger<UpdateCheckService>.Instance,
+                runtimeInfo,
+                new UpdateCheckOptions(ManualCheckCooldown: TimeSpan.Zero, DevelopmentSimulatedCurrentVersion: "1.0.0"),
+                handler,
+                env,
+                nonDevConfig);
+
+            UpdateStatusResponse status = await svc.CheckForUpdatesAsync(isManual: true);
+            status.CurrentVersion.Should().Be("1.4.1");
+            status.UpdateAvailable.Should().BeFalse();
+        }
+
+        // 4. ASP.NET Core DI 経由（AddJinraiFtpdManagementApi）での Development / Production 境界検証
+        foreach ((string envName, string expectedCurrentVersion) in new[]
+        {
+            (Environments.Development, "1.2.0"),
+            (Environments.Production, "1.4.1"),
+        })
+        {
+            await using var sqlite = new SqliteConnection("Data Source=:memory:");
+            await sqlite.OpenAsync();
+
+            WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                EnvironmentName = envName,
+            });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey] = "1.2.0",
+            });
+            builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
+            builder.Services.AddSingleton<TimeProvider>(clock);
+            builder.Services.AddSingleton(runtimeInfo);
+            builder.Services.AddJinraiFtpdManagementApi();
+
+            await using WebApplication app = builder.Build();
+            using (IServiceScope scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                await db.Database.EnsureCreatedAsync();
+            }
+
+            UpdateCheckOptions resolvedOptions = app.Services.GetRequiredService<UpdateCheckOptions>();
+            UpdateCheckService resolvedService = app.Services.GetRequiredService<UpdateCheckService>();
+
+            if (envName == Environments.Development)
+            {
+                resolvedOptions.DevelopmentSimulatedCurrentVersion.Should().Be("1.2.0");
+            }
+            else
+            {
+                resolvedOptions.DevelopmentSimulatedCurrentVersion.Should().BeNull();
+            }
+
+            UpdateStatusResponse diStatus = await resolvedService.GetStatusAsync();
+            diStatus.CurrentVersion.Should().Be(expectedCurrentVersion);
+        }
+    }
+
+    private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "JinraiFTPD.UnitTests";
+        public string ContentRootPath { get; set; } = Path.GetTempPath();
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private sealed class TestDbScope : IAsyncDisposable
