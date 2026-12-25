@@ -3,7 +3,7 @@
 // 機能概要   : 内側 WebApplication のグレースフル停止・破棄・構成再読込・再起動ループおよび外側 OS サービス常駐ラッパー
 // 作成者     : momo-i
 // 作成日     : 2026-12-20
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using JinraiFTPD.Core.Maintenance;
@@ -182,6 +182,10 @@ internal sealed class OuterServiceHostSupervisor(
                 logInfo: msg => logger.LogInformation("{Message}", msg),
                 logError: (ex, msg) => logger.LogCritical(ex, "{Message}", msg),
                 outerStopToken: stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            ExitCode = 0;
         }
         catch (Exception ex)
         {

@@ -3,7 +3,7 @@
 // 機能概要   : 起動時および定期的にアクセスログ・システムログの GZip 圧縮と保持期間超過削除を実行するバックグラウンドサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using JinraiFTPD.Application.Telemetry;
@@ -61,7 +61,7 @@ public sealed class LogRotationHostedService : BackgroundService
                     break;
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }

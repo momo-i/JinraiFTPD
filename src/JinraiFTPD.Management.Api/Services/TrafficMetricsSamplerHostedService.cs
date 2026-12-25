@@ -3,7 +3,7 @@
 // 機能概要   : 1 秒間隔で ITrafficMetricsCollector.SampleOnce() を駆動するバックグラウンドホストサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using JinraiFTPD.Application.Telemetry;
@@ -32,7 +32,7 @@ public sealed class TrafficMetricsSamplerHostedService(ITrafficMetricsCollector 
                 collector.SampleOnce();
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Normal shutdown
         }

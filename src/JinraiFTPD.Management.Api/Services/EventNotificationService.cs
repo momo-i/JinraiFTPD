@@ -3,7 +3,7 @@
 // 機能概要   : イベント通知の非同期キュー配信・同一イベント連打抑止(クールダウン)・Webhook/メールテスト送信を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -223,20 +223,27 @@ public sealed class EventNotificationService(
     /// <returns>バックグラウンドループタスク。</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (NotificationEvent item in _queue.Reader.ReadAllAsync(stoppingToken))
+        try
         {
-            try
+            await foreach (NotificationEvent item in _queue.Reader.ReadAllAsync(stoppingToken))
             {
-                await DispatchToEnabledChannelsAsync(item, _config, stoppingToken);
+                try
+                {
+                    await DispatchToEnabledChannelsAsync(item, _config, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Unexpected failure while dispatching notification {EventType}.", item.EventType);
+                }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Unexpected failure while dispatching notification {EventType}.", item.EventType);
-            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // ホスト停止に伴う正常終了
         }
     }
 

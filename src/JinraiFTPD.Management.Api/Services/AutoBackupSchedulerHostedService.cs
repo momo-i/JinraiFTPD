@@ -3,7 +3,7 @@
 // 機能概要   : 設定されたスケジュール(毎日/毎週)に従って定期自動バックアップを起動する HostedService
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Globalization;
@@ -89,7 +89,7 @@ public sealed class AutoBackupSchedulerHostedService(
         {
             await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             return;
         }
@@ -117,7 +117,7 @@ public sealed class AutoBackupSchedulerHostedService(
                     break;
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }

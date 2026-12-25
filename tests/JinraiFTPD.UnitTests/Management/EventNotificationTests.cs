@@ -3,7 +3,7 @@
 // 機能概要   : Webhook ペイロード生成・SMTP パスワード暗号化保護・クールダウン抑止・テスト送信を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-25
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -12,9 +12,14 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core.Notifications;
+using JinraiFTPD.Engine.Ipc;
 using JinraiFTPD.Infrastructure.Auditing;
+using JinraiFTPD.Infrastructure.BackgroundServices;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Endpoints;
@@ -356,6 +361,91 @@ public sealed class EventNotificationTests
         okMail.Success.Should().BeTrue();
         emailStub.Calls.Should().HaveCount(1);
         emailStub.Calls[0].ToAddresses.Should().BeEquivalentTo(["ops@example.com", "admin@example.com"]);
+    }
+
+    /// <summary>
+    /// [UT_NOTIFY_005_BackgroundServices_CompleteWithoutThrowingOperationCanceledExceptionOnStop]
+    /// <see cref="EventNotificationService"/> を含む各 <see cref="BackgroundService"/> が、
+    /// 実行中に停止キャンセル要求を受けた際に <see cref="OperationCanceledException"/> を送出せず
+    /// <see cref="TaskStatus.RanToCompletion"/> で正常終了することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_NOTIFY_005_BackgroundServices_CompleteWithoutThrowingOperationCanceledExceptionOnStop()
+    {
+        var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 25, 6, 0, 0, TimeSpan.Zero));
+        using ServiceProvider sp = new ServiceCollection().BuildServiceProvider();
+        IServiceScopeFactory scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+        using var telemetry = new DashboardTelemetryService(clock);
+        var collector = new TrafficMetricsCollector(telemetry, clock);
+        var handleTable = new HandleTable();
+
+        BackgroundService[] services =
+        [
+            new EventNotificationService(
+                new StubWebhookTransport(),
+                new StubEmailTransport(),
+                clock,
+                NullLogger<EventNotificationService>.Instance),
+            new TrafficMetricsSamplerHostedService(collector),
+            new LogRotationHostedService(
+                telemetry,
+                NullLogger<LogRotationHostedService>.Instance,
+                TimeSpan.FromMinutes(15)),
+            new AcmeAutoRenewalHostedService(
+                scopeFactory,
+                clock,
+                NullLogger<AcmeAutoRenewalHostedService>.Instance),
+            new AutoBackupSchedulerHostedService(
+                scopeFactory,
+                clock,
+                NullLogger<AutoBackupSchedulerHostedService>.Instance),
+            new TempFileGarbageCollectorService(
+                new EmptyMountStorageAccessor(),
+                handleTable,
+                scopeFactory,
+                NullLogger<TempFileGarbageCollectorService>.Instance,
+                new TempFileGarbageCollectorOptions(
+                    InitialDelay: TimeSpan.FromMinutes(5),
+                    Interval: TimeSpan.FromMinutes(60),
+                    RetentionPeriod: TimeSpan.FromHours(24)),
+                clock),
+        ];
+
+        try
+        {
+            foreach (BackgroundService service in services)
+            {
+                await service.StartAsync(CancellationToken.None);
+            }
+
+            // 全サービスが待機ループ(ReadAllAsync / Task.Delay / WaitForNextTickAsync)へ入るのを待機
+            await Task.Delay(50);
+
+            foreach (BackgroundService service in services)
+            {
+                string serviceName = service.GetType().Name;
+                await service.StopAsync(CancellationToken.None);
+                Task? execTask = service.ExecuteTask;
+                execTask.Should().NotBeNull($"{serviceName} の ExecuteTask が開始されている必要があります");
+                execTask!.IsCompletedSuccessfully.Should().BeTrue($"{serviceName} はキャンセル時に RanToCompletion で正常終了する必要があります");
+                execTask.IsCanceled.Should().BeFalse($"{serviceName} は OperationCanceledException で Canceled 状態になってはいけません");
+                execTask.IsFaulted.Should().BeFalse($"{serviceName} は例外で Faulted 状態になってはいけません");
+                execTask.Status.Should().Be(TaskStatus.RanToCompletion);
+            }
+        }
+        finally
+        {
+            foreach (BackgroundService service in services)
+            {
+                service.Dispose();
+            }
+        }
+    }
+
+    private sealed class EmptyMountStorageAccessor : IMountStorageAccessor
+    {
+        public Task<IReadOnlyList<TempFileGcMountTarget>> GetEnabledMountsAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<TempFileGcMountTarget>>([]);
     }
 
     private static async Task<JinraiFtpdDbContext> CreateSqliteDbAsync(string dbPath)

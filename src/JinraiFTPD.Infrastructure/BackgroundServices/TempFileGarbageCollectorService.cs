@@ -109,7 +109,7 @@ public sealed class TempFileGarbageCollectorService(
         {
             await Task.Delay(_options.InitialDelay, _timeProvider, stoppingToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             return;
         }
@@ -128,7 +128,7 @@ public sealed class TempFileGarbageCollectorService(
 
                 await SafeRunCycleAsync(stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -286,7 +286,7 @@ public sealed class TempFileGarbageCollectorService(
         {
             await RunGarbageCollectionCycleAsync(ct);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Normal shutdown
         }

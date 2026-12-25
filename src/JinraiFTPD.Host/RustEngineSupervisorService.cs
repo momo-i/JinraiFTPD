@@ -222,7 +222,7 @@ public sealed class RustEngineSupervisorService(
                 {
                     await Task.Delay(Timeout.Infinite, stoppingToken);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
                     // Normal shutdown
                 }
@@ -242,7 +242,7 @@ public sealed class RustEngineSupervisorService(
             {
                 await Task.Delay(Timeout.Infinite, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 // Normal shutdown
             }
@@ -261,7 +261,15 @@ public sealed class RustEngineSupervisorService(
                 break;
             }
 
-            await handleTable.InvalidateByEngineAsync(_options.EngineId, stoppingToken);
+            try
+            {
+                await handleTable.InvalidateByEngineAsync(_options.EngineId, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+
             sessionManager.RevokeEngineSessions(_options.EngineId);
             telemetry?.RecordEngineDisconnected(_options.EngineId);
 
@@ -278,7 +286,7 @@ public sealed class RustEngineSupervisorService(
             {
                 await Task.Delay(backoff, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -412,7 +420,7 @@ public sealed class RustEngineSupervisorService(
             Volatile.Write(ref _currentProcess, null);
             return process.ExitCode == 0;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             return true;
         }
