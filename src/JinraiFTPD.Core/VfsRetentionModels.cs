@@ -185,7 +185,8 @@ public static class VfsRetentionHelper
     }
 
     /// <summary>
-    /// [NormalizeVirtualPath] 仮想パスを <c>/</c> 起点・重複スラッシュ除去へ正規化します。不正パス時は null を返します。
+    /// [NormalizeVirtualPath] 仮想パスを <c>/</c> 起点・重複スラッシュ除去へ正規化します。
+    /// 先頭 <c>/</c> 欠落・バックスラッシュ <c>\</c>・コロン <c>:</c>・UNC・<c>..</c>・制御文字を含む場合は null を返します。
     /// </summary>
     public static string? NormalizeVirtualPath(string? raw)
     {
@@ -194,8 +195,18 @@ public static class VfsRetentionHelper
             return null;
         }
 
-        string replaced = raw.Trim().Replace('\\', '/');
-        string[] segments = replaced.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string trimmed = raw.Trim();
+        if (!trimmed.StartsWith('/'))
+        {
+            return null;
+        }
+
+        if (trimmed.Contains('\\', StringComparison.Ordinal) || trimmed.Contains(':', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string[] segments = trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var clean = new List<string>(segments.Length);
         foreach (string seg in segments)
         {
@@ -204,7 +215,7 @@ public static class VfsRetentionHelper
                 continue;
             }
 
-            if (seg == "..")
+            if (seg == ".." || seg.Contains(':', StringComparison.Ordinal) || seg.Contains('\\', StringComparison.Ordinal))
             {
                 return null;
             }

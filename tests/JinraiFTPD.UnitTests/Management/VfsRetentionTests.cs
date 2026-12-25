@@ -424,6 +424,371 @@ public sealed class VfsRetentionTests
         }
     }
 
+    /// <summary>
+    /// [UT_RET_010_PathSafetyGuard_BlocksDriveRootsOsSystemDirsAndAppDirs]
+    /// <see cref="RetentionPathSafetyGuard"/> が Windows / Linux 双方のドライブルート・UNC ルート・
+    /// OS 重要ディレクトリ・JinraiFTPD 自身の保護ディレクトリおよびその親ディレクトリを確実にブロックし、
+    /// 安全なデータ/一時サブディレクトリのみ許可することを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_RET_010_PathSafetyGuard_BlocksDriveRootsOsSystemDirsAndAppDirs()
+    {
+        string[] winProtected = [@"D:\src\VirtualFTP\app", @"D:\src\VirtualFTP\app\data"];
+        string winTempRoot = @"C:\Users\alice\AppData\Local\Temp";
+
+        string[] winBlocked =
+        [
+            @"C:\",
+            @"D:\",
+            @"E:\",
+            @"\\server\share",
+            @"\\server\share\",
+            @"\\?\C:\Data\ftp",
+            @"\\.\C:\Data\ftp",
+            @"C:\Windows",
+            @"C:\Windows\System32",
+            @"C:\Program Files",
+            @"C:\Program Files\SomeApp",
+            @"C:\Program Files (x86)",
+            @"C:\Users",
+            @"C:\ProgramData",
+            @"C:\$Recycle.Bin",
+            @"C:\Recovery",
+            @"C:\System Volume Information",
+            @"C:\Boot",
+            @"C:\EFI",
+            winTempRoot,
+            @"D:\src\VirtualFTP\app",
+            @"D:\src\VirtualFTP\app\data",
+            @"D:\src\VirtualFTP\app\data\sub",
+            @"D:\src\VirtualFTP",
+            @"D:\src",
+        ];
+
+        foreach (string path in winBlocked)
+        {
+            bool ok = RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                path,
+                out string? reason,
+                isWindowsOverride: true,
+                protectedAppDirectories: winProtected,
+                tempDirectoryOverride: winTempRoot);
+            ok.Should().BeFalse($"Windows 危険パス '{path}' はハードブロックされる必要があります");
+            reason.Should().NotBeNullOrWhiteSpace();
+        }
+
+        string[] winAllowed =
+        [
+            @"C:\Users\alice\AppData\Local\Temp\jinrai-ret-test-123\mount",
+            @"D:\FtpData\incoming",
+            @"E:\Archives\2026",
+            @"\\fileserver\ftpshare\archive\2026",
+        ];
+
+        foreach (string path in winAllowed)
+        {
+            bool ok = RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                path,
+                out string? reason,
+                isWindowsOverride: true,
+                protectedAppDirectories: winProtected,
+                tempDirectoryOverride: winTempRoot);
+            ok.Should().BeTrue($"Windows 安全パス '{path}' は許可される必要があります (拒否理由: {reason})");
+        }
+
+        string[] linuxProtected = ["/opt/jinraiftpd", "/opt/jinraiftpd/data"];
+        string linuxTempRoot = "/tmp";
+
+        string[] linuxBlocked =
+        [
+            "/",
+            "/bin",
+            "/sbin",
+            "/usr",
+            "/usr/bin",
+            "/lib",
+            "/lib64",
+            "/etc",
+            "/etc/nginx",
+            "/boot",
+            "/dev",
+            "/proc",
+            "/sys",
+            "/run",
+            "/root",
+            "/var",
+            "/home",
+            "/tmp",
+            "/opt/jinraiftpd",
+            "/opt/jinraiftpd/data",
+            "/opt/jinraiftpd/data/logs",
+            "/opt",
+        ];
+
+        foreach (string path in linuxBlocked)
+        {
+            bool ok = RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                path,
+                out string? reason,
+                isWindowsOverride: false,
+                protectedAppDirectories: linuxProtected,
+                tempDirectoryOverride: linuxTempRoot);
+            ok.Should().BeFalse($"Linux 危険パス '{path}' はハードブロックされる必要があります");
+            reason.Should().NotBeNullOrWhiteSpace();
+        }
+
+        string[] linuxAllowed =
+        [
+            "/var/lib/jinraiftpd/ftp_data",
+            "/home/ftpuser/uploads",
+            "/srv/ftp/archive",
+            "/tmp/jinrai-ret-test-123/mount",
+        ];
+
+        foreach (string path in linuxAllowed)
+        {
+            bool ok = RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                path,
+                out string? reason,
+                isWindowsOverride: false,
+                protectedAppDirectories: linuxProtected,
+                tempDirectoryOverride: linuxTempRoot);
+            ok.Should().BeTrue($"Linux 安全パス '{path}' は許可される必要があります (拒否理由: {reason})");
+        }
+
+        // 実ホスト環境での自己防衛チェック（AppContext.BaseDirectory およびその親ディレクトリ）
+        RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(AppContext.BaseDirectory, out _).Should().BeFalse();
+        DirectoryInfo? appParent = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        appParent.Should().NotBeNull();
+        RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(appParent!.FullName, out _).Should().BeFalse();
+
+        string safeTempSub = Path.Combine(Path.GetTempPath(), $"jinrai-guard-ok-{Guid.NewGuid():N}");
+        RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(safeTempSub, out string? safeErr).Should().BeTrue(safeErr);
+    }
+
+    /// <summary>
+    /// [UT_RET_011_NormalizeVirtualPath_AndCreatePolicy_RejectPhysicalDriveUncAndTraversalBypass]
+    /// <see cref="VfsRetentionHelper.NormalizeVirtualPath"/> および <see cref="VfsRetentionService.CreatePolicyAsync"/> が
+    /// 物理ドライブ指定・UNC・<c>..</c>・バックスラッシュ・コロン等の <c>Path.Combine</c> バイパス試行や
+    /// 危険なアーカイブ先パスを 400 BadRequest で確実に拒否することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_RET_011_NormalizeVirtualPath_AndCreatePolicy_RejectPhysicalDriveUncAndTraversalBypass()
+    {
+        string[] invalidVirtualPaths =
+        [
+            @"C:\",
+            @"C:\Windows",
+            "/C:/Windows",
+            @"\\server\share",
+            @"\\?\C:\",
+            "../etc",
+            "/a/../b",
+            "relative/no-leading-slash",
+            @"/dir\sub",
+            "/file:ads",
+            "/bad\0null",
+        ];
+
+        foreach (string bad in invalidVirtualPaths)
+        {
+            VfsRetentionHelper.NormalizeVirtualPath(bad).Should().BeNull($"不正な仮想パス '{bad}' は拒否される必要があります");
+        }
+
+        VfsRetentionHelper.NormalizeVirtualPath("/").Should().Be("/");
+        VfsRetentionHelper.NormalizeVirtualPath("/uploads").Should().Be("/uploads");
+        VfsRetentionHelper.NormalizeVirtualPath("/uploads/logs/").Should().Be("/uploads/logs");
+
+        await using TestFixture fx = await TestFixture.CreateAsync();
+
+        foreach (string bypass in new[] { @"C:\", @"C:\Windows", @"\\server\share", "../" })
+        {
+            VfsRetentionOperationResult<VfsRetentionPolicyDto> res = await fx.Service.CreatePolicyAsync(
+                new VfsRetentionPolicyUpsertRequest(
+                    "Bypass Attempt", false, bypass, true, "*", null,
+                    VfsRetentionAgeBases.LastWriteTimeUtc, 30,
+                    VfsRetentionActions.Delete, null, false),
+                "admin", "127.0.0.1");
+            res.StatusCode.Should().Be(StatusCodes.Status400BadRequest, $"バイパス試行 '{bypass}' は 400 で拒否される必要があります");
+        }
+
+        // 危険な物理マウント（AppContext.BaseDirectory）を指すポリシー作成を拒否
+        await fx.WithDbAsync(async db =>
+        {
+            db.Mounts.Add(new MountEntity
+            {
+                VirtualPath = "/appdir",
+                ProviderType = "Local",
+                ProviderConfigEnc = AppContext.BaseDirectory,
+                IsEnabled = true,
+                IsReadOnly = false,
+            });
+            await db.SaveChangesAsync();
+        });
+
+        VfsRetentionOperationResult<VfsRetentionPolicyDto> appDirPolicy = await fx.Service.CreatePolicyAsync(
+            new VfsRetentionPolicyUpsertRequest(
+                "AppDir Target", false, "/appdir", true, "*", null,
+                VfsRetentionAgeBases.LastWriteTimeUtc, 30,
+                VfsRetentionActions.Delete, null, false),
+            "admin", "127.0.0.1");
+        appDirPolicy.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+
+        // 危険なアーカイブ先（ドライブルート・OS システム領域・AppContext.BaseDirectory 親）を拒否
+        string driveRoot = Path.GetPathRoot(fx.MountRoot)!;
+        string osDangerDir = OperatingSystem.IsWindows()
+            ? Environment.GetFolderPath(Environment.SpecialFolder.Windows)
+            : "/etc";
+        string appParentDir = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!.FullName;
+
+        foreach (string badDest in new[] { driveRoot, osDangerDir, appParentDir })
+        {
+            VfsRetentionOperationResult<VfsRetentionPolicyDto> res = await fx.Service.CreatePolicyAsync(
+                new VfsRetentionPolicyUpsertRequest(
+                    "Danger Dest", false, "/", true, "*", null,
+                    VfsRetentionAgeBases.LastWriteTimeUtc, 30,
+                    VfsRetentionActions.ArchiveMove, badDest, false),
+                "admin", "127.0.0.1");
+            res.StatusCode.Should().Be(StatusCodes.Status400BadRequest, $"危険なアーカイブ先 '{badDest}' は 400 で拒否される必要があります");
+        }
+    }
+
+    /// <summary>
+    /// [UT_RET_012_ExecutionTimeDoubleCheck_BlocksTamperedDbMountAndDeletesZeroFiles]
+    /// API バリデーションを迂回して DB に危険パス（JinraiFTPD 保護ディレクトリ・その親ディレクトリ・
+    /// ドライブルート・危険アーカイブ先）が直接書き込まれていた場合でも、実行直前の二重チェックで
+    /// <see cref="VfsRetentionRunStatuses.Failed"/> として拒否され、1 件もファイルが削除されないことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_RET_012_ExecutionTimeDoubleCheck_BlocksTamperedDbMountAndDeletesZeroFiles()
+    {
+        string simRoot = Path.Combine(Path.GetTempPath(), $"jinrai-ret-dbl-{Guid.NewGuid():N}");
+        string simDataDir = Path.Combine(simRoot, "app", "data");
+        string simSiblingDir = Path.Combine(simRoot, "sibling");
+        Directory.CreateDirectory(simDataDir);
+        Directory.CreateDirectory(simSiblingDir);
+
+        string dataFile = Path.Combine(simDataDir, "secret.db");
+        string siblingFile = Path.Combine(simSiblingDir, "important.log");
+        await File.WriteAllTextAsync(dataFile, "protected db");
+        await File.WriteAllTextAsync(siblingFile, "sibling data");
+        DateTime oldTs = DateTime.UtcNow.AddDays(-90);
+        File.SetLastWriteTimeUtc(dataFile, oldTs);
+        File.SetLastWriteTimeUtc(siblingFile, oldTs);
+
+        var runtimeInfo = new ManagementHostRuntimeInfo(
+            "JinraiFTPD",
+            "1.4.0",
+            simDataDir,
+            DateTimeOffset.UtcNow);
+
+        await using TestFixture fx = await TestFixture.CreateAsync(runtimeInfo);
+        string safeFile = fx.WriteFile("keep-safe.log", "do not move", daysAgo: 90);
+        string driveRoot = Path.GetPathRoot(fx.MountRoot)!;
+        string osDangerDir = OperatingSystem.IsWindows()
+            ? Environment.GetFolderPath(Environment.SpecialFolder.Windows)
+            : "/etc";
+
+        DateTimeOffset now = fx.Clock.GetUtcNow();
+        await fx.WithDbAsync(async db =>
+        {
+            db.Mounts.AddRange(
+                new MountEntity { VirtualPath = "/tampered-data", ProviderType = "Local", ProviderConfigEnc = simDataDir, IsEnabled = true },
+                new MountEntity { VirtualPath = "/tampered-parent", ProviderType = "Local", ProviderConfigEnc = simRoot, IsEnabled = true },
+                new MountEntity { VirtualPath = "/tampered-root", ProviderType = "Local", ProviderConfigEnc = driveRoot, IsEnabled = true });
+
+            db.VfsRetentionPolicies.AddRange(
+                new VfsRetentionPolicyEntity
+                {
+                    Id = "tampered-policy-data",
+                    Name = "Tampered DataDir",
+                    Enabled = true,
+                    TargetVirtualPath = "/tampered-data",
+                    IncludeSubdirectories = true,
+                    FilePattern = "*",
+                    AgeBasis = VfsRetentionAgeBases.LastWriteTimeUtc,
+                    RetentionDays = 1,
+                    Action = VfsRetentionActions.Delete,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                },
+                new VfsRetentionPolicyEntity
+                {
+                    Id = "tampered-policy-parent",
+                    Name = "Tampered ParentDir",
+                    Enabled = true,
+                    TargetVirtualPath = "/tampered-parent",
+                    IncludeSubdirectories = true,
+                    FilePattern = "*",
+                    AgeBasis = VfsRetentionAgeBases.LastWriteTimeUtc,
+                    RetentionDays = 1,
+                    Action = VfsRetentionActions.Delete,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                },
+                new VfsRetentionPolicyEntity
+                {
+                    Id = "tampered-policy-root",
+                    Name = "Tampered DriveRoot",
+                    Enabled = true,
+                    TargetVirtualPath = "/tampered-root",
+                    IncludeSubdirectories = true,
+                    FilePattern = "*",
+                    AgeBasis = VfsRetentionAgeBases.LastWriteTimeUtc,
+                    RetentionDays = 1,
+                    Action = VfsRetentionActions.Delete,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                },
+                new VfsRetentionPolicyEntity
+                {
+                    Id = "tampered-policy-dest",
+                    Name = "Tampered ArchiveDest",
+                    Enabled = true,
+                    TargetVirtualPath = "/",
+                    IncludeSubdirectories = true,
+                    FilePattern = "*",
+                    AgeBasis = VfsRetentionAgeBases.LastWriteTimeUtc,
+                    RetentionDays = 1,
+                    Action = VfsRetentionActions.ArchiveMove,
+                    ArchiveDestinationPath = osDangerDir,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now,
+                });
+            await db.SaveChangesAsync();
+        });
+
+        try
+        {
+            foreach (string id in new[] { "tampered-policy-data", "tampered-policy-parent", "tampered-policy-root", "tampered-policy-dest" })
+            {
+                VfsRetentionOperationResult<VfsRetentionRunResultDto> res = await fx.Service.RunPolicyAsync(
+                    id,
+                    isDryRun: false,
+                    VfsRetentionTriggers.Manual,
+                    confirmDelete: true,
+                    "admin",
+                    "127.0.0.1");
+
+                res.StatusCode.Should().Be(StatusCodes.Status200OK);
+                res.Value!.Status.Should().Be(VfsRetentionRunStatuses.Failed, $"改ざんポリシー '{id}' は実行直前で拒否される必要があります");
+                res.Value.ProcessedCount.Should().Be(0);
+                res.Value.ErrorCount.Should().Be(1);
+            }
+
+            File.Exists(dataFile).Should().BeTrue("保護対象 DataDirectory 内のファイルが削除されてはいけません");
+            File.Exists(siblingFile).Should().BeTrue("保護ディレクトリ親配下のファイルが削除されてはいけません");
+            File.Exists(safeFile).Should().BeTrue("危険アーカイブ先への実行で元ファイルが移動・削除されてはいけません");
+        }
+        finally
+        {
+            if (Directory.Exists(simRoot))
+            {
+                Directory.Delete(simRoot, recursive: true);
+            }
+        }
+    }
+
     private sealed class TestFixture : IAsyncDisposable
     {
         private readonly SqliteConnection _conn;
@@ -453,7 +818,7 @@ public sealed class VfsRetentionTests
             Service = service;
         }
 
-        public static async Task<TestFixture> CreateAsync()
+        public static async Task<TestFixture> CreateAsync(ManagementHostRuntimeInfo? runtimeInfo = null)
         {
             string baseDir = Path.Combine(Path.GetTempPath(), $"jinrai-ret-test-{Guid.NewGuid():N}");
             string mountRoot = Path.Combine(baseDir, "mount");
@@ -495,9 +860,17 @@ public sealed class VfsRetentionTests
                 sp.GetRequiredService<IServiceScopeFactory>(),
                 clock,
                 NullLogger<VfsRetentionService>.Instance,
-                new VfsRetentionOptions(InitialStartupDelay: TimeSpan.FromMinutes(5)));
+                new VfsRetentionOptions(InitialStartupDelay: TimeSpan.FromMinutes(5)),
+                runtimeInfo);
 
             return new TestFixture(conn, sp, baseDir, mountRoot, archiveDir, clock, svc);
+        }
+
+        public async Task WithDbAsync(Func<JinraiFtpdDbContext, Task> action)
+        {
+            using IServiceScope scope = _sp.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            await action(db);
         }
 
         public string WriteFile(string relativePath, string content, int daysAgo)

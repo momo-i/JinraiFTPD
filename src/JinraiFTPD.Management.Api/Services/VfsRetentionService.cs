@@ -44,7 +44,8 @@ public sealed class VfsRetentionService(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
     ILogger<VfsRetentionService> logger,
-    VfsRetentionOptions? options = null) : IDisposable
+    VfsRetentionOptions? options = null,
+    ManagementHostRuntimeInfo? runtimeInfo = null) : IDisposable
 {
     private const int MaxPreviewFiles = 100;
     private const int MaxHistoryRetained = 200;
@@ -576,12 +577,27 @@ public sealed class VfsRetentionService(
             return CreateImmediateSkipped(policy, false, trigger, $"マウント '{mount.VirtualPath}' は読み取り専用のためスキップしました。");
         }
 
-        if (!Directory.Exists(targetPhysicalDir))
+        // 実行直前の二重チェック（DB 直接改ざん・過去設定に対する最終防衛線ハードブロック）
+        string targetRootFull = Path.GetFullPath(targetPhysicalDir);
+        IReadOnlyList<string> protectedAppDirs = GetProtectedAppDirectories();
+        if (!RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                targetRootFull,
+                out string? targetSafetyErr,
+                protectedAppDirectories: protectedAppDirs))
         {
-            return CreateImmediateSkipped(policy, isDryRun, trigger, $"対象ディレクトリが存在しないためスキップしました: {targetPhysicalDir}");
+            logger.LogError(
+                "Retention safety guard blocked execution for policy '{PolicyId}' target '{Target}': {Reason}",
+                policy.Id,
+                targetRootFull,
+                targetSafetyErr);
+            return CreateImmediateFailed(policy, isDryRun, trigger, $"安全ガードにより実行を拒否しました: {targetSafetyErr}");
         }
 
-        string targetRootFull = Path.GetFullPath(targetPhysicalDir);
+        if (!Directory.Exists(targetRootFull))
+        {
+            return CreateImmediateSkipped(policy, isDryRun, trigger, $"対象ディレクトリが存在しないためスキップしました: {targetRootFull}");
+        }
+
         string? archiveDestFull = null;
         if (VfsRetentionActions.IsArchiveAction(policy.Action))
         {
@@ -589,6 +605,19 @@ public sealed class VfsRetentionService(
             if (destErr is not null || string.IsNullOrWhiteSpace(archiveDestFull))
             {
                 return CreateImmediateSkipped(policy, isDryRun, trigger, destErr ?? "アーカイブ先ディレクトリを解決できませんでした。");
+            }
+
+            if (!RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                    archiveDestFull,
+                    out string? destSafetyErr,
+                    protectedAppDirectories: protectedAppDirs))
+            {
+                logger.LogError(
+                    "Retention safety guard blocked archive destination for policy '{PolicyId}' dest '{Dest}': {Reason}",
+                    policy.Id,
+                    archiveDestFull,
+                    destSafetyErr);
+                return CreateImmediateFailed(policy, isDryRun, trigger, $"安全ガードによりアーカイブ先への実行を拒否しました: {destSafetyErr}");
             }
 
             if (PathsEqual(targetRootFull, archiveDestFull))
@@ -1055,7 +1084,54 @@ public sealed class VfsRetentionService(
             []);
     }
 
-    private static (VfsRetentionPolicyUpsertRequest? Normalized, string? Error) ValidateAndNormalizePolicy(
+    private VfsRetentionRunResultDto CreateImmediateFailed(
+        VfsRetentionPolicyEntity policy,
+        bool isDryRun,
+        string trigger,
+        string message)
+    {
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        return new VfsRetentionRunResultDto(
+            Guid.CreateVersion7().ToString("D"),
+            policy.Id,
+            policy.Name,
+            policy.Action,
+            isDryRun,
+            trigger,
+            now,
+            now,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            VfsRetentionRunStatuses.Failed,
+            message,
+            []);
+    }
+
+    private IReadOnlyList<string> GetProtectedAppDirectories()
+    {
+        var dirs = new List<string>(4)
+        {
+            AppContext.BaseDirectory,
+            Path.Combine(AppContext.BaseDirectory, "data"),
+        };
+        if (!string.IsNullOrWhiteSpace(runtimeInfo?.DataDirectory))
+        {
+            dirs.Add(runtimeInfo.DataDirectory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(runtimeInfo?.DefaultLogDirectory))
+        {
+            dirs.Add(runtimeInfo.DefaultLogDirectory);
+        }
+
+        return dirs;
+    }
+
+    private (VfsRetentionPolicyUpsertRequest? Normalized, string? Error) ValidateAndNormalizePolicy(
         VfsRetentionPolicyUpsertRequest req,
         IReadOnlyList<MountEntity> enabledMounts)
     {
@@ -1068,7 +1144,7 @@ public sealed class VfsRetentionService(
         string? normalizedVirtualPath = VfsRetentionHelper.NormalizeVirtualPath(req.TargetVirtualPath);
         if (normalizedVirtualPath is null)
         {
-            return (null, "対象 VFS 仮想パスが不正です(パストラバーサル '..' や制御文字は使用できません)。");
+            return (null, "対象 VFS 仮想パスが不正です('/' 始まりの仮想パスを指定してください。ドライブ文字 ':'・バックスラッシュ '\\'・'..'・制御文字は使用できません)。");
         }
 
         string action = VfsRetentionActions.Normalize(req.Action);
@@ -1092,6 +1168,17 @@ public sealed class VfsRetentionService(
         string excludePatterns = req.ExcludePatterns?.Trim() ?? string.Empty;
         string? archiveDest = string.IsNullOrWhiteSpace(req.ArchiveDestinationPath) ? null : req.ArchiveDestinationPath.Trim();
 
+        IReadOnlyList<string> protectedAppDirs = GetProtectedAppDirectories();
+        (MountEntity? _, string? targetPhys, string? _) = ResolveTargetPhysicalDirectory(normalizedVirtualPath, enabledMounts);
+        if (!string.IsNullOrWhiteSpace(targetPhys)
+            && !RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                targetPhys,
+                out string? targetSafetyErr,
+                protectedAppDirectories: protectedAppDirs))
+        {
+            return (null, $"対象パスは安全ガードにより設定できません: {targetSafetyErr}");
+        }
+
         if (VfsRetentionActions.IsArchiveAction(action))
         {
             if (string.IsNullOrWhiteSpace(archiveDest))
@@ -1109,11 +1196,19 @@ public sealed class VfsRetentionService(
                 return (null, "アーカイブ先パスに対象ディレクトリ自身を指定することはできません。");
             }
 
-            (MountEntity? _, string? targetPhys, string? _) = ResolveTargetPhysicalDirectory(normalizedVirtualPath, enabledMounts);
             (string? destPhys, string? destErr) = ResolveArchiveDestinationPhysicalDirectory(archiveDest, enabledMounts);
             if (destErr is not null)
             {
                 return (null, destErr);
+            }
+
+            if (!string.IsNullOrWhiteSpace(destPhys)
+                && !RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
+                    destPhys,
+                    out string? destSafetyErr,
+                    protectedAppDirectories: protectedAppDirs))
+            {
+                return (null, $"アーカイブ先パスは安全ガードにより設定できません: {destSafetyErr}");
             }
 
             if (!string.IsNullOrWhiteSpace(targetPhys) && !string.IsNullOrWhiteSpace(destPhys) && PathsEqual(targetPhys, destPhys))
@@ -1189,6 +1284,15 @@ public sealed class VfsRetentionService(
         string relativePart = bestMountVirtual == "/"
             ? normalizedTarget.TrimStart('/')
             : normalizedTarget[bestMountVirtual.Length..].TrimStart('/');
+        if (!string.IsNullOrEmpty(relativePart)
+            && (Path.IsPathRooted(relativePart)
+                || relativePart.Contains(':', StringComparison.Ordinal)
+                || relativePart.Contains('\\', StringComparison.Ordinal)
+                || VfsRetentionHelper.HasPathTraversalOrControlChars(relativePart)))
+        {
+            return (bestMount, null, "解決対象の相対パスに不正な文字またはルート指定が含まれているため拒否しました。");
+        }
+
         string resolved = string.IsNullOrEmpty(relativePart)
             ? rootPhys
             : Path.GetFullPath(Path.Combine(rootPhys, relativePart.Replace('/', Path.DirectorySeparatorChar)));
