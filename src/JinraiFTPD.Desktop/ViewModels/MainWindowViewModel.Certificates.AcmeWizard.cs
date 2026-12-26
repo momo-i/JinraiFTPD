@@ -3,7 +3,7 @@
 // 機能概要   : ACME 無料証明書取得ウィザード・ZeroSSL EAB・DNS/HTTP 外部フックスクリプト生成・ドラフト自動保存ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -175,9 +175,9 @@ public sealed partial class MainWindowViewModel
     [
         new(AcmeHookTemplateKind.WindowsDns, "1. DNS-01: Windows DNS サーバー(PowerShell)"),
         new(AcmeHookTemplateKind.BindNsupdate, "2. DNS-01: BIND / Linux DNS(nsupdate PowerShell)"),
-        new(AcmeHookTemplateKind.HttpRemoteTransfer, "3. HTTP-01: 別 Web サーバへ転送(SMB / scp PowerShell)"),
-        new(AcmeHookTemplateKind.TeraTermHttp01, "4. HTTP-01: Tera Term マクロ(別 Linux Web サーバ SSH 自動配置・4ファイル)"),
-        new(AcmeHookTemplateKind.TeraTermDns01, "5. DNS-01: Tera Term マクロ(別 Linux DNS サーバ SSH nsupdate・4ファイル)"),
+        new(AcmeHookTemplateKind.HttpRemoteTransfer, "3. HTTP-01: 別 Web サーバーへ転送(SMB / scp PowerShell)"),
+        new(AcmeHookTemplateKind.TeraTermHttp01, "4. HTTP-01: Tera Term マクロ(別 Linux Web サーバー SSH 自動配置・4ファイル)"),
+        new(AcmeHookTemplateKind.TeraTermDns01, "5. DNS-01: Tera Term マクロ(別 Linux DNS サーバー SSH nsupdate・4ファイル)"),
         new(AcmeHookTemplateKind.GenericCustom, "6. 汎用カスタムテンプレート(PowerShell)"),
     ];
 
@@ -244,7 +244,7 @@ public sealed partial class MainWindowViewModel
     /// <summary>Tera Term 認証方式に応じたパスワード／パスフレーズ保存ファイル入力欄の補足説明を返します。</summary>
     public string HookTeraTermPasswordFileHint => IsHookTeraTermKeyFile
         ? "秘密鍵にパスフレーズがある場合、Tera Term の getpassword で使用するパスワードファイルのパスを指定します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。パスフレーズなしの鍵の場合は空欄にしてください。"
-        : "Tera Term の getpassword で使用するパスワードファイルのパスを指定すると、暗号化保存ファイル経由で接続します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。空欄時は手動プレースホルダが出力されます。";
+        : "Tera Term の getpassword で使用するパスワードファイルのパスを指定すると、暗号化保存ファイル経由で接続します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。空欄時は手動プレースホルダーが出力されます。";
     [ObservableProperty] private string _hookTeraTermMacroExePath = AcmeHookScriptGenerator.DefaultTeraTermMacroExePath;
     [ObservableProperty] private string _hookTeraTermRemoteWebrootPath = "/var/www/html";
     [ObservableProperty] private string _hookTeraTermRemoteTsigKeyPath = "/etc/bind/acme-tsig.key";

@@ -3,7 +3,7 @@
  * @description SCR-032 VFS ファイル保持ポリシー（定期アーカイブ設定・ポリシー CRUD・Dry-Run・手動削除確認・履歴）
  * @author momo-i
  * @created 2026-12-25
- * @updated 2026-12-25
+ * @updated 2026-12-26
  */
 
 let cachedRetentionPolicies = [];
@@ -214,7 +214,7 @@ function renderRetentionPoliciesTable() {
     const td = document.createElement('td');
     td.colSpan = 6;
     td.className = 'muted';
-    td.textContent = '登録されている保持ポリシーはありません';
+    td.textContent = '登録されている保持ポリシーはありません。';
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -298,7 +298,7 @@ function renderRetentionHistoryTable() {
     const td = document.createElement('td');
     td.colSpan = 7;
     td.className = 'muted';
-    td.textContent = '実行履歴はありません';
+    td.textContent = '実行履歴はありません。';
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -346,7 +346,7 @@ async function saveRetentionSettings() {
       return;
     }
     showRetentionFeedback(schedulerEnabled
-      ? `定期アーカイブ設定を保存しました (${checkIntervalMinutes} 分間隔 / 上限 ${maxFilesPerRun} 件)。削除ポリシーは常に手動のみです。`
+      ? `定期アーカイブ設定を保存しました。${checkIntervalMinutes} 分間隔・上限 ${maxFilesPerRun} 件で実行されます。削除ポリシーは常に手動のみです。`
       : '定期アーカイブ設定を無効として保存しました。');
     await loadRetentionData();
   } finally {
@@ -463,7 +463,7 @@ function renderRetentionPreview(result) {
     const td = document.createElement('td');
     td.colSpan = 4;
     td.className = 'muted';
-    td.textContent = '対象となるファイルはありません';
+    td.textContent = '対象となるファイルはありません。';
     tr.appendChild(td);
     tbody.appendChild(tr);
   } else {
@@ -582,7 +582,7 @@ async function runAllArchivePolicies() {
       showRetentionError(extractApiError(r) || 'アーカイブ一括実行に失敗しました。');
       return;
     }
-    showRetentionFeedback(`有効なアーカイブポリシーを一括実行しました (${r.data.length} 件評価 / 削除ポリシーは常に対象外)。`);
+    showRetentionFeedback(`有効なアーカイブポリシーを一括実行しました。${r.data.length} 件を評価しました。削除ポリシーは常に対象外です。`);
     await loadRetentionData();
   } finally {
     retentionBusy = false;

@@ -80,7 +80,7 @@
                               BorderThickness="1"
                               CornerRadius="999"
                               Padding="6,1"
-                              ToolTip.Tip="新しいバージョンが利用可能です">
+                              ToolTip.Tip="新しいバージョンが利用可能です。">
                         <TextBlock Text="NEW" FontSize="10" FontWeight="Bold" Foreground="#F8FAFC" />
                       </Border>
                     </Border>
@@ -128,7 +128,7 @@
           <StackPanel Spacing="8">
             <TextBlock Text="管理画面の TLS 証明書が切り替わりました" Foreground="#7DD3FC" FontSize="15" FontWeight="Bold" />
             <TextBlock Text="{Binding ManagementTlsSwitchMessage}" Foreground="#E0F2FE" TextWrapping="Wrap" />
-            <CheckBox Content="自己署名 TLS 証明書を許可（ステージング・自己署名証明書用）" IsChecked="{Binding AllowSelfSignedSsl}" />
+            <CheckBox Content="自己署名 TLS 証明書を許可(ステージング・自己署名証明書用)" IsChecked="{Binding AllowSelfSignedSsl}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="再接続" Command="{Binding ReconnectAfterTlsSwitchCommand}" />
               <Button Content="接続先設定へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
@@ -144,7 +144,7 @@
                 IsVisible="{Binding IsConnectionLost}">
           <StackPanel Spacing="8">
             <TextBlock Text="サーバーとの接続が切断されました" Foreground="#FECACA" FontSize="15" FontWeight="Bold" />
-            <TextBlock Text="サーバーとの接続が切断されました。再接続を待機しています…（3秒ごとに自動再試行）" Foreground="#F8FAFC" TextWrapping="Wrap" />
+            <TextBlock Text="サーバーとの接続が切断されました。再接続を待機しています...(3秒ごとに自動再試行)" Foreground="#F8FAFC" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="今すぐ再試行" Command="{Binding RetryConnectionCommand}" />
               <Button Content="接続先設定へ戻る" Command="{Binding ReturnToServerSelectionCommand}" />
@@ -198,7 +198,7 @@
 
         <!-- SCR-001 -->
         <StackPanel Spacing="10" IsVisible="{Binding IsScr001}">
-          <TextBlock Text="接続先サーバー URL（手入力または過去履歴から選択）:" FontSize="12" Foreground="#94A3B8" />
+          <TextBlock Text="接続先サーバー URL(手入力または過去履歴から選択):" FontSize="12" Foreground="#94A3B8" />
           <Grid ColumnDefinitions="*,240,Auto" ColumnSpacing="8">
             <TextBox Grid.Column="0"
                      Watermark="接続先 URL (https://127.0.0.1:8443)"
@@ -213,7 +213,7 @@
                     Content="履歴削除"
                     Command="{Binding DeleteSelectedServerHistoryCommand}"
                     IsEnabled="{Binding CanDeleteSelectedServerHistory}"
-                    ToolTip.Tip="現在入力または選択されている URL を接続履歴から削除します" />
+                    ToolTip.Tip="現在入力または選択されている URL を接続履歴から削除します。" />
           </Grid>
           <CheckBox Content="自己署名 TLS 証明書を許可 (開発用)" IsChecked="{Binding AllowSelfSignedSsl}" />
           <Button Content="接続先設定" Command="{Binding ValidateProfileUrlCommand}" />
@@ -223,7 +223,7 @@
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <Expander Grid.Column="0"
-                          Header="初回ローカル初期化用（詳細）"
+                          Header="初回ローカル初期化用(詳細)"
                           IsExpanded="False"
                           HorizontalAlignment="Stretch">
                   <StackPanel Spacing="8" Margin="0,8,0,0">
@@ -274,7 +274,7 @@
             </StackPanel>
             <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12" IsVisible="{Binding IsBootstrapCompleted}">
               <StackPanel Spacing="10">
-                <TextBlock Text="Step 1/6: Authenticator 登録 ＆ 6桁コード疎通確認" FontWeight="SemiBold" />
+                <TextBlock Text="Step 1/6: Authenticator 登録 &amp; 6桁コード疎通確認" FontWeight="SemiBold" />
                 <TextBlock Text="認証アプリで QR コードを読み取るか、シークレットキーを手動登録してください。" />
                 <Border Background="#FFFFFF" Padding="12" HorizontalAlignment="Left" CornerRadius="6">
                   <Image Source="{Binding BootstrapQrCodeBitmap}" Width="220" Height="220" Stretch="Uniform" />
@@ -286,7 +286,7 @@
                 </StackPanel>
                 <TextBlock Text="otpauth URI:" FontWeight="SemiBold" />
                 <SelectableTextBlock Text="{Binding BootstrapOtpauthUri}" FontFamily="Consolas" TextWrapping="Wrap" />
-                <TextBlock Text="バックアップコード（リカバリーコード）:" FontWeight="SemiBold" />
+                <TextBlock Text="バックアップコード(リカバリーコード):" FontWeight="SemiBold" />
                 <TextBox Text="{Binding BootstrapRecoveryCodesText}" IsReadOnly="True" AcceptsReturn="True" Height="100" FontFamily="Consolas" />
                 <Button Content="バックアップコードをすべてコピー" Command="{Binding CopyRecoveryCodesCommand}" HorizontalAlignment="Left" />
                 <Separator />
@@ -301,7 +301,7 @@
                 </StackPanel>
                 <StackPanel Spacing="10" IsVisible="{Binding IsStep1Authenticated}">
                   <Border Background="#052E16" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10">
-                    <TextBlock Text="✓ TOTP 認証の設定が完了しました" Foreground="#86EFAC" FontWeight="SemiBold" />
+                    <TextBlock Text="✓ TOTP 認証の設定が完了しました。" Foreground="#86EFAC" FontWeight="SemiBold" />
                   </Border>
                   <TextBlock Text="※ パスキーは本番の接続先ドメイン確定後に、管理画面の「管理者 &amp; 資格情報」から登録できます。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                   <Button Content="{Binding SetupStep1NextButtonText}" Command="{Binding SetupGoForwardFromStep1Command}" HorizontalAlignment="Left" />
@@ -312,7 +312,7 @@
 
           <!-- Step 2: FTP Initial Groups -->
           <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep2}">
-            <TextBlock Text="Step 2/6 (必須): FTP 初期グループ作成（管理グループ ＆ 一般グループ）" FontWeight="SemiBold" />
+            <TextBlock Text="Step 2/6 (必須): FTP 初期グループ作成(管理グループ &amp; 一般グループ)" FontWeight="SemiBold" />
             <TextBox Watermark="FTP管理グループ名" Text="{Binding SetupAdminGroupName}" />
             <TextBox Watermark="FTP一般グループ名" Text="{Binding SetupUserGroupName}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -323,7 +323,7 @@
 
           <!-- Step 3: Initial FTP Admin User -->
           <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep3}">
-            <TextBlock Text="Step 3/6 (必須): FTP 管理ユーザー作成（FTPS 接続用）" FontWeight="SemiBold" />
+            <TextBlock Text="Step 3/6 (必須): FTP 管理ユーザー作成(FTPS 接続用)" FontWeight="SemiBold" />
             <TextBox Watermark="FTP ユーザー名" Text="{Binding SetupFtpUsername}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBox Width="280" Watermark="パスワード (8文字以上)" Text="{Binding SetupFtpPassword}" />
@@ -347,10 +347,10 @@
 
           <!-- Step 4: Virtual Root '/' & Physical Path -->
           <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep4}">
-            <TextBlock Text="Step 4/6 (必須): 仮想FTPルート（/）＆ 物理パス設定" FontWeight="SemiBold" />
+            <TextBlock Text="Step 4/6 (必須): 仮想FTPルート(/)&amp; 物理パス設定" FontWeight="SemiBold" />
             <TextBox Watermark="仮想パス (/)" Text="{Binding SetupMountVirtualPath}" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Grid.Column="0" Watermark="物理パス（; 区切りで複数指定可 例: D:\ftproot）" Text="{Binding SetupMountPhysicalPaths}" />
+              <TextBox Grid.Column="0" Watermark="物理パス(; 区切りで複数指定可 例: D:\ftproot)" Text="{Binding SetupMountPhysicalPaths}" />
               <Button Grid.Column="1"
                       Content="＋"
                       Padding="10,4"
@@ -407,8 +407,8 @@
           <!-- Step 5: FTPS Certificate (Optional) -->
           <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep5}">
             <TextBlock Text="Step 5/6 (任意): FTPS サーバー証明書設定" FontWeight="SemiBold" />
-            <RadioButton GroupName="SetupCert" Content="自動生成された自己署名 TLS 証明書を使用する（規定）" IsChecked="{Binding IsSetupAutoCert}" />
-            <RadioButton GroupName="SetupCert" Content="独自の TLS 証明書（PFX または PEM 証明書＋秘密鍵）をインポートする" IsChecked="{Binding SetupUseCustomCert}" />
+            <RadioButton GroupName="SetupCert" Content="自動生成された自己署名 TLS 証明書を使用する(既定)" IsChecked="{Binding IsSetupAutoCert}" />
+            <RadioButton GroupName="SetupCert" Content="独自の TLS 証明書(PFX または PEM 証明書＋秘密鍵)をインポートする" IsChecked="{Binding SetupUseCustomCert}" />
             <StackPanel Spacing="6" IsVisible="{Binding SetupUseCustomCert}">
               <TextBox Watermark="証明書表示名" Text="{Binding SetupCertName}" />
               <TextBox Watermark="PFX Base64 (任意・PEMと排他)" AcceptsReturn="True" Height="60" Text="{Binding SetupCertPfxBase64}" />
@@ -425,7 +425,7 @@
 
           <!-- Step 6: Network & Security Settings (Optional) -->
           <StackPanel Spacing="8" IsVisible="{Binding IsSetupStep6}">
-            <TextBlock Text="Step 6/6 (任意): ネットワーク・セキュリティ基本設定 ＆ 完了" FontWeight="SemiBold" />
+            <TextBlock Text="Step 6/6 (任意): ネットワーク・セキュリティ基本設定 &amp; 完了" FontWeight="SemiBold" />
             <StackPanel Orientation="Horizontal" Spacing="10">
               <TextBlock Text="Explicit FTPS Port:" VerticalAlignment="Center" />
               <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SetupFtpPort}" Width="120" />
@@ -434,7 +434,7 @@
               <TextBlock Text="PASV Max:" VerticalAlignment="Center" />
               <NumericUpDown Minimum="1024" Maximum="65535" Value="{Binding SetupPasvMax}" Width="120" />
             </StackPanel>
-            <TextBox Watermark="PASV 外部公開 IP アドレス（任意・空欄時は自動判定）" Text="{Binding SetupPasvExternalIp}" />
+            <TextBox Watermark="PASV 外部公開 IP アドレス(任意・空欄時は自動判定)" Text="{Binding SetupPasvExternalIp}" />
             <StackPanel Orientation="Horizontal" Spacing="10">
               <TextBlock Text="最大同時接続数:" VerticalAlignment="Center" />
               <NumericUpDown Minimum="1" Maximum="100000" Value="{Binding SetupMaxConnections}" Width="120" />
@@ -461,17 +461,17 @@
           <StackPanel Spacing="8" IsVisible="{Binding IsMfaRequired}">
             <Border BorderBrush="#38BDF8" BorderThickness="1" Background="#0F172A" CornerRadius="6" Padding="10" IsVisible="{Binding HasPasskeys}">
               <StackPanel Spacing="6">
-                <TextBlock Text="二要素認証（MFA）：パスキー（Windows Hello / セキュリティキー）" FontWeight="SemiBold" Foreground="#38BDF8" />
+                <TextBlock Text="二要素認証(MFA):パスキー(Windows Hello / セキュリティキー)" FontWeight="SemiBold" Foreground="#38BDF8" />
                 <TextBlock Text="{Binding PasskeyNoticeMessage}" Foreground="#FBBF24" TextWrapping="Wrap" IsVisible="{Binding PasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button x:Name="PasskeyMfaButton" Content="パスキーで認証（Windows Hello / セキュリティキー）" Command="{Binding VerifyPasskeyMfaCommand}" IsEnabled="{Binding CanUseDesktopPasskey}" />
+                  <Button x:Name="PasskeyMfaButton" Content="パスキーで認証(Windows Hello / セキュリティキー)" Command="{Binding VerifyPasskeyMfaCommand}" IsEnabled="{Binding CanUseDesktopPasskey}" />
                   <Button Content="TOTP アプリの 6 桁コードで認証する" Command="{Binding FocusTotpFallbackCommand}" />
                 </StackPanel>
               </StackPanel>
             </Border>
             <TextBlock Text="または TOTP アプリの 6 桁コード / リカバリーコードで認証:" Foreground="#94A3B8" />
             <TextBox x:Name="LoginTotpBox" Watermark="6桁 TOTP / リカバリーコード" Text="{Binding LoginTotpCode}" KeyDown="OnTotpInputKeyDown" />
-            <Button Content="MFA 検証（TOTP / リカバリー）" Command="{Binding VerifyTotpCommand}" />
+            <Button Content="MFA 検証(TOTP / リカバリー)" Command="{Binding VerifyTotpCommand}" />
           </StackPanel>
         </StackPanel>
 
@@ -632,7 +632,7 @@
                 <ListBox ItemsSource="{Binding DashboardTreeNodes}" SelectedItem="{Binding SelectedDashboardTreeNode}" Height="320">
                   <ListBox.ContextMenu>
                     <ContextMenu>
-                      <MenuItem Header="セッション強制切断（Kick）" Command="{Binding KickSelectedSessionCommand}" IsEnabled="{Binding HasSelectedClientNode}" />
+                      <MenuItem Header="セッション強制切断(Kick)" Command="{Binding KickSelectedSessionCommand}" IsEnabled="{Binding HasSelectedClientNode}" />
                     </ContextMenu>
                   </ListBox.ContextMenu>
                   <ListBox.ItemTemplate>
@@ -650,7 +650,7 @@
                 <TextBlock Text="{Binding DashboardInspectorTitle}" FontWeight="SemiBold" Foreground="#38BDF8" />
                 <Grid ColumnDefinitions="220,*" Margin="4,0">
                   <TextBlock Grid.Column="0" Text="設定" FontWeight="Bold" Foreground="#94A3B8" FontSize="12" />
-                  <TextBlock Grid.Column="1" Text="数（値）" FontWeight="Bold" Foreground="#94A3B8" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="数(値)" FontWeight="Bold" Foreground="#94A3B8" FontSize="12" />
                 </Grid>
                 <ListBox ItemsSource="{Binding DashboardInspectorRows}" Height="300">
                   <ListBox.ItemTemplate>
@@ -779,7 +779,7 @@
                     </WrapPanel>
                     <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsMaintenanceRestartConfirmVisible}">
                       <StackPanel Spacing="8">
-                        <TextBlock Text="新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock Text="設定変更を反映するため、新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバーを再起動します。よろしいですか？" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <Button Content="はい、再起動を実行" Command="{Binding ConfirmGracefulRestartCommand}" Background="#D97706" Foreground="#FFFFFF" />
                           <Button Content="キャンセル" Command="{Binding CancelGracefulRestartCommand}" />
@@ -1250,7 +1250,7 @@
                   <CheckBox Content="有効" IsChecked="{Binding VfsIsEnabled}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                  <ComboBox Width="220" PlaceholderText="オーナーユーザ" ItemsSource="{Binding Users}" SelectedItem="{Binding VfsOwnerUser}">
+                  <ComboBox Width="220" PlaceholderText="オーナーユーザー" ItemsSource="{Binding Users}" SelectedItem="{Binding VfsOwnerUser}">
                     <ComboBox.ItemTemplate>
                       <DataTemplate x:DataType="svc:DesktopFtpUser">
                         <TextBlock Text="{Binding Username}" />
@@ -1280,13 +1280,13 @@
                   <CheckBox Grid.Row="1" Grid.Column="3" IsChecked="{Binding PermOwnerDelete}" />
                   <CheckBox Grid.Row="1" Grid.Column="4" IsChecked="{Binding PermOwnerList}" />
 
-                  <TextBlock Grid.Row="2" Grid.Column="0" Text="同じグループからのユーザ" VerticalAlignment="Center" />
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="同じグループからのユーザー" VerticalAlignment="Center" />
                   <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding PermGroupRead}" />
                   <CheckBox Grid.Row="2" Grid.Column="2" IsChecked="{Binding PermGroupWrite}" />
                   <CheckBox Grid.Row="2" Grid.Column="3" IsChecked="{Binding PermGroupDelete}" />
                   <CheckBox Grid.Row="2" Grid.Column="4" IsChecked="{Binding PermGroupList}" />
 
-                  <TextBlock Grid.Row="3" Grid.Column="0" Text="他のグループからのユーザ" VerticalAlignment="Center" />
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="他のグループからのユーザー" VerticalAlignment="Center" />
                   <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding PermOtherRead}" />
                   <CheckBox Grid.Row="3" Grid.Column="2" IsChecked="{Binding PermOtherWrite}" />
                   <CheckBox Grid.Row="3" Grid.Column="3" IsChecked="{Binding PermOtherDelete}" />
@@ -1321,7 +1321,7 @@
                   <ComboBox Width="260"
                             ItemsSource="{Binding MountWizardProviderTypeOptions}"
                             SelectedItem="{Binding MountWizardProviderType}" />
-                  <TextBlock Text="S3 互換ストレージを追加するにはモジュール管理で有効化してください"
+                  <TextBlock Text="S3 互換ストレージを追加するにはモジュール管理で有効化してください。"
                              Foreground="#94A3B8"
                              FontSize="12"
                              IsVisible="{Binding ShowMountWizardS3Hint}" />
@@ -1438,7 +1438,7 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="{Binding AclSubmitButtonText}" Command="{Binding SaveAclCommand}" IsEnabled="{Binding CanOperate}" />
                 <Button Content="キャンセル" Command="{Binding CancelEditAclCommand}" IsVisible="{Binding IsEditingAcl}" />
-                <Button Content="ACL 一覧再読込" Command="{Binding LoadAclsCommand}" />
+                <Button Content="ACL 一覧再読み込み" Command="{Binding LoadAclsCommand}" />
               </StackPanel>
               <Border BorderBrush="#EF4444" BorderThickness="1" Background="#450A0A" CornerRadius="6" Padding="10" IsVisible="{Binding HasPendingDeleteAcl}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1538,20 +1538,20 @@
                       <Button Content="10 GB" Command="{Binding ApplyQuotaPresetCommand}" CommandParameter="10 GB" />
                       <Button Content="100 GB" Command="{Binding ApplyQuotaPresetCommand}" CommandParameter="100 GB" />
                     </StackPanel>
-                    <Button Content="Quota を保存" Command="{Binding SaveQuotaCommand}" IsEnabled="{Binding CanOperate}" />
+                    <Button Content="クォータを保存" Command="{Binding SaveQuotaCommand}" IsEnabled="{Binding CanOperate}" />
                   </WrapPanel>
                 </StackPanel>
               </Border>
 
               <Border Background="#292010" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasPendingDeleteQuota}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="{Binding PendingDeleteQuotaRow.PrincipalDisplayName, StringFormat='「{0}」の Quota 設定を削除しますか？'}" Foreground="#FDE68A" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding PendingDeleteQuotaRow.PrincipalDisplayName, StringFormat='「{0}」のクォータ設定を削除しますか？'}" Foreground="#FDE68A" VerticalAlignment="Center" />
                   <Button Content="削除を実行" Background="#991B1B" Command="{Binding ConfirmDeleteQuotaRowCommand}" />
                   <Button Content="キャンセル" Command="{Binding CancelDeleteQuotaRowCommand}" />
                 </StackPanel>
               </Border>
 
-              <TextBlock Text="登録済み Quota 一覧" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <TextBlock Text="登録済みクォータ一覧" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
                 <Grid RowDefinitions="Auto,*,Auto">
                   <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="12,8,20,8">
@@ -1590,7 +1590,7 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
-                  <TextBlock Grid.Row="2" Text="設定されている Quota はありません" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsQuotasEmpty}" />
+                  <TextBlock Grid.Row="2" Text="設定されているクォータはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsQuotasEmpty}" />
                 </Grid>
               </Border>
             </StackPanel>
@@ -1768,7 +1768,7 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
-                  <TextBlock Text="登録されている保持ポリシーはありません" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsRetentionPoliciesEmpty}" />
+                  <TextBlock Text="登録されている保持ポリシーはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsRetentionPoliciesEmpty}" />
                 </StackPanel>
               </Border>
 
@@ -1833,7 +1833,7 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
-                  <TextBlock Text="実行履歴はありません" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsRetentionHistoryEmpty}" />
+                  <TextBlock Text="実行履歴はありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsRetentionHistoryEmpty}" />
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -1856,7 +1856,7 @@
                     <StackPanel Spacing="6">
                       <TextBlock Text="サーバー待受プロトコル:" FontWeight="SemiBold" />
                       <StackPanel Orientation="Horizontal" Spacing="12">
-                        <RadioButton GroupName="Scr040BindFamily" Content="IPv4 &amp; IPv6 両方（デフォルト）" IsChecked="{Binding IsBindFamilyBoth}" FontSize="12" />
+                        <RadioButton GroupName="Scr040BindFamily" Content="IPv4 &amp; IPv6 両方(既定)" IsChecked="{Binding IsBindFamilyBoth}" FontSize="12" />
                         <RadioButton GroupName="Scr040BindFamily" Content="IPv4 のみ" IsChecked="{Binding IsBindFamilyIpv4}" FontSize="12" />
                         <RadioButton GroupName="Scr040BindFamily" Content="IPv6 のみ" IsChecked="{Binding IsBindFamilyIpv6}" FontSize="12" />
                       </StackPanel>
@@ -1930,7 +1930,7 @@
                   </StackPanel>
                   <TextBlock Text="IP チェックセキュリティ:" Margin="0,4,0,0" FontWeight="SemiBold" />
                   <StackPanel Orientation="Horizontal" Spacing="12">
-                    <RadioButton GroupName="Scr040IpCheck" Content="接続中（厳格）" IsChecked="{Binding IsIpCheckStrict}" />
+                    <RadioButton GroupName="Scr040IpCheck" Content="接続中(厳格)" IsChecked="{Binding IsIpCheckStrict}" />
                     <RadioButton GroupName="Scr040IpCheck" Content="ログイン後" IsChecked="{Binding IsIpCheckAfterLogin}" />
                     <RadioButton GroupName="Scr040IpCheck" Content="チェックしない" IsChecked="{Binding IsIpCheckNone}" />
                   </StackPanel>
@@ -1991,7 +1991,7 @@
                   <CheckBox Content="NOOP コマンドを無効化" IsChecked="{Binding SettingDisableNoopCommand}" />
                   <CheckBox Content="アップロードの CRC32 / ハッシュ整合性チェック" IsChecked="{Binding SettingEnableUploadCrc32Check}" />
                   <CheckBox Content="読み取り許可の無いファイルも一覧表示する" IsChecked="{Binding SettingShowUnauthorizedFiles}" />
-                  <TextBlock Text="※ 匿名ユーザー（Anonymous）許可はセキュリティ不変条件により無効固定です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                  <TextBlock Text="※ 匿名ユーザー(Anonymous)許可はセキュリティ不変条件により無効固定です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
               </Grid>
             </StackPanel>
@@ -2000,7 +2000,7 @@
           <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
           <Border x:Name="Scr040Sec3" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="3. 転送量クォータ制御 ＆ マルチ IP 管理" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="3. 転送量クォータ制御 &amp; マルチ IP 管理" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="8">
                   <CheckBox Content="受信量上限を有効化" IsChecked="{Binding SettingInputPacketQuotaEnabled}" />
@@ -2069,9 +2069,9 @@
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="6">
                   <TextBlock Text="待受 IP アドレスモード:" FontWeight="SemiBold" />
-                  <RadioButton GroupName="Scr040MgmtBindMode" Content="ローカルホストのみ（127.0.0.1, ::1）【既定・推奨】" IsChecked="{Binding IsMgmtBindLocalhost}" />
-                  <RadioButton GroupName="Scr040MgmtBindMode" Content="すべてのアドレス（0.0.0.0）" IsChecked="{Binding IsMgmtBindAll}" />
-                  <RadioButton GroupName="Scr040MgmtBindMode" Content="カスタム指定（複数 IP アドレスをカンマまたは改行区切りで入力）" IsChecked="{Binding IsMgmtBindCustom}" />
+                  <RadioButton GroupName="Scr040MgmtBindMode" Content="ローカルホストのみ(127.0.0.1, ::1)【既定・推奨】" IsChecked="{Binding IsMgmtBindLocalhost}" />
+                  <RadioButton GroupName="Scr040MgmtBindMode" Content="すべてのアドレス(0.0.0.0)" IsChecked="{Binding IsMgmtBindAll}" />
+                  <RadioButton GroupName="Scr040MgmtBindMode" Content="カスタム指定(複数 IP アドレスをカンマまたは改行区切りで入力)" IsChecked="{Binding IsMgmtBindCustom}" />
                   <TextBox IsVisible="{Binding IsMgmtBindCustom}" AcceptsReturn="True" Height="64" Text="{Binding SettingManagementBindCustomText}" Watermark="例: 127.0.0.1, 192.168.1.10" FontFamily="Consolas" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="6">
@@ -2084,20 +2084,20 @@
                 </StackPanel>
               </Grid>
               <Separator Margin="0,6" />
-              <TextBlock Text="管理画面アクセス許可リスト（IP / CIDR / ホスト名）" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <TextBlock Text="管理画面アクセス許可リスト(IP / CIDR / ホスト名)" FontWeight="SemiBold" Foreground="#38BDF8" />
               <TextBlock Text="{Binding SettingCurrentClientIp, StringFormat='現在の接続元: {0}'}" Foreground="#94A3B8" />
-              <CheckBox Content="ローカルホスト（127.0.0.1 / ::1）を常に許可する（ロックアウト防止・推奨）" IsChecked="{Binding SettingManagementAlwaysAllowLocalhost}" />
+              <CheckBox Content="ローカルホスト(127.0.0.1 / ::1)を常に許可する(ロックアウト防止・推奨)" IsChecked="{Binding SettingManagementAlwaysAllowLocalhost}" />
               <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="8" IsVisible="{Binding HasWildcardManagementAcl}">
                 <TextBlock Text="警告: 0.0.0.0/0 または ::/0 が含まれているため、すべてのネットワークからの管理画面アクセスが許可されます。" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
               </Border>
-              <TextBox AcceptsReturn="True" Height="96" Text="{Binding SettingManagementAllowedClientsText}" Watermark="1行に1エントリ（例: 192.168.1.0/24 / 192.168.1.50 / admin-pc.local）" FontFamily="Consolas" />
+              <TextBox AcceptsReturn="True" Height="96" Text="{Binding SettingManagementAllowedClientsText}" Watermark="1行に1エントリ(例: 192.168.1.0/24 / 192.168.1.50 / admin-pc.local)" FontFamily="Consolas" />
             </StackPanel>
           </Border>
 
           <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
           <Border x:Name="Scr040Sec6" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="6. アカウントロック ＆ 管理画面多重ログイン設定" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="6. アカウントロック &amp; 管理画面多重ログイン設定" FontWeight="Bold" FontSize="15" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                 <StackPanel Grid.Column="0" Spacing="6">
                   <TextBlock Text="管理画面アカウントロック設定" FontWeight="SemiBold" Foreground="#38BDF8" />
@@ -2145,7 +2145,7 @@
           <Border x:Name="Scr040Sec7" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="8">
               <TextBlock Text="7. 表示タイムゾーン設定" FontWeight="Bold" FontSize="15" />
-              <TextBlock Text="DB 内の保存形式（UTC ISO 8601）および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="DB 内の保存形式(UTC ISO 8601)および監査ログのハッシュ計算は変更せず、管理 UI 上の日時表示のみを指定タイムゾーンへ変換します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock Text="表示タイムゾーン:" VerticalAlignment="Center" Width="130" />
                 <ComboBox Width="340" ItemsSource="{Binding DisplayTimeZoneOptions}" SelectedItem="{Binding SelectedDisplayTimeZoneOption}">
@@ -2164,7 +2164,7 @@
           <Border x:Name="Scr040Sec8" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="10">
               <TextBlock Text="8. イベント通知設定(Webhook / メール)" FontWeight="Bold" FontSize="15" />
-              <TextBlock Text="サーバー運用イベントを非同期バックグラウンドで Discord / Slack / 汎用 JSON Webhook および SMTP メールへ通知します(通知失敗時もサーバー本体処理は継続します)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="サーバー運用イベントを非同期バックグラウンドで Discord / Slack / 汎用 JSON Webhook および SMTP メールへ通知します。通知失敗時もサーバー本体処理は継続します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
 
               <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
                 <StackPanel Spacing="6">
@@ -2227,7 +2227,7 @@
                                    Foreground="#94A3B8"
                                    FontSize="12"
                                    TextWrapping="Wrap" />
-                        <Button Content="カスタム Webhook 通知（モジュール管理）を開く"
+                        <Button Content="カスタム Webhook 通知(モジュール管理)を開く"
                                 Command="{Binding OpenCustomWebhookModuleCommand}"
                                 HorizontalAlignment="Left"
                                 Background="#1E293B"
@@ -2306,7 +2306,7 @@
           <Border x:Name="Scr040Sec9" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
             <StackPanel Spacing="10">
               <TextBlock Text="9. 自動 IP ブロック設定(ブルートフォース対策)" FontWeight="Bold" FontSize="15" />
-              <TextBlock Text="監視対象時間内の連続ログイン失敗がしきい値に達した接続元 IP アドレスを自動的にブロックし、FTPS・管理画面ログインから遮断します(127.0.0.1 / ::1 のループバックは常に保護されます)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="監視対象時間内の連続ログイン失敗がしきい値に達した接続元 IP アドレスを自動的にブロックし、FTPS・管理画面ログインから遮断します。ループバック (127.0.0.1 / ::1) は常に保護されます。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
 
               <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
                 <StackPanel Spacing="8">
@@ -2346,7 +2346,7 @@
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Left" Text="現在ブロック中の IP 一覧" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center" />
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                      <Button Content="再読込" Command="{Binding LoadIpBlocksCommand}" />
+                      <Button Content="再読み込み" Command="{Binding LoadIpBlocksCommand}" />
                       <Button Content="すべて解除"
                               Background="#DC2626"
                               Foreground="#FFFFFF"
@@ -2422,7 +2422,7 @@
                       </Border>
                       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                          <TextBlock Text="現在ブロック中の IP アドレスはありません"
+                          <TextBlock Text="現在ブロック中の IP アドレスはありません。"
                                      Foreground="#94A3B8"
                                      FontSize="12"
                                      HorizontalAlignment="Center"
@@ -2499,8 +2499,8 @@
           <!-- フッター -->
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
-            <Button Content="キャンセル（再読み込み）" Command="{Binding LoadSettingsCommand}" />
-            <Button Content="OK（保存して即時適用）" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding CanAdminister}" />
+            <Button Content="キャンセル(再読み込み)" Command="{Binding LoadSettingsCommand}" />
+            <Button Content="OK(保存して即時適用)" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding CanAdminister}" />
           </StackPanel>
         </StackPanel>
 
@@ -2572,7 +2572,7 @@
             <StackPanel Spacing="8">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <Button Content="パネルを閉じる（非表示）"
+                  <Button Content="パネルを閉じる(非表示)"
                           Command="{Binding CloseAcmeProgressPanelCommand}"
                           Padding="8,4"
                           FontSize="11" />
@@ -2658,7 +2658,7 @@
               </Border>
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                  <Button Content="パネルを閉じる（非表示）"
+                  <Button Content="パネルを閉じる(非表示)"
                           Command="{Binding CloseAcmeProgressPanelCommand}"
                           Padding="10,5"
                           FontSize="12" />
@@ -2697,7 +2697,7 @@
             <Border Grid.Column="1" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">
               <StackPanel Spacing="4">
                 <DockPanel>
-                  <TextBlock DockPanel.Dock="Left" Text="管理画面（Web UI / API）用アクティブ証明書" FontWeight="Bold" Foreground="#38BDF8" />
+                  <TextBlock DockPanel.Dock="Left" Text="管理画面(Web UI / API)用アクティブ証明書" FontWeight="Bold" Foreground="#38BDF8" />
                   <TextBlock DockPanel.Dock="Right" Text="{Binding MgmtActiveCertSourceLabel}" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Right" />
                 </DockPanel>
                 <TextBlock Text="{Binding MgmtActiveCertName, StringFormat='表示名: {0}'}" Foreground="#F8FAFC" FontSize="12" FontWeight="SemiBold" />
@@ -2896,11 +2896,11 @@
                   <Button Grid.Column="0" HorizontalAlignment="Stretch" Padding="8,6"
                           Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="1"
                           Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold"
-                          IsVisible="{Binding IsAcmeWizardStep1}" Content="1. CA ＆ 基本情報" />
+                          IsVisible="{Binding IsAcmeWizardStep1}" Content="1. CA &amp; 基本情報" />
                   <Button Grid.Column="0" HorizontalAlignment="Stretch" Padding="8,6"
                           Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="1"
                           Background="#064E3B" Foreground="#86EFAC"
-                          IsVisible="{Binding !IsAcmeWizardStep1}" Content="1. CA ＆ 基本情報" />
+                          IsVisible="{Binding !IsAcmeWizardStep1}" Content="1. CA &amp; 基本情報" />
 
                   <Button Grid.Column="1" HorizontalAlignment="Stretch" Padding="8,6"
                           Command="{Binding GoToAcmeWizardStepCommand}" CommandParameter="2"
@@ -2922,10 +2922,10 @@
 
                   <Button Grid.Column="3" HorizontalAlignment="Stretch" Padding="8,6"
                           Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold"
-                          IsVisible="{Binding IsAcmeWizardStep4}" Content="4. 更新設定 ＆ 確認・実行" />
+                          IsVisible="{Binding IsAcmeWizardStep4}" Content="4. 更新設定 &amp; 確認・実行" />
                   <Button Grid.Column="3" HorizontalAlignment="Stretch" Padding="8,6"
                           Background="#0F172A" Foreground="#CBD5E1"
-                          IsVisible="{Binding !IsAcmeWizardStep4}" Content="4. 更新設定 ＆ 確認・実行" />
+                          IsVisible="{Binding !IsAcmeWizardStep4}" Content="4. 更新設定 &amp; 確認・実行" />
                 </Grid>
 
                 <!-- ウィザード内インライン検証エラー -->
@@ -2966,13 +2966,13 @@
                                            IsChecked="{Binding IsZeroSslEabEmailMode, Mode=OneWay}"
                                            Command="{Binding SelectZeroSslEabFetchModeCommand}"
                                            CommandParameter="email"
-                                           Content="メールアドレスで自動取得（アカウント不要・推奨）"
+                                           Content="メールアドレスで自動取得(アカウント不要・推奨)"
                                            FontSize="12" />
                               <RadioButton GroupName="DesktopZeroSslEabMode"
                                            IsChecked="{Binding IsZeroSslEabApiKeyMode, Mode=OneWay}"
                                            Command="{Binding SelectZeroSslEabFetchModeCommand}"
                                            CommandParameter="apiKey"
-                                           Content="ZeroSSL API キーで自動取得（アカウント紐付け）"
+                                           Content="ZeroSSL API キーで自動取得(アカウント紐付け)"
                                            FontSize="12" />
                               <TextBox Watermark="ZeroSSL API キー (Developer Key)"
                                        PasswordChar="*"
@@ -3002,7 +3002,7 @@
                           <!-- 手動取得手順ガイド（デフォルト閉） -->
                           <Expander Header="ZeroSSL 管理画面から手動で EAB を取得する手順" IsExpanded="False" Padding="6">
                             <StackPanel Spacing="4">
-                              <TextBlock Text="1. ZeroSSL 管理画面（https://app.zerossl.com/）へログインします。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                              <TextBlock Text="1. ZeroSSL 管理画面(https://app.zerossl.com/)へログインします。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
                               <TextBlock Text="2. 左側メニューの「Developer」を開きます。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
                               <TextBlock Text="3. ページ下部の「EAB Credentials for ACME Clients」セクションにある「Generate」ボタンをクリックします。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
                               <TextBlock Text="4. 生成された EAB KID と EAB HMAC Key をコピーし、上の入力欄へ貼り付けます。" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
@@ -3014,11 +3014,11 @@
                       <ComboBox ItemsSource="{Binding CertUsageOptions}" SelectedItem="{Binding AcmeUsage}" HorizontalAlignment="Stretch" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="6">
-                      <TextBlock Text="証明書表示名（空欄時は自動命名）:" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Text="証明書表示名(空欄時は自動命名):" FontSize="12" Foreground="#94A3B8" />
                       <TextBox Watermark="例: Let's Encrypt 本番 FTPS" Text="{Binding AcmeCertName}" />
-                      <TextBlock Text="連絡先メールアドレス（必須）:" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Text="連絡先メールアドレス(必須):" FontSize="12" Foreground="#94A3B8" />
                       <TextBox Watermark="admin@example.com" Text="{Binding AcmeEmail}" />
-                      <TextBlock Text="対象ドメイン名（必須・カンマ区切りで複数指定可）:" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Text="対象ドメイン名(必須・カンマ区切りで複数指定可):" FontSize="12" Foreground="#94A3B8" />
                       <TextBox Watermark="ftp.example.com, files.example.com" Text="{Binding AcmeDomainsText}" />
                     </StackPanel>
                   </Grid>
@@ -3026,7 +3026,7 @@
 
                 <!-- Step 2: 認証（チャレンジ）方式の選択 -->
                 <StackPanel Spacing="8" IsVisible="{Binding IsAcmeWizardStep2}">
-                  <TextBlock Text="サーバーのネットワーク構成に合わせて、ドメイン所有権の確認（チャレンジ）方式を選択してください。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                  <TextBlock Text="サーバーのネットワーク構成に合わせて、ドメイン所有権の確認(チャレンジ)方式を選択してください。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                   <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
                     <Border Grid.Row="0" Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
                       <StackPanel Spacing="4">
@@ -3034,7 +3034,7 @@
                                      IsChecked="{Binding IsChallengeHttp01BuiltIn, Mode=OneWay}"
                                      Command="{Binding SelectAcmeChallengeCommand}"
                                      CommandParameter="Http01BuiltIn"
-                                     Content="① HTTP-01（内蔵待受）"
+                                     Content="① HTTP-01(内蔵待受)"
                                      FontWeight="Bold" />
                         <TextBlock Text="推奨環境: 自 PC でポート 80 を受けられる環境向け。認証時のみ一時リスナーを起動し /.well-known/acme-challenge/{token} へ応答します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                       </StackPanel>
@@ -3045,9 +3045,9 @@
                                      IsChecked="{Binding IsChallengeHttp01Webroot, Mode=OneWay}"
                                      Command="{Binding SelectAcmeChallengeCommand}"
                                      CommandParameter="Http01Webroot"
-                                     Content="② HTTP-01（Webroot / 共有フォルダ配置）"
+                                     Content="② HTTP-01(Webroot / 共有フォルダ配置)"
                                      FontWeight="Bold" />
-                        <TextBlock Text="推奨環境: NAT 内の別 Web サーバ（共有フォルダ配置・リバースプロキシ転送）向け。検証ファイルを自動配置・削除します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        <TextBlock Text="推奨環境: NAT 内の別 Web サーバー(共有フォルダ配置・リバースプロキシ転送)向け。検証ファイルを自動配置・削除します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                       </StackPanel>
                     </Border>
                     <Border Grid.Row="1" Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
@@ -3056,9 +3056,9 @@
                                      IsChecked="{Binding IsChallengeDns01Manual, Mode=OneWay}"
                                      Command="{Binding SelectAcmeChallengeCommand}"
                                      CommandParameter="Dns01Manual"
-                                     Content="③ DNS-01（手動 TXT レコード登録・2ステップ）"
+                                     Content="③ DNS-01(手動 TXT レコード登録・2ステップ)"
                                      FontWeight="Bold" />
-                        <TextBlock Text="推奨環境: ポート 80 開放不要・ワイルドカード可・手動 2 ステップ方式。表示される TXT 値を DNS へ登録後、検証を実行します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        <TextBlock Text="推奨環境はポート 80 開放不要・ワイルドカード可・手動 2 ステップ方式です。表示される TXT 値を DNS へ登録後、検証を実行します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                       </StackPanel>
                     </Border>
                     <Border Grid.Row="1" Grid.Column="1" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
@@ -3067,9 +3067,9 @@
                                      IsChecked="{Binding IsChallengeExternalHook, Mode=OneWay}"
                                      Command="{Binding SelectAcmeChallengeCommand}"
                                      CommandParameter="ExternalHook"
-                                     Content="④ 外部フックスクリプト（DNS-01 / HTTP-01 自動連携）"
+                                     Content="④ 外部フックスクリプト(DNS-01 / HTTP-01 自動連携)"
                                      FontWeight="Bold" />
-                        <TextBlock Text="推奨環境: NAT 内の別 DNS / Web サーバへ自動反映したい環境向け。PowerShell や Tera Term マクロ等で自動連携します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        <TextBlock Text="推奨環境: NAT 内の別 DNS / Web サーバーへ自動反映したい環境向け。PowerShell や Tera Term マクロ等で自動連携します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                       </StackPanel>
                     </Border>
                   </Grid>
@@ -3079,7 +3079,7 @@
                 <StackPanel Spacing="8" IsVisible="{Binding IsAcmeWizardStep3}">
                   <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeHttpBuiltIn}">
                     <StackPanel Spacing="6">
-                      <TextBlock Text="HTTP-01（内蔵待受）設定" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="HTTP-01(内蔵待受)設定" FontWeight="Bold" Foreground="#7DD3FC" />
                       <TextBlock Text="待受ポート (1〜65535):" FontSize="12" Foreground="#94A3B8" />
                       <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding AcmeHttpPort}" Width="140" HorizontalAlignment="Left" />
                       <TextBlock Text="認証時のみ一時リスナーを起動し /.well-known/acme-challenge/{token} へ応答します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
@@ -3088,19 +3088,19 @@
 
                   <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeHttpWebroot}">
                     <StackPanel Spacing="6">
-                      <TextBlock Text="HTTP-01（Webroot / 共有フォルダ配置）設定" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="HTTP-01(Webroot / 共有フォルダ配置)設定" FontWeight="Bold" Foreground="#7DD3FC" />
                       <TextBlock Text="Webroot / 共有フォルダパス (例: \\web-pc\webroot):" FontSize="12" Foreground="#94A3B8" />
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                         <TextBox Grid.Column="0" Watermark="C:\inetpub\wwwroot または \\web-pc\webroot" Text="{Binding AcmeWebrootPath}" />
                         <Button Grid.Column="1" Content="＋" Padding="10,4" FontWeight="Bold" ToolTip.Tip="サーバー上のフォルダを参照して追加" Command="{Binding OpenFolderBrowserCommand}" CommandParameter="AcmeWebroot" />
                       </Grid>
-                      <CheckBox Content="リバースプロキシ転送（Kestrel 内蔵応答）のみを使用する" IsChecked="{Binding AcmeUseReverseProxyOnly}" />
+                      <CheckBox Content="リバースプロキシ転送(Kestrel 内蔵応答)のみを使用する" IsChecked="{Binding AcmeUseReverseProxyOnly}" />
                     </StackPanel>
                   </Border>
 
                   <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsAcmeDnsManual}">
                     <StackPanel Spacing="4">
-                      <TextBlock Text="DNS-01（手動 TXT レコード登録・2 ステップ）" FontWeight="Bold" Foreground="#7DD3FC" />
+                      <TextBlock Text="DNS-01(手動 TXT レコード登録・2 ステップ)" FontWeight="Bold" Foreground="#7DD3FC" />
                       <TextBlock Text="追加の事前設定はありません。Step 4 で実行すると表示される _acme-challenge.&lt;domain&gt; TXT レコードを DNS へ登録し、その後「DNS 登録完了・検証を実行」を押してください。" FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
                     </StackPanel>
                   </Border>
@@ -3121,7 +3121,7 @@
                         <TextBox Watermark="例: C:\JinraiFTPD\scripts\acme-create.ps1" Text="{Binding AcmeHookCreateScriptPath}" />
                         <TextBlock Text="クリーンアップフック (cleanup パス・任意):" FontSize="12" Foreground="#94A3B8" />
                         <TextBox Watermark="例: C:\JinraiFTPD\scripts\acme-cleanup.ps1" Text="{Binding AcmeHookCleanupScriptPath}" />
-                        <TextBlock Text="追加引数テンプレート（任意）:" FontSize="12" Foreground="#94A3B8" />
+                        <TextBlock Text="追加引数テンプレート(任意):" FontSize="12" Foreground="#94A3B8" />
                         <TextBox Watermark="例: -Domain {domain} -Value {value}" Text="{Binding AcmeHookArguments}" />
                         <TextBlock Text="実行時環境変数: JINRAI_ACME_DOMAIN / JINRAI_ACME_TOKEN / JINRAI_ACME_VALUE / JINRAI_ACME_CHALLENGE_TYPE" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                       </StackPanel>
@@ -3191,10 +3191,10 @@
                             <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding HookTeraTermPort}" Width="120" HorizontalAlignment="Left" />
                             <TextBlock Text="SSH 認証方式 (KeyFile 推奨 / Password):" FontSize="12" Foreground="#94A3B8" />
                             <ComboBox ItemsSource="{Binding HookTeraTermAuthModeOptions}" SelectedItem="{Binding HookTeraTermAuthMode}" HorizontalAlignment="Stretch" />
-                            <TextBlock Text="ttpmacro.exe パス（Tera Term 5 既定）:" FontSize="12" Foreground="#94A3B8" />
+                            <TextBlock Text="ttpmacro.exe パス(Tera Term 5 既定):" FontSize="12" Foreground="#94A3B8" />
                             <TextBox Text="{Binding HookTeraTermMacroExePath}" Watermark="例: C:\Program Files\teraterm5\ttpmacro.exe" />
-                            <TextBlock Text="旧版例: C:\Program Files (x86)\teraterm\ttpmacro.exe（実行時は自動フォールバック探索）" FontSize="10" Foreground="#94A3B8" TextWrapping="Wrap" />
-                            <TextBlock Text="リモート TSIG 鍵パス（任意）:" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplTeraTermDns01}" />
+                            <TextBlock Text="旧版例: C:\Program Files (x86)\teraterm\ttpmacro.exe(実行時は自動フォールバック探索)" FontSize="10" Foreground="#94A3B8" TextWrapping="Wrap" />
+                            <TextBlock Text="リモート TSIG 鍵パス(任意):" FontSize="12" Foreground="#94A3B8" IsVisible="{Binding IsHookTplTeraTermDns01}" />
                             <TextBox Text="{Binding HookTeraTermRemoteTsigKeyPath}" IsVisible="{Binding IsHookTplTeraTermDns01}" />
                           </StackPanel>
                         </Grid>
@@ -3213,7 +3213,7 @@
                         <!-- 配置先フォルダ指定＆自動セット -->
                         <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
                           <StackPanel Spacing="6">
-                            <TextBlock Text="サーバー側配置先フォルダ（保存先パスから create / cleanup パスを自動セット）:" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                            <TextBlock Text="サーバー側配置先フォルダ(保存先パスから create / cleanup パスを自動セット):" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                               <TextBox Grid.Column="0" Text="{Binding AcmeHookDeployDirectory}" Watermark="C:\JinraiFTPD\scripts" />
                               <Button Grid.Column="1" Content="＋" Padding="10,4" FontWeight="Bold" ToolTip.Tip="サーバー上のフォルダを参照" Command="{Binding OpenFolderBrowserCommand}" CommandParameter="AcmeHookDeploy" />
@@ -3260,7 +3260,7 @@
                     <StackPanel Spacing="6">
                       <TextBlock Text="自動更新・適用オプション" FontWeight="Bold" Foreground="#7DD3FC" />
                       <StackPanel Orientation="Horizontal" Spacing="8">
-                        <CheckBox Content="自動更新を有効にする（更新残日数:）" IsChecked="{Binding AcmeAutoRenewEnabled}" IsEnabled="{Binding CanToggleAcmeAutoRenew}" />
+                        <CheckBox Content="自動更新を有効にする(更新残日数:)" IsChecked="{Binding AcmeAutoRenewEnabled}" IsEnabled="{Binding CanToggleAcmeAutoRenew}" />
                         <NumericUpDown Minimum="1" Maximum="90" Value="{Binding AcmeRenewBeforeDays}" Width="100" />
                       </StackPanel>
                       <CheckBox Content="取得完了後すぐに適用する" IsChecked="{Binding AcmeApplyImmediately}" />
@@ -3293,7 +3293,7 @@
                 <!-- DNS-01 手動待機パネル -->
                 <Border Background="#0F172A" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasPendingDnsChallenges}">
                   <StackPanel Spacing="8">
-                    <TextBlock Text="DNS-01 手動チャレンジ待機中（ステップ 2）" FontWeight="Bold" Foreground="#FDE68A" />
+                    <TextBlock Text="DNS-01 手動チャレンジ待機中(ステップ 2)" FontWeight="Bold" Foreground="#FDE68A" />
                     <ItemsControl ItemsSource="{Binding PendingDnsChallengeItems}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="svc:DesktopPendingDnsChallenge">
@@ -3319,7 +3319,7 @@
                       <StackPanel Spacing="6">
                         <DockPanel>
                           <Button DockPanel.Dock="Right" Content="BIND9 形式でコピー" Padding="8,3" FontSize="11" Background="#0284C7" Foreground="#FFFFFF" Command="{Binding CopyPendingDnsBind9Command}" />
-                          <TextBlock Text="BIND9 ゾーンファイル形式（コピペ用）" FontWeight="Bold" FontSize="12" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                          <TextBlock Text="BIND9 ゾーンファイル形式(コピペ用)" FontWeight="Bold" FontSize="12" Foreground="#7DD3FC" VerticalAlignment="Center" />
                         </DockPanel>
                         <TextBox Text="{Binding PendingDnsBind9ZoneText, Mode=OneWay}"
                                  IsReadOnly="True"
@@ -3400,7 +3400,7 @@
               <TextBox Grid.Column="1" Watermark="パスワード" PasswordChar="*" Text="{Binding NewAdminPassword}" />
               <ComboBox Grid.Column="2" ItemsSource="{Binding AdminRoleOptions}" SelectedItem="{Binding SelectedNewAdminRoleOption}" HorizontalAlignment="Stretch" />
               <Button Grid.Column="3" Content="管理者作成" Command="{Binding CreateAdminUserCommand}" IsEnabled="{Binding CanAdminister}" />
-              <Button Grid.Column="4" Content="再読込" Command="{Binding LoadAdminUsersCommand}" />
+              <Button Grid.Column="4" Content="再読み込み" Command="{Binding LoadAdminUsersCommand}" />
             </Grid>
             <TextBlock Text="{Binding AdminPasswordPolicyHint}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
             <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasAdminUsersError}">
@@ -3579,7 +3579,7 @@
         <StackPanel Spacing="10" IsVisible="{Binding IsScr043}">
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <TextBlock Grid.Column="0" Text="監査ログ &amp; 検証" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Content="ログ再読込" Command="{Binding LoadAuditLogsCommand}" />
+            <Button Grid.Column="1" Content="ログ再読み込み" Command="{Binding LoadAuditLogsCommand}" />
             <Button Grid.Column="2" Content="ハッシュチェーン整合性検証を実行" Command="{Binding VerifyAuditLogsCommand}" />
           </Grid>
 
@@ -3616,7 +3616,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4">
                   <Button Content="当日" Command="{Binding SetAuditRangeTodayCommand}" />
                   <Button Content="直近7日間" Command="{Binding SetAuditRangeLast7DaysCommand}" />
-                  <Button Content="全期間（クリア）" Command="{Binding ClearAuditDateRangeCommand}" />
+                  <Button Content="全期間(クリア)" Command="{Binding ClearAuditDateRangeCommand}" />
                 </StackPanel>
                 <TextBlock Text="{Binding AuditLogCountText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="0,0,0,4" />
               </WrapPanel>
@@ -3677,7 +3677,7 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
-              <TextBlock Grid.Row="2" Text="指定された期間・条件に一致する監査ログはありません" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsAuditLogEmpty}" />
+              <TextBlock Grid.Row="2" Text="指定された期間・条件に一致する監査ログはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsAuditLogEmpty}" />
             </Grid>
           </Border>
 
@@ -3868,7 +3868,7 @@
             <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
               <StackPanel Spacing="8">
                 <TextBlock Text="2. 暗号化パスフレーズ設定(GZip 圧縮 + AES-256-GCM + PBKDF2-HMAC-SHA256)" FontWeight="SemiBold" FontSize="14" />
-                <TextBlock Text="秘密鍵やパスワードハッシュを含むため平文では出力されません。GZip 圧縮後に認証付き暗号化を行います(リストア時に同じパスフレーズが必要です)。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="秘密鍵やパスワードハッシュを含むため平文では出力されません。GZip 圧縮後に認証付き暗号化を行います。リストア時に同じパスフレーズが必要です。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                   <TextBox Grid.Column="0" Watermark="暗号化パスフレーズ (12 文字以上)" PasswordChar="*" Text="{Binding BackupExportPassphrase}" />
                   <TextBox Grid.Column="1" Watermark="確認用パスフレーズ" PasswordChar="*" Text="{Binding BackupExportPassphraseConfirm}" />
@@ -4013,7 +4013,7 @@
                     <TextBlock Text="1. 手動クリーンアップ(古いバックアップ削除)" FontWeight="SemiBold" FontSize="14" />
                     <TextBlock Text="{Binding BackupFilesDriveSummaryText}" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
                   </StackPanel>
-                  <Button Grid.Column="1" Content="再読込" Command="{Binding LoadBackupFilesCommand}" />
+                  <Button Grid.Column="1" Content="再読み込み" Command="{Binding LoadBackupFilesCommand}" />
                 </Grid>
 
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -4143,7 +4143,7 @@
                 <TextBlock Text="1. バックアップファイル(.jfbak)の選択と内容確認" FontWeight="SemiBold" FontSize="14" />
                 <Border Background="#082F49" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding IsBackupRestoreFromServerFile}">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <TextBlock Grid.Column="0" Text="{Binding BackupRestoreSourceServerFileName, StringFormat='復元元: サーバー内バックアップ ({0})'}" Foreground="#BAE6FD" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0" Text="{Binding BackupRestoreSourceServerFileName, StringFormat='リストア元: サーバー内バックアップ ({0})'}" Foreground="#BAE6FD" FontSize="12" VerticalAlignment="Center" />
                     <Button Grid.Column="1" Content="ローカルファイル選択へ切替" Command="{Binding SwitchRestoreToLocalFileModeCommand}" />
                   </Grid>
                 </Border>
@@ -4269,7 +4269,7 @@
                       Padding="10"
                       IsVisible="{Binding IsModulesRestartConfirmVisible}">
                 <StackPanel Spacing="8">
-                  <TextBlock Text="新規接続を停止し、進行中の転送完了または最大 60 秒経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？"
+                  <TextBlock Text="設定変更を反映するため、新規接続を停止し、進行中の転送完了または最大 60 秒経過後にサーバーを再起動します。よろしいですか？"
                              Foreground="#FDE68A"
                              FontSize="12"
                              TextWrapping="Wrap" />
@@ -4393,7 +4393,7 @@
                                    Foreground="#94A3B8"
                                    FontSize="12"
                                    TextWrapping="Wrap" />
-                        <Button Content="イベント通知設定（サーバー設定）を開く"
+                        <Button Content="イベント通知設定(サーバー設定)を開く"
                                 Command="{Binding OpenEventNotificationSettingsCommand}"
                                 HorizontalAlignment="Left"
                                 Background="#1E293B"
@@ -4430,7 +4430,7 @@
                                 BorderBrush="#475569"
                                 BorderThickness="1"
                                 Foreground="#E2E8F0" />
-                        <TextBlock Text="モジュールを有効にすると接続テストを実行できます"
+                        <TextBlock Text="モジュールを有効にすると接続テストを実行できます。"
                                    Foreground="#94A3B8"
                                    FontSize="12"
                                    VerticalAlignment="Center"
@@ -4458,7 +4458,7 @@
                                 BorderBrush="#475569"
                                 BorderThickness="1"
                                 Foreground="#E2E8F0" />
-                        <TextBlock Text="モジュールを有効化して再起動すると接続テストを実行できます"
+                        <TextBlock Text="モジュールを有効化して再起動すると接続テストを実行できます。"
                                    Foreground="#94A3B8"
                                    FontSize="12"
                                    VerticalAlignment="Center"
@@ -4586,12 +4586,12 @@
 
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="送信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。">
+                                <TextBlock Text="送信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です。1〜60 秒で指定でき、既定値は 5 秒です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です。1〜60 秒で指定でき、既定値は 5 秒です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditWebhookTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。" />
+                              <TextBox Text="{Binding EditWebhookTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="Webhook サーバーの応答を待つ最大秒数です。1〜60 秒で指定でき、既定値は 5 秒です。" />
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -4630,21 +4630,21 @@
                           <StackPanel Spacing="8" IsVisible="{Binding IsClamAvModule}">
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="接続先ホスト" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。">
+                                <TextBlock Text="接続先ホスト" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです。既定値は 127.0.0.1 です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです。既定値は 127.0.0.1 です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditClamAvHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="127.0.0.1" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。" />
+                              <TextBox Text="{Binding EditClamAvHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="127.0.0.1" ToolTip.Tip="ClamAV (clamd) のホスト名または IP アドレスです。既定値は 127.0.0.1 です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。">
+                                <TextBlock Text="接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd の TCP 待受ポート番号です。1〜65535 で指定でき、既定値は 3310 です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd の TCP 待受ポート番号です。1〜65535 で指定でき、既定値は 3310 です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditClamAvPort}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。" />
+                              <TextBox Text="{Binding EditClamAvPort}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd の TCP 待受ポート番号です。1〜65535 で指定でき、既定値は 3310 です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -4657,17 +4657,17 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="接続・スキャンタイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。">
+                                <TextBlock Text="接続・スキャンタイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です。1〜300 秒で指定でき、既定値は 30 秒です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です。1〜300 秒で指定でき、既定値は 30 秒です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditClamAvTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。" />
+                              <TextBox Text="{Binding EditClamAvTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd との接続およびスキャン完了を待つ最大秒数です。1〜300 秒で指定でき、既定値は 30 秒です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="スキャン障害時の動作" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。">
+                                <TextBlock Text="スキャン障害時の動作" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否(安全側)」を選択してください。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否(安全側)」を選択してください。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
@@ -4678,7 +4678,7 @@
                                           IsEnabled="{Binding CanEdit}"
                                           BorderBrush="{Binding ClamAvFailurePolicyAccentBorder}"
                                           BorderThickness="3,1,1,1"
-                                          ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。"
+                                          ToolTip.Tip="clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否(安全側)」を選択してください。"
                                           ToolTip.ShowOnDisabled="True"
                                           HorizontalAlignment="Stretch">
                                   <ComboBox.ItemTemplate>
@@ -4703,13 +4703,13 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="最大スキャンサイズ (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。">
+                                <TextBlock Text="最大スキャンサイズ (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です。既定値は 26214400 バイト(約 25 MiB)です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です。既定値は 26214400 バイト(約 25 MiB)です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
                               <TextBlock Text="{Binding EditClamAvMaxScanSizeMibHint}" FontSize="11" Foreground="#94A3B8" />
-                              <TextBox Text="{Binding EditClamAvMaxScanSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。" />
+                              <TextBox Text="{Binding EditClamAvMaxScanSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ウイルススキャンを実行するファイルサイズ上限です。既定値は 26214400 バイト(約 25 MiB)です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -4750,12 +4750,12 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="転送チャンクサイズ (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。">
+                                <TextBlock Text="転送チャンクサイズ (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です。4096〜1048576 で指定でき、既定値は 65536 です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です。4096〜1048576 で指定でき、既定値は 65536 です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditClamAvChunkSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。" />
+                              <TextBox Text="{Binding EditClamAvChunkSizeBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="clamd へストリーミング送信する 1 回あたりのバイト数です。4096〜1048576 で指定でき、既定値は 65536 です。" />
                             </StackPanel>
                           </StackPanel>
 
@@ -4772,12 +4772,12 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="既定リージョン" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。">
+                                <TextBlock Text="既定リージョン" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です。既定値は us-east-1 です。例: ap-northeast-1。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です。既定値は us-east-1 です。例: ap-northeast-1。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditS3DefaultRegion}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="us-east-1" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。" />
+                              <TextBox Text="{Binding EditS3DefaultRegion}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="us-east-1" ToolTip.Tip="AWS SigV4 署名で使用する既定リージョン名です。既定値は us-east-1 です。例: ap-northeast-1。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -4831,22 +4831,22 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="通信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。">
+                                <TextBlock Text="通信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です。5〜600 秒で指定でき、既定値は 60 秒です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です。5〜600 秒で指定でき、既定値は 60 秒です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditS3TimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。" />
+                              <TextBox Text="{Binding EditS3TimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="S3 API リクエスト 1 回あたりのタイムアウト秒数です。5〜600 秒で指定でき、既定値は 60 秒です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="マルチパート開始しきい値 (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。">
+                                <TextBlock Text="マルチパート開始しきい値 (バイト)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します。既定値は 16777216 バイト(約 16 MiB)です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します。既定値は 16777216 バイト(約 16 MiB)です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
                               <TextBlock Text="{Binding EditS3MultipartThresholdMibHint}" FontSize="11" Foreground="#94A3B8" />
-                              <TextBox Text="{Binding EditS3MultipartThresholdBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。" />
+                              <TextBox Text="{Binding EditS3MultipartThresholdBytes}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="このサイズを超えるアップロードでマルチパート転送を開始します。既定値は 16777216 バイト(約 16 MiB)です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -4860,12 +4860,12 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="ディレクトリ移動の最大オブジェクト数" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。">
+                                <TextBlock Text="ディレクトリ移動の最大オブジェクト数" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です。1〜100000 で指定でき、既定値は 1000 です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です。1〜100000 で指定でき、既定値は 1000 です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditS3MaxRenameObjects}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。" />
+                              <TextBox Text="{Binding EditS3MaxRenameObjects}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です。1〜100000 で指定でき、既定値は 1000 です。" />
                             </StackPanel>
                           </StackPanel>
 
@@ -4874,12 +4874,12 @@
                             <TextBlock Text="① 接続・TLS 設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,4,0,2" />
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="接続先ホスト (必須)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。">
+                                <TextBlock Text="接続先ホスト (必須)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです。例: ldap.example.com。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです。例: ldap.example.com。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="ldap.example.com" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。" />
+                              <TextBox Text="{Binding EditLdapHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="ldap.example.com" ToolTip.Tip="LDAP / Active Directory サーバーのホスト名または IP アドレスです。例: ldap.example.com。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -4914,12 +4914,12 @@
                             </Border>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。">
+                                <TextBlock Text="接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP サーバーの TCP ポート番号です。既定値は LDAPS が 636、StartTLS / 平文が 389 です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP サーバーの TCP ポート番号です。既定値は LDAPS が 636、StartTLS / 平文が 389 です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapPort}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。" />
+                              <TextBox Text="{Binding EditLdapPort}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="LDAP サーバーの TCP ポート番号です。既定値は LDAPS が 636、StartTLS / 平文が 389 です。" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                               <CheckBox Content="自己署名・未検証の証明書を許可する"
@@ -4954,23 +4954,23 @@
                             </Border>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="接続・検索タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。">
+                                <TextBlock Text="接続・検索タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です。1〜120 秒で指定でき、既定値は 10 秒です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です。1〜120 秒で指定でき、既定値は 10 秒です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。" />
+                              <TextBox Text="{Binding EditLdapTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="LDAP サーバーとの接続・バインド・検索を待つ最大秒数です。1〜120 秒で指定でき、既定値は 10 秒です。" />
                             </StackPanel>
 
                             <TextBlock Text="② ディレクトリ検索・バインド設定" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="ベース DN (検索起点)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。">
+                                <TextBlock Text="ベース DN (検索起点)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です。Search+Bind モードでは必須です。例: dc=example,dc=com。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です。Search+Bind モードでは必須です。例: dc=example,dc=com。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapBaseDn}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="dc=example,dc=com" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。" />
+                              <TextBox Text="{Binding EditLdapBaseDn}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="dc=example,dc=com" ToolTip.Tip="ユーザー検索を開始するディレクトリ DN です。Search+Bind モードでは必須です。例: dc=example,dc=com。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -5052,32 +5052,32 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="外部ユーザー一意 ID 属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。">
+                                <TextBlock Text="外部ユーザー一意 ID 属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザーを永続識別する属性名です。OpenLDAP は entryUUID、AD は objectGUID が一般的です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザーを永続識別する属性名です。OpenLDAP は entryUUID、AD は objectGUID が一般的です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapSubjectIdAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="entryUUID / objectGUID" ToolTip.Tip="ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。" />
+                              <TextBox Text="{Binding EditLdapSubjectIdAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="entryUUID / objectGUID" ToolTip.Tip="ユーザーを永続識別する属性名です。OpenLDAP は entryUUID、AD は objectGUID が一般的です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="表示名属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。">
+                                <TextBlock Text="表示名属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です。既定値は displayName です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です。既定値は displayName です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapDisplayNameAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="displayName" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。" />
+                              <TextBox Text="{Binding EditLdapDisplayNameAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="displayName" ToolTip.Tip="管理画面や監査ログに表示するユーザー名の LDAP 属性名です。既定値は displayName です。" />
                             </StackPanel>
 
                             <TextBlock Text="③ グループ・権限マッピング" FontSize="12" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,8,0,2" />
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="所属グループ参照属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。">
+                                <TextBlock Text="所属グループ参照属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です。既定値は memberOf です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です。既定値は memberOf です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapGroupMemberOfAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="memberOf" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。" />
+                              <TextBox Text="{Binding EditLdapGroupMemberOfAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="memberOf" ToolTip.Tip="ユーザーエントリ上で所属グループ DN を保持する属性名です。既定値は memberOf です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -5090,21 +5090,21 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="グループ検索フィルター (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。">
+                                <TextBlock Text="グループ検索フィルター (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです。{userDn} 等を指定できます。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです。{userDn} 等を指定できます。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapGroupSearchFilter}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="(&amp;(objectClass=groupOfNames)(member={userDn}))" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。" />
+                              <TextBox Text="{Binding EditLdapGroupSearchFilter}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="(&amp;(objectClass=groupOfNames)(member={userDn}))" ToolTip.Tip="memberOf が使えない環境でグループ検索に用いるフィルターです。{userDn} 等を指定できます。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="グループ名属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です(既定値: cn)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です(既定値: cn)。">
+                                <TextBlock Text="グループ名属性" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です。既定値は cn です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です。既定値は cn です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapGroupNameAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="cn" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です(既定値: cn)。" />
+                              <TextBox Text="{Binding EditLdapGroupNameAttribute}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="cn" ToolTip.Tip="グループエントリからグループ名を取り出す属性名です。既定値は cn です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -5113,7 +5113,7 @@
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBlock Text="1 行 1 件で「外部グループ名またはDN =&gt; JinraiFTPDグループ名」形式で入力してください" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                              <TextBlock Text="1 行 1 件で「外部グループ名または DN =&gt; JinraiFTPD グループ名」形式で入力してください。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                               <TextBox Text="{Binding EditLdapGroupMappingText}"
                                        IsReadOnly="{Binding IsReadOnlyMode}"
                                        AcceptsReturn="True"
@@ -5169,12 +5169,12 @@
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <TextBlock Text="既定ホーム仮想パス" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。" />
-                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。">
+                                <TextBlock Text="既定ホーム仮想パス" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです。既定値は / です。" />
+                                <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="999" Width="16" Height="16" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです。既定値は / です。">
                                   <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                               </StackPanel>
-                              <TextBox Text="{Binding EditLdapDefaultHomeVirtualPath}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="/" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。" />
+                              <TextBox Text="{Binding EditLdapDefaultHomeVirtualPath}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="/" ToolTip.Tip="LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです。既定値は / です。" />
                             </StackPanel>
                             <StackPanel Spacing="3">
                               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -5255,7 +5255,7 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="バージョン &amp; システム情報" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Text="ヘルプ &amp; バージョン情報" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Content="最新情報に更新" Command="{Binding LoadSystemInfoCommand}" />
                 <Button Grid.Column="2" Content="環境情報をコピー" Command="{Binding CopyEnvironmentInfoCommand}" />
               </Grid>
@@ -5394,7 +5394,7 @@
                 <Button Content="設定を保存"
                         Command="{Binding SaveUpdateSettingsCommand}"
                         IsEnabled="{Binding CanEditUpdateSettings}" />
-                <TextBlock Text="設定変更は最高管理者のみ可能です"
+                <TextBlock Text="設定変更は最高管理者のみ可能です。"
                            Foreground="#94A3B8"
                            FontSize="12"
                            VerticalAlignment="Center"
@@ -5455,8 +5455,8 @@
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="6">
               <TextBlock Text="接続・セキュリティの注意点" FontSize="15" FontWeight="Bold" Foreground="#FDE68A" />
-              <TextBlock Text="• パスキー（WebAuthn / FIDO2）はブラウザ仕様上 IP アドレス直打ち不可（https://localhost:8443/ または有効なドメイン名でアクセスが必要）です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
-              <TextBlock Text="• FTPS 接続時は制御ポート（21 / 990 等）だけでなく、パッシブポート範囲（既定 50000〜50100）のファイアウォール開放が必要です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="• パスキー(WebAuthn / FIDO2)はブラウザ仕様上 IP アドレス直打ち不可(https://localhost:8443/ または有効なドメイン名でアクセスが必要)です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="• FTPS 接続時は制御ポート(21 / 990 等)だけでなく、パッシブポート範囲(既定 50000〜50100)のファイアウォール開放が必要です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
               <TextBlock Text="• 初回構築時はセキュリティ保護のため管理画面が 127.0.0.1 / ::1 限定バインドとなります。リモート管理時は自己署名証明書等のクライアント信頼設定と「サーバー設定」での待受・許可リスト構成を行ってください。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
@@ -5514,7 +5514,7 @@
       <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="10">
         <!-- Header -->
         <DockPanel Grid.Row="0">
-          <TextBlock DockPanel.Dock="Left" Text="フォルダーの参照" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+          <TextBlock DockPanel.Dock="Left" Text="フォルダの参照" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
           <TextBlock DockPanel.Dock="Right" Text="ダブルクリックまたは「開く」で下位階層へ移動" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
         </DockPanel>
 
@@ -5625,7 +5625,7 @@
             CornerRadius="8"
             Padding="16">
       <StackPanel Spacing="10">
-        <TextBlock Text="ACME 証明書の失効（Revoke）" FontSize="16" FontWeight="Bold" Foreground="#FECACA" />
+        <TextBlock Text="ACME 証明書の失効(Revoke)" FontSize="16" FontWeight="Bold" Foreground="#FECACA" />
         <TextBlock Text="{Binding RevokeTargetCertificateName}" Foreground="#F8FAFC" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="CA へ失効通知を送信します。失効後は元に戻せません。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
         <TextBlock Text="失効理由 (RFC 5280):" Foreground="#94A3B8" FontSize="12" />

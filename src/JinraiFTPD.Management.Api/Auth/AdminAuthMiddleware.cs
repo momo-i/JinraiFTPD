@@ -87,7 +87,7 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     await context.Response.WriteAsJsonAsync(
-                        new { error = "CSRF 検証に失敗しました（X-Requested-With ヘッダーまたは同一 Origin が必要です）。" },
+                        new { error = "CSRF 検証に失敗しました。X-Requested-With ヘッダーまたは同一 Origin が必要です。" },
                         context.RequestAborted);
                     return;
                 }

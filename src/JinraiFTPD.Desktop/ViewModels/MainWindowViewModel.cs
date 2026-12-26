@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -674,8 +674,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsConnectionLost = true;
         ApplyHealthDisplay(false, false);
         OperationFeedback = string.IsNullOrWhiteSpace(reason)
-            ? "サーバーとの接続が切断されました。再接続を待機しています…"
-            : $"サーバーとの接続が切断されました。原因: {reason}。再接続を待機しています…";
+            ? "サーバーとの接続が切断されました。再接続を待機しています..."
+            : $"サーバーとの接続が切断されました。原因: {reason}。再接続を待機しています...";
         UpdateDashboardPollingLoop();
         if (!wasLost)
         {

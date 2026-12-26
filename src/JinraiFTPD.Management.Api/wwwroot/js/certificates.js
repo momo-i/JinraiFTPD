@@ -3,7 +3,7 @@
  * @description TLS 証明書管理・概要表示・手動インポート・適用/失効/削除・管理 TLS 再読み込み通知・DNS 待機表示
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 /**
@@ -34,7 +34,7 @@ function showManagementTlsReloadNotice(customMsg) {
   if (healthEl) {
     healthEl.classList.remove('health-ok', 'health-error');
     healthEl.classList.add('health-warn');
-    healthEl.textContent = 'Host: TLS切替完了(再読込推奨)';
+    healthEl.textContent = 'Host: TLS切替完了(再読み込み推奨)';
   }
 }
 
@@ -84,7 +84,7 @@ function setCertReloadButtonBusy(busy) {
   const btn = document.getElementById('btn-cert-reload');
   if (!btn) return;
   btn.disabled = !!busy;
-  btn.textContent = busy ? '読込中...' : '再読込';
+  btn.textContent = busy ? '読込中...' : '再読み込み';
 }
 
 /**
@@ -269,7 +269,7 @@ function renderActiveCertCard(elementId, title, card) {
   const domainsText = (card.domains && card.domains.length > 0) ? card.domains.join(', ') : (card.subject || '-');
   const expText = card.notAfterUtc ? formatDisplayDateTime(card.notAfterUtc, 'datetime-sec') : '-';
   const srcBadge = card.isFallbackSelfSigned
-    ? '<span class="health-badge health-warn">自己署名 (規定)</span>'
+    ? '<span class="health-badge health-warn">自己署名 (既定)</span>'
     : `<span class="health-badge" style="border:1px solid #38bdf8;color:#7dd3fc;">${esc(card.sourceType === 'Acme' ? 'ACME' : '手動')}</span>`;
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
@@ -318,7 +318,7 @@ function renderCertificatesView() {
   if (!tbody) return;
   const items = Array.isArray(ov.items) ? ov.items : [];
   if (items.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の規定自己署名証明書で稼働中)</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の既定自己署名証明書で稼働中)</td></tr>';
     return;
   }
 
@@ -447,7 +447,7 @@ function formatDigVerifyCommands(challenges) {
 async function copyPendingDnsBind9Block() {
   if (!activePendingBind9Text) return;
   await copyTextWithFeedback(activePendingBind9Text);
-  showCertFeedback('BIND9 ゾーンファイル形式の TXT レコードをコピーしました', false);
+  showCertFeedback('BIND9 ゾーンファイル形式の TXT レコードをコピーしました。', false);
 }
 
 /**
@@ -457,7 +457,7 @@ async function copyPendingDnsBind9Block() {
 async function copyPendingDnsDigCommand() {
   if (!activePendingDigCommand) return;
   await copyTextWithFeedback(activePendingDigCommand);
-  showCertFeedback('反映確認用 dig コマンドをコピーしました', false);
+  showCertFeedback('反映確認用 dig コマンドをコピーしました。', false);
 }
 
 /**
@@ -561,11 +561,10 @@ async function loadCerts(options = {}) {
     renderCertificatesView();
 
     if (payload.managementCertSwitched) {
-      const mgmtSuffix = payload.fallbackManagementCertificateName
-        ? `。切替先は ${payload.fallbackManagementCertificateName} です`
-        : '';
       const noticeMsg = payload.fallbackTriggered
-        ? `管理画面の TLS 証明書が無効状態だったためフォールバック証明書へ切り替わりました${mgmtSuffix}。新しい証明書で再接続するため、ページを再読み込みしてください。`
+        ? (payload.fallbackManagementCertificateName
+            ? `管理画面の TLS 証明書が無効状態だったため、フォールバック証明書 ${payload.fallbackManagementCertificateName} へ切り替えました。新しい証明書で再接続するため、ページを再読み込みしてください。`
+            : '管理画面の TLS 証明書が無効状態だったため、フォールバック証明書へ切り替えました。新しい証明書で再接続するため、ページを再読み込みしてください。')
         : '管理画面の TLS 証明書を再反映しました。新しい証明書で再接続するため、ページを再読み込みしてください。';
       showManagementTlsReloadNotice(noticeMsg);
       showCertFeedback(payload.fallbackMessage || noticeMsg, false);
@@ -620,7 +619,7 @@ function renderCertificatesLoadError(errMsg) {
   }
   const tbody = document.getElementById('cert-tbody');
   if (tbody) {
-    tbody.innerHTML = `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${safeErr}(「再読込」ボタンでお試しください)</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${safeErr}(「再読み込み」ボタンでお試しください)</td></tr>`;
   }
 }
 
@@ -642,7 +641,7 @@ function clearStaleCertLoadingPlaceholders(errMsg) {
   if (tbody && tbody.textContent && tbody.textContent.includes('読み込み中...')) {
     tbody.innerHTML = errMsg
       ? `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${esc(errMsg)}</td></tr>`
-      : '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の規定自己署名証明書で稼働中)</td></tr>';
+      : '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の既定自己署名証明書で稼働中)</td></tr>';
   }
 }
 

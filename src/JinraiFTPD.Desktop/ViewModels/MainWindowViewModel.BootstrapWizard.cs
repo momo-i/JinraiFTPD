@@ -255,7 +255,7 @@ public sealed partial class MainWindowViewModel
             BootstrapQrCodeBitmap = DecodeQrDataUrl(res.QrCodeDataUrl);
             IsStep1Authenticated = false;
             IsBootstrapCompleted = true;
-            OperationFeedback = "Step 1 完了。認証アプリで QR コードを登録し、6桁コードで疎通確認してください。";
+            OperationFeedback = "Step 1 が完了しました。認証アプリで QR コードを登録し、6桁コードで疎通確認してください。";
         }
         else
         {
@@ -425,7 +425,7 @@ public sealed partial class MainWindowViewModel
         foreach (DesktopFtpGroup g in groups) Groups.Add(g);
         SetupFtpSelectedGroup = Groups.FirstOrDefault(g => g.Id == _setupAdminGroupId);
         SetupStep = 3;
-        OperationFeedback = "Step 2 完了。Step 3: FTP 管理ユーザーを作成してください。";
+        OperationFeedback = "Step 2 が完了しました。Step 3 で FTP 管理ユーザーを作成してください。";
     });
 
     /// <summary>
@@ -503,7 +503,7 @@ public sealed partial class MainWindowViewModel
         SetupOwnerUser = Users.FirstOrDefault(u => u.Id == _setupFtpUserId);
         SetupOwnerGroup = Groups.FirstOrDefault(g => g.Id == _setupAdminGroupId);
         SetupStep = 4;
-        OperationFeedback = "Step 3 完了。Step 4: 仮想ルート / の物理パスを設定してください。";
+        OperationFeedback = "Step 3 が完了しました。Step 4 で仮想ルート / の物理パスを設定してください。";
     });
 
     /// <summary>
@@ -566,7 +566,7 @@ public sealed partial class MainWindowViewModel
         }
 
         SetupStep = 5;
-        OperationFeedback = "Step 4 完了。Step 5: FTPS 証明書を設定(またはスキップ)してください。";
+        OperationFeedback = "Step 4 が完了しました。Step 5 で FTPS 証明書を設定(またはスキップ)してください。";
     });
 
     /// <summary>
@@ -611,7 +611,7 @@ public sealed partial class MainWindowViewModel
         }
 
         SetupStep = 6;
-        OperationFeedback = "Step 5 完了。Step 6: ネットワーク設定を確認してください。";
+        OperationFeedback = "Step 5 が完了しました。Step 6 でネットワーク設定を確認してください。";
     });
 
     /// <summary>

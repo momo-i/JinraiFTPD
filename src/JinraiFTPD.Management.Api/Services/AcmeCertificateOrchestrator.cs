@@ -299,7 +299,7 @@ public sealed class AcmeCertificateOrchestrator
                 now,
                 ct);
 
-            string summaryMessage = $"無効なアクティブ証明書（{string.Join(", ", reasons)}）を検出し自動フォールバックしました: {string.Join(" / ", fallback.SummaryParts)}";
+            string summaryMessage = $"無効なアクティブ証明書({string.Join(", ", reasons)})を検出し自動フォールバックしました: {string.Join(" / ", fallback.SummaryParts)}";
 
             await audit.RecordAsync(
                 new AuditLogEntryInput(
@@ -621,7 +621,7 @@ public sealed class AcmeCertificateOrchestrator
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Notice,
                 "TLS",
-                $"ACME 証明書を取得しました（CA={provider}, Domains={string.Join(",", domains)}）。");
+                $"ACME 証明書を取得しました。CA: {provider}, Domains: {string.Join(",", domains)}");
 
             if (_draftService is not null)
             {
@@ -678,7 +678,7 @@ public sealed class AcmeCertificateOrchestrator
 
         if (!string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase))
         {
-            string msg = $"この証明書は DNS-01 チャレンジ待機状態ではありません（現在: {entity.Status}）。";
+            string msg = $"この証明書は DNS-01 チャレンジ待機状態ではありません。現在: {entity.Status}";
             return (false, StatusCodes.Status400BadRequest, new AcmeOperationErrorResponse(msg, msg, AcmeStatus: entity.Status), null, null, null);
         }
 
@@ -727,7 +727,7 @@ public sealed class AcmeCertificateOrchestrator
             entity = await db.Certificates.FirstOrDefaultAsync(c => c.Id == certificateId, ct);
             if (entity is null)
             {
-                LogDiag("対象の証明書レコードが見つかりませんでした");
+                LogDiag("対象の証明書レコードが見つかりませんでした。");
                 const string msg = "指定された証明書が見つかりません。";
                 return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
                     StatusCodes.Status404NotFound,
@@ -738,7 +738,7 @@ public sealed class AcmeCertificateOrchestrator
             if (!string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase))
             {
                 LogDiag($"証明書ステータスが PendingChallenge ではありません (status={entity.Status})");
-                string msg = $"この証明書は DNS-01 チャレンジ待機状態ではありません（現在: {entity.Status}）。";
+                string msg = $"この証明書は DNS-01 チャレンジ待機状態ではありません。現在: {entity.Status}";
                 return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
                     StatusCodes.Status400BadRequest,
                     msg,
@@ -748,7 +748,7 @@ public sealed class AcmeCertificateOrchestrator
             pending = DeserializePendingOrder(entity.PendingOrderJson);
             if (pending is null || string.IsNullOrWhiteSpace(pending.FinalizeUrl) || pending.Challenges.Count == 0)
             {
-                LogDiag("PendingOrderJson の復元に失敗したか、TXT チャレンジ項目が空です");
+                LogDiag("PendingOrderJson の復元に失敗したか、TXT チャレンジ項目が空です。");
                 const string msg = "待機中の DNS-01 オーダー情報が見つかりません。ウィザードを中止して再作成してください。";
                 return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
                     StatusCodes.Status400BadRequest,
@@ -764,11 +764,11 @@ public sealed class AcmeCertificateOrchestrator
             string directoryUrl = entity.AcmeDirectoryUrl
                 ?? TlsCertificateHelper.ResolveAcmeDirectoryUrl(entity.AcmeProvider, null);
 
-            LogDiag("保護済み ACME アカウント鍵の復号を実行します");
+            LogDiag("保護済み ACME アカウント鍵の復号を実行します。");
             string accountKeyPem = _protector.Unprotect(entity.AcmeAccountKeyPem);
             if (string.IsNullOrWhiteSpace(accountKeyPem) || string.IsNullOrWhiteSpace(entity.AcmeAccountUrl))
             {
-                LogDiag("アカウント秘密鍵または Account URL が空です");
+                LogDiag("アカウント秘密鍵または Account URL が空です。");
                 const string msg = "ACME アカウント鍵情報が不足しています。ウィザードを中止して再取得してください。";
                 return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
                     StatusCodes.Status400BadRequest,
@@ -790,7 +790,7 @@ public sealed class AcmeCertificateOrchestrator
 
             foreach (PendingDnsChallengeItem ch in pending.Challenges)
             {
-                LogDiag($"対象ドメイン {ch.Domain} ({ch.RecordName}) の DNS-01 チャレンジ検証を CA へ通知します");
+                LogDiag($"対象ドメイン {ch.Domain} ({ch.RecordName}) の DNS-01 チャレンジ検証を CA へ通知します。");
                 await _acmeClient.TriggerChallengeAsync(dir, account, ch.ChallengeUrl, ct, LogDiag);
             }
 
@@ -826,7 +826,7 @@ public sealed class AcmeCertificateOrchestrator
                 progressReporter,
                 ct);
 
-            LogDiag("DNS-01 検証および証明書保存が完了しました");
+            LogDiag("DNS-01 検証および証明書保存が完了しました。");
             return AcmeOperationOutcome<AcmeOrderResponse>.Ok(
                 new AcmeOrderResponse(dto, [], "DNS-01 検証に成功し、証明書を発行しました。"));
         }
@@ -902,7 +902,7 @@ public sealed class AcmeCertificateOrchestrator
 
             if (!string.Equals(entity.Status, "PendingChallenge", StringComparison.OrdinalIgnoreCase))
             {
-                string msg = $"この証明書は認証待機状態ではありません（現在: {entity.Status}）。";
+                string msg = $"この証明書は認証待機状態ではありません。現在: {entity.Status}";
                 return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
                     StatusCodes.Status400BadRequest,
                     msg,
@@ -975,12 +975,12 @@ public sealed class AcmeCertificateOrchestrator
                 if (string.Equals(orderStatus, "ready", StringComparison.OrdinalIgnoreCase))
                 {
                     progressReporter?.ReportAttempt(1, primaryChallenge.Domain, "ready");
-                    LogDiag("CA 側オーダーが ready（全ドメイン認証完了）です。直ちに証明書を発行します。");
+                    LogDiag("CA 側オーダーが ready(全ドメイン認証完了)です。直ちに証明書を発行します。");
                     skipAuthzPolling = true;
                 }
                 else if (string.Equals(orderStatus, "valid", StringComparison.OrdinalIgnoreCase))
                 {
-                    const string alreadyDoneMsg = "この ACME オーダーは CA 側で既に発行完了（valid）済みですが、秘密鍵が未保存のため『更新/再取得』または新規取得を行ってください。";
+                    const string alreadyDoneMsg = "この ACME オーダーは CA 側で既に発行完了(valid)済みですが、秘密鍵が未保存のため『更新/再取得』または新規取得を行ってください。";
                     LogDiag(alreadyDoneMsg);
                     return AcmeOperationOutcome<AcmeOrderResponse>.Fail(
                         StatusCodes.Status400BadRequest,
@@ -1034,12 +1034,12 @@ public sealed class AcmeCertificateOrchestrator
                         string? challStatus = dnsChallenge?.Status;
                         if (string.IsNullOrWhiteSpace(challStatus) || string.Equals(challStatus, "pending", StringComparison.OrdinalIgnoreCase))
                         {
-                            LogDiag($"対象ドメイン {ch.Domain} ({ch.RecordName}) は未検証 (pending) のため CA へチャレンジ検証通知を送信します");
+                            LogDiag($"対象ドメイン {ch.Domain} ({ch.RecordName}) は未検証 (pending) のため CA へチャレンジ検証通知を送信します。");
                             await _acmeClient.TriggerChallengeAsync(dir, account, ch.ChallengeUrl, ct, LogDiag);
                         }
                         else
                         {
-                            LogDiag($"対象ドメイン {ch.Domain} は CA 側で既に検証進行中 (challenge.status={challStatus}) のためポーリングを継続します");
+                            LogDiag($"対象ドメイン {ch.Domain} は CA 側で既に検証進行中 (challenge.status={challStatus}) のためポーリングを継続します。");
                         }
                     }
                 }
@@ -1080,7 +1080,7 @@ public sealed class AcmeCertificateOrchestrator
                 progressReporter,
                 ct);
 
-            LogDiag("認証状況再確認および証明書の発行保存が完了しました");
+            LogDiag("認証状況再確認および証明書の発行保存が完了しました。");
             return AcmeOperationOutcome<AcmeOrderResponse>.Ok(
                 new AcmeOrderResponse(dto, [], "認証状況を再確認し、証明書の発行を完了しました。"));
         }
@@ -1411,16 +1411,16 @@ public sealed class AcmeCertificateOrchestrator
                 JinraiFtpdLogLevel.Notice,
                 "TLS",
                 fallbackSummaryParts.Count > 0
-                    ? $"ACME 証明書を失効 (Revoke) し自動フォールバックを実行しました（証明書='{entity.Name}', 理由={canonicalReason}, {string.Join(" / ", fallbackSummaryParts)}）。"
-                    : $"ACME 証明書を失効 (Revoke) しました（証明書='{entity.Name}', 理由={canonicalReason}）。");
+                    ? $"ACME 証明書を失効 (Revoke) し自動フォールバックを実行しました。証明書: '{entity.Name}', 理由: {canonicalReason}, {string.Join(" / ", fallbackSummaryParts)}"
+                    : $"ACME 証明書を失効 (Revoke) しました。証明書: '{entity.Name}', 理由: {canonicalReason}");
 
             CertificateDetailDto revokedDto = ToDetailDto(entity, _timeProvider.GetUtcNow());
             CertificateDetailDto? reissuedDto = null;
             IReadOnlyList<PendingDnsChallengeDto> pendingDns = [];
             string fallbackSuffix = fallbackSummaryParts.Count > 0
-                ? $"（自動フォールバック: {string.Join(" / ", fallbackSummaryParts)}）"
+                ? $"(自動フォールバック: {string.Join(" / ", fallbackSummaryParts)})"
                 : string.Empty;
-            string message = $"証明書を失効（理由: {canonicalReason}）しました。{fallbackSuffix}";
+            string message = $"証明書を失効(理由: {canonicalReason})しました。{fallbackSuffix}";
 
             if (req.ReissueAfterRevoke)
             {
@@ -1640,7 +1640,7 @@ public sealed class AcmeCertificateOrchestrator
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Notice,
                 "TLS",
-                $"ACME 証明書を更新（再取得）しました（証明書='{entity.Name}', 自動更新={isAutoRenew}）。");
+                $"ACME 証明書を更新(再取得)しました。証明書: '{entity.Name}', 自動更新: {isAutoRenew}");
 
             CertificateDetailDto updatedDto = ToDetailDto(entity, _timeProvider.GetUtcNow());
             return AcmeOperationOutcome<AcmeOrderResponse>.Ok(
@@ -1650,13 +1650,13 @@ public sealed class AcmeCertificateOrchestrator
         {
             LogDiag($"エラー発生: {ex.GetType().Name}: {ex.Message}");
             (int statusCode, AcmeOperationErrorResponse errDetails) = BuildStructuredAcmeFailure(
-                "ACME 証明書の更新（再取得）に失敗しました。",
+                "ACME 証明書の更新(再取得)に失敗しました。",
                 ex,
                 primaryDomain,
                 expectedTxtRecordName: null,
                 expectedTxtValue: null,
                 diagnosticLogs);
-            _telemetry?.AppendLog(JinraiFtpdLogLevel.Error, "TLS", $"ACME 証明書更新失敗（ID={certificateId}）: {errDetails.Message}");
+            _telemetry?.AppendLog(JinraiFtpdLogLevel.Error, "TLS", $"ACME 証明書更新失敗(ID={certificateId}): {errDetails.Message}");
             await TryRecordFailureAuditAsync(audit, actorId, sourceIp, auditAction, $"cert:{certificateId}", errDetails.Message, ct);
             return AcmeOperationOutcome<AcmeOrderResponse>.Fail(statusCode, errDetails.Message, errDetails);
         }
@@ -1881,7 +1881,7 @@ public sealed class AcmeCertificateOrchestrator
             fallbackMgmtId = fc.Entity.Id;
             fallbackMgmtName = fc.Entity.Name;
             managementCertSwitched = true;
-            summaryParts.Add($"FTPS/管理画面 HTTPS を '{fc.Entity.Name}' へ切り替えました");
+            summaryParts.Add($"FTPS/管理画面 HTTPS を '{fc.Entity.Name}' へ切り替えました。");
         }
         else if (fallbackFtps && fallbackMgmt && ftpsCandidate is null && mgmtCandidate is null)
         {
@@ -1891,7 +1891,7 @@ public sealed class AcmeCertificateOrchestrator
             fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
             fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
             managementCertSwitched = true;
-            summaryParts.Add($"FTPS/管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+            summaryParts.Add($"FTPS/管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました。");
         }
         else
         {
@@ -1903,7 +1903,7 @@ public sealed class AcmeCertificateOrchestrator
                     fallbackApplied = true;
                     fallbackFtpsId = ftpsChosen.Entity.Id;
                     fallbackFtpsName = ftpsChosen.Entity.Name;
-                    summaryParts.Add($"FTPS を '{ftpsChosen.Entity.Name}' へ切り替えました");
+                    summaryParts.Add($"FTPS を '{ftpsChosen.Entity.Name}' へ切り替えました。");
                 }
                 else
                 {
@@ -1911,7 +1911,7 @@ public sealed class AcmeCertificateOrchestrator
                     await UpdateTrackedSlotsForDefaultAsync(db, clearFtps: true, clearMgmt: false, ct);
                     fallbackApplied = true;
                     fallbackFtpsName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
-                    summaryParts.Add($"FTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                    summaryParts.Add($"FTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました。");
                 }
             }
 
@@ -1924,7 +1924,7 @@ public sealed class AcmeCertificateOrchestrator
                     fallbackMgmtId = mgmtChosen.Entity.Id;
                     fallbackMgmtName = mgmtChosen.Entity.Name;
                     managementCertSwitched = true;
-                    summaryParts.Add($"管理画面 HTTPS を '{mgmtChosen.Entity.Name}' へ切り替えました");
+                    summaryParts.Add($"管理画面 HTTPS を '{mgmtChosen.Entity.Name}' へ切り替えました。");
                 }
                 else
                 {
@@ -1933,7 +1933,7 @@ public sealed class AcmeCertificateOrchestrator
                     fallbackApplied = true;
                     fallbackMgmtName = TlsCertificateRuntimeService.DefaultSelfSignedDisplayName;
                     managementCertSwitched = true;
-                    summaryParts.Add($"管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました");
+                    summaryParts.Add($"管理画面 HTTPS を {TlsCertificateRuntimeService.DefaultSelfSignedDisplayName} へ切り替えました。");
                 }
             }
         }
@@ -2425,7 +2425,7 @@ public sealed class AcmeCertificateOrchestrator
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Warn,
                 "TLS",
-                $"HTTP-01 一時リスナー (port={port}) の起動に失敗しました（{ex.Message}）。リバースプロキシ転送（Kestrel）がある場合は継続します。");
+                $"HTTP-01 一時リスナー (port={port}) の起動に失敗しました: {ex.Message}。リバースプロキシ転送(Kestrel)がある場合は継続します。");
             return null;
         }
     }
@@ -2622,7 +2622,7 @@ public sealed class AcmeCertificateOrchestrator
                 Message: cryptoMsg,
                 Error: cryptoMsg,
                 AcmeErrorType: "local:cryptographic-error",
-                AcmeErrorDetail: "暗号化データの復号に失敗しました（詳細は伏せています）。",
+                AcmeErrorDetail: "暗号化データの復号に失敗しました。セキュリティ保護のため詳細は伏せています。",
                 TargetDomain: targetDomain,
                 ExpectedTxtRecordName: expectedTxtRecordName,
                 ExpectedTxtValue: expectedTxtValue,

@@ -287,8 +287,8 @@ function syncGlobalUpdateBanner(status) {
   banner.hidden = !show;
   if (show && textEl) {
     textEl.textContent = status.latestVersion
-      ? `新しいバージョン（v${status.latestVersion}）が利用可能です`
-      : '新しいバージョンが利用可能です';
+      ? `新しいバージョン (v${status.latestVersion}) が利用可能です。`
+      : '新しいバージョンが利用可能です。';
   }
 }
 
@@ -359,7 +359,7 @@ function buildManualUpdateCheckMessage(status, previousLastCheckedAtUtc) {
   }
   if (status.updateAvailable === true || status.status === 'UpdateAvailable') {
     return status.latestVersion
-      ? `新しいバージョン（v${status.latestVersion}）が利用可能です。`
+      ? `新しいバージョン (v${status.latestVersion}) が利用可能です。`
       : '新しいバージョンが利用可能です。';
   }
   const isCached = Boolean(
@@ -368,7 +368,7 @@ function buildManualUpdateCheckMessage(status, previousLastCheckedAtUtc) {
     && status.lastCheckedAtUtc === previousLastCheckedAtUtc
   );
   return isCached
-    ? '更新がありません。（キャッシュ済みの最新確認結果です）'
+    ? '更新がありません。(キャッシュ済みの最新確認結果です)'
     : '更新がありません。';
 }
 
@@ -436,10 +436,10 @@ function renderUpdateStatusCard() {
     if (isSuppressed && suppressionText) {
       if (st.isSkipped) {
         const verLabel = st.skippedVersion || st.latestVersion || '-';
-        suppressionText.textContent = `v${verLabel} をスキップ中です（さらに新しいバージョンが出ると再通知されます）`;
+        suppressionText.textContent = `v${verLabel} をスキップ中です(さらに新しいバージョンが出ると再通知されます)`;
       } else if (st.isSnoozed) {
         const untilLabel = st.snoozedUntilUtc ? formatDisplayDateTime(st.snoozedUntilUtc, 'datetime') : '-';
-        suppressionText.textContent = `${untilLabel} までスヌーズ中です（さらに新しいバージョンが出ると自動解除されます）`;
+        suppressionText.textContent = `${untilLabel} までスヌーズ中です(さらに新しいバージョンが出ると自動解除されます)`;
       }
     }
   }
@@ -455,7 +455,7 @@ function renderUpdateStatusCard() {
   if (hasUpdate) {
     if (relTitleEl) {
       const titleSuffix = st.releaseName ? ` (${st.releaseName})` : (st.latestVersion ? ` (v${st.latestVersion})` : '');
-      relTitleEl.textContent = `新しいバージョンが利用可能です${titleSuffix}`;
+      relTitleEl.textContent = `新しいバージョンが利用可能です。${titleSuffix}`;
     }
     if (relLinkEl) {
       relLinkEl.href = resolveSafeUpdateUrl(st.releaseUrl);
@@ -578,7 +578,7 @@ async function saveUpdateCheckSettings() {
     cachedUpdateStatus = r.data;
     showUpdateFeedback(
       enabled
-        ? `定期アップデート確認を有効にしました(間隔: ${r.data.checkIntervalHours} 時間ごと)。`
+        ? `定期アップデート確認を有効にしました。間隔: ${r.data.checkIntervalHours} 時間ごとです。`
         : '起動時・定期アップデート確認を無効にしました。');
   } catch (err) {
     showUpdateError(err?.message || 'アップデート確認設定の保存中に通信エラーが発生しました。');

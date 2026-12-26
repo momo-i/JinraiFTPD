@@ -114,7 +114,7 @@ public sealed partial class MainWindowViewModel
     public bool CanReloadCertificates => !IsCertificatesLoading;
 
     /// <summary>SCR-041 右上の「再読込」ボタンに表示するラベル（読込中は「読込中...」）を返します。</summary>
-    public string ReloadCertificatesButtonText => IsCertificatesLoading ? "読込中..." : "再読込";
+    public string ReloadCertificatesButtonText => IsCertificatesLoading ? "読込中..." : "再読み込み";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCertReloadFeedback))]
@@ -135,7 +135,7 @@ public sealed partial class MainWindowViewModel
     /// <summary>一覧更新フィードバック枠線色を取得します。</summary>
     public string CertReloadFeedbackBorderBrush => IsCertReloadFeedbackError ? "#EF4444" : "#22C55E";
     [ObservableProperty] private bool _hasNoCertificates;
-    [ObservableProperty] private string _certificatesEmptyMessage = "登録済み証明書はありません";
+    [ObservableProperty] private string _certificatesEmptyMessage = "登録済み証明書はありません。";
     [ObservableProperty] private bool _hasCertErrorDetails;
     [ObservableProperty] private string _certErrorDetailsText = string.Empty;
     [ObservableProperty] private bool _isCertErrorDetailsExpanded;
@@ -1045,7 +1045,7 @@ public sealed partial class MainWindowViewModel
 
         HasNoCertificates = CertificateRows.Count == 0;
         CertificatesEmptyMessage = HasNoCertificates
-            ? "登録済み証明書はありません(上段の規定自己署名証明書で稼働中)"
+            ? "登録済み証明書はありません(上段の既定自己署名証明書で稼働中)"
             : string.Empty;
     }
 
@@ -1063,7 +1063,7 @@ public sealed partial class MainWindowViewModel
         string sourceLabel = card is null
             ? "-"
             : card.IsFallbackSelfSigned
-                ? "自己署名 (規定)"
+                ? "自己署名 (既定)"
                 : card.SourceType == "Acme" ? "ACME" : "手動";
 
         if (isFtps)

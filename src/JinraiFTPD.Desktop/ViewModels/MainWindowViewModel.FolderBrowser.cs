@@ -309,7 +309,7 @@ public sealed partial class MainWindowViewModel
 
         IsFolderBrowserOpen = false;
         OperationFeedback = result.IsDuplicate
-            ? "すでに追加済みのパスです"
+            ? "すでに追加済みのパスです。"
             : $"物理パスを追加しました: {result.NormalizedAddedPath}";
     }
 

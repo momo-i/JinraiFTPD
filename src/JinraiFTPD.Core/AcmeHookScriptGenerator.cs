@@ -3,7 +3,7 @@
 // 機能概要   : SCR-041 無料証明書取得ウィザードの段階検証および外部フックスクリプト（Tera Term マクロ含む）生成ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Text;
@@ -667,8 +667,8 @@ public static class AcmeHookScriptGenerator
         [
             new AcmeHookGeneratedFile("acme-create.ps1", "Tera Term マクロ呼び出しラッパー (Create / PowerShell)", createPs1),
             new AcmeHookGeneratedFile("acme-cleanup.ps1", "Tera Term マクロ呼び出しラッパー (Cleanup / PowerShell)", cleanupPs1),
-            new AcmeHookGeneratedFile("acme-create.ttl", "別 Linux Web サーバ HTTP-01 配置用 Tera Term マクロ (.ttl)", createTtl.ToString()),
-            new AcmeHookGeneratedFile("acme-cleanup.ttl", "別 Linux Web サーバ HTTP-01 削除用 Tera Term マクロ (.ttl)", cleanupTtl.ToString()),
+            new AcmeHookGeneratedFile("acme-create.ttl", "別 Linux Web サーバー HTTP-01 配置用 Tera Term マクロ (.ttl)", createTtl.ToString()),
+            new AcmeHookGeneratedFile("acme-cleanup.ttl", "別 Linux Web サーバー HTTP-01 削除用 Tera Term マクロ (.ttl)", cleanupTtl.ToString()),
         ];
     }
 
@@ -714,8 +714,8 @@ public static class AcmeHookScriptGenerator
         [
             new AcmeHookGeneratedFile("acme-create.ps1", "Tera Term マクロ呼び出しラッパー (Create / PowerShell)", createPs1),
             new AcmeHookGeneratedFile("acme-cleanup.ps1", "Tera Term マクロ呼び出しラッパー (Cleanup / PowerShell)", cleanupPs1),
-            new AcmeHookGeneratedFile("acme-create.ttl", "別 Linux DNS サーバ nsupdate 追加用 Tera Term マクロ (.ttl)", createTtl.ToString()),
-            new AcmeHookGeneratedFile("acme-cleanup.ttl", "別 Linux DNS サーバ nsupdate 削除用 Tera Term マクロ (.ttl)", cleanupTtl.ToString()),
+            new AcmeHookGeneratedFile("acme-create.ttl", "別 Linux DNS サーバー nsupdate 追加用 Tera Term マクロ (.ttl)", createTtl.ToString()),
+            new AcmeHookGeneratedFile("acme-cleanup.ttl", "別 Linux DNS サーバー nsupdate 削除用 Tera Term マクロ (.ttl)", cleanupTtl.ToString()),
         ];
     }
 
@@ -830,7 +830,7 @@ public static class AcmeHookScriptGenerator
         {
             return hasPasswdFile
                 ? "セキュリティ注意: SSH パスワードは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスワードを登録し、スクリプトおよびパスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。"
-                : $"セキュリティ警告: SSH パスワードは自動埋め込みせず {PasswordPlaceholder} として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。";
+                : $"セキュリティ警告: SSH パスワードは自動埋め込みせず {PasswordPlaceholder} として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダーを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。";
         }
 
         if (isTeraTerm && hasPasswdFile)

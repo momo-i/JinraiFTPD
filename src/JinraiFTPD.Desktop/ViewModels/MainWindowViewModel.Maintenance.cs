@@ -522,7 +522,7 @@ public sealed partial class MainWindowViewModel
             GlobalMaintenanceBannerBorder = "#F59E0B";
             GlobalMaintenanceBannerForeground = "#FDE68A";
             GlobalMaintenanceBannerText = string.IsNullOrWhiteSpace(reason)
-                ? "サーバー再起動処理中: 進行中の FTP 転送完了後に構成を再読込して再起動します"
+                ? "サーバー再起動処理中: 進行中の FTP 転送完了後に構成を再読み込みして再起動します。"
                 : $"サーバー再起動処理中: 進行中の FTP 転送完了後に再起動します(理由: {reason})";
         }
         else if (isShuttingDown)
@@ -531,7 +531,7 @@ public sealed partial class MainWindowViewModel
             GlobalMaintenanceBannerBorder = "#EF4444";
             GlobalMaintenanceBannerForeground = "#FECACA";
             GlobalMaintenanceBannerText = string.IsNullOrWhiteSpace(reason)
-                ? "サーバー停止処理中: 進行中の FTP 転送完了後にサーバーを終了します"
+                ? "サーバー停止処理中: 進行中の FTP 転送完了後にサーバーを終了します。"
                 : $"サーバー停止処理中: 進行中の FTP 転送完了後に終了します(理由: {reason})";
         }
         else
@@ -540,7 +540,7 @@ public sealed partial class MainWindowViewModel
             GlobalMaintenanceBannerBorder = "#F59E0B";
             GlobalMaintenanceBannerForeground = "#FDE68A";
             GlobalMaintenanceBannerText = string.IsNullOrWhiteSpace(reason)
-                ? "メンテナンスモード稼働中: 新規 FTP 接続を停止しています"
+                ? "メンテナンスモード稼働中: 新規 FTP 接続を停止しています。"
                 : $"メンテナンスモード稼働中: 新規 FTP 接続を停止しています(理由: {reason})";
         }
 

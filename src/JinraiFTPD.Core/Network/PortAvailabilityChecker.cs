@@ -97,8 +97,8 @@ public sealed class TcpPortAvailabilityChecker : IPortAvailabilityChecker
         {
             string reason = ex.SocketErrorCode switch
             {
-                SocketError.AddressAlreadyInUse => "他のプロセスによってすでに使用されています",
-                SocketError.AccessDenied => "OS 予約ポート(Hyper-V / WSL2 除外範囲等)または権限不足によりバインドできません",
+                SocketError.AddressAlreadyInUse => "他のプロセスによってすでに使用されています。",
+                SocketError.AccessDenied => "OS 予約ポート(Hyper-V / WSL2 除外範囲等)または権限不足によりバインドできません。",
                 _ => ex.Message,
             };
             return new PortCheckResult(port, false, reason);

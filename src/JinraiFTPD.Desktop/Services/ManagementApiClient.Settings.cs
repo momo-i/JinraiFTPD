@@ -180,7 +180,7 @@ public sealed partial class ManagementApiClient
         SendNotificationTestAsync(
             "/api/v1/settings/notifications/test-webhook",
             new { webhookType, webhookUrl },
-            "Webhook テスト送信に失敗しました",
+            "Webhook テスト送信に失敗しました。",
             "Webhook テスト通知を送信しました。",
             ct);
 
@@ -208,7 +208,7 @@ public sealed partial class ManagementApiClient
                 fromAddress,
                 toAddresses,
             },
-            "メールテスト送信に失敗しました",
+            "メールテスト送信に失敗しました。",
             "テストメールを送信しました。",
             ct);
 

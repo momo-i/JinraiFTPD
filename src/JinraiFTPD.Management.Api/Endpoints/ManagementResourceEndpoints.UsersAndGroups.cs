@@ -64,7 +64,7 @@ public static partial class ManagementResourceEndpoints
             }
 
             if (string.IsNullOrEmpty(req.Password))
-                return Results.BadRequest(new { error = "新規作成時はパスワード（8文字以上）が必須です。" });
+                return Results.BadRequest(new { error = "新規作成時はパスワード(8文字以上)が必須です。" });
 
             string username = InputSanitizer.TrimText(req.Username);
             if (await db.FtpUsers.AsNoTracking().AnyAsync(u => u.Username == username, ct))
@@ -341,7 +341,7 @@ public static partial class ManagementResourceEndpoints
             await db.SaveChangesAsync(ct);
 
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
-            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"管理者 '{target.Username}' のアカウントロックを解除しました（操作者={GetActorId(http)}）。");
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"管理者 '{target.Username}' のアカウントロックを解除しました。操作者: {GetActorId(http)}");
 
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
@@ -373,7 +373,7 @@ public static partial class ManagementResourceEndpoints
             await db.SaveChangesAsync(ct);
 
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
-            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"FTP ユーザー '{target.Username}' のアカウントロックを解除しました（操作者={GetActorId(http)}）。");
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"FTP ユーザー '{target.Username}' のアカウントロックを解除しました。操作者: {GetActorId(http)}");
 
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),

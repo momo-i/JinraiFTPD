@@ -868,7 +868,7 @@ public sealed class ModuleManagementApiAndDesktopTests
         roRow.EditToggleButtonText.Should().Be("設定詳細を閉じる");
 
         // 初期配色: FailClose=赤(#EF4444)、FailOpen=緑(#22C55E)
-        roRow.SelectedClamAvFailurePolicyOption!.Label.Should().Be("アップロードを拒否（安全側）");
+        roRow.SelectedClamAvFailurePolicyOption!.Label.Should().Be("アップロードを拒否(安全側)");
         roRow.IsClamAvFailurePolicyDeny.Should().BeTrue();
         roRow.ClamAvFailurePolicyBadgeText.Should().Be("拒否");
         roRow.ClamAvFailurePolicyBadgeBorder.Should().Be("#EF4444");

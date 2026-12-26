@@ -671,7 +671,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
                 return $"目安: 約 {mib:F2} MiB";
             }
 
-            return "1 以上のバイト数を入力してください";
+            return "1 以上のバイト数を入力してください。";
         }
     }
 
@@ -686,7 +686,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
                 return $"目安: 約 {mib:F2} MiB (最小 5 MiB = 5242880 バイト以上)";
             }
 
-            return "S3 仕様により最小 5 MiB (5242880 バイト)以上が必要です";
+            return "S3 仕様により最小 5 MiB (5242880 バイト) 以上が必要です。";
         }
     }
 
@@ -751,7 +751,7 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
                 return $"目安: 約 {mib:F2} MiB";
             }
 
-            return "1 以上のバイト数を入力してください";
+            return "1 以上のバイト数を入力してください。";
         }
     }
 

@@ -262,7 +262,7 @@ public sealed partial class MainWindowViewModel
             RetentionCheckIntervalMinutes = saved.CheckIntervalMinutes;
             RetentionMaxFilesPerRun = saved.MaxFilesPerRun;
             RetentionFeedbackMessage = saved.SchedulerEnabled
-                ? $"定期アーカイブ設定を保存しました ({saved.CheckIntervalMinutes} 分間隔 / 上限 {saved.MaxFilesPerRun} 件)。削除ポリシーは常に手動のみです。"
+                ? $"定期アーカイブ設定を保存しました。{saved.CheckIntervalMinutes} 分間隔・上限 {saved.MaxFilesPerRun} 件で実行されます。削除ポリシーは常に手動のみです。"
                 : "定期アーカイブ設定を無効として保存しました。";
         }
         finally
@@ -461,7 +461,7 @@ public sealed partial class MainWindowViewModel
                 return;
             }
 
-            RetentionFeedbackMessage = $"有効なアーカイブポリシーを一括実行しました ({results.Count} 件評価 / 削除ポリシーは常に対象外)。";
+            RetentionFeedbackMessage = $"有効なアーカイブポリシーを一括実行しました。{results.Count} 件を評価しました。削除ポリシーは常に対象外です。";
             await LoadRetentionDataAsync();
         }
         finally

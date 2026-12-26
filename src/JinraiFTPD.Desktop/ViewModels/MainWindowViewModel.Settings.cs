@@ -211,7 +211,7 @@ public sealed partial class MainWindowViewModel
     public sealed record SessionTimeoutOption(int? Seconds, string Label);
     public IReadOnlyList<SessionTimeoutOption> SessionTimeoutOptions { get; } =
     [
-        new(0, "無限 (0秒 / 規定)"),
+        new(0, "無限 (0秒 / 既定)"),
         new(30, "30秒"),
         new(60, "1分"),
         new(300, "5分"),
@@ -697,7 +697,7 @@ public sealed partial class MainWindowViewModel
             {
                 SettingIpv6BindError = string.IsNullOrEmpty(SettingIpv6BindError) ? part : $"{SettingIpv6BindError} / {part}";
             }
-            else if (part.Contains("ネットワークインターフェースに存在しません", StringComparison.Ordinal))
+            else if (part.Contains("ネットワークインターフェースに存在しません。", StringComparison.Ordinal))
             {
                 if (IsIpv4ModeCustom && !string.IsNullOrWhiteSpace(SettingIpv4CustomAddress) && part.Contains(SettingIpv4CustomAddress.Trim(), StringComparison.Ordinal))
                 {

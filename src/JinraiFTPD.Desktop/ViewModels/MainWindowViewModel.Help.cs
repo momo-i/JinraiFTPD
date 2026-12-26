@@ -52,7 +52,7 @@ public sealed partial class MainWindowViewModel
             "FTP ユーザー・グループ・Union VFS マウント & ACL",
             "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3日間一時アカウント、ロック解除もここから操作します。"),
         new(
-            "ストレージ管理(Quota・一時ファイル手動 GC)",
+            "ストレージ管理(クォータ・一時ファイル手動 GC)",
             "対象ユーザー/グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット(100 MB〜100 GB)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
         new(
             "サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)",
@@ -348,7 +348,7 @@ public sealed partial class MainWindowViewModel
         if (status.UpdateAvailable || status.Status == UpdateCheckStatuses.UpdateAvailable)
         {
             return !string.IsNullOrWhiteSpace(status.LatestVersion)
-                ? $"新しいバージョン（v{status.LatestVersion}）が利用可能です。"
+                ? $"新しいバージョン (v{status.LatestVersion}) が利用可能です。"
                 : "新しいバージョンが利用可能です。";
         }
 
@@ -356,7 +356,7 @@ public sealed partial class MainWindowViewModel
             && status.LastCheckedAtUtc.HasValue
             && previousLastCheckedAtUtc.Value == status.LastCheckedAtUtc.Value;
         return isCached
-            ? "更新がありません。（キャッシュ済みの最新確認結果です）"
+            ? "更新がありません。(キャッシュ済みの最新確認結果です)"
             : "更新がありません。";
     }
 
@@ -384,7 +384,7 @@ public sealed partial class MainWindowViewModel
 
             ApplyUpdateStatus(status);
             UpdateFeedbackMessage = status.Enabled
-                ? $"定期アップデート確認を有効にしました(間隔: {status.CheckIntervalHours} 時間ごと)。"
+                ? $"定期アップデート確認を有効にしました。間隔: {status.CheckIntervalHours} 時間ごとです。"
                 : "起動時・定期アップデート確認を無効にしました。";
             OperationFeedback = UpdateFeedbackMessage;
         }
@@ -605,20 +605,20 @@ public sealed partial class MainWindowViewModel
         }
 
         UpdateBannerText = !string.IsNullOrWhiteSpace(status.LatestVersion)
-            ? $"新しいバージョン（v{status.LatestVersion}）が利用可能です"
-            : "新しいバージョンが利用可能です";
+            ? $"新しいバージョン (v{status.LatestVersion}) が利用可能です。"
+            : "新しいバージョンが利用可能です。";
 
         if (status.IsSkipped)
         {
             string skipVer = status.SkippedVersion ?? status.LatestVersion ?? "-";
-            UpdateSuppressionStatusText = $"v{skipVer} をスキップ中です（さらに新しいバージョンが出ると再通知されます）";
+            UpdateSuppressionStatusText = $"v{skipVer} をスキップ中です(さらに新しいバージョンが出ると再通知されます)";
         }
         else if (status.IsSnoozed)
         {
             string untilStr = status.SnoozedUntilUtc.HasValue
                 ? FormatUiDateTime(status.SnoozedUntilUtc.Value, "yyyy/MM/dd HH:mm")
                 : "-";
-            UpdateSuppressionStatusText = $"{untilStr} までスヌーズ中です（さらに新しいバージョンが出ると自動解除されます）";
+            UpdateSuppressionStatusText = $"{untilStr} までスヌーズ中です(さらに新しいバージョンが出ると自動解除されます)";
         }
         else
         {

@@ -340,7 +340,7 @@ public sealed partial class MainWindowViewModel
 
         ApplyPagedAuditResponse(result);
         OperationFeedback = AuditTotalCount == 0
-            ? "指定された期間・条件に一致する監査ログはありません"
+            ? "指定された期間・条件に一致する監査ログはありません。"
             : $"監査ログを読み込みました。{AuditPaginationSummaryText}です。";
     });
 

@@ -198,7 +198,7 @@ public static class AuthEndpoints
             }
             else if (policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(admin.IsLocked, admin.LockedUntil, now))
             {
-                RecordAdminLockWarnAndTelemetry(http, $"アカウントロックによる拒否（ユーザー名={admin.Username}, IP={clientIp}）");
+                RecordAdminLockWarnAndTelemetry(http, $"アカウントロックによる拒否(ユーザー名={admin.Username}, IP={clientIp})");
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "Admin", admin.Id.ToString("D"), clientIp,
                     "ADMIN_LOGIN_LOCKED", $"admin:{admin.Username}", "Denied", "{}"), ct);
@@ -216,7 +216,7 @@ public static class AuthEndpoints
                         admin.IsLocked = true;
                         admin.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.AdminLockoutDurationHours);
                         await db.SaveChangesAsync(ct);
-                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました（ユーザー名={admin.Username}, 失敗回数={admin.FailedLoginCount}, IP={clientIp}）");
+                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました(ユーザー名={admin.Username}, 失敗回数={admin.FailedLoginCount}, IP={clientIp})");
                         await audit.RecordAsync(new AuditLogEntryInput(
                             "Admin", admin.Id.ToString("D"), clientIp,
                             "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
@@ -333,7 +333,7 @@ public static class AuthEndpoints
             else if (admin is not null && policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(admin.IsLocked, admin.LockedUntil, now))
             {
                 sessions.TryConsumeMfaChallenge(req.MfaToken, out _);
-                RecordAdminLockWarnAndTelemetry(http, $"MFA アカウントロックによる拒否（ユーザー名={admin.Username}, IP={clientIp}）");
+                RecordAdminLockWarnAndTelemetry(http, $"MFA アカウントロックによる拒否(ユーザー名={admin.Username}, IP={clientIp})");
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "Admin", admin.Id.ToString("D"), clientIp,
                     "ADMIN_LOGIN_LOCKED", $"admin:{admin.Username}", "Denied", "{\"stage\":\"MFA\"}"), ct);
@@ -376,7 +376,7 @@ public static class AuthEndpoints
                         admin.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.AdminLockoutDurationHours);
                         await db.SaveChangesAsync(ct);
                         sessions.TryConsumeMfaChallenge(req.MfaToken, out _);
-                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました（MFA失敗, ユーザー名={admin.Username}, 失敗回数={admin.FailedLoginCount}, IP={clientIp}）");
+                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました(MFA失敗, ユーザー名={admin.Username}, 失敗回数={admin.FailedLoginCount}, IP={clientIp})");
                         await audit.RecordAsync(new AuditLogEntryInput(
                             "Admin", admin.Id.ToString("D"), clientIp,
                             "ADMIN_LOCKOUT", $"admin:{admin.Username}", "Locked",
@@ -554,7 +554,7 @@ public static class AuthEndpoints
                 }
 
                 return Results.Json(
-                    new { error = "セッションが終了しました（タイムアウト、強制ログアウト、またはサーバー再起動）。" },
+                    new { error = "セッションが終了しました。タイムアウト、強制ログアウト、またはサーバー再起動が行われました。" },
                     statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -1195,7 +1195,7 @@ public static class AuthEndpoints
                         matchedAdmin.IsLocked = true;
                         matchedAdmin.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.AdminLockoutDurationHours);
                         await db.SaveChangesAsync(ct);
-                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました（パスキー失敗, ユーザー名={matchedAdmin.Username}, 失敗回数={matchedAdmin.FailedLoginCount}, IP={clientIp}）");
+                        RecordAdminLockWarnAndTelemetry(http, $"管理者アカウントをロックしました(パスキー失敗, ユーザー名={matchedAdmin.Username}, 失敗回数={matchedAdmin.FailedLoginCount}, IP={clientIp})");
                         await audit.RecordAsync(new AuditLogEntryInput(
                             "Admin", matchedAdmin.Id.ToString("D"), clientIp,
                             "ADMIN_LOCKOUT", $"admin:{matchedAdmin.Username}", "Locked",
@@ -1251,7 +1251,7 @@ public static class AuthEndpoints
             }
             else if (policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(matchedAdmin.IsLocked, matchedAdmin.LockedUntil, now))
             {
-                RecordAdminLockWarnAndTelemetry(http, $"パスキーアカウントロックによる拒否（ユーザー名={matchedAdmin.Username}, IP={clientIp}）");
+                RecordAdminLockWarnAndTelemetry(http, $"パスキーアカウントロックによる拒否(ユーザー名={matchedAdmin.Username}, IP={clientIp})");
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "Admin", matchedAdmin.Id.ToString("D"), clientIp,
                     "ADMIN_LOGIN_LOCKED", $"admin:{matchedAdmin.Username}", "Denied",

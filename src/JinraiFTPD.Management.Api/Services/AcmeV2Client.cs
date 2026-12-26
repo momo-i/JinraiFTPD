@@ -603,7 +603,7 @@ public sealed class AcmeV2Client
                 if (now >= deadline)
                 {
                     diagnosticLog?.Invoke($"Authorization 検証ポーリングが {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました (domain={authzDomain ?? "-"}, lastStatus={status})");
-                    throw new TimeoutException($"ACME ドメイン所有権の検証待機が {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました（最終ステータス: {status}）。ZeroSSL 等の CA 側で検証に時間がかかっている場合があります。");
+                    throw new TimeoutException($"ACME ドメイン所有権の検証待機が {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました。最終ステータス: {status}。ZeroSSL 等の CA 側で検証に時間がかかっている場合があります。");
                 }
 
                 TimeSpan delay = pollInterval ?? (now - startedAt < TimeSpan.FromSeconds(30)
@@ -730,7 +730,7 @@ public sealed class AcmeV2Client
 
             if (DateTimeOffset.UtcNow >= deadline)
             {
-                diagnosticLog?.Invoke($"Order 完了待機が {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました");
+                diagnosticLog?.Invoke($"Order 完了待機が {effectiveTimeout.TotalSeconds:0} 秒でタイムアウトしました。");
                 throw new TimeoutException("ACME 証明書ダウンロード URL の発行待機がタイムアウトしました。");
             }
 
@@ -749,7 +749,7 @@ public sealed class AcmeV2Client
             currentOrderJson = pollRes.Body;
         }
 
-        diagnosticLog?.Invoke("発行済み証明書チェーンをダウンロードします");
+        diagnosticLog?.Invoke("発行済み証明書チェーンをダウンロードします。");
         AcmeHttpResult dlRes = await SendSignedAsync(
             directory,
             certificateUrl,
@@ -771,7 +771,7 @@ public sealed class AcmeV2Client
                 errDetail ?? ExtractAcmeError(dlRes.Body));
         }
 
-        diagnosticLog?.Invoke("証明書チェーン PEM のダウンロードが完了しました");
+        diagnosticLog?.Invoke("証明書チェーン PEM のダウンロードが完了しました。");
         return (dlRes.Body.Trim(), privateKeyPem);
     }
 

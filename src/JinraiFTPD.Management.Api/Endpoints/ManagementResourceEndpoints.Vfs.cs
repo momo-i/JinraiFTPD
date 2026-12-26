@@ -535,7 +535,7 @@ public static partial class ManagementResourceEndpoints
 
             QuotaEntity? entity = await db.Quotas.FirstOrDefaultAsync(q => q.Id == id, ct);
             if (entity is null)
-                return Results.NotFound(new { error = "指定された Quota 設定が見つかりません。" });
+                return Results.NotFound(new { error = "指定されたクォータ設定が見つかりません。" });
 
             string target = $"{entity.PrincipalType}:{entity.PrincipalId}";
             db.Quotas.Remove(entity);

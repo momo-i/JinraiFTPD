@@ -3,7 +3,7 @@
  * @description 監査ログ閲覧/ページング/ハッシュ検証・自動 IP ブロック管理・ログファイルエクスポート/ダウンロード
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 let cachedAudits = [];
@@ -316,7 +316,7 @@ function renderAuditsView() {
   updateAuditPaginationUi();
 
   if (cachedAudits.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="muted">指定された期間・条件に一致する監査ログはありません</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">指定された期間・条件に一致する監査ログはありません。</td></tr>';
     return;
   }
 
@@ -436,7 +436,7 @@ async function verifyAudit() {
   if (!r.ok || !r.data) {
     card.style.borderColor = '#ef4444';
     card.style.background = 'rgba(127,29,29,0.25)';
-    statusEl.textContent = '⚠ 整合性検証の実行に失敗しました';
+    statusEl.textContent = '⚠ 整合性検証の実行に失敗しました。';
     statusEl.style.color = '#fecaca';
     metaEl.textContent = '';
     detailEl.textContent = extractApiError(r);
@@ -458,7 +458,7 @@ async function verifyAudit() {
   } else {
     card.style.borderColor = '#ef4444';
     card.style.background = 'rgba(127,29,29,0.32)';
-    statusEl.textContent = '⚠ ハッシュチェーン不整合(改ざんの可能性)を検出しました';
+    statusEl.textContent = '⚠ ハッシュチェーン不整合(改ざんの可能性)を検出しました。';
     statusEl.style.color = '#fecaca';
     detailEl.innerHTML = `不整合レコード ID: <code>${esc(d.mismatchRecordId || '-')}</code><br />期待された直前ハッシュ: <code>${esc(d.expectedPrevHash || '-')}</code><br />記録されていた直前ハッシュ: <code>${esc(d.actualPrevHash || '-')}</code>`;
   }
@@ -532,7 +532,7 @@ function renderIpBlocksTable() {
   const tbody = document.getElementById('ipblock-tbody');
   if (!tbody) return;
   if (!Array.isArray(cachedIpBlocks) || cachedIpBlocks.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">現在ブロック中の IP アドレスはありません</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">現在ブロック中の IP アドレスはありません。</td></tr>';
     return;
   }
 
@@ -786,7 +786,7 @@ async function loadLogFiles(options = {}) {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '再読込';
+      btn.textContent = '再読み込み';
     }
   }
 }

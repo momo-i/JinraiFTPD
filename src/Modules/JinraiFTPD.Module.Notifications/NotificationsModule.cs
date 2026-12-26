@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD 公式リファレンスモジュール（カスタム Webhook 通知）の IJinraiModule エントリポイント
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Globalization;
@@ -51,7 +51,7 @@ public sealed class NotificationsModule : IJinraiModule
             Name: "カスタム Webhook 通知",
             Version: ResolveAssemblyVersion(),
             Category: "Notification",
-            Description: "FTP イベント（ログイン・アップロード・削除・マルウェア検知）発生時に、外部 HTTP(S) エンドポイントへカスタム JSON Webhook（HMAC-SHA256 署名対応）を送信します。",
+            Description: "FTP イベント(ログイン・アップロード・削除・マルウェア検知)発生時に、外部 HTTP(S) エンドポイントへカスタム JSON Webhook(HMAC-SHA256 署名対応)を送信します。",
             DefaultEnabled: false);
     }
 

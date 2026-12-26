@@ -344,7 +344,7 @@ public sealed class BackupRestoreService(
             $"preRestore={preRestoreFileName}",
             ct);
 
-        string summaryMsg = $"リストアが完了しました(復元カテゴリ: {selected.Count} 件 / 事前自動退避: {preRestoreFileName})";
+        string summaryMsg = $"リストアが完了しました(リストアカテゴリ: {selected.Count} 件 / 事前自動退避: {preRestoreFileName})";
         return new AdminOperationResult<BackupRestoreResponse>(
             StatusCodes.Status200OK,
             new BackupRestoreResponse(
@@ -1153,7 +1153,7 @@ public sealed class BackupRestoreService(
                 : BackupCategoryIds.All.Where(availableCategories.Contains).ToArray();
             if (all.Count == 0)
             {
-                errors.Add("バックアップファイルに復元可能なカテゴリが含まれていません。");
+                errors.Add("バックアップファイルにリストア可能なカテゴリが含まれていません。");
                 return null;
             }
             return all;

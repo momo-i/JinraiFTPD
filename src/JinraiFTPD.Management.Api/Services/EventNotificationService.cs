@@ -147,7 +147,7 @@ public sealed class EventNotificationService(
             EventType: NotificationEventType.Test,
             Severity: NotificationSeverity.Info,
             Title: "テスト通知(Webhook)",
-            Message: $"JinraiFTPD 管理画面からの Webhook テスト送信です(時刻: {timeProvider.GetUtcNow():yyyy-MM-dd HH:mm:ss} UTC)。",
+            Message: $"JinraiFTPD 管理画面からの Webhook テスト送信です。時刻: {timeProvider.GetUtcNow():yyyy-MM-dd HH:mm:ss} UTC",
             TimestampUtc: timeProvider.GetUtcNow(),
             ServerName: string.IsNullOrWhiteSpace(serverName) ? "JinraiFTPD" : serverName.Trim());
 

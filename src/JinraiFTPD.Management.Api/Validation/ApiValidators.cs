@@ -219,7 +219,7 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
         RuleFor(x => x.ManagementBindAddresses)
             .Must(list => list is null || (list.Count > 0 && list.All(ip => !string.IsNullOrWhiteSpace(ip) && !InputSanitizer.ContainsControlCharacters(ip) && IPAddress.TryParse(ip.Trim(), out _))))
-            .WithMessage("管理画面待受アドレス (managementBindAddresses) には 1 件以上の有効な IPv4 または IPv6 アドレス（0.0.0.0 / :: 含む）を指定してください。");
+            .WithMessage("管理画面待受アドレス (managementBindAddresses) には 1 件以上の有効な IPv4 または IPv6 アドレス(0.0.0.0 / :: 含む)を指定してください。");
 
         RuleFor(x => x.PasvPortMin).InclusiveBetween(1024, 65_535);
         RuleFor(x => x.PasvPortMax).InclusiveBetween(1024, 65_535);
@@ -259,7 +259,7 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
                 return ServerBindSettingsHelper.TryParseStrictIpv4(v, out _);
             })
-            .WithMessage("IPv4 カスタム待受 IP (ipv4CustomAddress) には有効な IPv4 アドレスを指定してください（IPv6 アドレスは指定できません）。")
+            .WithMessage("IPv4 カスタム待受 IP (ipv4CustomAddress) には有効な IPv4 アドレスを指定してください。IPv6 アドレスは指定できません。")
             .Must((req, v) =>
             {
                 string family = BindIpFamilies.Normalize(req.BindIpFamily);
@@ -292,7 +292,7 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
                 return ServerBindSettingsHelper.TryParseStrictIpv6(v, out _, out _);
             })
-            .WithMessage("IPv6 カスタム待受 IP (ipv6CustomAddress) には有効な IPv6 アドレスを指定してください（IPv4 アドレスは指定できません）。")
+            .WithMessage("IPv6 カスタム待受 IP (ipv6CustomAddress) には有効な IPv6 アドレスを指定してください。IPv4 アドレスは指定できません。")
             .Must((req, v) =>
             {
                 string family = BindIpFamilies.Normalize(req.BindIpFamily);
@@ -365,7 +365,7 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
         RuleFor(x => x.AdminSessionTimeoutSeconds)
             .Must(v => v == 0 || v is >= 30 and <= 31_536_000)
-            .WithMessage("管理画面セッションタイムアウト (adminSessionTimeoutSeconds) は 0（無限）または 30〜31536000 秒で指定してください。");
+            .WithMessage("管理画面セッションタイムアウト (adminSessionTimeoutSeconds) は 0(無限)または 30〜31536000 秒で指定してください。");
 
         RuleFor(x => x.ManagementAllowedClients)
             .Must(list => list is null || list.All(ManagementAccessControlService.IsValidAllowedClientEntry))
@@ -385,7 +385,7 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
         RuleFor(x => x.AdminLockoutDurationHours)
             .Must(v => !v.HasValue || v.Value is >= 0 and <= 87_600)
-            .WithMessage("管理画面アカウントロック時間 (adminLockoutDurationHours) は 0（無期限）〜87600 時間で指定してください。");
+            .WithMessage("管理画面アカウントロック時間 (adminLockoutDurationHours) は 0(無期限)〜87600 時間で指定してください。");
 
         RuleFor(x => x.FtpMaxFailedAttempts)
             .Must(v => !v.HasValue || v.Value is >= 1 and <= 1000)
@@ -393,7 +393,7 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
 
         RuleFor(x => x.FtpLockoutDurationHours)
             .Must(v => !v.HasValue || v.Value is >= 0 and <= 87_600)
-            .WithMessage("FTPS アカウントロック時間 (ftpLockoutDurationHours) は 0（無期限）〜87600 時間で指定してください。");
+            .WithMessage("FTPS アカウントロック時間 (ftpLockoutDurationHours) は 0(無期限)〜87600 時間で指定してください。");
 
         RuleFor(x => x.AdminConcurrentSessionPolicy)
             .Must(v => string.IsNullOrWhiteSpace(v) || AdminConcurrentSessionPolicies.IsValid(v))

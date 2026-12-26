@@ -605,20 +605,20 @@ public sealed partial class MainWindowViewModel
                 DashboardInspectorRows.Add(new("接続元 IP", c.ClientIp));
                 DashboardInspectorRows.Add(new("ドメイン", string.IsNullOrWhiteSpace(c.DomainName) ? "N/A" : c.DomainName));
                 DashboardInspectorRows.Add(new("コメント", string.IsNullOrWhiteSpace(c.Memo) ? "NOT SET" : c.Memo));
-                DashboardInspectorRows.Add(new("今のバーチャルディレクトリ", c.CurrentVirtualDirectory));
+                DashboardInspectorRows.Add(new("現在の仮想ディレクトリ", c.CurrentVirtualDirectory));
                 DashboardInspectorRows.Add(new("最後のダウンロードスピード", $"{c.LastDownloadSpeedKbps:F2} KB/s"));
                 DashboardInspectorRows.Add(new("最後のアップロードスピード", $"{c.LastUploadSpeedKbps:F2} KB/s"));
                 DashboardInspectorRows.Add(new("トータルダウンロード", FormatBytes(c.SessionDownloadBytes)));
                 DashboardInspectorRows.Add(new("トータルアップロード", FormatBytes(c.SessionUploadBytes)));
-                DashboardInspectorRows.Add(new("トランスファー", c.TransferDisplay));
+                DashboardInspectorRows.Add(new("転送状況", c.TransferDisplay));
                 DashboardInspectorRows.Add(new("クライアントタイプ", string.IsNullOrWhiteSpace(c.ClientType) ? "Unknown" : c.ClientType));
-                DashboardInspectorRows.Add(new("リアルタイムの速度", $"{c.RealtimeSpeedKbps:F2} KB/s"));
+                DashboardInspectorRows.Add(new("現在の転送速度", $"{c.RealtimeSpeedKbps:F2} KB/s"));
                 DashboardInspectorRows.Add(new("転送残り時間", string.IsNullOrWhiteSpace(c.EstimatedRemainingDisplay) ? "-" : c.EstimatedRemainingDisplay));
                 DashboardInspectorRows.Add(new("接続時間", c.ConnectedDurationDisplay));
                 DashboardInspectorRows.Add(new("無活動時間", c.IdleDurationDisplay));
                 DashboardInspectorRows.Add(new("レート", c.RateLimitDisplay));
-                DashboardInspectorRows.Add(new("ダウンロードされました", FormatBytes(c.UserDownloadedBytes)));
-                DashboardInspectorRows.Add(new("アップロードされました", FormatBytes(c.UserUploadedBytes)));
+                DashboardInspectorRows.Add(new("ダウンロード済み", FormatBytes(c.UserDownloadedBytes)));
+                DashboardInspectorRows.Add(new("アップロード済み", FormatBytes(c.UserUploadedBytes)));
                 DashboardInspectorRows.Add(new("レベル", c.UserLevel));
                 DashboardInspectorRows.Add(new("グループ", c.GroupNames));
                 return;
@@ -632,10 +632,10 @@ public sealed partial class MainWindowViewModel
         DashboardInspectorRows.Add(new("ポート", s.PortsDisplay));
         DashboardInspectorRows.Add(new("最大ユーザー", s.MaxUsers.ToString()));
         DashboardInspectorRows.Add(new("タイムアウト", $"{s.TimeoutSeconds} sec"));
-        DashboardInspectorRows.Add(new("スタートアップ時間", FormatUiDateTime(s.StartupTimeUtc, "yyyy/MM/dd HH:mm:ss")));
+        DashboardInspectorRows.Add(new("起動日時", FormatUiDateTime(s.StartupTimeUtc, "yyyy/MM/dd HH:mm:ss")));
         DashboardInspectorRows.Add(new("サーバー状態", s.ServerState));
-        DashboardInspectorRows.Add(new("アウトプット", FormatBytes(s.OutputBytesTotal)));
-        DashboardInspectorRows.Add(new("インプット", FormatBytes(s.InputBytesTotal)));
+        DashboardInspectorRows.Add(new("総送信量", FormatBytes(s.OutputBytesTotal)));
+        DashboardInspectorRows.Add(new("総受信量", FormatBytes(s.InputBytesTotal)));
     }
 
 

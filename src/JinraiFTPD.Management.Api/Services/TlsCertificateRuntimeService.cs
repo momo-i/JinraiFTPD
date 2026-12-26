@@ -178,7 +178,7 @@ public sealed class TlsCertificateRuntimeService
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Notice,
                 "TLS",
-                $"FTPS 用 TLS 証明書をファイルへ反映しました（証明書='{entity.Name}'）。");
+                $"FTPS 用 TLS 証明書をファイルへ反映しました。証明書: '{entity.Name}'");
         }
 
         if (applyMgmt)
@@ -191,7 +191,7 @@ public sealed class TlsCertificateRuntimeService
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Notice,
                 "TLS",
-                $"管理画面 HTTPS 用 TLS 証明書を更新しました（証明書='{entity.Name}'）。");
+                $"管理画面 HTTPS 用 TLS 証明書を更新しました。証明書: '{entity.Name}'");
         }
 
         if (_settingsNotifier is not null && _settingsNotifier.GetCurrentSnapshot() is { } current)

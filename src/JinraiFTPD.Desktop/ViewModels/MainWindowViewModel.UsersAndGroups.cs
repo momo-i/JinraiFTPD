@@ -3,7 +3,7 @@
 // 機能概要   : FTP ユーザー・グループ一覧表示・ソート・ステータス変更・ロック解除ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -70,7 +70,7 @@ public sealed partial class MainWindowViewModel
     public bool CanReloadUsers => !IsUsersLoading;
 
     /// <summary>SCR-020 の「再読込」ボタン表示文言を取得します。</summary>
-    public string UsersReloadButtonText => IsUsersLoading ? "読込中..." : "再読込";
+    public string UsersReloadButtonText => IsUsersLoading ? "読込中..." : "再読み込み";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasUsersError))]

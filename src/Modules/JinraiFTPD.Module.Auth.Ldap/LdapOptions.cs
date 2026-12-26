@@ -158,7 +158,7 @@ public sealed class LdapOptions
 
         return TryParseSecurityMode(SecurityMode, out LdapSecurityMode mode)
             ? mode
-            : throw new InvalidOperationException($"SecurityMode '{SecurityMode}' は無効です（Ldaps / StartTls / Plain のいずれかを指定してください）。");
+            : throw new InvalidOperationException($"SecurityMode '{SecurityMode}' は無効です。Ldaps / StartTls / Plain のいずれかを指定してください。");
     }
 
     /// <summary>
@@ -204,7 +204,7 @@ public sealed class LdapOptions
 
         return TryParseSearchScope(UserSearchScope, out LdapSearchScope scope)
             ? scope
-            : throw new InvalidOperationException($"UserSearchScope '{UserSearchScope}' は無効です（Subtree / OneLevel / Base のいずれかを指定してください）。");
+            : throw new InvalidOperationException($"UserSearchScope '{UserSearchScope}' は無効です。Subtree / OneLevel / Base のいずれかを指定してください。");
     }
 
     /// <summary>
@@ -299,7 +299,7 @@ public sealed class LdapOptions
             string filter = string.IsNullOrWhiteSpace(UserSearchFilter) ? DefaultUserFilter : UserSearchFilter;
             if (!filter.Contains("{username}", StringComparison.Ordinal))
             {
-                errors.Add("UserSearchFilter には {username} プレースホルダを含めてください。");
+                errors.Add("UserSearchFilter には {username} プレースホルダーを含めてください。");
             }
             else
             {
@@ -315,7 +315,7 @@ public sealed class LdapOptions
         }
         else if (!UserDnTemplate.Contains("{username}", StringComparison.Ordinal))
         {
-            errors.Add("UserDnTemplate には {username} プレースホルダを含めてください。");
+            errors.Add("UserDnTemplate には {username} プレースホルダーを含めてください。");
         }
 
         if (!TryParseSearchScope(UserSearchScope, out _))

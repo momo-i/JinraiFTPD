@@ -3,7 +3,7 @@
  * @description 共有状態変数・DOM/XSS ユーティリティ・API 通信基盤・ヘルスチェック・タイムゾーン・インライン通知ヘルパー
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 let accessToken = '';
@@ -266,10 +266,10 @@ async function runHealthCheck() {
  */
 async function retryHealthCheckNow() {
   const msgEl = document.getElementById('disconnect-overlay-msg');
-  if (msgEl) msgEl.textContent = 'サーバーへの再接続を確認しています…';
+  if (msgEl) msgEl.textContent = 'サーバーへの再接続を確認しています...';
   await runHealthCheck();
   if (!isServerConnected && msgEl) {
-    msgEl.textContent = 'サーバーとの接続が切断されました。再接続を待機しています…(3秒ごとに自動再試行)';
+    msgEl.textContent = 'サーバーとの接続が切断されました。再接続を待機しています...(3秒ごとに自動再試行)';
   }
 }
 

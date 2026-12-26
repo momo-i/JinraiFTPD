@@ -3,7 +3,7 @@
  * @description モジュール設定ビューア・共通ヘルプツールチップ・拒否/許可トーン表示・Webhook / ClamAV / S3 / LDAP 専用編集フォーム構築
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-22
+ * @updated 2026-12-26
  */
 
 const MODULE_HELP_POPOVER_ID = 'module-help-tooltip-popover';
@@ -20,54 +20,54 @@ const MODULE_FIELD_HELP = {
     url: { label: '通知先 Webhook URL', help: 'イベント通知を JSON POST で送信する先 URL です。本番環境では https:// を指定してください。' },
     secret: { label: '署名シークレット (任意)', help: 'リクエストの HMAC-SHA256 署名生成に使用する秘密鍵です。受信側で送信元を検証できます。' },
     events: { label: '通知イベント', help: 'Webhook 通知を送信する対象イベントを選択します。未選択時は通知が送られません。' },
-    timeout: { label: '送信タイムアウト (秒)', help: 'Webhook サーバーの応答を待つ最大秒数です(1〜60 秒、既定値: 5 秒)。' },
+    timeout: { label: '送信タイムアウト (秒)', help: 'Webhook サーバーの応答を待つ最大秒数です。1〜60 秒で指定でき、既定値は 5 秒です。' },
     allowHttp: { label: '平文 HTTP 接続を許可する (開発・検証用)', help: '開発・検証向けに暗号化なしの http:// URL を許可します。本番環境ではオフを推奨します。' },
     serverName: { label: '送信元サーバー名 (任意)', help: '通知本文に含めるサーバー識別名です。空欄の場合はサーバーの既定名が使用されます。' },
   },
   clamav: {
-    host: { label: '接続先ホスト', help: 'ClamAV (clamd) のホスト名または IP アドレスです(既定値: 127.0.0.1)。' },
-    port: { label: '接続先ポート', help: 'clamd の TCP 待受ポート番号です(1〜65535、既定値: 3310)。' },
+    host: { label: '接続先ホスト', help: 'ClamAV (clamd) のホスト名または IP アドレスです。既定値は 127.0.0.1 です。' },
+    port: { label: '接続先ポート', help: 'clamd の TCP 待受ポート番号です。1〜65535 で指定でき、既定値は 3310 です。' },
     unixSocket: { label: 'Unix ドメインソケットパス (任意)', help: 'Linux 環境で clamd とローカル通信する場合に指定します。指定時は TCP 接続より優先されます。' },
-    timeout: { label: '接続・スキャンタイムアウト (秒)', help: 'clamd との接続およびスキャン完了を待つ最大秒数です(1〜300 秒、既定値: 30 秒)。' },
-    failurePolicy: { label: 'スキャン障害時の動作', help: 'clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否（安全側）」を選択してください。' },
-    maxScanSize: { label: '最大スキャンサイズ (バイト)', help: 'ウイルススキャンを実行するファイルサイズ上限です(既定値: 26214400 バイト = 約 25 MiB)。' },
+    timeout: { label: '接続・スキャンタイムアウト (秒)', help: 'clamd との接続およびスキャン完了を待つ最大秒数です。1〜300 秒で指定でき、既定値は 30 秒です。' },
+    failurePolicy: { label: 'スキャン障害時の動作', help: 'clamd 停止・タイムアウト・エラー発生時の挙動を指定します。安全重視なら「アップロードを拒否(安全側)」を選択してください。' },
+    maxScanSize: { label: '最大スキャンサイズ (バイト)', help: 'ウイルススキャンを実行するファイルサイズ上限です。既定値は 26214400 バイト(約 25 MiB)です。' },
     maxScanSizePolicy: { label: '最大サイズ超過時の動作', help: '最大スキャンサイズを超えるファイルがアップロードされた際の挙動を指定します。スキャンせず通す場合は「スキャンをスキップして許可」を選択してください。' },
-    chunkSize: { label: '転送チャンクサイズ (バイト)', help: 'clamd へストリーミング送信する 1 回あたりのバイト数です(4096〜1048576、既定値: 65536)。' },
+    chunkSize: { label: '転送チャンクサイズ (バイト)', help: 'clamd へストリーミング送信する 1 回あたりのバイト数です。4096〜1048576 で指定でき、既定値は 65536 です。' },
   },
   s3: {
     endpoint: { label: '既定エンドポイント URL (任意)', help: 'MinIO や Wasabi 等の S3 互換ストレージ URL です。AWS S3 標準エンドポイント利用時は空欄にできます。' },
-    region: { label: '既定リージョン', help: 'AWS SigV4 署名で使用する既定リージョン名です(例: ap-northeast-1、既定値: us-east-1)。' },
+    region: { label: '既定リージョン', help: 'AWS SigV4 署名で使用する既定リージョン名です。既定値は us-east-1 です。例: ap-northeast-1。' },
     accessKey: { label: '既定アクセスキー ID (任意)', help: '各 S3 マウントで未指定時に使用されるアクセスキー ID です。マウントごとに個別設定することもできます。' },
     secretKey: { label: '既定シークレットアクセスキー (任意)', help: '各 S3 マウントで未指定時に使用されるシークレットキーです。保存時はマスク表示され、変更時のみ入力します。' },
     forcePathStyle: { label: '既定で Path-Style URL を使用する (MinIO 等向け)', help: 'endpoint/bucket 形式の URL を使用します。MinIO 等の自己ホスト型 S3 互換サービスではオンを推奨します。' },
-    timeout: { label: '通信タイムアウト (秒)', help: 'S3 API リクエスト 1 回あたりのタイムアウト秒数です(5〜600 秒、既定値: 60 秒)。' },
-    multipartThreshold: { label: 'マルチパート開始しきい値 (バイト)', help: 'このサイズを超えるアップロードでマルチパート転送を開始します(既定値: 16777216 バイト = 約 16 MiB)。' },
+    timeout: { label: '通信タイムアウト (秒)', help: 'S3 API リクエスト 1 回あたりのタイムアウト秒数です。5〜600 秒で指定でき、既定値は 60 秒です。' },
+    multipartThreshold: { label: 'マルチパート開始しきい値 (バイト)', help: 'このサイズを超えるアップロードでマルチパート転送を開始します。既定値は 16777216 バイト(約 16 MiB)です。' },
     multipartPartSize: { label: 'マルチパート分割サイズ (バイト・最小 5 MiB)', help: 'マルチパート転送の 1 パートあたりのサイズです。S3 仕様により最小 5 MiB (5242880 バイト) 以上を指定してください。' },
-    maxRenameObjects: { label: 'ディレクトリ移動の最大オブジェクト数', help: 'ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です(1〜100000、既定値: 1000)。' },
+    maxRenameObjects: { label: 'ディレクトリ移動の最大オブジェクト数', help: 'ディレクトリ名変更・移動時に一括コピー削除するオブジェクト数上限です。1〜100000 で指定でき、既定値は 1000 です。' },
   },
   ldap: {
-    host: { label: '接続先ホスト (必須)', help: 'LDAP / Active Directory サーバーのホスト名または IP アドレスです(例: ldap.example.com)。' },
+    host: { label: '接続先ホスト (必須)', help: 'LDAP / Active Directory サーバーのホスト名または IP アドレスです。例: ldap.example.com。' },
     securityMode: { label: '接続暗号化方式', help: '通信暗号化方式を選択します。通常は「LDAPS (推奨・既定ポート 636)」または「StartTLS」を選択してください。' },
-    port: { label: '接続先ポート', help: 'LDAP サーバーの TCP ポート番号です(既定値: LDAPS は 636、StartTLS / 平文は 389)。' },
+    port: { label: '接続先ポート', help: 'LDAP サーバーの TCP ポート番号です。既定値は LDAPS が 636、StartTLS / 平文が 389 です。' },
     allowUntrusted: { label: '自己署名・未検証の証明書を許可する', help: 'TLS 証明書検証をスキップします。検証環境以外での有効化は中間者攻撃のリスクがあるため非推奨です。' },
-    timeout: { label: '接続・検索タイムアウト (秒)', help: 'LDAP サーバーとの接続・バインド・検索を待つ最大秒数です(1〜120 秒、既定値: 10 秒)。' },
-    baseDn: { label: 'ベース DN (検索起点)', help: 'ユーザー検索を開始するディレクトリ DN です(例: dc=example,dc=com)。Search+Bind モードでは必須です。' },
+    timeout: { label: '接続・検索タイムアウト (秒)', help: 'LDAP サーバーとの接続・バインド・検索を待つ最大秒数です。1〜120 秒で指定でき、既定値は 10 秒です。' },
+    baseDn: { label: 'ベース DN (検索起点)', help: 'ユーザー検索を開始するディレクトリ DN です。Search+Bind モードでは必須です。例: dc=example,dc=com。' },
     bindDn: { label: 'バインド DN (任意・サービスアカウント)', help: 'ユーザー検索時に使用する参照専用アカウントの DN です。匿名検索や Direct Bind では空欄にできます。' },
     bindPassword: { label: 'バインドパスワード (任意)', help: 'バインド DN 用のパスワードです。保存時はマスク表示され、変更時のみ入力します。' },
     userDnTemplate: { label: 'ユーザー DN テンプレート (任意・Direct Bind 用)', help: '指定すると検索を省略し {username} を展開した DN で直接認証します。空欄時は Search+Bind モードになります。' },
     userSearchFilter: { label: 'ユーザー検索フィルター', help: 'ログイン名からユーザーを検索する LDAP フィルターです。{username} プレースホルダーを含めてください。' },
     userSearchScope: { label: 'ユーザー検索範囲', help: 'ベース DN からの検索対象階層を指定します。通常は「配下すべて」を選択します。' },
-    subjectAttr: { label: '外部ユーザー一意 ID 属性', help: 'ユーザーを永続識別する属性名です(OpenLDAP は entryUUID、AD は objectGUID が一般的)。' },
-    displayNameAttr: { label: '表示名属性', help: '管理画面や監査ログに表示するユーザー名の LDAP 属性名です(既定値: displayName)。' },
-    memberOfAttr: { label: '所属グループ参照属性', help: 'ユーザーエントリ上で所属グループ DN を保持する属性名です(既定値: memberOf)。' },
+    subjectAttr: { label: '外部ユーザー一意 ID 属性', help: 'ユーザーを永続識別する属性名です。OpenLDAP は entryUUID、AD は objectGUID が一般的です。' },
+    displayNameAttr: { label: '表示名属性', help: '管理画面や監査ログに表示するユーザー名の LDAP 属性名です。既定値は displayName です。' },
+    memberOfAttr: { label: '所属グループ参照属性', help: 'ユーザーエントリ上で所属グループ DN を保持する属性名です。既定値は memberOf です。' },
     groupSearchBase: { label: 'グループ検索ベース DN (任意)', help: 'グループを別途検索する場合の起点 DN です。空欄時はベース DN が使用されます。' },
-    groupSearchFilter: { label: 'グループ検索フィルター (任意)', help: 'memberOf が使えない環境でグループ検索に用いるフィルターです({userDn} 等を指定可能)。' },
-    groupNameAttr: { label: 'グループ名属性', help: 'グループエントリからグループ名を取り出す属性名です(既定値: cn)。' },
+    groupSearchFilter: { label: 'グループ検索フィルター (任意)', help: 'memberOf が使えない環境でグループ検索に用いるフィルターです。{userDn} 等を指定できます。' },
+    groupNameAttr: { label: 'グループ名属性', help: 'グループエントリからグループ名を取り出す属性名です。既定値は cn です。' },
     groupMapping: { label: 'グループマッピング (任意)', help: '1 行 1 件で「外部グループ名または DN => JinraiFTPD グループ名」形式で対応付けます。' },
     defaultGroup: { label: '既定所属グループ (任意)', help: 'すべての LDAP 認証ユーザーに自動付与する JinraiFTPD グループ名です。' },
     requiredGroups: { label: 'ログイン必須グループ (任意)', help: '1 行 1 グループで指定します。1 件以上設定すると、いずれかに所属するユーザーのみログインできます。' },
     defaultUserLevel: { label: '既定ユーザー権限レベル', help: 'LDAP 認証ユーザーへ割り当てる既定の権限レベルです。通常は「一般ユーザー」を選択します。' },
-    defaultHomePath: { label: '既定ホーム仮想パス', help: 'LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです(既定値: /)。' },
+    defaultHomePath: { label: '既定ホーム仮想パス', help: 'LDAP ユーザーのログイン直後に移動する仮想ディレクトリパスです。既定値は / です。' },
     priority: { label: '認証プロバイダ優先度', help: '値が小さいほど先に評価されます。ローカル認証 (100) の後に評価する場合は既定値 200 を維持してください。' },
   },
   generic: {
@@ -768,7 +768,7 @@ function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
 
   const failurePolicy = makePolicyField(
     failureInit,
-    'アップロードを拒否（安全側）',
+    'アップロードを拒否(安全側)',
     'スキャンせずアップロードを許可'
   );
   addLabeledControl(panel, h.failurePolicy.label, failurePolicy.rowEl, null, h.failurePolicy.help);
@@ -781,7 +781,7 @@ function buildClamAvModuleEditorFields(panel, effectiveSettings, ui) {
     const n = Number(maxSizeInput.value);
     maxSizeHint.textContent = Number.isFinite(n) && n > 0
       ? `目安: 約 ${(n / (1024 * 1024)).toFixed(2)} MiB`
-      : '1 以上のバイト数を入力してください';
+      : '1 以上のバイト数を入力してください。';
   };
   updateMaxSizeHint();
   maxSizeInput.addEventListener('input', updateMaxSizeHint);
@@ -889,7 +889,7 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
     const n = Number(thresholdInput.value);
     thresholdHint.textContent = Number.isFinite(n) && n > 0
       ? `目安: 約 ${(n / (1024 * 1024)).toFixed(2)} MiB`
-      : '1 以上のバイト数を入力してください';
+      : '1 以上のバイト数を入力してください。';
   };
   updateThresholdHint();
   thresholdInput.addEventListener('input', updateThresholdHint);
@@ -903,7 +903,7 @@ function buildS3ModuleEditorFields(panel, effectiveSettings, ui) {
     const n = Number(partSizeInput.value);
     partSizeHint.textContent = Number.isFinite(n) && n >= 5242880
       ? `目安: 約 ${(n / (1024 * 1024)).toFixed(2)} MiB (最小 5 MiB = 5242880 バイト以上)`
-      : 'S3 仕様により最小 5 MiB (5242880 バイト)以上が必要です';
+      : 'S3 仕様により最小 5 MiB (5242880 バイト) 以上が必要です。';
   };
   updatePartSizeHint();
   partSizeInput.addEventListener('input', updatePartSizeHint);
@@ -1140,7 +1140,7 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
 
   const groupMappingHint = document.createElement('div');
   groupMappingHint.className = 'module-field-hint';
-  groupMappingHint.textContent = '1 行 1 件で「外部グループ名またはDN => JinraiFTPDグループ名」形式で入力してください(DN 内に = が含まれるため => で区切ります)。';
+  groupMappingHint.textContent = '1 行 1 件で「外部グループ名または DN => JinraiFTPD グループ名」形式で入力してください。DN 内に = が含まれるため => で区切ります。';
   const groupMappingTextarea = document.createElement('textarea');
   groupMappingTextarea.className = 'module-textarea';
   groupMappingTextarea.rows = 4;
@@ -1153,7 +1153,7 @@ function buildLdapModuleEditorFields(panel, effectiveSettings, ui) {
 
   const reqGroupsHint = document.createElement('div');
   reqGroupsHint.className = 'module-field-hint';
-  reqGroupsHint.textContent = '1 行 1 グループで入力してください(1 件以上指定すると、いずれかに所属するユーザーのみログイン可能です)。';
+  reqGroupsHint.textContent = '1 行 1 グループで入力してください。1 件以上指定すると、いずれかに所属するユーザーのみログインできます。';
   const reqGroupsTextarea = document.createElement('textarea');
   reqGroupsTextarea.className = 'module-textarea';
   reqGroupsTextarea.rows = 3;

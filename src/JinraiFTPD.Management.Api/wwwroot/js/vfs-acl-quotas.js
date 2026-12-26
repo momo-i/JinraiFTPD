@@ -3,7 +3,7 @@
  * @description VFS ACL ルール管理・ストレージクォータ管理・一時ファイル手動 GC
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-25
+ * @updated 2026-12-26
  */
 
 /**
@@ -389,7 +389,7 @@ function resolveQuotaPrincipalName(principalType, principalId) {
   const found = (list || []).find(x => String(x.id).toLowerCase() === String(principalId).toLowerCase());
   if (found) return isGroup ? found.name : found.username;
   const shortId = String(principalId || '').slice(0, 8);
-  return `未登録 (${shortId}…)`;
+  return `未登録 (${shortId}...)`;
 }
 
 /**
@@ -400,7 +400,7 @@ function renderQuotasTable() {
   const tbody = document.getElementById('quotas-tbody');
   if (!tbody) return;
   if (!Array.isArray(cachedQuotas) || cachedQuotas.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted">設定されている Quota はありません</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">設定されているクォータはありません。</td></tr>';
     return;
   }
 
@@ -474,13 +474,13 @@ function editQuotaRecord(quotaId) {
 async function deleteQuotaRecord(quotaId) {
   const item = cachedQuotas.find(x => String(x.id) === String(quotaId));
   const label = item ? resolveQuotaPrincipalName(item.principalType, item.principalId) : quotaId;
-  if (!confirm(`「${label}」の Quota 設定を削除しますか？`)) return;
+  if (!confirm(`「${label}」のクォータ設定を削除しますか？`)) return;
   const r = await api('/api/v1/quotas/' + encodeURIComponent(quotaId), 'DELETE');
   if (!r.ok) {
-    showQuotaFeedback(extractApiError(r) || 'Quota の削除に失敗しました。', true);
+    showQuotaFeedback(extractApiError(r) || 'クォータの削除に失敗しました。', true);
     return;
   }
-  showQuotaFeedback(`「${label}」の Quota 設定を削除しました。`, false);
+  showQuotaFeedback(`「${label}」のクォータ設定を削除しました。`, false);
   await loadQuotas();
 }
 
@@ -506,7 +506,7 @@ async function loadQuotas() {
   populateQuotaPrincipalSelect(selectedPid);
   if (!qRes.ok) {
     cachedQuotas = [];
-    showQuotaFeedback(extractApiError(qRes) || 'Quota 一覧の取得に失敗しました。', true);
+    showQuotaFeedback(extractApiError(qRes) || 'クォータ一覧の取得に失敗しました。', true);
     renderQuotasTable();
     return;
   }
@@ -540,11 +540,11 @@ async function saveQuota() {
     maxBytes
   });
   if (!r.ok) {
-    showQuotaFeedback(extractApiError(r) || 'Quota 設定の保存に失敗しました。', true);
+    showQuotaFeedback(extractApiError(r) || 'クォータ設定の保存に失敗しました。', true);
     return;
   }
   const name = resolveQuotaPrincipalName(principalType, principalId);
-  showQuotaFeedback(`「${name}」の Quota 上限(${formatStorageBytes(maxBytes, true)})を保存しました。`, false);
+  showQuotaFeedback(`「${name}」のクォータ上限(${formatStorageBytes(maxBytes, true)})を保存しました。`, false);
   await loadQuotas();
 }
 

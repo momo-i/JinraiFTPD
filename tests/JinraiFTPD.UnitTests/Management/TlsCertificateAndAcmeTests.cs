@@ -367,7 +367,7 @@ public sealed class TlsCertificateAndAcmeTests
         vm.FtpsActiveCertRemainingText.Should().Contain("残り 20 日");
         vm.FtpsActiveCertRemainingColor.Should().Be("#FDE68A");
 
-        vm.MgmtActiveCertSourceLabel.Should().Be("自己署名 (規定)");
+        vm.MgmtActiveCertSourceLabel.Should().Be("自己署名 (既定)");
         vm.CertificateRows.Should().HaveCount(1);
         vm.CertificateRows[0].CanRevoke.Should().BeTrue();
         vm.CertificateRows[0].CanDelete.Should().BeFalse();

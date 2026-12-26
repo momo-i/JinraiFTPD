@@ -3,7 +3,7 @@
  * @description 設定バックアップ/リストア・定期自動バックアップ設定・サーバー内バックアップ一覧/削除/整理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 const BACKUP_CATEGORIES = [
@@ -517,7 +517,7 @@ async function loadBackupFiles(page = 1) {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '再読込';
+      btn.textContent = '再読み込み';
     }
   }
 }

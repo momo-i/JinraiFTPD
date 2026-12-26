@@ -3,7 +3,7 @@
  * @description VFS マウント管理・S3 互換ストレージ設定・マウント追加ウィザード・サーバーフォルダブラウザ
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 let cachedMounts = [];
@@ -545,7 +545,7 @@ function renderFolderBrowserEntries() {
   if (entries.length === 0) {
     const emptyMsg = folderBrowserState.currentPath
       ? 'サブフォルダがありません(現在のフォルダを追加する場合は「追加」を押してください)'
-      : '利用可能なドライブが見つかりませんでした';
+      : '利用可能なドライブが見つかりませんでした。';
     listEl.innerHTML = `<div class="muted" style="padding:14px;">${esc(emptyMsg)}</div>`;
     return;
   }
@@ -612,7 +612,7 @@ function updateFolderBrowserFooter() {
 /**
  * [confirmFolderBrowser] 選択中のフォルダを確定して対象入力欄へセミコロン連結（重複時はスキップ通知）しモーダルを閉じます。
  * @returns {void} なし
- * @note 重複時は「すでに追加済みのパスです」を対象フィードバック要素に表示します
+ * @note 重複時は「すでに追加済みのパスです。」を対象フィードバック要素に表示します
  */
 function confirmFolderBrowser() {
   const selected = folderBrowserState.selectedPath;
@@ -639,7 +639,7 @@ function confirmFolderBrowser() {
   if (folderBrowserState.feedbackElementId) {
     if (folderBrowserState.feedbackElementId === 'vfs-detail-feedback') {
       if (res.isDuplicate) {
-        showVfsDetailFeedback('すでに追加済みのパスです');
+        showVfsDetailFeedback('すでに追加済みのパスです。');
       } else if (res.added) {
         showVfsDetailFeedback(`物理パスを追加しました: ${selected}`);
       }
@@ -648,7 +648,7 @@ function confirmFolderBrowser() {
       if (fbEl) {
         if (res.isDuplicate) {
           fbEl.style.color = '#fde68a';
-          fbEl.textContent = 'すでに追加済みのパスです';
+          fbEl.textContent = 'すでに追加済みのパスです。';
         } else if (res.added) {
           fbEl.style.color = '#86efac';
           fbEl.textContent = `物理パスを追加しました: ${selected}`;

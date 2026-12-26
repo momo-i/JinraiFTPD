@@ -177,7 +177,7 @@ public sealed partial class MainWindowViewModel
         RebuildQuotaPrincipalOptions(prevPrincipalId);
         RebuildQuotaRows();
         _ = LoadRetentionDataAsync(ct);
-        OperationFeedback = $"Quota 設定を {QuotaRows.Count} 件読み込みました。";
+        OperationFeedback = $"クォータ設定を {QuotaRows.Count} 件読み込みました。";
     });
 
     /// <summary>
@@ -224,11 +224,11 @@ public sealed partial class MainWindowViewModel
         bool ok = await _apiClient.UpsertQuotaAsync(SelectedQuotaPrincipalType, SelectedQuotaPrincipal.Id, bytes, ct);
         if (!ok)
         {
-            SetQuotaFeedback(_apiClient.LastErrorMessage ?? "Quota 設定の保存に失敗しました。", isError: true);
+            SetQuotaFeedback(_apiClient.LastErrorMessage ?? "クォータ設定の保存に失敗しました。", isError: true);
             return;
         }
 
-        SetQuotaFeedback($"「{SelectedQuotaPrincipal.DisplayName}」の Quota 上限({StorageSizeHelper.FormatBytes(bytes, true)})を保存しました。", isError: false);
+        SetQuotaFeedback($"「{SelectedQuotaPrincipal.DisplayName}」のクォータ上限({StorageSizeHelper.FormatBytes(bytes, true)})を保存しました。", isError: false);
         await LoadQuotasAsync(ct);
     });
 
@@ -286,11 +286,11 @@ public sealed partial class MainWindowViewModel
         bool ok = await _apiClient.DeleteQuotaAsync(target.Id, ct);
         if (!ok)
         {
-            SetQuotaFeedback(_apiClient.LastErrorMessage ?? "Quota 設定の削除に失敗しました。", isError: true);
+            SetQuotaFeedback(_apiClient.LastErrorMessage ?? "クォータ設定の削除に失敗しました。", isError: true);
             return;
         }
 
-        SetQuotaFeedback($"「{target.PrincipalDisplayName}」の Quota 設定を削除しました。", isError: false);
+        SetQuotaFeedback($"「{target.PrincipalDisplayName}」のクォータ設定を削除しました。", isError: false);
         await LoadQuotasAsync(ct);
     });
 
@@ -419,8 +419,8 @@ public sealed partial class MainWindowViewModel
         {
             bool isGroup = string.Equals(q.PrincipalType, "Group", StringComparison.OrdinalIgnoreCase);
             string resolvedName = isGroup
-                ? (groupMap.TryGetValue(q.PrincipalId, out string? gn) ? gn : $"未登録 ({q.PrincipalId.ToString("D")[..8]}…)")
-                : (userMap.TryGetValue(q.PrincipalId, out string? un) ? un : $"未登録 ({q.PrincipalId.ToString("D")[..8]}…)");
+                ? (groupMap.TryGetValue(q.PrincipalId, out string? gn) ? gn : $"未登録 ({q.PrincipalId.ToString("D")[..8]}...)")
+                : (userMap.TryGetValue(q.PrincipalId, out string? un) ? un : $"未登録 ({q.PrincipalId.ToString("D")[..8]}...)");
 
             bool hasLimit = q.MaxBytes > 0;
             double pct = StorageSizeHelper.CalculateUsagePercent(q.UsedBytesCached, q.MaxBytes);

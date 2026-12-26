@@ -3,7 +3,7 @@
  * @description サーバー設定・デュアルスタック待受設定・管理画面接続制限・イベント通知設定 (Webhook / メール)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 let settingsAddIps = [];
@@ -313,7 +313,7 @@ function showDualStackBindValidationErrors(errData) {
     const s = String(msg || '');
     if (s.includes('IPv4')) v4Errs.push(s);
     else if (s.includes('IPv6')) v6Errs.push(s);
-    else if (s.includes('ネットワークインターフェースに存在しません')) {
+    else if (s.includes('ネットワークインターフェースに存在しません。')) {
       const bindState = readDualStackBindFromUi();
       if (bindState.ipv4BindMode === 'Custom' && bindState.ipv4CustomAddress && s.includes(bindState.ipv4CustomAddress)) v4Errs.push(s);
       if (bindState.ipv6BindMode === 'Custom' && bindState.ipv6CustomAddress && s.includes(bindState.ipv6CustomAddress)) v6Errs.push(s);

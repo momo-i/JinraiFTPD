@@ -3,7 +3,7 @@
 // 機能概要   : モジュール管理・認証プロバイダ・メンテナンスモード・再起動/停止・一時ファイル GC エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 using System.Security.Claims;
 using System.Text.Json;
@@ -442,7 +442,7 @@ public static partial class ManagementResourceEndpoints
             "Accepted",
             JsonSerializer.Serialize(new { maxWaitSeconds = maxWaitSec, reason = snap.Reason, bootId = lifecycle.BootId })), ct);
 
-        const string acceptMsg = "サーバーの安全な再起動を開始しました。進行中の転送完了後、構成を再読込して再起動します。";
+        const string acceptMsg = "サーバーの安全な再起動を開始しました。進行中の転送完了後、構成を再読み込みして再起動します。";
         IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
         telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", $"管理 API から安全なサーバー再起動が要求されました(最大待機時間: {maxWaitSec} 秒 / BootId: {lifecycle.BootId})");
 

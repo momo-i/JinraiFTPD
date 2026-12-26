@@ -3,7 +3,7 @@
  * @description モジュール管理一覧描画・設定保存・共通疎通確認 (ClamAV / LDAP)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-22
+ * @updated 2026-12-26
  */
 
 let modulesLoading = false;
@@ -424,7 +424,7 @@ function renderModulesList(modules) {
       linkBtn.id = 'btn-goto-settings-event-notifications';
       linkBtn.type = 'button';
       linkBtn.className = 'small webhook-crosslink-btn';
-      linkBtn.textContent = 'イベント通知設定（サーバー設定）を開く';
+      linkBtn.textContent = 'イベント通知設定(サーバー設定)を開く';
       linkBtn.addEventListener('click', () => {
         if (typeof jumpToSettingsSection === 'function') {
           jumpToSettingsSection('scr040-sec-8');
@@ -485,7 +485,7 @@ function renderModulesList(modules) {
         const hintSpan = document.createElement('span');
         hintSpan.className = 'muted';
         hintSpan.style.fontSize = '12px';
-        hintSpan.textContent = 'モジュールを有効にすると接続テストを実行できます';
+        hintSpan.textContent = 'モジュールを有効にすると接続テストを実行できます。';
         actionRow.appendChild(hintSpan);
       }
 
@@ -529,7 +529,7 @@ function renderModulesList(modules) {
         const hintSpan = document.createElement('span');
         hintSpan.className = 'muted';
         hintSpan.style.fontSize = '12px';
-        hintSpan.textContent = 'モジュールを有効化して再起動すると接続テストを実行できます';
+        hintSpan.textContent = 'モジュールを有効化して再起動すると接続テストを実行できます。';
         actionRow.appendChild(hintSpan);
       }
 

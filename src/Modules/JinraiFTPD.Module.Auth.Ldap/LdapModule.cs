@@ -3,7 +3,7 @@
 // 機能概要   : LDAP / Active Directory 認証モジュール (jinrai.auth.ldap) の IJinraiModule エントリポイントおよび疎通確認 API
 // 作成者     : momo-i
 // 作成日     : 2026-12-20
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Globalization;
@@ -207,7 +207,7 @@ public sealed class LdapModule : IJinraiModule
             string filter = string.IsNullOrWhiteSpace(rawFilter) ? LdapOptions.DefaultUserFilter : rawFilter;
             if (!filter.Contains("{username}", StringComparison.Ordinal))
             {
-                errors.Add("UserSearchFilter には {username} プレースホルダを含めてください。");
+                errors.Add("UserSearchFilter には {username} プレースホルダーを含めてください。");
             }
             else
             {
@@ -223,7 +223,7 @@ public sealed class LdapModule : IJinraiModule
         }
         else if (!userDnTemplate.Contains("{username}", StringComparison.Ordinal))
         {
-            errors.Add("UserDnTemplate には {username} プレースホルダを含めてください。");
+            errors.Add("UserDnTemplate には {username} プレースホルダーを含めてください。");
         }
 
         string? rawGroupFilter = moduleConfig["GroupSearchFilter"];

@@ -46,7 +46,7 @@ public sealed record ServerPortConfig(
 
         if (PasvMinPort > PasvMaxPort)
         {
-            errors.Add($"PASV ポート範囲が不正です({PasvMinPort}〜{PasvMaxPort})。最小ポートは最大ポート以下である必要があります。");
+            errors.Add($"PASV ポート範囲 {PasvMinPort}〜{PasvMaxPort} が不正です。最小ポートは最大ポート以下である必要があります。");
         }
 
         if (FtpPort == ImplicitFtpsPort)

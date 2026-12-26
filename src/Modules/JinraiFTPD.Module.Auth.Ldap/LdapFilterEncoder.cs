@@ -272,7 +272,7 @@ public static class LdapFilterParser
     {
         if (string.IsNullOrWhiteSpace(filter))
         {
-            throw new FormatException("LDAP フィルタが空です。");
+            throw new FormatException("LDAP フィルターが空です。");
         }
 
         string trimmed = filter.Trim();
@@ -280,7 +280,7 @@ public static class LdapFilterParser
         LdapFilterNode node = ParseFilter(trimmed, ref pos, depth: 0);
         if (pos != trimmed.Length)
         {
-            throw new FormatException($"LDAP フィルタ末尾に余分な文字があります(位置 {pos})。");
+            throw new FormatException($"LDAP フィルター末尾に余分な文字があります。位置: {pos}");
         }
 
         return node;
@@ -293,18 +293,18 @@ public static class LdapFilterParser
     {
         if (depth > MaxNestingDepth)
         {
-            throw new FormatException("LDAP フィルタのネストが深すぎます。");
+            throw new FormatException("LDAP フィルターのネストが深すぎます。");
         }
 
         if (pos >= s.Length || s[pos] != '(')
         {
-            throw new FormatException($"'(' が期待されます(位置 {pos})。");
+            throw new FormatException($"'(' が期待されます。位置: {pos}");
         }
 
         pos++; // skip '('
         if (pos >= s.Length)
         {
-            throw new FormatException("LDAP フィルタが途中で終了しています。");
+            throw new FormatException("LDAP フィルターが途中で終了しています。");
         }
 
         char ch = s[pos];
@@ -350,7 +350,7 @@ public static class LdapFilterParser
 
         if (list.Count == 0)
         {
-            throw new FormatException($"論理演算子配下に子フィルタがありません(位置 {pos})。");
+            throw new FormatException($"論理演算子配下に子フィルターがありません。位置: {pos}");
         }
 
         return list;
@@ -370,7 +370,7 @@ public static class LdapFilterParser
         string attr = s[attrStart..pos].Trim();
         if (string.IsNullOrEmpty(attr))
         {
-            throw new FormatException($"属性名が空です(位置 {attrStart})。");
+            throw new FormatException($"属性名が空です。位置: {attrStart}");
         }
 
         if (!IsValidAttributeName(attr))
@@ -380,7 +380,7 @@ public static class LdapFilterParser
 
         if (pos >= s.Length)
         {
-            throw new FormatException($"フィルタ演算子が不足しています(位置 {pos})。");
+            throw new FormatException($"フィルター演算子が不足しています。位置: {pos}");
         }
 
         if (s[pos] == '=')
@@ -403,7 +403,7 @@ public static class LdapFilterParser
             return new LessOrEqualFilterNode(attr, val);
         }
 
-        throw new FormatException($"未対応のフィルタ演算子 '{s[pos]}' が位置 {pos} にあります。");
+        throw new FormatException($"未対応のフィルター演算子 '{s[pos]}' が位置 {pos} にあります。");
     }
 
     /// <summary>
@@ -420,7 +420,7 @@ public static class LdapFilterParser
             char c = s[pos];
             if (c == '(')
             {
-                throw new FormatException($"フィルタ値内に未エスケープの '(' があります(位置 {pos})。");
+                throw new FormatException($"フィルター値内に未エスケープの '(' があります。位置: {pos}");
             }
 
             if (c == '*')
@@ -480,12 +480,12 @@ public static class LdapFilterParser
             char c = s[pos];
             if (c == '(')
             {
-                throw new FormatException($"フィルタ値内に未エスケープの '(' があります(位置 {pos})。");
+                throw new FormatException($"フィルター値内に未エスケープの '(' があります。位置: {pos}");
             }
 
             if (c == '*' && !allowUnescapedStar)
             {
-                throw new FormatException($"比較フィルタに未エスケープの '*' は使用できません(位置 {pos})。");
+                throw new FormatException($"比較フィルターに未エスケープの '*' は使用できません。位置: {pos}");
             }
 
             if (c == '*')
@@ -514,14 +514,14 @@ public static class LdapFilterParser
     {
         if (pos + 2 >= s.Length)
         {
-            throw new FormatException($"不完全な 16 進エスケープがあります(位置 {pos})。");
+            throw new FormatException($"不完全な 16 進エスケープがあります。位置: {pos}");
         }
 
         int hi = FromHexDigit(s[pos + 1]);
         int lo = FromHexDigit(s[pos + 2]);
         if (hi < 0 || lo < 0)
         {
-            throw new FormatException($"不正な 16 進エスケープ '{s.Substring(pos, 3)}' です(位置 {pos})。");
+            throw new FormatException($"不正な 16 進エスケープ '{s.Substring(pos, 3)}' です。位置: {pos}");
         }
 
         pos += 3;
@@ -552,7 +552,7 @@ public static class LdapFilterParser
     {
         if (pos >= s.Length || s[pos] != ')')
         {
-            throw new FormatException($"')' が期待されます(位置 {pos})。");
+            throw new FormatException($"')' が期待されます。位置: {pos}");
         }
 
         pos++;

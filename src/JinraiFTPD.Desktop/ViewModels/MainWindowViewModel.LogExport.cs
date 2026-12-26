@@ -3,7 +3,7 @@
 // 機能概要   : SCR-040 ログローテーション設定および SCR-043 監査ログエクスポート・ログファイル一覧ダウンロード状態管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -72,7 +72,7 @@ public sealed partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(CanReloadLogFiles))]
     private bool _isLoadingLogFiles;
 
-    public string LogFilesReloadButtonText => IsLoadingLogFiles ? "読込中..." : "再読込";
+    public string LogFilesReloadButtonText => IsLoadingLogFiles ? "読込中..." : "再読み込み";
     public bool CanReloadLogFiles => !IsLoadingLogFiles;
 
     [ObservableProperty]

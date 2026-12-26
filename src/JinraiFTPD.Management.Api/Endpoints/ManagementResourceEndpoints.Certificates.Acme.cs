@@ -3,7 +3,7 @@
 // 機能概要   : ACME / ZeroSSL 注文・ウィザード下書き・検証進捗・再確認・完了・失効・再発行・更新・削除エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
@@ -605,7 +605,7 @@ public static partial class ManagementResourceEndpoints
             if ((entity.IsActive || entity.IsActiveForFtps || entity.IsActiveForManagement) &&
                 !string.Equals(entity.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
             {
-                return Results.BadRequest(new { error = "現在適用中の証明書は削除できません。先に別の証明書へ切り替えるか、失効（Revoke）を実行してください。" });
+                return Results.BadRequest(new { error = "現在適用中の証明書は削除できません。先に別の証明書へ切り替えるか、失効(Revoke)を実行してください。" });
             }
 
             progressService.ClearAndCancelIfRunning(id);

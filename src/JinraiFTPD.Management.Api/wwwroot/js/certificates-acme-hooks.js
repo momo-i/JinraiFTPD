@@ -3,7 +3,7 @@
  * @description ACME 外部フックスクリプト生成ビルダー (PowerShell / Tera Term マクロ)・コピー/ダウンロード
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 /**
@@ -138,7 +138,7 @@ function buildTeraTermSecurityNotice(auth, passwdFile) {
   if (auth === 'Password') {
     return hasPassFile
       ? 'セキュリティ注意: SSH パスワードは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスワードを登録し、スクリプトおよびパスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。'
-      : 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
+      : 'セキュリティ警告: SSH パスワードは自動埋め込みせず <REPLACE_WITH_PASSWORD> として出力しています。スクリプトを配置先へ保存した後、管理者ご自身でプレースホルダーを実パスワードへ書き換え、配置フォルダ(.ttl/.ps1)の NTFS/ACL 権限をサービス実行アカウントのみに限定してください。公開鍵認証の利用を推奨します。';
   }
   if (hasPassFile) {
     return 'セキュリティ注意: 秘密鍵のパスフレーズは Tera Term の getpassword により passwdfile へ暗号化保存して利用します。未作成の場合は初回のみ対話実行でパスフレーズを登録し、秘密鍵・スクリプト・パスワードファイルの NTFS/ACL 権限をサービス実行アカウントのみに限定してください。';
@@ -264,7 +264,7 @@ function generateAcmeHookScripts() {
       },
       {
         fileName: 'acme-create.ttl',
-        description: '別 Linux Web サーバ HTTP-01 配置用 Tera Term マクロ (.ttl)',
+        description: '別 Linux Web サーバー HTTP-01 配置用 Tera Term マクロ (.ttl)',
         content: [
           '; JinraiFTPD ACME HTTP-01 Create Macro (Tera Term)',
           '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
@@ -282,7 +282,7 @@ function generateAcmeHookScripts() {
       },
       {
         fileName: 'acme-cleanup.ttl',
-        description: '別 Linux Web サーバ HTTP-01 削除用 Tera Term マクロ (.ttl)',
+        description: '別 Linux Web サーバー HTTP-01 削除用 Tera Term マクロ (.ttl)',
         content: [
           '; JinraiFTPD ACME HTTP-01 Cleanup Macro (Tera Term)',
           '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
@@ -318,7 +318,7 @@ function generateAcmeHookScripts() {
       },
       {
         fileName: 'acme-create.ttl',
-        description: '別 Linux DNS サーバ nsupdate 追加用 Tera Term マクロ (.ttl)',
+        description: '別 Linux DNS サーバー nsupdate 追加用 Tera Term マクロ (.ttl)',
         content: [
           '; JinraiFTPD ACME DNS-01 Create Macro (Tera Term + nsupdate)',
           '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
@@ -336,7 +336,7 @@ function generateAcmeHookScripts() {
       },
       {
         fileName: 'acme-cleanup.ttl',
-        description: '別 Linux DNS サーバ nsupdate 削除用 Tera Term マクロ (.ttl)',
+        description: '別 Linux DNS サーバー nsupdate 削除用 Tera Term マクロ (.ttl)',
         content: [
           '; JinraiFTPD ACME DNS-01 Cleanup Macro (Tera Term + nsupdate)',
           '; 引数: param2=JINRAI_ACME_DOMAIN, param3=JINRAI_ACME_TOKEN, param4=JINRAI_ACME_VALUE',
@@ -407,7 +407,7 @@ function renderAcmeHookBuilder() {
   const passFileHintEl = document.getElementById('acme-hb-tt-passfile-hint');
   if (passFileHintEl) {
     passFileHintEl.textContent = ttAuthMode === 'Password'
-      ? 'Tera Term の getpassword で使用するパスワードファイルのパスを指定すると、暗号化保存ファイル経由で接続します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。空欄時は手動プレースホルダが出力されます。'
+      ? 'Tera Term の getpassword で使用するパスワードファイルのパスを指定すると、暗号化保存ファイル経由で接続します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。空欄時は手動プレースホルダーが出力されます。'
       : '秘密鍵にパスフレーズがある場合、Tera Term の getpassword で使用するパスワードファイルのパスを指定します。未作成の場合は初回実行時に Tera Term 側で入力ダイアログが表示され、暗号化保存されます。パスフレーズなしの鍵の場合は空欄にしてください。';
   }
   document.getElementById('acme-hb-tt-webroot-row')?.classList.toggle('hidden', tpl !== 'TeraTermHttp01');

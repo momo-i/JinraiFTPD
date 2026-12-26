@@ -129,8 +129,8 @@ public sealed class AcmeAutoRenewalHostedService(
             if (remaining.TotalDays <= warnDays)
             {
                 string expMsg = remaining.TotalSeconds <= 0
-                    ? $"適用中の TLS 証明書 '{cert.Name}' の有効期限が切れています(期限: {cert.NotAfter:yyyy-MM-dd HH:mm} UTC)。"
-                    : $"適用中の TLS 証明書 '{cert.Name}' の有効期限が残り {Math.Max(0, (int)Math.Ceiling(remaining.TotalDays))} 日です(期限: {cert.NotAfter:yyyy-MM-dd HH:mm} UTC)。";
+                    ? $"適用中の TLS 証明書 '{cert.Name}' の有効期限が切れています。期限: {cert.NotAfter:yyyy-MM-dd HH:mm} UTC"
+                    : $"適用中の TLS 証明書 '{cert.Name}' の有効期限が残り {Math.Max(0, (int)Math.Ceiling(remaining.TotalDays))} 日です。期限: {cert.NotAfter:yyyy-MM-dd HH:mm} UTC";
                 notificationService?.Publish(new NotificationEvent(
                     EventType: NotificationEventType.TlsCertExpiringWarning,
                     Severity: remaining.TotalSeconds <= 0 ? NotificationSeverity.Critical : NotificationSeverity.Warning,

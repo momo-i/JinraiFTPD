@@ -3,7 +3,7 @@
 // 機能概要   : S3 互換ストレージモジュール（Modules:jinrai.storage.s3:Settings）の既定設定オプションおよび妥当性検証ロジックを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-26
 // ============================================================================
 
 namespace JinraiFTPD.Module.Storage.S3;
@@ -181,7 +181,7 @@ public sealed class S3ModuleOptions
 
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? parsed))
         {
-            error = "エンドポイント URL は有効な絶対 URI（例：https://s3.ap-northeast-1.amazonaws.com）で指定してください。";
+            error = "エンドポイント URL は有効な絶対 URI(例:https://s3.ap-northeast-1.amazonaws.com)で指定してください。";
             return false;
         }
 

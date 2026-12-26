@@ -492,7 +492,7 @@ public sealed class UpdateCheckTests
             vm.UpdateCurrentVersion.Should().Be("v1.3.1");
             vm.UpdateLatestVersion.Should().Be("v1.5.0");
             vm.UpdateStatusText.Should().Be("新バージョンあり");
-            vm.UpdateFeedbackMessage.Should().Be("新しいバージョン（v1.5.0）が利用可能です。");
+            vm.UpdateFeedbackMessage.Should().Be("新しいバージョン (v1.5.0) が利用可能です。");
             vm.HasUpdateReleaseNotes.Should().BeTrue();
 
             vm.ClearUpdateFeedbackCommand.Execute(null);
@@ -533,7 +533,7 @@ public sealed class UpdateCheckTests
             UpdateVersionComparer.DefaultReleasesPageUrl, null, t1, t2,
             true, 24, UpdateCheckStatuses.UpdateAvailable, null);
         MainWindowViewModel.BuildManualUpdateCheckFeedback(available, t1)
-            .Should().Be("新しいバージョン（v1.5.0）が利用可能です。");
+            .Should().Be("新しいバージョン (v1.5.0) が利用可能です。");
 
         DesktopUpdateStatus upToDateFresh = new(
             "1.4.0", "1.4.0", false, "v1.4.0",

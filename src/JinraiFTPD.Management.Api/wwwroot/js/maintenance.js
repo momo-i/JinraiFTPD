@@ -3,7 +3,7 @@
  * @description メンテナンスモード (ドレイン)・安全なサーバー再起動/停止・bootId 自動復帰ポーリング・システム環境情報
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-25
+ * @updated 2026-12-26
  */
 
 let cachedMaintenanceStatus = null;
@@ -38,21 +38,21 @@ function updateGlobalMaintenanceBanner(isMaintenance, reason, isShuttingDown, is
     banner.style.color = '#fde68a';
     textEl.textContent = reason
       ? `サーバー再起動処理中: 進行中の FTP 転送完了後に再起動します(理由: ${reason})`
-      : 'サーバー再起動処理中: 進行中の FTP 転送完了後に構成を再読込して再起動します';
+      : 'サーバー再起動処理中: 進行中の FTP 転送完了後に構成を再読み込みして再起動します。';
   } else if (isShuttingDown) {
     banner.style.borderColor = '#ef4444';
     banner.style.background = 'rgba(127,29,29,0.55)';
     banner.style.color = '#fecaca';
     textEl.textContent = reason
       ? `サーバー停止処理中: 進行中の FTP 転送完了後に終了します(理由: ${reason})`
-      : 'サーバー停止処理中: 進行中の FTP 転送完了後にサーバーを終了します';
+      : 'サーバー停止処理中: 進行中の FTP 転送完了後にサーバーを終了します。';
   } else {
     banner.style.borderColor = '#f59e0b';
     banner.style.background = 'rgba(120,53,15,0.45)';
     banner.style.color = '#fde68a';
     textEl.textContent = reason
       ? `メンテナンスモード稼働中: 新規 FTP 接続を停止しています(理由: ${reason})`
-      : 'メンテナンスモード稼働中: 新規 FTP 接続を停止しています';
+      : 'メンテナンスモード稼働中: 新規 FTP 接続を停止しています。';
   }
   banner.hidden = false;
   banner.classList.remove('hidden');

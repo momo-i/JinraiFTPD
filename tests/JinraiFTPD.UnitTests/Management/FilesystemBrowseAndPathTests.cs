@@ -267,7 +267,7 @@ public sealed class FilesystemBrowseAndPathTests
         await vm.LoadFolderBrowserPathCommand.ExecuteAsync(@"D:\ftproot");
         vm.ConfirmFolderBrowserCommand.Execute(null);
         vm.VfsPhysicalPathsText.Should().Be(@"D:\ftproot");
-        vm.OperationFeedback.Should().Be("すでに追加済みのパスです");
+        vm.OperationFeedback.Should().Be("すでに追加済みのパスです。");
     }
 
     /// <summary>

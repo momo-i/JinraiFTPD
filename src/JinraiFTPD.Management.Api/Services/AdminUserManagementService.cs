@@ -159,7 +159,7 @@ public sealed partial class AdminUserManagementService(
         telemetry?.AppendLog(
             JinraiFtpdLogLevel.Notice,
             "SECURITY",
-            $"管理者アカウント '{admin.Username}' ({AdminRoleHelper.ToDisplayName(admin.Role)}) を作成しました（操作者={actorId}）。");
+            $"管理者アカウント '{admin.Username}' ({AdminRoleHelper.ToDisplayName(admin.Role)}) を作成しました。操作者: {actorId}");
 
         await audit.RecordAsync(new AuditLogEntryInput(
             "Admin",
@@ -236,7 +236,7 @@ public sealed partial class AdminUserManagementService(
         telemetry?.AppendLog(
             JinraiFtpdLogLevel.Notice,
             "SECURITY",
-            $"管理者 '{target.Username}' のパスワードを変更しました（失効セッション={revokedCount}、操作者={actorId}）。");
+            $"管理者 '{target.Username}' のパスワードを変更しました。失効セッション: {revokedCount}、操作者: {actorId}");
 
         await audit.RecordAsync(new AuditLogEntryInput(
             "Admin",
@@ -313,7 +313,7 @@ public sealed partial class AdminUserManagementService(
         telemetry?.AppendLog(
             JinraiFtpdLogLevel.Notice,
             "SECURITY",
-            $"管理者アカウント '{deletedUsername}' を削除しました（失効セッション={revokedCount}、操作者={actorId}）。");
+            $"管理者アカウント '{deletedUsername}' を削除しました。失効セッション: {revokedCount}、操作者: {actorId}");
 
         await audit.RecordAsync(new AuditLogEntryInput(
             "Admin",

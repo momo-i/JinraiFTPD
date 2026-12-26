@@ -397,12 +397,12 @@ public sealed class WebUiScriptSyntaxTests
         combined.Should().Contain("function clearUpdateNotices(");
         combined.Should().Contain("function buildManualUpdateCheckMessage(");
         combined.Should().Contain("更新がありません。");
-        combined.Should().Contain("新しいバージョン（v");
+        combined.Should().Contain("新しいバージョン (v");
 
         // イベント通知 <-> カスタム Webhook 通知（SCR-045）双方向導線（onclick/インラインstyleなし・addEventListener登録）
         string appJs = File.ReadAllText(Path.Combine(WebUiTestAssetLoader.FindWebRootDirectory(), "js", "app.js"), Encoding.UTF8);
         html.Should().Contain("id=\"btn-goto-custom-webhook-module\"");
-        html.Should().Contain("カスタム Webhook 通知（モジュール管理）を開く");
+        html.Should().Contain("カスタム Webhook 通知(モジュール管理)を開く");
         Regex.IsMatch(html, @"<button[^>]*id=""btn-goto-custom-webhook-module""[^>]*\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Should().BeFalse("btn-goto-custom-webhook-module にはインライン onclick を付与せず addEventListener で登録する必要があります");
         componentsCss.Should().Contain(".webhook-crosslink-box");
@@ -732,7 +732,7 @@ public sealed class WebUiScriptSyntaxTests
             "最大スキャンサイズ (バイト)",
             "最大サイズ超過時の動作",
             "転送チャンクサイズ (バイト)",
-            "アップロードを拒否（安全側）",
+            "アップロードを拒否(安全側)",
             "スキャンせずアップロードを許可",
             "上限超過ファイルを拒否",
             "スキャンをスキップして許可",

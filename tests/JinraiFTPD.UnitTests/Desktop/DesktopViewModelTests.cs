@@ -900,7 +900,7 @@ public sealed class DesktopViewModelTests
         await vm.LoadUsersCommand.ExecuteAsync(null);
         vm.IsUsersLoading.Should().BeFalse();
         vm.CanReloadUsers.Should().BeTrue();
-        vm.UsersReloadButtonText.Should().Be("再読込");
+        vm.UsersReloadButtonText.Should().Be("再読み込み");
         vm.HasUsersError.Should().BeFalse();
         vm.HasUsersFeedback.Should().BeTrue();
         vm.UsersFeedbackMessage.Should().StartWith("FTPユーザー一覧を更新しました(");

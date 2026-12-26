@@ -636,7 +636,7 @@ public sealed class AcmeVerificationProgressTests
 
         vm.IsCertificatesLoading.Should().BeFalse();
         vm.CanReloadCertificates.Should().BeTrue();
-        vm.ReloadCertificatesButtonText.Should().Be("再読込");
+        vm.ReloadCertificatesButtonText.Should().Be("再読み込み");
         vm.HasAcmeProgress.Should().BeFalse();
         vm.HasCertReloadFeedback.Should().BeTrue();
         vm.IsCertReloadFeedbackError.Should().BeFalse();
@@ -665,7 +665,7 @@ public sealed class AcmeVerificationProgressTests
         failNextOverview = true;
         await vm.LoadCertificatesCommand.ExecuteAsync(null);
         vm.IsCertificatesLoading.Should().BeFalse();
-        vm.ReloadCertificatesButtonText.Should().Be("再読込");
+        vm.ReloadCertificatesButtonText.Should().Be("再読み込み");
         vm.HasCertReloadFeedback.Should().BeTrue();
         vm.IsCertReloadFeedbackError.Should().BeTrue();
         vm.CertReloadFeedback.Should().Contain("DB一時障害");
@@ -1142,7 +1142,7 @@ public sealed class AcmeVerificationProgressTests
         await vm.SelectCertificateProgressRowCommand.ExecuteAsync(vm.CertificateRows[1]);
         vm.HasAcmeProgress.Should().BeTrue();
         vm.HasAcmeProgressEmptyMessage.Should().BeTrue();
-        vm.AcmeProgressEmptyMessage.Should().Be("この証明書の検証進捗ログはありません");
+        vm.AcmeProgressEmptyMessage.Should().Be("この証明書の検証進捗ログはありません。");
         vm.ShowAcmeProgressClearButton.Should().BeFalse();
 
         // 5) 待機中証明書の「認証状況を再確認」押下で再確認 API が呼ばれ、対象ラジオ自動選択＋進捗表示されること

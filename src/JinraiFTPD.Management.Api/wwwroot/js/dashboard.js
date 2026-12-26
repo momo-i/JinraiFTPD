@@ -3,7 +3,7 @@
  * @description ダッシュボード監視・ライブシステムログ・転送トラフィックグラフ・セッションツリー・OS サービス登録案内
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 let dashTimer = null;
@@ -520,8 +520,8 @@ function renderOsServiceInstallGuide() {
     : 'sudo /opt/jinraiftpd/JinraiFTPD.Host service install');
   if (descEl) {
     descEl.textContent = isWindows
-      ? '常駐運用を行う場合は、管理者権限の PowerShell またはコマンドプロンプトから以下のサービス登録コマンドを実行してください(セキュリティ保護のため Web 管理画面からの直接登録は無効化されています)。'
-      : '常駐運用を行う場合は、管理者権限のターミナルから以下のサービス登録コマンドを実行してください(セキュリティ保護のため Web 管理画面からの直接登録は無効化されています)。';
+      ? '常駐運用を行う場合は、管理者権限の PowerShell またはコマンドプロンプトから以下のサービス登録コマンドを実行してください。セキュリティ保護のため、Web 管理画面からの直接登録は無効化されています。'
+      : '常駐運用を行う場合は、管理者権限のターミナルから以下のサービス登録コマンドを実行してください。セキュリティ保護のため、Web 管理画面からの直接登録は無効化されています。';
   }
 }
 
@@ -566,20 +566,20 @@ function renderDashboardInspector() {
         ['接続元 IP', c.clientIp],
         ['ドメイン', c.domainName || 'N/A'],
         ['コメント', c.memo || 'NOT SET'],
-        ['今のバーチャルディレクトリ', c.currentVirtualDirectory || '/'],
+        ['現在の仮想ディレクトリ', c.currentVirtualDirectory || '/'],
         ['最後のダウンロードスピード', `${Number(c.lastDownloadSpeedKbps || 0).toFixed(2)} KB/s`],
         ['最後のアップロードスピード', `${Number(c.lastUploadSpeedKbps || 0).toFixed(2)} KB/s`],
         ['トータルダウンロード', formatBytes(c.sessionDownloadBytes)],
         ['トータルアップロード', formatBytes(c.sessionUploadBytes)],
-        ['トランスファー', c.transferDisplay || '0/0 bytes'],
+        ['転送状況', c.transferDisplay || '0/0 bytes'],
         ['クライアントタイプ', c.clientType || 'Unknown'],
-        ['リアルタイムの速度', `${Number(c.realtimeSpeedKbps || 0).toFixed(2)} KB/s`],
+        ['現在の転送速度', `${Number(c.realtimeSpeedKbps || 0).toFixed(2)} KB/s`],
         ['転送残り時間', c.estimatedRemainingDisplay || '-'],
         ['接続時間', c.connectedDurationDisplay || '0sec'],
         ['無活動時間', c.idleDurationDisplay || '0sec'],
         ['レート', c.rateLimitDisplay || 'unlimited'],
-        ['ダウンロードされました', formatBytes(c.userDownloadedBytes)],
-        ['アップロードされました', formatBytes(c.userUploadedBytes)],
+        ['ダウンロード済み', formatBytes(c.userDownloadedBytes)],
+        ['アップロード済み', formatBytes(c.userUploadedBytes)],
         ['レベル', c.userLevel || 'Normal'],
         ['グループ', c.groupNames || '-']
       ];
@@ -602,10 +602,10 @@ function renderDashboardInspector() {
       ['ポート', s.portsDisplay || '21 (Explicit FTPS)'],
       ['最大ユーザー', String(s.maxUsers ?? 100)],
       ['タイムアウト', `${s.timeoutSeconds ?? 300} sec`],
-      ['スタートアップ時間', formatLogTimestamp(s.startupTimeUtc)],
+      ['起動日時', formatLogTimestamp(s.startupTimeUtc)],
       ['サーバー状態', s.serverState || 'running'],
-      ['アウトプット', formatBytes(s.outputBytesTotal)],
-      ['インプット', formatBytes(s.inputBytesTotal)]
+      ['総送信量', formatBytes(s.outputBytesTotal)],
+      ['総受信量', formatBytes(s.inputBytesTotal)]
     ];
   }
   tbody.innerHTML = rows.map(([k, v]) => `<tr><td data-label="設定">${esc(k)}</td><td data-label="数(値)"><code>${esc(v)}</code></td></tr>`).join('');

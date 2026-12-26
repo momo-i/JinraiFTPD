@@ -43,7 +43,7 @@
   <div id="server-disconnected-overlay" class="disconnect-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-overlay-title">
     <div class="disconnect-card">
       <h3 id="disconnect-overlay-title" style="margin-top:0;color:#fecaca;">サーバーとの接続が切断されました</h3>
-      <p id="disconnect-overlay-msg" style="color:#f8fafc;line-height:1.6;">サーバーとの接続が切断されました。再接続を待機しています…(3秒ごとに自動再試行)</p>
+      <p id="disconnect-overlay-msg" style="color:#f8fafc;line-height:1.6;">サーバーとの接続が切断されました。再接続を待機しています...(3秒ごとに自動再試行)</p>
       <div style="margin-top:14px;">
         <button id="btn-retry-health" class="primary" type="button" onclick="retryHealthCheckNow()">今すぐ再試行</button>
       </div>
@@ -77,7 +77,7 @@
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-1" onclick="jumpToSettingsSection('scr040-sec-1')">1. 基本ネットワーク・TLS</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-2" onclick="jumpToSettingsSection('scr040-sec-2')">2. 接続制限・プロトコル</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-3" onclick="jumpToSettingsSection('scr040-sec-3')">3. クォータ &amp; マルチ IP</button>
-          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-4" onclick="jumpToSettingsSection('scr040-sec-4')">4. ログ出力・ローテーション</button>
+          <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-4" onclick="jumpToSettingsSection('scr040-sec-4')">4. ログファイル分離出力</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-5" onclick="jumpToSettingsSection('scr040-sec-5')">5. 管理画面待受・許可リスト</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-6" onclick="jumpToSettingsSection('scr040-sec-6')">6. アカウントロック &amp; 多重ログイン</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-7" onclick="jumpToSettingsSection('scr040-sec-7')">7. 表示タイムゾーン</button>
@@ -253,7 +253,7 @@
         <!-- Step 5: FTPS Certificate (Optional) -->
         <div id="setup-step-5" class="hidden">
           <p><strong>Step 5/6 (任意): FTPS サーバー証明書設定</strong></p>
-          <label><input type="radio" name="s5-cert-mode" value="auto" checked onchange="toggleStep5CertMode()" /> 自動生成された自己署名 TLS 証明書を使用する(規定)</label><br />
+          <label><input type="radio" name="s5-cert-mode" value="auto" checked onchange="toggleStep5CertMode()" /> 自動生成された自己署名 TLS 証明書を使用する(既定)</label><br />
           <label><input type="radio" name="s5-cert-mode" value="custom" onchange="toggleStep5CertMode()" /> 独自の TLS 証明書(PFX または PEM 証明書+秘密鍵)をインポートする</label>
           <div id="s5-custom-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:6px;">
             <input id="s5-cert-name" value="Custom FTPS Cert" placeholder="証明書表示名" size="30" /><br />
@@ -490,7 +490,7 @@
                 <button id="btn-maint-shutdown" type="button" class="danger" onclick="requestGracefulShutdown()">サーバーを安全に停止(プロセス終了)</button>
               </div>
               <div id="maint-restart-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(120,53,15,0.35);">
-                <div style="color:#fde68a;font-size:12px;margin-bottom:8px;">新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？</div>
+                <div style="color:#fde68a;font-size:12px;margin-bottom:8px;">設定変更を反映するため、新規接続を停止し、進行中の転送完了または最大待機時間経過後にサーバーを再起動します。よろしいですか？</div>
                 <div class="maint-confirm-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
                   <button id="btn-maint-restart-confirm" type="button" style="background:#d97706;color:#fff;border:1px solid #f59e0b;" onclick="confirmGracefulRestart()">はい、再起動を実行</button>
                   <button type="button" class="small" onclick="cancelGracefulRestart()">キャンセル</button>
@@ -533,7 +533,7 @@
         <div class="action-bar">
           <button type="button" class="primary" onclick="openAddWizard()">追加</button>
           <button type="button" class="danger" onclick="deleteSelectedUser()">削除</button>
-          <button type="button" id="btn-users-reload" class="primary" onclick="loadUsers({ showReloadFeedback: true })">再読込</button>
+          <button type="button" id="btn-users-reload" class="primary" onclick="loadUsers({ showReloadFeedback: true })">再読み込み</button>
           <button type="button" class="primary" onclick="openDetailModal()">詳細編集</button>
           <button type="button" class="primary" onclick="setSelectedUserEnabled(true)">許可</button>
           <button type="button" class="danger" onclick="setSelectedUserEnabled(false)">禁止</button>
@@ -780,14 +780,14 @@
                     <td><input type="checkbox" id="perm-o-list" checked /></td>
                   </tr>
                   <tr>
-                    <td>同じグループからのユーザ</td>
+                    <td>同じグループからのユーザー</td>
                     <td><input type="checkbox" id="perm-g-read" checked /></td>
                     <td><input type="checkbox" id="perm-g-write" /></td>
                     <td><input type="checkbox" id="perm-g-del" /></td>
                     <td><input type="checkbox" id="perm-g-list" checked /></td>
                   </tr>
                   <tr>
-                    <td>他のグループからのユーザ</td>
+                    <td>他のグループからのユーザー</td>
                     <td><input type="checkbox" id="perm-x-read" /></td>
                     <td><input type="checkbox" id="perm-x-write" /></td>
                     <td><input type="checkbox" id="perm-x-del" /></td>
@@ -798,7 +798,7 @@
             </div>
 
             <div class="vfs-limits-row" style="margin-top:10px;">
-              <label>DISK QUOTA を使う (KB): <input id="vfs-quota-kb" type="number" min="0" value="0" style="width:110px;" /></label>
+              <label>ディスククォータ を使う (KB): <input id="vfs-quota-kb" type="number" min="0" value="0" style="width:110px;" /></label>
               <label style="margin-left:8px;">スピード制限 DL (KB/s): <input id="vfs-dl-kbps" type="number" min="0" value="0" style="width:90px;" /></label>
               <label style="margin-left:8px;">UL (KB/s): <input id="vfs-ul-kbps" type="number" min="0" value="0" style="width:90px;" /></label><br />
               <label><input type="checkbox" id="vfs-enforce-read" /> 読み取りフラグは CWD と LIST も強制する</label>
@@ -841,7 +841,7 @@
               </div>
             </div>
             <div class="card">
-              <strong>登録済み ACL 一覧</strong> <button type="button" class="primary" onclick="loadAcls()">再読込</button>
+              <strong>登録済み ACL 一覧</strong> <button type="button" class="primary" onclick="loadAcls()">再読み込み</button>
               <div class="sticky-table-wrap compact" style="margin-top:8px;">
                 <table class="mobile-card-table acls-table">
                   <thead><tr><th>仮想パス</th><th>対象ユーザー・グループ</th><th>効果</th><th>権限マスク</th><th>操作</th></tr></thead>
@@ -987,11 +987,11 @@
                 <button type="button" class="small" onclick="applyQuotaPreset(10, 'GB')">10 GB</button>
                 <button type="button" class="small" onclick="applyQuotaPreset(100, 'GB')">100 GB</button>
               </div>
-              <button id="btn-save-quota" type="button" class="primary" style="margin-left:auto;" onclick="saveQuota()">Quota を保存</button>
+              <button id="btn-save-quota" type="button" class="primary" style="margin-left:auto;" onclick="saveQuota()">クォータを保存</button>
             </div>
           </div>
 
-          <h3 style="margin-top:0;margin-bottom:6px;">登録済み Quota 一覧</h3>
+          <h3 style="margin-top:0;margin-bottom:6px;">登録済みクォータ一覧</h3>
           <div class="sticky-table-wrap compact">
             <table class="mobile-card-table quotas-table">
               <thead>
@@ -1005,7 +1005,7 @@
                 </tr>
               </thead>
               <tbody id="quotas-tbody">
-                <tr><td colspan="6" class="muted">設定されている Quota はありません</td></tr>
+                <tr><td colspan="6" class="muted">設定されているクォータはありません。</td></tr>
               </tbody>
             </table>
           </div>
@@ -1147,7 +1147,7 @@
                 </tr>
               </thead>
               <tbody id="ret-policies-tbody">
-                <tr><td colspan="6" class="muted">登録されている保持ポリシーはありません</td></tr>
+                <tr><td colspan="6" class="muted">登録されている保持ポリシーはありません。</td></tr>
               </tbody>
             </table>
           </div>
@@ -1157,7 +1157,7 @@
             <p style="margin:6px 0;font-size:13px;">この操作は<strong>元に戻せません</strong>。事前に「テスト実行 (Dry-Run)」で対象ファイルを確認してください。</p>
             <label class="retention-check-label" style="margin-bottom:8px;">
               <input id="ret-delete-confirm-chk" type="checkbox" onchange="onRetentionDeleteConfirmChanged()" />
-              <span>対象ファイルが完全に削除されることを理解しました</span>
+              <span>対象ファイルが完全に削除されることを理解しました。</span>
             </label>
             <div class="retention-form-actions">
               <button id="btn-ret-confirm-delete-run" type="button" class="danger" disabled onclick="executeConfirmedRetentionDelete()">削除を確定実行</button>
@@ -1201,7 +1201,7 @@
                 </tr>
               </thead>
               <tbody id="ret-history-tbody">
-                <tr><td colspan="7" class="muted">実行履歴はありません</td></tr>
+                <tr><td colspan="7" class="muted">実行履歴はありません。</td></tr>
               </tbody>
             </table>
           </div>
@@ -1222,7 +1222,7 @@
               <div style="border:1px solid #334155;border-radius:6px;padding:10px;margin-bottom:10px;background:#0b1220;">
                 <label style="font-weight:600;">サーバー待受プロトコル:</label>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 10px 0;font-size:13px;">
-                  <label><input type="radio" name="s-bind-family" value="Both" checked onchange="onDualStackBindChanged()" /> IPv4 &amp; IPv6 両方(デフォルト)</label>
+                  <label><input type="radio" name="s-bind-family" value="Both" checked onchange="onDualStackBindChanged()" /> IPv4 &amp; IPv6 両方(既定)</label>
                   <label><input type="radio" name="s-bind-family" value="IPv4" onchange="onDualStackBindChanged()" /> IPv4 のみ</label>
                   <label><input type="radio" name="s-bind-family" value="IPv6" onchange="onDualStackBindChanged()" /> IPv6 のみ</label>
                 </div>
@@ -1303,7 +1303,7 @@
               <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
                 <strong>管理画面セッションタイムアウト:</strong><br />
                 <select id="s-session-timeout-preset" onchange="toggleCustomSessionTimeout()">
-                  <option value="0" selected>無限 (0秒 / 規定)</option>
+                  <option value="0" selected>無限 (0秒 / 既定)</option>
                   <option value="30">30秒</option>
                   <option value="60">1分</option>
                   <option value="300">5分</option>
@@ -1556,7 +1556,7 @@
               <div id="s-notify-wh-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
               <div class="webhook-crosslink-box">
                 <p class="webhook-crosslink-text">HMAC-SHA256 署名付き JSON 送信や FTP イベント個別指定など、高度なカスタム Webhook 連携を利用したい場合は、モジュール管理の「カスタム Webhook 通知」を使用してください。</p>
-                <button id="btn-goto-custom-webhook-module" type="button" class="small webhook-crosslink-btn">カスタム Webhook 通知（モジュール管理）を開く</button>
+                <button id="btn-goto-custom-webhook-module" type="button" class="small webhook-crosslink-btn">カスタム Webhook 通知(モジュール管理)を開く</button>
               </div>
             </div>
 
@@ -1646,7 +1646,7 @@
             <div class="ipblock-list-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <h4 style="margin:0;color:#38bdf8;">現在ブロック中の IP 一覧</h4>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button id="btn-ipblock-reload" type="button" class="small" style="padding:5px 12px;" onclick="loadIpBlocks()">再読込</button>
+                <button id="btn-ipblock-reload" type="button" class="small" style="padding:5px 12px;" onclick="loadIpBlocks()">再読み込み</button>
                 <button id="btn-ipblock-clear-all" type="button" class="danger" style="padding:5px 12px;font-size:12px;" onclick="requestClearAllIpBlocks()">すべて解除</button>
               </div>
             </div>
@@ -1736,7 +1736,7 @@
           <h2 style="margin:0;">TLS証明書管理</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="cert-reload-inline-msg" class="cert-reload-inline-msg hidden" role="status"></span>
-            <button type="button" id="btn-cert-reload" class="primary" style="margin:0;" onclick="loadCerts({ manualRefresh: true })">再読込</button>
+            <button type="button" id="btn-cert-reload" class="primary" style="margin:0;" onclick="loadCerts({ manualRefresh: true })">再読み込み</button>
           </div>
         </div>
         <div id="cert-op-msg" class="card hidden" style="margin-bottom:12px;padding:10px 12px;"></div>
@@ -1965,7 +1965,7 @@
                     <strong>② HTTP-01(Webroot / 共有フォルダ配置)</strong>
                   </div>
                   <div class="muted" style="margin-top:6px;line-height:1.5;">
-                    <strong>推奨環境: NAT 内の別 Web サーバ(共有フォルダ配置・リバースプロキシ転送)向け</strong><br />
+                    <strong>推奨環境: NAT 内の別 Web サーバー(共有フォルダ配置・リバースプロキシ転送)向け</strong><br />
                     指定の Webroot(UNC 共有フォルダ可)へ検証ファイルを自動配置・削除、またはリバースプロキシ専用で応答します。
                   </div>
                 </label>
@@ -1985,7 +1985,7 @@
                     <strong>④ 外部フックスクリプト(DNS-01 / HTTP-01 自動連携)</strong>
                   </div>
                   <div class="muted" style="margin-top:6px;line-height:1.5;">
-                    <strong>推奨環境: NAT 内の別 DNS / Web サーバへ自動反映したい環境向け</strong><br />
+                    <strong>推奨環境: NAT 内の別 DNS / Web サーバーへ自動反映したい環境向け</strong><br />
                     PowerShell / バッチ / Tera Term マクロ等を呼び出して DNS TXT や Webroot を自動更新します。自動更新対応でワイルドカード証明書も利用できます。
                   </div>
                 </label>
@@ -2054,9 +2054,9 @@
                     <select id="acme-hook-template" onchange="renderAcmeHookBuilder()" style="width:95%;">
                       <option value="WindowsDns">1. DNS-01: Windows DNS サーバー(PowerShell)</option>
                       <option value="BindNsupdate">2. DNS-01: BIND / Linux DNS(nsupdate 呼び出し PowerShell)</option>
-                      <option value="HttpRemoteTransfer">3. HTTP-01: 別 Web サーバへファイル転送(SMB 共有フォルダ / scp 経由 PowerShell)</option>
-                      <option value="TeraTermHttp01">4. HTTP-01: Tera Term マクロ(別 Linux Web サーバ向け SSH 自動配置・4ファイル)</option>
-                      <option value="TeraTermDns01">5. DNS-01: Tera Term マクロ(別 Linux DNS サーバ向け SSH nsupdate 実行・4ファイル)</option>
+                      <option value="HttpRemoteTransfer">3. HTTP-01: 別 Web サーバーへファイル転送(SMB 共有フォルダ / scp 経由 PowerShell)</option>
+                      <option value="TeraTermHttp01">4. HTTP-01: Tera Term マクロ(別 Linux Web サーバー向け SSH 自動配置・4ファイル)</option>
+                      <option value="TeraTermDns01">5. DNS-01: Tera Term マクロ(別 Linux DNS サーバー向け SSH nsupdate 実行・4ファイル)</option>
                       <option value="GenericCustom">6. 汎用カスタムテンプレート(PowerShell)</option>
                     </select>
                   </label>
@@ -2092,7 +2092,7 @@
                       <label>SSH 認証方式:<br />
                         <select id="acme-hb-tt-auth" onchange="renderAcmeHookBuilder()" style="width:95%;">
                           <option value="KeyFile">秘密鍵認証(推奨)</option>
-                          <option value="Password">パスワード認証(手動プレースホルダ出力)</option>
+                          <option value="Password">パスワード認証(手動プレースホルダー出力)</option>
                         </select>
                       </label>
                       <label id="acme-hb-tt-key-row">秘密鍵ファイルパス:<br /><input id="acme-hb-tt-keyfile" value="C:\JinraiFTPD\keys\id_ed25519" oninput="renderAcmeHookBuilder()" style="width:95%;" /></label>
@@ -2257,7 +2257,7 @@
               <option value="SuperAdmin">最高管理者</option>
             </select>
             <button type="button" class="primary" onclick="createAdmin()">管理者作成</button>
-            <button type="button" class="primary" onclick="loadAdmins()">再読込</button>
+            <button type="button" class="primary" onclick="loadAdmins()">再読み込み</button>
           </div>
           <div class="muted" style="font-size:12px;margin:4px 0 6px;">パスワード要件: 12 文字以上、英大文字(A-Z)・英小文字(a-z)・数字(0-9)・記号のうち 3 種類以上を含めてください。空白文字やユーザー名と同じ文字列は使用できません。</div>
           <div id="admin-users-error" class="danger-box hidden" role="alert" style="padding:8px 12px;font-size:13px;margin:8px 0;"></div>
@@ -2333,7 +2333,7 @@
         <div class="audit-header-row" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
           <h2 style="margin:0;">監査ログ &amp; 検証</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="primary" onclick="loadAudits()">ログ再読込</button>
+            <button type="button" class="primary" onclick="loadAudits()">ログ再読み込み</button>
             <button type="button" class="primary" onclick="verifyAudit()">ハッシュチェーン整合性検証を実行</button>
           </div>
         </div>
@@ -2461,7 +2461,7 @@
                 <h4 style="margin:0;color:#38bdf8;">2. アクセスログ・システムログファイル一覧</h4>
                 <div id="log-files-dir-label" class="muted" style="font-size:12px;margin-top:2px;">保存先: logs</div>
               </div>
-              <button id="btn-log-files-reload" type="button" class="small" style="padding:6px 12px;" onclick="loadLogFiles({ manualRefresh: true })">再読込</button>
+              <button id="btn-log-files-reload" type="button" class="small" style="padding:6px 12px;" onclick="loadLogFiles({ manualRefresh: true })">再読み込み</button>
             </div>
             <div class="sticky-table-wrap compact">
               <table class="mobile-card-table log-files-table">
@@ -2649,7 +2649,7 @@
                 <strong>1. 手動クリーンアップ(古いバックアップ削除)</strong>
                 <div id="bk-files-drive-summary" class="muted" style="font-size:12px;margin-top:2px;">保存先ドライブ: 読み込み中...</div>
               </div>
-              <button id="btn-backup-files-reload" type="button" class="small" onclick="loadBackupFiles(backupFilesPage)">再読込</button>
+              <button id="btn-backup-files-reload" type="button" class="small" onclick="loadBackupFiles(backupFilesPage)">再読み込み</button>
             </div>
             <div class="bk-prune-form" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px;">
               <input id="bk-prune-days" type="number" min="1" max="3650" value="30" style="width:90px;" />
@@ -2711,7 +2711,7 @@
           <div class="card" style="background:#0f172a;margin-bottom:12px;">
             <strong>1. バックアップファイル(.jfbak)の選択と内容確認</strong>
             <div id="bk-res-server-banner" class="bk-res-server-banner hidden">
-              <div style="font-size:13px;">復元元: サーバー内バックアップ <code id="bk-res-server-filename">-</code></div>
+              <div style="font-size:13px;">リストア元: サーバー内バックアップ <code id="bk-res-server-filename">-</code></div>
               <button type="button" class="small" onclick="switchRestoreToLocalFileMode()">ローカルファイル選択へ切替</button>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;margin-bottom:10px;">
@@ -2783,7 +2783,7 @@
             <button id="btn-modules-restart-now" type="button" class="hidden" style="margin:0;background:#d97706;color:#fff;border:1px solid #f59e0b;white-space:nowrap;" onclick="requestModulesRestartNow()">今すぐサーバーを再起動</button>
           </div>
           <div id="modules-restart-confirm-box" class="hidden" style="margin-top:10px;padding:10px;border:1px solid #f59e0b;border-radius:6px;background:rgba(2,6,23,0.45);">
-            <div style="color:#fde68a;font-size:12px;margin-bottom:8px;">新規接続を停止し、進行中の転送完了または最大 60 秒経過後にサーバーを再起動します(設定変更を反映)。よろしいですか？</div>
+            <div style="color:#fde68a;font-size:12px;margin-bottom:8px;">設定変更を反映するため、新規接続を停止し、進行中の転送完了または最大 60 秒経過後にサーバーを再起動します。よろしいですか？</div>
             <div class="modules-restart-confirm-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-modules-restart-confirm" type="button" style="margin:0;background:#d97706;color:#fff;border:1px solid #f59e0b;" onclick="confirmModulesRestartNow()">はい、再起動を実行</button>
               <button type="button" class="small" style="margin:0;" onclick="cancelModulesRestartNow()">キャンセル</button>
@@ -2879,7 +2879,7 @@
                 <option value="168">168 時間ごと (7 日)</option>
               </select>
             </label>
-            <span id="update-settings-readonly-note" class="muted hidden">設定変更は最高管理者のみ可能です</span>
+            <span id="update-settings-readonly-note" class="muted hidden">設定変更は最高管理者のみ可能です。</span>
           </div>
         </div>
 
@@ -2898,7 +2898,7 @@
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">ストレージ管理(Quota・一時ファイル手動 GC)</summary>
+            <summary style="cursor:pointer;font-weight:600;">ストレージ管理(クォータ・一時ファイル手動 GC)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
               対象ユーザー/グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット(<code>100 MB</code>〜<code>100 GB</code>)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
             </p>
@@ -3034,8 +3034,8 @@
   <div id="folder-browser-modal" class="modal-backdrop hidden" style="z-index:160;" role="dialog" aria-modal="true" aria-labelledby="fb-modal-title">
     <div class="modal-box" style="width:700px;">
       <div class="fb-modal-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 id="fb-modal-title" style="margin:0;">フォルダーの参照</h3>
-        <span class="muted">ダブルクリックまたは「開く」で下位階層へ移動します</span>
+        <h3 id="fb-modal-title" style="margin:0;">フォルダの参照</h3>
+        <span class="muted">ダブルクリックまたは「開く」で下位階層へ移動します。</span>
       </div>
       <div class="fb-modal-toolbar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
         <button id="fb-btn-up" type="button" class="small" style="padding:5px 10px;" onclick="navigateFolderBrowserUp()" disabled>⬆ 上の階層へ</button>

@@ -515,7 +515,7 @@ public sealed partial class MainWindowViewModel
                 _lastAppliedAcmeProgressLogText = string.Empty;
                 HasAcmeProgress = true;
                 HasAcmeProgressEmptyMessage = true;
-                AcmeProgressEmptyMessage = "この証明書の検証進捗ログはありません";
+                AcmeProgressEmptyMessage = "この証明書の検証進捗ログはありません。";
                 AcmeProgressStatus = string.Empty;
                 AcmeProgressStatusLabel = "進捗ログなし";
                 AcmeProgressBadgeBackground = "#334155";

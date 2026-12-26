@@ -56,7 +56,7 @@ public sealed class ProcessOsServiceElevatedRunner : IOsServiceElevatedRunner
         {
             return new OsServiceElevationResult(
                 false,
-                $"ホスト実行ファイルが見つかりません({hostExe})。同一ディレクトリに配置してから再試行してください。");
+                $"ホスト実行ファイル '{hostExe}' が見つかりません。同一ディレクトリに配置してから再試行してください。");
         }
 
         try
@@ -109,7 +109,7 @@ public sealed class ProcessOsServiceElevatedRunner : IOsServiceElevatedRunner
                 return new OsServiceElevationResult(false, "認証がキャンセルされたか pkexec が利用できません。端末から sudo 経由で実行してください。");
             }
 
-            return new OsServiceElevationResult(false, $"サービス操作に失敗しました(終了コード: {proc.ExitCode})。");
+            return new OsServiceElevationResult(false, $"サービス操作に失敗しました。終了コード: {proc.ExitCode}");
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {

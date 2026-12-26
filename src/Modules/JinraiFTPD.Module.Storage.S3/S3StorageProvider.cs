@@ -538,7 +538,7 @@ public sealed class S3StorageProvider : RemoteStorageProviderBase
             using HttpResponseMessage resp = await SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (resp.IsSuccessStatusCode)
             {
-                return StorageConnectionTestResult.Ok($"接続テストに成功しました(S3 バケット: {_config.Bucket})。");
+                return StorageConnectionTestResult.Ok($"接続テストに成功しました。S3 バケット: {_config.Bucket}");
             }
 
             string body = await ReadSafeBodyAsync(resp, ct).ConfigureAwait(false);

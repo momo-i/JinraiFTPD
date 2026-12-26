@@ -204,18 +204,18 @@ public static partial class TlsCertificateHelper
                 ?? certWithKey.GetECDsaPrivateKey();
             if (asymKey is null)
             {
-                return (false, "対応していない秘密鍵形式です（RSA または ECDSA PKCS#8 を指定してください）。", null);
+                return (false, "対応していない秘密鍵形式です。RSA または ECDSA PKCS#8 を指定してください。", null);
             }
 
             return (true, null, ExtractMetadata(certWithKey));
         }
         catch (CryptographicException ex)
         {
-            return (false, $"証明書または秘密鍵の形式が不正か、ペアが一致しません ({ex.Message})。", null);
+            return (false, $"証明書または秘密鍵の形式が不正か、ペアが一致しません: {ex.Message}", null);
         }
         catch (Exception ex)
         {
-            return (false, $"証明書と秘密鍵の検証に失敗しました ({ex.Message})。", null);
+            return (false, $"証明書と秘密鍵の検証に失敗しました: {ex.Message}", null);
         }
     }
 
@@ -410,7 +410,7 @@ public static partial class TlsCertificateHelper
 
                 if (isWildcard && normalizedChallenge is "Http01BuiltIn" or "Http01Webroot")
                 {
-                    errors.Add($"ワイルドカードドメイン ({domain}) は HTTP-01 では取得できません。DNS-01 手動または外部フック（dns-01）を選択してください。");
+                    errors.Add($"ワイルドカードドメイン ({domain}) は HTTP-01 では取得できません。DNS-01 手動または外部フック(dns-01)を選択してください。");
                 }
             }
         }
@@ -428,7 +428,7 @@ public static partial class TlsCertificateHelper
             case "Http01Webroot":
                 if (!cfg.UseReverseProxyOnly && string.IsNullOrWhiteSpace(cfg.WebrootPath))
                 {
-                    errors.Add("HTTP-01（Webroot / 共有フォルダ）では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。");
+                    errors.Add("HTTP-01(Webroot / 共有フォルダ)では Webroot パスを指定するか、リバースプロキシ専用モードを有効にしてください。");
                 }
                 else if (!string.IsNullOrWhiteSpace(cfg.WebrootPath) && HasControlCharacters(cfg.WebrootPath))
                 {
@@ -439,7 +439,7 @@ public static partial class TlsCertificateHelper
             case "ExternalHook":
                 if (string.IsNullOrWhiteSpace(cfg.CreateScriptPath))
                 {
-                    errors.Add("外部フックスクリプト方式では認証開始フック（create）の実行ファイル／スクリプトパスが必須です。");
+                    errors.Add("外部フックスクリプト方式では認証開始フック(create)の実行ファイル／スクリプトパスが必須です。");
                 }
                 else if (HasControlCharacters(cfg.CreateScriptPath))
                 {

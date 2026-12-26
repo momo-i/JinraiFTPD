@@ -151,7 +151,7 @@ public sealed class ZeroSslEabService : IDisposable
                 false,
                 StatusCodes.Status504GatewayTimeout,
                 null,
-                "ZeroSSL API との通信がタイムアウトしました（15秒）。しばらく時間をおいて再試行するか、下部の手動取得手順をご利用ください。",
+                "ZeroSSL API との通信が 15 秒でタイムアウトしました。しばらく時間をおいて再試行するか、下部の手動取得手順をご利用ください。",
                 normalizedMode);
         }
         catch (HttpRequestException)
@@ -185,7 +185,7 @@ public sealed class ZeroSslEabService : IDisposable
             string email = (request.Email ?? string.Empty).Trim();
             if (!IsValidEmailAddress(email))
             {
-                validationError = "有効な連絡先メールアドレスを入力してください（例: admin@example.com）。";
+                validationError = "有効な連絡先メールアドレスを入力してください。例: admin@example.com。";
                 return new HttpRequestMessage();
             }
 
@@ -219,7 +219,7 @@ public sealed class ZeroSslEabService : IDisposable
                 false,
                 StatusCodes.Status429TooManyRequests,
                 null,
-                "ZeroSSL のレート制限（1日あたりの発行上限等）に達しました。既に取得済みの EAB 認証情報を再利用するか、しばらく待ってから再試行してください。",
+                "ZeroSSL のレート制限(1日あたりの発行上限等)に達しました。既に取得済みの EAB 認証情報を再利用するか、しばらく待ってから再試行してください。",
                 normalizedMode);
         }
 
@@ -247,7 +247,7 @@ public sealed class ZeroSslEabService : IDisposable
                 false,
                 StatusCodes.Status502BadGateway,
                 null,
-                $"ZeroSSL API から予期しない応答形式を受信しました（HTTP {(int)statusCode}）。下部の手動取得手順をご利用ください。",
+                $"ZeroSSL API から予期しない応答形式を受信しました。HTTP {(int)statusCode}。下部の手動取得手順をご利用ください。",
                 normalizedMode);
         }
 
@@ -259,7 +259,7 @@ public sealed class ZeroSslEabService : IDisposable
                     false,
                     StatusCodes.Status502BadGateway,
                     null,
-                    $"ZeroSSL API から空の応答を受信しました（HTTP {(int)statusCode}）。",
+                    $"ZeroSSL API から空の応答を受信しました。HTTP {(int)statusCode}",
                     normalizedMode);
             }
 
@@ -289,7 +289,7 @@ public sealed class ZeroSslEabService : IDisposable
                     false,
                     StatusCodes.Status502BadGateway,
                     null,
-                    "ZeroSSL の応答に EAB 認証情報（eab_kid / eab_hmac_key）が含まれていませんでした。下部の手動取得手順をご利用ください。",
+                    "ZeroSSL の応答に EAB 認証情報(eab_kid / eab_hmac_key)が含まれていませんでした。下部の手動取得手順をご利用ください。",
                     normalizedMode);
             }
 
@@ -329,7 +329,7 @@ public sealed class ZeroSslEabService : IDisposable
 
         if (typeLower.Contains("rate", StringComparison.Ordinal) || typeLower.Contains("limit", StringComparison.Ordinal))
         {
-            return "ZeroSSL のレート制限（1日あたりの発行上限等）に達しました。取得済みの EAB 認証情報を再利用するか、しばらく時間をおいてお試しください。";
+            return "ZeroSSL のレート制限(1日あたりの発行上限等)に達しました。取得済みの EAB 認証情報を再利用するか、しばらく時間をおいてお試しください。";
         }
 
         if (typeLower.Contains("email", StringComparison.Ordinal))
@@ -342,7 +342,7 @@ public sealed class ZeroSslEabService : IDisposable
             return "ZeroSSL API キーでの認証に失敗しました。API キーが正しいか確認してください。";
         }
 
-        return $"ZeroSSL から EAB 認証情報を取得できませんでした（HTTP {(int)statusCode}）。しばらく時間をおくか、下部の手動取得手順をご利用ください。";
+        return $"ZeroSSL から EAB 認証情報を取得できませんでした。HTTP {(int)statusCode}。しばらく時間をおくか、下部の手動取得手順をご利用ください。";
     }
 
     private static bool IsValidEmailAddress(string email)

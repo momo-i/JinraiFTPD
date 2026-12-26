@@ -208,7 +208,7 @@ public sealed partial class MainWindowViewModel
         OsServiceConfirmMessage = normalized switch
         {
             "install" => $"管理者権限へ昇格して '{OsServiceName}' を OS サービスとして登録し自動起動を有効化します。続行しますか？",
-            "uninstall" => $"管理者権限へ昇格して '{OsServiceName}' サービスを停止・登録解除します(設定とデータベースは保持されます)。続行しますか？",
+            "uninstall" => $"管理者権限へ昇格して '{OsServiceName}' サービスを停止・登録解除します。設定とデータベースは保持されます。続行しますか？",
             "start" => $"管理者権限へ昇格して '{OsServiceName}' サービスを開始します。続行しますか？",
             "stop" => $"管理者権限へ昇格して稼働中の '{OsServiceName}' サービスを停止します。接続が一時切断される場合があります。続行しますか？",
             _ => string.Empty,

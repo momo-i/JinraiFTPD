@@ -500,7 +500,7 @@ public sealed class VfsRetentionService(
                         policy,
                         isDryRun,
                         trigger,
-                        "自動削除禁止ガードにより、削除ポリシーは定期・一括実行から除外されました(手動実行のみ可)。");
+                        "自動削除禁止ガードにより、削除ポリシーは定期・一括実行から除外されました。削除は手動実行のみ可能です。");
                     results.Add(skippedDelete);
                     if (!isDryRun)
                     {
@@ -1144,7 +1144,7 @@ public sealed class VfsRetentionService(
         string? normalizedVirtualPath = VfsRetentionHelper.NormalizeVirtualPath(req.TargetVirtualPath);
         if (normalizedVirtualPath is null)
         {
-            return (null, "対象 VFS 仮想パスが不正です('/' 始まりの仮想パスを指定してください。ドライブ文字 ':'・バックスラッシュ '\\'・'..'・制御文字は使用できません)。");
+            return (null, "対象 VFS 仮想パスが不正です。'/' 始まりの仮想パスを指定してください。ドライブ文字 ':'・バックスラッシュ '\\'・'..'・制御文字は使用できません。");
         }
 
         string action = VfsRetentionActions.Normalize(req.Action);

@@ -291,7 +291,7 @@ public sealed partial class MainWindowViewModel
         VfsAppendPhysicalPath = string.Empty;
         if (res.IsDuplicate)
         {
-            OperationFeedback = "すでに追加済みのパスです";
+            OperationFeedback = "すでに追加済みのパスです。";
         }
     }
 

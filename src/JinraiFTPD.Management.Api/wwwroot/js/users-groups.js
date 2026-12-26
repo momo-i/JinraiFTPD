@@ -3,7 +3,7 @@
  * @description FTP ユーザー管理・追加ウィザード・詳細編集モーダル・FTP グループ管理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 let cachedUsers = [];
@@ -217,7 +217,7 @@ async function loadUsers(options = {}) {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '再読込';
+      btn.textContent = '再読み込み';
     }
   }
 }

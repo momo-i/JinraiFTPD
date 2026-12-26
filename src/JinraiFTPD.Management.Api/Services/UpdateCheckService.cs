@@ -471,7 +471,7 @@ public sealed class UpdateCheckService : IDisposable
             {
                 RecordError(
                     checkedAt,
-                    $"GitHub API のレート制限により確認を一時スキップしました(HTTP {(int)response.StatusCode})。");
+                    $"GitHub API のレート制限により確認を一時スキップしました。HTTP {(int)response.StatusCode}");
                 return BuildSnapshot();
             }
 
@@ -479,7 +479,7 @@ public sealed class UpdateCheckService : IDisposable
             {
                 RecordError(
                     checkedAt,
-                    $"GitHub Releases API がエラー応答を返しました(HTTP {(int)response.StatusCode})。");
+                    $"GitHub Releases API がエラー応答を返しました。HTTP {(int)response.StatusCode}");
                 return BuildSnapshot();
             }
 

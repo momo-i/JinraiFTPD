@@ -149,7 +149,7 @@ public sealed class LdapClient(LdapOptions options) : ILdapClient
                 LdapDecodedMessage decoded = LdapBerCodec.DecodeMessage(rawResp);
                 if (decoded.OperationTag != LdapBerCodec.ExtendedResponseTag || decoded.ResultCode != 0)
                 {
-                    throw new IOException($"LDAP StartTLS 昇格に失敗しました(resultCode={decoded.ResultCode})。平文フォールバックを拒否し切断します。");
+                    throw new IOException($"LDAP StartTLS 昇格に失敗しました。resultCode: {decoded.ResultCode}。平文フォールバックを拒否し切断します。");
                 }
 
                 SslStream ssl = await UpgradeToTlsAsync(netStream, ct).ConfigureAwait(false);
@@ -199,7 +199,7 @@ public sealed class LdapClient(LdapOptions options) : ILdapClient
                         BindSucceeded: false,
                         BaseDnChecked: false,
                         LatencyMs: sw.ElapsedMilliseconds,
-                        Message: $"LDAP サービスアカウント Bind に失敗しました(resultCode={bindRes.ResultCode})。");
+                        Message: $"LDAP サービスアカウント Bind に失敗しました。resultCode: {bindRes.ResultCode}");
                 }
             }
 
@@ -223,7 +223,7 @@ public sealed class LdapClient(LdapOptions options) : ILdapClient
                     BindSucceeded: bindSucceeded,
                     BaseDnChecked: false,
                     LatencyMs: sw.ElapsedMilliseconds,
-                    Message: $"LDAP 接続は確立しましたが Base DN 検索に失敗しました(resultCode={searchRes.ResultCode})。");
+                    Message: $"LDAP 接続は確立しましたが Base DN 検索に失敗しました。resultCode: {searchRes.ResultCode}");
             }
 
             return new LdapHealthResult(
@@ -233,7 +233,7 @@ public sealed class LdapClient(LdapOptions options) : ILdapClient
                 BindSucceeded: bindSucceeded,
                 BaseDnChecked: true,
                 LatencyMs: sw.ElapsedMilliseconds,
-                Message: $"LDAP サーバーへの接続を確認しました({mode} / {sw.ElapsedMilliseconds} ms)。");
+                Message: $"LDAP サーバーへの接続を確認しました。モード: {mode} / {sw.ElapsedMilliseconds} ms");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -257,7 +257,7 @@ public sealed class LdapClient(LdapOptions options) : ILdapClient
                 BindSucceeded: false,
                 BaseDnChecked: false,
                 LatencyMs: sw.ElapsedMilliseconds,
-                Message: $"LDAP サーバーへ接続できませんでした({ex.GetType().Name})。");
+                Message: $"LDAP サーバーへ接続できませんでした: {ex.GetType().Name}");
         }
     }
 

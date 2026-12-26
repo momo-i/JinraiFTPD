@@ -3,7 +3,7 @@
 // 機能概要   : RFC 4514 準拠の LDAP DN 値エスケープ、UserDnTemplate 展開、および先頭 RDN (CN 等) 抽出ヘルパー
 // 作成者     : momo-i
 // 作成日     : 2026-12-20
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Globalization;
@@ -68,7 +68,7 @@ public static class LdapDnHelper
 
         if (!template.Contains("{username}", StringComparison.Ordinal))
         {
-            throw new ArgumentException("UserDnTemplate には {username} プレースホルダを含めてください。", nameof(template));
+            throw new ArgumentException("UserDnTemplate には {username} プレースホルダーを含めてください。", nameof(template));
         }
 
         foreach (char c in username)

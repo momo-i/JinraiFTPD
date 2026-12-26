@@ -323,7 +323,7 @@ public static class LdapBerCodec
 
             if (numLenBytes > 4)
             {
-                throw new InvalidDataException($"LDAP BER 長さフィールドが長すぎます({numLenBytes} bytes)。");
+                throw new InvalidDataException($"LDAP BER 長さフィールドが長すぎます: {numLenBytes} bytes");
             }
 
             lengthOctets = new byte[numLenBytes];
@@ -337,7 +337,7 @@ public static class LdapBerCodec
 
             if (parsed < 0 || parsed > maxMessageBytes)
             {
-                throw new InvalidDataException($"LDAP メッセージサイズが上限({maxMessageBytes} bytes)を超えています({parsed} bytes)。");
+                throw new InvalidDataException($"LDAP メッセージサイズ ({parsed} bytes) が上限 {maxMessageBytes} bytes を超えています。");
             }
 
             contentLength = (int)parsed;
@@ -347,7 +347,7 @@ public static class LdapBerCodec
         long totalLength = (long)headerTotal + contentLength;
         if (totalLength > maxMessageBytes)
         {
-            throw new InvalidDataException($"LDAP メッセージ全体サイズが上限({maxMessageBytes} bytes)を超えています({totalLength} bytes)。");
+            throw new InvalidDataException($"LDAP メッセージ全体サイズ ({totalLength} bytes) が上限 {maxMessageBytes} bytes を超えています。");
         }
 
         byte[] message = new byte[(int)totalLength];

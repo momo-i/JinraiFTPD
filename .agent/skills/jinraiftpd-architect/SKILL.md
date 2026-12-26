@@ -48,6 +48,7 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | OSS ライセンス管理・依存ライブラリ審査・第三者コード流用禁止・SBOM/NOTICE 基準 | [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) | OSS ライセンス管理規約 v1.0 |
 | 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
 | モジュール拡張（`IJinraiModule` / `IFtpEventHook`）・プロセス外プラグイン基盤（v1.1 以降） | `references/10_module_plugin_design.md` | モジュール・プラグイン拡張設計書 v1.0 (Draft) |
+| UI 用語集・表記統一・句読点・ライティング規約（Web / Desktop / バックエンド表示文言） | [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) | UI 用語集・ライティング規約 v1.0 |
 
 ---
 
@@ -75,4 +76,5 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 - [ ] **未使用 `using`（`IDE0005`）および不要コードのゼロ確認**：実装・リファクタリング完了時に、変更ファイルへ未使用 `using` や未使用のプライベート関数・変数が残っていないことを必ず検証する。
 - [ ] **新規 NuGet / Cargo 依存追加前のライセンス確認**：標準許可・事前承認・原則禁止の 3 段階区分に従い、未確認ライセンスのライブラリは使用しない。
 - [ ] **第三者コードの無断流用禁止・権利表示保持**：外部 OSS からの無断流用を禁止し、著作権／ライセンス表示および `NOTICE` を保持する（AI 実装時に参考移植した場合は出典とライセンスを明示する）。
+- [ ] **UI 用語・句読点・文体チェックの違反ゼロ確認**：Web UI / Desktop UI / バックエンド表示文言を追加・変更した場合は、`docs/terminology/glossary.json` および [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) に従い、`scripts/terminology-check.ps1 -Mode check` が違反 0 件（終了コード 0）であることを確認する（`).` / `）。` / `)。` 禁止）。
 - [ ] **コピーレフト・独自条文の事前承認徹底**：弱コピーレフト系・独自条文（`LicenseFile` / `LicenseUrl` のみ含む）は導入前にユーザー承認を得て、強コピーレフト（`GPL` / `AGPL` / `SSPL` 等）は導入しない（詳細は [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) を参照）。

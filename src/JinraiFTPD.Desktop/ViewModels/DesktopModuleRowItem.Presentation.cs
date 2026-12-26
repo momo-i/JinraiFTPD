@@ -3,7 +3,7 @@
 // 機能概要   : Desktop モジュール設定行の表示選択肢・拒否(赤)/許可(緑)カラーパレット・閲覧専用状態プロパティ定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-22
-// 更新日     : 2026-12-22
+// 更新日     : 2026-12-26
 // ============================================================================
 
 namespace JinraiFTPD.Desktop.ViewModels;
@@ -35,7 +35,7 @@ public sealed partial class DesktopModuleRowItem
     /// <summary>ClamAV スキャン障害時の動作（<c>FailurePolicy</c>）日本語選択肢一覧を取得します。</summary>
     public IReadOnlyList<DesktopModuleSelectOption> ClamAvFailurePolicyDisplayOptions { get; } =
     [
-        new("FailClose", "アップロードを拒否（安全側）", true),
+        new("FailClose", "アップロードを拒否(安全側)", true),
         new("FailOpen", "スキャンせずアップロードを許可", false),
     ];
 

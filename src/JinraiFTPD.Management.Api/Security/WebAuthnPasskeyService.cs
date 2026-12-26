@@ -3,7 +3,7 @@
 // 機能概要   : Fido2 (WebAuthn / FIDO2) を用いたパスキー登録・認証オプション生成、検証、および RP/Origin・チャレンジ管理サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Buffers.Text;
@@ -211,7 +211,7 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
 
         if (_timeProvider.GetUtcNow() > pending.ExpiresAtUtc)
         {
-            return (false, null, Guid.Empty.ToString("D"), "パスキー登録チャレンジの有効期限（5分）が切れました。再度実行してください。");
+            return (false, null, Guid.Empty.ToString("D"), "パスキー登録チャレンジの有効期限(5分)が切れました。再度実行してください。");
         }
 
         if (pending.AdminUserId != adminUserId
@@ -457,7 +457,7 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
 
             if (storedSignCount > 0 && result.SignCount <= storedSignCount)
             {
-                return (false, resolvedAdminUserId, rawResponse.RawId, storedSignCount, "パスキーの署名カウンタ不整合（クローンまたはリプレイの疑い）を検出したため認証を拒否しました。");
+                return (false, resolvedAdminUserId, rawResponse.RawId, storedSignCount, "パスキーの署名カウンタ不整合(クローンまたはリプレイの疑い)を検出したため認証を拒否しました。");
             }
 
             return (true, resolvedAdminUserId, rawResponse.RawId, result.SignCount, null);
@@ -499,7 +499,7 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
 
         if (_timeProvider.GetUtcNow() > pending.ExpiresAtUtc)
         {
-            return (false, null, 0, "パスキー認証チャレンジの有効期限（5分）が切れました。再度認証してください。");
+            return (false, null, 0, "パスキー認証チャレンジの有効期限(5分)が切れました。再度認証してください。");
         }
 
         if (pending.IsDiscoverable
@@ -565,7 +565,7 @@ public sealed class WebAuthnPasskeyService(TimeProvider? timeProvider = null)
 
             if (storedSignCount > 0 && result.SignCount <= storedSignCount)
             {
-                return (false, rawResponse.RawId, storedSignCount, "パスキーの署名カウンタ不整合（クローンまたはリプレイの疑い）を検出したため認証を拒否しました。");
+                return (false, rawResponse.RawId, storedSignCount, "パスキーの署名カウンタ不整合(クローンまたはリプレイの疑い)を検出したため認証を拒否しました。");
             }
 
             return (true, rawResponse.RawId, result.SignCount, null);
