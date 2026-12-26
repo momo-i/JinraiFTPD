@@ -44,12 +44,14 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
 - **OS Service Integration**
   - Native Windows Service and Linux `systemd` (`Type=notify`) support
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
-- **Extension Module Platform (Modular Monolith / v1.4.3)**
+- **Extension Module Platform (Modular Monolith / v1.4.4)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (Custom Webhook Notification: HMAC-SHA256 signed custom JSON Webhooks for FTP login, upload, delete, and malware detection events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
   - Storage extension module `JinraiFTPD.Module.Storage.S3` (S3-compatible object storage mounts for Amazon S3 / MinIO / Cloudflare R2 with AWS SigV4 signing, multipart upload, and module-level default credential inheritance)
   - Authentication extension module `JinraiFTPD.Module.Auth.Ldap` (pure .NET 10 LDAP v3 client with zero `libldap` dependency, LDAPS / StartTLS, Search+Bind / Direct Bind, group mapping with `RequiredGroups` enforcement, and configuration & health check in management consoles)
+  - Observability module `JinraiFTPD.Module.Observability.LogForwarder` (SIEM & Log Forwarding: asynchronous forwarding to Syslog (RFC 5424 / CEF / JSON, TLS by default), SIEM HTTP endpoints, and Windows Event Log with connection testing)
+  - Observability module `JinraiFTPD.Module.Observability.Metrics` (Monitoring Metrics: Prometheus `/metrics` endpoint with constant-time Bearer auth and IP/CIDR allowlist, plus periodic Zabbix Trapper push with connection testing)
   - Management APIs `GET /api/v1/modules` and `PUT /api/v1/modules/{id}` (automatic secret masking and secret preservation), plus Web / Desktop management UI toggle, configuration editing, and connection testing in Module Management and VFS & Mount Management
 
 ## Installation (GitHub Releases)
@@ -65,7 +67,7 @@ Download the appropriate package for your environment from the [Releases](../../
   - `jinraiftpd_<version>_amd64.deb`: DEB package for Debian / Ubuntu
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`: Portable build (Rust engine statically linked with `musl`)
 - **Documentation (Offline)**
-  - `jinraiftpd-docs-v1.4.3.zip`: Fully offline manual with Japanese full-text search (extract to `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
+  - `jinraiftpd-docs-v1.4.4.zip`: Fully offline manual with Japanese full-text search (extract to `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
 
 ## Quick Start
 
@@ -112,34 +114,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "1.4.3" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.4.4" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "1.4.3" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.4.4" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "1.4.3" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.4.4" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.4.3 --runtime linux-x64
+./scripts/publish.sh --version 1.4.4 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
 Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases with release notes automatically extracted from [`CHANGELOG.md`](CHANGELOG.md) (`v1.0.0` and later are published as General Availability / Stable releases).
 
 ```powershell
-git tag v1.4.3
-git push origin v1.4.3
+git tag v1.4.4
+git push origin v1.4.4
 ```
 
 ## Documentation
 
 - **Online Manual**: https://momo-i.github.io/JinraiFTPD/
 - **Glossary**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **Offline Manual ZIP**: `jinraiftpd-docs-v1.4.3.zip` (available on GitHub Releases; extract to `<DataDirectory>/docs`)
+- **Offline Manual ZIP**: `jinraiftpd-docs-v1.4.4.zip` (available on GitHub Releases; extract to `<DataDirectory>/docs`)
 
 ## Changelog
 

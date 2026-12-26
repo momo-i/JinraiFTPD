@@ -3,6 +3,17 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.4.4] - 2026-12-26
+
+### 追加（監視・ログ連携モジュール）
+- 公式拡張モジュール「SIEM & ログ転送」（`jinrai.observability.logforwarder`）を新設。FTP イベント・セキュリティイベント・監査イベントを Syslog (RFC 5424 / CEF / JSON・TLS 既定)、SIEM HTTP エンドポイント（Bearer / Splunk HEC / カスタムヘッダー認証・バッチ送信）、および Windows イベントログ（`advapi32.dll` ゼロ依存実装・EventID `1000`〜`1400`）へノンブロッキング有界キュー経由で非同期転送可能に（接続テスト・Web UI / Desktop UI 設定フォーム対応）
+- 公式拡張モジュール「監視メトリクス連携」（`jinrai.observability.metrics`）を新設。Prometheus / OpenMetrics 形式の `/metrics` エンドポイント（定数時間 Bearer 認証・許可 IP/CIDR 制御・17 指標ファミリ / 最大 23 系列）および Zabbix Trapper 定期プッシュ（最大 20 アイテムキー・平文 TCP 許可ガード）を追加（接続テスト・Web UI / Desktop UI 設定フォーム対応）
+
+### ドキュメント・セキュリティ・CI 改善
+- MkDocs 公式マニュアルへ監視・ログ連携ガイド（`observability.md`）および新規 2 モジュールの解説を追記
+- ドキュメント生成依存 `mkdocs-material` を `9.7.7` へ更新（検索サジェストの DOM XSS 修正をオフライン配布パッケージ `jinraiftpd-docs-v1.4.4.zip` にも反映）
+- GitHub Actions ワークフローを Node.js 24 対応アクションへ更新し、非推奨ランタイム警告を解消
+
 ## [1.4.3] - 2026-12-26
 
 ### 追加（ドキュメント / マニュアル・オフライン対応）
@@ -114,6 +125,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.4.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.0...v1.4.1
