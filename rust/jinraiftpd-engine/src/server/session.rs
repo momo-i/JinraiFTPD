@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPS制御ストリーム・セッション状態・メインコマンドループおよび応答送信を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-26
+//! 更新日     : 2026-12-27
 //! ============================================================================
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -272,11 +272,7 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
         pending_data: PendingDataChannel::None,
     };
 
-    loop {
-        let Some(cur_io) = io.as_mut() else {
-            break;
-        };
-
+    while let Some(cur_io) = io.as_mut() {
         if session.ctx.session_cancel.is_cancelled() {
             let _ = send_reply(&mut cur_io.writer, 421, "Session terminated.").await;
             break;
