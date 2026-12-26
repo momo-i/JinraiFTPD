@@ -502,6 +502,57 @@ async function confirmGracefulShutdown() {
 
 let cachedSystemInfo = null;
 
+const DEFAULT_ONLINE_DOCS_URL = 'https://momo-i.github.io/JinraiFTPD/';
+const DEFAULT_GLOSSARY_URL = 'https://momo-i.github.io/JinraiFTPD/glossary/';
+const DEFAULT_LOCAL_DOCS_URL = '/docs/index.html';
+
+/**
+ * [isSafeOnlineDocsUrl] オンラインマニュアル URL が許可された https スキームかつ安全な URL かを判定します。
+ * @param {string} url 検証対象 URL
+ * @returns {boolean} 安全な場合は true
+ */
+function isSafeOnlineDocsUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' && parsed.hostname === 'momo-i.github.io';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * [openOnlineDocs] GitHub Pages のオンラインマニュアルを新しいタブで安全に開きます。
+ * @returns {void} なし
+ */
+function openOnlineDocs() {
+  const candidate = cachedSystemInfo?.onlineDocsUrl;
+  const target = isSafeOnlineDocsUrl(candidate) ? candidate.trim() : DEFAULT_ONLINE_DOCS_URL;
+  window.open(target, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * [openGlossaryDocs] オンライン用語集を新しいタブで安全に開きます。
+ * @returns {void} なし
+ */
+function openGlossaryDocs() {
+  const candidate = cachedSystemInfo?.glossaryUrl;
+  const target = isSafeOnlineDocsUrl(candidate) ? candidate.trim() : DEFAULT_GLOSSARY_URL;
+  window.open(target, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * [openLocalDocs] 検出済みの同一オリジン・ローカルマニュアルを新しいタブで開きます。
+ * @returns {void} なし
+ */
+function openLocalDocs() {
+  if (!cachedSystemInfo || !cachedSystemInfo.localDocsAvailable) return;
+  const raw = typeof cachedSystemInfo.localDocsUrl === 'string' && cachedSystemInfo.localDocsUrl.startsWith('/docs/')
+    ? cachedSystemInfo.localDocsUrl
+    : DEFAULT_LOCAL_DOCS_URL;
+  window.open(raw, '_blank', 'noopener,noreferrer');
+}
+
 /**
  * [loadSystemInfo] サーバーシステム・バージョン情報 API（GET /api/v1/system/info）を取得して SCR-050 カードを更新します。
  * @returns {Promise<void>} 完了時に解決する Promise
@@ -541,6 +592,23 @@ function renderSystemInfoCard() {
   document.getElementById('sysinfo-started-at').textContent = d.serverStartedAtUtc
     ? formatDisplayDateTime(d.serverStartedAtUtc, 'datetime-sec')
     : '-';
+
+  const localBtn = document.getElementById('btn-docs-local');
+  const hintEl = document.getElementById('docs-local-hint');
+  const isLocalAvailable = !!d.localDocsAvailable;
+  if (localBtn) {
+    localBtn.disabled = !isLocalAvailable;
+  }
+  if (hintEl) {
+    if (isLocalAvailable) {
+      hintEl.textContent = d.localDocsPath
+        ? `ローカルマニュアルを検出しました: ${d.localDocsPath}`
+        : 'ローカルマニュアルを利用できます。';
+    } else {
+      const dataDir = d.dataDirectory || '<データディレクトリ>';
+      hintEl.textContent = `ローカルマニュアルは未配置です。jinraiftpd-docs-vX.Y.Z.zip を ${dataDir}/docs へ展開してください。`;
+    }
+  }
 }
 
 /**

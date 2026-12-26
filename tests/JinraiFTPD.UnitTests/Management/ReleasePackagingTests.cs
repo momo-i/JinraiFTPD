@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -59,6 +59,11 @@ public sealed class ReleasePackagingTests
             "scripts/publish.ps1",
             "installer/jinraiftpd.iss",
             "packaging/nfpm.yaml",
+            "packaging/THIRD-PARTY-DOCS-NOTICES.txt",
+            "docs/requirements.txt",
+            "mkdocs.yml",
+            "mkdocs.offline.yml",
+            ".github/workflows/docs.yml",
             ".github/workflows/release.yml",
             "rust/jinraiftpd-engine/build.rs",
             "src/JinraiFTPD.Core/AppVersionInfo.cs",
@@ -251,7 +256,7 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("needs: quality-check");
         workflow.Should().Contain("needs: test");
         workflow.Should().Contain("needs: [test, prepare-release]");
-        workflow.Should().Contain("needs: [prepare-release, build-and-package]");
+        workflow.Should().Contain("needs: [prepare-release, build-and-package, build-docs]");
         workflow.Should().Contain("needs: [prepare-release, verify-release]");
         workflow.Should().Contain("windows-latest");
         workflow.Should().Contain("ubuntu-latest");
@@ -688,6 +693,44 @@ public sealed class ReleasePackagingTests
         BitConverter.ToInt32(bytes, 18).Should().Be(expectedWidth);
         BitConverter.ToInt32(bytes, 22).Should().Be(expectedHeight);
         BitConverter.ToInt16(bytes, 28).Should().Be(24);
+    }
+
+    /// <summary>
+    /// [UT_REL_010_DocsWorkflowAndOfflineReleaseConfig_ContainRequiredSettings]
+    /// GitHub Pages 公開ワークフロー、MkDocs 設定、およびオフラインドキュメント ZIP 配布設定を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_REL_010_DocsWorkflowAndOfflineReleaseConfig_ContainRequiredSettings()
+    {
+        string repoRoot = FindRepoRoot();
+
+        string docsWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "docs.yml"));
+        docsWorkflow.Should().Contain("pages: write");
+        docsWorkflow.Should().Contain("id-token: write");
+        docsWorkflow.Should().Contain("mkdocs build -f mkdocs.yml --strict");
+        docsWorkflow.Should().Contain("actions/configure-pages@v5");
+        docsWorkflow.Should().Contain("actions/upload-pages-artifact@v3");
+        docsWorkflow.Should().Contain("actions/deploy-pages@v4");
+
+        string mkdocs = File.ReadAllText(Path.Combine(repoRoot, "mkdocs.yml"));
+        mkdocs.Should().Contain("site_url: https://momo-i.github.io/JinraiFTPD/");
+        mkdocs.Should().Contain("language: ja");
+        mkdocs.Should().Contain("glossary.md");
+        mkdocs.Should().Contain("terminology/");
+
+        string mkdocsOffline = File.ReadAllText(Path.Combine(repoRoot, "mkdocs.offline.yml"));
+        mkdocsOffline.Should().Contain("INHERIT: mkdocs.yml");
+        mkdocsOffline.Should().Contain("use_directory_urls: false");
+        mkdocsOffline.Should().Contain("font: false");
+        mkdocsOffline.Should().Contain("- offline");
+
+        string releaseWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        releaseWorkflow.Should().Contain("build-docs:");
+        releaseWorkflow.Should().Contain("mkdocs build -f mkdocs.offline.yml --strict -d site-offline");
+        releaseWorkflow.Should().Contain("THIRD-PARTY-DOCS-NOTICES.txt");
+        releaseWorkflow.Should().Contain("jinraiftpd-docs-v${VER}.zip");
+        releaseWorkflow.Should().NotContain("actions/upload-artifact");
+        releaseWorkflow.Should().NotContain("actions/download-artifact");
     }
 
     /// <summary>

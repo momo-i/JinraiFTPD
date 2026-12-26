@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API および Web UI レスポンスへ必須 HTTP セキュリティヘッダを付与するミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 namespace JinraiFTPD.Management.Api.Security;
@@ -15,6 +15,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
     private const string DefaultContentSecurityPolicy =
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+    private const string DocsContentSecurityPolicy =
+        "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
     /// <summary>
     /// [InvokeAsync] レスポンスヘッダ送信直前に必須セキュリティヘッダを設定して後続ミドルウェアを実行します。
@@ -48,7 +51,10 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
             if (!headers.ContainsKey("Content-Security-Policy"))
             {
-                headers["Content-Security-Policy"] = DefaultContentSecurityPolicy;
+                bool isDocsPath = IsLocalDocsPath(http.Request.Path);
+                headers["Content-Security-Policy"] = isDocsPath
+                    ? DocsContentSecurityPolicy
+                    : DefaultContentSecurityPolicy;
             }
 
             if (http.Request.IsHttps && !headers.ContainsKey("Strict-Transport-Security"))
@@ -61,5 +67,14 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
         await next(context);
     }
+
+    /// <summary>
+    /// [IsLocalDocsPath] 要求パスがオフラインドキュメント配信経路（<c>/docs</c> または <c>/docs/...</c>）かを判定します。
+    /// </summary>
+    /// <param name="path">HTTP リクエストパス。</param>
+    /// <returns>ドキュメント配信経路の場合は <c>true</c>。</returns>
+    private static bool IsLocalDocsPath(PathString path)
+        => path.Equals("/docs", StringComparison.OrdinalIgnoreCase)
+           || path.StartsWithSegments("/docs", StringComparison.OrdinalIgnoreCase);
 }
 

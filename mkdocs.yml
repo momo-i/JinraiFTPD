@@ -1,0 +1,65 @@
+site_name: JinraiFTPD ドキュメント
+site_description: JinraiFTPD 管理者・運用者向け公式マニュアル
+site_url: https://momo-i.github.io/JinraiFTPD/
+repo_url: https://github.com/momo-i/JinraiFTPD
+repo_name: momo-i/JinraiFTPD
+
+exclude_docs: |
+  terminology/
+  requirements.txt
+  *.docx
+  *.xlsx
+
+theme:
+  name: material
+  language: ja
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-7
+        name: ダークモードに切り替え
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-4
+        name: ライトモードに切り替え
+  features:
+    - navigation.sections
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search:
+      lang: ja
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+
+nav:
+  - ホーム: index.md
+  - はじめに: getting-started.md
+  - 画面別ガイド:
+      - ダッシュボード・監視: screens/dashboard.md
+      - ユーザー・グループ管理: screens/users-and-groups.md
+      - 仮想フォルダ (VFS)・マウント: screens/vfs-and-mounts.md
+      - ストレージ・保持ポリシー: screens/storage-and-retention.md
+      - サーバー設定・通知: screens/server-settings.md
+      - TLS 証明書・ACME: screens/tls-certificates.md
+      - 管理者・セキュリティ: screens/admin-and-security.md
+      - モジュール管理: screens/modules.md
+      - ヘルプ・アップデート: screens/help-and-updates.md
+  - 用語集: glossary.md

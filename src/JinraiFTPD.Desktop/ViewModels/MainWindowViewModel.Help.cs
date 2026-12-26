@@ -3,7 +3,7 @@
 // 機能概要   : システム情報・ヘルプガイド・CLI リファレンス・OSS ライセンス表示ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -47,25 +47,25 @@ public sealed partial class MainWindowViewModel
     [
         new(
             "ダッシュボード(ライブ監視・システムログ・切断制御)",
-            "上部ペインで INFO 以上のシステムログをリアルタイム確認でき、DEBUG/TRACE はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、強制切断(Kick)も実行できます。"),
+            "システムログのリアルタイム確認、接続中クライアントの詳細表示および強制切断を行えます。"),
         new(
             "FTP ユーザー・グループ・Union VFS マウント & ACL",
-            "マウント設定では物理パスを ; 区切りで複数指定することで Union VFS として統合表示できます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3日間一時アカウント、ロック解除もここから操作します。"),
+            "ユーザー・グループ管理、Union VFS マウント、詳細アクセス権 (ACL)、および S3 互換ストレージマウントを設定できます。"),
         new(
             "ストレージ管理(クォータ・一時ファイル手動 GC)",
-            "対象ユーザー/グループをドロップダウンから選び、MB / GB / TB 単位またはプリセット(100 MB〜100 GB)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルを解放できます。"),
+            "ユーザー・グループ別の容量上限設定および残留一時ファイルの手動 GC を実行できます。"),
         new(
             "サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)",
-            "管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。バインド失敗時は自動的に 127.0.0.1:8443 へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(Allow / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。"),
+            "待受アドレス・ポート、IP アクセス制御、アカウントロック、多重ログイン制御、通知、表示タイムゾーンを管理します。"),
         new(
             "管理者 & 資格情報(TOTP・パスキー・アクティブセッション)",
-            "TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。"),
+            "TOTP およびパスキー (FIDO2 / WebAuthn) の登録、別端末セッションの強制ログアウトを行います。"),
         new(
             "監査ログ & 検証",
-            "初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。"),
+            "日付・カテゴリ・キーワードによる監査ログ検索と、SHA-256 ハッシュチェーン整合性検証を実行できます。"),
         new(
             "モジュール管理",
-            "ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。"),
+            "公式モジュールの有効化・設定編集・接続テストを行えます。詳細は上部のマニュアルを参照してください。"),
     ];
 
     public IReadOnlyList<CliCommandItem> CliCommandItems { get; } =
@@ -115,6 +115,25 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     private string _helpCopyFeedbackMessage = string.Empty;
+
+    private const string DefaultOnlineDocsUrl = "https://momo-i.github.io/JinraiFTPD/";
+    private const string DefaultGlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/";
+    private const string DefaultLocalDocsPath = "/docs/index.html";
+
+    [ObservableProperty]
+    private bool _localDocsAvailable;
+
+    [ObservableProperty]
+    private string _localDocsHintText = "閉域環境では GitHub Releases の jinraiftpd-docs-vX.Y.Z.zip をデータディレクトリの docs フォルダへ展開してください。";
+
+    [ObservableProperty]
+    private string _onlineDocsUrl = DefaultOnlineDocsUrl;
+
+    [ObservableProperty]
+    private string _glossaryDocsUrl = DefaultGlossaryUrl;
+
+    [ObservableProperty]
+    private string? _localDocsRelativeUrl;
 
     /// <summary>外部 URL を開く処理（テスト用に差し替え可能）。</summary>
     public Action<string>? OpenExternalUrl { get; set; }
@@ -257,6 +276,15 @@ public sealed partial class MainWindowViewModel
         SystemOsDescription = info.OsDescription;
         SystemDataDirectory = info.DataDirectory;
         SystemServerStartedAtDisplay = FormatUiDateTime(info.ServerStartedAtUtc, "yyyy/MM/dd HH:mm:ss");
+        OnlineDocsUrl = IsAllowedOnlineDocsUrl(info.OnlineDocsUrl) ? info.OnlineDocsUrl : DefaultOnlineDocsUrl;
+        GlossaryDocsUrl = IsAllowedOnlineDocsUrl(info.GlossaryUrl) ? info.GlossaryUrl : DefaultGlossaryUrl;
+        LocalDocsAvailable = info.LocalDocsAvailable;
+        LocalDocsRelativeUrl = info.LocalDocsAvailable ? (info.LocalDocsUrl ?? DefaultLocalDocsPath) : null;
+        LocalDocsHintText = info.LocalDocsAvailable
+            ? (string.IsNullOrWhiteSpace(info.LocalDocsPath)
+                ? "ローカルマニュアルを利用できます。"
+                : $"ローカルマニュアルを検出しました: {info.LocalDocsPath}")
+            : $"ローカルマニュアルは未配置です。jinraiftpd-docs-vX.Y.Z.zip を {info.DataDirectory}/docs へ展開してください。";
         await LoadUpdateStatusAsync(ct);
         OperationFeedback = "システム・バージョン情報を更新しました。";
     });
@@ -751,6 +779,73 @@ public sealed partial class MainWindowViewModel
 
         HelpCopyFeedbackMessage = $"コピーしました: {command}";
         OperationFeedback = HelpCopyFeedbackMessage;
+    }
+
+    /// <summary>
+    /// [OpenOnlineDocs] GitHub Pages のオンラインマニュアルを既定ブラウザで安全に開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenOnlineDocs()
+    {
+        string target = IsAllowedOnlineDocsUrl(OnlineDocsUrl) ? OnlineDocsUrl : DefaultOnlineDocsUrl;
+        OpenUrlSafely(target);
+    }
+
+    /// <summary>
+    /// [OpenGlossaryDocs] オンライン用語集を既定ブラウザで安全に開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenGlossaryDocs()
+    {
+        string target = IsAllowedOnlineDocsUrl(GlossaryDocsUrl) ? GlossaryDocsUrl : DefaultGlossaryUrl;
+        OpenUrlSafely(target);
+    }
+
+    /// <summary>
+    /// [OpenLocalDocs] 検出済みのローカルマニュアル URL を既定ブラウザで安全に開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenLocalDocs()
+    {
+        if (!LocalDocsAvailable)
+        {
+            return;
+        }
+
+        string relative = !string.IsNullOrWhiteSpace(LocalDocsRelativeUrl) && LocalDocsRelativeUrl.StartsWith("/docs/", StringComparison.Ordinal)
+            ? LocalDocsRelativeUrl
+            : DefaultLocalDocsPath;
+        if (Uri.TryCreate(ConnectedServerUrl, UriKind.Absolute, out Uri? baseUri)
+            && (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps))
+        {
+            var combined = new Uri(baseUri, relative);
+            OpenUrlSafely(combined.AbsoluteUri);
+        }
+    }
+
+    /// <summary>
+    /// [IsAllowedOnlineDocsUrl] オンラインマニュアル URL が許可された HTTPS ホストかを検証します。
+    /// </summary>
+    /// <param name="url">検証対象 URL。</param>
+    /// <returns>許可された URL の場合は <c>true</c>。</returns>
+    private static bool IsAllowedOnlineDocsUrl(string? url)
+        => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+           && uri.Scheme == Uri.UriSchemeHttps
+           && string.Equals(uri.Host, "momo-i.github.io", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// [OpenUrlSafely] テスト用フックまたは OS 既定ブラウザで指定 URL を開きます。
+    /// </summary>
+    /// <param name="url">開く URL。</param>
+    private void OpenUrlSafely(string url)
+    {
+        if (OpenExternalUrl is not null)
+        {
+            OpenExternalUrl(url);
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 
     /// <summary>

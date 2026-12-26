@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する認証・システム・ユーザー・VFS・設定・監査ログ・モジュール DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Text.Json;
@@ -282,7 +282,12 @@ public sealed record DesktopSystemInfo(
     string DotnetRuntime,
     string OsDescription,
     string DataDirectory,
-    DateTimeOffset ServerStartedAtUtc);
+    DateTimeOffset ServerStartedAtUtc,
+    bool LocalDocsAvailable = false,
+    string? LocalDocsPath = null,
+    string? LocalDocsUrl = null,
+    string OnlineDocsUrl = "https://momo-i.github.io/JinraiFTPD/",
+    string GlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/");
 
 /// <summary>
 /// アップデート確認 API（GET /api/v1/system/update-status / POST update-check / PUT update-settings / PUT update-notification-preference）の応答を表すレコードです。

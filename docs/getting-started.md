@@ -1,0 +1,51 @@
+# はじめに
+
+本ページでは、JinraiFTPD の基本構成、起動確認、初回セットアップウィザード、および管理画面へのログイン手順を説明します。
+
+## 動作構成の概要
+
+JinraiFTPD は以下の 2 つのコンポーネントと管理 UI で構成されます。
+
+- **JinraiFTPD.Host (.NET 10)**: 設定・DB・認証・VFS・アクセス権判定・管理 API を担当する信頼境界です。
+- **jinraiftpd-engine (Rust)**: FTP / Explicit FTPS / Implicit FTPS の通信処理と転送を担当するネットワークエッジです。
+- **管理 UI**: Web 管理画面 (ブラウザ) および Desktop 管理アプリ (Avalonia GUI) から同じ管理 API を操作します。
+
+## サービスの起動状態の確認
+
+### Windows の場合
+
+インストーラーから導入した場合、Windows サービスとして登録できます。
+
+- 「サービス」管理ツール (`services.msc`) で `JinraiFTPD` の状態を確認します。
+- 既定では管理画面は `https://localhost:8443` (またはインストール時に指定したポート) で待ち受けます。
+
+### Linux の場合
+
+RPM / DEB パッケージ導入後は `systemd` でサービスを管理します。
+
+```bash
+sudo systemctl status jinraiftpd
+sudo journalctl -u jinraiftpd -n 50 --no-pager
+```
+
+## 初回セットアップウィザード
+
+初回起動時は、セキュリティ保護のためデータディレクトリ内にブートストラップトークン (`bootstrap.token`) が生成されます。
+
+1. ブラウザで管理画面へアクセスします。
+2. 画面の案内に従い、以下の項目を順に設定します。
+   - **Step 1**: ブートストラップトークンの確認と管理パスワードの設定
+   - **Step 2**: 管理者アカウント (SuperAdmin) の作成
+   - **Step 3**: FTP 待受ポートおよび PASV ポート範囲の設定
+   - **Step 4**: TLS 証明書 (自己署名または既存証明書) の設定
+   - **Step 5**: 最初の FTP ユーザーおよびホームディレクトリの設定
+   - **Step 6**: 設定内容の確認と初期セットアップの完了
+3. セットアップ完了後は、作成した管理者アカウントでログインします。
+
+!!! tip "セキュリティの推奨事項"
+    初期セットアップ完了後は、できるだけ早く [管理者・セキュリティ](screens/admin-and-security.md) で MFA (TOTP) または Passkey を有効化してください。
+
+## CLI からの管理操作
+
+`JinraiFTPD.Host` 実行ファイルは、管理画面が開けない場合やスクリプト連携時のための CLI コマンドを提供します。主なサブコマンドは [ヘルプ・アップデート](screens/help-and-updates.md) を参照してください。
+

@@ -7,6 +7,7 @@
 // ============================================================================
 
 using FluentValidation;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using JinraiFTPD.Application.Auditing;
@@ -144,6 +145,46 @@ public static class ManagementApiExtensions
             return store.TryGet(token, out string keyAuth)
                 ? Results.Text(keyAuth, "text/plain")
                 : Results.NotFound();
+        });
+        static IResult RedirectIfLocalDocsAvailable(HttpContext httpContext)
+        {
+            ManagementHostRuntimeInfo? runtimeInfo = httpContext.RequestServices.GetService<ManagementHostRuntimeInfo>();
+            LocalDocsResolution docs = LocalDocsService.Resolve(runtimeInfo?.DataDirectory);
+            return docs.Available
+                ? Results.Redirect(LocalDocsService.LocalDocsEntryUrl, permanent: false)
+                : Results.NotFound();
+        }
+
+        app.MapGet("/docs", RedirectIfLocalDocsAvailable);
+        app.MapGet("/docs/", RedirectIfLocalDocsAvailable);
+        app.MapGet("/docs/{**path}", (string? path, HttpContext httpContext) =>
+        {
+            string? rawTarget = httpContext.Features.Get<IHttpRequestFeature>()?.RawTarget;
+            if (LocalDocsService.ContainsEncodedTraversal(rawTarget)
+                || LocalDocsService.ContainsEncodedTraversal(httpContext.Request.Path.Value))
+            {
+                return Results.NotFound();
+            }
+
+            ManagementHostRuntimeInfo? runtimeInfo = httpContext.RequestServices.GetService<ManagementHostRuntimeInfo>();
+            LocalDocsResolution docs = LocalDocsService.Resolve(runtimeInfo?.DataDirectory);
+            if (!docs.Available || string.IsNullOrWhiteSpace(docs.DocsDirectory))
+            {
+                return Results.NotFound();
+            }
+
+            if (!LocalDocsService.TryResolveSafeDocFilePath(
+                    docs.DocsDirectory,
+                    path,
+                    out string fullPath,
+                    out string contentType))
+            {
+                return Results.NotFound();
+            }
+
+            httpContext.Response.Headers["Cache-Control"] = "no-cache";
+            httpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.File(fullPath, contentType);
         });
         app.UseWebSockets();
         IFileProvider webRootProvider = CreateWebRootFileProvider(

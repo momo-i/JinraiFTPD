@@ -1,0 +1,30 @@
+JinraiFTPD Documentation - Third-Party Notices
+==============================================
+
+本オフラインドキュメントパッケージに含まれる JinraiFTPD マニュアル本体および
+生成ツール・検索ライブラリ由来の静的アセットのライセンス情報です。
+
+1. JinraiFTPD ドキュメント本体
+   - License: MIT License
+   - Copyright (c) JinraiFTPD Contributors
+
+2. MkDocs
+   - URL: https://www.mkdocs.org/
+   - License: BSD 2-Clause License
+
+3. Material for MkDocs
+   - URL: https://squidfunk.github.io/mkdocs-material/
+   - License: MIT License
+   - Copyright (c) Martin Donath
+
+4. Lunr.js (mkdocs search index runtime)
+   - URL: https://lunrjs.com/
+   - License: MIT License
+   - Copyright (c) Oliver Nightingale
+
+5. TinySegmenter / lunr-languages (日本語検索サポート)
+   - TinySegmenter License: BSD 3-Clause License
+   - lunr-languages License: MIT License
+
+詳細なライセンス原文は各プロジェクトの公式リポジトリを参照してください。
+

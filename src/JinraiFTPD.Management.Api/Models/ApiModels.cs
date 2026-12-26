@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Text.Json;
@@ -1222,7 +1222,12 @@ public sealed record SystemInfoResponse(
     string DotnetRuntime,
     string OsDescription,
     string DataDirectory,
-    DateTimeOffset ServerStartedAtUtc);
+    DateTimeOffset ServerStartedAtUtc,
+    bool LocalDocsAvailable = false,
+    string? LocalDocsPath = null,
+    string? LocalDocsUrl = null,
+    string OnlineDocsUrl = "https://momo-i.github.io/JinraiFTPD/",
+    string GlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/");
 
 /// <summary>
 /// [ManagementHostRuntimeInfo] Host プロセス起動時に構成された製品名・バージョン・データ/ログディレクトリ等のメタデータを保持する DI レコードです。

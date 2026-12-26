@@ -5251,6 +5251,20 @@
 
         <!-- SCR-050 -->
         <StackPanel Spacing="14" IsVisible="{Binding IsScr050}">
+          <!-- 0. ドキュメント & マニュアルカード -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="ドキュメント &amp; マニュアル" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <TextBlock Text="操作手順・画面リファレンス・統一用語集はオンラインマニュアルまたはローカルマニュアルで確認できます。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <WrapPanel Orientation="Horizontal">
+                <Button Content="オンラインマニュアルを開く (GitHub Pages)" Command="{Binding OpenOnlineDocsCommand}" Margin="0,0,8,6" />
+                <Button Content="用語集を開く" Command="{Binding OpenGlossaryDocsCommand}" Margin="0,0,8,6" />
+                <Button Content="ローカルマニュアルを開く" Command="{Binding OpenLocalDocsCommand}" IsEnabled="{Binding LocalDocsAvailable}" Margin="0,0,8,6" />
+              </WrapPanel>
+              <TextBlock Text="{Binding LocalDocsHintText}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
           <!-- 1. バージョン & システム情報カード -->
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">

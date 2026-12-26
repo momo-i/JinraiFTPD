@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Diagnostics;
@@ -1505,6 +1505,37 @@ public sealed class WebUiScriptSyntaxTests
         }
 
         return source[start..p];
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_JS_DOCS_001_HelpDocsButtonsUseEventListenersAndNoInlineHandlers]
+    /// SCR-050 のドキュメント導線ボタンがインライン <c>onclick</c> を使わず <c>addEventListener</c> で結線されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_JS_DOCS_001_HelpDocsButtonsUseEventListenersAndNoInlineHandlers()
+    {
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string allJs = WebUiTestAssetLoader.LoadAllJs();
+
+        html.Should().Contain("id=\"help-docs-card\"");
+        html.Should().Contain("id=\"btn-docs-online\"");
+        html.Should().Contain("id=\"btn-docs-glossary\"");
+        html.Should().Contain("id=\"btn-docs-local\"");
+        html.Should().Contain("id=\"docs-local-hint\"");
+        html.Should().NotContain("btn-docs-online\" onclick=");
+        html.Should().NotContain("btn-docs-glossary\" onclick=");
+        html.Should().NotContain("btn-docs-local\" onclick=");
+        html.Should().NotContain("onclick=\"openOnlineDocs");
+        html.Should().NotContain("onclick=\"openGlossaryDocs");
+        html.Should().NotContain("onclick=\"openLocalDocs");
+
+        allJs.Should().Contain("function isSafeOnlineDocsUrl(");
+        allJs.Should().Contain("function openOnlineDocs(");
+        allJs.Should().Contain("function openGlossaryDocs(");
+        allJs.Should().Contain("function openLocalDocs(");
+        allJs.Should().Contain("document.getElementById('btn-docs-online')");
+        allJs.Should().Contain("document.getElementById('btn-docs-glossary')");
+        allJs.Should().Contain("document.getElementById('btn-docs-local')");
     }
 
     /// <summary>

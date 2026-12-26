@@ -3,7 +3,7 @@
  * 機能概要   : Web 管理 UI の共通コンポーネント（カード・フォーム・ボタン・テーブル・モーダル・バナー等）スタイル
  * 作成者     : momo-i
  * 作成日     : 2026-12-21
- * 更新日     : 2026-12-25
+ * 更新日     : 2026-12-26
  * ============================================================================ */
 
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
@@ -144,4 +144,11 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .webhook-crosslink-btn { align-self: flex-start; margin: 0; white-space: normal; text-align: left; }
 .module-card.module-card-highlight { border-color: #38bdf8 !important; box-shadow: 0 0 0 2px rgba(56,189,248,0.45), 0 0 18px rgba(56,189,248,0.22); transition: box-shadow 0.25s ease, border-color 0.25s ease; }
 .module-card:focus { outline: none; }
+
+/* SCR-050 ドキュメント & マニュアルカード */
+.help-docs-title { margin: 0 0 6px 0; }
+.help-docs-desc { margin: 0 0 10px 0; font-size: 13px; line-height: 1.5; }
+.help-docs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.help-docs-actions button { margin: 0; }
+.help-docs-hint { margin: 10px 0 0 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 

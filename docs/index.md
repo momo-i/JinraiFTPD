@@ -1,0 +1,29 @@
+# JinraiFTPD 公式マニュアル
+
+JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET 10) + Rust ハイブリッド型の FTP / FTPS サーバーです。
+
+本マニュアルでは、初回セットアップから各管理画面の設定手順、運用時のセキュリティ対策、拡張モジュールの活用方法までを画面別に解説します。
+
+## クイックナビゲーション
+
+| 項目 | 概要 |
+| :--- | :--- |
+| [はじめに](getting-started.md) | インストール、初回セットアップウィザード、管理画面へのログイン手順 |
+| [ダッシュボード・監視](screens/dashboard.md) | サーバー稼働状態、トラフィック、接続中セッションの確認・切断 |
+| [ユーザー・グループ管理](screens/users-and-groups.md) | FTP ユーザー、グループ、権限レベル、クォータ、認証方式の設定 |
+| [仮想フォルダ (VFS)・マウント](screens/vfs-and-mounts.md) | 物理フォルダの仮想マウント、アクセス権 (ACL)、Union Mount |
+| [ストレージ・保持ポリシー](screens/storage-and-retention.md) | S3 互換ストレージ連携、ファイルのアーカイブおよび手動削除ポリシー |
+| [サーバー設定・通知](screens/server-settings.md) | ポート、PASV、帯域制限、ログ出力、IP ブロック、イベント通知 |
+| [TLS 証明書・ACME](screens/tls-certificates.md) | FTPS / 管理画面の証明書管理、自己署名証明書、Let's Encrypt 自動更新 |
+| [管理者・セキュリティ](screens/admin-and-security.md) | 管理者アカウント、MFA / Passkey、監査ログ検証、バックアップ・リストア |
+| [モジュール管理](screens/modules.md) | ClamAV スキャン、S3 ストレージ、LDAP 認証、カスタム Webhook 通知 |
+| [ヘルプ・アップデート](screens/help-and-updates.md) | バージョン情報、CLI コマンド、アップデート確認、オフラインマニュアル配置 |
+| [用語集](glossary.md) | JinraiFTPD の統一用語および表記ルール |
+
+## オンライン版とオフライン版について
+
+- **オンラインマニュアル**: GitHub Pages (`https://momo-i.github.io/JinraiFTPD/`) で公開されており、常に最新のマニュアルを参照できます。
+- **オフラインマニュアル**: インターネットに接続できない閉域環境では、GitHub Releases から `jinraiftpd-docs-vX.Y.Z.zip` をダウンロードし、データディレクトリの `docs` フォルダへ展開すると管理画面の「ヘルプ & バージョン情報」から直接閲覧できます。詳細は [ヘルプ・アップデート](screens/help-and-updates.md) を参照してください。
+
+!!! note "免責事項"
+    本ソフトウェアおよびドキュメントは MIT License のもとで提供されます。本番環境への導入前には、テスト環境での動作確認と定期的なバックアップの実施を推奨します。

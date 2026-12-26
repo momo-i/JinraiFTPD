@@ -3,7 +3,7 @@
 // 機能概要   : SystemInfoService および Desktop SCR-050 ヘルプ/バージョン情報機能を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
@@ -15,7 +15,10 @@ using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Desktop.Services;
 using JinraiFTPD.Desktop.ViewModels;
 using JinraiFTPD.Management.Api.Models;
+using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace JinraiFTPD.UnitTests.Management;
 
@@ -134,6 +137,209 @@ public sealed class SystemInfoAndHelpTests
         vm.HelpTipItems.Should().HaveCount(7);
         vm.HelpTipItems.Should().Contain(t => t.Title == "モジュール管理");
         vm.OssLicenseItems.Should().NotBeEmpty();
+    }
+
+    /// <summary>
+    /// [UT_DOCS_001_LocalDocsService_ResolvesDataDirAndRejectsMissingOrUnsafePaths]
+    /// ローカルマニュアルの検出優先順位およびパストラバーサル・未許可拡張子拒否を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DOCS_001_LocalDocsService_ResolvesDataDirAndRejectsMissingOrUnsafePaths()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"jinrai-docs-test-{Guid.NewGuid():N}");
+        string dataDir = Path.Combine(tempRoot, "data");
+        string appDir = Path.Combine(tempRoot, "app");
+        string dataDocs = Path.Combine(dataDir, "docs");
+        string appDocs = Path.Combine(appDir, "docs");
+
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(appDir);
+
+            // 未配置時は利用不可
+            LocalDocsResolution missing = LocalDocsService.Resolve(dataDir, appDir);
+            missing.Available.Should().BeFalse();
+            missing.DocsDirectory.Should().BeNull();
+            missing.LocalDocsUrl.Should().BeNull();
+            missing.OnlineDocsUrl.Should().Be("https://momo-i.github.io/JinraiFTPD/");
+            missing.GlossaryUrl.Should().Be("https://momo-i.github.io/JinraiFTPD/glossary/");
+
+            // appDir のみに配置した場合は appDir を検出
+            Directory.CreateDirectory(appDocs);
+            File.WriteAllText(Path.Combine(appDocs, "index.html"), "<html>app</html>");
+            LocalDocsResolution fromApp = LocalDocsService.Resolve(dataDir, appDir);
+            fromApp.Available.Should().BeTrue();
+            fromApp.DocsDirectory.Should().Be(Path.GetFullPath(appDocs));
+            fromApp.LocalDocsUrl.Should().Be("/docs/index.html");
+
+            // dataDir にも配置した場合は dataDir を優先
+            Directory.CreateDirectory(dataDocs);
+            Directory.CreateDirectory(Path.Combine(dataDocs, "assets"));
+            File.WriteAllText(Path.Combine(dataDocs, "index.html"), "<html>data</html>");
+            File.WriteAllText(Path.Combine(dataDocs, "assets", "site.css"), "body {}");
+            File.WriteAllText(Path.Combine(dataDocs, "bad.exe"), "nope");
+
+            LocalDocsResolution fromData = LocalDocsService.Resolve(dataDir, appDir);
+            fromData.Available.Should().BeTrue();
+            fromData.DocsDirectory.Should().Be(Path.GetFullPath(dataDocs));
+
+            // 許可された通常ファイルは解決可能
+            LocalDocsService.TryResolveSafeDocFilePath(dataDocs, "assets/site.css", out string cssPath, out string cssMime)
+                .Should().BeTrue();
+            cssPath.Should().Be(Path.GetFullPath(Path.Combine(dataDocs, "assets", "site.css")));
+            cssMime.Should().StartWith("text/css");
+
+            // トラバーサル・禁止文字・未許可拡張子は拒否
+            LocalDocsService.TryResolveSafeDocFilePath(dataDocs, "../app/docs/index.html", out _, out _).Should().BeFalse();
+            LocalDocsService.TryResolveSafeDocFilePath(dataDocs, "assets\\site.css", out _, out _).Should().BeFalse();
+            LocalDocsService.TryResolveSafeDocFilePath(dataDocs, "C:/Windows/win.ini", out _, out _).Should().BeFalse();
+            LocalDocsService.TryResolveSafeDocFilePath(dataDocs, "index.html\0.css", out _, out _).Should().BeFalse();
+            LocalDocsService.TryResolveSafeDocFilePath(dataDocs, "bad.exe", out _, out _).Should().BeFalse();
+            LocalDocsService.ContainsEncodedTraversal("/docs/%2e%2e/secret").Should().BeTrue();
+            LocalDocsService.ContainsEncodedTraversal("/docs/..%5csecret").Should().BeTrue();
+            LocalDocsService.ContainsEncodedTraversal("/docs/screens/dashboard.html").Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_DOCS_002_SecurityHeadersMiddleware_AppliesDocsCspOnlyOnDocsRoutes]
+    /// オフライン MkDocs 用の緩い CSP（<c>worker-src 'self' blob:</c>）が <c>/docs</c> 経路のみに適用されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DOCS_002_SecurityHeadersMiddleware_AppliesDocsCspOnlyOnDocsRoutes()
+    {
+        var middleware = new SecurityHeadersMiddleware(ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status200OK;
+            return Task.CompletedTask;
+        });
+
+        string? docsCsp = await InvokeAndCaptureCspAsync(middleware, "/docs/index.html");
+        docsCsp.Should().NotBeNullOrWhiteSpace();
+        docsCsp.Should().Contain("worker-src 'self' blob:");
+        docsCsp.Should().Contain("child-src 'self' blob:");
+        docsCsp.Should().Contain("font-src 'self' data:");
+
+        string? apiCsp = await InvokeAndCaptureCspAsync(middleware, "/api/v1/system/info");
+        apiCsp.Should().NotBeNullOrWhiteSpace();
+        apiCsp.Should().NotContain("worker-src");
+
+        string? rootCsp = await InvokeAndCaptureCspAsync(middleware, "/");
+        rootCsp.Should().NotBeNullOrWhiteSpace();
+        rootCsp.Should().NotContain("worker-src");
+    }
+
+    /// <summary>
+    /// [UT_DOCS_003_DesktopViewModel_HandlesLocalDocsAvailabilityAndSafeOpenCommands]
+    /// Desktop ViewModel がローカルマニュアルの有無・安全な URL 検証・起動コマンドを制御することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DOCS_003_DesktopViewModel_HandlesLocalDocsAvailabilityAndSafeOpenCommands()
+    {
+        bool available = false;
+        string onlineUrl = "https://evil.example.com/phish";
+        var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/v1/system/info")
+            {
+                return JsonResponse(HttpStatusCode.OK, new SystemInfoResponse(
+                    ProductName: "JinraiFTPD",
+                    HostVersion: "1.4.2",
+                    EngineVersion: "1.4.2",
+                    DotnetRuntime: ".NET 10.0.0",
+                    OsDescription: "Microsoft Windows 11 (X64)",
+                    DataDirectory: @"C:\ProgramData\JinraiFTPD\data",
+                    ServerStartedAtUtc: DateTimeOffset.UtcNow,
+                    LocalDocsAvailable: available,
+                    LocalDocsPath: available ? @"C:\ProgramData\JinraiFTPD\data\docs" : null,
+                    LocalDocsUrl: available ? "/docs/index.html" : null,
+                    OnlineDocsUrl: onlineUrl,
+                    GlossaryUrl: "https://momo-i.github.io/JinraiFTPD/glossary/"));
+            }
+
+            return JsonResponse(HttpStatusCode.NotFound, new { error = "not found" });
+        });
+
+        var openedUrls = new List<string>();
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(client)
+        {
+            OpenExternalUrl = url => openedUrls.Add(url),
+        };
+
+        await vm.LoadSystemInfoCommand.ExecuteAsync(null);
+        vm.LocalDocsAvailable.Should().BeFalse();
+        vm.LocalDocsHintText.Should().Contain("jinraiftpd-docs-vX.Y.Z.zip");
+
+        // 非許可ホストの URL は既定 GitHub Pages URL へフォールバック
+        vm.OpenOnlineDocsCommand.Execute(null);
+        vm.OpenGlossaryDocsCommand.Execute(null);
+        vm.OpenLocalDocsCommand.Execute(null);
+        openedUrls.Should().Equal(
+            "https://momo-i.github.io/JinraiFTPD/",
+            "https://momo-i.github.io/JinraiFTPD/glossary/");
+
+        // ローカルマニュアル利用可能時
+        available = true;
+        onlineUrl = "https://momo-i.github.io/JinraiFTPD/";
+        openedUrls.Clear();
+        await vm.LoadSystemInfoCommand.ExecuteAsync(null);
+        vm.LocalDocsAvailable.Should().BeTrue();
+        vm.OpenLocalDocsCommand.Execute(null);
+        openedUrls.Should().Equal("https://127.0.0.1:8443/docs/index.html");
+    }
+
+    /// <summary>
+    /// [InvokeAndCaptureCspAsync] 指定パスに対してミドルウェアを実行し、付与された CSP ヘッダ値を返します。
+    /// </summary>
+    private static async Task<string?> InvokeAndCaptureCspAsync(SecurityHeadersMiddleware middleware, string path)
+    {
+        var responseFeature = new RecordingHttpResponseFeature();
+        var features = new FeatureCollection();
+        features.Set<IHttpRequestFeature>(new HttpRequestFeature { Path = path });
+        features.Set<IHttpResponseFeature>(responseFeature);
+        var context = new DefaultHttpContext(features);
+        await middleware.InvokeAsync(context);
+        await responseFeature.FireOnStartingAsync();
+        return context.Response.Headers.ContentSecurityPolicy.ToString();
+    }
+
+    /// <summary>
+    /// [RecordingHttpResponseFeature] <see cref="HttpResponse.OnStarting(Func{object, Task}, object)"/> コールバックを実行可能にするテスト用レスポンス機能です。
+    /// </summary>
+    private sealed class RecordingHttpResponseFeature : IHttpResponseFeature
+    {
+        private readonly List<(Func<object, Task> Callback, object State)> _onStarting = [];
+
+        public int StatusCode { get; set; } = StatusCodes.Status200OK;
+        public string? ReasonPhrase { get; set; }
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+        public Stream Body { get; set; } = new MemoryStream();
+        public bool HasStarted { get; private set; }
+
+        public void OnStarting(Func<object, Task> callback, object state)
+            => _onStarting.Add((callback, state));
+
+        public void OnCompleted(Func<object, Task> callback, object state)
+        {
+        }
+
+        public async Task FireOnStartingAsync()
+        {
+            HasStarted = true;
+            for (int i = _onStarting.Count - 1; i >= 0; i--)
+            {
+                await _onStarting[i].Callback(_onStarting[i].State);
+            }
+        }
     }
 
     /// <summary>

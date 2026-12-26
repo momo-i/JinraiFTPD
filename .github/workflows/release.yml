@@ -512,9 +512,82 @@ jobs:
           echo "Failed to upload Linux artifacts to draft release '${TAG}' after ${max_attempts} attempts." >&2
           exit 1
 
+  build-docs:
+    name: Build Offline Documentation
+    needs: [prepare-release]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install documentation dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install -r docs/requirements.txt
+
+      - name: Build offline docs ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER_FILE="$(tr -d '[:space:]' < VERSION)"
+          INPUT_VER="${{ github.event.inputs.version }}"
+          INPUT_VER="${INPUT_VER#v}"
+          INPUT_VER="${INPUT_VER#V}"
+          VER="${INPUT_VER:-$VER_FILE}"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VER="${{ github.ref_name }}"
+            TAG_VER="${TAG_VER#v}"
+            TAG_VER="${TAG_VER#V}"
+            VER="$TAG_VER"
+          fi
+          rm -rf site-offline dist
+          mkdir -p dist
+          mkdocs build -f mkdocs.offline.yml --strict -d site-offline
+          cp packaging/THIRD-PARTY-DOCS-NOTICES.txt site-offline/THIRD-PARTY-DOCS-NOTICES.txt
+          ZIP_NAME="jinraiftpd-docs-v${VER}.zip"
+          (cd site-offline && zip -r "../dist/${ZIP_NAME}" .)
+          ls -lh "dist/${ZIP_NAME}"
+
+      - name: Upload offline docs ZIP to Draft Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          TAG="${{ needs.prepare-release.outputs.release_tag }}"
+          files=(dist/jinraiftpd-docs-v*.zip)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No offline docs ZIP artifact found in dist/." >&2
+            exit 1
+          fi
+          max_attempts=3
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Uploading offline docs ZIP to draft release '${TAG}' (attempt ${attempt}/${max_attempts})..."
+            if gh release upload "$TAG" "${files[@]}" --repo "${{ github.repository }}" --clobber; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt "$max_attempts" ]]; then
+              wait_sec=$((attempt * 5))
+              echo "::warning::Offline docs ZIP upload failed. Retrying in ${wait_sec}s..."
+              sleep "$wait_sec"
+            fi
+          done
+          echo "Failed to upload offline docs ZIP to draft release '${TAG}' after ${max_attempts} attempts." >&2
+          exit 1
+
   verify-release:
     name: Pre-Release Verification
-    needs: [prepare-release, build-and-package]
+    needs: [prepare-release, build-and-package, build-docs]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -592,6 +665,7 @@ jobs:
             "jinraiftpd-server-linux-x64-v${VER}.tar.gz"
             "jinraiftpd_${VER}_amd64.deb"
             "jinraiftpd-${VER}-1.x86_64.rpm"
+            "jinraiftpd-docs-v${VER}.zip"
             "JinraiFTPD-v${VER}-sbom.cdx.json"
           )
 
@@ -651,6 +725,18 @@ jobs:
           BOM_FORMAT="$(jq -r '.bomFormat // empty' "$SBOM_FILE")"
           if [[ "$BOM_FORMAT" != "CycloneDX" ]]; then
             echo "Invalid SBOM bomFormat in $SBOM_FILE: '$BOM_FORMAT' (expected 'CycloneDX')." >&2
+            exit 1
+          fi
+
+          # Verify offline docs ZIP contains index.html and THIRD-PARTY-DOCS-NOTICES.txt at root
+          DOCS_ZIP="jinraiftpd-docs-v${VER}.zip"
+          DOCS_ZIP_LIST="$(unzip -Z1 "$DOCS_ZIP")"
+          if ! grep -Eq '^index\.html$' <<< "$DOCS_ZIP_LIST"; then
+            echo "Missing index.html at root of $DOCS_ZIP." >&2
+            exit 1
+          fi
+          if ! grep -Eq '^THIRD-PARTY-DOCS-NOTICES\.txt$' <<< "$DOCS_ZIP_LIST"; then
+            echo "Missing THIRD-PARTY-DOCS-NOTICES.txt at root of $DOCS_ZIP." >&2
             exit 1
           fi
 
@@ -753,6 +839,7 @@ jobs:
             "jinraiftpd-server-linux-x64-v${VER}.tar.gz"
             "jinraiftpd_${VER}_amd64.deb"
             "jinraiftpd-${VER}-1.x86_64.rpm"
+            "jinraiftpd-docs-v${VER}.zip"
             "JinraiFTPD-v${VER}-sbom.cdx.json"
             "SHA256SUMS.txt"
           )

@@ -2801,6 +2801,17 @@
       </section>
 
       <section id="SCR-050" class="screen hidden">
+        <div class="card" id="help-docs-card">
+          <h3 class="help-docs-title">ドキュメント &amp; マニュアル</h3>
+          <p class="muted help-docs-desc">操作手順・画面リファレンス・統一用語集はオンラインマニュアルまたはローカルマニュアルで確認できます。</p>
+          <div class="help-docs-actions">
+            <button id="btn-docs-online" type="button" class="primary">オンラインマニュアルを開く (GitHub Pages)</button>
+            <button id="btn-docs-glossary" type="button" class="small">用語集を開く</button>
+            <button id="btn-docs-local" type="button" class="small" disabled>ローカルマニュアルを開く</button>
+          </div>
+          <p id="docs-local-hint" class="muted help-docs-hint">閉域環境では GitHub Releases の <code>jinraiftpd-docs-vX.Y.Z.zip</code> をデータディレクトリの <code>docs</code> フォルダへ展開してください。</p>
+        </div>
+
         <div class="card">
           <div class="help-header-row" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
             <h2 style="margin:0;">ヘルプ &amp; バージョン情報</h2>
@@ -2885,58 +2896,59 @@
 
         <div class="card">
           <h3 style="margin-top:0;">各メニューの使い方</h3>
+          <p class="muted help-docs-desc">各画面の詳細な設定手順や注意点は、上部のオンラインマニュアルまたはローカルマニュアルを参照してください。</p>
           <details open style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">ダッシュボード(ライブ監視・システムログ・切断制御)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              上部ペインで <code>INFO</code> 以上のシステムログをリアルタイム確認でき、<code>DEBUG/TRACE</code> はファイルログへ自動分離されます。左下ツリーから接続中クライアントを選択すると詳細インスペクターが表示され、右クリックまたは操作ボタンから強制切断(Kick)できます。
+              システムログのリアルタイム確認、接続中クライアントの詳細表示および強制切断を行えます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">FTP ユーザー・グループ・Union VFS マウント &amp; ACL</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              マウント設定では物理パスを <code>;</code> 区切りで複数指定することで Union VFS として統合表示できます。また、モジュール管理で S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化すると、AWS S3 / MinIO / Cloudflare R2 をバケット単位で仮想パスへマウントでき、未指定の接続設定はモジュール既定値が継承されます。ユーザー/グループ単位の詳細権限(Read/List/Write/Delete/Rename/Mkdir)、3 日間一時アカウント、およびロック解除もここから操作できます。
+              ユーザー・グループ管理、Union VFS マウント、詳細アクセス権 (ACL)、および S3 互換ストレージ (<code>jinrai.storage.s3</code>) マウントを設定できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">ストレージ管理(クォータ・一時ファイル手動 GC)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              対象ユーザー/グループをドロップダウンから選び、<code>MB / GB / TB</code> 単位またはプリセット(<code>100 MB</code>〜<code>100 GB</code>)で上限容量を設定します。下段の「手動 GC を実行」で、転送中断等により残留した一時ファイルをスキャンして解放できます。
+              ユーザー・グループ別の容量上限設定および残留一時ファイルの手動 GC を実行できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">サーバー設定(待受設定・ACL・ロック・多重ログイン・表示タイムゾーン)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              管理画面待受 IP・ポートを変更した場合はサーバー再起動が必要です。起動時バインド失敗時は自動的に <code>127.0.0.1:8443</code> へフォールバックします。IP/CIDR/ホスト名 ACL、アカウントロック閾値、多重ログイン制御(<code>Allow</code> / 後勝ち / 先勝ち)、表示タイムゾーンは保存後即時に反映されます。
+              待受アドレス・ポート、IP アクセス制御、アカウントロック、多重ログイン制御、通知、表示タイムゾーンを管理します。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">管理者 &amp; 資格情報(TOTP・パスキー・アクティブセッション)</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              TOTP(認証アプリ+バックアップコード)に加えて、Windows Hello や YubiKey 等のパスキー(FIDO2 / WebAuthn)を複数登録して MFA に併用・フォールバックできます。アクティブセッション一覧から別端末セッションの強制ログアウトも可能です。
+              TOTP およびパスキー (FIDO2 / WebAuthn) の登録、別端末セッションの強制ログアウトを行います。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">監査ログ &amp; 検証</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              初期状態では適用中タイムゾーンの「当日」が表示されます。開始日〜終了日・カテゴリ・結果・キーワード・ページ送り(既定 50 件)で履歴を絞り込め、「ハッシュチェーン整合性検証を実行」により SHA-256 連鎖の改ざん有無を検証できます。
+              日付・カテゴリ・キーワードによる監査ログ検索と、SHA-256 ハッシュチェーン整合性検証を実行できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">メンテナンスモード &amp; サーバー再起動 / 停止</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              ダッシュボード下部の管理パネルから、新規 FTP 接続を抑止するメンテナンスモード切替、「サーバーを安全に再起動」(進行中転送の完了待機後に構成を再読込してインプロセス再起動し、管理画面は自動復帰)、「サーバーを安全に停止(プロセス終了)」(サーバープロセスを完全終了し手動再起動が必要)を実行できます。
+              新規接続を抑止するメンテナンスモード切替、安全なサーバー再起動、およびサーバーを安全に停止できます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">モジュール管理</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              ホストへ組み込まれた公式拡張モジュールの一覧・バージョン・カテゴリ・稼働状態(有効 / 無効 / 異常)・依存関係・エラー詳細を確認できます。機密値は自動マスクされた状態で設定 JSON をプレビューできます。最高管理者(SuperAdmin)は各カードの「設定を編集」から有効/無効の切り替えおよび設定変更を保存でき、画面上部の再起動案内バナー内の「今すぐサーバーを再起動」ボタンから安全なインプロセス再起動と自動復帰を実行して変更を反映できます。ClamAV ウイルススキャンモジュール(<code>jinrai.security.clamav</code>)が有効な場合はカード内の「接続テスト (ClamAV 疎通確認)」ボタンから <code>clamd</code> への疎通確認とバージョン取得を実行できます。S3 互換ストレージモジュール(<code>jinrai.storage.s3</code>)を有効化して再起動すると、VFS &amp; マウント管理画面から S3 マウントの作成・接続テストが行えるようになります。LDAP / Active Directory 認証モジュール(<code>jinrai.auth.ldap</code>)を有効化して再起動すると、外部ディレクトリによる FTP / FTPS ユーザー認証およびグループマッピングを利用でき、カード内の「接続テスト (LDAP 疎通確認)」ボタンから疎通確認を実行できます。
+              公式モジュール (<code>jinrai.notifications.webhook</code> / <code>jinrai.security.clamav</code> / <code>jinrai.storage.s3</code> / <code>jinrai.auth.ldap</code>) の有効化・設定編集・接続テストを行えます。
             </p>
           </details>
           <details style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
             <summary style="cursor:pointer;font-weight:600;">スマートフォン・タブレットからのモバイル操作</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              画面幅 1024px 以下のスマートフォン・タブレットのブラウザでは、上部バー左側のハンバーガーメニュー(☰)からドロワー式のナビゲーションを開閉できます。ダッシュボードの監視・メンテナンス操作・IP ブロック・ログ確認はもちろん、ユーザー・VFS・TLS 証明書・モジュール管理・バックアップ設定も縦積みカードおよびタッチ操作しやすいフォームへ自動調整されます。
+              画面幅 1024px 以下ではドロワーメニューと縦積みカード表示へ自動切替し、モバイル端末からも操作できます。
             </p>
           </details>
         </div>

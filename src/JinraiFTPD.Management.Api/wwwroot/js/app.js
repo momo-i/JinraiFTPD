@@ -3,7 +3,7 @@
  * @description 初期イベントリスナー登録 (visibilitychange / グラフ / クリック / スクロールスパイ) および DOMContentLoaded 起動シーケンス
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-26
  */
 
 document.addEventListener('visibilitychange', () => {
@@ -69,6 +69,27 @@ if (typeof initUpdateNotificationsUi === 'function') initUpdateNotificationsUi()
       void navigateToModuleCard('jinrai.notifications.webhook');
     }
   });
+})();
+
+(function bindHelpDocsLinks() {
+  const onlineBtn = document.getElementById('btn-docs-online');
+  if (onlineBtn) {
+    onlineBtn.addEventListener('click', () => {
+      if (typeof openOnlineDocs === 'function') openOnlineDocs();
+    });
+  }
+  const glossaryBtn = document.getElementById('btn-docs-glossary');
+  if (glossaryBtn) {
+    glossaryBtn.addEventListener('click', () => {
+      if (typeof openGlossaryDocs === 'function') openGlossaryDocs();
+    });
+  }
+  const localBtn = document.getElementById('btn-docs-local');
+  if (localBtn) {
+    localBtn.addEventListener('click', () => {
+      if (typeof openLocalDocs === 'function') openLocalDocs();
+    });
+  }
 })();
 
 (function initSettingsScrollSpy() {

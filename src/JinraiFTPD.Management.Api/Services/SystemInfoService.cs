@@ -3,7 +3,7 @@
 // 機能概要   : 管理画面 SCR-050 向けのサーバー製品・Host・Rust Engine・ランタイム環境情報を構築するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Reflection;
@@ -83,6 +83,8 @@ public static class SystemInfoService
             ?? eng?.StartedAtUtc
             ?? ProcessFallbackStartedAtUtc;
 
+        LocalDocsResolution docs = LocalDocsService.Resolve(dataDirectory);
+
         return new SystemInfoResponse(
             ProductName: productName,
             HostVersion: hostVersion,
@@ -90,7 +92,12 @@ public static class SystemInfoService
             DotnetRuntime: RuntimeInformation.FrameworkDescription,
             OsDescription: $"{RuntimeInformation.OSDescription} ({RuntimeInformation.ProcessArchitecture})",
             DataDirectory: dataDirectory,
-            ServerStartedAtUtc: startedAtUtc);
+            ServerStartedAtUtc: startedAtUtc,
+            LocalDocsAvailable: docs.Available,
+            LocalDocsPath: docs.DocsDirectory,
+            LocalDocsUrl: docs.LocalDocsUrl,
+            OnlineDocsUrl: docs.OnlineDocsUrl,
+            GlossaryUrl: docs.GlossaryUrl);
     }
 }
 
