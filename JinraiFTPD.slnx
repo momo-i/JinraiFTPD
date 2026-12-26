@@ -15,6 +15,7 @@
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/JinraiFTPD.Module.Auth.Ldap/JinraiFTPD.Module.Auth.Ldap.csproj" />
     <Project Path="src/Modules/JinraiFTPD.Module.Notifications/JinraiFTPD.Module.Notifications.csproj" />
+    <Project Path="src/Modules/JinraiFTPD.Module.Observability.LogForwarder/JinraiFTPD.Module.Observability.LogForwarder.csproj" />
     <Project Path="src/Modules/JinraiFTPD.Module.Security.ClamAv/JinraiFTPD.Module.Security.ClamAv.csproj" />
     <Project Path="src/Modules/JinraiFTPD.Module.Storage.S3/JinraiFTPD.Module.Storage.S3.csproj" />
   </Folder>

@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
@@ -34,6 +34,7 @@ using JinraiFTPD.Host;
 using JinraiFTPD.Host.Auth;
 using JinraiFTPD.Module.Auth.Ldap;
 using JinraiFTPD.Module.Notifications;
+using JinraiFTPD.Module.Observability.LogForwarder;
 using JinraiFTPD.Module.Security.ClamAv;
 using JinraiFTPD.Module.Storage.S3;
 using JinraiFTPD.Host.Modules;
@@ -718,6 +719,7 @@ static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() =>
     new ClamAvModule(),
     new S3StorageModule(),
     new LdapModule(),
+    new LogForwarderModule(),
 ];
 
 /// <summary>

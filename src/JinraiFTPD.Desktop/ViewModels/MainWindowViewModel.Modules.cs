@@ -3,7 +3,7 @@
 // 機能概要   : Desktop 管理画面（モジュール管理）の一覧表示・有効化切替・設定編集・ClamAV / LDAP 疎通確認管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -379,7 +379,8 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         bool canEdit = false,
         Func<DesktopModuleRowItem, Task>? saveModuleAction = null,
         Func<DesktopModuleRowItem, Task>? testLdapHealthAction = null,
-        Action? openEventNotificationSettingsAction = null)
+        Action? openEventNotificationSettingsAction = null,
+        Func<DesktopModuleRowItem, Task>? testLogForwarderAction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _testClamAvHealthAction = testClamAvHealthAction;
@@ -435,7 +436,10 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         IsNotificationsWebhookModule = string.Equals(Id, WebhookModuleId, StringComparison.OrdinalIgnoreCase);
         IsS3StorageModule = string.Equals(Id, S3StorageModuleId, StringComparison.OrdinalIgnoreCase);
         IsLdapAuthModule = string.Equals(Id, LdapAuthModuleId, StringComparison.OrdinalIgnoreCase);
-        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule && !IsS3StorageModule && !IsLdapAuthModule;
+        IsLogForwarderModule = string.Equals(Id, LogForwarderModuleId, StringComparison.OrdinalIgnoreCase);
+        IsGenericConfigurableModule = !IsClamAvModule && !IsNotificationsWebhookModule && !IsS3StorageModule && !IsLdapAuthModule && !IsLogForwarderModule;
+
+        InitializeLogForwarderSettings(effectiveSettings, testLogForwarderAction);
 
         _initialConfiguredEnabled = ConfiguredEnabled;
         if (IsNotificationsWebhookModule)
@@ -909,6 +913,10 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
         }
 
         EditGenericSettingsJson = _initialGenericSettingsJson;
+        if (IsLogForwarderModule)
+        {
+            ResetLogForwarderEditFields();
+        }
     }
 
     /// <summary>
@@ -1104,6 +1112,11 @@ public sealed partial class DesktopModuleRowItem : ObservableObject
 
             request = new DesktopModuleUpdateRequest(EditEnabled, settings);
             return true;
+        }
+
+        if (IsLogForwarderModule)
+        {
+            return TryBuildLogForwarderUpdateRequest(out request, out errorMessage);
         }
 
         try
@@ -1469,8 +1482,12 @@ public sealed partial class MainWindowViewModel
     /// <summary>「今すぐサーバーを再起動」ボタンをモジュール再起動バナーに表示可能かどうかを取得します。</summary>
     public bool ShowModulesRestartNowButton => HasModulesRestartRequired && CanAdminister;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadModules))]
+    private bool _isLogForwarderHealthTesting;
+
     /// <summary>「再読み込み」ボタンが押下可能かどうかを取得します。</summary>
-    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting && !IsLdapHealthTesting && !IsModuleSaving;
+    public bool CanReloadModules => !IsModulesLoading && !IsClamAvHealthTesting && !IsLdapHealthTesting && !IsLogForwarderHealthTesting && !IsModuleSaving;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasModulesError))]
@@ -1620,7 +1637,7 @@ public sealed partial class MainWindowViewModel
         string? feedbackMessage,
         CancellationToken ct)
     {
-        if (IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
+        if (IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsLogForwarderHealthTesting || IsModuleSaving)
         {
             return;
         }
@@ -1665,7 +1682,8 @@ public sealed partial class MainWindowViewModel
                     canEdit: CanAdminister,
                     saveModuleAction: r => SaveModuleConfigurationAsync(r),
                     testLdapHealthAction: r => TestLdapHealthAsync(r),
-                    openEventNotificationSettingsAction: () => JumpToSettingsSection("scr040-sec-8")));
+                    openEventNotificationSettingsAction: () => JumpToSettingsSection("scr040-sec-8"),
+                    testLogForwarderAction: r => TestLogForwarderAsync(r)));
 
                 if (item.RestartRequired)
                 {
@@ -1789,6 +1807,34 @@ public sealed partial class MainWindowViewModel
     }
 
     /// <summary>
+    /// [TestLogForwarderAsync] SIEM &amp; ログ転送接続テスト API（<c>POST /api/v1/modules/jinrai.observability.logforwarder/test</c>）を呼び出します。
+    /// </summary>
+    public Task TestLogForwarderAsync(DesktopModuleRowItem row, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return RunModuleHealthCheckAsync(
+            canRun: () => row.CanTestLogForwarder,
+            setGlobalTesting: v => IsLogForwarderHealthTesting = v,
+            setRowTesting: v => row.IsTestingLogForwarder = v,
+            invokeApiAsync: token => _apiClient.TestLogForwarderAsync(token),
+            applyResult: (isSuccess, message) =>
+            {
+                row.IsLogForwarderTestSuccess = isSuccess;
+                row.LogForwarderTestResultMessage = message;
+            },
+            formatResult: (res, checkedAt) =>
+            {
+                string details = string.Join(" / ", res.Results.Select(item =>
+                    $"{item.Sink}: {(item.Succeeded ? "成功" : "失敗")} ({item.LatencyMs} ms) - {item.Message}"));
+                string text = string.IsNullOrWhiteSpace(details)
+                    ? $"{res.Summary} (確認時刻: {checkedAt})"
+                    : $"{res.Summary} [{details}] (確認時刻: {checkedAt})";
+                return (res.AllSucceeded, text);
+            },
+            ct);
+    }
+
+    /// <summary>
     /// [RunModuleHealthCheckAsync] モジュール疎通確認 API 呼び出しの排他制御・例外処理・結果反映を共通化します。
     /// </summary>
     private async Task RunModuleHealthCheckAsync<TResponse>(
@@ -1801,7 +1847,7 @@ public sealed partial class MainWindowViewModel
         CancellationToken ct)
         where TResponse : class
     {
-        if (!canRun() || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsModuleSaving)
+        if (!canRun() || IsModulesLoading || IsClamAvHealthTesting || IsLdapHealthTesting || IsLogForwarderHealthTesting || IsModuleSaving)
         {
             return;
         }

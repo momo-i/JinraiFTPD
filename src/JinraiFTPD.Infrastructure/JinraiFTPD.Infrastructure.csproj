@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\JinraiFTPD.Application\JinraiFTPD.Application.csproj" />
+    <ProjectReference Include="..\JinraiFTPD.Contracts\JinraiFTPD.Contracts.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
   </ItemGroup>

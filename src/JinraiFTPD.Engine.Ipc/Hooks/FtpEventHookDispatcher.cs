@@ -3,7 +3,7 @@
 // 機能概要   : IFtpEventHook 群を Priority 順・個別タイムアウト・例外隔離・FailOpen/FailClose 制御付きで実行するディスパッチャ
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Text.Json;
@@ -175,6 +175,40 @@ public sealed class FtpEventHookDispatcher : IFtpEventHookDispatcher
                 ctx.RemoteIp,
                 ctx.VirtualPath,
                 (hook, hookCt) => hook.OnPostDeleteAsync(ctx, hookCt),
+                ct);
+
+    /// <summary>
+    /// [DispatchPostDownloadAsync] 登録済みフックの <see cref="IFtpEventHook.OnPostDownloadAsync"/> を優先順に実行します。
+    /// </summary>
+    /// <param name="ctx">転送完了結果を含むコンテキスト。</param>
+    /// <param name="ct">呼び出し元キャンセルトークン。</param>
+    /// <returns>全フック実行完了を表すタスク。</returns>
+    public Task DispatchPostDownloadAsync(FtpTransferContext ctx, CancellationToken ct = default)
+        => _hooks.Length == 0
+            ? Task.CompletedTask
+            : DispatchPostCoreAsync(
+                "PostDownload",
+                ctx.Username,
+                ctx.RemoteIp,
+                ctx.VirtualPath,
+                (hook, hookCt) => hook.OnPostDownloadAsync(ctx, hookCt),
+                ct);
+
+    /// <summary>
+    /// [DispatchPostPathChangeAsync] 登録済みフックの <see cref="IFtpEventHook.OnPostPathChangeAsync"/> を優先順に実行します。
+    /// </summary>
+    /// <param name="ctx">パス変更結果を含むコンテキスト。</param>
+    /// <param name="ct">呼び出し元キャンセルトークン。</param>
+    /// <returns>全フック実行完了を表すタスク。</returns>
+    public Task DispatchPostPathChangeAsync(FtpPathChangeContext ctx, CancellationToken ct = default)
+        => _hooks.Length == 0
+            ? Task.CompletedTask
+            : DispatchPostCoreAsync(
+                "PostPathChange",
+                ctx.Username,
+                ctx.RemoteIp,
+                ctx.DestinationVirtualPath ?? ctx.VirtualPath,
+                (hook, hookCt) => hook.OnPostPathChangeAsync(ctx, hookCt),
                 ct);
 
     /// <summary>

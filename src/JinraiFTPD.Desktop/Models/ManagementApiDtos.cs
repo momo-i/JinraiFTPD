@@ -832,3 +832,21 @@ public sealed record DesktopLdapHealthResult(
     bool BaseDnChecked,
     long LatencyMs,
     string Message);
+
+/// <summary>
+/// SIEM &amp; ログ転送接続テストにおける個別シンク結果 DTO です。
+/// </summary>
+public sealed record DesktopLogForwarderSinkTestResult(
+    string Sink,
+    bool Enabled,
+    bool Succeeded,
+    long LatencyMs,
+    string Message);
+
+/// <summary>
+/// SIEM &amp; ログ転送接続テスト API（<c>POST /api/v1/modules/jinrai.observability.logforwarder/test</c>）の応答 DTO です。
+/// </summary>
+public sealed record DesktopLogForwarderTestResult(
+    bool AllSucceeded,
+    IReadOnlyList<DesktopLogForwarderSinkTestResult> Results,
+    string Summary);

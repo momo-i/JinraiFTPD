@@ -3,12 +3,13 @@
 // 機能概要   : イベント通知の非同期キュー配信・同一イベント連打抑止(クールダウン)・Webhook/メールテスト送信を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Core.Notifications;
 
 namespace JinraiFTPD.Management.Api.Services;
@@ -29,8 +30,10 @@ public sealed class EventNotificationService(
     INotificationEmailTransport emailTransport,
     TimeProvider timeProvider,
     ILogger<EventNotificationService> logger,
-    IDashboardTelemetryService? telemetry = null) : BackgroundService, INotificationService
+    IDashboardTelemetryService? telemetry = null,
+    IEnumerable<IObservabilityEventSink>? observabilitySinks = null) : BackgroundService, INotificationService
 {
+    private readonly IObservabilityEventSink[] _observabilitySinks = observabilitySinks?.Where(static s => s is not null).ToArray() ?? [];
     private readonly Channel<NotificationEvent> _queue = Channel.CreateBounded<NotificationEvent>(
         new BoundedChannelOptions(256)
         {
@@ -67,6 +70,8 @@ public sealed class EventNotificationService(
     {
         ArgumentNullException.ThrowIfNull(notification);
 
+        ForwardToObservabilitySinks(notification);
+
         NotificationRuntimeConfiguration cfg = _config;
         if (!IsChannelConfiguredAndTriggerEnabled(cfg, notification.EventType))
         {
@@ -79,6 +84,55 @@ public sealed class EventNotificationService(
         }
 
         _queue.Writer.TryWrite(notification);
+    }
+
+    /// <summary>
+    /// [ForwardToObservabilitySinks] コア通知イベントを SIEM / ログ転送シンクへ非ブロッキングに橋渡しします。
+    /// </summary>
+    /// <param name="notification">コア通知イベント。</param>
+    private void ForwardToObservabilitySinks(NotificationEvent notification)
+    {
+        if (_observabilitySinks.Length == 0)
+        {
+            return;
+        }
+
+        string eventTypeName = notification.EventType.ToString();
+        string category = notification.EventType is NotificationEventType.LoginBruteForceDetected
+            or NotificationEventType.MalwareDetected
+            ? "Security"
+            : "System";
+        string severity = notification.Severity switch
+        {
+            NotificationSeverity.Critical or NotificationSeverity.Error => "Error",
+            NotificationSeverity.Warning => "Warning",
+            _ => "Info",
+        };
+        var obsEvent = new ObservabilityEvent(
+            Category: category,
+            EventType: eventTypeName,
+            Severity: severity,
+            Message: string.IsNullOrWhiteSpace(notification.Title)
+                ? notification.Message
+                : $"{notification.Title}: {notification.Message}",
+            TimestampUtc: notification.TimestampUtc,
+            Attributes: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["serverName"] = notification.ServerName ?? string.Empty,
+                ["eventType"] = eventTypeName,
+            });
+
+        foreach (IObservabilityEventSink sink in _observabilitySinks)
+        {
+            try
+            {
+                sink.Publish(obsEvent);
+            }
+            catch
+            {
+                // 転送シンク障害がコア通知処理を妨げてはならない
+            }
+        }
     }
 
     /// <summary>

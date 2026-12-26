@@ -3,7 +3,7 @@
 // 機能概要   : メンテナンスモード・再起動/停止・一時ファイル GC・モジュール管理・ClamAV/LDAP 疎通確認 API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Text.Json;
@@ -139,6 +139,16 @@ public sealed partial class ManagementApiClient
         SendJsonAsync<DesktopLdapHealthResult>(
             HttpMethod.Get,
             "/api/v1/modules/ldap/health",
+            ct: ct);
+
+    /// <summary>
+    /// [TestLogForwarderAsync] SIEM &amp; ログ転送接続テスト（<c>POST /api/v1/modules/jinrai.observability.logforwarder/test</c>）を呼び出します。
+    /// </summary>
+    public Task<DesktopLogForwarderTestResult?> TestLogForwarderAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopLogForwarderTestResult>(
+            HttpMethod.Post,
+            "/api/v1/modules/jinrai.observability.logforwarder/test",
+            new { },
             ct: ct);
 
     /// <summary>

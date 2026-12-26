@@ -483,6 +483,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/maintenance.js",
                 "js/update-notifications.js",
                 "js/modules-editors.js",
+                "js/modules-editor-logforwarder.js",
                 "js/modules.js",
                 "js/app.js");
 
@@ -1536,6 +1537,38 @@ public sealed class WebUiScriptSyntaxTests
         allJs.Should().Contain("document.getElementById('btn-docs-online')");
         allJs.Should().Contain("document.getElementById('btn-docs-glossary')");
         allJs.Should().Contain("document.getElementById('btn-docs-local')");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_MOD_LOGFORWARDER_001_LogForwarderUiHasJapaneseLabelsAndDesktopBindings]
+    /// SIEM &amp; ログ転送モジュールの Web UI 編集フォーム・接続テストボタン・Desktop XAML バインディング整合性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MOD_LOGFORWARDER_001_LogForwarderUiHasJapaneseLabelsAndDesktopBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string lfJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules-editor-logforwarder.js"), Encoding.UTF8);
+        string modulesJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules.js"), Encoding.UTF8);
+
+        lfJs.Should().Contain("function buildLogForwarderModuleEditorFields(");
+        lfJs.Should().Contain("Syslog 転送");
+        lfJs.Should().Contain("SIEM HTTP 転送");
+        lfJs.Should().Contain("Windows イベントログ出力");
+        lfJs.Should().Contain("平文拒否");
+        lfJs.Should().Contain("平文許可");
+        lfJs.Should().NotContain(".innerHTML");
+
+        modulesJs.Should().Contain("jinrai.observability.logforwarder");
+        modulesJs.Should().Contain("btn-logforwarder-test");
+        modulesJs.Should().Contain("testLogForwarderHealth");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("IsLogForwarderModule");
+        axaml.Should().Contain("TestLogForwarderCommand");
+        axaml.Should().Contain("EditLfSyslogHost");
+        axaml.Should().Contain("EditLfSiemEndpointUrl");
+        axaml.Should().Contain("EditLfWinLogSourceName");
     }
 
     /// <summary>

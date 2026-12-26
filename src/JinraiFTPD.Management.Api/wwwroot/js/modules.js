@@ -9,6 +9,7 @@
 let modulesLoading = false;
 let clamAvHealthTesting = false;
 let ldapHealthTesting = false;
+let logForwarderHealthTesting = false;
 let moduleConfigSaving = false;
 let moduleCardHighlightTimer = null;
 
@@ -96,6 +97,8 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled,
     editor = buildS3ModuleEditorFields(panel, effectiveSettings, uiHelpers);
   } else if (normalizedId === 'jinrai.auth.ldap') {
     editor = buildLdapModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  } else if (normalizedId === 'jinrai.observability.logforwarder') {
+    editor = buildLogForwarderModuleEditorFields(panel, effectiveSettings, uiHelpers);
   } else {
     editor = buildGenericModuleEditorFields(panel, effectiveSettings, uiHelpers);
   }
@@ -550,6 +553,50 @@ function renderModulesList(modules) {
       });
     }
 
+    if (String(mod?.id || '').toLowerCase() === 'jinrai.observability.logforwarder') {
+      const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+      const actionRow = document.createElement('div');
+      actionRow.className = 'module-card-action-row';
+      actionRow.style.display = 'flex';
+      actionRow.style.alignItems = 'center';
+      actionRow.style.flexWrap = 'wrap';
+      actionRow.style.gap = '10px';
+      actionRow.style.marginTop = '10px';
+
+      const testBtn = document.createElement('button');
+      testBtn.id = 'btn-logforwarder-test';
+      testBtn.type = 'button';
+      testBtn.className = 'small';
+      testBtn.style.margin = '0';
+      testBtn.textContent = '接続テスト (SIEM & ログ転送 疎通確認)';
+      testBtn.disabled = !isEnabled || logForwarderHealthTesting;
+      actionRow.appendChild(testBtn);
+
+      if (!isEnabled) {
+        const hintSpan = document.createElement('span');
+        hintSpan.className = 'muted';
+        hintSpan.style.fontSize = '12px';
+        hintSpan.textContent = 'モジュールを有効化して再起動すると接続テストを実行できます。';
+        actionRow.appendChild(hintSpan);
+      }
+
+      card.appendChild(actionRow);
+
+      const healthResultBox = document.createElement('div');
+      healthResultBox.id = 'logforwarder-test-result';
+      healthResultBox.className = 'hidden';
+      healthResultBox.setAttribute('role', 'status');
+      healthResultBox.style.marginTop = '8px';
+      healthResultBox.style.padding = '8px 10px';
+      healthResultBox.style.borderRadius = '6px';
+      healthResultBox.style.fontSize = '12px';
+      card.appendChild(healthResultBox);
+
+      testBtn.addEventListener('click', () => {
+        testLogForwarderHealth(testBtn, healthResultBox);
+      });
+    }
+
     const effectiveSettings = mod?.configuredSettings ?? mod?.settings;
     const isReadOnly = !isSuperAdmin;
     const openLabel = isReadOnly ? '設定詳細を表示' : '設定を編集';
@@ -595,8 +642,8 @@ function renderModulesList(modules) {
  * @returns {Promise<void>} 完了時に解決する Promise
  * @note すべての動的文字列を textContent で描画し、実行中は二重押下・再読み込み競合を抑止します。
  */
-async function runModuleHealthCheck({ setTesting, endpoint, buttonEl, resultEl, idleButtonText, formatResult }) {
-  if (clamAvHealthTesting || ldapHealthTesting || modulesLoading || moduleConfigSaving) return;
+async function runModuleHealthCheck({ setTesting, endpoint, method = 'GET', body = undefined, buttonEl, resultEl, idleButtonText, formatResult }) {
+  if (clamAvHealthTesting || ldapHealthTesting || logForwarderHealthTesting || modulesLoading || moduleConfigSaving) return;
   setTesting(true);
 
   const reloadBtn = document.getElementById('btn-modules-reload');
@@ -616,7 +663,7 @@ async function runModuleHealthCheck({ setTesting, endpoint, buttonEl, resultEl, 
   };
 
   try {
-    const r = await api(endpoint);
+    const r = await api(endpoint, method, body);
     const checkedIso = new Date().toISOString();
     const checkedAt = typeof formatDisplayDateTime === 'function'
       ? formatDisplayDateTime(checkedIso)
@@ -706,6 +753,35 @@ async function testLdapHealth(buttonEl, resultEl) {
       return {
         isSuccess: false,
         text: `接続失敗: ${detail} (方式: ${secMode} / 接続先: ${endpoint} / Bind: ${bindText} / BaseDN: ${baseDnText} / 確認時刻: ${checkedAt})`,
+      };
+    },
+  });
+}
+
+/**
+ * [testLogForwarderHealth] SIEM & ログ転送の接続テスト API を呼び出し、転送先ごとの結果を XSS 安全に表示します。
+ * @param {HTMLButtonElement} buttonEl - 接続テストボタン要素
+ * @param {HTMLElement} resultEl - 結果表示コンテナ要素
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function testLogForwarderHealth(buttonEl, resultEl) {
+  await runModuleHealthCheck({
+    setTesting: (v) => { logForwarderHealthTesting = v; },
+    endpoint: '/api/v1/modules/jinrai.observability.logforwarder/test',
+    method: 'POST',
+    body: {},
+    buttonEl,
+    resultEl,
+    idleButtonText: '接続テスト (SIEM & ログ転送 疎通確認)',
+    formatResult: (data, checkedAt) => {
+      const results = Array.isArray(data.results) ? data.results : [];
+      const details = results
+        .map(item => `${String(item.sink || '-')}: ${item.succeeded ? '成功' : '失敗'} (${Number(item.latencyMs) || 0} ms) - ${String(item.message || '')}`)
+        .join(' / ');
+      const summary = String(data.summary || (data.allSucceeded ? '接続テストに成功しました。' : '接続テストに失敗しました。'));
+      return {
+        isSuccess: data.allSucceeded === true,
+        text: details ? `${summary} [${details}] (確認時刻: ${checkedAt})` : `${summary} (確認時刻: ${checkedAt})`,
       };
     },
   });

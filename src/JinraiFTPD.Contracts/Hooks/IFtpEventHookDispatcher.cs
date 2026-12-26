@@ -3,7 +3,7 @@
 // 機能概要   : 登録済み IFtpEventHook 群を優先順・タイムアウト・例外隔離付きで実行するディスパッチャ契約
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-26
 // ============================================================================
 
 namespace JinraiFTPD.Contracts.Hooks;
@@ -69,5 +69,21 @@ public interface IFtpEventHookDispatcher
     /// <param name="ct">呼び出し元のキャンセルトークン。</param>
     /// <returns>全フック完了を表すタスク。</returns>
     Task DispatchPostDeleteAsync(FtpPathContext ctx, CancellationToken ct = default);
+
+    /// <summary>
+    /// [DispatchPostDownloadAsync] ダウンロード完了後の通知フック群を優先順に実行します。
+    /// </summary>
+    /// <param name="ctx">転送完了結果を含むコンテキスト。</param>
+    /// <param name="ct">呼び出し元のキャンセルトークン。</param>
+    /// <returns>全フック完了を表すタスク。</returns>
+    Task DispatchPostDownloadAsync(FtpTransferContext ctx, CancellationToken ct = default) => Task.CompletedTask;
+
+    /// <summary>
+    /// [DispatchPostPathChangeAsync] パス変更（MKDIR / RENAME 等）完了後の通知フック群を優先順に実行します。
+    /// </summary>
+    /// <param name="ctx">パス変更コンテキスト。</param>
+    /// <param name="ct">呼び出し元のキャンセルトークン。</param>
+    /// <returns>全フック完了を表すタスク。</returns>
+    Task DispatchPostPathChangeAsync(FtpPathChangeContext ctx, CancellationToken ct = default) => Task.CompletedTask;
 }
 

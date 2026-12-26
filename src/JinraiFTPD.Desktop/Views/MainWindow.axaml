@@ -4477,6 +4477,34 @@
                       </Border>
                     </StackPanel>
 
+                    <StackPanel Spacing="6" IsVisible="{Binding IsLogForwarderModule}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Button Content="{Binding LogForwarderTestButtonText}"
+                                Command="{Binding TestLogForwarderCommand}"
+                                IsEnabled="{Binding CanTestLogForwarder}"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                        <TextBlock Text="モジュールを有効化して再起動すると接続テストを実行できます。"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowLogForwarderTestHint}" />
+                      </StackPanel>
+                      <Border Background="{Binding LogForwarderTestBannerBackground}"
+                              BorderBrush="{Binding LogForwarderTestBannerBorder}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasLogForwarderTestResult}">
+                        <TextBlock Text="{Binding LogForwarderTestResultMessage}"
+                                   Foreground="{Binding LogForwarderTestBannerForeground}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
                     <StackPanel Spacing="8">
                       <Button Content="{Binding EditToggleButtonText}"
                               Command="{Binding ToggleEditCommand}"
@@ -5185,6 +5213,149 @@
                               </StackPanel>
                               <TextBox Text="{Binding EditLdapPriority}" IsReadOnly="{Binding IsReadOnlyMode}" ToolTip.Tip="値が小さいほど先に評価されます。ローカル認証 (100) の後に評価する場合は既定値 200 を維持してください。" />
                             </StackPanel>
+                          </StackPanel>
+
+                          <!-- SIEM & ログ転送モジュール専用編集フォーム -->
+                          <StackPanel Spacing="10" IsVisible="{Binding IsLogForwarderModule}">
+                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="共通設定・対象イベント" FontSize="13" FontWeight="Bold" Foreground="#7DD3FC" />
+                                <TextBlock Text="送信元サーバー名 (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="転送イベントに含めるサーバー識別名です。空欄の場合はホストの既定名が使用されます。" />
+                                <TextBox Text="{Binding EditLfServerName}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="未指定時はホスト既定名" />
+                                <TextBlock Text="最小重要度" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="転送対象とする最小のイベント重要度です。" />
+                                <ComboBox ItemsSource="{Binding LfSeverityDisplayOptions}" SelectedItem="{Binding SelectedLfMinSeverityOption}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="転送対象イベント" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <WrapPanel Orientation="Horizontal">
+                                  <CheckBox Content="ログイン成功" IsChecked="{Binding EditLfEvLoginSuccess}" IsEnabled="{Binding CanEdit}" Margin="0,0,12,4" />
+                                  <CheckBox Content="ログイン失敗" IsChecked="{Binding EditLfEvLoginFailed}" IsEnabled="{Binding CanEdit}" Margin="0,0,12,4" />
+                                  <CheckBox Content="ファイル転送" IsChecked="{Binding EditLfEvFileTransfer}" IsEnabled="{Binding CanEdit}" Margin="0,0,12,4" />
+                                  <CheckBox Content="ファイル削除・変更" IsChecked="{Binding EditLfEvFileChange}" IsEnabled="{Binding CanEdit}" Margin="0,0,12,4" />
+                                  <CheckBox Content="セキュリティ・マルウェア検知" IsChecked="{Binding EditLfEvSecurity}" IsEnabled="{Binding CanEdit}" Margin="0,0,12,4" />
+                                  <CheckBox Content="監査イベント" IsChecked="{Binding EditLfEvAudit}" IsEnabled="{Binding CanEdit}" Margin="0,0,12,4" />
+                                </WrapPanel>
+                                <TextBlock Text="内部キュー容量" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="64〜65536 で指定でき、既定値は 4096 です。" />
+                                <TextBox Text="{Binding EditLfQueueCapacity}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                              </StackPanel>
+                            </Border>
+
+                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="Syslog 転送" FontSize="13" FontWeight="Bold" Foreground="#7DD3FC" />
+                                <CheckBox Content="Syslog 転送を有効にする" IsChecked="{Binding EditLfSyslogEnabled}" IsEnabled="{Binding CanEdit}" />
+                                <TextBlock Text="Syslog 転送プロトコル" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <ComboBox ItemsSource="{Binding LfSyslogProtocolDisplayOptions}" SelectedItem="{Binding SelectedLfSyslogProtocolOption}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="8">
+                                  <StackPanel Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="Syslog 接続先ホスト" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSyslogHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="syslog.example.com" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="Syslog 接続先ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSyslogPort}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                  </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Syslog 出力フォーマット" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <ComboBox ItemsSource="{Binding LfSyslogFormatDisplayOptions}" SelectedItem="{Binding SelectedLfSyslogFormatOption}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                  <StackPanel Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="Syslog Facility" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSyslogFacility}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="Syslog 送信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSyslogTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                  </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Syslog アプリ名 (APP-NAME)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <TextBox Text="{Binding EditLfSyslogAppName}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                <CheckBox Content="RFC 6587 オクテットカウントを使用する" IsChecked="{Binding EditLfSyslogOctetCounting}" IsEnabled="{Binding CanEdit}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <CheckBox Content="平文 Syslog (TCP / UDP) を許可する (非推奨)" IsChecked="{Binding EditLfAllowPlaintextSyslog}" IsEnabled="{Binding CanEdit}" />
+                                  <Border Background="{Binding LfAllowPlaintextSyslogBadgeBackground}" BorderBrush="{Binding LfAllowPlaintextSyslogBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                                    <TextBlock Text="{Binding LfAllowPlaintextSyslogBadgeText}" Foreground="{Binding LfAllowPlaintextSyslogBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                  </Border>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <CheckBox Content="自己署名・未検証の TLS 証明書を許可する" IsChecked="{Binding EditLfSyslogAllowUntrusted}" IsEnabled="{Binding CanEdit}" />
+                                  <Border Background="{Binding LfSyslogUntrustedCertBadgeBackground}" BorderBrush="{Binding LfSyslogUntrustedCertBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                                    <TextBlock Text="{Binding LfSyslogUntrustedCertBadgeText}" Foreground="{Binding LfSyslogUntrustedCertBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                  </Border>
+                                </StackPanel>
+                              </StackPanel>
+                            </Border>
+
+                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="SIEM HTTP 転送" FontSize="13" FontWeight="Bold" Foreground="#7DD3FC" />
+                                <CheckBox Content="SIEM HTTP 転送を有効にする" IsChecked="{Binding EditLfSiemEnabled}" IsEnabled="{Binding CanEdit}" />
+                                <TextBlock Text="SIEM エンドポイント URL" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <TextBox Text="{Binding EditLfSiemEndpointUrl}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="https://siem.example.com/services/collector/event" />
+                                <TextBlock Text="SIEM 認証方式" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <ComboBox ItemsSource="{Binding LfSiemAuthModeDisplayOptions}" SelectedItem="{Binding SelectedLfSiemAuthModeOption}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="カスタム認証ヘッダー名" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <TextBox Text="{Binding EditLfSiemAuthHeaderName}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="X-API-Key" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <TextBlock Text="認証トークン / シークレット (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                  <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="999" Padding="6,1" IsVisible="{Binding HasExistingLfSiemAuthToken}">
+                                    <TextBlock Text="設定済み(変更時のみ入力)" FontSize="10" Foreground="#86EFAC" />
+                                  </Border>
+                                  <CheckBox Content="トークンをクリア" IsChecked="{Binding ClearLfSiemAuthToken}" IsEnabled="{Binding CanEdit}" IsVisible="{Binding HasExistingLfSiemAuthToken}" />
+                                </StackPanel>
+                                <TextBox Text="{Binding EditLfSiemAuthToken}" PasswordChar="*" IsEnabled="{Binding CanTypeLfSiemAuthToken}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="変更する場合のみ新しいトークンを入力" />
+                                <TextBlock Text="ペイロード形式" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <ComboBox ItemsSource="{Binding LfSiemPayloadFormatDisplayOptions}" SelectedItem="{Binding SelectedLfSiemPayloadFormatOption}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Stretch">
+                                  <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DesktopModuleSelectOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                                  <StackPanel Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="最大バッチ件数" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSiemMaxBatchSize}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="フラッシュ間隔 (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSiemFlushIntervalSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="2" Spacing="3">
+                                    <TextBlock Text="SIEM 送信タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditLfSiemTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" />
+                                  </StackPanel>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <CheckBox Content="平文 HTTP 接続を許可する (開発・検証用)" IsChecked="{Binding EditLfAllowPlaintextHttp}" IsEnabled="{Binding CanEdit}" />
+                                  <Border Background="{Binding LfAllowPlaintextHttpBadgeBackground}" BorderBrush="{Binding LfAllowPlaintextHttpBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                                    <TextBlock Text="{Binding LfAllowPlaintextHttpBadgeText}" Foreground="{Binding LfAllowPlaintextHttpBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                  </Border>
+                                </StackPanel>
+                              </StackPanel>
+                            </Border>
+
+                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="Windows イベントログ出力" FontSize="13" FontWeight="Bold" Foreground="#7DD3FC" />
+                                <CheckBox Content="Windows イベントログ出力を有効にする" IsChecked="{Binding EditLfWinLogEnabled}" IsEnabled="{Binding CanEdit}" />
+                                <TextBlock Text="Windows イベントログは Windows 環境のみ利用可能です。Linux 環境では安全にスキップされます。" FontSize="11" Foreground="#FDE68A" TextWrapping="Wrap" IsVisible="{Binding ShowNonWindowsEventLogNotice}" />
+                                <TextBlock Text="イベントソース名" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                <TextBox Text="{Binding EditLfWinLogSourceName}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="JinraiFTPD" />
+                              </StackPanel>
+                            </Border>
                           </StackPanel>
 
                           <!-- 未知モジュール向け汎用 JSON 編集フォーム -->

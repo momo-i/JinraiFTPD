@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Buffers;
@@ -713,6 +713,20 @@ public sealed class EngineIpcService(
             resolved.Value.ResolvedMount.ProviderRelativePath,
             context.CancellationToken);
 
+        string createdVirtualPath = resolved.Value.ResolvedMount.NormalizedVirtualPath.Value;
+        if (hookDispatcher is not null)
+        {
+            await hookDispatcher.DispatchPostPathChangeAsync(
+                new FtpPathChangeContext(
+                    SessionId: request.SessionToken,
+                    Username: resolved.Value.Session.Username,
+                    RemoteIp: resolved.Value.Session.ClientIp,
+                    Operation: "Mkdir",
+                    VirtualPath: createdVirtualPath,
+                    Succeeded: created.IsSuccess),
+                context.CancellationToken);
+        }
+
         if (!created.IsSuccess || created.Value is null)
         {
             return new CreateDirectoryResponse
@@ -724,12 +738,12 @@ public sealed class EngineIpcService(
         telemetry?.RecordVfsOperation(
             request.SessionToken,
             "MKDIR",
-            resolved.Value.ResolvedMount.NormalizedVirtualPath.Value);
+            createdVirtualPath);
 
         return new CreateDirectoryResponse
         {
             Status = OkStatus(),
-            Entry = ToProtoEntry(created.Value, resolved.Value.ResolvedMount.NormalizedVirtualPath.Value),
+            Entry = ToProtoEntry(created.Value, createdVirtualPath),
         };
     }
 
@@ -902,12 +916,28 @@ public sealed class EngineIpcService(
             destResolved.Value.ResolvedMount.ProviderRelativePath,
             context.CancellationToken);
 
+        string sourceVirtualPath = sourceResolved.Value.ResolvedMount.NormalizedVirtualPath.Value;
+        string destVirtualPath = destResolved.Value.ResolvedMount.NormalizedVirtualPath.Value;
+        if (hookDispatcher is not null)
+        {
+            await hookDispatcher.DispatchPostPathChangeAsync(
+                new FtpPathChangeContext(
+                    SessionId: request.SessionToken,
+                    Username: sourceResolved.Value.Session.Username,
+                    RemoteIp: sourceResolved.Value.Session.ClientIp,
+                    Operation: "Rename",
+                    VirtualPath: sourceVirtualPath,
+                    DestinationVirtualPath: destVirtualPath,
+                    Succeeded: moved.IsSuccess),
+                context.CancellationToken);
+        }
+
         if (moved.IsSuccess && moved.Value is not null)
         {
             telemetry?.RecordVfsRename(
                 request.SessionToken,
-                sourceResolved.Value.ResolvedMount.NormalizedVirtualPath.Value,
-                destResolved.Value.ResolvedMount.NormalizedVirtualPath.Value);
+                sourceVirtualPath,
+                destVirtualPath);
         }
 
         if (!moved.IsSuccess || moved.Value is null)
@@ -921,7 +951,7 @@ public sealed class EngineIpcService(
         return new MoveEntryResponse
         {
             Status = OkStatus(),
-            Entry = ToProtoEntry(moved.Value, destResolved.Value.ResolvedMount.NormalizedVirtualPath.Value),
+            Entry = ToProtoEntry(moved.Value, destVirtualPath),
         };
     }
 
@@ -1153,6 +1183,24 @@ public sealed class EngineIpcService(
                 await statsRecorder.RecordDownloadAsync(validation.Value.UserId, (long)request.BytesSent, context.CancellationToken);
             }
         }
+
+        if (hookDispatcher is not null && validation.Value is not null)
+        {
+            VfsResult<ActiveSession> sessRes = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
+            string username = sessRes.IsSuccess && sessRes.Value is not null ? sessRes.Value.Username : string.Empty;
+            string remoteIp = sessRes.IsSuccess && sessRes.Value is not null ? sessRes.Value.ClientIp : string.Empty;
+            await hookDispatcher.DispatchPostDownloadAsync(
+                new FtpTransferContext(
+                    SessionId: request.SessionToken,
+                    Username: username,
+                    RemoteIp: remoteIp,
+                    VirtualPath: validation.Value.TargetRelativePath,
+                    FileSizeBytes: (long)request.BytesSent,
+                    TransferId: validation.Value.TransferId,
+                    Succeeded: request.Completed),
+                context.CancellationToken);
+        }
+
         return new CloseReadResponse
         {
             Status = OkStatus(),

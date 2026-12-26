@@ -3,7 +3,7 @@
 // 機能概要   : FTP 操作（ログイン・アップロード・削除）に介入する共通イベントフック契約
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-16
+// 更新日     : 2026-12-26
 // ============================================================================
 
 namespace JinraiFTPD.Contracts.Hooks;
@@ -112,5 +112,27 @@ public interface IFtpEventHook
     /// 注意点：既定実装は何も行いません。
     /// </remarks>
     Task OnPostDeleteAsync(FtpPathContext ctx, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// [OnPostDownloadAsync] ファイルダウンロード完了後に通知・ログ転送目的で呼び出されます。
+    /// </summary>
+    /// <param name="ctx">完了結果を含む転送コンテキスト。</param>
+    /// <param name="ct">キャンセルまたはタイムアウト監視用トークン。</param>
+    /// <returns>完了を表す非同期タスク。</returns>
+    /// <remarks>
+    /// 注意点：既定実装は何も行いません。
+    /// </remarks>
+    Task OnPostDownloadAsync(FtpTransferContext ctx, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// [OnPostPathChangeAsync] ディレクトリ作成やリネーム等のパス変更完了後に通知・ログ転送目的で呼び出されます。
+    /// </summary>
+    /// <param name="ctx">操作種別および結果を含むパス変更コンテキスト。</param>
+    /// <param name="ct">キャンセルまたはタイムアウト監視用トークン。</param>
+    /// <returns>完了を表す非同期タスク。</returns>
+    /// <remarks>
+    /// 注意点：既定実装は何も行いません。
+    /// </remarks>
+    Task OnPostPathChangeAsync(FtpPathChangeContext ctx, CancellationToken ct) => Task.CompletedTask;
 }
 

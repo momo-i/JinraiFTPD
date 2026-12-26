@@ -49,6 +49,7 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
 | モジュール拡張（`IJinraiModule` / `IFtpEventHook`）・プロセス外プラグイン基盤（v1.1 以降） | `references/10_module_plugin_design.md` | モジュール・プラグイン拡張設計書 v1.0 (Draft) |
 | UI 用語集・表記統一・句読点・ライティング規約（Web / Desktop / バックエンド表示文言） | [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) | UI 用語集・ライティング規約 v1.0 |
+| 脆弱性対応・複数系列バックポート・Dependabot PR マージ後の衛生チェック | [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) | 脆弱性対応・バックポート運用規約 v1.0 |
 
 ---
 
@@ -78,3 +79,4 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 - [ ] **第三者コードの無断流用禁止・権利表示保持**：外部 OSS からの無断流用を禁止し、著作権／ライセンス表示および `NOTICE` を保持する（AI 実装時に参考移植した場合は出典とライセンスを明示する）。
 - [ ] **UI 用語・句読点・文体チェックの違反ゼロ確認**：Web UI / Desktop UI / バックエンド表示文言を追加・変更した場合は、`docs/terminology/glossary.json` および [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) に従い、`scripts/terminology-check.ps1 -Mode check` が違反 0 件（終了コード 0）であることを確認する（`).` / `）。` / `)。` 禁止）。
 - [ ] **コピーレフト・独自条文の事前承認徹底**：弱コピーレフト系・独自条文（`LicenseFile` / `LicenseUrl` のみ含む）は導入前にユーザー承認を得て、強コピーレフト（`GPL` / `AGPL` / `SSPL` 等）は導入しない（詳細は [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) を参照）。
+- [ ] **脆弱性バックポートおよび Dependabot 衛生チェックの遵守**：同一マイナー系列内の旧パッチタグへ遡及修正せず、`release/X.Y` 単位で `git cherry-pick -x` バックポートを行う。Dependabot PR マージ後は `git pull --ff-only origin master`・改行コード/BOM 検査（必要時 `git add --renormalize`）・`THIRD-PARTY-NOTICES` 整合・`oss-license-check.ps1` を実施する（詳細は [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) を参照）。

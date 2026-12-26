@@ -3,13 +3,14 @@
 // 機能概要   : ハッシュチェーンを用いた改ざん検知対応の監査ログ記録・整合性検証サービス実装
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
+using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -24,11 +25,15 @@ namespace JinraiFTPD.Infrastructure.Auditing;
 /// <remarks>
 /// 注意点：ハッシュチェーンの連続性を保つため、同一 DB に対する同時書き込み時は直列化やトランザクション管理に留意してください。
 /// </remarks>
-public sealed class AuditLogService(JinraiFtpdDbContext dbContext, TimeProvider? timeProvider = null) : IAuditLogService
+public sealed class AuditLogService(
+    JinraiFtpdDbContext dbContext,
+    TimeProvider? timeProvider = null,
+    IEnumerable<IObservabilityEventSink>? observabilitySinks = null) : IAuditLogService
 {
     public static readonly string GenesisHash = new('0', 64);
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly IObservabilityEventSink[] _observabilitySinks = observabilitySinks?.Where(static s => s is not null).ToArray() ?? [];
 
     /// <summary>
     /// [RecordAsync] 直前エントリのハッシュを連結した新しい監査ログエントリをデータベースに記録します。
@@ -65,6 +70,40 @@ public sealed class AuditLogService(JinraiFtpdDbContext dbContext, TimeProvider?
 
         dbContext.AuditLogs.Add(entity);
         await dbContext.SaveChangesAsync(ct);
+
+        if (_observabilitySinks.Length > 0)
+        {
+            string severity = entry.Result is "Denied" or "Failed" or "ValidationFailed"
+                ? "Warning"
+                : "Info";
+            var obsEvent = new ObservabilityEvent(
+                Category: "Audit",
+                EventType: "AdminAudit",
+                Severity: severity,
+                Message: $"{entry.Action} ({entry.Result}) on {entry.TargetResource}",
+                TimestampUtc: occurredAt,
+                Username: entry.ActorId,
+                RemoteIp: entry.SourceIp,
+                TargetResource: entry.TargetResource,
+                Outcome: entry.Result,
+                Attributes: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["actorType"] = entry.ActorType ?? string.Empty,
+                    ["action"] = entry.Action ?? string.Empty,
+                });
+
+            foreach (IObservabilityEventSink sink in _observabilitySinks)
+            {
+                try
+                {
+                    sink.Publish(obsEvent);
+                }
+                catch
+                {
+                    // 外部ログ転送障害が監査ログ永続化を妨げてはならない
+                }
+            }
+        }
     }
 
     /// <summary>
