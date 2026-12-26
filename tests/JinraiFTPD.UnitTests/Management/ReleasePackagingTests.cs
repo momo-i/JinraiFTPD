@@ -279,8 +279,12 @@ public sealed class ReleasePackagingTests
         workflow.Should().Contain("rpm -qp --qf '%{VERSION}' \"$RPM_FILE\" | tr -d '[:space:]'");
         workflow.Should().Contain("sha256sum -c SHA256SUMS.txt");
         workflow.Should().Contain("# environment: production-release");
-        workflow.Should().Contain("actions/checkout@v6");
-        workflow.Should().Contain("actions/setup-dotnet@v5");
+        workflow.Should().Contain("actions/checkout@v7");
+        workflow.Should().Contain("actions/setup-dotnet@v6");
+        workflow.Should().Contain("actions/setup-python@v7");
+        workflow.Should().NotContain("actions/checkout@v6");
+        workflow.Should().NotContain("actions/setup-dotnet@v5");
+        workflow.Should().NotContain("actions/setup-python@v5");
         workflow.Should().NotContain("actions/upload-artifact");
         workflow.Should().NotContain("actions/download-artifact");
         workflow.Should().Contain("gh release create");
@@ -708,9 +712,11 @@ public sealed class ReleasePackagingTests
         docsWorkflow.Should().Contain("pages: write");
         docsWorkflow.Should().Contain("id-token: write");
         docsWorkflow.Should().Contain("mkdocs build -f mkdocs.yml --strict");
-        docsWorkflow.Should().Contain("actions/configure-pages@v5");
-        docsWorkflow.Should().Contain("actions/upload-pages-artifact@v3");
-        docsWorkflow.Should().Contain("actions/deploy-pages@v4");
+        docsWorkflow.Should().Contain("actions/checkout@v7");
+        docsWorkflow.Should().Contain("actions/setup-python@v7");
+        docsWorkflow.Should().Contain("actions/configure-pages@v6");
+        docsWorkflow.Should().Contain("actions/upload-pages-artifact@v5");
+        docsWorkflow.Should().Contain("actions/deploy-pages@v5");
 
         string mkdocs = File.ReadAllText(Path.Combine(repoRoot, "mkdocs.yml"));
         mkdocs.Should().Contain("site_url: https://momo-i.github.io/JinraiFTPD/");
