@@ -23,8 +23,8 @@
 
 JinraiFTPD のセキュリティ上の脆弱性を発見された場合は、**公開の GitHub Issue や Pull Request には投稿せず**、以下の手順で非公開にてご報告ください。
 
-1. 本リポジトリの **Security** タブを開きます。
-2. **Advisories** → **Report a vulnerability**（脆弱性を報告）を選択し、必要事項を入力して送信してください。
+1. 本リポジトリの **Security and quality** タブを開きます。
+2. ページ右上の **Report a vulnerability** ボタンを選択し、必要事項を入力して送信してください。
 
 #### 報告に含めていただきたい情報
 - 対象バージョンおよび実行環境（OS / アーキテクチャ / 配布形態）
@@ -58,8 +58,8 @@ The following versions of JinraiFTPD are currently receiving security updates:
 
 If you discover a security vulnerability in JinraiFTPD, **please do NOT open a public GitHub Issue or Pull Request**. Instead, report it privately via GitHub Security Advisories:
 
-1. Navigate to the **Security** tab of this repository.
-2. Click **Advisories** → **Report a vulnerability**, and submit the details privately.
+1. Open the **Security and quality** tab in this repository.
+2. Click the **Report a vulnerability** button in the upper-right corner, fill in the required details, and submit the report.
 
 #### What to Include
 - Affected version and environment (OS, architecture, distribution package)
