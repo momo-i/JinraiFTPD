@@ -157,3 +157,18 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .help-docs-feedback.is-success { border-color: #22c55e; background: rgba(6,78,59,0.28); color: #86efac; }
 .help-docs-feedback.is-error { border-color: #ef4444; background: rgba(127,29,29,0.28); color: #fecaca; }
 
+/* SCR-010 SERVER BROWSER 複数選択・一括 Kick */
+.dash-tree-server,
+.dash-tree-client { user-select: none; -webkit-user-select: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.dash-tree-server { padding: 5px 8px; font-weight: 600; background: transparent; }
+.dash-tree-server.selected { background: rgba(56, 189, 248, 0.22); }
+.dash-tree-count { padding: 3px 8px 3px 22px; color: var(--muted); font-size: 12px; user-select: none; -webkit-user-select: none; }
+.dash-tree-client { padding-left: 36px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: transparent; }
+.dash-tree-client.selected { background: rgba(56, 189, 248, 0.25); outline: 1px solid rgba(56, 189, 248, 0.45); }
+.dash-tree-status-dot { margin-right: 4px; }
+.dash-tree-status-dot.is-running { color: #22c55e; }
+.dash-tree-status-dot.is-stopped { color: #ef4444; }
+.dash-kick-feedback { margin-bottom: 6px; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; border: 1px solid var(--border); overflow-wrap: anywhere; }
+.dash-kick-feedback.is-success { border-color: #22c55e; background: rgba(6,78,59,0.28); color: #86efac; }
+.dash-kick-feedback.is-error { border-color: #ef4444; background: rgba(127,29,29,0.28); color: #fecaca; }
+

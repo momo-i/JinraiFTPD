@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPS制御ストリーム・セッション状態・メインコマンドループおよび応答送信を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-26
 //! ============================================================================
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -11,7 +11,7 @@ use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
 use tokio_rustls::server::TlsStream;
 use tracing::{info, warn};
@@ -24,10 +24,53 @@ use crate::tls::create_tls_acceptor;
 use super::data_channel::PendingDataChannel;
 use super::{emit_engine_log, listing, release_client_ip, ConnectionContext, TRANSFER_SEQ};
 
+/// 制御チャネルのフラッシュ・TLS close_notify・FIN 送信に許容する最大待機時間。
+const CONTROL_SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// 制御チャネル終了時にクライアントの close_notify / FIN をドレインする最大待機時間。
+const CONTROL_SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// 制御チャネル終了時のドレイン読み込み上限バイト数。
+const CONTROL_SHUTDOWN_MAX_DRAIN_BYTES: usize = 4096;
+
 /// 平文 TCP または TLS で暗号化された FTP 制御ストリームを抽象化する列挙型です。
-pub(super) enum ControlStream {
+pub enum ControlStream {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
+}
+
+impl ControlStream {
+    /// [graceful_shutdown] 制御チャネルのバッファをフラッシュし、TLS `close_notify` および TCP FIN を送信したうえで受信側を短時間ドレインして安全に切断します。
+    ///
+    /// # 引数
+    /// * `self` - 所有権を移動した制御ストリーム
+    ///
+    /// # 注意点
+    /// Windows TCP スタックでの `RST` 発生を防ぎ、FileZilla / GnuTLS が `GnuTLS error -110` を報告しないよう、
+    /// `shutdown()` 後に短いタイムアウト（500 ms）付きで EOF（`Ok(0)`）またはエラーまで受信側をドレインします。
+    pub async fn graceful_shutdown(mut self) {
+        let _ = tokio::time::timeout(CONTROL_SHUTDOWN_WRITE_TIMEOUT, async {
+            let _ = self.flush().await;
+            let _ = self.shutdown().await;
+        })
+        .await;
+
+        if matches!(self, ControlStream::Tls(_)) {
+            let _ = tokio::time::timeout(CONTROL_SHUTDOWN_DRAIN_TIMEOUT, async {
+                let mut buf = [0u8; 256];
+                let mut drained = 0usize;
+                while drained < CONTROL_SHUTDOWN_MAX_DRAIN_BYTES {
+                    match self.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            drained = drained.saturating_add(n);
+                        }
+                    }
+                }
+            })
+            .await;
+        }
+    }
 }
 
 impl AsyncRead for ControlStream {
@@ -122,6 +165,19 @@ pub(super) struct ControlIo {
     pub(super) writer: WriteHalf<ControlStream>,
 }
 
+impl ControlIo {
+    /// [graceful_shutdown] 分割済み制御ストリームを再結合し、グレースフルシャットダウンを実行します。
+    ///
+    /// # 引数
+    /// * `self` - 所有権を移動した制御ストリーム入出力ペア
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub(super) async fn graceful_shutdown(self) {
+        self.reader.unsplit(self.writer).graceful_shutdown().await;
+    }
+}
+
 /// コマンドハンドラ実行後の制御ループ遷移を表します。
 pub(super) enum CommandFlow {
     Completed,
@@ -197,14 +253,16 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
     };
 
     let (reader, writer) = tokio::io::split(control_stream);
-    let mut io = ControlIo { reader, writer };
+    let mut io = Some(ControlIo { reader, writer });
     let init_limits = ctx.limits_rx.borrow().clone();
     let banner_name = if init_limits.server_name.trim().is_empty() {
         "JinraiFTPD"
     } else {
         init_limits.server_name.trim()
     };
-    let _ = send_reply(&mut io.writer, 220, &format!("{banner_name} Ready.")).await;
+    if let Some(cur_io) = io.as_mut() {
+        let _ = send_reply(&mut cur_io.writer, 220, &format!("{banner_name} Ready.")).await;
+    }
 
     let machine = SessionMachine::new(ctx.config.security_policy, ctx.is_implicit_tls);
     let mut session = ControlSession {
@@ -215,8 +273,12 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
     };
 
     loop {
+        let Some(cur_io) = io.as_mut() else {
+            break;
+        };
+
         if session.ctx.session_cancel.is_cancelled() {
-            let _ = send_reply(&mut io.writer, 421, "Session terminated.").await;
+            let _ = send_reply(&mut cur_io.writer, 421, "Session terminated.").await;
             break;
         }
 
@@ -224,29 +286,29 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
         let idle_secs = u64::from(current_limits.idle_timeout_seconds.max(10));
         let cmd_opt = tokio::select! {
             _ = session.ctx.session_cancel.cancelled() => {
-                let _ = send_reply(&mut io.writer, 421, "Session terminated.").await;
+                let _ = send_reply(&mut cur_io.writer, 421, "Session terminated.").await;
                 break;
             }
-            timed = tokio::time::timeout(Duration::from_secs(idle_secs), read_command_line(&mut io.reader)) => {
+            timed = tokio::time::timeout(Duration::from_secs(idle_secs), read_command_line(&mut cur_io.reader)) => {
                 match timed {
                     Ok(Ok(Some(cmd))) => cmd,
                     Ok(Ok(None)) => break,
                     Ok(Err(ProtocolError::LineTooLong)) => {
-                        let _ = send_reply(&mut io.writer, 500, "Command line too long.").await;
+                        let _ = send_reply(&mut cur_io.writer, 500, "Command line too long.").await;
                         break;
                     }
                     Ok(Err(ProtocolError::ControlCharacterInjection)) => {
-                        let _ = send_reply(&mut io.writer, 501, "Syntax error: invalid control characters.").await;
+                        let _ = send_reply(&mut cur_io.writer, 501, "Syntax error: invalid control characters.").await;
                         continue;
                     }
                     Ok(Err(ProtocolError::EmptyCommand)) => continue,
                     Ok(Err(ProtocolError::InvalidUtf8)) => {
-                        let _ = send_reply(&mut io.writer, 501, "Invalid UTF-8 command.").await;
+                        let _ = send_reply(&mut cur_io.writer, 501, "Invalid UTF-8 command.").await;
                         continue;
                     }
                     Ok(Err(ProtocolError::Io(_))) => break,
                     Err(_) => {
-                        let _ = send_reply(&mut io.writer, 421, "Idle timeout exceeded.").await;
+                        let _ = send_reply(&mut cur_io.writer, 421, "Idle timeout exceeded.").await;
                         break;
                     }
                 }
@@ -257,7 +319,7 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
         info!(peer = %session.ctx.peer_addr, command = %masked, "FTP command");
 
         if !session.ctx.ipc.is_healthy() && cmd_opt.verb != "QUIT" {
-            let _ = send_reply(&mut io.writer, 421, "Service not available.").await;
+            let _ = send_reply(&mut cur_io.writer, 421, "Service not available.").await;
             break;
         }
 
@@ -265,44 +327,49 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
             .machine
             .validate_command_preconditions(&cmd_opt.verb)
         {
-            let _ = send_reply(&mut io.writer, code, msg).await;
+            let _ = send_reply(&mut cur_io.writer, code, msg).await;
             continue;
         }
 
         let flow = match cmd_opt.verb.as_str() {
-            "QUIT" => session.handle_quit(&mut io.writer).await,
+            "QUIT" => session.handle_quit(&mut cur_io.writer).await,
             "AUTH" => {
-                let (next_io, auth_flow) = session.handle_auth(io, cmd_opt.arg.as_deref()).await;
+                let Some(owned_io) = io.take() else {
+                    break;
+                };
+                let (next_io, auth_flow) =
+                    session.handle_auth(owned_io, cmd_opt.arg.as_deref()).await;
                 let Some(restored_io) = next_io else {
                     break;
                 };
-                io = restored_io;
+                io = Some(restored_io);
                 auth_flow
             }
-            "PBSZ" => session.handle_pbsz(&mut io.writer).await,
+            "PBSZ" => session.handle_pbsz(&mut cur_io.writer).await,
             "PROT" => {
                 session
-                    .handle_prot(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_prot(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "USER" => {
                 session
-                    .handle_user(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_user(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "PASS" => {
                 session
-                    .handle_pass(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_pass(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
-            "REIN" => session.handle_rein(&mut io.writer).await,
+            "REIN" => session.handle_rein(&mut cur_io.writer).await,
             "FEAT" => {
                 let feat = listing::build_feat_response();
-                let _ = io.writer.write_all(feat.as_bytes()).await;
+                let _ = cur_io.writer.write_all(feat.as_bytes()).await;
+                let _ = cur_io.writer.flush().await;
                 CommandFlow::Completed
             }
             "OPTS" => {
-                let _ = send_reply(&mut io.writer, 200, "Options accepted.").await;
+                let _ = send_reply(&mut cur_io.writer, 200, "Options accepted.").await;
                 CommandFlow::Completed
             }
             "CLNT" => {
@@ -313,113 +380,113 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     .filter(|s| !s.is_empty())
                     .unwrap_or("Unknown");
                 session.machine.client_type = clnt_name.to_string();
-                let _ = send_reply(&mut io.writer, 200, "Client type noted.").await;
+                let _ = send_reply(&mut cur_io.writer, 200, "Client type noted.").await;
                 CommandFlow::Completed
             }
             "SYST" => {
-                let _ = send_reply(&mut io.writer, 215, "UNIX Type: L8").await;
+                let _ = send_reply(&mut cur_io.writer, 215, "UNIX Type: L8").await;
                 CommandFlow::Completed
             }
             "NOOP" => {
                 let cur_limits = session.ctx.limits_rx.borrow().clone();
                 if cur_limits.disable_noop_command {
-                    let _ = send_reply(&mut io.writer, 502, "NOOP command is disabled.").await;
+                    let _ = send_reply(&mut cur_io.writer, 502, "NOOP command is disabled.").await;
                 } else {
-                    let _ = send_reply(&mut io.writer, 200, "NOOP ok.").await;
+                    let _ = send_reply(&mut cur_io.writer, 200, "NOOP ok.").await;
                 }
                 CommandFlow::Completed
             }
             "HELP" => {
-                let _ = send_reply(&mut io.writer, 214, "JinraiFTPD commands supported.").await;
+                let _ = send_reply(&mut cur_io.writer, 214, "JinraiFTPD commands supported.").await;
                 CommandFlow::Completed
             }
             "STAT" => {
-                let _ = send_reply(&mut io.writer, 211, "JinraiFTPD server status OK.").await;
+                let _ = send_reply(&mut cur_io.writer, 211, "JinraiFTPD server status OK.").await;
                 CommandFlow::Completed
             }
-            "PWD" | "XPWD" => session.handle_pwd(&mut io.writer).await,
+            "PWD" | "XPWD" => session.handle_pwd(&mut cur_io.writer).await,
             "CWD" | "XCWD" => {
                 let target = cmd_opt.arg.as_deref().unwrap_or("/");
-                session.handle_cwd(&mut io.writer, target).await
+                session.handle_cwd(&mut cur_io.writer, target).await
             }
-            "CDUP" | "XCUP" => session.handle_cwd(&mut io.writer, "..").await,
+            "CDUP" | "XCUP" => session.handle_cwd(&mut cur_io.writer, "..").await,
             "MKD" | "XMKD" => {
                 session
-                    .handle_mkd(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_mkd(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "RMD" | "XRMD" | "DELE" => {
                 session
-                    .handle_delete(&mut io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
+                    .handle_delete(&mut cur_io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
                     .await
             }
             "RNFR" => {
                 session
-                    .handle_rnfr(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_rnfr(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "RNTO" => {
                 session
-                    .handle_rnto(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_rnto(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "SIZE" | "MDTM" | "MLST" => {
                 session
-                    .handle_entry_query(&mut io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
+                    .handle_entry_query(&mut cur_io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
                     .await
             }
             "TYPE" => {
                 session
-                    .handle_type(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_type(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "MODE" => {
                 session
-                    .handle_mode(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_mode(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "STRU" => {
                 session
-                    .handle_stru(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_stru(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "ALLO" => {
-                let _ = send_reply(&mut io.writer, 202, "ALLO command superfluous.").await;
+                let _ = send_reply(&mut cur_io.writer, 202, "ALLO command superfluous.").await;
                 CommandFlow::Completed
             }
             "REST" => {
                 session
-                    .handle_rest(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_rest(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "PASV" | "EPSV" => {
                 session
-                    .handle_pasv_epsv(&mut io.writer, &cmd_opt.verb)
+                    .handle_pasv_epsv(&mut cur_io.writer, &cmd_opt.verb)
                     .await
             }
             "PORT" | "EPRT" => {
                 session
-                    .handle_port_eprt(&mut io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
+                    .handle_port_eprt(&mut cur_io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
                     .await
             }
-            "ABOR" => session.handle_abor(&mut io.writer).await,
+            "ABOR" => session.handle_abor(&mut cur_io.writer).await,
             "LIST" | "NLST" | "MLSD" => {
                 session
-                    .handle_list_like(&mut io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
+                    .handle_list_like(&mut cur_io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
                     .await
             }
             "RETR" => {
                 session
-                    .handle_retr(&mut io.writer, cmd_opt.arg.as_deref())
+                    .handle_retr(&mut cur_io.writer, cmd_opt.arg.as_deref())
                     .await
             }
             "STOR" | "APPE" | "STOU" => {
                 session
-                    .handle_upload(&mut io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
+                    .handle_upload(&mut cur_io.writer, &cmd_opt.verb, cmd_opt.arg.as_deref())
                     .await
             }
             _ => {
-                let _ = send_reply(&mut io.writer, 502, "Command not implemented.").await;
+                let _ = send_reply(&mut cur_io.writer, 502, "Command not implemented.").await;
                 CommandFlow::Completed
             }
         };
@@ -452,6 +519,10 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
             ),
         });
         session.machine.on_command_completed(&cmd_opt.verb);
+    }
+
+    if let Some(remaining_io) = io {
+        remaining_io.graceful_shutdown().await;
     }
 
     if let Some(token) = session.machine.session_token {

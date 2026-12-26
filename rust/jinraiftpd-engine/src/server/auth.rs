@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSの認証・TLSネゴシエーション・セッション終了/再初期化コマンド処理を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-26
 //! ============================================================================
 
 use tokio::io::{AsyncWriteExt, WriteHalf};
@@ -78,6 +78,7 @@ impl ControlSession {
             .await
             .is_err()
         {
+            io.graceful_shutdown().await;
             return (None, CommandFlow::Disconnect);
         }
         let stream = io.reader.unsplit(io.writer);
@@ -118,7 +119,10 @@ impl ControlSession {
                     }
                 }
             }
-            ControlStream::Tls(_) => (None, CommandFlow::Disconnect),
+            ControlStream::Tls(_) => {
+                stream.graceful_shutdown().await;
+                (None, CommandFlow::Disconnect)
+            }
         }
     }
 

@@ -87,6 +87,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _selectedSessionTimeoutOption = SessionTimeoutOptions[0];
         _selectedConcurrentPolicyOption = ConcurrentPolicyOptions[0];
         _selectedAcmeHookTemplateOption = AcmeHookTemplateOptions[0];
+        SelectedDashboardTreeNodes.CollectionChanged += OnSelectedDashboardTreeNodesChanged;
         InitializeDefaultAuditDateRange();
         RegenerateAcmeHookScripts();
         RebuildAcmeWizardSummary();

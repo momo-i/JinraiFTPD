@@ -3,10 +3,11 @@
 //! 機能概要   : TLS 1.2 / 1.3 における制御・データチャネル間の TLS セッション再開結合テスト
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-14
+//! 更新日     : 2026-12-26
 //! ============================================================================
 
 use jinraiftpd_engine::connection::PassiveDataListener;
+use jinraiftpd_engine::server::ControlStream;
 use jinraiftpd_engine::tls::{build_shared_server_config, create_tls_acceptor};
 use rustls::client::Resumption;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
@@ -307,4 +308,114 @@ async fn tls13_resumes_session_across_ten_consecutive_data_connections(
 async fn tls12_resumes_session_across_ten_consecutive_data_connections(
 ) -> Result<(), Box<dyn std::error::Error>> {
     verify_resumption_cycle(&[&rustls::version::TLS12], 51100, 51150).await
+}
+
+/// [verify_graceful_control_shutdown] サーバーが `421 Idle timeout exceeded.` 送信後に `ControlStream::graceful_shutdown` を呼んだ際、クライアントが `UnexpectedEof` ではなくクリーンな EOF（`Ok(0)` / `close_notify`）を受信することを検証します。
+///
+/// # 引数
+/// * `versions` - 検証対象の TLS プロトコルバージョン
+///
+/// # 戻り値
+/// 検証成功時は `Ok(())`、失敗時は `Err` を返します。
+///
+/// # 注意点
+/// `unwrap`/`expect`/`panic` を使用せず、ループバックの空きポート（ポート 0）で実行します。
+async fn verify_graceful_control_shutdown(
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cert = CertificateDer::from(TEST_CERT_DER.to_vec());
+    let key = PrivateKeyDer::try_from(TEST_KEY_DER.to_vec())
+        .map_err(|_| "Invalid test private key DER")?;
+
+    let server_cfg = build_shared_server_config(vec![cert.clone()], key)?;
+    let acceptor = create_tls_acceptor(server_cfg);
+    let client_cfg = build_test_client_config(cert, versions)?;
+    let connector = TlsConnector::from(client_cfg);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+
+    let srv_task = tokio::spawn(async move {
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let Ok(mut tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        let _ = tls.write_all(b"421 Idle timeout exceeded.\r\n").await;
+        let _ = tls.flush().await;
+        ControlStream::Tls(Box::new(tls)).graceful_shutdown().await;
+    });
+
+    let tcp = TcpStream::connect(addr).await?;
+    let server_name = ServerName::try_from("localhost")?;
+    let mut client_tls = connector.connect(server_name, tcp).await?;
+
+    let mut received = Vec::new();
+    let mut buf = [0u8; 256];
+    let clean_eof;
+    loop {
+        match client_tls.read(&mut buf).await {
+            Ok(0) => {
+                clean_eof = true;
+                break;
+            }
+            Ok(n) => {
+                received.extend_from_slice(&buf[..n]);
+                if received.ends_with(b"\r\n") {
+                    // クライアント側からも close_notify を返す前にまずサーバー由来のクリーン EOF を確認する
+                    let eof_read = tokio::time::timeout(
+                        std::time::Duration::from_secs(2),
+                        client_tls.read(&mut buf),
+                    )
+                    .await?;
+                    match eof_read {
+                        Ok(0) => {
+                            clean_eof = true;
+                            break;
+                        }
+                        Ok(m) => {
+                            received.extend_from_slice(&buf[..m]);
+                        }
+                        Err(e) => {
+                            return Err(format!(
+                                "Expected clean TLS close_notify EOF (Ok(0)), got error: {e}"
+                            )
+                            .into());
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                return Err(
+                    format!("Expected clean TLS close_notify EOF (Ok(0)), got error: {e}").into(),
+                );
+            }
+        }
+    }
+
+    assert!(
+        clean_eof,
+        "Client must observe clean TLS EOF (close_notify)"
+    );
+    let text = std::str::from_utf8(&received)?;
+    assert_eq!(text, "421 Idle timeout exceeded.\r\n");
+
+    let _ = client_tls.shutdown().await;
+    let _ = srv_task.await;
+    Ok(())
+}
+
+/// [tls13_control_graceful_shutdown_delivers_421_and_clean_eof] TLS 1.3 制御チャネルで 421 送信後にクリーンな `close_notify` EOF が届くことをテストします。
+#[tokio::test]
+async fn tls13_control_graceful_shutdown_delivers_421_and_clean_eof(
+) -> Result<(), Box<dyn std::error::Error>> {
+    verify_graceful_control_shutdown(&[&rustls::version::TLS13]).await
+}
+
+/// [tls12_control_graceful_shutdown_delivers_421_and_clean_eof] TLS 1.2 制御チャネルで 421 送信後にクリーンな `close_notify` EOF が届くことをテストします。
+#[tokio::test]
+async fn tls12_control_graceful_shutdown_delivers_421_and_clean_eof(
+) -> Result<(), Box<dyn std::error::Error>> {
+    verify_graceful_control_shutdown(&[&rustls::version::TLS12]).await
 }

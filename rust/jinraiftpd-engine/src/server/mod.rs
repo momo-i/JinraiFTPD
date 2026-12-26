@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSサーバーの公開型定義・リスナー起動・接続受付およびサブモジュール統合を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-26
 //! ============================================================================
 
 mod auth;
@@ -15,6 +15,8 @@ mod session;
 mod tests;
 mod transfer;
 
+pub use session::ControlStream;
+
 use rustls::ServerConfig;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -22,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -358,13 +360,19 @@ impl FtpServer {
                                 Ok((stream, peer_addr)) => {
                                     let cur_limits = imp_limits_rx.borrow().clone();
                                     if cur_limits.maintenance_mode {
-                                        let mut s = stream;
-                                        let _ = s.write_all(b"421 Service not available, maintenance in progress.\r\n").await;
+                                        reject_with_421(
+                                            stream,
+                                            b"421 Service not available, maintenance in progress.\r\n",
+                                        )
+                                        .await;
                                         continue;
                                     }
                                     if !check_client_ip_policy(&imp_ips, peer_addr.ip(), &cur_limits) {
-                                        let mut s = stream;
-                                        let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
+                                        reject_with_421(
+                                            stream,
+                                            b"421 Connection rejected by IP or per-IP limit policy.\r\n",
+                                        )
+                                        .await;
                                         continue;
                                     }
                                     let Ok(permit) = imp_sem.clone().try_acquire_owned() else {
@@ -420,13 +428,19 @@ impl FtpServer {
                                 Ok((stream, peer_addr)) => {
                                     let cur_limits = l_limits_rx.borrow().clone();
                                     if cur_limits.maintenance_mode {
-                                        let mut s = stream;
-                                        let _ = s.write_all(b"421 Service not available, maintenance in progress.\r\n").await;
+                                        reject_with_421(
+                                            stream,
+                                            b"421 Service not available, maintenance in progress.\r\n",
+                                        )
+                                        .await;
                                         continue;
                                     }
                                     if !check_client_ip_policy(&l_ips, peer_addr.ip(), &cur_limits) {
-                                        let mut s = stream;
-                                        let _ = s.write_all(b"421 Connection rejected by IP or per-IP limit policy.\r\n").await;
+                                        reject_with_421(
+                                            stream,
+                                            b"421 Connection rejected by IP or per-IP limit policy.\r\n",
+                                        )
+                                        .await;
                                         continue;
                                     }
 
@@ -434,16 +448,19 @@ impl FtpServer {
                                         Ok(p) => p,
                                         Err(_) => {
                                             release_client_ip(&l_ips, peer_addr.ip());
-                                            let mut s = stream;
-                                            let _ = s.write_all(b"421 Too many connections, try again later.\r\n").await;
+                                            reject_with_421(
+                                                stream,
+                                                b"421 Too many connections, try again later.\r\n",
+                                            )
+                                            .await;
                                             continue;
                                         }
                                     };
 
                                     if !l_ipc.is_healthy() {
                                         release_client_ip(&l_ips, peer_addr.ip());
-                                        let mut s = stream;
-                                        let _ = s.write_all(b"421 Service not available.\r\n").await;
+                                        reject_with_421(stream, b"421 Service not available.\r\n")
+                                            .await;
                                         drop(permit);
                                         continue;
                                     }
@@ -485,6 +502,20 @@ impl FtpServer {
 
         Ok(())
     }
+}
+
+/// [reject_with_421] 早期拒否応答（421）を送信・フラッシュしたうえでソケット書き込み端を安全にシャットダウンします。
+///
+/// # 引数
+/// * `stream` - 拒否対象の TCP ストリーム
+/// * `msg` - 送信する 421 応答バイト列（CRLF 終端）
+///
+/// # 注意点
+/// 特になし。
+async fn reject_with_421(mut stream: TcpStream, msg: &[u8]) {
+    let _ = stream.write_all(msg).await;
+    let _ = stream.flush().await;
+    let _ = stream.shutdown().await;
 }
 
 /// 1クライアント制御接続の処理に必要な共有コンテキストを保持する構造体です。

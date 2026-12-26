@@ -3,10 +3,11 @@
 // 機能概要   : ダッシュボード監視・トラフィック履歴グラフ・ライブログ・セッション/転送制御ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JinraiFTPD.Desktop.Services;
@@ -116,6 +117,7 @@ public sealed partial class MainWindowViewModel
     ];
     public ObservableCollection<DashboardLogDisplayItem> DashboardLogDisplayItems { get; } = [];
     public ObservableCollection<DashboardTreeNodeItem> DashboardTreeNodes { get; } = [];
+    public ObservableCollection<DashboardTreeNodeItem> SelectedDashboardTreeNodes { get; } = [];
     public ObservableCollection<DashboardPropertyRow> DashboardInspectorRows { get; } = [];
 
     [ObservableProperty] private string _dashboardSummary = "未取得";
@@ -127,9 +129,27 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private DashboardLogDisplayItem? _selectedDashboardLogItem;
     [ObservableProperty] private DashboardTreeNodeItem? _selectedDashboardTreeNode;
     [ObservableProperty] private string _dashboardInspectorTitle = "サーバー詳細ステータス";
-    [ObservableProperty] private bool _hasSelectedClientNode;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanKickSelectedSessions))]
+    private bool _hasSelectedClientNode;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DashboardKickButtonText))]
+    [NotifyPropertyChangedFor(nameof(CanKickSelectedSessions))]
+    private int _selectedClientCount;
     [ObservableProperty] private string _disconnectSessionId = string.Empty;
     [ObservableProperty] private string _cancelTransferId = string.Empty;
+
+    /// <summary>現在選択中のクライアントセッション ID 一覧を取得します。</summary>
+    public IReadOnlyCollection<string> SelectedClientSessionTokens => _selectedClientTokens;
+
+    /// <summary>現在操作可能かつ 1 件以上のクライアントセッションが選択されているかを返します。</summary>
+    public bool CanKickSelectedSessions => CanOperate && HasSelectedClientNode;
+
+    /// <summary>選択件数に応じた強制切断ボタン・メニュー文言を返します。</summary>
+    public string DashboardKickButtonText =>
+        SelectedClientCount >= 2
+            ? $"セッション強制切断 (Kick / {SelectedClientCount} 件)"
+            : "セッション強制切断 (Kick)";
 
     [ObservableProperty] private bool _trafficAutoRefresh = true;
     [ObservableProperty] private DashboardIntervalOption? _selectedTrafficInterval;
@@ -154,6 +174,8 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _trafficXTick4 = "--:--:--";
 
     private readonly List<DesktopDashboardLogEntry> _dashboardLogEntries = [];
+    private readonly HashSet<string> _selectedClientTokens = new(StringComparer.Ordinal);
+    private bool _isRebuildingDashboardTree;
     private long _dashboardLastLogId;
     private string? _selectedClientToken;
     private DesktopDashboardSnapshot? _lastDashboardSnapshot;
@@ -190,17 +212,81 @@ public sealed partial class MainWindowViewModel
     partial void OnSelectedDashboardLogLevelChanged(DashboardLogLevelOption? value) => RebuildDashboardLogDisplayItems();
 
     /// <summary>
-    /// [OnSelectedDashboardTreeNodeChanged] 接続ツリーの選択ノード変更時にインスペクタ表示を切り替えます。
+    /// [OnSelectedDashboardTreeNodesChanged] SERVER BROWSER の複数選択集合変更時に選択セッション一覧とインスペクタを同期します。
+    /// </summary>
+    private void OnSelectedDashboardTreeNodesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_isRebuildingDashboardTree) return;
+
+        var selectedClients = SelectedDashboardTreeNodes
+            .Where(n => n.NodeType == "client" && !string.IsNullOrEmpty(n.SessionToken))
+            .Select(n => n.SessionToken!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        _selectedClientTokens.Clear();
+        foreach (string token in selectedClients)
+        {
+            _selectedClientTokens.Add(token);
+        }
+
+        if (selectedClients.Count == 0)
+        {
+            _selectedClientToken = null;
+        }
+        else if (SelectedDashboardTreeNode?.NodeType == "client"
+                 && !string.IsNullOrEmpty(SelectedDashboardTreeNode.SessionToken)
+                 && _selectedClientTokens.Contains(SelectedDashboardTreeNode.SessionToken))
+        {
+            _selectedClientToken = SelectedDashboardTreeNode.SessionToken;
+        }
+        else
+        {
+            _selectedClientToken = selectedClients[^1];
+        }
+
+        SelectedClientCount = _selectedClientTokens.Count;
+        HasSelectedClientNode = SelectedClientCount > 0;
+        RebuildDashboardInspector();
+    }
+
+    /// <summary>
+    /// [OnSelectedDashboardTreeNodeChanged] 接続ツリーの単一選択ノード変更時にインスペクタ表示を切り替えます。
     /// </summary>
     /// <param name="value">選択されたツリーノード項目。</param>
     /// <remarks>
-    /// 注意点：value が null の場合は何もしません。
+    /// 注意点：複数選択コレクション未同期（単体テスト等からの直接代入）にも後方互換対応します。
     /// </remarks>
     partial void OnSelectedDashboardTreeNodeChanged(DashboardTreeNodeItem? value)
     {
-        if (value is null) return;
-        _selectedClientToken = value.NodeType == "client" ? value.SessionToken : null;
-        HasSelectedClientNode = value.NodeType == "client" && !string.IsNullOrEmpty(_selectedClientToken);
+        if (_isRebuildingDashboardTree || value is null) return;
+
+        if (SelectedDashboardTreeNodes.Count == 0)
+        {
+            _selectedClientTokens.Clear();
+            if (value.NodeType == "client" && !string.IsNullOrEmpty(value.SessionToken))
+            {
+                _selectedClientTokens.Add(value.SessionToken);
+                _selectedClientToken = value.SessionToken;
+            }
+            else
+            {
+                _selectedClientToken = null;
+            }
+        }
+        else if (value.NodeType == "client"
+                 && !string.IsNullOrEmpty(value.SessionToken)
+                 && _selectedClientTokens.Contains(value.SessionToken))
+        {
+            _selectedClientToken = value.SessionToken;
+        }
+        else if (_selectedClientTokens.Count == 0)
+        {
+            _selectedClientToken = null;
+        }
+
+        SelectedClientCount = _selectedClientTokens.Count;
+        HasSelectedClientNode = SelectedClientCount > 0;
         RebuildDashboardInspector();
     }
 
@@ -509,21 +595,54 @@ public sealed partial class MainWindowViewModel
                 RebuildDashboardLogDisplayItems();
             }
 
-            if (_selectedClientToken is not null && !snap.Clients.Any(c => c.SessionToken == _selectedClientToken))
+            var aliveTokens = new HashSet<string>(snap.Clients.Select(c => c.SessionToken), StringComparer.Ordinal);
+            _selectedClientTokens.RemoveWhere(t => !aliveTokens.Contains(t));
+            if (_selectedClientToken is not null && !aliveTokens.Contains(_selectedClientToken))
             {
-                _selectedClientToken = null;
+                _selectedClientToken = _selectedClientTokens.LastOrDefault();
             }
-            HasSelectedClientNode = _selectedClientToken is not null;
-
-            DashboardTreeNodes.Clear();
-            string icon = srv.ServerState == "running" ? "●" : "■";
-            DashboardTreeNodes.Add(new DashboardTreeNodeItem("server", $"{icon} [{srv.ServerName}] FTP ({srv.ServerState})", null));
-            DashboardTreeNodes.Add(new DashboardTreeNodeItem("summary", $"  └ {snap.Clients.Count} clients", null));
-            foreach (DesktopDashboardSessionDetail c in snap.Clients)
+            else if (_selectedClientToken is null && _selectedClientTokens.Count > 0)
             {
-                DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ {c.Username} : {c.LastCommand}", c.SessionToken));
+                _selectedClientToken = _selectedClientTokens.LastOrDefault();
             }
 
+            _isRebuildingDashboardTree = true;
+            try
+            {
+                DashboardTreeNodes.Clear();
+                string icon = srv.ServerState == "running" ? "●" : "■";
+                DashboardTreeNodes.Add(new DashboardTreeNodeItem("server", $"{icon} [{srv.ServerName}] FTP ({srv.ServerState})", null));
+                DashboardTreeNodes.Add(new DashboardTreeNodeItem("summary", $"  └ {snap.Clients.Count} clients", null));
+                foreach (DesktopDashboardSessionDetail c in snap.Clients)
+                {
+                    DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ {c.Username} : {c.LastCommand}", c.SessionToken));
+                }
+
+                SelectedDashboardTreeNodes.Clear();
+                DashboardTreeNodeItem? focusNode = null;
+                foreach (DashboardTreeNodeItem node in DashboardTreeNodes)
+                {
+                    if (node.NodeType == "client"
+                        && node.SessionToken is not null
+                        && _selectedClientTokens.Contains(node.SessionToken))
+                    {
+                        SelectedDashboardTreeNodes.Add(node);
+                        if (string.Equals(node.SessionToken, _selectedClientToken, StringComparison.Ordinal))
+                        {
+                            focusNode = node;
+                        }
+                    }
+                }
+
+                SelectedDashboardTreeNode = focusNode ?? SelectedDashboardTreeNodes.LastOrDefault();
+            }
+            finally
+            {
+                _isRebuildingDashboardTree = false;
+            }
+
+            SelectedClientCount = _selectedClientTokens.Count;
+            HasSelectedClientNode = SelectedClientCount > 0;
             RebuildDashboardInspector();
         });
 
@@ -601,7 +720,9 @@ public sealed partial class MainWindowViewModel
             DesktopDashboardSessionDetail? c = _lastDashboardSnapshot.Clients.FirstOrDefault(x => x.SessionToken == _selectedClientToken);
             if (c is not null)
             {
-                DashboardInspectorTitle = $"セッション詳細情報: {c.Username} ({c.ClientIp})";
+                DashboardInspectorTitle = SelectedClientCount >= 2
+                    ? $"セッション詳細情報: 選択中 {SelectedClientCount} 件 (表示: {c.Username} / {c.ClientIp})"
+                    : $"セッション詳細情報: {c.Username} ({c.ClientIp})";
                 DashboardInspectorRows.Add(new("接続元 IP", c.ClientIp));
                 DashboardInspectorRows.Add(new("ドメイン", string.IsNullOrWhiteSpace(c.DomainName) ? "N/A" : c.DomainName));
                 DashboardInspectorRows.Add(new("コメント", string.IsNullOrWhiteSpace(c.Memo) ? "NOT SET" : c.Memo));
@@ -640,29 +761,55 @@ public sealed partial class MainWindowViewModel
 
 
     /// <summary>
-    /// [KickSelectedSessionAsync] ダッシュボードで選択中のFTPクライアントセッションを強制切断します。
+    /// [KickSelectedSessionAsync] ダッシュボードで選択中の全 FTP クライアントセッションを一括強制切断します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     /// <remarks>
-    /// 注意点：切断成功時は選択状態を解除してダッシュボードを再取得します。
+    /// 注意点：完了後は選択状態を解除し、成功・失敗件数を通知してダッシュボードを再取得します。
     /// </remarks>
     [RelayCommand]
     public Task KickSelectedSessionAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        if (string.IsNullOrEmpty(_selectedClientToken)) return;
-        bool ok = await _apiClient.DisconnectSessionAsync(_selectedClientToken, ct);
-        if (ok)
+        List<string> targets = _selectedClientTokens.Count > 0
+            ? _selectedClientTokens.ToList()
+            : (!string.IsNullOrEmpty(_selectedClientToken) ? [_selectedClientToken] : []);
+        if (targets.Count == 0) return;
+
+        int succeeded = 0;
+        int failed = 0;
+        foreach (string token in targets)
         {
+            bool ok = await _apiClient.DisconnectSessionAsync(token, ct);
+            if (ok) succeeded++;
+            else failed++;
+        }
+
+        _isRebuildingDashboardTree = true;
+        try
+        {
+            _selectedClientTokens.Clear();
+            SelectedDashboardTreeNodes.Clear();
+            SelectedDashboardTreeNode = null;
             _selectedClientToken = null;
-            HasSelectedClientNode = false;
-            OperationFeedback = "対象セッションを強制切断 (Kick) しました。";
-            await RefreshDashboardAsync(ct);
         }
-        else
+        finally
         {
-            OperationFeedback = "セッション強制切断に失敗しました。";
+            _isRebuildingDashboardTree = false;
         }
+
+        SelectedClientCount = 0;
+        HasSelectedClientNode = false;
+
+        OperationFeedback = (succeeded, failed) switch
+        {
+            (1, 0) => "対象セッションを強制切断 (Kick) しました。",
+            (> 1, 0) => $"{succeeded} 件のセッションを強制切断 (Kick) しました。",
+            (> 0, > 0) => $"{succeeded} 件を強制切断 (Kick) し、{failed} 件に失敗しました。",
+            _ => "セッション強制切断に失敗しました。",
+        };
+
+        await RefreshDashboardAsync(ct);
     });
 
     /// <summary>

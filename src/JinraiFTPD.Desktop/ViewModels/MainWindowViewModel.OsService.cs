@@ -326,6 +326,7 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(CanUninstallOsService));
         OnPropertyChanged(nameof(CanStartOsService));
         OnPropertyChanged(nameof(CanStopOsService));
+        OnPropertyChanged(nameof(CanKickSelectedSessions));
         OnPropertyChanged(nameof(IsWindowsLocalDocsHost));
         OnPropertyChanged(nameof(ShowOpenLocalDataFolderButton));
         OnPropertyChanged(nameof(CanOpenLocalDataFolder));

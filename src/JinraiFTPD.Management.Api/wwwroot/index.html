@@ -398,11 +398,12 @@
           <div class="dash-browser-pane" style="background:#0f172a; border:1px solid var(--border); border-radius:6px; padding:10px;">
             <div class="dash-browser-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <strong style="font-size:13px;">SERVER BROWSER</strong>
-              <button id="btn-dash-kick" class="danger hidden" type="button" style="padding:3px 8px; font-size:11px;" onclick="kickSelectedSession()">セッション強制切断 (Kick)</button>
+              <button id="btn-dash-kick" class="danger hidden" type="button" style="padding:3px 8px; font-size:11px;" disabled>セッション強制切断 (Kick)</button>
             </div>
+            <div id="dash-kick-feedback" class="dash-kick-feedback hidden" role="status"></div>
             <div id="dash-tree" style="min-height:280px; max-height:360px; overflow-y:auto; font-size:13px;"></div>
             <div id="dash-context-menu" class="hidden" style="position:fixed; background:#1e293b; border:1px solid var(--accent); border-radius:6px; padding:4px; z-index:300; box-shadow:0 4px 12px rgba(0,0,0,0.4);">
-              <button class="danger" type="button" style="width:100%; font-size:12px;" onclick="kickContextSession()">セッション強制切断(Kick)</button>
+              <button id="btn-dash-context-kick" class="danger" type="button" style="width:100%; font-size:12px;">セッション強制切断 (Kick)</button>
             </div>
           </div>
 

@@ -626,13 +626,17 @@
             <Border Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
               <StackPanel Spacing="6">
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Content="強制切断 (Kick)" Command="{Binding KickSelectedSessionCommand}" IsVisible="{Binding HasSelectedClientNode}" IsEnabled="{Binding CanOperate}" Padding="6,2" FontSize="11" />
+                  <Button DockPanel.Dock="Right" Content="{Binding DashboardKickButtonText}" Command="{Binding KickSelectedSessionCommand}" IsVisible="{Binding CanOperate}" IsEnabled="{Binding CanKickSelectedSessions}" Padding="6,2" FontSize="11" />
                   <TextBlock Text="SERVER BROWSER" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </DockPanel>
-                <ListBox ItemsSource="{Binding DashboardTreeNodes}" SelectedItem="{Binding SelectedDashboardTreeNode}" Height="320">
+                <ListBox ItemsSource="{Binding DashboardTreeNodes}"
+                         SelectionMode="Multiple"
+                         SelectedItem="{Binding SelectedDashboardTreeNode}"
+                         SelectedItems="{Binding SelectedDashboardTreeNodes}"
+                         Height="320">
                   <ListBox.ContextMenu>
                     <ContextMenu>
-                      <MenuItem Header="セッション強制切断(Kick)" Command="{Binding KickSelectedSessionCommand}" IsEnabled="{Binding HasSelectedClientNode}" />
+                      <MenuItem Header="{Binding DashboardKickButtonText}" Command="{Binding KickSelectedSessionCommand}" IsEnabled="{Binding CanKickSelectedSessions}" />
                     </ContextMenu>
                   </ListBox.ContextMenu>
                   <ListBox.ItemTemplate>

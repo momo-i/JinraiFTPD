@@ -1497,6 +1497,162 @@ public sealed class DesktopViewModelTests
     }
 
     /// <summary>
+    /// [UT_DESK_DASH_MULTISELECT_001_ServerBrowserSupportsMultiSelectPersistenceAndBulkKick]
+    /// Desktop SERVER BROWSER の複数選択・件数ラベル・インスペクタ見出し・更新時の選択維持・一括 Kick（全成功/一部失敗）および XAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESK_DASH_MULTISELECT_001_ServerBrowserSupportsMultiSelectPersistenceAndBulkKick()
+    {
+        var disconnectedTokens = new List<string>();
+        bool failSecond = false;
+        var clients = new List<DesktopDashboardSessionDetail>
+        {
+            CreateDashSession("tok-1", "alice", "192.0.2.1"),
+            CreateDashSession("tok-2", "bob", "192.0.2.2"),
+            CreateDashSession("tok-3", "carol", "192.0.2.3"),
+        };
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/dashboard/snapshot")
+            {
+                var snap = new DesktopDashboardSnapshot(
+                    Server: new DesktopDashboardServerInfo(
+                        ServerName: "JinraiFTPD",
+                        Address: "0.0.0.0",
+                        LanIps: "127.0.0.1",
+                        PortsDisplay: "21 (Explicit FTPS)",
+                        MaxUsers: 100,
+                        TimeoutSeconds: 300,
+                        StartupTimeUtc: DateTimeOffset.UtcNow,
+                        ServerState: "running",
+                        OutputBytesTotal: 0,
+                        InputBytesTotal: 0,
+                        OutSpeedKbps: 0,
+                        InSpeedKbps: 0,
+                        ConfigGeneration: 1,
+                        ActiveConnections: clients.Count,
+                        ActiveTransfers: 0),
+                    Clients: clients.ToList(),
+                    Logs: []);
+                return JsonResponse(HttpStatusCode.OK, snap);
+            }
+
+            if (path == "/api/v1/system/status")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopSystemStatus(
+                    HostStatus: "Running",
+                    EngineStatus: "Connected",
+                    ActiveConnections: clients.Count,
+                    ActiveTransfers: 0,
+                    MemoryBytes: 0,
+                    ConfigGeneration: 1));
+            }
+
+            if (path.StartsWith("/api/v1/sessions/", StringComparison.Ordinal) && path.EndsWith("/disconnect", StringComparison.Ordinal))
+            {
+                string tok = path["/api/v1/sessions/".Length..^"/disconnect".Length];
+                disconnectedTokens.Add(tok);
+                if (failSecond && tok == "tok-2")
+                {
+                    return JsonResponse(HttpStatusCode.InternalServerError, new { error = "boom" });
+                }
+
+                clients.RemoveAll(c => c.SessionToken == tok);
+                return JsonResponse(HttpStatusCode.OK, new { disconnected = true });
+            }
+
+            return JsonResponse(HttpStatusCode.NotFound, new { error = "not found" });
+        });
+
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(client);
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.DashboardAutoRefresh = false;
+
+        await vm.RefreshDashboardAsync();
+        vm.DashboardKickButtonText.Should().Be("セッション強制切断 (Kick)");
+        vm.CanKickSelectedSessions.Should().BeFalse();
+
+        // 2 件選択
+        var n1 = vm.DashboardTreeNodes.Single(n => n.SessionToken == "tok-1");
+        var n2 = vm.DashboardTreeNodes.Single(n => n.SessionToken == "tok-2");
+        vm.SelectedDashboardTreeNodes.Add(n1);
+        vm.SelectedDashboardTreeNodes.Add(n2);
+        vm.SelectedClientCount.Should().Be(2);
+        vm.CanKickSelectedSessions.Should().BeTrue();
+        vm.DashboardKickButtonText.Should().Be("セッション強制切断 (Kick / 2 件)");
+        vm.DashboardInspectorTitle.Should().Contain("選択中 2 件");
+
+        // 自動更新で tok-2 が消えても tok-1 の選択は維持され、tok-2 は除外される
+        clients.RemoveAll(c => c.SessionToken == "tok-2");
+        await vm.RefreshDashboardAsync();
+        vm.SelectedClientCount.Should().Be(1);
+        vm.SelectedClientSessionTokens.Should().BeEquivalentTo(["tok-1"]);
+        vm.DashboardKickButtonText.Should().Be("セッション強制切断 (Kick)");
+
+        // tok-2 を復活させ、一部失敗を含む一括 Kick を検証
+        clients.Add(CreateDashSession("tok-2", "bob", "192.0.2.2"));
+        await vm.RefreshDashboardAsync();
+        vm.SelectedDashboardTreeNodes.Add(vm.DashboardTreeNodes.Single(n => n.SessionToken == "tok-2"));
+        failSecond = true;
+        disconnectedTokens.Clear();
+        await vm.KickSelectedSessionCommand.ExecuteAsync(null);
+        disconnectedTokens.Should().BeEquivalentTo(["tok-1", "tok-2"]);
+        vm.SelectedClientCount.Should().Be(0);
+        vm.OperationFeedback.Should().Be("1 件を強制切断 (Kick) し、1 件に失敗しました。");
+
+        // 残り 2 件の全成功一括 Kick を検証
+        failSecond = false;
+        disconnectedTokens.Clear();
+        vm.SelectedDashboardTreeNodes.Add(vm.DashboardTreeNodes.Single(n => n.SessionToken == "tok-2"));
+        vm.SelectedDashboardTreeNodes.Add(vm.DashboardTreeNodes.Single(n => n.SessionToken == "tok-3"));
+        await vm.KickSelectedSessionCommand.ExecuteAsync(null);
+        disconnectedTokens.Should().BeEquivalentTo(["tok-2", "tok-3"]);
+        vm.OperationFeedback.Should().Be("2 件のセッションを強制切断 (Kick) しました。");
+
+        // XAML バインディング検証
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JinraiFTPD.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        string repoRoot = dir?.FullName ?? Directory.GetCurrentDirectory();
+        string axaml = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        axaml.Should().Contain("SelectionMode=\"Multiple\"");
+        axaml.Should().Contain("SelectedItems=\"{Binding SelectedDashboardTreeNodes}\"");
+        axaml.Should().Contain("DashboardKickButtonText");
+        axaml.Should().Contain("CanKickSelectedSessions");
+    }
+
+    private static DesktopDashboardSessionDetail CreateDashSession(string token, string user, string ip) =>
+        new(
+            SessionToken: token,
+            Username: user,
+            ClientIp: ip,
+            DomainName: "N/A",
+            Memo: string.Empty,
+            CurrentVirtualDirectory: "/",
+            LastCommand: "IDLE",
+            LastDownloadSpeedKbps: 0,
+            LastUploadSpeedKbps: 0,
+            SessionDownloadBytes: 0,
+            SessionUploadBytes: 0,
+            TransferDisplay: "0/0 bytes",
+            ClientType: "FileZilla",
+            RealtimeSpeedKbps: 0,
+            EstimatedRemainingDisplay: "-",
+            ConnectedDurationDisplay: "10sec",
+            IdleDurationDisplay: "2sec",
+            RateLimitDisplay: "unlimited",
+            UserDownloadedBytes: 0,
+            UserUploadedBytes: 0,
+            UserLevel: "Normal",
+            GroupNames: "-");
+
+    /// <summary>
     /// [UI021_Scr044_SuperAdminVisibilityBackupExportPreviewAndRestoreFlow]
     /// SCR-044(バックアップ &amp; リストア)の SuperAdmin 限定表示制御、エクスポート検証・保存、プレビュー取得、確認パネル経由のリストア実行を検証します。
     /// </summary>

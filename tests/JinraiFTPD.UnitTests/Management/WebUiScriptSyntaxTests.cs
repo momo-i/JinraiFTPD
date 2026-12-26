@@ -1628,6 +1628,43 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_DASH_MULTISELECT_001_ServerBrowserSupportsMultiSelectAndBulkKickWithoutInlineHandlers]
+    /// Web UI の SERVER BROWSER が Ctrl/Shift 複数選択・選択維持・一括 Kick・user-select: none を備え、インライン onclick を含まないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_DASH_MULTISELECT_001_ServerBrowserSupportsMultiSelectAndBulkKickWithoutInlineHandlers()
+    {
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string dashJs = File.ReadAllText(Path.Combine(webRoot, "js", "dashboard.js"), Encoding.UTF8);
+        string appJs = File.ReadAllText(Path.Combine(webRoot, "js", "app.js"), Encoding.UTF8);
+        string componentsCss = File.ReadAllText(Path.Combine(webRoot, "css", "components.css"), Encoding.UTF8);
+
+        html.Should().Contain("id=\"btn-dash-kick\"");
+        html.Should().Contain("id=\"btn-dash-context-kick\"");
+        html.Should().Contain("id=\"dash-kick-feedback\"");
+        html.Should().NotContain("onclick=\"kickSelectedSession()");
+        html.Should().NotContain("onclick=\"kickContextSession()");
+
+        dashJs.Should().Contain("dashSelectedSessionIds");
+        dashJs.Should().Contain("function handleDashboardClientClick(");
+        dashJs.Should().Contain("ev.ctrlKey || ev.metaKey");
+        dashJs.Should().Contain("ev.shiftKey");
+        dashJs.Should().Contain("function kickSessionsByTokens(");
+        dashJs.Should().Contain("セッション強制切断 (Kick / ${count} 件)");
+        dashJs.Should().Contain("件のセッションを強制切断 (Kick) しました。");
+        dashJs.Should().Contain("件に失敗しました。");
+        dashJs.Should().NotContain("onclick=\"selectDashboardNode(");
+        dashJs.Should().NotContain("onclick=\"event.stopPropagation(); kickSessionByToken(");
+
+        appJs.Should().Contain("document.getElementById('btn-dash-kick')");
+        appJs.Should().Contain("document.getElementById('btn-dash-context-kick')");
+
+        componentsCss.Should().Contain("user-select: none");
+        componentsCss.Should().Contain(".dash-tree-client.selected");
+    }
+
+    /// <summary>
     /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
     /// </summary>
     private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)

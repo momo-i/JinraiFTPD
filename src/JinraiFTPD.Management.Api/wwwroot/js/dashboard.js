@@ -12,7 +12,10 @@ let dashLogsBuffer = [];
 let dashLastLogId = 0;
 let dashSelectedType = 'server'; // 'server' | 'client'
 let dashSelectedToken = null;
+const dashSelectedSessionIds = new Set();
+let dashLastSelectedSessionId = null;
 let dashContextToken = null;
+let dashKickBusy = false;
 
 /**
  * [toggleDashboardAuto] ダッシュボード自動更新のチェック状態と間隔に応じて定期ポーリングタイマーを制御します。
@@ -106,9 +109,26 @@ async function loadDashboard() {
     if (dashLogsBuffer.length > 200) dashLogsBuffer = dashLogsBuffer.slice(-200);
     renderDashboardLogs();
   }
-  if (dashSelectedType === 'client' && dashSelectedToken && !(r.data.clients || []).some(c => c.sessionToken === dashSelectedToken)) {
+  const aliveSet = new Set((r.data.clients || []).map(c => c.sessionToken));
+  for (const id of Array.from(dashSelectedSessionIds)) {
+    if (!aliveSet.has(id)) dashSelectedSessionIds.delete(id);
+  }
+  if (dashLastSelectedSessionId && !aliveSet.has(dashLastSelectedSessionId)) {
+    dashLastSelectedSessionId = null;
+  }
+  if (dashSelectedToken && !aliveSet.has(dashSelectedToken)) {
+    dashSelectedToken = dashSelectedSessionIds.size > 0
+      ? Array.from(dashSelectedSessionIds)[dashSelectedSessionIds.size - 1]
+      : null;
+  }
+  if (dashSelectedSessionIds.size === 0) {
     dashSelectedType = 'server';
     dashSelectedToken = null;
+  } else {
+    dashSelectedType = 'client';
+    if (!dashSelectedToken) {
+      dashSelectedToken = Array.from(dashSelectedSessionIds)[dashSelectedSessionIds.size - 1];
+    }
   }
   renderDashboardTree();
   renderDashboardInspector();
@@ -403,37 +423,162 @@ function renderTrafficChart() {
 }
 
 /**
- * [selectDashboardNode] ダッシュボードのサーバーまたはクライアントセッションノードを選択し、表示を更新します。
+ * [clearDashboardSelection] SERVER BROWSER のセッション複数選択状態とアンカーを初期化してサーバー選択へ戻します。
+ * @returns {void} なし
+ */
+function clearDashboardSelection() {
+  dashSelectedSessionIds.clear();
+  dashSelectedType = 'server';
+  dashSelectedToken = null;
+  dashLastSelectedSessionId = null;
+}
+
+/**
+ * [formatDashboardKickLabel] 選択件数に応じた強制切断ボタン・メニュー文言を返します。
+ * @param {number} count - 選択中セッション件数
+ * @returns {string} 表示ラベル
+ */
+function formatDashboardKickLabel(count) {
+  return count >= 2
+    ? `セッション強制切断 (Kick / ${count} 件)`
+    : 'セッション強制切断 (Kick)';
+}
+
+/**
+ * [setDashboardKickFeedback] SERVER BROWSER の一括強制切断結果通知を XSS 安全に表示します。
+ * @param {string} message - 表示メッセージ（空文字時は非表示）
+ * @param {boolean} [isError=false] - エラー配色にする場合は true
+ * @returns {void} なし
+ */
+function setDashboardKickFeedback(message, isError = false) {
+  const el = document.getElementById('dash-kick-feedback');
+  if (!el) return;
+  el.classList.remove('is-success', 'is-error');
+  if (!message) {
+    el.textContent = '';
+    el.classList.add('hidden');
+    return;
+  }
+  el.textContent = message;
+  el.classList.add(isError ? 'is-error' : 'is-success');
+  el.classList.remove('hidden');
+}
+
+/**
+ * [selectDashboardNode] ダッシュボードのサーバーまたは単一クライアントセッションノードを選択し、表示を更新します。
  * @param {string} type - ノード種別（'server' または 'client'）
  * @param {string|null} token - クライアント選択時のセッショントークン
  * @returns {void} なし
  * @note コンテキストメニューを閉じた上でツリーとインスペクターを再描画します
  */
 function selectDashboardNode(type, token) {
-  dashSelectedType = type;
-  dashSelectedToken = token || null;
+  if (type === 'client' && token) {
+    dashSelectedSessionIds.clear();
+    dashSelectedSessionIds.add(token);
+    dashSelectedType = 'client';
+    dashSelectedToken = token;
+    dashLastSelectedSessionId = token;
+  } else {
+    clearDashboardSelection();
+  }
   hideDashContextMenu();
   renderDashboardTree();
   renderDashboardInspector();
 }
+
+/**
+ * [handleDashboardClientClick] Ctrl/Cmd・Shift クリック修飾キーに応じてセッションの複数選択状態を更新します。
+ * @param {MouseEvent} ev - クリックイベント
+ * @param {string} token - 対象セッションのトークン
+ * @returns {void} なし
+ */
+function handleDashboardClientClick(ev, token) {
+  if (!token) return;
+  const isCtrl = !!(ev && (ev.ctrlKey || ev.metaKey));
+  const isShift = !!(ev && ev.shiftKey);
+  const clients = Array.isArray(dashSnapshot?.clients) ? dashSnapshot.clients : [];
+  const orderedTokens = clients.map(c => c.sessionToken);
+
+  if (isShift) {
+    const clickedIdx = orderedTokens.indexOf(token);
+    const anchorToken = dashLastSelectedSessionId && orderedTokens.includes(dashLastSelectedSessionId)
+      ? dashLastSelectedSessionId
+      : (orderedTokens.length > 0 ? orderedTokens[0] : token);
+    const anchorIdx = orderedTokens.indexOf(anchorToken);
+    if (!isCtrl) {
+      dashSelectedSessionIds.clear();
+    }
+    if (clickedIdx >= 0 && anchorIdx >= 0) {
+      const start = Math.min(anchorIdx, clickedIdx);
+      const end = Math.max(anchorIdx, clickedIdx);
+      for (let i = start; i <= end; i++) {
+        dashSelectedSessionIds.add(orderedTokens[i]);
+      }
+    } else {
+      dashSelectedSessionIds.add(token);
+    }
+    dashSelectedType = 'client';
+    dashSelectedToken = token;
+    if (!dashLastSelectedSessionId) {
+      dashLastSelectedSessionId = token;
+    }
+  } else if (isCtrl) {
+    if (dashSelectedSessionIds.has(token)) {
+      dashSelectedSessionIds.delete(token);
+    } else {
+      dashSelectedSessionIds.add(token);
+    }
+    dashLastSelectedSessionId = token;
+    if (dashSelectedSessionIds.size === 0) {
+      clearDashboardSelection();
+    } else {
+      dashSelectedType = 'client';
+      dashSelectedToken = dashSelectedSessionIds.has(token)
+        ? token
+        : Array.from(dashSelectedSessionIds)[dashSelectedSessionIds.size - 1];
+    }
+  } else {
+    dashSelectedSessionIds.clear();
+    dashSelectedSessionIds.add(token);
+    dashSelectedType = 'client';
+    dashSelectedToken = token;
+    dashLastSelectedSessionId = token;
+  }
+
+  hideDashContextMenu();
+  renderDashboardTree();
+  renderDashboardInspector();
+}
+
 /**
  * [showDashContextMenu] クライアントノードの右クリック時にセッション操作用コンテキストメニューを表示します。
  * @param {MouseEvent} ev - 右クリック時のマウスイベント
  * @param {string} token - 対象クライアントのセッショントークン
  * @returns {void} なし
- * @note dash-context-menu 要素の存在を前提とし、対象ノードも同時に選択状態へ変更します
+ * @note 既に複数選択済みの行を右クリックした場合は選択集合を維持し、未選択行の場合は単一選択へ切り替えます
  */
 function showDashContextMenu(ev, token) {
   ev.preventDefault();
+  if (!dashSelectedSessionIds.has(token)) {
+    dashSelectedSessionIds.clear();
+    dashSelectedSessionIds.add(token);
+    dashLastSelectedSessionId = token;
+  }
   dashSelectedType = 'client';
   dashSelectedToken = token;
   dashContextToken = token;
   renderDashboardTree();
   renderDashboardInspector();
   const menu = document.getElementById('dash-context-menu');
-  menu.style.left = `${ev.clientX}px`;
-  menu.style.top = `${ev.clientY}px`;
-  menu.classList.remove('hidden');
+  const ctxBtn = document.getElementById('btn-dash-context-kick');
+  if (ctxBtn) {
+    ctxBtn.textContent = formatDashboardKickLabel(dashSelectedSessionIds.size);
+  }
+  if (menu) {
+    menu.style.left = `${ev.clientX}px`;
+    menu.style.top = `${ev.clientY}px`;
+    menu.classList.remove('hidden');
+  }
 }
 
 /**
@@ -457,29 +602,69 @@ function renderDashboardTree() {
   if (!tree || !dashSnapshot) return;
   const srv = dashSnapshot.server;
   const clients = dashSnapshot.clients || [];
-  const rootSel = dashSelectedType === 'server';
+  const selectedCount = dashSelectedSessionIds.size;
+  const rootSel = dashSelectedType === 'server' || selectedCount === 0;
   const canKick = currentRole === 'SuperAdmin' || currentRole === 'Operator';
-  if (kickBtn) kickBtn.classList.toggle('hidden', !(dashSelectedType === 'client' && dashSelectedToken && canKick));
-
-  const statusIcon = srv.serverState === 'running' ? '●' : '■';
-  const statusColor = srv.serverState === 'running' ? '#22c55e' : '#ef4444';
-  let html = `<div class="dash-tree-server" onclick="selectDashboardNode('server', null)" style="padding:5px 8px; border-radius:4px; cursor:pointer; background:${rootSel ? 'rgba(56,189,248,0.22)' : 'transparent'}; font-weight:600;">
-    <span style="color:${statusColor}; margin-right:4px;">${statusIcon}</span>[${esc(srv.serverName)}] FTP
-  </div>`;
-  html += `<div class="dash-tree-count" style="padding:3px 8px 3px 22px; color:var(--muted); font-size:12px;">└ ${clients.length} clients</div>`;
-  for (const c of clients) {
-    const sel = dashSelectedType === 'client' && dashSelectedToken === c.sessionToken;
-    const mobileKickBtn = canKick
-      ? `<button type="button" class="danger small dash-client-mobile-kick" onclick="event.stopPropagation(); kickSessionByToken(${escJsAttr(c.sessionToken)})">強制切断 (Kick)</button>`
-      : '';
-    html += `<div class="dash-tree-client${sel ? ' selected' : ''}" onclick="selectDashboardNode('client', ${escJsAttr(c.sessionToken)})" oncontextmenu="showDashContextMenu(event, ${escJsAttr(c.sessionToken)})"
-      style="padding:4px 8px 4px 36px; border-radius:4px; cursor:pointer; background:${sel ? 'rgba(56,189,248,0.25)' : 'transparent'}; font-family:ui-monospace,Consolas,monospace; font-size:12px;">
-      <span class="dash-client-title">├ ${esc(c.username)} : ${esc(c.lastCommand || 'IDLE')}</span>
-      <span class="dash-client-meta"><span>IP: ${esc(c.clientIp || '-')}</span><span>転送: ${esc(c.transferDisplay || '0/0 bytes')}</span></span>
-      ${mobileKickBtn}
-    </div>`;
+  if (kickBtn) {
+    kickBtn.classList.toggle('hidden', !canKick);
+    kickBtn.disabled = dashKickBusy || selectedCount === 0;
+    kickBtn.textContent = formatDashboardKickLabel(selectedCount);
   }
-  tree.innerHTML = html;
+
+  tree.replaceChildren();
+
+  const serverRow = document.createElement('div');
+  serverRow.className = `dash-tree-server${rootSel ? ' selected' : ''}`;
+  const dot = document.createElement('span');
+  dot.className = `dash-tree-status-dot ${srv.serverState === 'running' ? 'is-running' : 'is-stopped'}`;
+  dot.textContent = srv.serverState === 'running' ? '●' : '■';
+  serverRow.appendChild(dot);
+  serverRow.appendChild(document.createTextNode(`[${srv.serverName || 'JinraiFTPD'}] FTP`));
+  serverRow.addEventListener('click', () => selectDashboardNode('server', null));
+  tree.appendChild(serverRow);
+
+  const countRow = document.createElement('div');
+  countRow.className = 'dash-tree-count';
+  countRow.textContent = `└ ${clients.length} clients`;
+  tree.appendChild(countRow);
+
+  for (const c of clients) {
+    const sel = dashSelectedSessionIds.has(c.sessionToken);
+    const clientRow = document.createElement('div');
+    clientRow.className = `dash-tree-client${sel ? ' selected' : ''}`;
+    clientRow.dataset.sessionToken = String(c.sessionToken || '');
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'dash-client-title';
+    titleSpan.textContent = `├ ${c.username || '-'} : ${c.lastCommand || 'IDLE'}`;
+    clientRow.appendChild(titleSpan);
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'dash-client-meta';
+    const ipSpan = document.createElement('span');
+    ipSpan.textContent = `IP: ${c.clientIp || '-'}`;
+    const transferSpan = document.createElement('span');
+    transferSpan.textContent = `転送: ${c.transferDisplay || '0/0 bytes'}`;
+    metaSpan.appendChild(ipSpan);
+    metaSpan.appendChild(transferSpan);
+    clientRow.appendChild(metaSpan);
+
+    if (canKick) {
+      const mobileKickBtn = document.createElement('button');
+      mobileKickBtn.type = 'button';
+      mobileKickBtn.className = 'danger small dash-client-mobile-kick';
+      mobileKickBtn.textContent = '強制切断 (Kick)';
+      mobileKickBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void kickSessionByToken(c.sessionToken);
+      });
+      clientRow.appendChild(mobileKickBtn);
+    }
+
+    clientRow.addEventListener('click', (ev) => handleDashboardClientClick(ev, c.sessionToken));
+    clientRow.addEventListener('contextmenu', (ev) => showDashContextMenu(ev, c.sessionToken));
+    tree.appendChild(clientRow);
+  }
 }
 
 /**
@@ -561,7 +746,10 @@ function renderDashboardInspector() {
   if (dashSelectedType === 'client' && dashSelectedToken) {
     const c = (dashSnapshot.clients || []).find(x => x.sessionToken === dashSelectedToken);
     if (c) {
-      title.textContent = `セッション詳細情報: ${c.username} (${c.clientIp})`;
+      const selectedCount = dashSelectedSessionIds.size;
+      title.textContent = selectedCount >= 2
+        ? `セッション詳細情報: 選択中 ${selectedCount} 件 (表示: ${c.username} / ${c.clientIp})`
+        : `セッション詳細情報: ${c.username} (${c.clientIp})`;
       rows = [
         ['接続元 IP', c.clientIp],
         ['ドメイン', c.domainName || 'N/A'],
@@ -612,38 +800,74 @@ function renderDashboardInspector() {
 }
 
 /**
- * [kickSessionByToken] 指定されたセッショントークンのクライアントを強制切断し、ダッシュボードを更新します。
+ * [kickSessionsByTokens] 指定されたセッショントークン一覧を順次強制切断し、結果件数を通知して一覧を再取得します。
+ * @param {string[]} tokens - 切断対象のセッショントークン配列
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function kickSessionsByTokens(tokens) {
+  if (dashKickBusy) return;
+  const uniqueTokens = Array.from(new Set((tokens || []).filter(t => typeof t === 'string' && t.length > 0)));
+  if (uniqueTokens.length === 0) return;
+
+  dashKickBusy = true;
+  renderDashboardTree();
+  let succeeded = 0;
+  let failed = 0;
+  try {
+    for (const token of uniqueTokens) {
+      const r = await api(`/api/v1/sessions/${encodeURIComponent(token)}/disconnect`, 'POST');
+      if (r && r.ok) succeeded++;
+      else failed++;
+    }
+  } finally {
+    dashKickBusy = false;
+  }
+
+  clearDashboardSelection();
+  if (succeeded === 1 && failed === 0) {
+    setDashboardKickFeedback('対象セッションを強制切断 (Kick) しました。', false);
+  } else if (succeeded > 1 && failed === 0) {
+    setDashboardKickFeedback(`${succeeded} 件のセッションを強制切断 (Kick) しました。`, false);
+  } else if (succeeded > 0 && failed > 0) {
+    setDashboardKickFeedback(`${succeeded} 件を強制切断 (Kick) し、${failed} 件に失敗しました。`, true);
+  } else {
+    setDashboardKickFeedback('セッション強制切断に失敗しました。', true);
+  }
+
+  await loadDashboard();
+}
+
+/**
+ * [kickSessionByToken] 指定された単一セッショントークンのクライアントを強制切断し、ダッシュボードを更新します。
  * @param {string} token - 切断対象のセッショントークン
  * @returns {Promise<void>} 完了時に解決する Promise
  */
 async function kickSessionByToken(token) {
   if (!token) return;
-  const r = await api(`/api/v1/sessions/${encodeURIComponent(token)}/disconnect`, 'POST');
-  if (r.ok) {
-    dashSelectedType = 'server';
-    dashSelectedToken = null;
-    await loadDashboard();
-  }
+  await kickSessionsByTokens([token]);
 }
 
 /**
- * [kickSelectedSession] ダッシュボード上で現在選択されているクライアントセッションを強制切断します。
+ * [kickSelectedSession] ダッシュボード上で現在選択されている全クライアントセッションを一括強制切断します。
  * @returns {Promise<void>} 完了時に解決する Promise
- * @note 成功時は選択状態をサーバーへ戻し、loadDashboard() で一覧を再取得します
  */
 async function kickSelectedSession() {
-  if (!dashSelectedToken) return;
-  await kickSessionByToken(dashSelectedToken);
+  const targets = dashSelectedSessionIds.size > 0
+    ? Array.from(dashSelectedSessionIds)
+    : (dashSelectedToken ? [dashSelectedToken] : []);
+  if (targets.length === 0) return;
+  await kickSessionsByTokens(targets);
 }
 
 /**
- * [kickContextSession] コンテキストメニューから指定されたクライアントセッションを強制切断します。
+ * [kickContextSession] コンテキストメニューから選択中セッション（単一または複数）を強制切断します。
  * @returns {Promise<void>} 完了時に解決する Promise
- * @note dashContextToken を優先し、未設定時は dashSelectedToken を対象とします
  */
 async function kickContextSession() {
   hideDashContextMenu();
-  const tok = dashContextToken || dashSelectedToken;
-  if (!tok) return;
-  await kickSessionByToken(tok);
+  const targets = dashSelectedSessionIds.size > 0
+    ? Array.from(dashSelectedSessionIds)
+    : (dashContextToken ? [dashContextToken] : (dashSelectedToken ? [dashSelectedToken] : []));
+  if (targets.length === 0) return;
+  await kickSessionsByTokens(targets);
 }

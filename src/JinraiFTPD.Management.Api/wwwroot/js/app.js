@@ -102,6 +102,18 @@ if (typeof initUpdateNotificationsUi === 'function') initUpdateNotificationsUi()
       if (typeof copyDataDirectoryPath === 'function') void copyDataDirectoryPath();
     });
   }
+  const dashKickBtn = document.getElementById('btn-dash-kick');
+  if (dashKickBtn) {
+    dashKickBtn.addEventListener('click', () => {
+      if (typeof kickSelectedSession === 'function') void kickSelectedSession();
+    });
+  }
+  const dashCtxKickBtn = document.getElementById('btn-dash-context-kick');
+  if (dashCtxKickBtn) {
+    dashCtxKickBtn.addEventListener('click', () => {
+      if (typeof kickContextSession === 'function') void kickContextSession();
+    });
+  }
 })();
 
 (function initSettingsScrollSpy() {
