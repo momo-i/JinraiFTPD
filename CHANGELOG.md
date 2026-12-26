@@ -3,6 +3,16 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.4.5] - 2026-12-27
+
+### 修正（FTPS エンジン）
+- FTPS 制御チャネルの全切断経路（アイドルタイムアウト `421`・`QUIT` `221`・強制切断・`AUTH` エラー・早期拒否等）に TLS グレースフルシャットダウン（フラッシュ・`close_notify` 送信・短時間ドレイン）を実装し、FileZilla / GnuTLS で発生していた `GnuTLS error -110` 警告を解消
+
+### 改善（UI / UX・ドキュメント）
+- ダッシュボード「SERVER BROWSER」のセッション複数選択（Ctrl / Cmd・Shift 範囲選択・自動更新時の選択維持）および一括強制切断 (Kick) に対応（Web UI / Desktop UI）
+- 「ヘルプ & バージョン情報」画面のローカルマニュアル未配置案内を OS 固有のパス区切り・実バージョン ZIP 名表記へ修正し、対象 GitHub Releases ページへのリンクおよびデータフォルダを開く（Windows ローカル Desktop UI）／パスをコピーする導線を追加
+- `SECURITY.md`（日本語・英語）の脆弱性報告手順を最新の GitHub UI（`Security and quality` タブおよびページ右上の `Report a vulnerability` ボタン）へ更新
+
 ## [1.4.4] - 2026-12-26
 
 ### 追加（監視・ログ連携モジュール）
@@ -125,6 +135,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.4.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.1...v1.4.2
