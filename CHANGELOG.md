@@ -3,6 +3,17 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.4.3] - 2026-12-26
+
+### 追加（ドキュメント / マニュアル・オフライン対応）
+- MkDocs Material ベースの公式ドキュメント（全メニュー・項目解説および自動生成用語集）を新設し、GitHub Pages（`https://momo-i.github.io/JinraiFTPD/`）への自動公開ワークフロー（`docs.yml`）を追加
+- 完全オフライン閲覧・日本語全文検索に対応した個別配布パッケージ **`jinraiftpd-docs-v1.4.3.zip`** を GitHub Releases の配布アセットおよび `SHA256SUMS.txt` に追加
+- バックエンドにローカルマニュアル検出・安全配信機能（`<DataDirectory>/docs/` → `/docs/` 配信・パストラバーサル／リパースポイント拒否・専用 CSP）を追加し、Web UI / Desktop UI の「ヘルプ & バージョン情報」画面からオンラインマニュアル・用語集・ローカルマニュアルへ直接アクセスできる導線を整備
+
+### 改善（UI 文言・用語・句読点の全面統一）
+- 機械可読な用語集正本（`docs/terminology/glossary.json`）および表記ゆれ自動検証・修正・用語集生成スクリプト（`scripts/terminology-check.ps1`）を導入
+- Web UI / Desktop UI / バックエンド全 UI 表示文言の表記ゆれ（`サーバー` / `ユーザー` / `既定` / `フィルター` / `プレースホルダー` / `クォータ` / `再読み込み` / `リストア` / `フォルダ`・`ディレクトリ` 等）、誤字（`規定` → `既定`）、閉じカッコ直後の句点、記号の全半角、文体・末尾句点、画面見出し、およびダッシュボード詳細ラベルを統一
+
 ## [1.4.2] - 2026-12-26
 
 ### 改善（アップデート通知 / UI・UX）
@@ -103,6 +114,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.4.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.3.1...v1.4.0
