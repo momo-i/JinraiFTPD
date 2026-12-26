@@ -4505,6 +4505,34 @@
                       </Border>
                     </StackPanel>
 
+                    <StackPanel Spacing="6" IsVisible="{Binding IsMetricsModule}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Button Content="{Binding MetricsTestButtonText}"
+                                Command="{Binding TestMetricsCommand}"
+                                IsEnabled="{Binding CanTestMetrics}"
+                                Background="#1E293B"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Foreground="#E2E8F0" />
+                        <TextBlock Text="モジュールを有効化して再起動すると接続テストを実行できます。"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowMetricsTestHint}" />
+                      </StackPanel>
+                      <Border Background="{Binding MetricsTestBannerBackground}"
+                              BorderBrush="{Binding MetricsTestBannerBorder}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,6"
+                              IsVisible="{Binding HasMetricsTestResult}">
+                        <TextBlock Text="{Binding MetricsTestResultMessage}"
+                                   Foreground="{Binding MetricsTestBannerForeground}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
                     <StackPanel Spacing="8">
                       <Button Content="{Binding EditToggleButtonText}"
                               Command="{Binding ToggleEditCommand}"
@@ -5354,6 +5382,78 @@
                                 <TextBlock Text="Windows イベントログは Windows 環境のみ利用可能です。Linux 環境では安全にスキップされます。" FontSize="11" Foreground="#FDE68A" TextWrapping="Wrap" IsVisible="{Binding ShowNonWindowsEventLogNotice}" />
                                 <TextBlock Text="イベントソース名" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
                                 <TextBox Text="{Binding EditLfWinLogSourceName}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="JinraiFTPD" />
+                              </StackPanel>
+                            </Border>
+                          </StackPanel>
+
+                          <!-- 監視メトリクス連携モジュール専用編集フォーム -->
+                          <StackPanel Spacing="10" IsVisible="{Binding IsMetricsModule}">
+                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="Prometheus / OpenMetrics (Pull 型)" FontSize="13" FontWeight="Bold" Foreground="#7DD3FC" />
+                                <CheckBox Content="Prometheus /metrics エンドポイントを有効にする" IsChecked="{Binding EditMetPromEnabled}" IsEnabled="{Binding CanEdit}" />
+                                <TextBlock Text="公開パス" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="スクレイプを受け付ける URL パスです。先頭 / 必須で、/api/ や /docs/ 等の予約パスは指定できません。" />
+                                <TextBox Text="{Binding EditMetPromPath}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="/metrics" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <CheckBox Content="Bearer 認証を必須にする" IsChecked="{Binding EditMetPromRequireAuth}" IsEnabled="{Binding CanEdit}" />
+                                  <Border Background="{Binding MetPromAuthBadgeBackground}" BorderBrush="{Binding MetPromAuthBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                                    <TextBlock Text="{Binding MetPromAuthBadgeText}" Foreground="{Binding MetPromAuthBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                  </Border>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <TextBlock Text="Bearer トークン" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="Prometheus や Zabbix HTTP エージェントの認証に使用するシークレットです。保存時はマスク表示され、変更時のみ入力します。" />
+                                  <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="999" Padding="6,1" IsVisible="{Binding HasExistingMetPromBearerToken}">
+                                    <TextBlock Text="設定済み" Foreground="#A7F3D0" FontSize="10" FontWeight="Bold" />
+                                  </Border>
+                                </StackPanel>
+                                <TextBox Text="{Binding EditMetPromBearerToken}" PasswordChar="*" IsEnabled="{Binding CanTypeMetPromBearerToken}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="8 文字以上のシークレットトークン" />
+                                <CheckBox Content="トークンをクリア" IsChecked="{Binding ClearMetPromBearerToken}" IsEnabled="{Binding CanEdit}" IsVisible="{Binding HasExistingMetPromBearerToken}" />
+                                <TextBlock Text="許可 IP / CIDR リスト" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" ToolTip.Tip="スクレイプを許可する接続元 IP または CIDR をカンマまたは改行区切りで指定します。既定値は 127.0.0.1, ::1 です。" />
+                                <TextBox Text="{Binding EditMetPromAllowedCidrs}" IsReadOnly="{Binding IsReadOnlyMode}" AcceptsReturn="True" MinHeight="52" Watermark="127.0.0.1, ::1" />
+                                <TextBlock Text="暗号化された Zabbix 監視を行う場合は、HTTPS の /metrics を Zabbix HTTP エージェントと Prometheus パターン前処理で取得する方式を推奨します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Border>
+
+                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="Zabbix Trapper (Push 型)" FontSize="13" FontWeight="Bold" Foreground="#7DD3FC" />
+                                <CheckBox Content="Zabbix Trapper 定期送信を有効にする" IsChecked="{Binding EditMetZabbixEnabled}" IsEnabled="{Binding CanEdit}" />
+                                <Grid ColumnDefinitions="*,12,140">
+                                  <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="Zabbix 接続先ホスト" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditMetZabbixServerHost}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="zabbix.example.com" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock Text="ポート" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditMetZabbixServerPort}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="10051" />
+                                  </StackPanel>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,12,*">
+                                  <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="Zabbix ホスト名 (任意)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditMetZabbixHostName}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="未指定時はサーバー既定名" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock Text="キープレフィックス" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditMetZabbixKeyPrefix}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="jinraiftpd." />
+                                  </StackPanel>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,12,*">
+                                  <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="送信間隔 (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditMetZabbixPushIntervalSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="60" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock Text="タイムアウト (秒)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    <TextBox Text="{Binding EditMetZabbixTimeoutSeconds}" IsReadOnly="{Binding IsReadOnlyMode}" Watermark="5" />
+                                  </StackPanel>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                  <CheckBox Content="平文 TCP 送信を許可する (非推奨)" IsChecked="{Binding EditMetAllowPlaintextZabbix}" IsEnabled="{Binding CanEdit}" />
+                                  <Border Background="{Binding MetAllowPlaintextZabbixBadgeBackground}" BorderBrush="{Binding MetAllowPlaintextZabbixBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                                    <TextBlock Text="{Binding MetAllowPlaintextZabbixBadgeText}" Foreground="{Binding MetAllowPlaintextZabbixBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                  </Border>
+                                </StackPanel>
                               </StackPanel>
                             </Border>
                           </StackPanel>

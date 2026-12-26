@@ -3,11 +3,12 @@
 // 機能概要   : 管理 API 向けの RBAC 定数定義および Bearer / API トークン / Cookie 認証・CSRF 検証ミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Security;
@@ -54,6 +55,13 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
         ManagementSessionService sessionService,
         JinraiFtpdDbContext dbContext)
     {
+        IMetricsScrapePathMatcher? scrapeMatcher = context.RequestServices.GetService<IMetricsScrapePathMatcher>();
+        if (scrapeMatcher is not null && scrapeMatcher.IsEnabledScrapeRequest(context.Request.Method, context.Request.Path.Value))
+        {
+            await next(context);
+            return;
+        }
+
         string? rawBearer = ExtractBearerToken(context.Request);
         if (!string.IsNullOrWhiteSpace(rawBearer))
         {

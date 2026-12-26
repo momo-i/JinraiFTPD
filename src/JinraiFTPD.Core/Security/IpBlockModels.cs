@@ -3,7 +3,7 @@
 // 機能概要   : 自動・手動 IP ブロック機能(ブルートフォース対策)の契約・IP/CIDR 正規化・判定ヘルパー定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
@@ -148,6 +148,12 @@ public interface IIpBlockService
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>ブロック開始日時の降順に並んだ有効ブロック一覧。</returns>
     Task<IReadOnlyList<IpBlockEntry>> GetActiveBlocksAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// [GetActiveBlockCount] 現在メモリキャッシュ上で有効期限内の IP ブロック件数をノンブロッキングに取得します。
+    /// </summary>
+    /// <returns>現在有効な IP ブロック件数。</returns>
+    int GetActiveBlockCount() => 0;
 
     /// <summary>
     /// [AddManualBlockAsync] 指定された単一 IP アドレスを安全ガード検証のうえ手動ブロック一覧へ追加します。

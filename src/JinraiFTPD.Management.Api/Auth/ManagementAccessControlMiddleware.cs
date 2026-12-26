@@ -3,13 +3,14 @@
 // 機能概要   : 管理用 Web UI / API へのアクセス元を認証や静的配信より前に IP/CIDR/ホスト名 ACL で検証するミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
 using System.Text.Json;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
 
@@ -31,7 +32,9 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
     /// </remarks>
     public async Task InvokeAsync(HttpContext context, ManagementAccessControlService accessControl)
     {
-        if (IsInternalIpcRequest(context) || IsPendingAcmeHttpChallengeRequest(context))
+        if (IsInternalIpcRequest(context)
+            || IsPendingAcmeHttpChallengeRequest(context)
+            || IsPrometheusMetricsRequest(context))
         {
             await next(context);
             return;
@@ -127,6 +130,17 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
 
         AcmeChallengeStore? store = context.RequestServices.GetService<AcmeChallengeStore>();
         return store is not null && store.TryGet(token, out _);
+    }
+
+    /// <summary>
+    /// [IsPrometheusMetricsRequest] モジュール有効かつ Prometheus 公開中のスクレイプ GET リクエストかを判定します。
+    /// </summary>
+    /// <param name="context">現在の HTTP コンテキスト。</param>
+    /// <returns>専用 IP/CIDR および Bearer 認証へ委ねる場合は <see langword="true"/>。</returns>
+    private static bool IsPrometheusMetricsRequest(HttpContext context)
+    {
+        IMetricsScrapePathMatcher? matcher = context.RequestServices.GetService<IMetricsScrapePathMatcher>();
+        return matcher is not null && matcher.IsEnabledScrapeRequest(context.Request.Method, context.Request.Path.Value);
     }
 }
 

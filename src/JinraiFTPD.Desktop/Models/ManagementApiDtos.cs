@@ -850,3 +850,21 @@ public sealed record DesktopLogForwarderTestResult(
     bool AllSucceeded,
     IReadOnlyList<DesktopLogForwarderSinkTestResult> Results,
     string Summary);
+
+/// <summary>
+/// 監視メトリクス連携接続テストにおける個別方式結果 DTO です。
+/// </summary>
+public sealed record DesktopMetricsSinkTestResult(
+    string Sink,
+    bool Enabled,
+    bool Succeeded,
+    long LatencyMs,
+    string Message);
+
+/// <summary>
+/// 監視メトリクス連携接続テスト API（<c>POST /api/v1/modules/jinrai.observability.metrics/test</c>）の応答 DTO です。
+/// </summary>
+public sealed record DesktopMetricsTestResult(
+    bool AllSucceeded,
+    IReadOnlyList<DesktopMetricsSinkTestResult> Results,
+    string Summary);

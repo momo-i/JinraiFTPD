@@ -10,6 +10,7 @@ let modulesLoading = false;
 let clamAvHealthTesting = false;
 let ldapHealthTesting = false;
 let logForwarderHealthTesting = false;
+let metricsHealthTesting = false;
 let moduleConfigSaving = false;
 let moduleCardHighlightTimer = null;
 
@@ -99,6 +100,8 @@ function createModuleEditPanelElement(mod, effectiveSettings, configuredEnabled,
     editor = buildLdapModuleEditorFields(panel, effectiveSettings, uiHelpers);
   } else if (normalizedId === 'jinrai.observability.logforwarder') {
     editor = buildLogForwarderModuleEditorFields(panel, effectiveSettings, uiHelpers);
+  } else if (normalizedId === 'jinrai.observability.metrics') {
+    editor = buildMetricsModuleEditorFields(panel, effectiveSettings, uiHelpers);
   } else {
     editor = buildGenericModuleEditorFields(panel, effectiveSettings, uiHelpers);
   }
@@ -597,6 +600,49 @@ function renderModulesList(modules) {
       });
     }
 
+    if (String(mod?.id || '').toLowerCase() === 'jinrai.observability.metrics') {
+      const isEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
+      const actionRow = document.createElement('div');
+      actionRow.className = 'module-card-action-row';
+      actionRow.style.display = 'flex';
+      actionRow.style.alignItems = 'center';
+      actionRow.style.gap = '10px';
+      actionRow.style.flexWrap = 'wrap';
+
+      const testBtn = document.createElement('button');
+      testBtn.id = 'btn-metrics-test';
+      testBtn.type = 'button';
+      testBtn.className = 'small';
+      testBtn.style.margin = '0';
+      testBtn.textContent = '接続テスト (監視メトリクス連携 疎通確認)';
+      testBtn.disabled = !isEnabled || metricsHealthTesting;
+      actionRow.appendChild(testBtn);
+
+      if (!isEnabled) {
+        const hintSpan = document.createElement('span');
+        hintSpan.className = 'muted';
+        hintSpan.style.fontSize = '12px';
+        hintSpan.textContent = 'モジュールを有効化して再起動すると接続テストを実行できます。';
+        actionRow.appendChild(hintSpan);
+      }
+
+      card.appendChild(actionRow);
+
+      const healthResultBox = document.createElement('div');
+      healthResultBox.id = 'metrics-test-result';
+      healthResultBox.className = 'hidden';
+      healthResultBox.setAttribute('role', 'status');
+      healthResultBox.style.marginTop = '8px';
+      healthResultBox.style.padding = '8px 10px';
+      healthResultBox.style.borderRadius = '6px';
+      healthResultBox.style.fontSize = '12px';
+      card.appendChild(healthResultBox);
+
+      testBtn.addEventListener('click', () => {
+        testMetricsHealth(testBtn, healthResultBox);
+      });
+    }
+
     const effectiveSettings = mod?.configuredSettings ?? mod?.settings;
     const isReadOnly = !isSuperAdmin;
     const openLabel = isReadOnly ? '設定詳細を表示' : '設定を編集';
@@ -643,7 +689,7 @@ function renderModulesList(modules) {
  * @note すべての動的文字列を textContent で描画し、実行中は二重押下・再読み込み競合を抑止します。
  */
 async function runModuleHealthCheck({ setTesting, endpoint, method = 'GET', body = undefined, buttonEl, resultEl, idleButtonText, formatResult }) {
-  if (clamAvHealthTesting || ldapHealthTesting || logForwarderHealthTesting || modulesLoading || moduleConfigSaving) return;
+  if (clamAvHealthTesting || ldapHealthTesting || logForwarderHealthTesting || metricsHealthTesting || modulesLoading || moduleConfigSaving) return;
   setTesting(true);
 
   const reloadBtn = document.getElementById('btn-modules-reload');
@@ -773,6 +819,35 @@ async function testLogForwarderHealth(buttonEl, resultEl) {
     buttonEl,
     resultEl,
     idleButtonText: '接続テスト (SIEM & ログ転送 疎通確認)',
+    formatResult: (data, checkedAt) => {
+      const results = Array.isArray(data.results) ? data.results : [];
+      const details = results
+        .map(item => `${String(item.sink || '-')}: ${item.succeeded ? '成功' : '失敗'} (${Number(item.latencyMs) || 0} ms) - ${String(item.message || '')}`)
+        .join(' / ');
+      const summary = String(data.summary || (data.allSucceeded ? '接続テストに成功しました。' : '接続テストに失敗しました。'));
+      return {
+        isSuccess: data.allSucceeded === true,
+        text: details ? `${summary} [${details}] (確認時刻: ${checkedAt})` : `${summary} (確認時刻: ${checkedAt})`,
+      };
+    },
+  });
+}
+
+/**
+ * [testMetricsHealth] 監視メトリクス連携の接続テスト API を呼び出し、各方式の結果を XSS 安全に表示します。
+ * @param {HTMLButtonElement} buttonEl - 接続テストボタン要素
+ * @param {HTMLElement} resultEl - 結果表示コンテナ要素
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function testMetricsHealth(buttonEl, resultEl) {
+  await runModuleHealthCheck({
+    setTesting: (v) => { metricsHealthTesting = v; },
+    endpoint: '/api/v1/modules/jinrai.observability.metrics/test',
+    method: 'POST',
+    body: {},
+    buttonEl,
+    resultEl,
+    idleButtonText: '接続テスト (監視メトリクス連携 疎通確認)',
     formatResult: (data, checkedAt) => {
       const results = Array.isArray(data.results) ? data.results : [];
       const details = results

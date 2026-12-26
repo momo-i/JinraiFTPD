@@ -24,6 +24,7 @@ using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Auth;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Modules;
+using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Core.Configuration;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
@@ -35,6 +36,7 @@ using JinraiFTPD.Host.Auth;
 using JinraiFTPD.Module.Auth.Ldap;
 using JinraiFTPD.Module.Notifications;
 using JinraiFTPD.Module.Observability.LogForwarder;
+using JinraiFTPD.Module.Observability.Metrics;
 using JinraiFTPD.Module.Security.ClamAv;
 using JinraiFTPD.Module.Storage.S3;
 using JinraiFTPD.Host.Modules;
@@ -485,6 +487,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddScoped<IAuditLogService, AuditLogService>();
     builder.Services.AddSingleton<IFtpEventHookDispatcher, FtpEventHookDispatcher>();
     builder.Services.AddSingleton<JinraiFTPD.Contracts.Notifications.INotificationChannel, CoreNotificationChannelBridge>();
+    builder.Services.AddSingleton<IMetricsSnapshotProvider, HostMetricsSnapshotProvider>();
 
     JinraiModuleLoadResult moduleLoadResult = JinraiModuleLoader.LoadAndConfigure(
         DiscoverBuiltInModules(),
@@ -720,6 +723,7 @@ static IReadOnlyList<IJinraiModule> DiscoverBuiltInModules() =>
     new S3StorageModule(),
     new LdapModule(),
     new LogForwarderModule(),
+    new MetricsModule(),
 ];
 
 /// <summary>

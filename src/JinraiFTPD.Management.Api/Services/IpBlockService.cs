@@ -3,7 +3,7 @@
 // 機能概要   : 自動・手動 IP ブロック判定、失敗回数追跡、DB 永続化、監査ログおよび通知連携を提供するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -63,6 +63,25 @@ public sealed class IpBlockService(
     /// </summary>
     /// <returns>現在の <see cref="IpBlockPolicyConfiguration"/>。</returns>
     public IpBlockPolicyConfiguration GetPolicy() => _policy;
+
+    /// <summary>
+    /// [GetActiveBlockCount] 現在メモリキャッシュ上で有効期限内の IP ブロック件数をノンブロッキングに取得します。
+    /// </summary>
+    /// <returns>現在有効な IP ブロック件数。</returns>
+    public int GetActiveBlockCount()
+    {
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        int count = 0;
+        foreach (IpBlockEntry entry in _activeBlocks.Values)
+        {
+            if (!entry.ExpiresAtUtc.HasValue || entry.ExpiresAtUtc.Value > now)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     /// <summary>
     /// [InitializeFromDatabaseAsync] DB からブロック情報を読み込み、期限切れを削除してメモリキャッシュを構築します。

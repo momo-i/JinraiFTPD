@@ -34,6 +34,7 @@
     <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Auth.Ldap\JinraiFTPD.Module.Auth.Ldap.csproj" />
     <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Notifications\JinraiFTPD.Module.Notifications.csproj" />
     <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Observability.LogForwarder\JinraiFTPD.Module.Observability.LogForwarder.csproj" />
+    <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Observability.Metrics\JinraiFTPD.Module.Observability.Metrics.csproj" />
     <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Security.ClamAv\JinraiFTPD.Module.Security.ClamAv.csproj" />
     <ProjectReference Include="..\..\src\Modules\JinraiFTPD.Module.Storage.S3\JinraiFTPD.Module.Storage.S3.csproj" />
   </ItemGroup>

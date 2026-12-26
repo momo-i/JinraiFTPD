@@ -152,6 +152,16 @@ public sealed partial class ManagementApiClient
             ct: ct);
 
     /// <summary>
+    /// [TestMetricsAsync] 監視メトリクス連携接続テスト（<c>POST /api/v1/modules/jinrai.observability.metrics/test</c>）を呼び出します。
+    /// </summary>
+    public Task<DesktopMetricsTestResult?> TestMetricsAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopMetricsTestResult>(
+            HttpMethod.Post,
+            "/api/v1/modules/jinrai.observability.metrics/test",
+            new { },
+            ct: ct);
+
+    /// <summary>
     /// [UpdateModuleAsync] 指定モジュールの有効化状態および設定（<c>PUT /api/v1/modules/{id}</c>）を管理 API へ保存します。
     /// </summary>
     public Task<DesktopModuleUpdateResult?> UpdateModuleAsync(

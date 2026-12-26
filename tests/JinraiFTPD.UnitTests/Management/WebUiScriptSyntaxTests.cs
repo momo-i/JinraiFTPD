@@ -484,6 +484,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/update-notifications.js",
                 "js/modules-editors.js",
                 "js/modules-editor-logforwarder.js",
+                "js/modules-editor-metrics.js",
                 "js/modules.js",
                 "js/app.js");
 
@@ -1569,6 +1570,40 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("EditLfSyslogHost");
         axaml.Should().Contain("EditLfSiemEndpointUrl");
         axaml.Should().Contain("EditLfWinLogSourceName");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_MOD_METRICS_001_MetricsUiHasJapaneseLabelsAndDesktopBindings]
+    /// 監視メトリクス連携モジュールの Web UI 編集フォーム・接続テストボタン・Desktop XAML バインディング整合性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MOD_METRICS_001_MetricsUiHasJapaneseLabelsAndDesktopBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string metricsJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules-editor-metrics.js"), Encoding.UTF8);
+        string modulesJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules.js"), Encoding.UTF8);
+
+        metricsJs.Should().Contain("function buildMetricsModuleEditorFields(");
+        metricsJs.Should().Contain("Prometheus / OpenMetrics");
+        metricsJs.Should().Contain("Zabbix Trapper");
+        metricsJs.Should().Contain("認証必須");
+        metricsJs.Should().Contain("認証なし");
+        metricsJs.Should().Contain("平文拒否");
+        metricsJs.Should().Contain("平文許可");
+        metricsJs.Should().NotContain(".innerHTML");
+
+        modulesJs.Should().Contain("jinrai.observability.metrics");
+        modulesJs.Should().Contain("btn-metrics-test");
+        modulesJs.Should().Contain("testMetricsHealth");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("IsMetricsModule");
+        axaml.Should().Contain("TestMetricsCommand");
+        axaml.Should().Contain("EditMetPromPath");
+        axaml.Should().Contain("EditMetPromBearerToken");
+        axaml.Should().Contain("EditMetZabbixServerHost");
+        axaml.Should().Contain("EditMetAllowPlaintextZabbix");
     }
 
     /// <summary>
