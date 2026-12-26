@@ -5533,6 +5533,19 @@
                 <Button Content="ローカルマニュアルを開く" Command="{Binding OpenLocalDocsCommand}" IsEnabled="{Binding LocalDocsAvailable}" Margin="0,0,8,6" />
               </WrapPanel>
               <TextBlock Text="{Binding LocalDocsHintText}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+              <WrapPanel Orientation="Horizontal" IsVisible="{Binding ShowLocalDocsMissingActions}">
+                <Button Content="リリースページを開く" Command="{Binding OpenDocsReleasePageCommand}" Margin="0,0,8,6" />
+                <Button Content="データフォルダを開く" Command="{Binding OpenDataDirectoryCommand}" IsVisible="{Binding ShowOpenLocalDataFolderButton}" IsEnabled="{Binding CanOpenLocalDataFolder}" Margin="0,0,8,6" />
+                <Button Content="データフォルダパスをコピー" Command="{Binding CopyDataDirectoryPathCommand}" IsEnabled="{Binding CanCopyDataDirectoryPath}" Margin="0,0,8,6" />
+              </WrapPanel>
+              <Border Background="{Binding DocsActionFeedbackBackground}"
+                      BorderBrush="{Binding DocsActionFeedbackBorder}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="8,6"
+                      IsVisible="{Binding HasDocsActionFeedback}">
+                <TextBlock Text="{Binding DocsActionFeedbackMessage}" Foreground="{Binding DocsActionFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 

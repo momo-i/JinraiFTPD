@@ -2809,7 +2809,12 @@
             <button id="btn-docs-glossary" type="button" class="small">用語集を開く</button>
             <button id="btn-docs-local" type="button" class="small" disabled>ローカルマニュアルを開く</button>
           </div>
-          <p id="docs-local-hint" class="muted help-docs-hint">閉域環境では GitHub Releases の <code>jinraiftpd-docs-vX.Y.Z.zip</code> をデータディレクトリの <code>docs</code> フォルダへ展開してください。</p>
+          <p id="docs-local-hint" class="muted help-docs-hint">ローカルマニュアルの配置状況を確認しています...</p>
+          <div id="docs-missing-actions" class="help-docs-missing-actions hidden">
+            <button id="btn-docs-release" type="button" class="small">リリースページを開く</button>
+            <button id="btn-docs-copy-datadir" type="button" class="small">データフォルダパスをコピー</button>
+          </div>
+          <div id="docs-action-feedback" class="help-docs-feedback hidden" role="status"></div>
         </div>
 
         <div class="card">

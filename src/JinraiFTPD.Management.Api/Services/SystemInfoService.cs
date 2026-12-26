@@ -6,6 +6,7 @@
 // 更新日     : 2026-12-26
 // ============================================================================
 
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using JinraiFTPD.Application.Telemetry;
@@ -84,6 +85,10 @@ public static class SystemInfoService
             ?? ProcessFallbackStartedAtUtc;
 
         LocalDocsResolution docs = LocalDocsService.Resolve(dataDirectory);
+        string localDocsInstallDirectory = Path.Combine(
+            Path.TrimEndingDirectorySeparator(dataDirectory),
+            "docs");
+        (string archiveFileName, string releasePageUrl) = ResolveDocsReleaseMetadata(hostVersion);
 
         return new SystemInfoResponse(
             ProductName: productName,
@@ -97,7 +102,35 @@ public static class SystemInfoService
             LocalDocsPath: docs.DocsDirectory,
             LocalDocsUrl: docs.LocalDocsUrl,
             OnlineDocsUrl: docs.OnlineDocsUrl,
-            GlossaryUrl: docs.GlossaryUrl);
+            GlossaryUrl: docs.GlossaryUrl,
+            LocalDocsInstallDirectory: localDocsInstallDirectory,
+            LocalDocsArchiveFileName: archiveFileName,
+            ReleasePageUrl: releasePageUrl);
+    }
+
+    /// <summary>
+    /// [ResolveDocsReleaseMetadata] Host バージョン文字列からオフラインマニュアル ZIP ファイル名と該当タグのリリースページ URL を解決します。
+    /// </summary>
+    /// <param name="hostVersion">Host のバージョン文字列（例: <c>1.4.4</c> / <c>1.4.4+abcdef</c>）。</param>
+    /// <returns>アーカイブファイル名および GitHub Releases URL のタプル。</returns>
+    public static (string ArchiveFileName, string ReleasePageUrl) ResolveDocsReleaseMetadata(string? hostVersion)
+    {
+        if (UpdateVersionComparer.TryParseSemVer(hostVersion, out ParsedSemVer parsed))
+        {
+            string coreVersion = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}.{1}.{2}",
+                parsed.Major,
+                parsed.Minor,
+                parsed.Patch);
+            return (
+                $"jinraiftpd-docs-v{coreVersion}.zip",
+                $"https://github.com/momo-i/JinraiFTPD/releases/tag/v{coreVersion}");
+        }
+
+        return (
+            "jinraiftpd-docs-vX.Y.Z.zip",
+            UpdateVersionComparer.DefaultReleasesPageUrl);
     }
 }
 

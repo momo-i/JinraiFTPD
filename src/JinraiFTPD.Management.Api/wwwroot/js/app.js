@@ -90,6 +90,18 @@ if (typeof initUpdateNotificationsUi === 'function') initUpdateNotificationsUi()
       if (typeof openLocalDocs === 'function') openLocalDocs();
     });
   }
+  const releaseBtn = document.getElementById('btn-docs-release');
+  if (releaseBtn) {
+    releaseBtn.addEventListener('click', () => {
+      if (typeof openDocsReleasePage === 'function') openDocsReleasePage();
+    });
+  }
+  const copyDataDirBtn = document.getElementById('btn-docs-copy-datadir');
+  if (copyDataDirBtn) {
+    copyDataDirBtn.addEventListener('click', () => {
+      if (typeof copyDataDirectoryPath === 'function') void copyDataDirectoryPath();
+    });
+  }
 })();
 
 (function initSettingsScrollSpy() {

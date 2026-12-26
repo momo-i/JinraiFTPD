@@ -1227,7 +1227,10 @@ public sealed record SystemInfoResponse(
     string? LocalDocsPath = null,
     string? LocalDocsUrl = null,
     string OnlineDocsUrl = "https://momo-i.github.io/JinraiFTPD/",
-    string GlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/");
+    string GlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/",
+    string? LocalDocsInstallDirectory = null,
+    string LocalDocsArchiveFileName = "jinraiftpd-docs-vX.Y.Z.zip",
+    string ReleasePageUrl = "https://github.com/momo-i/JinraiFTPD/releases");
 
 /// <summary>
 /// [ManagementHostRuntimeInfo] Host プロセス起動時に構成された製品名・バージョン・データ/ログディレクトリ等のメタデータを保持する DI レコードです。

@@ -287,7 +287,10 @@ public sealed record DesktopSystemInfo(
     string? LocalDocsPath = null,
     string? LocalDocsUrl = null,
     string OnlineDocsUrl = "https://momo-i.github.io/JinraiFTPD/",
-    string GlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/");
+    string GlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/",
+    string? LocalDocsInstallDirectory = null,
+    string LocalDocsArchiveFileName = "jinraiftpd-docs-vX.Y.Z.zip",
+    string ReleasePageUrl = "https://github.com/momo-i/JinraiFTPD/releases");
 
 /// <summary>
 /// アップデート確認 API（GET /api/v1/system/update-status / POST update-check / PUT update-settings / PUT update-notification-preference）の応答を表すレコードです。

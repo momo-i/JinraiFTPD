@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using System.Net;
@@ -1465,6 +1465,35 @@ public sealed class DesktopViewModelTests
             tip.Title.Should().NotMatchRegex(@"SCR-\d{3}");
             tip.Details.Should().NotMatchRegex(@"SCR-\d{3}");
         }
+    }
+
+    /// <summary>
+    /// [UT_DESK_HELP_DOCS_001_HelpDocsUiHasReleaseLinkFolderButtonsAndNoHardcodedSlashDocs]
+    /// Desktop SCR-050 ドキュメントカードにリリースリンク・データフォルダ操作ボタンが結線され、ハードコード /docs 結合がないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DESK_HELP_DOCS_001_HelpDocsUiHasReleaseLinkFolderButtonsAndNoHardcodedSlashDocs()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JinraiFTPD.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        string repoRoot = dir?.FullName ?? Directory.GetCurrentDirectory();
+        string axaml = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string helpVm = File.ReadAllText(Path.Combine(repoRoot, "src", "JinraiFTPD.Desktop", "ViewModels", "MainWindowViewModel.Help.cs"));
+
+        axaml.Should().Contain("ShowLocalDocsMissingActions");
+        axaml.Should().Contain("OpenDocsReleasePageCommand");
+        axaml.Should().Contain("OpenDataDirectoryCommand");
+        axaml.Should().Contain("ShowOpenLocalDataFolderButton");
+        axaml.Should().Contain("CopyDataDirectoryPathCommand");
+        axaml.Should().Contain("DocsActionFeedbackMessage");
+
+        helpVm.Should().NotContain("{info.DataDirectory}/docs");
+        helpVm.Should().NotContain("閉域環境では GitHub Releases の jinraiftpd-docs-vX.Y.Z.zip");
+        helpVm.Should().Contain("psi.ArgumentList.Add(safePath)");
     }
 
     /// <summary>

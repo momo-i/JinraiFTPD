@@ -505,6 +505,9 @@ let cachedSystemInfo = null;
 const DEFAULT_ONLINE_DOCS_URL = 'https://momo-i.github.io/JinraiFTPD/';
 const DEFAULT_GLOSSARY_URL = 'https://momo-i.github.io/JinraiFTPD/glossary/';
 const DEFAULT_LOCAL_DOCS_URL = '/docs/index.html';
+const DEFAULT_RELEASES_PAGE_URL = 'https://github.com/momo-i/JinraiFTPD/releases';
+const ALLOWED_RELEASE_URL_PREFIX = 'https://github.com/momo-i/JinraiFTPD/';
+const DEFAULT_DOCS_ARCHIVE_NAME = 'jinraiftpd-docs-vX.Y.Z.zip';
 
 /**
  * [isSafeOnlineDocsUrl] オンラインマニュアル URL が許可された https スキームかつ安全な URL かを判定します。
@@ -554,6 +557,71 @@ function openLocalDocs() {
 }
 
 /**
+ * [isSafeReleasePageUrl] GitHub Releases URL が許可された公式リポジトリプレフィックスかつ https スキームかを検証します。
+ * @param {string} url 検証対象 URL
+ * @returns {boolean} 安全な場合は true
+ */
+function isSafeReleasePageUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith(ALLOWED_RELEASE_URL_PREFIX)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' && parsed.hostname === 'github.com';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * [openDocsReleasePage] 稼働バージョンに対応する GitHub Releases ページを新しいタブで安全に開きます。
+ * @returns {void} なし
+ */
+function openDocsReleasePage() {
+  const candidate = cachedSystemInfo?.releasePageUrl;
+  const target = isSafeReleasePageUrl(candidate) ? candidate.trim() : DEFAULT_RELEASES_PAGE_URL;
+  window.open(target, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * [setDocsActionFeedback] ドキュメントカード内の操作通知メッセージを更新します。
+ * @param {string} message 表示するメッセージ（空文字時は非表示）
+ * @param {boolean} isError エラー表示とする場合は true
+ * @returns {void} なし
+ */
+function setDocsActionFeedback(message, isError = false) {
+  const el = document.getElementById('docs-action-feedback');
+  if (!el) return;
+  el.classList.remove('is-success', 'is-error');
+  if (!message) {
+    el.textContent = '';
+    el.classList.add('hidden');
+    return;
+  }
+  el.textContent = message;
+  el.classList.add(isError ? 'is-error' : 'is-success');
+  el.classList.remove('hidden');
+}
+
+/**
+ * [copyDataDirectoryPath] サーバーのデータフォルダパスをクリップボードへコピーして結果を表示します。
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function copyDataDirectoryPath() {
+  const dataDir = cachedSystemInfo?.dataDirectory || '';
+  if (!dataDir) {
+    setDocsActionFeedback('データフォルダのパスを取得できませんでした。', true);
+    return;
+  }
+  const ok = await copyTextWithFeedback(dataDir);
+  if (ok) {
+    setDocsActionFeedback('データフォルダのパスをコピーしました。', false);
+  } else {
+    setDocsActionFeedback('クリップボードへのコピーに失敗しました。ブラウザ権限をご確認ください。', true);
+  }
+}
+
+/**
  * [loadSystemInfo] サーバーシステム・バージョン情報 API（GET /api/v1/system/info）を取得して SCR-050 カードを更新します。
  * @returns {Promise<void>} 完了時に解決する Promise
  */
@@ -595,9 +663,18 @@ function renderSystemInfoCard() {
 
   const localBtn = document.getElementById('btn-docs-local');
   const hintEl = document.getElementById('docs-local-hint');
+  const missingActionsEl = document.getElementById('docs-missing-actions');
+  const copyDataDirBtn = document.getElementById('btn-docs-copy-datadir');
   const isLocalAvailable = !!d.localDocsAvailable;
+  setDocsActionFeedback('', false);
   if (localBtn) {
     localBtn.disabled = !isLocalAvailable;
+  }
+  if (missingActionsEl) {
+    missingActionsEl.classList.toggle('hidden', isLocalAvailable);
+  }
+  if (copyDataDirBtn) {
+    copyDataDirBtn.disabled = !d.dataDirectory;
   }
   if (hintEl) {
     if (isLocalAvailable) {
@@ -605,8 +682,9 @@ function renderSystemInfoCard() {
         ? `ローカルマニュアルを検出しました: ${d.localDocsPath}`
         : 'ローカルマニュアルを利用できます。';
     } else {
-      const dataDir = d.dataDirectory || '<データディレクトリ>';
-      hintEl.textContent = `ローカルマニュアルは未配置です。jinraiftpd-docs-vX.Y.Z.zip を ${dataDir}/docs へ展開してください。`;
+      const archiveName = d.localDocsArchiveFileName || DEFAULT_DOCS_ARCHIVE_NAME;
+      const installDir = d.localDocsInstallDirectory || d.dataDirectory || '<データディレクトリ>';
+      hintEl.textContent = `ローカルマニュアルは未配置です。${archiveName} を ${installDir} へ展開してください。`;
     }
   }
 }

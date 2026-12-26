@@ -262,30 +262,48 @@ public sealed class SystemInfoAndHelpTests
                     LocalDocsPath: available ? @"C:\ProgramData\JinraiFTPD\data\docs" : null,
                     LocalDocsUrl: available ? "/docs/index.html" : null,
                     OnlineDocsUrl: onlineUrl,
-                    GlossaryUrl: "https://momo-i.github.io/JinraiFTPD/glossary/"));
+                    GlossaryUrl: "https://momo-i.github.io/JinraiFTPD/glossary/",
+                    LocalDocsInstallDirectory: @"C:\ProgramData\JinraiFTPD\data\docs",
+                    LocalDocsArchiveFileName: "jinraiftpd-docs-v1.4.2.zip",
+                    ReleasePageUrl: "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.4.2"));
             }
 
             return JsonResponse(HttpStatusCode.NotFound, new { error = "not found" });
         });
 
         var openedUrls = new List<string>();
+        string? copiedText = null;
         var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
         var vm = new MainWindowViewModel(client)
         {
             OpenExternalUrl = url => openedUrls.Add(url),
+            CopyToClipboardAsync = text =>
+            {
+                copiedText = text;
+                return Task.CompletedTask;
+            },
         };
 
         await vm.LoadSystemInfoCommand.ExecuteAsync(null);
         vm.LocalDocsAvailable.Should().BeFalse();
-        vm.LocalDocsHintText.Should().Contain("jinraiftpd-docs-vX.Y.Z.zip");
+        vm.ShowLocalDocsMissingActions.Should().BeTrue();
+        vm.LocalDocsHintText.Should().Be(@"ローカルマニュアルは未配置です。jinraiftpd-docs-v1.4.2.zip を C:\ProgramData\JinraiFTPD\data\docs へ展開してください。");
+        vm.LocalDocsHintText.Should().NotContain("vX.Y.Z");
+        vm.LocalDocsHintText.Should().NotContain("/docs");
 
         // 非許可ホストの URL は既定 GitHub Pages URL へフォールバック
         vm.OpenOnlineDocsCommand.Execute(null);
         vm.OpenGlossaryDocsCommand.Execute(null);
         vm.OpenLocalDocsCommand.Execute(null);
+        vm.OpenDocsReleasePageCommand.Execute(null);
         openedUrls.Should().Equal(
             "https://momo-i.github.io/JinraiFTPD/",
-            "https://momo-i.github.io/JinraiFTPD/glossary/");
+            "https://momo-i.github.io/JinraiFTPD/glossary/",
+            "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.4.2");
+
+        await vm.CopyDataDirectoryPathCommand.ExecuteAsync(null);
+        copiedText.Should().Be(@"C:\ProgramData\JinraiFTPD\data");
+        vm.DocsActionFeedbackMessage.Should().Be("データフォルダのパスをコピーしました。");
 
         // ローカルマニュアル利用可能時
         available = true;
@@ -293,8 +311,115 @@ public sealed class SystemInfoAndHelpTests
         openedUrls.Clear();
         await vm.LoadSystemInfoCommand.ExecuteAsync(null);
         vm.LocalDocsAvailable.Should().BeTrue();
+        vm.ShowLocalDocsMissingActions.Should().BeFalse();
         vm.OpenLocalDocsCommand.Execute(null);
         openedUrls.Should().Equal("https://127.0.0.1:8443/docs/index.html");
+    }
+
+    /// <summary>
+    /// [UT_DOCS_004_SystemInfoService_BuildsOsNativeDocsInstallDirArchiveNameAndReleaseUrl]
+    /// OS 固有区切りの展開先パス・実バージョン対応 ZIP 名・タグ別リリース URL・無効値フォールバックを検証します。
+    /// </summary>
+    [Theory]
+    [InlineData("1.4.4", "jinraiftpd-docs-v1.4.4.zip", "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.4.4")]
+    [InlineData("v1.4.4", "jinraiftpd-docs-v1.4.4.zip", "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.4.4")]
+    [InlineData("1.4.4+abcdef123", "jinraiftpd-docs-v1.4.4.zip", "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.4.4")]
+    [InlineData("1.4.4-rc.1+meta", "jinraiftpd-docs-v1.4.4.zip", "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.4.4")]
+    [InlineData("", "jinraiftpd-docs-vX.Y.Z.zip", "https://github.com/momo-i/JinraiFTPD/releases")]
+    [InlineData("unknown", "jinraiftpd-docs-vX.Y.Z.zip", "https://github.com/momo-i/JinraiFTPD/releases")]
+    [InlineData("not-a-semver", "jinraiftpd-docs-vX.Y.Z.zip", "https://github.com/momo-i/JinraiFTPD/releases")]
+    public void UT_DOCS_004_SystemInfoService_BuildsOsNativeDocsInstallDirArchiveNameAndReleaseUrl(
+        string hostVersion,
+        string expectedArchive,
+        string expectedReleaseUrl)
+    {
+        (string archive, string releaseUrl) = SystemInfoService.ResolveDocsReleaseMetadata(hostVersion);
+        archive.Should().Be(expectedArchive);
+        releaseUrl.Should().Be(expectedReleaseUrl);
+
+        string dataDir = Path.Combine(Path.GetTempPath(), $"jinrai-sysinfo-dir-{Guid.NewGuid():N}");
+        var runtimeInfo = new ManagementHostRuntimeInfo(
+            ProductName: "JinraiFTPD",
+            HostVersion: hostVersion,
+            DataDirectory: dataDir,
+            ServerStartedAtUtc: DateTimeOffset.UtcNow);
+        SystemInfoResponse info = SystemInfoService.BuildSystemInfo(runtimeInfo, null);
+
+        string expectedInstallDir = Path.Combine(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDir)), "docs");
+        info.LocalDocsInstallDirectory.Should().Be(expectedInstallDir);
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            info.LocalDocsInstallDirectory.Should().NotContain("/");
+        }
+        // 空文字時は BuildSystemInfo が EntryAssembly (dotnet test 環境では testhost) へフォールバックするため非空時のみ検証
+        if (!string.IsNullOrWhiteSpace(hostVersion))
+        {
+            info.LocalDocsArchiveFileName.Should().Be(expectedArchive);
+            info.ReleasePageUrl.Should().Be(expectedReleaseUrl);
+        }
+    }
+
+    /// <summary>
+    /// [UT_DOCS_005_DesktopViewModel_DataFolderOpenSafetyAndRemoteFallback]
+    /// Windows ローカル接続時のデータフォルダ起動・リモート/非 Windows 時の非表示・不正/未存在パスの安全拒否を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DOCS_005_DesktopViewModel_DataFolderOpenSafetyAndRemoteFallback()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"jinrai-open-dir-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var openedFolders = new List<string>();
+            bool isWin = true;
+            var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.NotFound, new { error = "not found" }));
+            var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+            var vm = new MainWindowViewModel(client)
+            {
+                IsWindowsPlatformProvider = () => isWin,
+                OpenLocalFolderAction = path => openedFolders.Add(path),
+            };
+
+            vm.LocalDocsAvailable = false;
+            vm.SystemDataDirectory = tempDir;
+
+            vm.ShowOpenLocalDataFolderButton.Should().BeTrue();
+            vm.CanOpenLocalDataFolder.Should().BeTrue();
+
+            vm.OpenDataDirectoryCommand.Execute(null);
+            openedFolders.Should().Equal(Path.GetFullPath(tempDir));
+            vm.IsDocsActionFeedbackError.Should().BeFalse();
+
+            // パストラバーサルを含むパスは拒否
+            openedFolders.Clear();
+            vm.SystemDataDirectory = Path.Combine(tempDir, "..", "escape");
+            vm.OpenDataDirectoryCommand.Execute(null);
+            openedFolders.Should().BeEmpty();
+            vm.IsDocsActionFeedbackError.Should().BeTrue();
+
+            // 未存在ディレクトリは拒否
+            vm.SystemDataDirectory = Path.Combine(tempDir, "does-not-exist");
+            vm.OpenDataDirectoryCommand.Execute(null);
+            openedFolders.Should().BeEmpty();
+            vm.IsDocsActionFeedbackError.Should().BeTrue();
+
+            // リモート接続時は非表示
+            vm.SystemDataDirectory = tempDir;
+            vm.ConnectedServerUrl = "https://ftp.example.com:8443";
+            vm.ShowOpenLocalDataFolderButton.Should().BeFalse();
+
+            // 非 Windows 環境時はローカル接続でも非表示
+            vm.ConnectedServerUrl = "https://127.0.0.1:8443";
+            isWin = false;
+            vm.ShowOpenLocalDataFolderButton.Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 
     /// <summary>

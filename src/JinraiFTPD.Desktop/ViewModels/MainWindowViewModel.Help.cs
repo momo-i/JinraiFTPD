@@ -108,6 +108,8 @@ public sealed partial class MainWindowViewModel
     private string _systemOsDescription = "-";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOpenLocalDataFolder))]
+    [NotifyPropertyChangedFor(nameof(CanCopyDataDirectoryPath))]
     private string _systemDataDirectory = "-";
 
     [ObservableProperty]
@@ -119,12 +121,16 @@ public sealed partial class MainWindowViewModel
     private const string DefaultOnlineDocsUrl = "https://momo-i.github.io/JinraiFTPD/";
     private const string DefaultGlossaryUrl = "https://momo-i.github.io/JinraiFTPD/glossary/";
     private const string DefaultLocalDocsPath = "/docs/index.html";
+    private const string DefaultDocsArchiveFileName = "jinraiftpd-docs-vX.Y.Z.zip";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLocalDocsMissingActions))]
+    [NotifyPropertyChangedFor(nameof(ShowOpenLocalDataFolderButton))]
+    [NotifyPropertyChangedFor(nameof(CanOpenLocalDataFolder))]
     private bool _localDocsAvailable;
 
     [ObservableProperty]
-    private string _localDocsHintText = "閉域環境では GitHub Releases の jinraiftpd-docs-vX.Y.Z.zip をデータディレクトリの docs フォルダへ展開してください。";
+    private string _localDocsHintText = "ローカルマニュアルの配置状況を確認しています...";
 
     [ObservableProperty]
     private string _onlineDocsUrl = DefaultOnlineDocsUrl;
@@ -133,10 +139,65 @@ public sealed partial class MainWindowViewModel
     private string _glossaryDocsUrl = DefaultGlossaryUrl;
 
     [ObservableProperty]
+    private string _docsReleasePageUrl = UpdateVersionComparer.DefaultReleasesPageUrl;
+
+    [ObservableProperty]
     private string? _localDocsRelativeUrl;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDocsActionFeedback))]
+    private string _docsActionFeedbackMessage = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DocsActionFeedbackBackground))]
+    [NotifyPropertyChangedFor(nameof(DocsActionFeedbackBorder))]
+    [NotifyPropertyChangedFor(nameof(DocsActionFeedbackForeground))]
+    private bool _isDocsActionFeedbackError;
+
+    /// <summary>ローカルマニュアル未配置時の補助アクション行を表示するかどうか。</summary>
+    public bool ShowLocalDocsMissingActions => !LocalDocsAvailable;
+
+    /// <summary>Windows 上でローカルサーバー接続中かどうか。</summary>
+    public bool IsWindowsLocalDocsHost =>
+        (IsWindowsPlatformProvider?.Invoke() ?? OperatingSystem.IsWindows()) && IsLocalServerConnection;
+
+    /// <summary>「データフォルダを開く」ボタンを表示するかどうか（Windows かつローカル接続かつ未配置時）。</summary>
+    public bool ShowOpenLocalDataFolderButton => ShowLocalDocsMissingActions && IsWindowsLocalDocsHost;
+
+    /// <summary>「データフォルダを開く」ボタンが有効かどうか。</summary>
+    public bool CanOpenLocalDataFolder =>
+        ShowOpenLocalDataFolderButton
+        && !string.IsNullOrWhiteSpace(SystemDataDirectory)
+        && SystemDataDirectory != "-";
+
+    /// <summary>「データフォルダパスをコピー」ボタンが有効かどうか。</summary>
+    public bool CanCopyDataDirectoryPath =>
+        !string.IsNullOrWhiteSpace(SystemDataDirectory)
+        && SystemDataDirectory != "-";
+
+    /// <summary>ドキュメント操作フィードバックを表示するかどうか。</summary>
+    public bool HasDocsActionFeedback => !string.IsNullOrWhiteSpace(DocsActionFeedbackMessage);
+
+    /// <summary>ドキュメント操作フィードバックの背景色。</summary>
+    public string DocsActionFeedbackBackground => IsDocsActionFeedbackError ? "#450A0A" : "#062E24";
+
+    /// <summary>ドキュメント操作フィードバックの枠線色。</summary>
+    public string DocsActionFeedbackBorder => IsDocsActionFeedbackError ? "#EF4444" : "#22C55E";
+
+    /// <summary>ドキュメント操作フィードバックの文字色。</summary>
+    public string DocsActionFeedbackForeground => IsDocsActionFeedbackError ? "#FECACA" : "#86EFAC";
 
     /// <summary>外部 URL を開く処理（テスト用に差し替え可能）。</summary>
     public Action<string>? OpenExternalUrl { get; set; }
+
+    /// <summary>Windows 実行環境判定フック（テスト用に差し替え可能）。</summary>
+    public Func<bool>? IsWindowsPlatformProvider { get; set; }
+
+    /// <summary>ディレクトリ存在確認フック（テスト用に差し替え可能）。</summary>
+    public Func<string, bool>? DirectoryExistsProvider { get; set; }
+
+    /// <summary>ローカルデータフォルダ起動フック（テスト用に差し替え可能）。</summary>
+    public Action<string>? OpenLocalFolderAction { get; set; }
 
     /// <summary>スヌーズ期間選択肢（日数と表示ラベル対）です。</summary>
     public sealed record UpdateSnoozeOption(int Days, string Label);
@@ -276,15 +337,31 @@ public sealed partial class MainWindowViewModel
         SystemOsDescription = info.OsDescription;
         SystemDataDirectory = info.DataDirectory;
         SystemServerStartedAtDisplay = FormatUiDateTime(info.ServerStartedAtUtc, "yyyy/MM/dd HH:mm:ss");
+        DocsActionFeedbackMessage = string.Empty;
+        IsDocsActionFeedbackError = false;
         OnlineDocsUrl = IsAllowedOnlineDocsUrl(info.OnlineDocsUrl) ? info.OnlineDocsUrl : DefaultOnlineDocsUrl;
         GlossaryDocsUrl = IsAllowedOnlineDocsUrl(info.GlossaryUrl) ? info.GlossaryUrl : DefaultGlossaryUrl;
+        DocsReleasePageUrl = UpdateVersionComparer.SanitizeReleaseUrl(info.ReleasePageUrl);
         LocalDocsAvailable = info.LocalDocsAvailable;
         LocalDocsRelativeUrl = info.LocalDocsAvailable ? (info.LocalDocsUrl ?? DefaultLocalDocsPath) : null;
-        LocalDocsHintText = info.LocalDocsAvailable
-            ? (string.IsNullOrWhiteSpace(info.LocalDocsPath)
+        if (info.LocalDocsAvailable)
+        {
+            LocalDocsHintText = string.IsNullOrWhiteSpace(info.LocalDocsPath)
                 ? "ローカルマニュアルを利用できます。"
-                : $"ローカルマニュアルを検出しました: {info.LocalDocsPath}")
-            : $"ローカルマニュアルは未配置です。jinraiftpd-docs-vX.Y.Z.zip を {info.DataDirectory}/docs へ展開してください。";
+                : $"ローカルマニュアルを検出しました: {info.LocalDocsPath}";
+        }
+        else
+        {
+            string archiveName = string.IsNullOrWhiteSpace(info.LocalDocsArchiveFileName)
+                ? DefaultDocsArchiveFileName
+                : info.LocalDocsArchiveFileName;
+            string installDir = !string.IsNullOrWhiteSpace(info.LocalDocsInstallDirectory)
+                ? info.LocalDocsInstallDirectory
+                : (!string.IsNullOrWhiteSpace(info.DataDirectory)
+                    ? Path.Combine(Path.TrimEndingDirectorySeparator(info.DataDirectory), "docs")
+                    : "<データディレクトリ>");
+            LocalDocsHintText = $"ローカルマニュアルは未配置です。{archiveName} を {installDir} へ展開してください。";
+        }
         await LoadUpdateStatusAsync(ct);
         OperationFeedback = "システム・バージョン情報を更新しました。";
     });
@@ -821,6 +898,138 @@ public sealed partial class MainWindowViewModel
             var combined = new Uri(baseUri, relative);
             OpenUrlSafely(combined.AbsoluteUri);
         }
+    }
+
+    /// <summary>
+    /// [OpenDocsReleasePage] 稼働バージョンに対応する GitHub Releases ページを既定ブラウザで安全に開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenDocsReleasePage()
+        => OpenUrlSafely(UpdateVersionComparer.SanitizeReleaseUrl(DocsReleasePageUrl));
+
+    /// <summary>
+    /// [OpenDataDirectory] Windows かつローカルサーバー接続時にデータフォルダをエクスプローラーで安全に開きます。
+    /// </summary>
+    [RelayCommand]
+    public void OpenDataDirectory()
+    {
+        if (!IsWindowsLocalDocsHost)
+        {
+            return;
+        }
+
+        Func<string, bool> exists = DirectoryExistsProvider ?? Directory.Exists;
+        if (!TryValidateLocalFolderPath(SystemDataDirectory, exists, out string safePath, out string errorMessage))
+        {
+            IsDocsActionFeedbackError = true;
+            DocsActionFeedbackMessage = errorMessage;
+            OperationFeedback = errorMessage;
+            return;
+        }
+
+        try
+        {
+            if (OpenLocalFolderAction is not null)
+            {
+                OpenLocalFolderAction(safePath);
+            }
+            else
+            {
+                var psi = new ProcessStartInfo("explorer.exe")
+                {
+                    UseShellExecute = false,
+                };
+                psi.ArgumentList.Add(safePath);
+                Process.Start(psi);
+            }
+
+            IsDocsActionFeedbackError = false;
+            DocsActionFeedbackMessage = $"データフォルダを開きました: {safePath}";
+            OperationFeedback = DocsActionFeedbackMessage;
+        }
+        catch (Exception ex)
+        {
+            IsDocsActionFeedbackError = true;
+            DocsActionFeedbackMessage = $"データフォルダを開けませんでした: {ex.Message}";
+            OperationFeedback = DocsActionFeedbackMessage;
+        }
+    }
+
+    /// <summary>
+    /// [CopyDataDirectoryPathAsync] サーバーのデータフォルダパスをクリップボードへコピーし通知します。
+    /// </summary>
+    [RelayCommand]
+    public async Task CopyDataDirectoryPathAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SystemDataDirectory) || SystemDataDirectory == "-")
+        {
+            IsDocsActionFeedbackError = true;
+            DocsActionFeedbackMessage = "データフォルダのパスを取得できませんでした。";
+            OperationFeedback = DocsActionFeedbackMessage;
+            return;
+        }
+
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(SystemDataDirectory);
+        }
+
+        IsDocsActionFeedbackError = false;
+        DocsActionFeedbackMessage = "データフォルダのパスをコピーしました。";
+        OperationFeedback = DocsActionFeedbackMessage;
+    }
+
+    /// <summary>
+    /// [TryValidateLocalFolderPath] エクスプローラーで開くローカルフォルダパスに不正な制御文字・トラバーサルがなく実在するかを検証します。
+    /// </summary>
+    /// <param name="rawPath">検証対象のフォルダパス。</param>
+    /// <param name="directoryExists">存在確認デリゲート。</param>
+    /// <param name="fullPath">正規化済みの絶対パス。</param>
+    /// <param name="errorMessage">不正時の日本語エラーメッセージ。</param>
+    /// <returns>安全かつ実在するフォルダパスの場合は <see langword="true"/>。</returns>
+    public static bool TryValidateLocalFolderPath(
+        string? rawPath,
+        Func<string, bool> directoryExists,
+        out string fullPath,
+        out string errorMessage)
+    {
+        fullPath = string.Empty;
+        errorMessage = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(rawPath) || rawPath.Trim() == "-")
+        {
+            errorMessage = "データフォルダのパスが取得できていません。";
+            return false;
+        }
+
+        string trimmed = rawPath.Trim();
+        if (trimmed.Any(char.IsControl)
+            || trimmed.Contains("..", StringComparison.Ordinal)
+            || !Path.IsPathFullyQualified(trimmed))
+        {
+            errorMessage = "データフォルダのパス形式が不正なため起動を中止しました。";
+            return false;
+        }
+
+        string normalized;
+        try
+        {
+            normalized = Path.GetFullPath(trimmed);
+        }
+        catch (Exception)
+        {
+            errorMessage = "データフォルダのパスを正規化できませんでした。";
+            return false;
+        }
+
+        if (!directoryExists(normalized))
+        {
+            errorMessage = $"指定されたデータフォルダが存在しません: {normalized}";
+            return false;
+        }
+
+        fullPath = normalized;
+        return true;
     }
 
     /// <summary>

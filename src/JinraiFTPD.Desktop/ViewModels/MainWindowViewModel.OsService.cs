@@ -3,7 +3,7 @@
 // 機能概要   : Desktop ダッシュボードの「OS サービス管理」パネル状態・コマンドおよび昇格操作制御
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-26
 // ============================================================================
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -326,6 +326,9 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(CanUninstallOsService));
         OnPropertyChanged(nameof(CanStartOsService));
         OnPropertyChanged(nameof(CanStopOsService));
+        OnPropertyChanged(nameof(IsWindowsLocalDocsHost));
+        OnPropertyChanged(nameof(ShowOpenLocalDataFolderButton));
+        OnPropertyChanged(nameof(CanOpenLocalDataFolder));
     }
 
     private static bool IsLocalhostServerUrl(string? serverUrl)

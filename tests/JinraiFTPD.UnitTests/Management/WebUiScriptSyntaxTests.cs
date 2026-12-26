@@ -1524,12 +1524,31 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain("id=\"btn-docs-glossary\"");
         html.Should().Contain("id=\"btn-docs-local\"");
         html.Should().Contain("id=\"docs-local-hint\"");
+        html.Should().Contain("id=\"docs-missing-actions\"");
+        html.Should().Contain("id=\"btn-docs-release\"");
+        html.Should().Contain("id=\"btn-docs-copy-datadir\"");
+        html.Should().Contain("id=\"docs-action-feedback\"");
+        html.Should().NotContain("jinraiftpd-docs-vX.Y.Z.zip");
         html.Should().NotContain("btn-docs-online\" onclick=");
         html.Should().NotContain("btn-docs-glossary\" onclick=");
         html.Should().NotContain("btn-docs-local\" onclick=");
+        html.Should().NotContain("btn-docs-release\" onclick=");
+        html.Should().NotContain("btn-docs-copy-datadir\" onclick=");
         html.Should().NotContain("onclick=\"openOnlineDocs");
         html.Should().NotContain("onclick=\"openGlossaryDocs");
         html.Should().NotContain("onclick=\"openLocalDocs");
+        html.Should().NotContain("onclick=\"openDocsReleasePage");
+        html.Should().NotContain("onclick=\"copyDataDirectoryPath");
+
+        string maintenanceJs = File.ReadAllText(
+            Path.Combine(WebUiTestAssetLoader.FindWebRootDirectory(), "js", "maintenance.js"),
+            Encoding.UTF8);
+        maintenanceJs.Should().NotContain("${dataDir}/docs");
+        maintenanceJs.Should().Contain("function isSafeReleasePageUrl(");
+        maintenanceJs.Should().Contain("function openDocsReleasePage(");
+        maintenanceJs.Should().Contain("function copyDataDirectoryPath(");
+        maintenanceJs.Should().Contain("d.localDocsArchiveFileName");
+        maintenanceJs.Should().Contain("d.localDocsInstallDirectory");
 
         allJs.Should().Contain("function isSafeOnlineDocsUrl(");
         allJs.Should().Contain("function openOnlineDocs(");
@@ -1538,6 +1557,8 @@ public sealed class WebUiScriptSyntaxTests
         allJs.Should().Contain("document.getElementById('btn-docs-online')");
         allJs.Should().Contain("document.getElementById('btn-docs-glossary')");
         allJs.Should().Contain("document.getElementById('btn-docs-local')");
+        allJs.Should().Contain("document.getElementById('btn-docs-release')");
+        allJs.Should().Contain("document.getElementById('btn-docs-copy-datadir')");
     }
 
     /// <summary>

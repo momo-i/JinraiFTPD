@@ -151,4 +151,9 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .help-docs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .help-docs-actions button { margin: 0; }
 .help-docs-hint { margin: 10px 0 0 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.help-docs-missing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.help-docs-missing-actions button { margin: 0; }
+.help-docs-feedback { margin-top: 8px; padding: 8px 12px; border-radius: 6px; font-size: 12px; line-height: 1.4; border: 1px solid var(--border); overflow-wrap: anywhere; }
+.help-docs-feedback.is-success { border-color: #22c55e; background: rgba(6,78,59,0.28); color: #86efac; }
+.help-docs-feedback.is-error { border-color: #ef4444; background: rgba(127,29,29,0.28); color: #fecaca; }
 
