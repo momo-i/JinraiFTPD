@@ -19,6 +19,7 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 | [モジュール管理](screens/modules.md) | ClamAV スキャン、S3 ストレージ、LDAP 認証、カスタム Webhook 通知 |
 | [ヘルプ・アップデート](screens/help-and-updates.md) | バージョン情報、CLI コマンド、アップデート確認、オフラインマニュアル配置 |
 | [SFTP 接続ガイド](sftp.md) | SFTP v3 セキュリティ仕様、SSH ホスト鍵・公開鍵認証、クライアント接続例 |
+| [アクセス制御高度化](access-control.md) | IPv4/IPv6 CIDR 統合ルール、接続許可時間帯、同時接続上限、有効期限通知 |
 | [監視・ログ連携](observability.md) | SIEM & ログ転送 (Syslog / HTTP / Windows イベントログ) および Prometheus / Zabbix 連携 |
 | [用語集](glossary.md) | JinraiFTPD の統一用語および表記ルール |
 
