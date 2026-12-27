@@ -3,7 +3,7 @@
 ; 機能概要   : JinraiFTPD Windows x64 用 Inno Setup 6 インストーラースクリプト
 ; 作成者     : momo-i
 ; 作成日     : 2026-12-14
-; 更新日     : 2026-12-21
+; 更新日     : 2026-12-27
 ; ============================================================================
 
 #ifndef AppVersion
@@ -43,6 +43,7 @@ LicenseFile=..\LICENSE.txt
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+UsePreviousLanguage=yes
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 RestartApplications=no
@@ -58,8 +59,8 @@ japanese.CompDesktopDesc=JinraiFTPD デスクトップ管理アプリ(JinraiFTPD
 english.CompDesktopDesc=JinraiFTPD Desktop Management App (JinraiFTPD.Desktop)
 japanese.TaskRegisterService=Windows サービスとして登録する
 english.TaskRegisterService=Register as a Windows Service
-japanese.TaskAutoStartService=Windows 起動時にサービスを自動起動し、インストール直後に開始する
-english.TaskAutoStartService=Auto-start service on Windows boot and start immediately after installation
+japanese.TaskAutoStartService=Windows 起動時にサービスを自動起動する
+english.TaskAutoStartService=Auto-start service on Windows boot
 japanese.TaskAllowFirewall=Windows ファイアウォールで FTPS ポートを許可する
 english.TaskAllowFirewall=Allow configured FTPS ports in Windows Firewall
 japanese.TaskCreateDesktopIcon=デスクトップに管理アプリのショートカットを作成する
@@ -86,10 +87,28 @@ japanese.PortLabelMgmt=管理 Web UI ポート(既定: 8443):
 english.PortLabelMgmt=Management Web UI Port (default: 8443):
 japanese.PortLabelPasv=PASV ポート範囲(既定: 50000-50100):
 english.PortLabelPasv=PASV Port Range (default: 50000-50100):
-japanese.LaunchWebUiDesc=ブラウザで Web 管理 UI を開く
-english.LaunchWebUiDesc=Open Web Management UI in browser
-japanese.StartExistingServiceDesc=JinraiFTPD サービスを開始する
-english.StartExistingServiceDesc=Start JinraiFTPD service
+japanese.DataDirPageTitle=データフォルダの選択
+english.DataDirPageTitle=Select Data Directory
+japanese.DataDirPageSubtitle=JinraiFTPD のデータ保存先フォルダを指定します。
+english.DataDirPageSubtitle=Specify the folder where JinraiFTPD operational data will be stored.
+japanese.DataDirPageDesc=データベース・TLS 証明書・監査ログ・バックアップ・ローカルマニュアル等の運用データが保存されます。通常は既定値のまま「次へ」をクリックしてください。
+english.DataDirPageDesc=Database, TLS certificates, audit logs, backups, and offline manuals are stored here. Keep the default value unless you need a custom location.
+japanese.DataDirLabel=データフォルダ:
+english.DataDirLabel=Data directory:
+japanese.DataDirErrEmpty=データフォルダのパスを入力してください。
+english.DataDirErrEmpty=Please enter a path for the data directory.
+japanese.DataDirErrInvalid=有効な絶対パスを指定してください。使用できない文字や相対指定 (..) は含められません。
+english.DataDirErrInvalid=Please specify a valid absolute path without invalid characters or relative segments (..).
+japanese.DataDirErrDriveRoot=ドライブ直下 (例: C:\) は指定できません。専用のサブフォルダを指定してください。
+english.DataDirErrDriveRoot=A drive root (e.g., C:\) cannot be used. Please choose a dedicated subfolder.
+japanese.DataDirErrConflictApp=インストール先フォルダと同一または親子関係にあるフォルダは指定できません。
+english.DataDirErrConflictApp=The data directory cannot be the same as, inside, or a parent of the installation directory.
+japanese.DataDirErrSystemDir=Windows システムフォルダ配下は指定できません。
+english.DataDirErrSystemDir=The data directory cannot be placed under the Windows system directory.
+japanese.LaunchWebUiDesc=Web UI を起動する
+english.LaunchWebUiDesc=Launch Web UI
+japanese.StartServiceDesc=JinraiFTPD サービスを開始する
+english.StartServiceDesc=Start JinraiFTPD Service
 japanese.LaunchDesktopDesc=デスクトップ管理アプリを起動する
 english.LaunchDesktopDesc=Launch Desktop Management App
 
@@ -109,9 +128,12 @@ Name: "firewall"; Description: "{cm:TaskAllowFirewall}"; Components: server; Fla
 Name: "desktopicon"; Description: "{cm:TaskCreateDesktopIcon}"; Components: desktop; Flags: unchecked
 
 [Dirs]
-Name: "{commonappdata}\JinraiFTPD"; Flags: uninsneveruninstall
-Name: "{commonappdata}\JinraiFTPD\data"; Flags: uninsneveruninstall
-Name: "{commonappdata}\JinraiFTPD\logs"; Flags: uninsneveruninstall
+Name: "{code:GetDataDir}"; Flags: uninsneveruninstall
+Name: "{code:GetLogDir}"; Flags: uninsneveruninstall
+
+[Registry]
+Root: HKLM; Subkey: "SOFTWARE\JinraiFTPD"; ValueType: string; ValueName: "DataDirectory"; ValueData: "{code:GetDataDir}"
+Root: HKLM; Subkey: "SOFTWARE\JinraiFTPD"; ValueType: string; ValueName: "LogDirectory"; ValueData: "{code:GetLogDir}"
 
 [Files]
 Source: "{#ServerSourceDir}\JinraiFTPD.Host.exe"; DestDir: "{app}"; Components: server; Flags: ignoreversion
@@ -132,17 +154,16 @@ Name: "{group}\{cm:UninstallProgram,JinraiFTPD}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\JinraiFTPD Management Console"; Filename: "{app}\JinraiFTPD.Desktop.exe"; Components: desktop; Tasks: desktopicon; Check: ShouldCreateDesktopShortcut
 
 [Run]
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "setup --non-interactive --ftp-port {code:GetFtpPort} --ftps-port {code:GetFtpsPort} --mgmt-port {code:GetMgmtPort} --pasv-min {code:GetPasvMinPort} --pasv-max {code:GetPasvMaxPort} --data-dir ""{commonappdata}\JinraiFTPD\data"""; Check: ShouldRunInitialSetup; StatusMsg: "{cm:SavingConfigStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode auto --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service\autostart; Check: ShouldInstallNewServiceAuto; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Tasks: service\autostart; Check: ShouldInstallNewServiceAuto; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode manual --data-dir ""{commonappdata}\JinraiFTPD\data"" --log-dir ""{commonappdata}\JinraiFTPD\logs"""; Tasks: service and not service\autostart; Check: ShouldInstallNewServiceManual; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Check: ShouldRestartExistingService; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "setup --non-interactive --ftp-port {code:GetFtpPort} --ftps-port {code:GetFtpsPort} --mgmt-port {code:GetMgmtPort} --pasv-min {code:GetPasvMinPort} --pasv-max {code:GetPasvMaxPort} --data-dir ""{code:GetDataDir}"""; Check: ShouldRunInitialSetup; StatusMsg: "{cm:SavingConfigStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode auto --data-dir ""{code:GetDataDir}"" --log-dir ""{code:GetLogDir}"""; Tasks: service\autostart; Check: ShouldInstallNewServiceAuto; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service install --start-mode manual --data-dir ""{code:GetDataDir}"" --log-dir ""{code:GetLogDir}"""; Tasks: service and not service\autostart; Check: ShouldInstallNewServiceManual; StatusMsg: "{cm:InstallingServiceStatus}"; Flags: runhidden waituntilterminated
+Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Check: ShouldStartServiceSilently; StatusMsg: "{cm:StartingServiceStatus}"; Flags: runhidden waituntilterminated skipifnotsilent
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Control"""; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Control"" dir=in action=allow protocol=TCP localport={code:GetFirewallControlPorts}"; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JinraiFTPD FTPS Passive"""; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JinraiFTPD FTPS Passive"" dir=in action=allow protocol=TCP localport={code:GetFirewallPasvRange}"; Tasks: firewall; Check: ShouldConfigureFirewall; Flags: runhidden waituntilterminated
-Filename: "{code:GetWebUiUrl}"; Description: "{cm:LaunchWebUiDesc}"; Check: ShouldShowOpenWebUi; Flags: postinstall shellexec skipifsilent
-Filename: "{app}\JinraiFTPD.Host.exe"; Parameters: "service start"; Description: "{cm:StartExistingServiceDesc}"; Check: IsExistingServiceStopped; Flags: postinstall unchecked skipifsilent runhidden runascurrentuser waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetSafeStartServicePsArgs}"; Description: "{cm:StartServiceDesc}"; Check: IsServiceAvailableForFinishPage; Flags: postinstall skipifsilent runhidden runascurrentuser waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetWaitAndOpenWebUiPsArgs}"; Description: "{cm:LaunchWebUiDesc}"; Check: IsServiceAvailableForFinishPage; Flags: postinstall skipifsilent runhidden nowait runasoriginaluser
 Filename: "{app}\JinraiFTPD.Desktop.exe"; Description: "{cm:LaunchDesktopDesc}"; Components: desktop; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
@@ -178,6 +199,13 @@ type
 
 var
   PortConfigPage: TInputQueryWizardPage;
+  DataDirPage: TInputDirWizardPage;
+  SelectedDataDir: string;
+  SelectedLogDir: string;
+  CachedUninstallDataDir: string;
+  StartServiceRunIndex: Integer;
+  LaunchWebUiRunIndex: Integer;
+  LastStartServiceChecked: Boolean;
   ExistingServerConfigFound: Boolean;
   CachedIsExistingInstall: Boolean;
   CachedHasExistingService: Boolean;
@@ -398,13 +426,354 @@ begin
   end;
 end;
 
+function ExtractCliOptionPath(const CmdLine, OptionName: string): string;
+var
+  LowerCmd: string;
+  LowerOpt: string;
+  OptPos: Integer;
+  ValStart: Integer;
+  ValEnd: Integer;
+  QuoteChar: Char;
+begin
+  Result := '';
+  LowerCmd := Lowercase(CmdLine);
+  LowerOpt := Lowercase(OptionName);
+  OptPos := Pos(LowerOpt, LowerCmd);
+  if OptPos <= 0 then
+    Exit;
+
+  ValStart := OptPos + Length(LowerOpt);
+  while (ValStart <= Length(CmdLine)) and ((CmdLine[ValStart] = ' ') or (CmdLine[ValStart] = #9) or (CmdLine[ValStart] = '=')) do
+    ValStart := ValStart + 1;
+
+  if ValStart > Length(CmdLine) then
+    Exit;
+
+  if CmdLine[ValStart] = '"' then
+  begin
+    QuoteChar := '"';
+    ValStart := ValStart + 1;
+    ValEnd := ValStart;
+    while (ValEnd <= Length(CmdLine)) and (CmdLine[ValEnd] <> QuoteChar) do
+      ValEnd := ValEnd + 1;
+  end
+  else
+  begin
+    ValEnd := ValStart;
+    while (ValEnd <= Length(CmdLine)) and (CmdLine[ValEnd] <> ' ') and (CmdLine[ValEnd] <> #9) do
+      ValEnd := ValEnd + 1;
+  end;
+
+  if ValEnd > ValStart then
+    Result := RemoveBackslashUnlessRoot(Trim(Copy(CmdLine, ValStart, ValEnd - ValStart)));
+end;
+
+function GetExistingServiceImagePath: string;
+var
+  ImgPath: string;
+begin
+  Result := '';
+  if RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\JinraiFTPD', 'ImagePath', ImgPath) then
+    Result := Trim(ImgPath);
+end;
+
+function TryReadDataDirFromAppSettings(const AppDir: string): string;
+var
+  CfgPath: string;
+  RawAnsi: AnsiString;
+  TextStr: string;
+  TextLower: string;
+  KeyPos: Integer;
+  QuotePos: Integer;
+  EndPos: Integer;
+  RawVal: string;
+  EqPos: Integer;
+  SemiPos: Integer;
+begin
+  Result := '';
+  if AppDir = '' then
+    Exit;
+
+  CfgPath := AddBackslash(AppDir) + 'appsettings.json';
+  if not FileExists(CfgPath) then
+    Exit;
+  if not LoadStringFromFile(CfgPath, RawAnsi) then
+    Exit;
+
+  TextStr := String(RawAnsi);
+  TextLower := Lowercase(TextStr);
+
+  // 1) Explicit DataDirectory key
+  KeyPos := Pos('"datadirectory"', TextLower);
+  if KeyPos > 0 then
+  begin
+    QuotePos := Pos(':', Copy(TextStr, KeyPos, Length(TextStr) - KeyPos + 1));
+    if QuotePos > 0 then
+    begin
+      QuotePos := KeyPos + QuotePos;
+      while (QuotePos <= Length(TextStr)) and (TextStr[QuotePos] <> '"') do
+        QuotePos := QuotePos + 1;
+      if QuotePos < Length(TextStr) then
+      begin
+        QuotePos := QuotePos + 1;
+        EndPos := QuotePos;
+        while (EndPos <= Length(TextStr)) and (TextStr[EndPos] <> '"') do
+          EndPos := EndPos + 1;
+        RawVal := Copy(TextStr, QuotePos, EndPos - QuotePos);
+        StringChangeEx(RawVal, '\\', '\', True);
+        RawVal := Trim(RawVal);
+        if (Length(RawVal) >= 3) and (RawVal[2] = ':') then
+        begin
+          Result := RemoveBackslashUnlessRoot(RawVal);
+          Exit;
+        end;
+      end;
+    end;
+  end;
+
+  // 2) Absolute SQLite Data Source path
+  KeyPos := Pos('data source=', TextLower);
+  if KeyPos > 0 then
+  begin
+    EqPos := KeyPos + Length('data source=');
+    SemiPos := Pos(';', Copy(TextStr, EqPos, Length(TextStr) - EqPos + 1));
+    if SemiPos > 0 then
+      RawVal := Copy(TextStr, EqPos, SemiPos - 1)
+    else
+      RawVal := Copy(TextStr, EqPos, Length(TextStr) - EqPos + 1);
+    EndPos := Pos('"', RawVal);
+    if EndPos > 0 then
+      RawVal := Copy(RawVal, 1, EndPos - 1);
+    StringChangeEx(RawVal, '\\', '\', True);
+    RawVal := Trim(RawVal);
+    if (Length(RawVal) >= 3) and (RawVal[2] = ':') then
+    begin
+      Result := RemoveBackslashUnlessRoot(ExtractFileDir(RawVal));
+    end;
+  end;
+end;
+
+function ResolveExistingDataDirectory: string;
+var
+  RegVal: string;
+  ImgPath: string;
+  Extracted: string;
+begin
+  Result := '';
+
+  // Priority 1: Registry saved DataDirectory
+  if RegQueryStringValue(HKLM, 'SOFTWARE\JinraiFTPD', 'DataDirectory', RegVal) then
+  begin
+    RegVal := RemoveBackslashUnlessRoot(Trim(RegVal));
+    if RegVal <> '' then
+    begin
+      Result := RegVal;
+      Exit;
+    end;
+  end;
+
+  if RegQueryStringValue(
+    HKLM,
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7D5A8E2-6C4E-4B1B-9F2D-8A3F1C5E7D90}_is1',
+    'JinraiDataDirectory',
+    RegVal) then
+  begin
+    RegVal := RemoveBackslashUnlessRoot(Trim(RegVal));
+    if RegVal <> '' then
+    begin
+      Result := RegVal;
+      Exit;
+    end;
+  end;
+
+  // Priority 2: Existing Windows Service ImagePath (--data-dir)
+  ImgPath := GetExistingServiceImagePath;
+  if ImgPath <> '' then
+  begin
+    Extracted := ExtractCliOptionPath(ImgPath, '--data-dir');
+    if Extracted <> '' then
+    begin
+      Result := Extracted;
+      Exit;
+    end;
+  end;
+
+  // Priority 2b: Existing appsettings.json in install directory
+  Extracted := TryReadDataDirFromAppSettings(ExpandConstant('{autopf}\JinraiFTPD'));
+  if Extracted <> '' then
+  begin
+    Result := Extracted;
+    Exit;
+  end;
+
+  // Priority 3: Default ProgramData path
+  Result := RemoveBackslashUnlessRoot(ExpandConstant('{commonappdata}\JinraiFTPD\data'));
+end;
+
+function DeriveLogDirectory(const DataDir: string): string;
+var
+  RegLog: string;
+  ImgPath: string;
+  Extracted: string;
+  DefaultData: string;
+  NormData: string;
+  LeafName: string;
+  ParentDir: string;
+begin
+  if RegQueryStringValue(HKLM, 'SOFTWARE\JinraiFTPD', 'LogDirectory', RegLog) then
+  begin
+    RegLog := RemoveBackslashUnlessRoot(Trim(RegLog));
+    if RegLog <> '' then
+    begin
+      Result := RegLog;
+      Exit;
+    end;
+  end;
+
+  ImgPath := GetExistingServiceImagePath;
+  if ImgPath <> '' then
+  begin
+    Extracted := ExtractCliOptionPath(ImgPath, '--log-dir');
+    if Extracted <> '' then
+    begin
+      Result := Extracted;
+      Exit;
+    end;
+  end;
+
+  NormData := RemoveBackslashUnlessRoot(Trim(DataDir));
+  DefaultData := RemoveBackslashUnlessRoot(ExpandConstant('{commonappdata}\JinraiFTPD\data'));
+  if CompareText(NormData, DefaultData) = 0 then
+  begin
+    Result := RemoveBackslashUnlessRoot(ExpandConstant('{commonappdata}\JinraiFTPD\logs'));
+    Exit;
+  end;
+
+  LeafName := Lowercase(ExtractFileName(NormData));
+  ParentDir := RemoveBackslashUnlessRoot(ExtractFileDir(NormData));
+  if (LeafName = 'data') and (ParentDir <> '') then
+    Result := AddBackslash(ParentDir) + 'logs'
+  else
+    Result := AddBackslash(NormData) + 'logs';
+end;
+
+function IsSubOrEqualPath(const Candidate, BaseDir: string): Boolean;
+var
+  C, B: string;
+begin
+  Result := False;
+  if (Trim(Candidate) = '') or (Trim(BaseDir) = '') then
+    Exit;
+
+  C := Lowercase(AddBackslash(RemoveBackslashUnlessRoot(Trim(Candidate))));
+  B := Lowercase(AddBackslash(RemoveBackslashUnlessRoot(Trim(BaseDir))));
+  Result := (Pos(B, C) = 1);
+end;
+
+function HasInvalidPathChars(const RawPath: string): Boolean;
+var
+  I: Integer;
+  Ch: Char;
+  StartIdx: Integer;
+begin
+  Result := False;
+  StartIdx := 1;
+  if (Length(RawPath) >= 2) and (RawPath[2] = ':') then
+    StartIdx := 3;
+
+  for I := StartIdx to Length(RawPath) do
+  begin
+    Ch := RawPath[I];
+    if (Ch = '*') or (Ch = '?') or (Ch = '"') or (Ch = '<') or (Ch = '>') or (Ch = '|') or (Ch = ':') or (Ord(Ch) < 32) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function ValidateDataDirectoryPath(const RawPath, AppDir: string; var ErrorMsg: string): Boolean;
+var
+  P: string;
+  CheckNorm: string;
+  WinDir: string;
+begin
+  Result := False;
+  ErrorMsg := '';
+  P := Trim(RawPath);
+  if P = '' then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrEmpty}');
+    Exit;
+  end;
+
+  StringChangeEx(P, '/', '\', True);
+  if HasInvalidPathChars(P) then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrInvalid}');
+    Exit;
+  end;
+
+  if (Pos('\..\', P) > 0) or (Copy(P, Length(P) - 2, 3) = '\..') or (P = '..') then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrInvalid}');
+    Exit;
+  end;
+
+  // Require absolute drive path (X:\...) or UNC path (\\server\share...)
+  if not (((Length(P) >= 3) and (((P[1] >= 'A') and (P[1] <= 'Z')) or ((P[1] >= 'a') and (P[1] <= 'z'))) and (P[2] = ':') and (P[3] = '\')) or
+          ((Length(P) >= 5) and (P[1] = '\') and (P[2] = '\'))) then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrInvalid}');
+    Exit;
+  end;
+
+  P := RemoveBackslashUnlessRoot(P);
+  // Reject drive root (e.g., C:\)
+  if (Length(P) <= 3) and (Length(P) >= 2) and (P[2] = ':') then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrDriveRoot}');
+    Exit;
+  end;
+
+  CheckNorm := Lowercase(AddBackslash(P));
+  if (AppDir <> '') and (IsSubOrEqualPath(P, AppDir) or IsSubOrEqualPath(AppDir, P)) then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrConflictApp}');
+    Exit;
+  end;
+
+  WinDir := ExpandConstant('{win}');
+  if (WinDir <> '') and IsSubOrEqualPath(CheckNorm, WinDir) then
+  begin
+    ErrorMsg := ExpandConstant('{cm:DataDirErrSystemDir}');
+    Exit;
+  end;
+
+  Result := True;
+end;
+
+function GetDataDir(Param: string): string;
+begin
+  if Trim(SelectedDataDir) = '' then
+    SelectedDataDir := RemoveBackslashUnlessRoot(ExpandConstant('{commonappdata}\JinraiFTPD\data'));
+  Result := SelectedDataDir;
+end;
+
+function GetLogDir(Param: string): string;
+begin
+  if Trim(SelectedLogDir) = '' then
+    SelectedLogDir := DeriveLogDirectory(GetDataDir(''));
+  Result := SelectedLogDir;
+end;
+
 function ReadManagementPortFromServerConfig: Integer;
 var
   CfgPath: string;
   RawAnsi: AnsiString;
 begin
   Result := 8443;
-  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  CfgPath := AddBackslash(GetDataDir('')) + 'server-config.json';
   if not FileExists(CfgPath) then
     Exit;
   if not LoadStringFromFile(CfgPath, RawAnsi) then
@@ -420,7 +789,7 @@ var
   TextLower: string;
   FtpP, FtpsP, MgmtP, PasvMinP, PasvMaxP: Integer;
 begin
-  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  CfgPath := AddBackslash(GetDataDir('')) + 'server-config.json';
   if not FileExists(CfgPath) then
     Exit;
   if not LoadStringFromFile(CfgPath, RawAnsi) then
@@ -631,10 +1000,28 @@ end;
 function InitializeSetup(): Boolean;
 var
   Msg: string;
+  CliDataDir: string;
+  ErrMsg: string;
 begin
   Result := True;
   CachedInstalledVersion := GetInstalledVersion;
   CachedVersionCompareResult := CompareInstallVersions('{#AppVersion}', CachedInstalledVersion);
+  CachedIsExistingInstall := DetectExistingInstall;
+  SelectedDataDir := ResolveExistingDataDirectory;
+  CliDataDir := Trim(ExpandConstant('{param:DATADIR|}'));
+  if (not CachedIsExistingInstall) and (CliDataDir <> '') then
+  begin
+    if ValidateDataDirectoryPath(CliDataDir, ExpandConstant('{autopf}\JinraiFTPD'), ErrMsg) then
+      SelectedDataDir := RemoveBackslashUnlessRoot(CliDataDir)
+    else
+    begin
+      if not WizardSilent then
+        MsgBox(ErrMsg, mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
+  SelectedLogDir := DeriveLogDirectory(SelectedDataDir);
 
   if CachedVersionCompareResult = VER_CMP_DOWNGRADE then
   begin
@@ -711,11 +1098,19 @@ begin
   SelectedMgmtPort := 8443;
   SelectedPasvMin := 50000;
   SelectedPasvMax := 50100;
+  StartServiceRunIndex := -1;
+  LaunchWebUiRunIndex := -1;
+  LastStartServiceChecked := True;
   ServiceWasRunningBeforeInstall := False;
   FinishedLabelBaseCaption := '';
   FinishedLabelBaseCaptured := False;
 
-  CfgPath := ExpandConstant('{commonappdata}\JinraiFTPD\data\server-config.json');
+  if Trim(SelectedDataDir) = '' then
+    SelectedDataDir := ResolveExistingDataDirectory;
+  if Trim(SelectedLogDir) = '' then
+    SelectedLogDir := DeriveLogDirectory(SelectedDataDir);
+
+  CfgPath := AddBackslash(SelectedDataDir) + 'server-config.json';
   ExistingServerConfigFound := FileExists(CfgPath);
   if ExistingServerConfigFound then
   begin
@@ -732,6 +1127,16 @@ begin
     CachedHasExistingFirewall := False;
   CachedHasExistingShortcut := DetectExistingShortcut;
   CachedIsExistingInstall := DetectExistingInstall;
+
+  DataDirPage := CreateInputDirPage(
+    wpSelectDir,
+    ExpandConstant('{cm:DataDirPageTitle}'),
+    ExpandConstant('{cm:DataDirPageSubtitle}'),
+    ExpandConstant('{cm:DataDirPageDesc}'),
+    False,
+    '');
+  DataDirPage.Add(ExpandConstant('{cm:DataDirLabel}'));
+  DataDirPage.Values[0] := SelectedDataDir;
 
   PortConfigPage := CreateInputQueryPage(
     wpSelectComponents,
@@ -828,6 +1233,12 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
+  if (DataDirPage <> nil) and (PageID = DataDirPage.ID) and IsExistingInstall then
+  begin
+    Result := True;
+    Exit;
+  end;
+
   if (PortConfigPage <> nil) and (PageID = PortConfigPage.ID) and ExistingServerConfigFound then
   begin
     Result := True;
@@ -840,6 +1251,51 @@ begin
   end;
 end;
 
+procedure SyncFinishRunListCheckStates(const IsInitial: Boolean);
+var
+  StartChecked: Boolean;
+begin
+  if (WizardForm = nil) or (WizardForm.RunList = nil) then
+    Exit;
+  if (StartServiceRunIndex < 0) or (LaunchWebUiRunIndex < 0) then
+    Exit;
+
+  StartChecked := WizardForm.RunList.Checked[StartServiceRunIndex];
+  if IsInitial then
+  begin
+    if StartChecked then
+    begin
+      WizardForm.RunList.ItemEnabled[LaunchWebUiRunIndex] := True;
+      WizardForm.RunList.Checked[LaunchWebUiRunIndex] := True;
+    end
+    else
+    begin
+      WizardForm.RunList.Checked[LaunchWebUiRunIndex] := False;
+      WizardForm.RunList.ItemEnabled[LaunchWebUiRunIndex] := False;
+    end;
+    LastStartServiceChecked := StartChecked;
+    Exit;
+  end;
+
+  if not StartChecked then
+  begin
+    WizardForm.RunList.Checked[LaunchWebUiRunIndex] := False;
+    WizardForm.RunList.ItemEnabled[LaunchWebUiRunIndex] := False;
+  end
+  else if not LastStartServiceChecked then
+  begin
+    WizardForm.RunList.ItemEnabled[LaunchWebUiRunIndex] := True;
+    WizardForm.RunList.Checked[LaunchWebUiRunIndex] := True;
+  end;
+
+  LastStartServiceChecked := StartChecked;
+end;
+
+procedure OnFinishRunListClickCheck(Sender: TObject);
+begin
+  SyncFinishRunListCheckStates(False);
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 var
   InstalledVer: string;
@@ -848,6 +1304,10 @@ var
   FinishedNotice: string;
   MinRunListTop: Integer;
   RunListBottom: Integer;
+  I: Integer;
+  ItemText: string;
+  StartSvcCaption: string;
+  LaunchWebCaption: string;
 begin
   if CurPageID = wpSelectTasks then
   begin
@@ -869,10 +1329,10 @@ begin
       begin
         if ActiveLanguage = 'english' then
           FinishedNotice :=
-            'The existing Windows service (JinraiFTPD) was stopped before installation, so it was not re-registered or started automatically. You can start it using the checkbox below or manually from Windows Services (services.msc).'
+            'The existing Windows service (JinraiFTPD) was stopped before installation. You can start it using the checkbox below or manually from Windows Services (services.msc).'
         else
           FinishedNotice :=
-            '既存の Windows サービス (JinraiFTPD) はインストール前から停止状態だったため、サービスの新規登録および自動起動は行っていません。必要に応じて下のチェックボックスから開始するか、Windows の「サービス (services.msc)」から手動で開始してください。';
+            '既存の Windows サービス (JinraiFTPD) はインストール前から停止状態でした。必要に応じて下のチェックボックスから開始するか、Windows の「サービス (services.msc)」から手動で開始してください。';
 
         WizardForm.FinishedLabel.Caption := FinishedLabelBaseCaption + #13#10 + #13#10 + FinishedNotice;
       end
@@ -891,11 +1351,27 @@ begin
         begin
           RunListBottom := WizardForm.RunList.Top + WizardForm.RunList.Height;
           WizardForm.RunList.Top := MinRunListTop;
-          if RunListBottom - MinRunListTop >= ScaleY(48) then
+          if RunListBottom - MinRunListTop >= ScaleY(64) then
             WizardForm.RunList.Height := RunListBottom - MinRunListTop
           else
-            WizardForm.RunList.Height := ScaleY(48);
+            WizardForm.RunList.Height := ScaleY(64);
         end;
+
+        StartServiceRunIndex := -1;
+        LaunchWebUiRunIndex := -1;
+        StartSvcCaption := ExpandConstant('{cm:StartServiceDesc}');
+        LaunchWebCaption := ExpandConstant('{cm:LaunchWebUiDesc}');
+        for I := 0 to WizardForm.RunList.Items.Count - 1 do
+        begin
+          ItemText := WizardForm.RunList.ItemCaption[I];
+          if ItemText = StartSvcCaption then
+            StartServiceRunIndex := I
+          else if ItemText = LaunchWebCaption then
+            LaunchWebUiRunIndex := I;
+        end;
+
+        WizardForm.RunList.OnClickCheck := @OnFinishRunListClickCheck;
+        SyncFinishRunListCheckStates(True);
       end;
     end;
     Exit;
@@ -972,8 +1448,30 @@ var
   CheckPorts: array[0..2] of Integer;
   Idx: Integer;
   Msg: string;
+  DataDirErr: string;
+  ChosenDataDir: string;
+  CfgPath: string;
 begin
   Result := True;
+  if (DataDirPage <> nil) and (CurPageID = DataDirPage.ID) then
+  begin
+    ChosenDataDir := Trim(DataDirPage.Values[0]);
+    if not ValidateDataDirectoryPath(ChosenDataDir, WizardDirValue, DataDirErr) then
+    begin
+      MsgBox(DataDirErr, mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+
+    SelectedDataDir := RemoveBackslashUnlessRoot(ChosenDataDir);
+    SelectedLogDir := DeriveLogDirectory(SelectedDataDir);
+    CfgPath := AddBackslash(SelectedDataDir) + 'server-config.json';
+    ExistingServerConfigFound := FileExists(CfgPath);
+    if ExistingServerConfigFound then
+      LoadPortsFromServerConfig;
+    Exit;
+  end;
+
   if (PortConfigPage = nil) or (CurPageID <> PortConfigPage.ID) then
     Exit;
 
@@ -1077,9 +1575,83 @@ begin
   Result := (not HasExistingShortcut) and WizardIsTaskSelected('desktopicon');
 end;
 
+function ShouldStartServiceSilently: Boolean;
+begin
+  Result := WizardSilent
+    and (not IsJinraiServiceRunning('JinraiFTPD'))
+    and (ShouldInstallNewServiceAuto or ShouldRestartExistingService);
+end;
+
+function IsServiceAvailableForFinishPage: Boolean;
+begin
+  Result := HasExistingService or WizardIsTaskSelected('service');
+end;
+
 function ShouldShowOpenWebUi: Boolean;
 begin
-  Result := ShouldInstallNewServiceAuto or ShouldRestartExistingService;
+  Result := IsServiceAvailableForFinishPage;
+end;
+
+function ResolveEffectiveManagementPort: Integer;
+var
+  CfgPath: string;
+  RawAnsi: AnsiString;
+begin
+  Result := 8443;
+  CfgPath := AddBackslash(GetDataDir('')) + 'server-config.json';
+  if FileExists(CfgPath) then
+  begin
+    Result := ReadManagementPortFromServerConfig;
+    if (Result >= 1) and (Result <= 65535) then
+      Exit;
+  end;
+
+  CfgPath := AddBackslash(ExpandConstant('{app}')) + 'appsettings.json';
+  if FileExists(CfgPath) and LoadStringFromFile(CfgPath, RawAnsi) then
+  begin
+    Result := ReadPortFromServerConfigText(Lowercase(String(RawAnsi)), 'httpsport', 8443);
+    if (Result >= 1) and (Result <= 65535) then
+      Exit;
+  end;
+
+  if (SelectedMgmtPort >= 1) and (SelectedMgmtPort <= 65535) then
+    Result := SelectedMgmtPort
+  else
+    Result := 8443;
+end;
+
+function GetSafeStartServicePsArgs(Param: string): string;
+begin
+  Result :=
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    '$s = Get-Service -Name ''JinraiFTPD'' -ErrorAction SilentlyContinue; ' +
+    'if ($null -ne $s -and $s.Status -ne ''Running'' -and $s.Status -ne ''StartPending'') { ' +
+    '  Start-Service -Name ''JinraiFTPD'' -ErrorAction Stop ' +
+    '}"';
+end;
+
+function GetWaitAndOpenWebUiPsArgs(Param: string): string;
+var
+  Port: Integer;
+  PortStr: string;
+begin
+  Port := ResolveEffectiveManagementPort;
+  PortStr := IntToStr(Port);
+  Result :=
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    '$p = ' + PortStr + '; ' +
+    '$sw = [System.Diagnostics.Stopwatch]::StartNew(); ' +
+    'while ($sw.ElapsedMilliseconds -lt 15000) { ' +
+    '  $c = $null; ' +
+    '  try { ' +
+    '    $c = New-Object System.Net.Sockets.TcpClient; ' +
+    '    $ar = $c.BeginConnect(''127.0.0.1'', $p, $null, $null); ' +
+    '    if ($ar.AsyncWaitHandle.WaitOne(500) -and $c.Connected) { break } ' +
+    '  } catch {} finally { if ($null -ne $c) { $c.Close() } }; ' +
+    '  $rem = 500 - [int]($sw.ElapsedMilliseconds % 500); ' +
+    '  if ($rem -gt 0 -and $sw.ElapsedMilliseconds -lt 15000) { Start-Sleep -Milliseconds $rem } ' +
+    '}; ' +
+    'Start-Process ''https://localhost:' + PortStr + '/''"';
 end;
 
 function GetFtpPort(Param: string): string;
@@ -1121,10 +1693,7 @@ function GetWebUiUrl(Param: string): string;
 var
   Port: Integer;
 begin
-  if ExistingServerConfigFound then
-    Port := ReadManagementPortFromServerConfig
-  else
-    Port := SelectedMgmtPort;
+  Port := ResolveEffectiveManagementPort;
   if (Port < 1) or (Port > 65535) then
     Port := 8443;
   Result := 'https://localhost:' + IntToStr(Port) + '/';
@@ -1146,12 +1715,19 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 var
+  DataDirMemo: string;
   Notice: string;
   PortsLine: string;
 begin
+  if ActiveLanguage = 'english' then
+    DataDirMemo := 'Data directory:' + NewLine + Space + GetDataDir('')
+  else
+    DataDirMemo := 'データフォルダ:' + NewLine + Space + GetDataDir('');
+
   Result := '';
   Result := AppendReadyMemoSection(Result, MemoUserInfoInfo, NewLine);
   Result := AppendReadyMemoSection(Result, MemoDirInfo, NewLine);
+  Result := AppendReadyMemoSection(Result, DataDirMemo, NewLine);
   Result := AppendReadyMemoSection(Result, MemoTypeInfo, NewLine);
   Result := AppendReadyMemoSection(Result, MemoComponentsInfo, NewLine);
   Result := AppendReadyMemoSection(Result, MemoGroupInfo, NewLine);
@@ -1271,6 +1847,12 @@ begin
   end;
 end;
 
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  CachedUninstallDataDir := ResolveExistingDataDirectory;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: string;
@@ -1283,7 +1865,11 @@ begin
   end
   else if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
   begin
-    DataDir := ExpandConstant('{commonappdata}\JinraiFTPD');
+    DataDir := Trim(CachedUninstallDataDir);
+    if DataDir = '' then
+      DataDir := ResolveExistingDataDirectory;
+    if (not DirExists(DataDir)) and (ExtractFileDir(DataDir) <> '') then
+      DataDir := ExtractFileDir(DataDir);
     if DirExists(DataDir) then
     begin
       if ActiveLanguage = 'english' then

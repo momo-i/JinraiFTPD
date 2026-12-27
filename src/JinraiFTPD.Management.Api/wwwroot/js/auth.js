@@ -3,7 +3,7 @@
  * @description 認証・ログアウト・Passkey (WebAuthn)・初回セットアップウィザード・画面ルーティング・設定サブメニュー制御
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-25
+ * @updated 2026-12-27
  */
 
 /**
@@ -832,6 +832,7 @@ function setAuth(u, r) {
   showLoginNotice('');
   updateHeaderUserStatus();
   updateSidebar();
+  if (typeof updateSettingsActionButtonsState === 'function') updateSettingsActionButtonsState();
   showScreen('SCR-010');
   loadDisplayTimeZonePreference().finally(() => {
     loadDashboard();

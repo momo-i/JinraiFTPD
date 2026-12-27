@@ -193,3 +193,10 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .sftp-add-key-form input,
 .sftp-add-key-form textarea { width: 98%; max-width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; }
 
+/* SCR-040 セクション別アクション行・インラインフィードバック */
+.section-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.section-actions button { margin: 0; }
+.section-feedback-ok { margin-top: 8px; padding: 8px 12px; border: 1px solid #22c55e; border-radius: 6px; background: rgba(6,78,59,0.28); color: #86efac; font-size: 13px; overflow-wrap: anywhere; }
+.section-feedback-error { margin-top: 8px; margin-bottom: 0; padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.scr040-footer-bar { justify-content: flex-start; align-items: center; }
+

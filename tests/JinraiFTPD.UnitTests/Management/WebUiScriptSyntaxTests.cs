@@ -1755,6 +1755,34 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("DetailUserSshKeys");
         axaml.Should().Contain("AddDetailUserSshKeyCommand");
         axaml.Should().Contain("ConfirmDeleteDetailUserSshKeyCommand");
+
+        // SCR-040 セクション 1〜10 別 OK / キャンセルボタン・インラインフィードバック・インライン属性禁止
+        for (int sec = 1; sec <= 10; sec++)
+        {
+            string secId = $"scr040-sec-{sec}";
+            html.Should().Contain($"data-settings-section=\"{secId}\"");
+            html.Should().Contain($"data-settings-action=\"reload\" data-settings-section=\"{secId}\">キャンセル (再読み込み)</button>");
+            html.Should().Contain($"data-settings-action=\"save\" data-settings-section=\"{secId}\">OK (保存して即時適用)</button>");
+            html.Should().Contain($"id=\"{secId}-error\"");
+            html.Should().Contain($"id=\"{secId}-feedback\"");
+            axaml.Should().Contain($"Command=\"{{Binding ReloadServerSettingsCommand}}\" CommandParameter=\"sec{sec}\"");
+            axaml.Should().Contain($"Command=\"{{Binding SaveServerSettingsCommand}}\" CommandParameter=\"sec{sec}\"");
+            axaml.Should().Contain($"HasSec{sec}Feedback");
+        }
+
+        html.Should().NotContain("id=\"btn-save-settings\"");
+        html.Should().NotContain("onclick=\"saveSettings()\"");
+        html.Should().NotContain("onclick=\"loadSettings()\"");
+        settingsJs.Should().Contain("function initSettingsSectionActions(");
+        settingsJs.Should().Contain("function updateSettingsActionButtonsState(");
+        settingsJs.Should().Contain("function showSettingsSectionFeedback(");
+        settingsJs.Should().Contain("function clearAllSettingsFeedback(");
+        settingsJs.Should().Contain("addEventListener('click'");
+        settingsJs.Should().Contain("target.textContent = text;");
+        appJs.Should().Contain("initSettingsSectionActions");
+        componentsCss.Should().Contain(".section-actions");
+        string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
+        responsiveScreensCss.Should().Contain("#SCR-040 .section-actions");
     }
 
     /// <summary>

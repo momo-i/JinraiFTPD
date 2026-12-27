@@ -258,6 +258,16 @@
     word-break: break-word;
   }
 
+  #SCR-040 .section-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  #SCR-040 .section-actions button {
+    width: 100%;
+    min-height: 44px;
+  }
+
   /* TLS 証明書 & ACME */
   .cert-header-row {
     flex-direction: column;

@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -187,6 +187,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanAdminister))]
+    [NotifyPropertyChangedFor(nameof(CanSaveServerSettings))]
     [NotifyPropertyChangedFor(nameof(CanEditModules))]
     [NotifyPropertyChangedFor(nameof(ShowModulesRestartNowButton))]
     [NotifyPropertyChangedFor(nameof(CanExecuteGracefulRestart))]

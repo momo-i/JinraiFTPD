@@ -1431,6 +1431,12 @@
               </table>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-1">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-1">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-1">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-1-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-1-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション2: 接続制限・タイムアウト・プロトコル挙動オプション -->
@@ -1459,6 +1465,12 @@
               <div class="muted" style="margin-top:6px;">※ 匿名ユーザー(Anonymous)許可はセキュリティ不変条件に基づき無効固定です。</div>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-2">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-2">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-2">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-2-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-2-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション3: 転送量クォータ制御 & マルチ IP 管理 -->
@@ -1495,6 +1507,12 @@
               </div>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-3">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-3">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-3">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-3-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-3-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション4: ログファイル分離出力設定 -->
@@ -1521,6 +1539,12 @@
               <div class="muted" style="margin-top:6px;">通常ログは <code>jinraiftpd-YYYYMMDD.log</code>、アクセスログは <code>jinraiftpd-access-YYYYMMDD.log</code>、詳細デバッグログは <code>jinraiftpd-debug-YYYYMMDD.log</code> へ日次切替で出力されます。保持日数・GZip 圧縮・最大サイズは下部の「10. ログローテーション設定」で管理します。</div>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-4">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-4">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-4">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-4-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-4-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション5: 管理画面（Web UI / API）待受設定 -->
@@ -1564,6 +1588,12 @@
             </div>
             <textarea id="s-mgmt-allowed-clients" rows="4" oninput="updateMgmtAclWildcardWarning()" placeholder="1行に1エントリを入力&#10;例:&#10;192.168.1.0/24&#10;192.168.1.50&#10;admin-pc.local" style="width:97%;font-family:ui-monospace,Consolas,monospace;"></textarea>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-5">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-5">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-5">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-5-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-5-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション6: アカウントロック・多重ログイン制御設定 -->
@@ -1595,6 +1625,12 @@
               注意: タイムアウトが無限の場合、ブラウザを閉じると再ログインできなくなる可能性があります。
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-6">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-6">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-6">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-6-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-6-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <div id="scr040-sec-7" class="scr040-section" style="margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(15,23,42,0.45);">
@@ -1618,6 +1654,12 @@
             </label>
             <span id="s-display-timezone-preview" class="muted" style="font-size:13px;"></span>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-7">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-7">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-7">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-7-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-7-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション8: イベント通知設定(Webhook / メール) -->
@@ -1719,6 +1761,12 @@
               <div id="s-notify-mail-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-8">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-8">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-8">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-8-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-8-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション9: 自動 IP ブロック設定(ブルートフォース対策) -->
@@ -1804,6 +1852,12 @@
               </table>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-9">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-9">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-9">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-9-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-9-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
 
         <!-- セクション10: ログローテーション設定 -->
@@ -1834,14 +1888,18 @@
               </div>
             </div>
           </div>
+          <div class="section-actions" data-settings-section="scr040-sec-10">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-10">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-10">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-10-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-10-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
-        <div class="action-bar" style="justify-content:flex-end;">
-          <span id="settings-gen-badge" class="muted" style="margin-right:auto; align-self:center;">ConfigGeneration: -</span>
-          <button class="small" type="button" onclick="loadSettings()">キャンセル(再読み込み)</button>
-          <button id="btn-save-settings" class="primary" type="button" onclick="saveSettings()">OK(保存して即時適用)</button>
+        <div class="action-bar scr040-footer-bar">
+          <span id="settings-gen-badge" class="muted">ConfigGeneration: -</span>
         </div>
-        <div id="settings-error-box" class="danger-box hidden" role="alert" style="margin-top:10px;padding:8px 12px;font-size:13px;"></div>
-        <div id="settings-feedback-box" class="hidden" role="status" style="margin-top:10px;padding:8px 12px;border:1px solid #22c55e;border-radius:6px;background:rgba(6,78,59,0.28);color:#86efac;font-size:13px;"></div>
+        <div id="settings-error-box" class="danger-box hidden" role="alert"></div>
+        <div id="settings-feedback-box" class="section-feedback-ok hidden" role="status"></div>
       </section>
 
       <section id="SCR-041" class="card screen hidden">

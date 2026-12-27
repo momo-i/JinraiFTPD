@@ -8,6 +8,108 @@
 
 let settingsAddIps = [];
 let settingsExIps = [];
+let settingsActionInFlight = false;
+
+/**
+ * [getSettingsScreenRoot] SCR-040 サーバー設定画面のルート要素を取得します。
+ * @returns {HTMLElement|null} ルート要素
+ */
+function getSettingsScreenRoot() {
+  return document.getElementById('SCR-040');
+}
+
+/**
+ * [updateSettingsActionButtonsState] 通信中フラグおよび権限ロールに応じて SCR-040 全セクションの OK / キャンセルボタン活性状態を一括更新します。
+ * @returns {void} なし
+ * @note 保存ボタンは SuperAdmin のみかつ非通信時のみ有効化します。
+ */
+function updateSettingsActionButtonsState() {
+  const root = getSettingsScreenRoot();
+  if (!root) return;
+  const canSave = !settingsActionInFlight && typeof currentRole === 'string' && currentRole === 'SuperAdmin';
+  root.querySelectorAll('button[data-settings-action="reload"]').forEach(btn => {
+    btn.disabled = settingsActionInFlight;
+  });
+  root.querySelectorAll('button[data-settings-action="save"]').forEach(btn => {
+    btn.disabled = !canSave;
+  });
+}
+
+/**
+ * [clearAllSettingsFeedback] SCR-040 全セクションおよびフッターのエラー・完了フィードバック表示を一括クリアします。
+ * @returns {void} なし
+ */
+function clearAllSettingsFeedback() {
+  renderInlineErrorBox('settings-error-box', []);
+  renderInlineFeedbackBox('settings-feedback-box', '');
+  const root = getSettingsScreenRoot();
+  if (!root) return;
+  root.querySelectorAll('.section-feedback-error, .section-feedback-ok').forEach(el => {
+    el.textContent = '';
+    el.classList.add('hidden');
+  });
+}
+
+/**
+ * [showSettingsSectionFeedback] 指定されたセクション直下（未指定時はフッター共通領域）へ成功またはエラーメッセージを textContent のみで表示します。
+ * @param {string|null|undefined} sectionId - 対象セクション ID（例: 'scr040-sec-1'）
+ * @param {string} message - 表示するメッセージ文字列
+ * @param {boolean} isError - エラー表示の場合は true
+ * @returns {void} なし
+ * @note 常に前回他セクションのメッセージを一括クリアしてから表示します。
+ */
+function showSettingsSectionFeedback(sectionId, message, isError) {
+  clearAllSettingsFeedback();
+  const text = String(message || '').trim();
+  if (!text) return;
+  const safeId = sectionId && /^scr040-sec-(?:10|[1-9])$/.test(sectionId) ? sectionId : null;
+  if (!safeId) {
+    if (isError) renderInlineErrorBox('settings-error-box', [text]);
+    else renderInlineFeedbackBox('settings-feedback-box', text);
+    return;
+  }
+  const target = document.getElementById(isError ? `${safeId}-error` : `${safeId}-feedback`);
+  if (target) {
+    target.textContent = text;
+    target.classList.remove('hidden');
+  }
+}
+
+/**
+ * [showSettingsSectionErrors] エラー配列または文字列を結合し、操作セクション直下へエラー表示します。
+ * @param {string|null|undefined} sectionId - 対象セクション ID
+ * @param {string[]|string} errors - エラー一覧または単一エラー文言
+ * @returns {void} なし
+ */
+function showSettingsSectionErrors(sectionId, errors) {
+  const list = Array.isArray(errors) ? errors.map(x => String(x || '').trim()).filter(Boolean) : [String(errors || '').trim()].filter(Boolean);
+  if (list.length === 0) {
+    clearAllSettingsFeedback();
+    return;
+  }
+  showSettingsSectionFeedback(sectionId, list.join(' / '), true);
+}
+
+/**
+ * [initSettingsSectionActions] SCR-040 セクション 1〜10 の OK / キャンセルボタンへ addEventListener でイベントを一括結線します。
+ * @returns {void} なし
+ */
+function initSettingsSectionActions() {
+  const root = getSettingsScreenRoot();
+  if (!root) return;
+  root.querySelectorAll('button[data-settings-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.settingsAction;
+      const sectionId = btn.dataset.settingsSection || '';
+      if (action === 'reload') {
+        void loadSettings({ sectionId, manualReload: true });
+      } else if (action === 'save') {
+        void saveSettings({ sectionId });
+      }
+    });
+  });
+  updateSettingsActionButtonsState();
+}
 /**
  * [togglePlainWarn] 平文 FTP 有効化チェックボックスの状態に応じてセキュリティ警告バナーの表示を切り替えます。
  * @returns {void} なし
@@ -331,18 +433,26 @@ function showDualStackBindValidationErrors(errData) {
 
 /**
  * [loadSettings] サーバー設定 API を取得し、システム設定画面の各フォーム項目と世代バッジを更新します。
+ * @param {object} [options] - 操作オプション（sectionId / manualReload）
  * @returns {Promise<void>} 完了時に解決する Promise
  * @note 各種 IP リスト・タイムアウト・管理待受・デュアルスタック待受 UI の同期とエラー表示初期化を行います
  */
-async function loadSettings() {
-  renderInlineErrorBox('settings-error-box', []);
-  renderInlineFeedbackBox('settings-feedback-box', '');
+async function loadSettings(options = {}) {
+  const sectionId = options && options.sectionId ? options.sectionId : null;
+  const manualReload = !!(options && options.manualReload);
+  if (manualReload && settingsActionInFlight) {
+    return;
+  }
+  clearAllSettingsFeedback();
+  settingsActionInFlight = true;
+  updateSettingsActionButtonsState();
+  try {
   await loadLocalNetworkAddresses();
   const r = await api('/api/v1/settings');
   const restartNotice = document.getElementById('settings-restart-notice');
   if (restartNotice) restartNotice.classList.add('hidden');
   if (!r.ok) {
-    renderInlineErrorBox('settings-error-box', extractApiErrorList(r));
+    showSettingsSectionErrors(sectionId, extractApiErrorList(r));
     return;
   }
   if (r.ok && r.data) {
@@ -415,28 +525,39 @@ async function loadSettings() {
     renderSettingsIpLists();
     document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
     togglePlainWarn();
+    if (manualReload) {
+      showSettingsSectionFeedback(sectionId, 'サーバー設定を再読み込みしました。', false);
+    }
+  }
+  } finally {
+    settingsActionInFlight = false;
+    updateSettingsActionButtonsState();
   }
 }
 /**
  * [saveSettings] システム設定画面の全フォーム値を収集・検証し、サーバー設定 API へ保存します。
+ * @param {object} [options] - 操作オプション（sectionId）
  * @returns {Promise<void>} 完了時に解決する Promise
  * @note 管理待受アドレスまたはポートが変更された場合はサーバー再起動が必要である旨を通知します
  */
-async function saveSettings() {
-  renderInlineErrorBox('settings-error-box', []);
-  renderInlineFeedbackBox('settings-feedback-box', '');
+async function saveSettings(options = {}) {
+  const sectionId = options && options.sectionId ? options.sectionId : null;
+  if (settingsActionInFlight || currentRole !== 'SuperAdmin') {
+    return;
+  }
+  clearAllSettingsFeedback();
   const explicitPort = Number(v('s-ftp'));
   const plainEnabled = document.getElementById('s-plain').checked;
   const maxNormal = Number(v('s-maxc'));
   const checkedIp = document.querySelector('input[name="s-ipcheck"]:checked');
   const sessionTimeoutSec = readSessionTimeoutSecondsFromUi();
   if (sessionTimeoutSec < 0) {
-    renderInlineErrorBox('settings-error-box', ['管理画面セッションタイムアウトの任意分数は 1 分以上の数値を指定してください。']);
+    showSettingsSectionErrors(sectionId, ['管理画面セッションタイムアウトの任意分数は 1 分以上の数値を指定してください。']);
     return;
   }
   const mgmtBindAddresses = readManagementBindAddressesFromUi();
   if (mgmtBindAddresses.length === 0) {
-    renderInlineErrorBox('settings-error-box', ['管理画面の待受 IP アドレスを 1 件以上指定してください。']);
+    showSettingsSectionErrors(sectionId, ['管理画面の待受 IP アドレスを 1 件以上指定してください。']);
     return;
   }
   const mgmtPort = Number(v('s-https'));
@@ -444,11 +565,14 @@ async function saveSettings() {
   const mgmtAlwaysLocal = document.getElementById('s-mgmt-allow-localhost').checked;
   const sftpSettings = readSftpSettingsFromUi();
   if (!Number.isInteger(sftpSettings.sftpPort) || sftpSettings.sftpPort < 1 || sftpSettings.sftpPort > 65535) {
-    renderInlineErrorBox('settings-error-box', ['SFTP 待受ポートは 1〜65535 の範囲で指定してください。']);
+    showSettingsSectionErrors(sectionId, ['SFTP 待受ポートは 1〜65535 の範囲で指定してください。']);
     return;
   }
   clearDualStackBindValidationErrors();
   const dualBind = readDualStackBindFromUi();
+  settingsActionInFlight = true;
+  updateSettingsActionButtonsState();
+  try {
   const r = await api('/api/v1/settings', 'PUT', {
     ftpPort: explicitPort,
     explicitFtpsEnabled: document.getElementById('s-exp-en').checked,
@@ -518,11 +642,11 @@ async function saveSettings() {
     ...sftpSettings
   });
   if (!r.ok) {
-    renderInlineErrorBox('settings-error-box', extractApiErrorList(r));
+    showSettingsSectionErrors(sectionId, extractApiErrorList(r));
     showDualStackBindValidationErrors(r.data);
     return;
   }
-  renderInlineFeedbackBox('settings-feedback-box', 'サーバー設定を保存しました。');
+  let savedMessage = 'サーバー設定を保存しました。';
   if (r.ok && r.data) {
     applyDualStackBindToUi(r.data);
     applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
@@ -553,6 +677,14 @@ async function saveSettings() {
     document.getElementById('settings-gen-badge').textContent = needsRestart
       ? `ConfigGeneration: ${r.data.generation} (管理待受設定変更: サーバー再起動後に反映)`
       : `ConfigGeneration: ${r.data.generation} (適用済み)`;
+    if (needsRestart) {
+      savedMessage = 'サーバー設定を保存しました。管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。';
+    }
+  }
+  showSettingsSectionFeedback(sectionId, savedMessage, false);
+  } finally {
+    settingsActionInFlight = false;
+    updateSettingsActionButtonsState();
   }
 }
 

@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -172,7 +172,8 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("usUninstall");
         iss.Should().Contain("usPostUninstall");
         iss.Should().Contain("not UninstallSilent");
-        iss.Should().Contain("ExpandConstant('{commonappdata}\\JinraiFTPD')");
+        iss.Should().Contain("ExpandConstant('{commonappdata}\\JinraiFTPD\\data')");
+        iss.Should().Contain("CachedUninstallDataDir := ResolveExistingDataDirectory;");
         iss.Should().Contain("DirExists(DataDir)");
         iss.Should().Contain("MsgBox(Msg, mbConfirmation, MB_YESNO) = IDYES");
         iss.Should().Contain("ShellExec('open', 'explorer.exe', '\"' + DataDir + '\"', '', SW_SHOWNORMAL, ewNoWait, ErrorCode)");
@@ -180,13 +181,13 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("KillResidualProcess('JinraiFTPD.Host.exe')");
         iss.Should().Contain("KillResidualProcess('jinraiftpd-engine.exe')");
         iss.Should().Contain("KillResidualProcess('JinraiFTPD.Desktop.exe')");
-        iss.Should().Contain("service install --start-mode auto --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
-        iss.Should().Contain("service install --start-mode manual --data-dir \"\"{commonappdata}\\JinraiFTPD\\data\"\" --log-dir \"\"{commonappdata}\\JinraiFTPD\\logs\"\"");
+        iss.Should().Contain("service install --start-mode auto --data-dir \"\"{code:GetDataDir}\"\" --log-dir \"\"{code:GetLogDir}\"\"");
+        iss.Should().Contain("service install --start-mode manual --data-dir \"\"{code:GetDataDir}\"\" --log-dir \"\"{code:GetLogDir}\"\"");
         iss.Should().Contain("service start");
         iss.Should().Contain("service uninstall");
         iss.Should().Contain("uninsneveruninstall");
-        iss.Should().Contain("Name: \"{commonappdata}\\JinraiFTPD\\data\"; Flags: uninsneveruninstall");
-        iss.Should().Contain("Name: \"{commonappdata}\\JinraiFTPD\\logs\"; Flags: uninsneveruninstall");
+        iss.Should().Contain("Name: \"{code:GetDataDir}\"; Flags: uninsneveruninstall");
+        iss.Should().Contain("Name: \"{code:GetLogDir}\"; Flags: uninsneveruninstall");
         iss.Should().Contain("CreateInputQueryPage");
         iss.Should().Contain("ShouldSkipPage");
         iss.Should().Contain("NextButtonClick");
@@ -195,7 +196,8 @@ public sealed class ReleasePackagingTests
         iss.Should().Contain("service\\autostart");
         iss.Should().Contain("setup --non-interactive");
         iss.Should().Contain("GetWebUiUrl");
-        iss.Should().Contain("postinstall shellexec skipifsilent");
+        iss.Should().Contain("postinstall skipifsilent runhidden runascurrentuser waituntilterminated");
+        iss.Should().Contain("postinstall skipifsilent runhidden nowait runasoriginaluser");
         iss.Should().Contain("postinstall nowait skipifsilent unchecked");
         iss.Should().Contain("server-config.json");
         iss.Should().Contain("CachedIsWindowsFirewallAvailable");
@@ -371,12 +373,13 @@ public sealed class ReleasePackagingTests
     }
 
     /// <summary>
-    /// [UT_REL_005_Installer_HandlesExistingStoppedServiceSafely]
-    /// <c>installer/jinraiftpd.iss</c> が UTF-8(BOM なし)を維持しつつ、既存停止中 Windows サービスに対する
-    /// 状態判定ヘルパー・追加タスク状態補足・完了画面案内文とレイアウト調整・既定 OFF かつ <c>runascurrentuser</c> 付きの任意開始チェックボックスを備えていることを検証します。
+    /// [UT_REL_005_Installer_HandlesLanguageDataDirAndLinkedFinishCheckboxes]
+    /// <c>installer/jinraiftpd.iss</c> が UTF-8(BOM なし)と厳密 CRLF を維持しつつ、
+    /// 更新時の言語引き継ぎ（<c>UsePreviousLanguage=yes</c>）、新規時の <c>DataDirectory</c> 指定ページと更新時スキップ・バリデーション・永続化、
+    /// および完了画面での「サービスを開始する」「Web UI を起動する」チェックボックス連動・起動待機・非昇格ブラウザ起動を備えていることを検証します。
     /// </summary>
     [Fact]
-    public void UT_REL_005_Installer_HandlesExistingStoppedServiceSafely()
+    public void UT_REL_005_Installer_HandlesLanguageDataDirAndLinkedFinishCheckboxes()
     {
         string repoRoot = FindRepoRoot();
         string issPath = Path.Combine(repoRoot, "installer", "jinraiftpd.iss");
@@ -387,56 +390,82 @@ public sealed class ReleasePackagingTests
 
         string iss = File.ReadAllText(issPath);
 
-        // 1) インストール前の既存サービス登録／停止状態判定ヘルパー
-        iss.Should().Contain("function IsExistingServiceStopped: Boolean;");
-        iss.Should().Contain("Result := HasExistingService and (not ServiceWasRunningBeforeInstall);");
-        iss.Should().Contain("ServiceWasRunningBeforeInstall := CachedHasExistingService and IsJinraiServiceRunning('JinraiFTPD');");
-        iss.Should().Contain("ServiceWasRunningBeforeInstall := HasExistingService and IsJinraiServiceRunning('JinraiFTPD');");
+        // 1) 更新・再インストール時の言語選択スキップ
+        iss.Should().Contain("UsePreviousLanguage=yes");
 
-        // 2) 追加タスク画面での状態補足表示（冪等制御）
-        iss.Should().Contain("if HasExistingService and (Pos(SvcCaption, CaptionText) = 1) then");
-        iss.Should().Contain("(登録済み・稼働中)");
-        iss.Should().Contain("(登録済み・停止中)");
-        iss.Should().Contain("(Already registered - Running)");
-        iss.Should().Contain("(Already registered - Stopped)");
+        // 2) 新規時のデータ配置場所 (DataDirectory) 指定ページ・復元・バリデーション・永続化・アンインストール参照
+        iss.Should().Contain("CreateInputDirPage(");
+        iss.Should().Contain("wpSelectDir,");
+        iss.Should().Contain("ResolveExistingDataDirectory");
+        iss.Should().Contain("ExtractCliOptionPath");
+        iss.Should().Contain("TryReadDataDirFromAppSettings");
+        iss.Should().Contain("ValidateDataDirectoryPath");
+        iss.Should().Contain("{param:DATADIR|}");
+        iss.Should().Contain("Root: HKLM; Subkey: \"SOFTWARE\\JinraiFTPD\"; ValueType: string; ValueName: \"DataDirectory\"; ValueData: \"{code:GetDataDir}\"");
+        iss.Should().Contain("Root: HKLM; Subkey: \"SOFTWARE\\JinraiFTPD\"; ValueType: string; ValueName: \"LogDirectory\"; ValueData: \"{code:GetLogDir}\"");
+        iss.Should().Contain("if (DataDirPage <> nil) and (PageID = DataDirPage.ID) and IsExistingInstall then");
+        iss.Should().Contain("DataDirMemo := 'Data directory:'");
+        iss.Should().Contain("DataDirMemo := 'データフォルダ:'");
+        iss.Should().Contain("function InitializeUninstall(): Boolean;");
+        iss.Should().Contain("CachedUninstallDataDir := ResolveExistingDataDirectory;");
+        iss.Should().Contain("japanese.DataDirPageTitle=データフォルダの選択");
+        iss.Should().Contain("english.DataDirPageTitle=Select Data Directory");
+        iss.Should().Contain("japanese.DataDirPageSubtitle=");
+        iss.Should().Contain("english.DataDirPageSubtitle=");
+        iss.Should().Contain("japanese.DataDirPageDesc=");
+        iss.Should().Contain("english.DataDirPageDesc=");
+        iss.Should().Contain("japanese.DataDirLabel=");
+        iss.Should().Contain("english.DataDirLabel=");
+        iss.Should().Contain("japanese.DataDirErrEmpty=");
+        iss.Should().Contain("english.DataDirErrEmpty=");
+        iss.Should().Contain("japanese.DataDirErrInvalid=");
+        iss.Should().Contain("english.DataDirErrInvalid=");
+        iss.Should().Contain("japanese.DataDirErrDriveRoot=");
+        iss.Should().Contain("english.DataDirErrDriveRoot=");
+        iss.Should().Contain("japanese.DataDirErrConflictApp=");
+        iss.Should().Contain("english.DataDirErrConflictApp=");
+        iss.Should().Contain("japanese.DataDirErrSystemDir=");
+        iss.Should().Contain("english.DataDirErrSystemDir=");
 
-        // 3) 完了画面（wpFinished）での案内文追記および RunList レイアウト調整
-        iss.Should().Contain("if CurPageID = wpFinished then");
-        iss.Should().Contain("FinishedLabelBaseCaption := WizardForm.FinishedLabel.Caption;");
-        iss.Should().Contain("if IsExistingServiceStopped then");
-        iss.Should().Contain("既存の Windows サービス (JinraiFTPD) はインストール前から停止状態だったため");
-        iss.Should().Contain("WizardForm.FinishedLabel.AdjustHeight;");
-        iss.Should().Contain("WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(12)");
-        iss.Should().Contain("WizardForm.RunList.Top := MinRunListTop;");
-
-        // 4) [CustomMessages] および [Run] の既定 OFF 任意開始チェックボックス
-        iss.Should().Contain("japanese.StartExistingServiceDesc=JinraiFTPD サービスを開始する");
-        iss.Should().Contain("english.StartExistingServiceDesc=Start JinraiFTPD service");
+        // 3) 完了画面の「サービスを開始する」＆「Web UI を起動する」連動・待機・権限分離・サイレント維持
+        iss.Should().Contain("japanese.StartServiceDesc=JinraiFTPD サービスを開始する");
+        iss.Should().Contain("english.StartServiceDesc=Start JinraiFTPD Service");
+        iss.Should().Contain("japanese.LaunchWebUiDesc=Web UI を起動する");
+        iss.Should().Contain("english.LaunchWebUiDesc=Launch Web UI");
+        iss.Should().Contain("function ShouldStartServiceSilently: Boolean;");
+        iss.Should().Contain("skipifnotsilent");
+        iss.Should().Contain("OnFinishRunListClickCheck");
+        iss.Should().Contain("WizardForm.RunList.OnClickCheck := @OnFinishRunListClickCheck;");
+        iss.Should().Contain("SyncFinishRunListCheckStates");
+        iss.Should().Contain("WizardForm.RunList.ItemEnabled[LaunchWebUiRunIndex] := False;");
+        iss.Should().Contain("WizardForm.RunList.ItemEnabled[LaunchWebUiRunIndex] := True;");
+        iss.Should().Contain("GetSafeStartServicePsArgs");
+        iss.Should().Contain("GetWaitAndOpenWebUiPsArgs");
+        iss.Should().Contain("15000");
+        iss.Should().Contain("500");
+        iss.Should().Contain("ResolveEffectiveManagementPort");
 
         string[] lines = iss.Split(["\r\n"], StringSplitOptions.None);
-        string? startExistingLine = lines.SingleOrDefault(l =>
-            l.Contains("Description: \"{cm:StartExistingServiceDesc}\"", StringComparison.Ordinal));
-        startExistingLine.Should().NotBeNull("[Run] セクションに既存停止中サービス開始エントリが存在する必要があります");
-        startExistingLine!.Should().Contain("Filename: \"{app}\\JinraiFTPD.Host.exe\"");
-        startExistingLine.Should().Contain("Parameters: \"service start\"");
-        startExistingLine.Should().Contain("Check: IsExistingServiceStopped");
-        startExistingLine.Should().Contain("postinstall");
-        startExistingLine.Should().Contain("unchecked");
-        startExistingLine.Should().Contain("skipifsilent");
-        startExistingLine.Should().Contain("runhidden");
-        startExistingLine.Should().Contain("runascurrentuser");
-        startExistingLine.Should().Contain("waituntilterminated");
+        int startIdx = Array.FindIndex(lines, l => l.Contains("Description: \"{cm:StartServiceDesc}\"", StringComparison.Ordinal));
+        int webUiIdx = Array.FindIndex(lines, l => l.Contains("Description: \"{cm:LaunchWebUiDesc}\"", StringComparison.Ordinal));
+        int desktopIdx = Array.FindIndex(lines, l => l.Contains("Description: \"{cm:LaunchDesktopDesc}\"", StringComparison.Ordinal));
 
-        // 5) ブラウザおよびデスクトップ管理アプリ起動は通常ユーザー権限のまま維持すること
-        string? launchWebUiLine = lines.SingleOrDefault(l =>
-            l.Contains("Description: \"{cm:LaunchWebUiDesc}\"", StringComparison.Ordinal));
-        launchWebUiLine.Should().NotBeNull();
-        launchWebUiLine!.Should().NotContain("runascurrentuser");
+        startIdx.Should().BeGreaterThanOrEqualTo(0);
+        webUiIdx.Should().BeGreaterThan(startIdx, "「Web UI を起動する」は「サービスを開始する」の直後に配置する必要があります");
+        desktopIdx.Should().BeGreaterThan(webUiIdx);
 
-        string? launchDesktopLine = lines.SingleOrDefault(l =>
-            l.Contains("Description: \"{cm:LaunchDesktopDesc}\"", StringComparison.Ordinal));
-        launchDesktopLine.Should().NotBeNull();
-        launchDesktopLine!.Should().NotContain("runascurrentuser");
+        lines[startIdx].Should().Contain("runascurrentuser");
+        lines[startIdx].Should().Contain("waituntilterminated");
+        lines[startIdx].Should().Contain("skipifsilent");
+        lines[startIdx].Should().NotContain("unchecked");
+
+        lines[webUiIdx].Should().Contain("runasoriginaluser");
+        lines[webUiIdx].Should().NotContain("runascurrentuser");
+        lines[webUiIdx].Should().Contain("skipifsilent");
+        lines[webUiIdx].Should().NotContain("unchecked");
+
+        lines[desktopIdx].Should().NotContain("runascurrentuser");
+        lines[desktopIdx].Should().Contain("unchecked");
     }
 
     /// <summary>

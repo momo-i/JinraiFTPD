@@ -2067,6 +2067,14 @@
                   </ItemsControl>
                 </StackPanel>
               </Border>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec1" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec1" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec1Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2113,6 +2121,14 @@
                   <TextBlock Text="※ 匿名ユーザー(Anonymous)許可はセキュリティ不変条件により無効固定です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
               </Grid>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec2" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec2" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec2Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2155,6 +2171,14 @@
                   <ListBox ItemsSource="{Binding ExcludedIps}" SelectedItem="{Binding SelectedExcludedIp}" Height="70" />
                 </StackPanel>
               </Grid>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec3" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec3" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec3Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2178,6 +2202,14 @@
                   <TextBlock Text="※ 通常ログは logs/jinraiftpd-YYYYMMDD.log、アクセスログは logs/jinraiftpd-access-YYYYMMDD.log、DEBUG/TRACE は logs/jinraiftpd-debug-YYYYMMDD.log へ出力されます。保持日数・GZip 圧縮・最大サイズは「10. ログローテーション設定」で管理します。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec4" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec4" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec4Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2210,6 +2242,14 @@
                 <TextBlock Text="警告: 0.0.0.0/0 または ::/0 が含まれているため、すべてのネットワークからの管理画面アクセスが許可されます。" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
               </Border>
               <TextBox AcceptsReturn="True" Height="96" Text="{Binding SettingManagementAllowedClientsText}" Watermark="1行に1エントリ(例: 192.168.1.0/24 / 192.168.1.50 / admin-pc.local)" FontFamily="Consolas" />
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec5" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec5" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec5Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2257,6 +2297,14 @@
               <Border BorderBrush="#EF4444" BorderThickness="1" Background="#450A0A" CornerRadius="6" Padding="8" IsVisible="{Binding ShowSingleFirstWinsInfiniteWarning}">
                 <TextBlock Text="注意: タイムアウトが無限の場合、ブラウザを閉じると再ログインできなくなる可能性があります。" Foreground="#FECACA" TextWrapping="Wrap" />
               </Border>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec6" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec6" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec6Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2276,6 +2324,14 @@
                 </ComboBox>
                 <TextBlock Text="{Binding DisplayTimeZonePreviewText}" Foreground="#38BDF8" VerticalAlignment="Center" FontSize="12" />
               </StackPanel>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec7" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec7" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec7Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2418,6 +2474,14 @@
                   </StackPanel>
                 </Border>
               </Grid>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec8" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec8" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec8Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2584,6 +2648,14 @@
                   </Border>
                 </StackPanel>
               </Border>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec9" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec9" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec9Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2612,14 +2684,23 @@
                   </Border>
                 </StackPanel>
               </Grid>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec10" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec10" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec10Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
           </Border>
 
           <!-- フッター -->
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <StackPanel Spacing="6">
             <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
-            <Button Content="キャンセル(再読み込み)" Command="{Binding LoadSettingsCommand}" />
-            <Button Content="OK(保存して即時適用)" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding CanAdminister}" />
+            <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasFooterSettingsFeedback}">
+              <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
           </StackPanel>
         </StackPanel>
 

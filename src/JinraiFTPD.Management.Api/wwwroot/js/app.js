@@ -61,6 +61,7 @@ document.addEventListener('click', () => hideDashContextMenu());
 initMobileNavigation();
 if (typeof initUpdateNotificationsUi === 'function') initUpdateNotificationsUi();
 if (typeof initSftpKeysUi === 'function') initSftpKeysUi();
+if (typeof initSettingsSectionActions === 'function') initSettingsSectionActions();
 
 (function bindWebhookCrossLinks() {
   const gotoCustomBtn = document.getElementById('btn-goto-custom-webhook-module');

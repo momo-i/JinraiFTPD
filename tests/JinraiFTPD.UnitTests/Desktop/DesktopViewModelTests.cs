@@ -403,6 +403,7 @@ public sealed class DesktopViewModelTests
         }
 
         // Case 3: SCR-040 loads default localhost preset, switches to all, saves -> displays restart notice
+        vm.CurrentRole = "SuperAdmin";
         await vm.LoadSettingsCommand.ExecuteAsync(null);
         vm.IsMgmtBindLocalhost.Should().BeTrue();
         vm.SettingHttpsPort.Should().Be(8443);
@@ -2736,6 +2737,90 @@ public sealed class DesktopViewModelTests
         vm.SelectedClientCount.Should().Be(2);
         await vm.KickSelectedSessionCommand.ExecuteAsync(null);
         kicked.Should().BeEquivalentTo(["s-sftp", "s-ftps"]);
+    }
+
+    /// <summary>
+    /// [UT_UI_SETTINGS_SECTION_001_SectionActions_ShowInlineFeedbackAndClearPrevious]
+    /// サーバー設定のセクション別 OK / キャンセル操作で該当セクション直下にフィードバックが表示され、
+    /// 別セクション操作時に前回表示がクリアされること、および Auditor ロール時に保存無効化されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_UI_SETTINGS_SECTION_001_SectionActions_ShowInlineFeedbackAndClearPrevious()
+    {
+        bool failNextSave = false;
+        int generation = 5;
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new { ipv4Addresses = Array.Empty<string>(), ipv6Addresses = Array.Empty<string>() });
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21, ImplicitFtpsPort: 990, ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000, PasvPortMax: 50100, AllowPlaintextFtp: false,
+                    RequireProtP: true, MaxConnections: 100, MaxConnectionsPerIp: 10,
+                    Generation: generation));
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/settings")
+            {
+                if (failNextSave)
+                {
+                    return JsonResponse(HttpStatusCode.BadRequest, new { error = "設定検証エラーが発生しました。" });
+                }
+
+                generation++;
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21, ImplicitFtpsPort: 990, ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000, PasvPortMax: 50100, AllowPlaintextFtp: false,
+                    RequireProtP: true, MaxConnections: 100, MaxConnectionsPerIp: 10,
+                    Generation: generation));
+            }
+            if (req.Method == HttpMethod.Get && (path == "/api/v1/sftp/host-keys" || path == "/api/v1/security/ip-blocks"))
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+
+        // Auditor ロールでは保存不可・再読み込み可
+        vm.ApplyAuthenticatedSession("auditor", "Auditor");
+        vm.CanSaveServerSettings.Should().BeFalse();
+        vm.CanReloadServerSettings.Should().BeTrue();
+
+        // SuperAdmin で sec3 から再読み込み
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.CanSaveServerSettings.Should().BeTrue();
+        await vm.ReloadServerSettingsCommand.ExecuteAsync("sec3");
+        vm.HasSec3Feedback.Should().BeTrue();
+        vm.HasSec2Feedback.Should().BeFalse();
+        vm.HasFooterSettingsFeedback.Should().BeFalse();
+        vm.SettingsFeedbackMessage.Should().Contain("Generation=5");
+        vm.SettingGenerationText.Should().Be("ConfigGeneration: 5");
+
+        // sec2 から保存成功 → sec3 がクリアされ sec2 に表示
+        await vm.SaveServerSettingsCommand.ExecuteAsync("sec2");
+        vm.HasSec2Feedback.Should().BeTrue();
+        vm.HasSec3Feedback.Should().BeFalse();
+        vm.IsSettingsFeedbackError.Should().BeFalse();
+        vm.SettingGenerationText.Should().Be("ConfigGeneration: 6 (即時適用済み)");
+
+        // sec8 から保存失敗 → sec2 がクリアされ sec8 にエラー表示
+        failNextSave = true;
+        await vm.SaveServerSettingsCommand.ExecuteAsync("sec8");
+        vm.HasSec8Feedback.Should().BeTrue();
+        vm.HasSec2Feedback.Should().BeFalse();
+        vm.IsSettingsFeedbackError.Should().BeTrue();
+        vm.SettingsFeedbackMessage.Should().Contain("設定検証エラーが発生しました。");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

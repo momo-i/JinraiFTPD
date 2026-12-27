@@ -165,6 +165,102 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadServerSettings))]
+    [NotifyPropertyChangedFor(nameof(CanSaveServerSettings))]
+    private bool _isSettingsActionBusy;
+
+    /// <summary>SCR-040 の再読み込みボタンが操作可能かどうかを返します。</summary>
+    public bool CanReloadServerSettings => !IsSettingsActionBusy;
+
+    /// <summary>SCR-040 の保存ボタンが操作可能かどうかを返します（最高管理者かつ非通信時）。</summary>
+    public bool CanSaveServerSettings => CanAdminister && !IsSettingsActionBusy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSec1Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec2Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec3Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec4Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec5Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec6Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec7Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec8Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec9Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec10Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasFooterSettingsFeedback))]
+    private string? _activeSettingsFeedbackSection;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSec1Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec2Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec3Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec4Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec5Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec6Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec7Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec8Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec9Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec10Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasFooterSettingsFeedback))]
+    private string _settingsFeedbackMessage = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SettingsFeedbackBackground))]
+    [NotifyPropertyChangedFor(nameof(SettingsFeedbackBorderBrush))]
+    [NotifyPropertyChangedFor(nameof(SettingsFeedbackForeground))]
+    private bool _isSettingsFeedbackError;
+
+    public bool HasSec1Feedback => IsSectionFeedbackVisible("sec1");
+    public bool HasSec2Feedback => IsSectionFeedbackVisible("sec2");
+    public bool HasSec3Feedback => IsSectionFeedbackVisible("sec3");
+    public bool HasSec4Feedback => IsSectionFeedbackVisible("sec4");
+    public bool HasSec5Feedback => IsSectionFeedbackVisible("sec5");
+    public bool HasSec6Feedback => IsSectionFeedbackVisible("sec6");
+    public bool HasSec7Feedback => IsSectionFeedbackVisible("sec7");
+    public bool HasSec8Feedback => IsSectionFeedbackVisible("sec8");
+    public bool HasSec9Feedback => IsSectionFeedbackVisible("sec9");
+    public bool HasSec10Feedback => IsSectionFeedbackVisible("sec10");
+    public bool HasFooterSettingsFeedback =>
+        string.IsNullOrEmpty(ActiveSettingsFeedbackSection) && !string.IsNullOrWhiteSpace(SettingsFeedbackMessage);
+
+    public string SettingsFeedbackBackground => IsSettingsFeedbackError ? "#450A0A" : "#064E3B";
+    public string SettingsFeedbackBorderBrush => IsSettingsFeedbackError ? "#EF4444" : "#22C55E";
+    public string SettingsFeedbackForeground => IsSettingsFeedbackError ? "#FECACA" : "#86EFAC";
+
+    private static readonly HashSet<string> ValidSettingsSectionKeys = new(StringComparer.Ordinal)
+    {
+        "sec1", "sec2", "sec3", "sec4", "sec5", "sec6", "sec7", "sec8", "sec9", "sec10",
+    };
+
+    private bool IsSectionFeedbackVisible(string key) =>
+        string.Equals(ActiveSettingsFeedbackSection, key, StringComparison.Ordinal)
+        && !string.IsNullOrWhiteSpace(SettingsFeedbackMessage);
+
+    private static string? NormalizeSettingsSectionKey(string? sectionKey)
+    {
+        if (string.IsNullOrWhiteSpace(sectionKey))
+        {
+            return null;
+        }
+
+        string trimmed = sectionKey.Trim().ToLowerInvariant();
+        return ValidSettingsSectionKeys.Contains(trimmed) ? trimmed : null;
+    }
+
+    private void ClearSettingsSectionFeedback()
+    {
+        ActiveSettingsFeedbackSection = null;
+        SettingsFeedbackMessage = string.Empty;
+        IsSettingsFeedbackError = false;
+    }
+
+    private void SetSettingsSectionFeedback(string? sectionKey, string message, bool isError)
+    {
+        ActiveSettingsFeedbackSection = NormalizeSettingsSectionKey(sectionKey);
+        IsSettingsFeedbackError = isError;
+        SettingsFeedbackMessage = message;
+    }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMgmtBindLocalhost))]
     [NotifyPropertyChangedFor(nameof(IsMgmtBindAll))]
     [NotifyPropertyChangedFor(nameof(IsMgmtBindCustom))]
@@ -389,130 +485,164 @@ public sealed partial class MainWindowViewModel
     /// 注意点：取得失敗時は既存の画面入力値を保持し OperationFeedback にエラーメッセージを表示します。
     /// </remarks>
     [RelayCommand]
-    public Task LoadSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
-    {
-        try
-        {
-            DesktopLocalNetworkAddresses? localIps = await _apiClient.GetLocalNetworkAddressesAsync(ct);
-            if (localIps is not null)
-            {
-                LocalIpv4Addresses.Clear();
-                foreach (string ip in localIps.Ipv4Addresses) LocalIpv4Addresses.Add(ip);
-                LocalIpv6Addresses.Clear();
-                foreach (string ip in localIps.Ipv6Addresses) LocalIpv6Addresses.Add(ip);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            // ローカル IP 一覧取得失敗時は設定ロード自体を止めない
-        }
+    public Task LoadSettingsAsync(CancellationToken ct = default) =>
+        LoadSettingsCoreAsync(sectionKey: null, isManualReload: false, ct);
 
-        DesktopServerSettings? d = await _apiClient.GetSettingsAsync(ct);
-        if (d is null)
+    /// <summary>
+    /// [ReloadServerSettingsAsync] 指定セクションの操作としてサーバー設定全体を再読み込みし、直下へフィードバックを表示します。
+    /// </summary>
+    /// <param name="sectionKey">操作元セクション識別子（<c>sec1</c>〜<c>sec10</c>、省略時はフッター表示）。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task ReloadServerSettingsAsync(string? sectionKey = null, CancellationToken ct = default) =>
+        LoadSettingsCoreAsync(sectionKey, isManualReload: true, ct);
+
+    private Task LoadSettingsCoreAsync(string? sectionKey, bool isManualReload, CancellationToken ct) => RunSafeAsync(async () =>
+    {
+        if (IsSettingsActionBusy)
         {
-            OperationFeedback = _apiClient.LastErrorMessage ?? "サーバー設定の取得に失敗しました。";
             return;
         }
 
-        ApplyDualStackBindSettingsToUi(d);
-        SettingBindAddress = string.IsNullOrWhiteSpace(d.BindAddress) ? "0.0.0.0" : d.BindAddress;
-        SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "JinraiFTPD" : d.ServerName;
-        SettingTlsVersionPolicy = d.TlsVersionPolicy;
-        SelectedTlsPolicyOption = TlsPolicyOptions.FirstOrDefault(o => o.Value == d.TlsVersionPolicy) ?? TlsPolicyOptions[0];
-        SettingExplicitFtpsEnabled = d.ExplicitFtpsEnabled;
-        SettingFtpPort = d.ExplicitFtpsPort > 0 ? d.ExplicitFtpsPort : d.FtpPort;
-        SettingImplicitFtpsEnabled = d.ImplicitFtpsEnabled;
-        SettingImplicitFtpsPort = d.ImplicitFtpsPort;
-        AllowPlaintextFtpWarning = d.PlainFtpEnabled || d.AllowPlaintextFtp;
-        SettingPlainFtpPort = d.PlainFtpPort > 0 ? d.PlainFtpPort : 2121;
-        SettingHttpsPort = d.ManagementPort > 0 ? d.ManagementPort : d.ManagementHttpsPort;
-        ApplyManagementBindSettingsToUi(d.ManagementBindAddresses, SettingHttpsPort);
-        SettingCurrentClientIp = string.IsNullOrWhiteSpace(d.CurrentClientIp) ? "-" : d.CurrentClientIp;
-        SettingManagementAlwaysAllowLocalhost = d.ManagementAlwaysAllowLocalhost;
-        SettingManagementAllowedClientsText = string.Join(
-            Environment.NewLine,
-            d.ManagementAllowedClients ?? ["127.0.0.1", "::1"]);
-        SettingAdminLockoutEnabled = d.AdminLockoutEnabled;
-        SettingAdminMaxFailedAttempts = d.AdminMaxFailedAttempts > 0 ? d.AdminMaxFailedAttempts : 5;
-        SettingAdminLockoutDurationHours = Math.Max(0, d.AdminLockoutDurationHours);
-        SettingFtpLockoutEnabled = d.FtpLockoutEnabled;
-        SettingFtpMaxFailedAttempts = d.FtpMaxFailedAttempts > 0 ? d.FtpMaxFailedAttempts : 5;
-        SettingFtpLockoutDurationHours = Math.Max(0, d.FtpLockoutDurationHours);
-        SettingRestartNoticeMessage = string.Empty;
-        SettingRequireProtP = d.RequireProtP;
-        SettingPasvExternalIp = d.PasvExternalIp ?? string.Empty;
-        SettingAutoDetectExternalIp = d.AutoDetectExternalIp;
-        SettingIpCheckMode = string.IsNullOrWhiteSpace(d.IpCheckMode) ? "Strict" : d.IpCheckMode;
-        SettingMaxNormalUsers = d.MaxNormalUsers > 0 ? d.MaxNormalUsers : d.MaxConnections;
-        SettingMaxConnectionsPerIp = d.MaxConnectionsPerIp;
-        SettingPasvMin = d.PasvPortMin;
-        SettingPasvMax = d.PasvPortMax;
-        SettingIdleTimeoutSeconds = d.IdleTimeoutSeconds;
-        SettingGlobalDownloadSpeedLimitKbps = d.GlobalDownloadSpeedLimitKbps;
-        SettingGlobalUploadSpeedLimitKbps = d.GlobalUploadSpeedLimitKbps;
-        SettingShowHiddenFiles = d.ShowHiddenFiles;
-        SettingCheckDataConnectionIp = d.CheckDataConnectionIp;
-        SettingEnableReverseDnsLookup = d.EnableReverseDnsLookup;
-        SettingDisableNoopCommand = d.DisableNoopCommand;
-        SettingEnableUploadCrc32Check = d.EnableUploadCrc32Check;
-        SettingShowUnauthorizedFiles = d.ShowUnauthorizedFiles;
-        SettingInputPacketQuotaEnabled = d.InputPacketQuotaEnabled;
-        SettingInputPacketQuotaMb = d.InputPacketQuotaMb;
-        SettingInputPacketWindowMinutes = d.InputPacketWindowMinutes;
-        SettingOutputPacketQuotaEnabled = d.OutputPacketQuotaEnabled;
-        SettingOutputPacketQuotaMb = d.OutputPacketQuotaMb;
-        SettingOutputPacketWindowMinutes = d.OutputPacketWindowMinutes;
-        SettingAutoMultiIpDataConnection = d.AutoMultiIpDataConnection;
-
-        AdditionalServerIps.Clear();
-        if (d.AdditionalServerIps is not null)
+        ClearSettingsSectionFeedback();
+        IsSettingsActionBusy = true;
+        try
         {
-            foreach (string ip in d.AdditionalServerIps) AdditionalServerIps.Add(ip);
-        }
+            try
+            {
+                DesktopLocalNetworkAddresses? localIps = await _apiClient.GetLocalNetworkAddressesAsync(ct);
+                if (localIps is not null)
+                {
+                    LocalIpv4Addresses.Clear();
+                    foreach (string ip in localIps.Ipv4Addresses) LocalIpv4Addresses.Add(ip);
+                    LocalIpv6Addresses.Clear();
+                    foreach (string ip in localIps.Ipv6Addresses) LocalIpv6Addresses.Add(ip);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // ローカル IP 一覧取得失敗時は設定ロード自体を止めない
+            }
 
-        ExcludedIps.Clear();
-        if (d.ExcludedIps is not null)
-        {
-            foreach (string ip in d.ExcludedIps) ExcludedIps.Add(ip);
-        }
+            DesktopServerSettings? d = await _apiClient.GetSettingsAsync(ct);
+            if (d is null)
+            {
+                string errMsg = _apiClient.LastErrorMessage ?? "サーバー設定の取得に失敗しました。";
+                SetSettingsSectionFeedback(sectionKey, errMsg, isError: true);
+                OperationFeedback = errMsg;
+                return;
+            }
 
-        SettingEnableFileLogging = d.EnableFileLogging;
-        SettingLogDirectory = string.IsNullOrWhiteSpace(d.LogDirectory) ? "logs" : d.LogDirectory;
-        SettingFileLogLevel = string.IsNullOrWhiteSpace(d.FileLogLevel) ? "INFO" : d.FileLogLevel.ToUpperInvariant();
-        SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
-        SettingLogRetentionDays = Math.Clamp(d.LogRetentionDays, 0, 3650);
-        SettingLogCompressArchive = d.LogCompressArchive;
-        SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
-        SelectedConcurrentPolicyOption = ConcurrentPolicyOptions.FirstOrDefault(o => o.Value == d.AdminConcurrentSessionPolicy)
-            ?? ConcurrentPolicyOptions[0];
-        ApplyDisplayTimeZoneToUi(d.DisplayTimeZone);
-        ApplyNotificationSettingsToUi(d);
-        ApplyIpBlockSettingsToUi(d);
-        ApplySftpSettingsToUi(d);
-        await LoadSshHostKeysInternalAsync(ct);
-        _ = LoadIpBlocksAsync(ct);
+            ApplyDualStackBindSettingsToUi(d);
+            SettingBindAddress = string.IsNullOrWhiteSpace(d.BindAddress) ? "0.0.0.0" : d.BindAddress;
+            SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "JinraiFTPD" : d.ServerName;
+            SettingTlsVersionPolicy = d.TlsVersionPolicy;
+            SelectedTlsPolicyOption = TlsPolicyOptions.FirstOrDefault(o => o.Value == d.TlsVersionPolicy) ?? TlsPolicyOptions[0];
+            SettingExplicitFtpsEnabled = d.ExplicitFtpsEnabled;
+            SettingFtpPort = d.ExplicitFtpsPort > 0 ? d.ExplicitFtpsPort : d.FtpPort;
+            SettingImplicitFtpsEnabled = d.ImplicitFtpsEnabled;
+            SettingImplicitFtpsPort = d.ImplicitFtpsPort;
+            AllowPlaintextFtpWarning = d.PlainFtpEnabled || d.AllowPlaintextFtp;
+            SettingPlainFtpPort = d.PlainFtpPort > 0 ? d.PlainFtpPort : 2121;
+            SettingHttpsPort = d.ManagementPort > 0 ? d.ManagementPort : d.ManagementHttpsPort;
+            ApplyManagementBindSettingsToUi(d.ManagementBindAddresses, SettingHttpsPort);
+            SettingCurrentClientIp = string.IsNullOrWhiteSpace(d.CurrentClientIp) ? "-" : d.CurrentClientIp;
+            SettingManagementAlwaysAllowLocalhost = d.ManagementAlwaysAllowLocalhost;
+            SettingManagementAllowedClientsText = string.Join(
+                Environment.NewLine,
+                d.ManagementAllowedClients ?? ["127.0.0.1", "::1"]);
+            SettingAdminLockoutEnabled = d.AdminLockoutEnabled;
+            SettingAdminMaxFailedAttempts = d.AdminMaxFailedAttempts > 0 ? d.AdminMaxFailedAttempts : 5;
+            SettingAdminLockoutDurationHours = Math.Max(0, d.AdminLockoutDurationHours);
+            SettingFtpLockoutEnabled = d.FtpLockoutEnabled;
+            SettingFtpMaxFailedAttempts = d.FtpMaxFailedAttempts > 0 ? d.FtpMaxFailedAttempts : 5;
+            SettingFtpLockoutDurationHours = Math.Max(0, d.FtpLockoutDurationHours);
+            SettingRestartNoticeMessage = string.Empty;
+            SettingRequireProtP = d.RequireProtP;
+            SettingPasvExternalIp = d.PasvExternalIp ?? string.Empty;
+            SettingAutoDetectExternalIp = d.AutoDetectExternalIp;
+            SettingIpCheckMode = string.IsNullOrWhiteSpace(d.IpCheckMode) ? "Strict" : d.IpCheckMode;
+            SettingMaxNormalUsers = d.MaxNormalUsers > 0 ? d.MaxNormalUsers : d.MaxConnections;
+            SettingMaxConnectionsPerIp = d.MaxConnectionsPerIp;
+            SettingPasvMin = d.PasvPortMin;
+            SettingPasvMax = d.PasvPortMax;
+            SettingIdleTimeoutSeconds = d.IdleTimeoutSeconds;
+            SettingGlobalDownloadSpeedLimitKbps = d.GlobalDownloadSpeedLimitKbps;
+            SettingGlobalUploadSpeedLimitKbps = d.GlobalUploadSpeedLimitKbps;
+            SettingShowHiddenFiles = d.ShowHiddenFiles;
+            SettingCheckDataConnectionIp = d.CheckDataConnectionIp;
+            SettingEnableReverseDnsLookup = d.EnableReverseDnsLookup;
+            SettingDisableNoopCommand = d.DisableNoopCommand;
+            SettingEnableUploadCrc32Check = d.EnableUploadCrc32Check;
+            SettingShowUnauthorizedFiles = d.ShowUnauthorizedFiles;
+            SettingInputPacketQuotaEnabled = d.InputPacketQuotaEnabled;
+            SettingInputPacketQuotaMb = d.InputPacketQuotaMb;
+            SettingInputPacketWindowMinutes = d.InputPacketWindowMinutes;
+            SettingOutputPacketQuotaEnabled = d.OutputPacketQuotaEnabled;
+            SettingOutputPacketQuotaMb = d.OutputPacketQuotaMb;
+            SettingOutputPacketWindowMinutes = d.OutputPacketWindowMinutes;
+            SettingAutoMultiIpDataConnection = d.AutoMultiIpDataConnection;
 
-        SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
-        if (matchedTimeout is not null)
-        {
-            SelectedSessionTimeoutOption = matchedTimeout;
-        }
-        else if (d.AdminSessionTimeoutSeconds > 0)
-        {
-            SelectedSessionTimeoutOption = SessionTimeoutOptions[^1];
-            SettingCustomSessionTimeoutMinutes = Math.Max(1, (int)Math.Round(d.AdminSessionTimeoutSeconds / 60.0));
-        }
-        else
-        {
-            SelectedSessionTimeoutOption = SessionTimeoutOptions[0];
-        }
+            AdditionalServerIps.Clear();
+            if (d.AdditionalServerIps is not null)
+            {
+                foreach (string ip in d.AdditionalServerIps) AdditionalServerIps.Add(ip);
+            }
 
-        SettingGenerationText = $"ConfigGeneration: {d.Generation}";
-        OperationFeedback = $"Generation={d.Generation} のサーバー設定を読み込みました。";
+            ExcludedIps.Clear();
+            if (d.ExcludedIps is not null)
+            {
+                foreach (string ip in d.ExcludedIps) ExcludedIps.Add(ip);
+            }
+
+            SettingEnableFileLogging = d.EnableFileLogging;
+            SettingLogDirectory = string.IsNullOrWhiteSpace(d.LogDirectory) ? "logs" : d.LogDirectory;
+            SettingFileLogLevel = string.IsNullOrWhiteSpace(d.FileLogLevel) ? "INFO" : d.FileLogLevel.ToUpperInvariant();
+            SettingMaxLogFileSizeMb = d.MaxLogFileSizeMb > 0 ? d.MaxLogFileSizeMb : 50;
+            SettingLogRetentionDays = Math.Clamp(d.LogRetentionDays, 0, 3650);
+            SettingLogCompressArchive = d.LogCompressArchive;
+            SelectedLogRetentionOption = LogRetentionOptions.FirstOrDefault(o => o.Days == d.LogRetentionDays) ?? LogRetentionOptions[0];
+            SelectedConcurrentPolicyOption = ConcurrentPolicyOptions.FirstOrDefault(o => o.Value == d.AdminConcurrentSessionPolicy)
+                ?? ConcurrentPolicyOptions[0];
+            ApplyDisplayTimeZoneToUi(d.DisplayTimeZone);
+            ApplyNotificationSettingsToUi(d);
+            ApplyIpBlockSettingsToUi(d);
+            ApplySftpSettingsToUi(d);
+            await LoadSshHostKeysInternalAsync(ct);
+            _ = LoadIpBlocksAsync(ct);
+
+            SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
+            if (matchedTimeout is not null)
+            {
+                SelectedSessionTimeoutOption = matchedTimeout;
+            }
+            else if (d.AdminSessionTimeoutSeconds > 0)
+            {
+                SelectedSessionTimeoutOption = SessionTimeoutOptions[^1];
+                SettingCustomSessionTimeoutMinutes = Math.Max(1, (int)Math.Round(d.AdminSessionTimeoutSeconds / 60.0));
+            }
+            else
+            {
+                SelectedSessionTimeoutOption = SessionTimeoutOptions[0];
+            }
+
+            SettingGenerationText = $"ConfigGeneration: {d.Generation}";
+            string loadedMsg = $"Generation={d.Generation} のサーバー設定を読み込みました。";
+            OperationFeedback = loadedMsg;
+            if (isManualReload)
+            {
+                SetSettingsSectionFeedback(sectionKey, loadedMsg, isError: false);
+            }
+        }
+        finally
+        {
+            IsSettingsActionBusy = false;
+        }
     });
 
     /// <summary>
@@ -524,138 +654,170 @@ public sealed partial class MainWindowViewModel
     /// 注意点：セッションタイムアウト任意指定時は最低1分（60秒）以上として送信します。
     /// </remarks>
     [RelayCommand]
-    public Task SaveSettingsAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    public Task SaveSettingsAsync(CancellationToken ct = default) =>
+        SaveSettingsCoreAsync(sectionKey: null, ct);
+
+    /// <summary>
+    /// [SaveServerSettingsAsync] 指定セクションの操作として画面全体のサーバー設定を保存し、直下へフィードバックを表示します。
+    /// </summary>
+    /// <param name="sectionKey">操作元セクション識別子（<c>sec1</c>〜<c>sec10</c>、省略時はフッター表示）。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task SaveServerSettingsAsync(string? sectionKey = null, CancellationToken ct = default) =>
+        SaveSettingsCoreAsync(sectionKey, ct);
+
+    private Task SaveSettingsCoreAsync(string? sectionKey, CancellationToken ct) => RunSafeAsync(async () =>
     {
+        if (IsSettingsActionBusy || !CanAdminister)
+        {
+            return;
+        }
+
+        ClearSettingsSectionFeedback();
         SettingIpv4BindError = string.Empty;
         SettingIpv6BindError = string.Empty;
 
         string[] mgmtBindAddrs = ReadManagementBindAddressesFromUi();
         if (mgmtBindAddrs.Length == 0)
         {
-            OperationFeedback = "管理画面の待受 IP アドレスを 1 件以上指定してください。";
+            const string msg = "管理画面の待受 IP アドレスを 1 件以上指定してください。";
+            SetSettingsSectionFeedback(sectionKey, msg, isError: true);
+            OperationFeedback = msg;
             return;
         }
 
-        string tlsPolicy = SelectedTlsPolicyOption?.Value ?? SettingTlsVersionPolicy;
-        int sessionTimeoutSec = SelectedSessionTimeoutOption?.Seconds is int presetSec
-            ? presetSec
-            : Math.Max(1, SettingCustomSessionTimeoutMinutes) * 60;
-        ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
-            SettingBindIpFamily,
-            SettingIpv4BindMode,
-            SettingIpv4CustomAddress,
-            SettingIpv6BindMode,
-            SettingIpv6CustomAddress,
-            SettingBindAddress);
-
-        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
-            FtpPort: SettingFtpPort,
-            ImplicitFtpsPort: SettingImplicitFtpsPort,
-            ManagementHttpsPort: SettingHttpsPort,
-            PasvPortMin: SettingPasvMin,
-            PasvPortMax: SettingPasvMax,
-            AllowPlaintextFtp: AllowPlaintextFtpWarning,
-            RequireProtP: SettingRequireProtP,
-            MaxConnections: SettingMaxNormalUsers,
-            MaxConnectionsPerIp: SettingMaxConnectionsPerIp,
-            Generation: 0,
-            PasvExternalIp: string.IsNullOrWhiteSpace(SettingPasvExternalIp) ? null : SettingPasvExternalIp.Trim(),
-            IdleTimeoutSeconds: SettingIdleTimeoutSeconds,
-            BindAddress: bindCfg.LegacyBindAddress,
-            ServerName: string.IsNullOrWhiteSpace(SettingServerName) ? "JinraiFTPD" : SettingServerName.Trim(),
-            TlsVersionPolicy: tlsPolicy,
-            ExplicitFtpsEnabled: SettingExplicitFtpsEnabled,
-            ExplicitFtpsPort: SettingFtpPort,
-            ImplicitFtpsEnabled: SettingImplicitFtpsEnabled,
-            PlainFtpEnabled: AllowPlaintextFtpWarning,
-            PlainFtpPort: SettingPlainFtpPort,
-            AutoDetectExternalIp: SettingAutoDetectExternalIp,
-            IpCheckMode: SettingIpCheckMode,
-            MaxNormalUsers: SettingMaxNormalUsers,
-            ShowHiddenFiles: SettingShowHiddenFiles,
-            CheckDataConnectionIp: SettingCheckDataConnectionIp,
-            EnableReverseDnsLookup: SettingEnableReverseDnsLookup,
-            DisableNoopCommand: SettingDisableNoopCommand,
-            EnableUploadCrc32Check: SettingEnableUploadCrc32Check,
-            ShowUnauthorizedFiles: SettingShowUnauthorizedFiles,
-            GlobalDownloadSpeedLimitKbps: SettingGlobalDownloadSpeedLimitKbps,
-            GlobalUploadSpeedLimitKbps: SettingGlobalUploadSpeedLimitKbps,
-            InputPacketQuotaEnabled: SettingInputPacketQuotaEnabled,
-            InputPacketQuotaMb: SettingInputPacketQuotaMb,
-            InputPacketWindowMinutes: SettingInputPacketWindowMinutes,
-            OutputPacketQuotaEnabled: SettingOutputPacketQuotaEnabled,
-            OutputPacketQuotaMb: SettingOutputPacketQuotaMb,
-            OutputPacketWindowMinutes: SettingOutputPacketWindowMinutes,
-            AutoMultiIpDataConnection: SettingAutoMultiIpDataConnection,
-            AdditionalServerIps: AdditionalServerIps.ToArray(),
-            ExcludedIps: ExcludedIps.ToArray(),
-            EnableFileLogging: SettingEnableFileLogging,
-            LogDirectory: string.IsNullOrWhiteSpace(SettingLogDirectory) ? "logs" : SettingLogDirectory.Trim(),
-            FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
-            MaxLogFileSizeMb: SettingMaxLogFileSizeMb,
-            LogRetentionDays: Math.Clamp(SettingLogRetentionDays, 0, 3650),
-            AdminSessionTimeoutSeconds: sessionTimeoutSec,
-            ManagementBindAddresses: mgmtBindAddrs,
-            ManagementPort: SettingHttpsPort,
-            ManagementAllowedClients: ReadManagementAllowedClientsFromUi(),
-            ManagementAlwaysAllowLocalhost: SettingManagementAlwaysAllowLocalhost,
-            AdminLockoutEnabled: SettingAdminLockoutEnabled,
-            AdminMaxFailedAttempts: SettingAdminMaxFailedAttempts,
-            AdminLockoutDurationHours: SettingAdminLockoutDurationHours,
-            FtpLockoutEnabled: SettingFtpLockoutEnabled,
-            FtpMaxFailedAttempts: SettingFtpMaxFailedAttempts,
-            FtpLockoutDurationHours: SettingFtpLockoutDurationHours,
-            AdminConcurrentSessionPolicy: SelectedConcurrentPolicyOption?.Value ?? "Allow",
-            DisplayTimeZone: SelectedDisplayTimeZoneOption?.Id ?? ActiveDisplayTimeZone,
-            BindIpFamily: bindCfg.BindIpFamily,
-            Ipv4BindMode: bindCfg.Ipv4BindMode,
-            Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
-            Ipv6BindMode: bindCfg.Ipv6BindMode,
-            Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
-            LogCompressArchive: SettingLogCompressArchive)))), ct);
-
-        if (saved is null)
+        IsSettingsActionBusy = true;
+        try
         {
-            string errMsg = _apiClient.LastErrorMessage ?? "サーバー設定の保存に失敗しました。";
-            ApplyDualStackBindValidationError(errMsg);
-            OperationFeedback = errMsg;
-            return;
+            string tlsPolicy = SelectedTlsPolicyOption?.Value ?? SettingTlsVersionPolicy;
+            int sessionTimeoutSec = SelectedSessionTimeoutOption?.Seconds is int presetSec
+                ? presetSec
+                : Math.Max(1, SettingCustomSessionTimeoutMinutes) * 60;
+            ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
+                SettingBindIpFamily,
+                SettingIpv4BindMode,
+                SettingIpv4CustomAddress,
+                SettingIpv6BindMode,
+                SettingIpv6CustomAddress,
+                SettingBindAddress);
+
+            DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
+                FtpPort: SettingFtpPort,
+                ImplicitFtpsPort: SettingImplicitFtpsPort,
+                ManagementHttpsPort: SettingHttpsPort,
+                PasvPortMin: SettingPasvMin,
+                PasvPortMax: SettingPasvMax,
+                AllowPlaintextFtp: AllowPlaintextFtpWarning,
+                RequireProtP: SettingRequireProtP,
+                MaxConnections: SettingMaxNormalUsers,
+                MaxConnectionsPerIp: SettingMaxConnectionsPerIp,
+                Generation: 0,
+                PasvExternalIp: string.IsNullOrWhiteSpace(SettingPasvExternalIp) ? null : SettingPasvExternalIp.Trim(),
+                IdleTimeoutSeconds: SettingIdleTimeoutSeconds,
+                BindAddress: bindCfg.LegacyBindAddress,
+                ServerName: string.IsNullOrWhiteSpace(SettingServerName) ? "JinraiFTPD" : SettingServerName.Trim(),
+                TlsVersionPolicy: tlsPolicy,
+                ExplicitFtpsEnabled: SettingExplicitFtpsEnabled,
+                ExplicitFtpsPort: SettingFtpPort,
+                ImplicitFtpsEnabled: SettingImplicitFtpsEnabled,
+                PlainFtpEnabled: AllowPlaintextFtpWarning,
+                PlainFtpPort: SettingPlainFtpPort,
+                AutoDetectExternalIp: SettingAutoDetectExternalIp,
+                IpCheckMode: SettingIpCheckMode,
+                MaxNormalUsers: SettingMaxNormalUsers,
+                ShowHiddenFiles: SettingShowHiddenFiles,
+                CheckDataConnectionIp: SettingCheckDataConnectionIp,
+                EnableReverseDnsLookup: SettingEnableReverseDnsLookup,
+                DisableNoopCommand: SettingDisableNoopCommand,
+                EnableUploadCrc32Check: SettingEnableUploadCrc32Check,
+                ShowUnauthorizedFiles: SettingShowUnauthorizedFiles,
+                GlobalDownloadSpeedLimitKbps: SettingGlobalDownloadSpeedLimitKbps,
+                GlobalUploadSpeedLimitKbps: SettingGlobalUploadSpeedLimitKbps,
+                InputPacketQuotaEnabled: SettingInputPacketQuotaEnabled,
+                InputPacketQuotaMb: SettingInputPacketQuotaMb,
+                InputPacketWindowMinutes: SettingInputPacketWindowMinutes,
+                OutputPacketQuotaEnabled: SettingOutputPacketQuotaEnabled,
+                OutputPacketQuotaMb: SettingOutputPacketQuotaMb,
+                OutputPacketWindowMinutes: SettingOutputPacketWindowMinutes,
+                AutoMultiIpDataConnection: SettingAutoMultiIpDataConnection,
+                AdditionalServerIps: AdditionalServerIps.ToArray(),
+                ExcludedIps: ExcludedIps.ToArray(),
+                EnableFileLogging: SettingEnableFileLogging,
+                LogDirectory: string.IsNullOrWhiteSpace(SettingLogDirectory) ? "logs" : SettingLogDirectory.Trim(),
+                FileLogLevel: string.IsNullOrWhiteSpace(SettingFileLogLevel) ? "INFO" : SettingFileLogLevel,
+                MaxLogFileSizeMb: SettingMaxLogFileSizeMb,
+                LogRetentionDays: Math.Clamp(SettingLogRetentionDays, 0, 3650),
+                AdminSessionTimeoutSeconds: sessionTimeoutSec,
+                ManagementBindAddresses: mgmtBindAddrs,
+                ManagementPort: SettingHttpsPort,
+                ManagementAllowedClients: ReadManagementAllowedClientsFromUi(),
+                ManagementAlwaysAllowLocalhost: SettingManagementAlwaysAllowLocalhost,
+                AdminLockoutEnabled: SettingAdminLockoutEnabled,
+                AdminMaxFailedAttempts: SettingAdminMaxFailedAttempts,
+                AdminLockoutDurationHours: SettingAdminLockoutDurationHours,
+                FtpLockoutEnabled: SettingFtpLockoutEnabled,
+                FtpMaxFailedAttempts: SettingFtpMaxFailedAttempts,
+                FtpLockoutDurationHours: SettingFtpLockoutDurationHours,
+                AdminConcurrentSessionPolicy: SelectedConcurrentPolicyOption?.Value ?? "Allow",
+                DisplayTimeZone: SelectedDisplayTimeZoneOption?.Id ?? ActiveDisplayTimeZone,
+                BindIpFamily: bindCfg.BindIpFamily,
+                Ipv4BindMode: bindCfg.Ipv4BindMode,
+                Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
+                Ipv6BindMode: bindCfg.Ipv6BindMode,
+                Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
+                LogCompressArchive: SettingLogCompressArchive)))), ct);
+
+            if (saved is null)
+            {
+                string errMsg = _apiClient.LastErrorMessage ?? "サーバー設定の保存に失敗しました。";
+                ApplyDualStackBindValidationError(errMsg);
+                SetSettingsSectionFeedback(sectionKey, errMsg, isError: true);
+                OperationFeedback = errMsg;
+                return;
+            }
+
+            ApplyDualStackBindSettingsToUi(saved);
+            SettingBindAddress = string.IsNullOrWhiteSpace(saved.BindAddress) ? "0.0.0.0" : saved.BindAddress;
+
+            string[] savedAddrs = (saved.ManagementBindAddresses ?? mgmtBindAddrs).ToArray();
+            int savedPort = saved.ManagementPort > 0 ? saved.ManagementPort : saved.ManagementHttpsPort;
+            bool changedLocally = _loadedManagementPort != savedPort
+                || !_loadedManagementBindAddresses.SequenceEqual(savedAddrs, StringComparer.OrdinalIgnoreCase);
+            bool needsRestart = saved.RequiresRestart || changedLocally;
+
+            ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
+            ApplyDisplayTimeZoneToUi(saved.DisplayTimeZone);
+            ApplyNotificationSettingsToUi(saved);
+            ApplyIpBlockSettingsToUi(saved);
+            ApplySftpSettingsToUi(saved);
+            await LoadSshHostKeysInternalAsync(ct, showFeedback: false, preserveFeedback: true);
+            RefreshAllTimestampDisplays();
+            if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
+            {
+                SettingCurrentClientIp = saved.CurrentClientIp;
+            }
+            SettingManagementAlwaysAllowLocalhost = saved.ManagementAlwaysAllowLocalhost;
+            if (saved.ManagementAllowedClients is not null)
+            {
+                SettingManagementAllowedClientsText = string.Join(Environment.NewLine, saved.ManagementAllowedClients);
+            }
+            SettingRestartNoticeMessage = needsRestart
+                ? "管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
+                : string.Empty;
+            SettingGenerationText = needsRestart
+                ? $"ConfigGeneration: {saved.Generation} (要再起動)"
+                : $"ConfigGeneration: {saved.Generation} (即時適用済み)";
+            string savedMsg = needsRestart
+                ? $"ConfigGeneration={saved.Generation} でサーバー設定を保存しました。管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
+                : $"ConfigGeneration={saved.Generation} でサーバー設定を保存・適用しました。";
+            SetSettingsSectionFeedback(sectionKey, savedMsg, isError: false);
+            OperationFeedback = savedMsg;
         }
-
-        ApplyDualStackBindSettingsToUi(saved);
-        SettingBindAddress = string.IsNullOrWhiteSpace(saved.BindAddress) ? "0.0.0.0" : saved.BindAddress;
-
-        string[] savedAddrs = (saved.ManagementBindAddresses ?? mgmtBindAddrs).ToArray();
-        int savedPort = saved.ManagementPort > 0 ? saved.ManagementPort : saved.ManagementHttpsPort;
-        bool changedLocally = _loadedManagementPort != savedPort
-            || !_loadedManagementBindAddresses.SequenceEqual(savedAddrs, StringComparer.OrdinalIgnoreCase);
-        bool needsRestart = saved.RequiresRestart || changedLocally;
-
-        ApplyManagementBindSettingsToUi(savedAddrs, savedPort);
-        ApplyDisplayTimeZoneToUi(saved.DisplayTimeZone);
-        ApplyNotificationSettingsToUi(saved);
-        ApplyIpBlockSettingsToUi(saved);
-        ApplySftpSettingsToUi(saved);
-        await LoadSshHostKeysInternalAsync(ct, showFeedback: false, preserveFeedback: true);
-        RefreshAllTimestampDisplays();
-        if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
+        finally
         {
-            SettingCurrentClientIp = saved.CurrentClientIp;
+            IsSettingsActionBusy = false;
         }
-        SettingManagementAlwaysAllowLocalhost = saved.ManagementAlwaysAllowLocalhost;
-        if (saved.ManagementAllowedClients is not null)
-        {
-            SettingManagementAllowedClientsText = string.Join(Environment.NewLine, saved.ManagementAllowedClients);
-        }
-        SettingRestartNoticeMessage = needsRestart
-            ? "管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
-            : string.Empty;
-        SettingGenerationText = needsRestart
-            ? $"ConfigGeneration: {saved.Generation} (要再起動)"
-            : $"ConfigGeneration: {saved.Generation} (即時適用済み)";
-        OperationFeedback = needsRestart
-            ? $"ConfigGeneration={saved.Generation} でサーバー設定を保存しました。管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
-            : $"ConfigGeneration={saved.Generation} でサーバー設定を保存・適用しました。";
     });
 
     /// <summary>
