@@ -62,5 +62,6 @@ nav:
       - 管理者・セキュリティ: screens/admin-and-security.md
       - モジュール管理: screens/modules.md
       - ヘルプ・アップデート: screens/help-and-updates.md
+  - SFTP 接続ガイド: sftp.md
   - 監視・ログ連携: observability.md
   - 用語集: glossary.md
