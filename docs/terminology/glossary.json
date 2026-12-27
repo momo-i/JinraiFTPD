@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-27",
   "description": "JinraiFTPD の Web UI / Desktop UI / バックエンド共通 UI 用語集・表記ルール正本（Single Source of Truth）。",
   "terms": [
     {
@@ -202,6 +202,30 @@
       "category": "使い分け定義",
       "meaning": "ロール権限と VFS ファイル操作権限の使い分け。",
       "usageNote": "「権限」= ユーザー権限レベル（Root / Super / Normal / Guest）・管理者ロール・OS 管理者権限。「アクセス権」= VFS の読み取り・書き込み・削除・リスト許可（ACL）。"
+    },
+    {
+      "term": "SSH ホスト鍵",
+      "ngTerms": [],
+      "exceptions": [],
+      "category": "統一用語（SFTP）",
+      "meaning": "SFTP サーバー自身の身元を証明するためのサーバー側 SSH 鍵ペア（管理画面では公開鍵・フィンガープリントのみ表示）。",
+      "usageNote": "「SSH ホスト鍵」に統一し、ローテーション時はクライアント側でホスト鍵変更警告が表示される旨を案内します。"
+    },
+    {
+      "term": "SSH 公開鍵",
+      "ngTerms": [],
+      "exceptions": [],
+      "category": "統一用語（SFTP）",
+      "meaning": "FTP/SFTP ユーザーの公開鍵認証に使用する OpenSSH 1 行形式の公開鍵。",
+      "usageNote": "「SSH 公開鍵」に統一し、1 ユーザーあたり最大 32 件の登録上限を表示します。"
+    },
+    {
+      "term": "フィンガープリント",
+      "ngTerms": [],
+      "exceptions": [],
+      "category": "統一用語（SFTP）",
+      "meaning": "SSH ホスト鍵または SSH 公開鍵を一意に識別する SHA-256 ダイジェスト文字列（SHA256:...）。",
+      "usageNote": "UI 表示では「フィンガープリント」に統一します。"
     }
   ],
   "punctuationAndStyleRules": {

@@ -3,7 +3,7 @@
  * @description 初期イベントリスナー登録 (visibilitychange / グラフ / クリック / スクロールスパイ) および DOMContentLoaded 起動シーケンス
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-27
  */
 
 document.addEventListener('visibilitychange', () => {
@@ -60,6 +60,7 @@ document.addEventListener('click', () => hideDashContextMenu());
 
 initMobileNavigation();
 if (typeof initUpdateNotificationsUi === 'function') initUpdateNotificationsUi();
+if (typeof initSftpKeysUi === 'function') initSftpKeysUi();
 
 (function bindWebhookCrossLinks() {
   const gotoCustomBtn = document.getElementById('btn-goto-custom-webhook-module');

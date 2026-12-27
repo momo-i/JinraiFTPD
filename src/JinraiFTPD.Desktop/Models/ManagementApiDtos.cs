@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する認証・システム・ユーザー・VFS・設定・監査ログ・モジュール DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Text.Json;
@@ -540,7 +540,38 @@ public sealed record DesktopServerSettings(
     bool AutoIpBlockMonitorFtp = true,
     bool AutoIpBlockMonitorManagement = true,
     IReadOnlyList<string>? AutoIpBlockWhitelist = null,
-    bool LogCompressArchive = true);
+    bool LogCompressArchive = true,
+    bool SftpEnabled = false,
+    int SftpPort = 2222,
+    bool SftpAllowPasswordAuth = true,
+    bool SftpAllowPublicKeyAuth = true,
+    bool SftpRequirePublicKey = false,
+    string SftpBanner = "");
+
+/// <summary>
+/// SFTP サーバーのアクティブ SSH ホスト鍵の公開情報（秘密鍵非含有）を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopSshHostKey(
+    Guid Id,
+    string Algorithm,
+    string PublicKeyOpenSsh,
+    string FingerprintSha256,
+    bool IsActive,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// FTP/SFTP ユーザーに登録された SSH 公開鍵情報を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopFtpUserSshKey(
+    Guid Id,
+    Guid FtpUserId,
+    string Label,
+    string Algorithm,
+    string PublicKeyOpenSsh,
+    string FingerprintSha256,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastUsedAtUtc);
 
 /// <summary>
 /// ログディレクトリ内のアクセスログ・システムログファイル情報を表すレコードです。
@@ -742,7 +773,8 @@ public sealed record DesktopDashboardSessionDetail(
     long UserDownloadedBytes,
     long UserUploadedBytes,
     string UserLevel,
-    string GroupNames);
+    string GroupNames,
+    string Protocol = "FTPS");
 
 /// <summary>
 /// ダッシュボード画面の一括更新用スナップショットを表すレコードです。

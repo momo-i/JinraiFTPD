@@ -1117,6 +1117,55 @@
                   <Button Content="VFS &amp; マウント管理へ移動" Command="{Binding JumpToAclFromDetailCommand}" />
                 </StackPanel>
               </Grid>
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Background="#0F172A">
+                <StackPanel Spacing="6">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding DetailUserSshKeyCountText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Text="SSH 公開鍵管理 (SFTP 認証用)" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  </DockPanel>
+                  <TextBlock Text="1 ユーザーあたり最大 32 件の OpenSSH 形式公開鍵を登録できます。" FontSize="12" Foreground="#94A3B8" />
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasDetailSshKeyError}">
+                    <TextBlock Text="{Binding DetailSshKeyErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasDetailSshKeyFeedback}">
+                    <TextBlock Text="{Binding DetailSshKeyFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding IsDeleteSshKeyConfirmOpen}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="{Binding DeleteSshKeyConfirmMessage}" Foreground="#FECACA" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="削除を実行" Command="{Binding ConfirmDeleteDetailUserSshKeyCommand}" />
+                        <Button Content="キャンセル" Command="{Binding CancelDeleteDetailUserSshKeyCommand}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="登録済みの SSH 公開鍵はありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoDetailUserSshKeys}" />
+                  <ItemsControl ItemsSource="{Binding DetailUserSshKeys}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopFtpUserSshKeyRow">
+                        <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,6">
+                          <Grid ColumnDefinitions="140,120,*,120,120,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Algorithm}" FontFamily="Consolas" FontSize="11" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding FingerprintSha256}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="{Binding CreatedAtDisplay}" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="4" Text="{Binding LastUsedAtDisplay}" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                            <Button Grid.Column="5" Content="削除" Padding="8,2" FontSize="11"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteDetailUserSshKeyCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Spacing="6" Margin="0,6,0,0">
+                    <TextBox Watermark="例: admin-pc (ed25519)" MaxLength="128" Text="{Binding DetailNewSshKeyLabel}" IsEnabled="{Binding CanOperate}" />
+                    <TextBox Watermark="ssh-ed25519 AAAA... user@host" AcceptsReturn="False" FontFamily="Consolas" Text="{Binding DetailNewSshKeyPublicKey}" IsEnabled="{Binding CanOperate}" />
+                    <Button Content="公開鍵を追加" Command="{Binding AddDetailUserSshKeyCommand}" IsEnabled="{Binding CanOperate}" HorizontalAlignment="Left" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル" Command="{Binding CloseDetailModalCommand}" />
                 <Button Content="保存" Command="{Binding SaveDetailModalCommand}" />
@@ -1952,6 +2001,72 @@
                   </StackPanel>
                 </StackPanel>
               </Grid>
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Background="#0B1220" Margin="0,8,0,0">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="SFTP サーバー設定" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="6">
+                      <CheckBox Content="SFTP を有効にする" IsChecked="{Binding SettingSftpEnabled}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="SFTP 待受ポート:" Width="140" VerticalAlignment="Center" />
+                        <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding SettingSftpPort}" Width="120" />
+                      </StackPanel>
+                      <TextBlock Text="SFTP バナー (任意):" />
+                      <TextBox Text="{Binding SettingSftpBanner}" MaxLength="256" Watermark="空欄時はサーバー表示名を使用" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                      <CheckBox Content="パスワード認証を許可する" IsChecked="{Binding SettingSftpAllowPasswordAuth}" />
+                      <CheckBox Content="公開鍵認証を許可する" IsChecked="{Binding SettingSftpAllowPublicKeyAuth}" />
+                      <CheckBox Content="公開鍵認証を必須にする" IsChecked="{Binding SettingSftpRequirePublicKey}" />
+                      <TextBlock Text="有効にすると、パスワードのみによる認証は拒否されます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Background="#0B1220">
+                <StackPanel Spacing="6">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                      <Button Content="再読み込み" Command="{Binding LoadSshHostKeysCommand}" Padding="8,3" FontSize="12" />
+                      <Button Content="ホスト鍵をローテーション" Command="{Binding RequestRotateSshHostKeyCommand}" IsEnabled="{Binding CanAdminister}" Padding="8,3" FontSize="12" />
+                    </StackPanel>
+                    <TextBlock Text="SSH ホスト鍵管理" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center" />
+                  </DockPanel>
+                  <TextBlock Text="SSH ホスト鍵のローテーションは最高管理者のみ実行できます。" FontSize="11" Foreground="#94A3B8" IsVisible="{Binding !CanAdminister}" />
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSshHostKeyError}">
+                    <TextBlock Text="{Binding SshHostKeyErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSshHostKeyFeedback}">
+                    <TextBlock Text="{Binding SshHostKeyFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding IsSshHostKeyRotateConfirmOpen}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="SSH ホスト鍵をローテーションすると、クライアント側でホスト鍵変更の警告が表示されます。実行しますか？" Foreground="#FECACA" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="ローテーションを実行" Command="{Binding ConfirmRotateSshHostKeyCommand}" />
+                        <Button Content="キャンセル" Command="{Binding CancelRotateSshHostKeyCommand}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="登録済みの SSH ホスト鍵はありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoSshHostKeys}" />
+                  <ItemsControl ItemsSource="{Binding SshHostKeys}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopSshHostKeyRow">
+                        <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,6">
+                          <Grid ColumnDefinitions="130,*,130,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding Algorithm}" FontFamily="Consolas" FontSize="11" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding FingerprintSha256}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding CreatedAtDisplay}" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                            <Button Grid.Column="3" Content="公開鍵をコピー" Padding="8,2" FontSize="11"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CopySshHostPublicKeyCommand}"
+                                    CommandParameter="{Binding PublicKeyOpenSsh}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Border>
 

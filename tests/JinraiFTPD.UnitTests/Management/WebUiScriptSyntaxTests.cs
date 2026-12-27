@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Diagnostics;
@@ -486,6 +486,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/modules-editor-logforwarder.js",
                 "js/modules-editor-metrics.js",
                 "js/modules.js",
+                "js/sftp-keys.js",
                 "js/app.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
@@ -1662,6 +1663,98 @@ public sealed class WebUiScriptSyntaxTests
 
         componentsCss.Should().Contain("user-select: none");
         componentsCss.Should().Contain(".dash-tree-client.selected");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_SFTP_001_SftpSettingsHostKeysUserSshKeysAndDashboardProtocol]
+    /// Web UI の SFTP サーバー設定・SSH ホスト鍵管理・ユーザー別 SSH 公開鍵管理・ダッシュボードプロトコル表示、
+    /// インライン <c>onclick</c> 禁止・<c>.innerHTML</c> 禁止、および Desktop AXAML バインディング整合性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SFTP_001_SftpSettingsHostKeysUserSshKeysAndDashboardProtocol()
+    {
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string sftpJs = File.ReadAllText(Path.Combine(webRoot, "js", "sftp-keys.js"), Encoding.UTF8);
+        string settingsJs = File.ReadAllText(Path.Combine(webRoot, "js", "settings.js"), Encoding.UTF8);
+        string usersJs = File.ReadAllText(Path.Combine(webRoot, "js", "users-groups.js"), Encoding.UTF8);
+        string dashJs = File.ReadAllText(Path.Combine(webRoot, "js", "dashboard.js"), Encoding.UTF8);
+        string appJs = File.ReadAllText(Path.Combine(webRoot, "js", "app.js"), Encoding.UTF8);
+        string componentsCss = File.ReadAllText(Path.Combine(webRoot, "css", "components.css"), Encoding.UTF8);
+
+        // SCR-040: SFTP 設定 & SSH ホスト鍵管理
+        html.Should().Contain("id=\"sftp-settings-card\"");
+        html.Should().Contain("id=\"s-sftp-en\"");
+        html.Should().Contain("id=\"s-sftp-port\"");
+        html.Should().Contain("id=\"s-sftp-pw-auth\"");
+        html.Should().Contain("id=\"s-sftp-pk-auth\"");
+        html.Should().Contain("id=\"s-sftp-req-pk\"");
+        html.Should().Contain("id=\"s-sftp-banner\"");
+        html.Should().Contain("id=\"sftp-host-keys-card\"");
+        html.Should().Contain("id=\"btn-sftp-host-keys-reload\"");
+        html.Should().Contain("id=\"btn-sftp-host-keys-rotate\"");
+        html.Should().Contain("id=\"sftp-host-keys-rotate-confirm\"");
+        html.Should().Contain("id=\"btn-sftp-host-keys-rotate-exec\"");
+        html.Should().Contain("id=\"btn-sftp-host-keys-rotate-cancel\"");
+        html.Should().Contain("id=\"sftp-host-keys-tbody\"");
+
+        // SCR-020: FTP ユーザー別 SSH 公開鍵管理
+        html.Should().Contain("id=\"det-ssh-keys-section\"");
+        html.Should().Contain("id=\"det-ssh-keys-count\"");
+        html.Should().Contain("id=\"det-ssh-keys-tbody\"");
+        html.Should().Contain("id=\"det-ssh-key-label\"");
+        html.Should().Contain("id=\"det-ssh-key-pubkey\"");
+        html.Should().Contain("id=\"btn-det-ssh-key-add\"");
+        html.Should().Contain("id=\"det-ssh-key-delete-confirm\"");
+        html.Should().Contain("<script src=\"/js/sftp-keys.js\"></script>");
+
+        // インライン onclick 禁止
+        html.Should().NotContain("btn-sftp-host-keys-reload\" onclick=");
+        html.Should().NotContain("btn-sftp-host-keys-rotate\" onclick=");
+        html.Should().NotContain("btn-det-ssh-key-add\" onclick=");
+
+        // sftp-keys.js は innerHTML / window.confirm を使わず安全な DOM API を使用すること
+        sftpJs.Should().NotContain(".innerHTML");
+        sftpJs.Should().NotContain("window.confirm");
+        sftpJs.Should().NotContain("confirm(");
+        sftpJs.Should().Contain("/api/v1/sftp/host-keys");
+        sftpJs.Should().Contain("/api/v1/sftp/host-keys/rotate");
+        sftpJs.Should().Contain("/api/v1/ftp-users/");
+        sftpJs.Should().Contain("/ssh-keys");
+        sftpJs.Should().Contain("登録済みの SSH ホスト鍵はありません。");
+        sftpJs.Should().Contain("登録済みの SSH 公開鍵はありません。");
+        sftpJs.Should().Contain("addEventListener");
+
+        // settings.js / users-groups.js / dashboard.js / app.js 結線
+        settingsJs.Should().Contain("sftpEnabled");
+        settingsJs.Should().Contain("sftpPort");
+        settingsJs.Should().Contain("sftpAllowPasswordAuth");
+        settingsJs.Should().Contain("sftpAllowPublicKeyAuth");
+        settingsJs.Should().Contain("sftpRequirePublicKey");
+        settingsJs.Should().Contain("sftpBanner");
+        settingsJs.Should().Contain("loadSftpHostKeys");
+        usersJs.Should().Contain("loadUserSshKeys");
+        usersJs.Should().Contain("resetUserSshKeyForm");
+        dashJs.Should().Contain("dash-proto-badge");
+        dashJs.Should().Contain("'プロトコル'");
+        appJs.Should().Contain("initSftpKeysUi");
+        componentsCss.Should().Contain(".dash-proto-badge.is-sftp");
+
+        // Desktop AXAML バインディング整合性
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("SettingSftpEnabled");
+        axaml.Should().Contain("SettingSftpPort");
+        axaml.Should().Contain("SettingSftpAllowPasswordAuth");
+        axaml.Should().Contain("SettingSftpAllowPublicKeyAuth");
+        axaml.Should().Contain("SettingSftpRequirePublicKey");
+        axaml.Should().Contain("SettingSftpBanner");
+        axaml.Should().Contain("SshHostKeys");
+        axaml.Should().Contain("RequestRotateSshHostKeyCommand");
+        axaml.Should().Contain("ConfirmRotateSshHostKeyCommand");
+        axaml.Should().Contain("DetailUserSshKeys");
+        axaml.Should().Contain("AddDetailUserSshKeyCommand");
+        axaml.Should().Contain("ConfirmDeleteDetailUserSshKeyCommand");
     }
 
     /// <summary>

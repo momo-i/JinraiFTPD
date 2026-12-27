@@ -3,7 +3,7 @@
 // 機能概要   : ゼロ依存 EmbeddedWebRootFileProvider の単体テストおよび本番/開発モード別 HTTP 配信検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Net;
@@ -106,6 +106,7 @@ public sealed class EmbeddedWebRootFileProviderTests
             "maintenance.js",
             "modules-editors.js",
             "modules.js",
+            "sftp-keys.js",
             "app.js",
         ]);
         provider.GetDirectoryContents("/no-such-dir").Exists.Should().BeFalse();

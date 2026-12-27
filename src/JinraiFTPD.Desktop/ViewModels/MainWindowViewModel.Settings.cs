@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・デュアルスタック待受制御・表示タイムゾーン・ログ保持設定ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -492,6 +492,8 @@ public sealed partial class MainWindowViewModel
         ApplyDisplayTimeZoneToUi(d.DisplayTimeZone);
         ApplyNotificationSettingsToUi(d);
         ApplyIpBlockSettingsToUi(d);
+        ApplySftpSettingsToUi(d);
+        await LoadSshHostKeysInternalAsync(ct);
         _ = LoadIpBlocksAsync(ct);
 
         SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);
@@ -546,7 +548,7 @@ public sealed partial class MainWindowViewModel
             SettingIpv6CustomAddress,
             SettingBindAddress);
 
-        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
+        DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
             FtpPort: SettingFtpPort,
             ImplicitFtpsPort: SettingImplicitFtpsPort,
             ManagementHttpsPort: SettingHttpsPort,
@@ -610,7 +612,7 @@ public sealed partial class MainWindowViewModel
             Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
             Ipv6BindMode: bindCfg.Ipv6BindMode,
             Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
-            LogCompressArchive: SettingLogCompressArchive))), ct);
+            LogCompressArchive: SettingLogCompressArchive)))), ct);
 
         if (saved is null)
         {
@@ -633,6 +635,8 @@ public sealed partial class MainWindowViewModel
         ApplyDisplayTimeZoneToUi(saved.DisplayTimeZone);
         ApplyNotificationSettingsToUi(saved);
         ApplyIpBlockSettingsToUi(saved);
+        ApplySftpSettingsToUi(saved);
+        await LoadSshHostKeysInternalAsync(ct, showFeedback: false, preserveFeedback: true);
         RefreshAllTimestampDisplays();
         if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))
         {

@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード監視・トラフィック履歴グラフ・ライブログ・セッション/転送制御ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -615,7 +615,8 @@ public sealed partial class MainWindowViewModel
                 DashboardTreeNodes.Add(new DashboardTreeNodeItem("summary", $"  └ {snap.Clients.Count} clients", null));
                 foreach (DesktopDashboardSessionDetail c in snap.Clients)
                 {
-                    DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ {c.Username} : {c.LastCommand}", c.SessionToken));
+                    string proto = string.IsNullOrWhiteSpace(c.Protocol) ? "FTPS" : c.Protocol.Trim().ToUpperInvariant();
+                    DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ [{proto}] {c.Username} : {c.LastCommand}", c.SessionToken));
                 }
 
                 SelectedDashboardTreeNodes.Clear();
@@ -724,6 +725,8 @@ public sealed partial class MainWindowViewModel
                     ? $"セッション詳細情報: 選択中 {SelectedClientCount} 件 (表示: {c.Username} / {c.ClientIp})"
                     : $"セッション詳細情報: {c.Username} ({c.ClientIp})";
                 DashboardInspectorRows.Add(new("接続元 IP", c.ClientIp));
+                string proto = string.IsNullOrWhiteSpace(c.Protocol) ? "FTPS" : c.Protocol.Trim().ToUpperInvariant();
+                DashboardInspectorRows.Add(new("プロトコル", proto));
                 DashboardInspectorRows.Add(new("ドメイン", string.IsNullOrWhiteSpace(c.DomainName) ? "N/A" : c.DomainName));
                 DashboardInspectorRows.Add(new("コメント", string.IsNullOrWhiteSpace(c.Memo) ? "NOT SET" : c.Memo));
                 DashboardInspectorRows.Add(new("現在の仮想ディレクトリ", c.CurrentVirtualDirectory));

@@ -3,7 +3,7 @@
 // 機能概要   : FTP ユーザー追加ウィザード・グループ管理モーダル・詳細編集モーダルロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Security.Cryptography;
@@ -523,16 +523,21 @@ public sealed partial class MainWindowViewModel
         DetailVfsSummary = mounts.Count == 0
             ? "マウント未設定"
             : string.Join(", ", mounts.Select(m => $"{m.VirtualPath}({(m.IsReadOnly ? "RO" : "RW")})"));
+        await LoadDetailUserSshKeysInternalAsync(u.Id, ct);
     }
 
     /// <summary>
     /// [CloseDetailModal] ユーザー詳細編集モーダルを閉じます。
     /// </summary>
     /// <remarks>
-    /// 注意点：未保存の入力内容は確定されません。
+    /// 注意点：未保存の入力内容は確定されず、SSH 公開鍵管理の一時状態もクリアします。
     /// </remarks>
     [RelayCommand]
-    public void CloseDetailModal() => IsDetailModalOpen = false;
+    public void CloseDetailModal()
+    {
+        ClearDetailUserSshKeyState();
+        IsDetailModalOpen = false;
+    }
 
     /// <summary>
     /// [AddDetailIpPattern] 詳細モーダルの許可IPパターンリストに入力パターンを追加します。

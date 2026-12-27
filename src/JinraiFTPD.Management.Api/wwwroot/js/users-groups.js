@@ -3,7 +3,7 @@
  * @description FTP ユーザー管理・追加ウィザード・詳細編集モーダル・FTP グループ管理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-27
  */
 
 let cachedUsers = [];
@@ -633,7 +633,10 @@ async function openDetailModal() {
  * @returns {void} なし
  * @note detail-modal 要素の存在を前提とします
  */
-function closeDetailModal() { document.getElementById('detail-modal').classList.add('hidden'); }
+function closeDetailModal() {
+  if (typeof resetUserSshKeyForm === 'function') resetUserSshKeyForm();
+  document.getElementById('detail-modal').classList.add('hidden');
+}
 /**
  * [switchDetailUser] 詳細モーダル内で表示対象ユーザーを切り替え、一覧選択状態と詳細フィールドを更新します。
  * @param {string} uid - 切り替え先のユーザー ID
@@ -681,6 +684,7 @@ async function loadDetailFields(uid) {
   const userAcls = (aRes.ok && Array.isArray(aRes.data)) ? aRes.data.filter(a => a.principalId === u.id || (u.groupIds || []).includes(a.principalId)) : [];
   const mounts = (mRes.ok && Array.isArray(mRes.data)) ? mRes.data.map(m => `${m.virtualPath} (${m.isReadOnly ? 'RO' : 'RW'})`) : [];
   document.getElementById('det-vfs-summary').textContent = `Mounts: ${mounts.join(', ') || 'None'}\nACL Rules: ${userAcls.length}`;
+  if (typeof loadUserSshKeys === 'function') void loadUserSshKeys(uid);
 }
 /**
  * [toggleDetFs] ユーザー詳細モーダルのホームパス設定方式に応じて入力欄の有効状態を切り替え、既定時は '/' へ戻します。

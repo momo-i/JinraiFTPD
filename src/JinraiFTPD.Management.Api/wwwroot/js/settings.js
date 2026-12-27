@@ -3,7 +3,7 @@
  * @description サーバー設定・デュアルスタック待受設定・管理画面接続制限・イベント通知設定 (Webhook / メール)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-27
  */
 
 let settingsAddIps = [];
@@ -408,7 +408,9 @@ async function loadSettings() {
     applySessionTimeoutToUi(d.adminSessionTimeoutSeconds ?? 0);
     applyNotificationSettingsToUi(d);
     applyIpBlockSettingsToUi(d);
+    applySftpSettingsToUi(d);
     loadIpBlocks();
+    if (typeof loadSftpHostKeys === 'function') void loadSftpHostKeys();
     updateConcurrentPolicyWarning();
     renderSettingsIpLists();
     document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
@@ -440,6 +442,11 @@ async function saveSettings() {
   const mgmtPort = Number(v('s-https'));
   const mgmtAllowedClients = readManagementAllowedClientsFromUi();
   const mgmtAlwaysLocal = document.getElementById('s-mgmt-allow-localhost').checked;
+  const sftpSettings = readSftpSettingsFromUi();
+  if (!Number.isInteger(sftpSettings.sftpPort) || sftpSettings.sftpPort < 1 || sftpSettings.sftpPort > 65535) {
+    renderInlineErrorBox('settings-error-box', ['SFTP 待受ポートは 1〜65535 の範囲で指定してください。']);
+    return;
+  }
   clearDualStackBindValidationErrors();
   const dualBind = readDualStackBindFromUi();
   const r = await api('/api/v1/settings', 'PUT', {
@@ -507,7 +514,8 @@ async function saveSettings() {
     adminConcurrentSessionPolicy: v('s-admin-concurrent-policy') || 'Allow',
     displayTimeZone: v('s-display-timezone') || 'auto',
     ...readNotificationSettingsFromUi(),
-    ...readIpBlockSettingsFromUi()
+    ...readIpBlockSettingsFromUi(),
+    ...sftpSettings
   });
   if (!r.ok) {
     renderInlineErrorBox('settings-error-box', extractApiErrorList(r));
@@ -520,6 +528,8 @@ async function saveSettings() {
     applyDisplayTimeZoneSelection(r.data.displayTimeZone || v('s-display-timezone') || 'auto');
     applyNotificationSettingsToUi(r.data);
     applyIpBlockSettingsToUi(r.data);
+    applySftpSettingsToUi(r.data);
+    if (typeof loadSftpHostKeys === 'function') void loadSftpHostKeys({ preserveFeedback: true });
     refreshAllTimeDisplays();
     const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;
     const nextPort = Number(r.data.managementPort ?? r.data.managementHttpsPort ?? mgmtPort);
@@ -690,4 +700,40 @@ async function sendTestEmailNotification() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+/**
+ * [applySftpSettingsToUi] サーバー設定レスポンスの SFTP 6 項目を SCR-040 フォームへ反映します。
+ * @param {object} d - GET/PUT /api/v1/settings 応答データ
+ * @returns {void} なし
+ */
+function applySftpSettingsToUi(d) {
+  const en = document.getElementById('s-sftp-en');
+  if (en) en.checked = d.sftpEnabled ?? false;
+  const port = document.getElementById('s-sftp-port');
+  if (port) port.value = String(d.sftpPort ?? 2222);
+  const pw = document.getElementById('s-sftp-pw-auth');
+  if (pw) pw.checked = d.sftpAllowPasswordAuth ?? true;
+  const pk = document.getElementById('s-sftp-pk-auth');
+  if (pk) pk.checked = d.sftpAllowPublicKeyAuth ?? true;
+  const reqPk = document.getElementById('s-sftp-req-pk');
+  if (reqPk) reqPk.checked = d.sftpRequirePublicKey ?? false;
+  const banner = document.getElementById('s-sftp-banner');
+  if (banner) banner.value = d.sftpBanner || '';
+}
+
+/**
+ * [readSftpSettingsFromUi] SCR-040 フォームから SFTP 設定 6 項目を読み取ります。
+ * @returns {object} PUT /api/v1/settings 用の SFTP フィールド群
+ */
+function readSftpSettingsFromUi() {
+  const rawPort = Number(v('s-sftp-port'));
+  return {
+    sftpEnabled: !!document.getElementById('s-sftp-en')?.checked,
+    sftpPort: Number.isFinite(rawPort) ? rawPort : 2222,
+    sftpAllowPasswordAuth: !!document.getElementById('s-sftp-pw-auth')?.checked,
+    sftpAllowPublicKeyAuth: !!document.getElementById('s-sftp-pk-auth')?.checked,
+    sftpRequirePublicKey: !!document.getElementById('s-sftp-req-pk')?.checked,
+    sftpBanner: (v('s-sftp-banner') || '').trim()
+  };
 }

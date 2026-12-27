@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Net;
@@ -2478,6 +2478,264 @@ public sealed class DesktopViewModelTests
         vm.LogFileRows.Should().HaveCount(2);
         await vm.DownloadLogFileCommand.ExecuteAsync(vm.LogFileRows[0]);
         downloadedLogName.Should().Be("jinraiftpd-access-20261213.log.gz");
+    }
+
+    /// <summary>
+    /// [MainWindowViewModel_SftpSettingsHostKeysAndRotationRbac]
+    /// SFTP 6 フィールドの読み込み・保存、SSH ホスト鍵取得・コピー、および SuperAdmin 専用のローテーション認可制御を検証します。
+    /// </summary>
+    [Fact]
+    public async Task MainWindowViewModel_SftpSettingsHostKeysAndRotationRbac()
+    {
+        var keyId1 = Guid.NewGuid();
+        var keyId2 = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var hostKeys = new List<DesktopSshHostKey>
+        {
+            new(keyId1, "ssh-ed25519", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest1", "SHA256:hostkey1", true, now, now),
+        };
+        string? capturedPutBody = null;
+        int rotateCalls = 0;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? string.Empty;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 3,
+                    SftpEnabled: true,
+                    SftpPort: 2222,
+                    SftpAllowPasswordAuth: true,
+                    SftpAllowPublicKeyAuth: true,
+                    SftpRequirePublicKey: false,
+                    SftpBanner: "Jinrai SFTP"));
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/settings")
+            {
+                capturedPutBody = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 4,
+                    SftpEnabled: true,
+                    SftpPort: 22022,
+                    SftpAllowPasswordAuth: false,
+                    SftpAllowPublicKeyAuth: true,
+                    SftpRequirePublicKey: true,
+                    SftpBanner: "Updated Banner"));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/sftp/host-keys")
+            {
+                return JsonResponse(HttpStatusCode.OK, hostKeys);
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/sftp/host-keys/rotate")
+            {
+                rotateCalls++;
+                var rotated = new DesktopSshHostKey(
+                    keyId2, "ssh-ed25519", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest2", "SHA256:hostkey2", true, now, now);
+                hostKeys = [rotated];
+                return JsonResponse(HttpStatusCode.OK, rotated);
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/security/ip-blocks")
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<DesktopIpBlockItem>());
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        string? copied = null;
+        vm.CopyToClipboardAsync = text => { copied = text; return Task.CompletedTask; };
+
+        // Operator はローテーション不可
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingSftpEnabled.Should().BeTrue();
+        vm.SettingSftpPort.Should().Be(2222);
+        vm.SettingSftpBanner.Should().Be("Jinrai SFTP");
+        vm.SshHostKeys.Should().ContainSingle(k => k.FingerprintSha256 == "SHA256:hostkey1");
+
+        vm.RequestRotateSshHostKeyCommand.Execute(null);
+        vm.IsSshHostKeyRotateConfirmOpen.Should().BeFalse();
+        await vm.ConfirmRotateSshHostKeyCommand.ExecuteAsync(null);
+        rotateCalls.Should().Be(0);
+
+        // SuperAdmin で設定保存・公開鍵コピー・ローテーション
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+        vm.SettingSftpPort = 22022;
+        vm.SettingSftpAllowPasswordAuth = false;
+        vm.SettingSftpRequirePublicKey = true;
+        vm.SettingSftpBanner = "Updated Banner";
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+
+        capturedPutBody.Should().Contain("\"sftpEnabled\":true");
+        capturedPutBody.Should().Contain("\"sftpPort\":22022");
+        capturedPutBody.Should().Contain("\"sftpAllowPasswordAuth\":false");
+        capturedPutBody.Should().Contain("\"sftpRequirePublicKey\":true");
+        capturedPutBody.Should().Contain("\"sftpBanner\":\"Updated Banner\"");
+
+        await vm.CopySshHostPublicKeyCommand.ExecuteAsync(vm.SshHostKeys[0].PublicKeyOpenSsh);
+        copied.Should().Be("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest1");
+
+        vm.RequestRotateSshHostKeyCommand.Execute(null);
+        vm.IsSshHostKeyRotateConfirmOpen.Should().BeTrue();
+        await vm.ConfirmRotateSshHostKeyCommand.ExecuteAsync(null);
+        rotateCalls.Should().Be(1);
+        vm.SshHostKeys.Should().ContainSingle(k => k.FingerprintSha256 == "SHA256:hostkey2");
+    }
+
+    /// <summary>
+    /// [MainWindowViewModel_FtpUserSshKeysCrudAndModalClear]
+    /// FTP ユーザー詳細モーダルの SSH 公開鍵一覧取得・追加（409 重複エラー含む）・削除・クローズ時クリアを検証します。
+    /// </summary>
+    [Fact]
+    public async Task MainWindowViewModel_FtpUserSshKeysCrudAndModalClear()
+    {
+        var userId = Guid.NewGuid();
+        var keyId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var user = new DesktopFtpUser(userId, "alice", true, "/", 0);
+        var keys = new List<DesktopFtpUserSshKey>
+        {
+            new(keyId, userId, "laptop", "ssh-ed25519", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUser1", "SHA256:userkey1", now, now),
+        };
+        bool returnConflictOnAdd = true;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? string.Empty;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/mounts")
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<DesktopMount>());
+            }
+            if (req.Method == HttpMethod.Get && path == $"/api/v1/ftp-users/{userId:D}/ssh-keys")
+            {
+                return JsonResponse(HttpStatusCode.OK, keys);
+            }
+            if (req.Method == HttpMethod.Post && path == $"/api/v1/ftp-users/{userId:D}/ssh-keys")
+            {
+                if (returnConflictOnAdd)
+                {
+                    return JsonResponse(HttpStatusCode.Conflict, new { error = "同じフィンガープリントの SSH 公開鍵は既に登録されています。" });
+                }
+
+                var created = new DesktopFtpUserSshKey(
+                    Guid.NewGuid(), userId, "desktop", "ssh-ed25519",
+                    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUser2", "SHA256:userkey2", now, null);
+                keys.Add(created);
+                return JsonResponse(HttpStatusCode.Created, created);
+            }
+            if (req.Method == HttpMethod.Delete && path.StartsWith($"/api/v1/ftp-users/{userId:D}/ssh-keys/", StringComparison.Ordinal))
+            {
+                string idStr = path.Split('/')[^1];
+                if (Guid.TryParse(idStr, out Guid delId))
+                {
+                    keys.RemoveAll(k => k.Id == delId);
+                }
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.Users.Add(user);
+        vm.SelectedUserRow = new DesktopUserGridRow(userId, "alice", "Normal", "-", "有効", "無期限", "-", "0.00 KB", "0.00 KB", user);
+
+        await vm.OpenDetailModalCommand.ExecuteAsync(null);
+        vm.DetailUserSshKeys.Should().ContainSingle(k => k.Label == "laptop");
+        vm.DetailUserSshKeyCountText.Should().Be("1 / 32 件");
+
+        // 409 重複エラー
+        vm.DetailNewSshKeyLabel = "dup";
+        vm.DetailNewSshKeyPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUser1";
+        await vm.AddDetailUserSshKeyCommand.ExecuteAsync(null);
+        vm.HasDetailSshKeyError.Should().BeTrue();
+        vm.DetailSshKeyErrorMessage.Should().Contain("既に登録");
+
+        // 正常追加
+        returnConflictOnAdd = false;
+        vm.DetailNewSshKeyLabel = "desktop";
+        vm.DetailNewSshKeyPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUser2";
+        await vm.AddDetailUserSshKeyCommand.ExecuteAsync(null);
+        vm.DetailUserSshKeys.Should().HaveCount(2);
+        vm.DetailNewSshKeyLabel.Should().BeEmpty();
+        vm.DetailNewSshKeyPublicKey.Should().BeEmpty();
+        vm.DetailUserSshKeyCountText.Should().Be("2 / 32 件");
+
+        // 削除確認・実行
+        vm.RequestDeleteDetailUserSshKeyCommand.Execute(vm.DetailUserSshKeys[0]);
+        vm.IsDeleteSshKeyConfirmOpen.Should().BeTrue();
+        await vm.ConfirmDeleteDetailUserSshKeyCommand.ExecuteAsync(null);
+        vm.DetailUserSshKeys.Should().ContainSingle(k => k.Label == "desktop");
+
+        // クローズ時クリア
+        vm.DetailNewSshKeyLabel = "temp";
+        vm.DetailNewSshKeyPublicKey = "ssh-ed25519 temp";
+        vm.CloseDetailModalCommand.Execute(null);
+        vm.DetailUserSshKeys.Should().BeEmpty();
+        vm.DetailNewSshKeyLabel.Should().BeEmpty();
+        vm.DetailNewSshKeyPublicKey.Should().BeEmpty();
+        vm.DetailUserSshKeyCountText.Should().Be("0 / 32 件");
+    }
+
+    /// <summary>
+    /// [MainWindowViewModel_DashboardDisplaysSftpProtocolAndPreservesMultiSelectKick]
+    /// ダッシュボード SERVER BROWSER と詳細インスペクターに SFTP / FTPS プロトコルが表示されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task MainWindowViewModel_DashboardDisplaysSftpProtocolAndPreservesMultiSelectKick()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var kicked = new List<string>();
+        var snap = new DesktopDashboardSnapshot(
+            new DesktopDashboardServerInfo("JinraiFTPD", "0.0.0.0:21", "127.0.0.1", "21 (Explicit FTPS), 2222 (SFTP)", 100, 300, now, "running", 0, 0, 0, 0, 2, 2, 0),
+            [
+                new DesktopDashboardSessionDetail("s-sftp", "alice", "OPEN_READ", "10.0.0.5", "N/A", "-", "/", 0, 0, 0, 0, "0/0 bytes", "SFTP", 0, "-", "1sec", "0sec", "unlimited", 0, 0, "Normal", "-", "SFTP"),
+                new DesktopDashboardSessionDetail("s-ftps", "bob", "LIST", "10.0.0.6", "N/A", "-", "/", 0, 0, 0, 0, "0/0 bytes", "FileZilla", 0, "-", "1sec", "0sec", "unlimited", 0, 0, "Normal", "-", "FTPS"),
+            ],
+            []);
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? string.Empty;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/dashboard/snapshot")
+            {
+                return JsonResponse(HttpStatusCode.OK, snap);
+            }
+            if (req.Method == HttpMethod.Post && path.EndsWith("/disconnect", StringComparison.Ordinal))
+            {
+                kicked.Add(path.Split('/')[^2]);
+                return JsonResponse(HttpStatusCode.OK, new { disconnected = true });
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        await vm.RefreshDashboardCommand.ExecuteAsync(null);
+
+        vm.DashboardTreeNodes.Should().Contain(n => n.SessionToken == "s-sftp" && n.DisplayText.Contains("[SFTP]"));
+        vm.DashboardTreeNodes.Should().Contain(n => n.SessionToken == "s-ftps" && n.DisplayText.Contains("[FTPS]"));
+
+        // インスペクターにプロトコル行
+        var sftpNode = vm.DashboardTreeNodes.Single(n => n.SessionToken == "s-sftp");
+        var ftpsNode = vm.DashboardTreeNodes.Single(n => n.SessionToken == "s-ftps");
+        vm.SelectedDashboardTreeNode = sftpNode;
+        vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "プロトコル" && r.SettingValue == "SFTP");
+
+        // 複数選択・一括 Kick 互換確認
+        vm.SelectedDashboardTreeNodes.Add(sftpNode);
+        vm.SelectedDashboardTreeNodes.Add(ftpsNode);
+        vm.SelectedClientCount.Should().Be(2);
+        await vm.KickSelectedSessionCommand.ExecuteAsync(null);
+        kicked.Should().BeEquivalentTo(["s-sftp", "s-ftps"]);
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

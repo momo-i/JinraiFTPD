@@ -667,7 +667,51 @@
                 <div style="margin-top:12px;">
                   <strong>仮想マウント・ACL 確認</strong>
                   <pre id="det-vfs-summary" style="max-height:180px;"></pre>
-                  <button class="primary" onclick="jumpToAclFromDetail()">VFS &amp; マウント管理へ移動</button>
+                  <button type="button" class="primary" onclick="jumpToAclFromDetail()">VFS &amp; マウント管理へ移動</button>
+                </div>
+              </div>
+            </div>
+            <div id="det-ssh-keys-section" class="sftp-subcard">
+              <div class="sftp-subcard-header">
+                <strong>SSH 公開鍵管理 (SFTP 認証用)</strong>
+                <span id="det-ssh-keys-count" class="muted">0 / 32 件</span>
+              </div>
+              <p class="muted sftp-subcard-desc">1 ユーザーあたり最大 32 件の OpenSSH 形式公開鍵を登録できます。</p>
+              <div id="det-ssh-keys-error" class="danger-box hidden" role="alert"></div>
+              <div id="det-ssh-keys-feedback" class="update-feedback-box hidden" role="status"></div>
+              <div id="det-ssh-key-delete-confirm" class="danger-box hidden" role="alert">
+                <div id="det-ssh-key-delete-msg" class="sftp-confirm-msg">この SSH 公開鍵を削除しますか？</div>
+                <div class="sftp-inline-actions">
+                  <button id="btn-det-ssh-key-delete-exec" type="button" class="danger small">削除を実行</button>
+                  <button id="btn-det-ssh-key-delete-cancel" type="button" class="small">キャンセル</button>
+                </div>
+              </div>
+              <div class="sticky-table-wrap compact">
+                <table class="mobile-card-table sftp-keys-table">
+                  <thead>
+                    <tr>
+                      <th>ラベル</th>
+                      <th>アルゴリズム</th>
+                      <th>フィンガープリント</th>
+                      <th>作成日時</th>
+                      <th>最終利用日時</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="det-ssh-keys-tbody">
+                    <tr><td colspan="6" class="muted">登録済みの SSH 公開鍵はありません。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="sftp-add-key-form">
+                <label>ラベル:<br />
+                  <input id="det-ssh-key-label" type="text" maxlength="128" placeholder="例: admin-pc (ed25519)" />
+                </label>
+                <label>OpenSSH 公開鍵:<br />
+                  <textarea id="det-ssh-key-pubkey" rows="2" placeholder="ssh-ed25519 AAAA... user@host"></textarea>
+                </label>
+                <div class="sftp-inline-actions">
+                  <button id="btn-det-ssh-key-add" type="button" class="primary">公開鍵を追加</button>
                 </div>
               </div>
             </div>
@@ -1317,6 +1361,74 @@
                   <input id="s-session-timeout-custom-min" type="number" min="1" max="525600" value="15" style="width:80px;" /> 分
                 </span>
               </div>
+            </div>
+          </div>
+
+          <div id="sftp-settings-card" class="sftp-subcard">
+            <h4 class="sftp-subcard-title">SFTP サーバー設定</h4>
+            <div class="grid-2">
+              <div>
+                <div class="sftp-form-row">
+                  <label><input type="checkbox" id="s-sftp-en" /> SFTP を有効にする</label>
+                </div>
+                <div class="sftp-form-row">
+                  <label>SFTP 待受ポート:
+                    <input id="s-sftp-port" type="number" min="1" max="65535" value="2222" class="sftp-port-input" />
+                  </label>
+                </div>
+                <div class="sftp-form-row">
+                  <label>SFTP バナー (任意):<br />
+                    <input id="s-sftp-banner" type="text" maxlength="256" placeholder="空欄時はサーバー表示名を使用" class="sftp-banner-input" />
+                  </label>
+                </div>
+              </div>
+              <div>
+                <div class="sftp-form-row">
+                  <label><input type="checkbox" id="s-sftp-pw-auth" checked /> パスワード認証を許可する</label>
+                </div>
+                <div class="sftp-form-row">
+                  <label><input type="checkbox" id="s-sftp-pk-auth" checked /> 公開鍵認証を許可する</label>
+                </div>
+                <div class="sftp-form-row">
+                  <label><input type="checkbox" id="s-sftp-req-pk" /> 公開鍵認証を必須にする</label>
+                </div>
+                <p class="muted sftp-subcard-desc">有効にすると、パスワードのみによる認証は拒否されます。</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="sftp-host-keys-card" class="sftp-subcard">
+            <div class="sftp-subcard-header">
+              <h4 class="sftp-subcard-title">SSH ホスト鍵管理</h4>
+              <div class="sftp-inline-actions">
+                <button id="btn-sftp-host-keys-reload" type="button" class="small">再読み込み</button>
+                <button id="btn-sftp-host-keys-rotate" type="button" class="danger small">ホスト鍵をローテーション</button>
+              </div>
+            </div>
+            <p id="sftp-host-keys-role-note" class="muted sftp-subcard-desc hidden">SSH ホスト鍵のローテーションは最高管理者のみ実行できます。</p>
+            <div id="sftp-host-keys-error" class="danger-box hidden" role="alert"></div>
+            <div id="sftp-host-keys-feedback" class="update-feedback-box hidden" role="status"></div>
+            <div id="sftp-host-keys-rotate-confirm" class="danger-box hidden" role="alert">
+              <div class="sftp-confirm-msg">SSH ホスト鍵をローテーションすると、クライアント側でホスト鍵変更の警告が表示されます。実行しますか？</div>
+              <div class="sftp-inline-actions">
+                <button id="btn-sftp-host-keys-rotate-exec" type="button" class="danger small">ローテーションを実行</button>
+                <button id="btn-sftp-host-keys-rotate-cancel" type="button" class="small">キャンセル</button>
+              </div>
+            </div>
+            <div class="sticky-table-wrap compact">
+              <table class="mobile-card-table sftp-keys-table">
+                <thead>
+                  <tr>
+                    <th>アルゴリズム</th>
+                    <th>フィンガープリント</th>
+                    <th>作成日時</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="sftp-host-keys-tbody">
+                  <tr><td colspan="4" class="muted">登録済みの SSH ホスト鍵はありません。</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -3164,6 +3276,7 @@
   <script src="/js/modules-editor-logforwarder.js"></script>
   <script src="/js/modules-editor-metrics.js"></script>
   <script src="/js/modules.js"></script>
+  <script src="/js/sftp-keys.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

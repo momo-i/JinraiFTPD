@@ -3,7 +3,7 @@
  * @description ダッシュボード監視・ライブシステムログ・転送トラフィックグラフ・セッションツリー・OS サービス登録案内
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-27
  */
 
 let dashTimer = null;
@@ -634,9 +634,17 @@ function renderDashboardTree() {
     clientRow.className = `dash-tree-client${sel ? ' selected' : ''}`;
     clientRow.dataset.sessionToken = String(c.sessionToken || '');
 
+    const protoRaw = String(c.protocol || 'FTPS').trim().toUpperCase();
+    const protoClass = protoRaw === 'SFTP' ? 'is-sftp' : (protoRaw === 'FTP' ? 'is-ftp' : 'is-ftps');
+
     const titleSpan = document.createElement('span');
     titleSpan.className = 'dash-client-title';
-    titleSpan.textContent = `├ ${c.username || '-'} : ${c.lastCommand || 'IDLE'}`;
+    titleSpan.appendChild(document.createTextNode('├ '));
+    const protoBadge = document.createElement('span');
+    protoBadge.className = `dash-proto-badge ${protoClass}`;
+    protoBadge.textContent = `[${protoRaw}]`;
+    titleSpan.appendChild(protoBadge);
+    titleSpan.appendChild(document.createTextNode(` ${c.username || '-'} : ${c.lastCommand || 'IDLE'}`));
     clientRow.appendChild(titleSpan);
 
     const metaSpan = document.createElement('span');
@@ -752,6 +760,7 @@ function renderDashboardInspector() {
         : `セッション詳細情報: ${c.username} (${c.clientIp})`;
       rows = [
         ['接続元 IP', c.clientIp],
+        ['プロトコル', String(c.protocol || 'FTPS').trim().toUpperCase()],
         ['ドメイン', c.domainName || 'N/A'],
         ['コメント', c.memo || 'NOT SET'],
         ['現在の仮想ディレクトリ', c.currentVirtualDirectory || '/'],
