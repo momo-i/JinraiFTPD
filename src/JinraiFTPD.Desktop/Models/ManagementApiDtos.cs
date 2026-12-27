@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する認証・システム・ユーザー・VFS・設定・監査ログ・モジュール DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Text.Json;
@@ -608,7 +608,12 @@ public sealed record DesktopServerSettings(
     IReadOnlyList<DesktopIpAccessRule>? ServerIpAccessRules = null,
     bool AccountExpiryNotificationEnabled = true,
     IReadOnlyList<int>? AccountExpiryWarningDays = null,
-    int AccountExpiryCheckIntervalMinutes = 60);
+    int AccountExpiryCheckIntervalMinutes = 60,
+    bool ShareLinksEnabled = false,
+    string ShareLinkPublicBaseUrl = "",
+    int ShareLinkDefaultExpiryHours = 72,
+    int ShareLinkMaxExpiryDays = 30,
+    int ShareLinkDefaultMaxUploadSizeMb = 100);
 
 /// <summary>
 /// SFTP サーバーのアクティブ SSH ホスト鍵の公開情報（秘密鍵非含有）を表す Desktop 用 DTO です。
@@ -967,3 +972,75 @@ public sealed record DesktopMetricsTestResult(
     bool AllSucceeded,
     IReadOnlyList<DesktopMetricsSinkTestResult> Results,
     string Summary);
+
+/// <summary>
+/// セキュア共有リンクの一覧・詳細表示用 DTO です（ハッシュ値は非含有）。
+/// </summary>
+public sealed record DesktopShareLink(
+    Guid Id,
+    string TokenPrefix,
+    string ShareType,
+    Guid OwnerFtpUserId,
+    string OwnerUsername,
+    string VirtualPath,
+    string DisplayName,
+    bool HasPassword,
+    DateTimeOffset ExpiresAtUtc,
+    int MaxUses,
+    int UsedCount,
+    int? RemainingUses,
+    long MaxUploadSizeBytes,
+    bool AllowOverwrite,
+    bool IsRevoked,
+    DateTimeOffset? RevokedAtUtc,
+    string Status,
+    Guid? CreatedByAdminId,
+    string CreatedByAdminUsername,
+    string Note,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastAccessedAtUtc,
+    int AccessCount);
+
+/// <summary>
+/// セキュア共有リンク新規作成リクエスト DTO です。
+/// </summary>
+public sealed record DesktopShareLinkCreateRequest(
+    string ShareType,
+    Guid OwnerFtpUserId,
+    string VirtualPath,
+    string DisplayName,
+    string? Password = null,
+    DateTimeOffset? ExpiresAtUtc = null,
+    int? ExpiresInHours = null,
+    int MaxUses = 0,
+    long? MaxUploadSizeBytes = null,
+    bool AllowOverwrite = false,
+    string? Note = null);
+
+/// <summary>
+/// セキュア共有リンク新規作成応答 DTO です（生トークン・公開 URL はこの 1 回のみ返却）。
+/// </summary>
+public sealed record DesktopShareLinkCreateResponse(
+    DesktopShareLink Link,
+    string RawToken,
+    string ShareUrl);
+
+/// <summary>
+/// セキュア共有リンクのアクセス履歴 1 件分 DTO です。
+/// </summary>
+public sealed record DesktopShareLinkAccessLog(
+    Guid Id,
+    DateTimeOffset AccessedAtUtc,
+    string ClientIp,
+    string Action,
+    string? FileName,
+    long BytesTransferred,
+    bool Succeeded,
+    string? FailureReason);
+
+/// <summary>
+/// セキュア共有リンク詳細および直近アクセス履歴応答 DTO です。
+/// </summary>
+public sealed record DesktopShareLinkDetail(
+    DesktopShareLink Link,
+    IReadOnlyList<DesktopShareLinkAccessLog> RecentAccessLogs);

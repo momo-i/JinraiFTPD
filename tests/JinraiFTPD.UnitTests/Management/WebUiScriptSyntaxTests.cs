@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Diagnostics;
@@ -359,7 +359,7 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain("<section id=\"SCR-045\"");
         html.Should().Contain(">モジュール管理</h2>");
         combined.Should().Contain("'SCR-045': 'モジュール管理'");
-        combined.Should().Contain("'SCR-045', 'SCR-050'");
+        combined.Should().Contain("'SCR-045', 'SCR-046', 'SCR-050'");
         html.Should().Contain("id=\"btn-modules-reload\"");
         html.Should().Contain("id=\"modules-list-container\"");
         html.Should().Contain("id=\"modules-error-box\"");
@@ -488,7 +488,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/modules.js",
                 "js/sftp-keys.js",
                 "js/app.js",
-                "js/access-control.js");
+                "js/access-control.js",
+                "js/share-links.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -1853,6 +1854,123 @@ public sealed class WebUiScriptSyntaxTests
             "SettingAccountExpiryNotificationEnabled",
             "SettingAccountExpiryWarningDaysText",
             "SettingAccountExpiryCheckIntervalMinutes",
+        ];
+        foreach (string binding in requiredAxamlBindings)
+        {
+            axaml.Should().Contain(binding);
+        }
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_SHARE_LINKS_001_PublicSharePageAndManagementUiAreSafeAndConsistent]
+    /// 外部公開共有ページ（<c>share.html</c>・<c>share-public.css</c>・<c>share-public.js</c>）と
+    /// 管理 UI（<c>SCR-046</c>・<c>js/share-links.js</c>・Desktop AXAML）のゼロインライン、XSS 安全 DOM、
+    /// および構文・バインディング整合性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SHARE_LINKS_001_PublicSharePageAndManagementUiAreSafeAndConsistent()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string shareHtmlPath = Path.Combine(webRoot, "share.html");
+        string shareCssPath = Path.Combine(webRoot, "css", "share-public.css");
+        string sharePublicJsPath = Path.Combine(webRoot, "js", "share-public.js");
+        string shareLinksJsPath = Path.Combine(webRoot, "js", "share-links.js");
+        string axamlPath = Path.Combine(WebUiTestAssetLoader.FindRepoRoot(), "src", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml");
+
+        File.Exists(shareHtmlPath).Should().BeTrue();
+        File.Exists(shareCssPath).Should().BeTrue();
+        File.Exists(sharePublicJsPath).Should().BeTrue();
+        File.Exists(shareLinksJsPath).Should().BeTrue();
+
+        string shareHtml = File.ReadAllText(shareHtmlPath, Encoding.UTF8);
+        string sharePublicJs = File.ReadAllText(sharePublicJsPath, Encoding.UTF8);
+        string shareLinksJs = File.ReadAllText(shareLinksJsPath, Encoding.UTF8);
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+
+        // share.html: ゼロインライン・専用アセットのみ参照
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(shareHtml).Should().BeEmpty();
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(shareHtml).Should().BeEmpty();
+        Regex.IsMatch(shareHtml, @"\bon[a-z]+\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+        Regex.IsMatch(shareHtml, @"\bstyle\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+        WebUiTestAssetLoader.ExtractLocalStylesheetLinks(shareHtml).Should().Equal("css/share-public.css");
+        WebUiTestAssetLoader.ExtractLocalScriptLinks(shareHtml).Should().Equal("js/share-public.js");
+        shareHtml.Should().Contain("name=\"robots\" content=\"noindex, nofollow\"");
+
+        // index.html: SCR-046 追加領域にインラインイベントなし & defer 読み込み
+        indexHtml.Should().Contain("<script defer src=\"/js/share-links.js\"></script>");
+        int scr046Start = indexHtml.IndexOf("<section id=\"SCR-046\"", StringComparison.Ordinal);
+        int scr050Start = indexHtml.IndexOf("<section id=\"SCR-050\"", StringComparison.Ordinal);
+        scr046Start.Should().BeGreaterThan(0);
+        scr050Start.Should().BeGreaterThan(scr046Start);
+        string scr046Markup = indexHtml[scr046Start..scr050Start];
+        Regex.IsMatch(scr046Markup, @"\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+
+        // JS 安全性 & 構文
+        foreach ((string name, string content) in new[]
+        {
+            ("share-public.js", sharePublicJs),
+            ("share-links.js", shareLinksJs),
+        })
+        {
+            content.Should().NotContain(".innerHTML", $"{name} は innerHTML を使用してはいけません");
+            content.Should().NotContain("window.confirm", $"{name} は window.confirm を使用してはいけません");
+            content.Should().NotContain("confirm(", $"{name} は confirm() を使用してはいけません");
+            content.Should().Contain("addEventListener");
+            content.Should().Contain("textContent");
+            ValidateJavaScript(content, 1).Should().BeEmpty($"{name} に JS 構文エラーがあります");
+            if (TryRunNodeSyntaxCheck(content, out string? nodeErr))
+            {
+                nodeErr.Should().BeNull($"{name} の node --check で構文エラーが検出されてはいけません");
+            }
+        }
+        sharePublicJs.Should().NotContain("console.log");
+
+        // Web DOM IDs
+        string[] requiredWebIds =
+        [
+            "s-share-enabled",
+            "s-share-base-url",
+            "s-share-default-expiry",
+            "s-share-max-expiry-days",
+            "s-share-default-max-upload-mb",
+            "nav-btn-scr046",
+            "SCR-046",
+            "share-links-disabled-banner",
+            "share-links-status-filter",
+            "share-links-inline-confirm",
+            "share-links-tbody",
+            "share-create-modal",
+            "share-created-url-pane",
+            "share-created-url-input",
+            "btn-share-created-url-copy",
+            "share-detail-modal",
+            "share-detail-logs-tbody",
+        ];
+        foreach (string id in requiredWebIds)
+        {
+            indexHtml.Should().Contain($"id=\"{id}\"");
+        }
+
+        // Desktop AXAML Bindings
+        string[] requiredAxamlBindings =
+        [
+            "SettingShareLinksEnabled",
+            "SettingShareLinkPublicBaseUrl",
+            "SettingShareLinkDefaultExpiryHours",
+            "SettingShareLinkMaxExpiryDays",
+            "SettingShareLinkDefaultMaxUploadSizeMb",
+            "IsScr046",
+            "ShowShareLinksDisabledBanner",
+            "LoadShareLinksScreenCommand",
+            "OpenCreateShareLinkModalCommand",
+            "ShareLinkRows",
+            "CreatedShareLinkUrl",
+            "CopyCreatedShareLinkUrlCommand",
+            "OpenShareLinkDetailCommand",
+            "RequestRevokeShareLinkCommand",
+            "RequestDeleteShareLinkCommand",
+            "ConfirmShareLinkActionCommand",
         ];
         foreach (string binding in requiredAxamlBindings)
         {

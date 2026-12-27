@@ -3,7 +3,7 @@
  * @description サーバー設定・デュアルスタック待受設定・管理画面接続制限・イベント通知設定 (Webhook / メール)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-27
+ * @updated 2026-12-28
  */
 
 let settingsAddIps = [];
@@ -519,6 +519,7 @@ async function loadSettings(options = {}) {
     applyNotificationSettingsToUi(d);
     applyIpBlockSettingsToUi(d);
     applySftpSettingsToUi(d);
+    applyShareLinkSettingsToUi(d);
     if (typeof getServerIpRulesEditor === 'function') {
       const serverIpEd = getServerIpRulesEditor();
       serverIpEd.setReadOnly(currentRole !== 'SuperAdmin');
@@ -577,6 +578,11 @@ async function saveSettings(options = {}) {
   const sftpSettings = readSftpSettingsFromUi();
   if (!Number.isInteger(sftpSettings.sftpPort) || sftpSettings.sftpPort < 1 || sftpSettings.sftpPort > 65535) {
     showSettingsSectionErrors(sectionId, ['SFTP 待受ポートは 1〜65535 の範囲で指定してください。']);
+    return;
+  }
+  const shareLinkSettings = readShareLinkSettingsFromUi();
+  if (shareLinkSettings.validationError) {
+    showSettingsSectionErrors(sectionId, [shareLinkSettings.validationError]);
     return;
   }
   clearDualStackBindValidationErrors();
@@ -651,6 +657,11 @@ async function saveSettings(options = {}) {
     ...readNotificationSettingsFromUi(),
     ...readIpBlockSettingsFromUi(),
     ...sftpSettings,
+    shareLinksEnabled: shareLinkSettings.shareLinksEnabled,
+    shareLinkPublicBaseUrl: shareLinkSettings.shareLinkPublicBaseUrl,
+    shareLinkDefaultExpiryHours: shareLinkSettings.shareLinkDefaultExpiryHours,
+    shareLinkMaxExpiryDays: shareLinkSettings.shareLinkMaxExpiryDays,
+    shareLinkDefaultMaxUploadSizeMb: shareLinkSettings.shareLinkDefaultMaxUploadSizeMb,
     serverIpAccessRules: typeof getServerIpRulesEditor === 'function' ? getServerIpRulesEditor().getRules() : [],
     accountExpiryNotificationEnabled: document.getElementById('s-expiry-notify-en') ? document.getElementById('s-expiry-notify-en').checked : true,
     accountExpiryWarningDays: (document.getElementById('s-expiry-warning-days')?.value || '').trim(),
@@ -668,6 +679,7 @@ async function saveSettings(options = {}) {
     applyNotificationSettingsToUi(r.data);
     applyIpBlockSettingsToUi(r.data);
     applySftpSettingsToUi(r.data);
+    applyShareLinkSettingsToUi(r.data);
     if (typeof getServerIpRulesEditor === 'function') {
       const serverIpEd = getServerIpRulesEditor();
       serverIpEd.setReadOnly(currentRole !== 'SuperAdmin');
@@ -893,5 +905,57 @@ function readSftpSettingsFromUi() {
     sftpAllowPublicKeyAuth: !!document.getElementById('s-sftp-pk-auth')?.checked,
     sftpRequirePublicKey: !!document.getElementById('s-sftp-req-pk')?.checked,
     sftpBanner: (v('s-sftp-banner') || '').trim()
+  };
+}
+
+/**
+ * [applyShareLinkSettingsToUi] サーバー設定レスポンスのセキュア共有リンク 5 項目を SCR-040 フォームへ反映します。
+ * @param {object} d - GET/PUT /api/v1/settings 応答データ
+ * @returns {void} なし
+ */
+function applyShareLinkSettingsToUi(d) {
+  const en = document.getElementById('s-share-enabled');
+  if (en) en.checked = !!d.shareLinksEnabled;
+  const baseUrl = document.getElementById('s-share-base-url');
+  if (baseUrl) baseUrl.value = d.shareLinkPublicBaseUrl || '';
+  const defExp = document.getElementById('s-share-default-expiry');
+  if (defExp) defExp.value = String(d.shareLinkDefaultExpiryHours ?? 72);
+  const maxDays = document.getElementById('s-share-max-expiry-days');
+  if (maxDays) maxDays.value = String(d.shareLinkMaxExpiryDays ?? 30);
+  const maxUl = document.getElementById('s-share-default-max-upload-mb');
+  if (maxUl) maxUl.value = String(d.shareLinkDefaultMaxUploadSizeMb ?? 100);
+}
+
+/**
+ * [readShareLinkSettingsFromUi] SCR-040 フォームからセキュア共有リンク 5 項目を読み取り簡易検証します。
+ * @returns {object} PUT /api/v1/settings 用フィールド群および validationError
+ */
+function readShareLinkSettingsFromUi() {
+  const enabled = !!document.getElementById('s-share-enabled')?.checked;
+  const baseUrl = (document.getElementById('s-share-base-url')?.value || '').trim();
+  const defExp = Number(document.getElementById('s-share-default-expiry')?.value ?? 72);
+  const maxDays = Number(document.getElementById('s-share-max-expiry-days')?.value ?? 30);
+  const maxUl = Number(document.getElementById('s-share-default-max-upload-mb')?.value ?? 100);
+
+  if (baseUrl.length > 0 && !/^https:\/\//i.test(baseUrl)) {
+    return { validationError: '公開ベース URL は https:// で始まる URL を指定してください。' };
+  }
+  if (!Number.isInteger(defExp) || defExp < 1 || defExp > 8760) {
+    return { validationError: '既定の有効期限は 1〜8760 時間の範囲で指定してください。' };
+  }
+  if (!Number.isInteger(maxDays) || maxDays < 1 || maxDays > 365) {
+    return { validationError: '最大有効期限は 1〜365 日の範囲で指定してください。' };
+  }
+  if (!Number.isInteger(maxUl) || maxUl < 1 || maxUl > 10240) {
+    return { validationError: '既定の最大アップロードサイズは 1〜10240 MB の範囲で指定してください。' };
+  }
+
+  return {
+    shareLinksEnabled: enabled,
+    shareLinkPublicBaseUrl: baseUrl,
+    shareLinkDefaultExpiryHours: defExp,
+    shareLinkMaxExpiryDays: maxDays,
+    shareLinkDefaultMaxUploadSizeMb: maxUl,
+    validationError: ''
   };
 }

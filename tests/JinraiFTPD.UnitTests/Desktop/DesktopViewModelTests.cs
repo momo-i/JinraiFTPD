@@ -3049,6 +3049,191 @@ public sealed class DesktopViewModelTests
         vm.HasDashboardExpiringAlert.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_SHARE_LINKS_001_SettingsRoundTrip_Crud_OneTimeUrl_And_AuditorRbac]
+    /// Desktop UI の共有リンク設定 5 項目保存往復・作成 (1 回限り URL 保持 &amp; コピー)・一覧フィルター・
+    /// 詳細アクセス履歴・インライン確認付き失効/削除・Auditor ロール制限を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SHARE_LINKS_001_SettingsRoundTrip_Crud_OneTimeUrl_And_AuditorRbac()
+    {
+        Guid ownerId = Guid.NewGuid();
+        Guid linkId = Guid.NewGuid();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string? capturedSettingsPut = null;
+        string? copiedText = null;
+        bool isRevoked = false;
+        bool isDeleted = false;
+
+        DesktopShareLink BuildLinkDto() => new(
+            Id: linkId,
+            TokenPrefix: "abcd1234",
+            ShareType: "download",
+            OwnerFtpUserId: ownerId,
+            OwnerUsername: "share-owner",
+            VirtualPath: "/reports/q4.pdf",
+            DisplayName: "Q4 Report",
+            HasPassword: true,
+            ExpiresAtUtc: now.AddHours(24),
+            MaxUses: 3,
+            UsedCount: 1,
+            RemainingUses: 2,
+            MaxUploadSizeBytes: 100 * 1024 * 1024,
+            AllowOverwrite: false,
+            IsRevoked: isRevoked,
+            RevokedAtUtc: isRevoked ? now : null,
+            Status: isRevoked ? "revoked" : "active",
+            CreatedByAdminId: Guid.NewGuid(),
+            CreatedByAdminUsername: "admin",
+            Note: "partner",
+            CreatedAtUtc: now,
+            LastAccessedAtUtc: now,
+            AccessCount: 1);
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 1,
+                    ShareLinksEnabled: true,
+                    ShareLinkPublicBaseUrl: "https://files.example.com:8443",
+                    ShareLinkDefaultExpiryHours: 48,
+                    ShareLinkMaxExpiryDays: 14,
+                    ShareLinkDefaultMaxUploadSizeMb: 250));
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/settings")
+            {
+                capturedSettingsPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 2,
+                    ShareLinksEnabled: true,
+                    ShareLinkPublicBaseUrl: "https://share.example.com:8443",
+                    ShareLinkDefaultExpiryHours: 24,
+                    ShareLinkMaxExpiryDays: 7,
+                    ShareLinkDefaultMaxUploadSizeMb: 500));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/users")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpUser(ownerId, "share-owner", true, "/", 0),
+                });
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/share-links")
+            {
+                return JsonResponse(HttpStatusCode.OK, isDeleted ? Array.Empty<DesktopShareLink>() : [BuildLinkDto()]);
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/share-links")
+            {
+                return JsonResponse(HttpStatusCode.Created, new DesktopShareLinkCreateResponse(
+                    BuildLinkDto(),
+                    "raw-token-once",
+                    "https://share.example.com:8443/share/raw-token-once"));
+            }
+            if (req.Method == HttpMethod.Get && path == $"/api/v1/share-links/{linkId:D}")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopShareLinkDetail(
+                    BuildLinkDto(),
+                    [new DesktopShareLinkAccessLog(Guid.NewGuid(), now, "203.0.113.5", "download", "q4.pdf", 4096, true, null)]));
+            }
+            if (req.Method == HttpMethod.Post && path == $"/api/v1/share-links/{linkId:D}/revoke")
+            {
+                isRevoked = true;
+                return JsonResponse(HttpStatusCode.OK, BuildLinkDto());
+            }
+            if (req.Method == HttpMethod.Delete && path == $"/api/v1/share-links/{linkId:D}")
+            {
+                isDeleted = true;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+            CopyToClipboardAsync = text => { copiedText = text; return Task.CompletedTask; },
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 設定 5 項目の読込・変更・保存往復
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingShareLinksEnabled.Should().BeTrue();
+        vm.SettingShareLinkPublicBaseUrl.Should().Be("https://files.example.com:8443");
+        vm.SettingShareLinkDefaultExpiryHours.Should().Be(48);
+        vm.SettingShareLinkMaxExpiryDays.Should().Be(14);
+        vm.SettingShareLinkDefaultMaxUploadSizeMb.Should().Be(250);
+
+        vm.SettingShareLinkPublicBaseUrl = "https://share.example.com:8443";
+        vm.SettingShareLinkDefaultExpiryHours = 24;
+        vm.SettingShareLinkMaxExpiryDays = 7;
+        vm.SettingShareLinkDefaultMaxUploadSizeMb = 500;
+        await vm.SaveServerSettingsCommand.ExecuteAsync("sec8");
+
+        capturedSettingsPut.Should().NotBeNull();
+        capturedSettingsPut.Should().Contain("\"shareLinksEnabled\":true");
+        capturedSettingsPut.Should().Contain("\"shareLinkPublicBaseUrl\":\"https://share.example.com:8443\"");
+        capturedSettingsPut.Should().Contain("\"shareLinkDefaultExpiryHours\":24");
+        capturedSettingsPut.Should().Contain("\"shareLinkMaxExpiryDays\":7");
+        capturedSettingsPut.Should().Contain("\"shareLinkDefaultMaxUploadSizeMb\":500");
+
+        // 作成 & 1 回限り URL 保持・コピー
+        await vm.LoadShareLinksScreenCommand.ExecuteAsync(null);
+        vm.ShareLinkRows.Should().ContainSingle();
+        await vm.OpenCreateShareLinkModalCommand.ExecuteAsync(null);
+        vm.IsShareLinkCreateModalOpen.Should().BeTrue();
+        vm.SelectedShareLinkOwnerOption.Should().NotBeNull();
+        vm.ShareLinkCreateVirtualPath = "/reports/q4.pdf";
+        vm.ShareLinkCreateDisplayName = "Q4 Report";
+        vm.ShareLinkCreatePassword = "Password!123";
+        await vm.SubmitCreateShareLinkCommand.ExecuteAsync(null);
+
+        vm.HasCreatedShareLinkUrl.Should().BeTrue();
+        vm.CreatedShareLinkUrl.Should().Be("https://share.example.com:8443/share/raw-token-once");
+        await vm.CopyCreatedShareLinkUrlCommand.ExecuteAsync(null);
+        copiedText.Should().Be("https://share.example.com:8443/share/raw-token-once");
+        vm.CloseCreateShareLinkModalCommand.Execute(null);
+        vm.CreatedShareLinkUrl.Should().BeEmpty();
+
+        // 詳細 & アクセス履歴
+        await vm.OpenShareLinkDetailCommand.ExecuteAsync(vm.ShareLinkRows.First());
+        vm.IsShareLinkDetailModalOpen.Should().BeTrue();
+        vm.ShareLinkDetailLogs.Should().ContainSingle(l => l.ClientIp == "203.0.113.5" && l.ActionLabel == "ダウンロード");
+        vm.CloseShareLinkDetailModalCommand.Execute(null);
+
+        // インライン確認付き失効 & フィルター
+        vm.RequestRevokeShareLinkCommand.Execute(vm.ShareLinkRows.First());
+        vm.IsShareLinkConfirmVisible.Should().BeTrue();
+        await vm.ConfirmShareLinkActionCommand.ExecuteAsync(null);
+        vm.ShareLinkRows.Single().Status.Should().Be("revoked");
+
+        vm.SelectedShareLinkStatusFilter = vm.ShareLinkStatusFilterOptions.First(o => o.Value == "active");
+        vm.ShareLinkRows.Should().BeEmpty();
+        vm.SelectedShareLinkStatusFilter = vm.ShareLinkStatusFilterOptions.First(o => o.Value == "revoked");
+        vm.ShareLinkRows.Should().ContainSingle();
+
+        // インライン確認付き削除
+        vm.RequestDeleteShareLinkCommand.Execute(vm.ShareLinkRows.First());
+        vm.IsShareLinkConfirmVisible.Should().BeTrue();
+        await vm.ConfirmShareLinkActionCommand.ExecuteAsync(null);
+        vm.ShareLinkRows.Should().BeEmpty();
+
+        // Auditor RBAC 制御
+        vm.ApplyAuthenticatedSession("aud", "Auditor");
+        vm.CanManageShareLinks.Should().BeFalse();
+        vm.ShowShareLinksReadOnlyNotice.Should().BeTrue();
+        await vm.OpenCreateShareLinkModalCommand.ExecuteAsync(null);
+        vm.IsShareLinkCreateModalOpen.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

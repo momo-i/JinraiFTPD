@@ -351,6 +351,65 @@ public sealed class ShareLinkTests
         }
     }
 
+    /// <summary>
+    /// [UT_SHARE_006_PublicSharePage_Headers_DisabledGuard_And_IpAclIsolation]
+    /// 公開共有ページ /share/{token} の必須セキュリティヘッダー・機能無効時 404・不正トークン 404、
+    /// および管理画面 IP 制限下での公開アセット分離を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_006_PublicSharePage_Headers_DisabledGuard_And_IpAclIsolation()
+    {
+        string validToken = ShareLinkService.GenerateRawToken();
+
+        // 機能無効時は 404
+        await using (var disabledFx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: false))
+        {
+            HttpResponseMessage resp = await disabledFx.Client.GetAsync($"/share/{validToken}");
+            resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            resp.Headers.TryGetValues("X-Robots-Tag", out IEnumerable<string>? robots).Should().BeTrue();
+            robots!.Should().Contain("noindex, nofollow");
+        }
+
+        // 管理画面 IP 制限で 127.0.0.1 を拒否する環境でも /share/{token} と専用 CSS/JS のみ通過し、管理 UI/API は 403
+        await using var fx = await ShareLinkTestFixture.CreateAsync(
+            shareLinksEnabled: true,
+            managementAllowedClients: ["203.0.113.10"],
+            managementAlwaysAllowLocalhost: false);
+
+        HttpResponseMessage pageResp = await fx.Client.GetAsync($"/share/{validToken}");
+        pageResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        pageResp.Content.Headers.ContentType?.MediaType.Should().Be("text/html");
+        pageResp.Headers.CacheControl?.NoStore.Should().BeTrue();
+        pageResp.Headers.TryGetValues("Referrer-Policy", out IEnumerable<string>? refPol).Should().BeTrue();
+        refPol!.Should().Contain("no-referrer");
+        pageResp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? xcto).Should().BeTrue();
+        xcto!.Should().Contain("nosniff");
+        pageResp.Headers.TryGetValues("X-Robots-Tag", out IEnumerable<string>? robotsOk).Should().BeTrue();
+        robotsOk!.Should().Contain("noindex, nofollow");
+        pageResp.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? cspVals).Should().BeTrue();
+        string csp = string.Join(";", cspVals!);
+        csp.Should().Contain("script-src 'self'");
+        csp.Should().NotContain("unsafe-inline");
+        (await pageResp.Content.ReadAsStringAsync()).Should().Contain("share-public.js");
+
+        // 不正トークン形式は 404
+        (await fx.Client.GetAsync("/share/invalid-short")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // 専用 CSS / JS は GET / HEAD とも 200 OK
+        foreach (string assetPath in new[] { "/css/share-public.css", "/js/share-public.js" })
+        {
+            (await fx.Client.GetAsync(assetPath)).StatusCode.Should().Be(HttpStatusCode.OK);
+            using var headReq = new HttpRequestMessage(HttpMethod.Head, assetPath);
+            (await fx.Client.SendAsync(headReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // 管理画面・share.html 直アクセス・管理用 JS・管理 API は 403 Forbidden
+        foreach (string blockedPath in new[] { "/", "/index.html", "/share.html", "/js/core.js", "/api/v1/share-links" })
+        {
+            (await fx.Client.GetAsync(blockedPath)).StatusCode.Should().Be(HttpStatusCode.Forbidden, $"{blockedPath} は管理 IP 制限で拒否される必要があります");
+        }
+    }
+
     private static MultipartFormDataContent CreateSingleFileMultipart(string fileName, byte[] bytes)
     {
         var content = new MultipartFormDataContent();
@@ -387,7 +446,10 @@ public sealed class ShareLinkTests
         public required string AuditorToken { get; init; }
         public required StubHookDispatcher HookDispatcher { get; init; }
 
-        public static async Task<ShareLinkTestFixture> CreateAsync(bool shareLinksEnabled)
+        public static async Task<ShareLinkTestFixture> CreateAsync(
+            bool shareLinksEnabled,
+            IReadOnlyList<string>? managementAllowedClients = null,
+            bool managementAlwaysAllowLocalhost = true)
         {
             string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-share-test-{Guid.NewGuid():N}");
             string dataDir = Path.Combine(tempDir, "data");
@@ -464,6 +526,8 @@ public sealed class ShareLinkTests
 
                 var settings = new ServerSettingsUpdateRequest(
                     21, 990, 8443, 50000, 50100, false, true, 100, 10,
+                    ManagementAllowedClients: managementAllowedClients,
+                    ManagementAlwaysAllowLocalhost: managementAlwaysAllowLocalhost,
                     ShareLinksEnabled: shareLinksEnabled,
                     ShareLinkDefaultExpiryHours: 72,
                     ShareLinkMaxExpiryDays: 30,
@@ -482,6 +546,12 @@ public sealed class ShareLinkTests
             var sessionSvc = app.Services.GetRequiredService<ManagementSessionService>();
             string opToken = sessionSvc.CreateSession(operatorId, "op", ManagementRbac.RoleOperator).Token;
             string audToken = sessionSvc.CreateSession(auditorId, "aud", ManagementRbac.RoleAuditor).Token;
+
+            if (managementAllowedClients is not null)
+            {
+                app.Services.GetRequiredService<ManagementAccessControlService>()
+                    .UpdatePolicy(managementAllowedClients, managementAlwaysAllowLocalhost);
+            }
 
             await app.StartAsync();
             string baseAddress = app.Urls.First();

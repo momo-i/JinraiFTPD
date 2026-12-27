@@ -3,7 +3,7 @@
 // 機能概要   : 単一/複数ファイル構成の Web 管理 UI アセット（HTML/CSS/JS）を統一取得するテスト共通ヘルパー
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Text;
@@ -347,7 +347,7 @@ public static partial class WebUiTestAssetLoader
 
         if (Directory.Exists(webRoot))
         {
-            foreach (string ext in new[] { "*.css", "*.js" })
+            foreach (string ext in new[] { "*.html", "*.css", "*.js" })
             {
                 paths.AddRange(Directory.EnumerateFiles(webRoot, ext, SearchOption.AllDirectories));
             }

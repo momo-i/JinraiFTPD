@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -196,6 +196,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanExecutePendingDnsVerify))]
     [NotifyPropertyChangedFor(nameof(CanClearAcmeProgress))]
     [NotifyPropertyChangedFor(nameof(ShowAcmeProgressClearButton))]
+    [NotifyPropertyChangedFor(nameof(CanManageShareLinks))]
+    [NotifyPropertyChangedFor(nameof(ShowShareLinksReadOnlyNotice))]
     private string _currentRole = "Guest";
 
     [ObservableProperty]
@@ -252,6 +254,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsScr043))]
     [NotifyPropertyChangedFor(nameof(IsScr044))]
     [NotifyPropertyChangedFor(nameof(IsScr045))]
+    [NotifyPropertyChangedFor(nameof(IsScr046))]
     [NotifyPropertyChangedFor(nameof(IsScr050))]
     private string _activeScreenId = "SCR-001";
 
@@ -277,6 +280,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("SCR-043", "監査ログ & 検証"),
         new("SCR-044", "バックアップ & リストア"),
         new("SCR-045", "モジュール管理"),
+        new("SCR-046", "共有リンク"),
         new("SCR-050", "ヘルプ & バージョン情報"),
     ];
 
@@ -301,6 +305,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsScr043 => ActiveScreenId == "SCR-043";
     public bool IsScr044 => ActiveScreenId == "SCR-044";
     public bool IsScr045 => ActiveScreenId == "SCR-045";
+    public bool IsScr046 => ActiveScreenId == "SCR-046";
     public bool IsScr050 => ActiveScreenId == "SCR-050";
 
 
@@ -417,7 +422,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             "SuperAdmin" => true,
             "Operator" => screenId is not ("SCR-041" or "SCR-044"),
-            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043" or "SCR-045" or "SCR-050",
+            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043" or "SCR-045" or "SCR-046" or "SCR-050",
         };
     }
 
@@ -1009,6 +1014,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-045")
         {
             _ = LoadModulesAsync();
+        }
+        else if (item.ScreenId == "SCR-046")
+        {
+            _ = LoadShareLinksScreenAsync();
         }
     }
 

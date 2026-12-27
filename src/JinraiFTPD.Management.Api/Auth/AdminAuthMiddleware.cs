@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 向けの RBAC 定数定義および Bearer / API トークン / Cookie 認証・CSRF 検証ミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Security.Claims;
@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
+using JinraiFTPD.Management.Api.Endpoints;
 using JinraiFTPD.Management.Api.Security;
 
 namespace JinraiFTPD.Management.Api.Auth;
@@ -62,7 +63,7 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
             return;
         }
 
-        if (context.Request.Path.StartsWithSegments("/api/public/shares", StringComparison.OrdinalIgnoreCase))
+        if (PublicShareEndpoints.IsPublicShareBypassRequest(context.Request))
         {
             await next(context);
             return;

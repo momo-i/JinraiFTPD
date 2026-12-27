@@ -3,7 +3,7 @@
 // 機能概要   : ゼロ依存 EmbeddedWebRootFileProvider の単体テストおよび本番/開発モード別 HTTP 配信検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Net;
@@ -81,10 +81,10 @@ public sealed class EmbeddedWebRootFileProviderTests
         // ディレクトリ一覧と Watch
         IDirectoryContents rootContents = provider.GetDirectoryContents("/");
         rootContents.Exists.Should().BeTrue();
-        rootContents.Select(e => e.Name).Should().Contain(["index.html", "favicon.ico", "app-icon.png", "css", "js"]);
+        rootContents.Select(e => e.Name).Should().Contain(["index.html", "share.html", "favicon.ico", "app-icon.png", "css", "js"]);
         IDirectoryContents cssContents = provider.GetDirectoryContents("/css");
         cssContents.Exists.Should().BeTrue();
-        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css", "responsive.css", "responsive-screens.css"]);
+        cssContents.Select(e => e.Name).Should().Contain(["base.css", "layout.css", "components.css", "screens.css", "responsive.css", "responsive-screens.css", "share-public.css"]);
         IDirectoryContents jsContents = provider.GetDirectoryContents("/js");
         jsContents.Exists.Should().BeTrue();
         jsContents.Select(e => e.Name).Should().Contain([
@@ -108,6 +108,8 @@ public sealed class EmbeddedWebRootFileProviderTests
             "modules.js",
             "sftp-keys.js",
             "access-control.js",
+            "share-links.js",
+            "share-public.js",
             "app.js",
         ]);
         provider.GetDirectoryContents("/no-such-dir").Exists.Should().BeFalse();

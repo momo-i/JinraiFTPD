@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>セキュア共有リンク - JinraiFTPD</title>
+  <link rel="stylesheet" href="/css/share-public.css" />
+  <script defer src="/js/share-public.js"></script>
+</head>
+<body>
+  <main class="share-page">
+    <section class="share-card" aria-live="polite">
+      <header class="share-header">
+        <div class="share-brand">JinraiFTPD</div>
+        <h1 class="share-title">セキュア共有リンク</h1>
+      </header>
+
+      <div id="share-loading" class="share-panel">
+        <p class="share-muted">共有リンクの情報を確認しています...</p>
+      </div>
+
+      <div id="share-error" class="share-panel hidden" role="alert">
+        <div class="share-alert share-alert-error">
+          <p id="share-error-message">この共有リンクは無効、有効期限切れ、または利用上限に達しています。</p>
+        </div>
+      </div>
+
+      <div id="share-auth-panel" class="share-panel hidden">
+        <p class="share-desc">この共有リンクはパスワードで保護されています。パスワードを入力して認証してください。</p>
+        <form id="share-auth-form" class="share-form" novalidate>
+          <label class="share-label" for="share-password-input">パスワード</label>
+          <input id="share-password-input" class="share-input" type="password" autocomplete="current-password" placeholder="共有パスワードを入力" />
+          <div id="share-auth-error" class="share-alert share-alert-error hidden" role="alert"></div>
+          <button id="share-auth-submit" class="share-btn share-btn-primary" type="submit">認証する</button>
+        </form>
+      </div>
+
+      <div id="share-download-panel" class="share-panel hidden">
+        <div class="share-type-badge share-type-download">ダウンロード共有</div>
+        <h2 id="share-dl-name" class="share-item-title"></h2>
+        <dl class="share-meta">
+          <div class="share-meta-row">
+            <dt>ファイルサイズ</dt>
+            <dd id="share-dl-size">-</dd>
+          </div>
+          <div class="share-meta-row">
+            <dt>有効期限</dt>
+            <dd id="share-dl-expires">-</dd>
+          </div>
+          <div class="share-meta-row">
+            <dt>残り利用回数</dt>
+            <dd id="share-dl-remaining">-</dd>
+          </div>
+        </dl>
+        <div id="share-dl-error" class="share-alert share-alert-error hidden" role="alert"></div>
+        <div id="share-dl-feedback" class="share-alert share-alert-ok hidden" role="status"></div>
+        <button id="share-dl-btn" class="share-btn share-btn-primary" type="button">ファイルをダウンロード</button>
+      </div>
+
+      <div id="share-upload-panel" class="share-panel hidden">
+        <div class="share-type-badge share-type-upload">アップロード共有</div>
+        <h2 id="share-ul-name" class="share-item-title"></h2>
+        <dl class="share-meta">
+          <div class="share-meta-row">
+            <dt>1 ファイル上限サイズ</dt>
+            <dd id="share-ul-max-size">-</dd>
+          </div>
+          <div class="share-meta-row">
+            <dt>有効期限</dt>
+            <dd id="share-ul-expires">-</dd>
+          </div>
+          <div class="share-meta-row">
+            <dt>残り利用回数</dt>
+            <dd id="share-ul-remaining">-</dd>
+          </div>
+        </dl>
+
+        <div id="share-dropzone" class="share-dropzone" tabindex="0" role="region" aria-label="ファイルアップロード領域">
+          <p class="share-dropzone-text">ここにファイルをドラッグ &amp; ドロップするか、ファイルを選択してください。</p>
+          <input id="share-file-input" class="share-file-input-hidden" type="file" />
+          <button id="share-file-pick-btn" class="share-btn share-btn-secondary" type="button">ファイルを選択</button>
+          <p id="share-selected-file" class="share-selected-file share-muted">選択中のファイル: なし</p>
+        </div>
+
+        <div id="share-upload-progress-wrap" class="share-progress-wrap hidden">
+          <progress id="share-upload-progress" class="share-progress" max="100" value="0"></progress>
+          <div id="share-upload-progress-text" class="share-progress-text">0%</div>
+        </div>
+
+        <div id="share-ul-error" class="share-alert share-alert-error hidden" role="alert"></div>
+        <div id="share-ul-feedback" class="share-alert share-alert-ok hidden" role="status"></div>
+        <button id="share-ul-btn" class="share-btn share-btn-primary" type="button" disabled>アップロード</button>
+      </div>
+
+      <footer class="share-footer">
+        <p class="share-footer-text">このページは検索エンジンにインデックスされません。</p>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

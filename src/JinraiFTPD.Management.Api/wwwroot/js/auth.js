@@ -3,7 +3,7 @@
  * @description 認証・ログアウト・Passkey (WebAuthn)・初回セットアップウィザード・画面ルーティング・設定サブメニュー制御
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-27
+ * @updated 2026-12-28
  */
 
 /**
@@ -19,7 +19,7 @@ function isMenuButtonVisible(scr) {
   if (scr === 'SCR-002' || scr === 'SCR-003') return false;
   if (currentRole === 'SuperAdmin') return true;
   if (currentRole === 'Operator') return scr !== 'SCR-041' && scr !== 'SCR-044';
-  return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-045', 'SCR-050'].includes(scr);
+  return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-045', 'SCR-046', 'SCR-050'].includes(scr);
 }
 
 /**
@@ -157,6 +157,7 @@ const SCREEN_TITLE_MAP = {
   'SCR-043': '監査ログ & 検証',
   'SCR-044': 'バックアップ & リストア',
   'SCR-045': 'モジュール管理',
+  'SCR-046': '共有リンク',
   'SCR-050': 'ヘルプ & バージョン情報'
 };
 

@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・デュアルスタック待受制御・表示タイムゾーン・ログ保持設定ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -614,6 +614,7 @@ public sealed partial class MainWindowViewModel
             ApplyIpBlockSettingsToUi(d);
             ApplySftpSettingsToUi(d);
             ApplyAccessControlSettingsToUi(d);
+            ApplyShareLinkSettingsToUi(d);
             await LoadSshHostKeysInternalAsync(ct);
             _ = LoadIpBlocksAsync(ct);
 
@@ -710,7 +711,7 @@ public sealed partial class MainWindowViewModel
                 SettingIpv6CustomAddress,
                 SettingBindAddress);
 
-            DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachAccessControlSettings(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
+            DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachShareLinkSettings(AttachAccessControlSettings(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
                 FtpPort: SettingFtpPort,
                 ImplicitFtpsPort: SettingImplicitFtpsPort,
                 ManagementHttpsPort: SettingHttpsPort,
@@ -774,7 +775,7 @@ public sealed partial class MainWindowViewModel
                 Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
                 Ipv6BindMode: bindCfg.Ipv6BindMode,
                 Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
-                LogCompressArchive: SettingLogCompressArchive)))), expiryWarningDays), ct);
+                LogCompressArchive: SettingLogCompressArchive)))), expiryWarningDays)), ct);
 
             if (saved is null)
             {
@@ -800,6 +801,7 @@ public sealed partial class MainWindowViewModel
             ApplyIpBlockSettingsToUi(saved);
             ApplySftpSettingsToUi(saved);
             ApplyAccessControlSettingsToUi(saved);
+            ApplyShareLinkSettingsToUi(saved);
             await LoadSshHostKeysInternalAsync(ct, showFeedback: false, preserveFeedback: true);
             RefreshAllTimestampDisplays();
             if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))

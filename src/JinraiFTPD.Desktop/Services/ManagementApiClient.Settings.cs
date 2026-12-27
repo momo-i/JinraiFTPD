@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・ローカル待受アドレス・Webhook/SMTP 通知テスト API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Net.Http.Json;
@@ -177,6 +177,11 @@ public sealed partial class ManagementApiClient
                 accountExpiryNotificationEnabled = req.AccountExpiryNotificationEnabled,
                 accountExpiryWarningDays = req.AccountExpiryWarningDays ?? [7, 3, 1],
                 accountExpiryCheckIntervalMinutes = req.AccountExpiryCheckIntervalMinutes,
+                shareLinksEnabled = req.ShareLinksEnabled,
+                shareLinkPublicBaseUrl = req.ShareLinkPublicBaseUrl ?? string.Empty,
+                shareLinkDefaultExpiryHours = req.ShareLinkDefaultExpiryHours,
+                shareLinkMaxExpiryDays = req.ShareLinkMaxExpiryDays,
+                shareLinkDefaultMaxUploadSizeMb = req.ShareLinkDefaultMaxUploadSizeMb,
             },
             ct: ct);
 

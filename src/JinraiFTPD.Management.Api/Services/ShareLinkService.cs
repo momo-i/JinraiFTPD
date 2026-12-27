@@ -206,6 +206,19 @@ public sealed class ShareLinkService
     }
 
     /// <summary>
+    /// [IsShareLinksEnabledAsync] セキュア共有リンク機能がサーバー設定で有効かどうかを判定します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>有効な場合は <see langword="true"/>。</returns>
+    public async Task<bool> IsShareLinksEnabledAsync(CancellationToken ct)
+    {
+        await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+        ManagementResourceEndpoints.ShareLinkRuntimeSettings settings = await LoadSettingsAsync(db, ct);
+        return settings.Enabled;
+    }
+
+    /// <summary>
     /// [ResolvePublicLinkAsync] 公開 API アクセス時に機能有効状態・IP 制限・トークン・有効期限・回数・オーナー有効性を毎回検証します。
     /// </summary>
     public async Task<ShareLinkPublicResolution> ResolvePublicLinkAsync(

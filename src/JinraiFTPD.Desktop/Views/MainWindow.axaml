@@ -2789,6 +2789,31 @@
                   </StackPanel>
                 </Border>
               </Grid>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="セキュア共有リンク設定" FontWeight="SemiBold" Foreground="#7DD3FC" />
+                  <TextBlock Text="外部利用者へ時限 URL を発行してダウンロード・アップロードを行う機能です。有効化する場合は HTTPS 公開 URL と適切な有効期限・利用回数制限を設定してください。" Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" />
+                  <CheckBox Content="セキュア共有リンクを有効にする" IsChecked="{Binding SettingShareLinksEnabled}" />
+                  <Grid ColumnDefinitions="2*,*,*,*" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <TextBlock Text="公開ベース URL (任意・HTTPS のみ)" FontSize="12" />
+                      <TextBox Watermark="https://files.example.com:8443" Text="{Binding SettingShareLinkPublicBaseUrl}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="3">
+                      <TextBlock Text="既定の有効期限 (時間)" FontSize="12" />
+                      <NumericUpDown Minimum="1" Maximum="8760" Value="{Binding SettingShareLinkDefaultExpiryHours}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="3">
+                      <TextBlock Text="最大有効期限 (日)" FontSize="12" />
+                      <NumericUpDown Minimum="1" Maximum="365" Value="{Binding SettingShareLinkMaxExpiryDays}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" Spacing="3">
+                      <TextBlock Text="既定の最大アップロードサイズ (MB)" FontSize="12" />
+                      <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingShareLinkDefaultMaxUploadSizeMb}" />
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
               <Separator Margin="0,6,0,0" />
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec8" IsEnabled="{Binding CanReloadServerSettings}" />
@@ -6033,6 +6058,203 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+        </StackPanel>
+
+        <!-- SCR-046 -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsScr046}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Content="再読み込み" Command="{Binding LoadShareLinksScreenCommand}" />
+              <Button Content="新規作成" Classes="accent" Command="{Binding OpenCreateShareLinkModalCommand}" IsVisible="{Binding CanManageShareLinks}" IsEnabled="{Binding CanManageShareLinks}" />
+            </StackPanel>
+            <StackPanel Spacing="2">
+              <TextBlock Text="共有リンク" FontSize="18" FontWeight="Bold" Foreground="#38BDF8" />
+              <TextBlock Text="外部利用者向けの時限ダウンロード・アップロード URL を発行し、有効期限・利用回数・アクセス履歴を管理します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </DockPanel>
+
+          <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding ShowShareLinksDisabledBanner}">
+            <TextBlock Text="現在、セキュア共有リンク機能はサーバー設定で無効になっています。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#0F172A" BorderBrush="#475569" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding ShowShareLinksReadOnlyNotice}">
+            <TextBlock Text="監査閲覧者ロールのため、共有リンクの作成・失効・削除はできません。閲覧とアクセス履歴の確認のみ可能です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasShareLinksError}">
+            <TextBlock Text="{Binding ShareLinksErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasShareLinksFeedback}">
+            <TextBlock Text="{Binding ShareLinksFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBlock Text="ステータスフィルター:" VerticalAlignment="Center" FontSize="12" />
+            <ComboBox ItemsSource="{Binding ShareLinkStatusFilterOptions}" SelectedItem="{Binding SelectedShareLinkStatusFilter}" DisplayMemberBinding="{Binding Label}" Width="160" />
+            <TextBlock Text="{Binding ShareLinksCountText}" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" />
+          </StackPanel>
+
+          <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsShareLinkConfirmVisible}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Content="キャンセル" Command="{Binding CancelShareLinkConfirmCommand}" />
+                <Button Content="{Binding ShareLinkConfirmButtonText}" Background="#DC2626" Foreground="White" Command="{Binding ConfirmShareLinkActionCommand}" />
+              </StackPanel>
+              <TextBlock Text="{Binding ShareLinkConfirmMessage}" Foreground="#FEF3C7" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+          </Border>
+
+          <ItemsControl ItemsSource="{Binding ShareLinkRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DesktopShareLinkRow">
+                <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Border Background="{Binding StatusBadgeBackground}" CornerRadius="999" Padding="8,2">
+                          <TextBlock Text="{Binding StatusLabel}" Foreground="{Binding StatusBadgeForeground}" FontSize="11" FontWeight="SemiBold" />
+                        </Border>
+                        <TextBlock Text="{Binding ShareTypeLabel}" Foreground="#7DD3FC" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TokenPrefixDisplay}" FontFamily="Consolas, Courier New, monospace" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <WrapPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding OwnerUsername, StringFormat=オーナーユーザー: {0}}" Foreground="#CBD5E1" FontSize="12" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding VirtualPath, StringFormat=仮想パス: {0}}" Foreground="#CBD5E1" FontSize="12" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding PasswordLabel, StringFormat=パスワード: {0}}" Foreground="#CBD5E1" FontSize="12" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding UsageDisplay, StringFormat=利用回数: {0}}" Foreground="#CBD5E1" FontSize="12" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding ExpiresAtDisplay, StringFormat=有効期限: {0}}" Foreground="#94A3B8" FontSize="12" />
+                      </WrapPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Content="詳細・履歴"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenShareLinkDetailCommand}"
+                              CommandParameter="{Binding}" />
+                      <Button Content="失効"
+                              IsVisible="{Binding CanRevoke}"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestRevokeShareLinkCommand}"
+                              CommandParameter="{Binding}" />
+                      <Button Content="削除"
+                              Background="#7F1D1D"
+                              Foreground="#FECACA"
+                              IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanManageShareLinks}"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteShareLinkCommand}"
+                              CommandParameter="{Binding}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="14" IsVisible="{Binding IsShareLinksEmpty}">
+            <TextBlock Text="表示対象の共有リンクはありません。" Foreground="#94A3B8" HorizontalAlignment="Center" />
+          </Border>
+
+          <!-- 作成フォームパネル -->
+          <Border Background="#0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="8" Padding="14" IsVisible="{Binding IsShareLinkCreateModalOpen}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="セキュア共有リンクの新規作成" FontSize="15" FontWeight="Bold" Foreground="#7DD3FC" />
+              <StackPanel Spacing="8" IsVisible="{Binding IsShareLinkCreateFormVisible}">
+                <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasShareLinkCreateError}">
+                  <TextBlock Text="{Binding ShareLinkCreateErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="共有種別" FontSize="12" />
+                    <ComboBox ItemsSource="{Binding ShareLinkTypeOptions}" SelectedItem="{Binding ShareLinkCreateTypeOption}" DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="オーナーユーザー" FontSize="12" />
+                    <ComboBox ItemsSource="{Binding ShareLinkOwnerOptions}" SelectedItem="{Binding SelectedShareLinkOwnerOption}" DisplayMemberBinding="{Binding Username}" HorizontalAlignment="Stretch" />
+                  </StackPanel>
+                </Grid>
+                <StackPanel Spacing="3">
+                  <TextBlock Text="仮想パス" FontSize="12" />
+                  <TextBox Text="{Binding ShareLinkCreateVirtualPath}" Watermark="/reports/sample.pdf" />
+                  <TextBlock Text="{Binding ShareLinkCreateVirtualPathHint}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="表示名 (任意)" FontSize="12" />
+                    <TextBox Text="{Binding ShareLinkCreateDisplayName}" Watermark="外部公開ページに表示される名称" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="パスワード (任意)" FontSize="12" />
+                    <TextBox PasswordChar="*" Text="{Binding ShareLinkCreatePassword}" Watermark="空欄時はパスワードなし" />
+                  </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="有効期限 (時間)" FontSize="12" />
+                    <NumericUpDown Minimum="1" Maximum="8760" Value="{Binding ShareLinkCreateExpiresInHours}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="最大利用回数 (0=無制限)" FontSize="12" />
+                    <NumericUpDown Minimum="0" Maximum="100000" Value="{Binding ShareLinkCreateMaxUses}" />
+                  </StackPanel>
+                </Grid>
+                <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsShareLinkCreateUploadType}">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <TextBlock Text="最大アップロードサイズ (MB)" FontSize="12" />
+                      <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding ShareLinkCreateMaxUploadSizeMb}" />
+                    </StackPanel>
+                    <CheckBox Grid.Column="1" Content="同名ファイルの上書きを許可する" IsChecked="{Binding ShareLinkCreateAllowOverwrite}" VerticalAlignment="Bottom" />
+                  </Grid>
+                </Border>
+                <StackPanel Spacing="3">
+                  <TextBlock Text="管理者メモ (任意)" FontSize="12" />
+                  <TextBox Text="{Binding ShareLinkCreateNote}" AcceptsReturn="True" Height="56" Watermark="用途や送付先などの管理メモ" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                  <Button Content="キャンセル" Command="{Binding CloseCreateShareLinkModalCommand}" />
+                  <Button Content="作成" Classes="accent" Command="{Binding SubmitCreateShareLinkCommand}" />
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel Spacing="8" IsVisible="{Binding HasCreatedShareLinkUrl}">
+                <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <TextBlock Text="この共有 URL はセキュリティ保護のため今だけ表示されます。閉じると再確認できません。" Foreground="#FDE68A" FontSize="12.5" TextWrapping="Wrap" />
+                </Border>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox Grid.Column="0" Text="{Binding CreatedShareLinkUrl}" IsReadOnly="True" FontFamily="Consolas, Courier New, monospace" />
+                  <Button Grid.Column="1" Content="URL をコピー" Classes="accent" Command="{Binding CopyCreatedShareLinkUrlCommand}" />
+                </Grid>
+                <TextBlock Text="{Binding CreatedShareLinkCopyMessage}" Foreground="#86EFAC" FontSize="12" />
+                <Button Content="閉じる" HorizontalAlignment="Right" Command="{Binding CloseCreateShareLinkModalCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- 詳細 & アクセス履歴パネル -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14" IsVisible="{Binding IsShareLinkDetailModalOpen}">
+            <StackPanel Spacing="10">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="閉じる" Command="{Binding CloseShareLinkDetailModalCommand}" />
+                <TextBlock Text="共有リンク詳細 &amp; アクセス履歴" FontSize="15" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center" />
+              </DockPanel>
+              <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <TextBlock Text="{Binding ShareLinkDetailSummary}" FontSize="12" Foreground="#E2E8F0" TextWrapping="Wrap" />
+              </Border>
+              <TextBlock Text="直近のアクセス履歴 (最新 100 件)" FontWeight="SemiBold" Foreground="#7DD3FC" FontSize="12.5" />
+              <ItemsControl ItemsSource="{Binding ShareLinkDetailLogs}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DesktopShareLinkAccessLogRow">
+                    <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,4">
+                      <WrapPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding AccessedAtDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding ClientIp}" FontFamily="Consolas, Courier New, monospace" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding ActionLabel}" Foreground="#7DD3FC" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding FileNameDisplay}" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding BytesDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding ResultDisplay}" Foreground="#E2E8F0" FontSize="11.5" />
+                      </WrapPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="アクセス履歴はまだありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsShareLinkDetailLogsEmpty}" />
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <!-- SCR-050 -->

@@ -91,6 +91,7 @@
       <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">監査ログ &amp; 検証</button>
       <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">バックアップ &amp; リストア</button>
       <button data-scr="SCR-045" onclick="showScreen('SCR-045'); loadModules();">モジュール管理</button>
+      <button id="nav-btn-scr046" type="button" data-scr="SCR-046">共有リンク</button>
       <button data-scr="SCR-050" class="sidebar-help-btn" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;"><span>ヘルプ &amp; バージョン情報</span><span id="nav-update-badge" class="nav-update-badge hidden" aria-label="新しいバージョンがあります">NEW</span></button>
     </nav>
     <main>
@@ -1841,6 +1842,36 @@
               <div id="s-notify-mail-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
             </div>
           </div>
+          <div id="scr040-share-links-block" class="share-settings-subblock">
+            <h4 class="share-settings-heading">セキュア共有リンク設定</h4>
+            <p class="muted share-settings-note">外部利用者へ時限 URL を発行してダウンロード・アップロードを行う機能です。有効化する場合は HTTPS 公開 URL と適切な有効期限・利用回数制限を設定してください。</p>
+            <div class="share-settings-check-row">
+              <label class="share-settings-check-label">
+                <input type="checkbox" id="s-share-enabled" /> セキュア共有リンクを有効にする
+              </label>
+            </div>
+            <div class="grid-2 share-settings-grid">
+              <div>
+                <label class="share-settings-field-label" for="s-share-base-url">公開ベース URL (任意・HTTPS のみ)</label>
+                <input id="s-share-base-url" type="text" placeholder="https://files.example.com:8443" class="share-settings-input" />
+                <div class="muted share-settings-hint">空欄時は管理画面へのアクセス元 URL を使用します。</div>
+              </div>
+              <div class="share-settings-num-grid">
+                <div>
+                  <label class="share-settings-field-label" for="s-share-default-expiry">既定の有効期限 (時間)</label>
+                  <input id="s-share-default-expiry" type="number" min="1" max="8760" value="72" class="share-settings-input" />
+                </div>
+                <div>
+                  <label class="share-settings-field-label" for="s-share-max-expiry-days">最大有効期限 (日)</label>
+                  <input id="s-share-max-expiry-days" type="number" min="1" max="365" value="30" class="share-settings-input" />
+                </div>
+                <div>
+                  <label class="share-settings-field-label" for="s-share-default-max-upload-mb">既定の最大アップロードサイズ (MB)</label>
+                  <input id="s-share-default-max-upload-mb" type="number" min="1" max="10240" value="100" class="share-settings-input" />
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="section-actions" data-settings-section="scr040-sec-8">
             <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-8">キャンセル (再読み込み)</button>
             <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-8">OK (保存して即時適用)</button>
@@ -3051,6 +3082,65 @@
         <div id="modules-list-container" style="display:flex;flex-direction:column;gap:12px;"></div>
       </section>
 
+      <section id="SCR-046" class="card screen hidden">
+        <div class="share-mgmt-header">
+          <div>
+            <h2 class="share-mgmt-title">共有リンク</h2>
+            <p class="muted share-mgmt-desc">外部利用者向けの時限ダウンロード・アップロード URL を発行し、有効期限・利用回数・アクセス履歴を管理します。</p>
+          </div>
+          <div class="share-mgmt-actions">
+            <button id="btn-share-links-reload" type="button" class="small">再読み込み</button>
+            <button id="btn-share-links-create" type="button" class="primary">新規作成</button>
+          </div>
+        </div>
+        <div id="share-links-disabled-banner" class="share-banner share-banner-warn hidden" role="status">
+          現在、セキュア共有リンク機能はサーバー設定で無効になっています。
+        </div>
+        <div id="share-links-readonly-banner" class="share-banner share-banner-muted hidden" role="status">
+          監査閲覧者ロールのため、共有リンクの作成・失効・削除はできません。閲覧とアクセス履歴の確認のみ可能です。
+        </div>
+        <div id="share-links-error" class="danger-box hidden" role="alert"></div>
+        <div id="share-links-feedback" class="share-banner share-banner-ok hidden" role="status"></div>
+        <div class="share-toolbar">
+          <label class="share-filter-label" for="share-links-status-filter">ステータスフィルター:</label>
+          <select id="share-links-status-filter" class="share-filter-select">
+            <option value="all">すべて</option>
+            <option value="active">有効</option>
+            <option value="expired">期限切れ</option>
+            <option value="revoked">失効済み</option>
+            <option value="exhausted">上限到達</option>
+          </select>
+          <span id="share-links-count" class="muted">0 件</span>
+        </div>
+        <div id="share-links-inline-confirm" class="share-inline-confirm hidden" role="alertdialog" aria-labelledby="share-links-confirm-text">
+          <span id="share-links-confirm-text" class="share-confirm-text"></span>
+          <div class="share-confirm-actions">
+            <button id="btn-share-links-confirm-cancel" type="button" class="small">キャンセル</button>
+            <button id="btn-share-links-confirm-ok" type="button" class="danger">実行</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="share-links-table" class="mobile-card-table">
+            <thead>
+              <tr>
+                <th>ステータス</th>
+                <th>種別</th>
+                <th>共有トークン</th>
+                <th>表示名</th>
+                <th>オーナーユーザー</th>
+                <th>仮想パス</th>
+                <th>パスワード</th>
+                <th>利用回数</th>
+                <th>有効期限</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="share-links-tbody"></tbody>
+          </table>
+        </div>
+        <div id="share-links-empty" class="share-empty muted hidden">表示対象の共有リンクはありません。</div>
+      </section>
+
       <section id="SCR-050" class="screen hidden">
         <div class="card" id="help-docs-card">
           <h3 class="help-docs-title">ドキュメント &amp; マニュアル</h3>
@@ -3385,6 +3475,121 @@
       </div>
     </div>
   </div>
+  <!-- Share Link Create Modal -->
+  <div id="share-create-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-create-modal-title">
+    <div class="modal-box share-modal-box">
+      <h3 id="share-create-modal-title" class="share-modal-title">セキュア共有リンクの新規作成</h3>
+      <div id="share-create-form-pane">
+        <div id="share-create-error" class="danger-box hidden" role="alert"></div>
+        <div class="share-form-grid">
+          <div class="share-form-row">
+            <label for="share-create-type">共有種別</label>
+            <select id="share-create-type" class="share-control">
+              <option value="download">ダウンロード</option>
+              <option value="upload">アップロード</option>
+            </select>
+          </div>
+          <div class="share-form-row">
+            <label for="share-create-owner">オーナーユーザー</label>
+            <select id="share-create-owner" class="share-control"></select>
+          </div>
+          <div class="share-form-row share-form-row-full">
+            <label for="share-create-vpath">仮想パス</label>
+            <input id="share-create-vpath" type="text" class="share-control" placeholder="/reports/sample.pdf" />
+            <div id="share-create-vpath-hint" class="muted share-field-hint">ダウンロード共有では対象ファイルの仮想パスを指定してください。例: /reports/sample.pdf</div>
+          </div>
+          <div class="share-form-row share-form-row-full">
+            <label for="share-create-name">表示名 (任意)</label>
+            <input id="share-create-name" type="text" class="share-control" placeholder="外部公開ページに表示される名称" />
+          </div>
+          <div class="share-form-row">
+            <label for="share-create-password">パスワード (任意)</label>
+            <input id="share-create-password" type="password" autocomplete="new-password" class="share-control" placeholder="空欄時はパスワードなし" />
+          </div>
+          <div class="share-form-row">
+            <label for="share-create-max-uses">最大利用回数 (0=無制限)</label>
+            <input id="share-create-max-uses" type="number" min="0" max="100000" value="0" class="share-control" />
+          </div>
+          <div class="share-form-row">
+            <label for="share-create-expiry-mode">有効期限の指定方式</label>
+            <select id="share-create-expiry-mode" class="share-control">
+              <option value="hours">時間指定</option>
+              <option value="datetime">日時指定</option>
+            </select>
+          </div>
+          <div class="share-form-row" id="share-create-expiry-hours-wrap">
+            <label for="share-create-expiry-hours">有効期限 (時間)</label>
+            <input id="share-create-expiry-hours" type="number" min="1" max="8760" value="72" class="share-control" />
+          </div>
+          <div class="share-form-row hidden" id="share-create-expiry-at-wrap">
+            <label for="share-create-expiry-at">有効期限 (ローカル日時)</label>
+            <input id="share-create-expiry-at" type="datetime-local" class="share-control" />
+          </div>
+          <div id="share-create-upload-options" class="share-upload-options share-form-row-full hidden">
+            <div class="share-form-row">
+              <label for="share-create-max-upload-mb">最大アップロードサイズ (MB)</label>
+              <input id="share-create-max-upload-mb" type="number" min="1" max="10240" value="100" class="share-control" />
+            </div>
+            <div class="share-check-inline">
+              <label class="share-settings-check-label">
+                <input id="share-create-allow-overwrite" type="checkbox" /> 同名ファイルの上書きを許可する
+              </label>
+            </div>
+          </div>
+          <div class="share-form-row share-form-row-full">
+            <label for="share-create-note">管理者メモ (任意)</label>
+            <textarea id="share-create-note" rows="2" class="share-control" placeholder="用途や送付先などの管理メモ"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-share-create-cancel" type="button" class="small">キャンセル</button>
+          <button id="btn-share-create-submit" type="button" class="primary">作成</button>
+        </div>
+      </div>
+      <div id="share-created-url-pane" class="hidden">
+        <div class="share-created-warning" role="alert">
+          この共有 URL はセキュリティ保護のため今だけ表示されます。閉じると再確認できません。
+        </div>
+        <div class="share-created-url-box">
+          <input id="share-created-url-input" type="text" readonly class="share-control share-url-readonly" aria-label="生成された共有 URL" />
+          <button id="btn-share-created-url-copy" type="button" class="primary">URL をコピー</button>
+        </div>
+        <div id="share-created-copy-msg" class="muted share-copy-msg" role="status"></div>
+        <div class="modal-footer">
+          <button id="btn-share-created-done" type="button" class="small">閉じる</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Share Link Detail & Access Log Modal -->
+  <div id="share-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-detail-modal-title">
+    <div class="modal-box share-modal-box share-detail-modal-box">
+      <h3 id="share-detail-modal-title" class="share-modal-title">共有リンク詳細 &amp; アクセス履歴</h3>
+      <div id="share-detail-meta" class="share-meta-grid"></div>
+      <h4 class="share-detail-subtitle">直近のアクセス履歴 (最新 100 件)</h4>
+      <div class="table-wrap share-detail-log-wrap">
+        <table class="mobile-card-table">
+          <thead>
+            <tr>
+              <th>日時</th>
+              <th>接続元 IP</th>
+              <th>操作</th>
+              <th>ファイル名</th>
+              <th>転送サイズ</th>
+              <th>結果</th>
+            </tr>
+          </thead>
+          <tbody id="share-detail-logs-tbody"></tbody>
+        </table>
+      </div>
+      <div id="share-detail-logs-empty" class="share-empty muted hidden">アクセス履歴はまだありません。</div>
+      <div class="modal-footer">
+        <button id="btn-share-detail-close" type="button" class="small">閉じる</button>
+      </div>
+    </div>
+  </div>
+
   <div id="server-restart-overlay" class="server-restart-overlay hidden" hidden role="dialog" aria-modal="true">
     <div style="max-width:460px;width:100%;background:#0f172a;border:1px solid #f59e0b;border-radius:10px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.6);text-align:center;">
       <div id="server-restart-overlay-title" style="font-size:17px;font-weight:700;color:#fde68a;margin-bottom:8px;">サーバーを再起動しています...</div>
@@ -3417,5 +3622,6 @@
   <script src="/js/sftp-keys.js"></script>
   <script src="/js/app.js"></script>
   <script defer src="/js/access-control.js"></script>
+  <script defer src="/js/share-links.js"></script>
 </body>
 </html>
