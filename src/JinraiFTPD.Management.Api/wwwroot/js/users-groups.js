@@ -12,7 +12,6 @@ let selectedUserId = null;
 let userSortKey = 'username';
 let userSortAsc = true;
 let wizStep = 1;
-let detailIpPatterns = [];
 
 /**
  * [resolveUserGroupLabel] ユーザーが所属するグループ ID 配列から表示用のグループ名一覧文字列を生成します。
@@ -530,15 +529,61 @@ async function renderGroupModalTable(selectedGid) {
   populateGroupSelect('grp-user-select', selectedGid);
   const memberCounts = {};
   for (const u of cachedUsers) for (const gid of (u.groupIds || [])) memberCounts[gid] = (memberCounts[gid] || 0) + 1;
-  document.getElementById('groups-tbody').innerHTML = cachedGroups.map(g => {
-    const descText = (g.description || '').trim() || '-';
-    return `<tr>
-      <td data-label="グループ名">${esc(g.name)}</td>
-      <td data-label="説明">${esc(descText)}</td>
-      <td data-label="メンバー数">${memberCounts[g.id] || 0}</td>
-      <td data-label="操作"><button type="button" class="danger" onclick="deleteGroupFromModal(${escJsAttr(g.id)}, ${escJsAttr(g.name)})">削除</button></td>
-    </tr>`;
-  }).join('');
+  const tbody = document.getElementById('groups-tbody');
+  if (!tbody) return;
+  while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+  const canEdit = currentRole === 'Operator' || currentRole === 'SuperAdmin';
+  for (const g of cachedGroups) {
+    const tr = document.createElement('tr');
+
+    const tdName = document.createElement('td');
+    tdName.setAttribute('data-label', 'グループ名');
+    tdName.textContent = g.name || '';
+    tr.appendChild(tdName);
+
+    const tdDesc = document.createElement('td');
+    tdDesc.setAttribute('data-label', '説明');
+    const descDiv = document.createElement('div');
+    descDiv.textContent = (g.description || '').trim() || '-';
+    tdDesc.appendChild(descDiv);
+    if (typeof formatGroupAccessSummary === 'function') {
+      const sumDiv = document.createElement('div');
+      sumDiv.className = 'muted ac-group-summary';
+      sumDiv.textContent = formatGroupAccessSummary(g);
+      tdDesc.appendChild(sumDiv);
+    }
+    tr.appendChild(tdDesc);
+
+    const tdCount = document.createElement('td');
+    tdCount.setAttribute('data-label', 'メンバー数');
+    tdCount.textContent = String(memberCounts[g.id] || 0);
+    tr.appendChild(tdCount);
+
+    const tdOps = document.createElement('td');
+    tdOps.setAttribute('data-label', '操作');
+    const opsWrap = document.createElement('div');
+    opsWrap.className = 'ac-row-actions';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'small';
+    editBtn.textContent = '編集';
+    editBtn.disabled = !canEdit;
+    editBtn.addEventListener('click', () => {
+      if (typeof openGroupEditModal === 'function') openGroupEditModal(g.id);
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'danger small';
+    delBtn.textContent = '削除';
+    delBtn.disabled = !canEdit;
+    delBtn.addEventListener('click', () => { void deleteGroupFromModal(g.id, g.name); });
+    opsWrap.appendChild(editBtn);
+    opsWrap.appendChild(delBtn);
+    tdOps.appendChild(opsWrap);
+    tr.appendChild(tdOps);
+
+    tbody.appendChild(tr);
+  }
 }
 /**
  * [applyUserGroupChange] 選択中ユーザーの所属グループ変更を API へ保存し、モーダル内および一覧へ結果を通知します。
@@ -672,10 +717,21 @@ async function loadDetailFields(uid) {
   document.getElementById('det-ignore-max').checked = !!u.ignoreMaxUsersLimit;
   document.getElementById('det-dl-kbps').value = u.downloadSpeedLimitKbps || 0;
   document.getElementById('det-ul-kbps').value = u.uploadSpeedLimitKbps || 0;
+  const detMaxConn = document.getElementById('det-max-concurrent');
+  if (detMaxConn) detMaxConn.value = String(u.maxConcurrentConnections ?? 0);
   document.getElementById('det-up-bytes').textContent = formatBytes(u.uploadedBytes);
   document.getElementById('det-down-bytes').textContent = formatBytes(u.downloadedBytes);
-  detailIpPatterns = [...(u.allowedIpPatterns || [])];
-  renderDetailIpList();
+  const canEdit = currentRole === 'Operator' || currentRole === 'SuperAdmin';
+  if (typeof getUserIpRulesEditor === 'function') {
+    const ipEd = getUserIpRulesEditor();
+    ipEd.setReadOnly(!canEdit);
+    ipEd.setRules(u.ipAccessRules || []);
+  }
+  if (typeof getUserScheduleEditor === 'function') {
+    const schedEd = getUserScheduleEditor();
+    schedEd.setReadOnly(!canEdit);
+    schedEd.setSchedule(u.accessSchedule || null);
+  }
   const customFs = u.homeVirtualPath && u.homeVirtualPath !== '/';
   document.querySelector(`input[name="det-fs"][value="${customFs ? 'custom' : 'default'}"]`).checked = true;
   document.getElementById('det-home').value = u.homeVirtualPath || '/';
@@ -696,35 +752,6 @@ function toggleDetFs() {
   document.getElementById('det-home').disabled = !custom;
   if (!custom) document.getElementById('det-home').value = '/';
 }
-/**
- * [renderDetailIpList] detailIpPatterns 配列を基に許可 IP パターン一覧をモーダル内リストへ描画します。
- * @returns {void} なし
- * @note det-ip-list 要素の存在を前提とします
- */
-function renderDetailIpList() {
-  document.getElementById('det-ip-list').innerHTML = detailIpPatterns.map((p, idx) =>
-    `<li><code>${esc(p)}</code> <button class="small" onclick="removeDetailIpPattern(${idx})">削除</button></li>`
-  ).join('');
-}
-/**
- * [addDetailIpPattern] 入力欄の IP パターンを detailIpPatterns へ追加し、リスト表示を更新します。
- * @returns {void} なし
- * @note 空文字の場合は追加しません
- */
-function addDetailIpPattern() {
-  const val = v('det-ip-input').trim();
-  if (!val) return;
-  detailIpPatterns.push(val);
-  document.getElementById('det-ip-input').value = '';
-  renderDetailIpList();
-}
-/**
- * [removeDetailIpPattern] 指定インデックスの IP パターンを detailIpPatterns から削除し、リストを再描画します。
- * @param {number} idx - 削除する要素の配列インデックス
- * @returns {void} なし
- * @note 特になし
- */
-function removeDetailIpPattern(idx) { detailIpPatterns.splice(idx, 1); renderDetailIpList(); }
 /**
  * [inlineCreateGroupInDetail] ユーザー詳細モーダル上からプロンプト入力で新規グループを作成し、選択肢へ即座に反映します。
  * @returns {Promise<void>} 完了時に解決する Promise
@@ -796,7 +823,10 @@ async function saveDetailModal() {
     downloadSpeedLimitKbps: dlKbps,
     ignoreIpCheck: document.getElementById('det-ignore-ip').checked,
     ignoreMaxUsersLimit: document.getElementById('det-ignore-max').checked,
-    allowedIpPatterns: detailIpPatterns,
+    allowedIpPatterns: [],
+    maxConcurrentConnections: Math.max(0, Math.min(10000, parseInt(v('det-max-concurrent') || '0', 10) || 0)),
+    ipAccessRules: typeof getUserIpRulesEditor === 'function' ? getUserIpRulesEditor().getRules() : [],
+    accessSchedule: typeof getUserScheduleEditor === 'function' ? getUserScheduleEditor().getSchedule() : null,
     memo: v('det-memo'),
     resetTransferStats: false
   });

@@ -326,6 +326,32 @@
           <h2 style="margin:0;">ダッシュボード</h2>
         </div>
         <div id="setup-summary-banner" class="hidden" style="margin-bottom:10px;padding:10px;border:1px solid var(--accent);border-radius:6px;background:rgba(56,189,248,0.12);"></div>
+        <div id="dash-expiring-alert" class="dash-expiring-alert hidden" role="status">
+          <span id="dash-expiring-alert-text" class="dash-expiring-alert-text"></span>
+          <button type="button" id="btn-dash-expiring-view" class="small">対象アカウントを確認</button>
+        </div>
+        <div id="expiring-users-modal" class="modal-backdrop hidden">
+          <div class="modal-box">
+            <h3>有効期限切れ・期限間近の FTP アカウント</h3>
+            <div id="expiring-users-error" class="danger-box hidden" role="alert"></div>
+            <div class="sticky-table-wrap compact">
+              <table class="mobile-card-table">
+                <thead>
+                  <tr>
+                    <th>ユーザー名</th>
+                    <th>有効期限</th>
+                    <th>残り日数</th>
+                    <th>状態</th>
+                  </tr>
+                </thead>
+                <tbody id="expiring-users-tbody"></tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+              <button type="button" id="btn-expiring-modal-close" class="small">閉じる</button>
+            </div>
+          </div>
+        </div>
 
         <!-- 制御バー -->
         <div class="dash-control-bar" style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 10px; background:#0f172a; border:1px solid var(--border); border-radius:6px; margin-bottom:12px;">
@@ -614,6 +640,32 @@
           </div>
         </div>
 
+        <!-- Group Detail Edit Modal -->
+        <div id="group-edit-modal" class="modal-backdrop hidden">
+          <div class="modal-box wide">
+            <h3>グループ詳細編集</h3>
+            <div id="grp-edit-error" class="danger-box hidden" role="alert"></div>
+            <div class="ac-form-grid">
+              <label>グループ名:<br /><input id="grp-edit-name" type="text" maxlength="128" /></label>
+              <label>説明:<br /><input id="grp-edit-desc" type="text" maxlength="256" /></label>
+              <label>同時接続上限 (0=無制限):<br /><input id="grp-edit-max-concurrent" type="number" min="0" max="10000" value="0" /></label>
+              <label class="ac-inline-check"><input id="grp-edit-enabled" type="checkbox" checked /> グループを有効にする</label>
+            </div>
+            <div class="ac-subcard">
+              <h4 class="ac-subcard-title">IPv4/IPv6 CIDR アクセスルール</h4>
+              <div id="grp-edit-ip-rules-editor"></div>
+            </div>
+            <div class="ac-subcard">
+              <h4 class="ac-subcard-title">接続許可時間帯</h4>
+              <div id="grp-edit-schedule-editor"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" id="btn-grp-edit-cancel" class="small">キャンセル</button>
+              <button type="button" id="btn-grp-edit-save" class="primary">保存</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 2-Column User Management Detail Modal -->
         <div id="detail-modal" class="modal-backdrop hidden">
           <div class="modal-box wide">
@@ -647,16 +699,19 @@
                 <label><input type="checkbox" id="det-ignore-max" /> 最大ユーザー数制限を無視する</label><br />
                 <label>ダウンロード帯域上限 (KB/s): <input id="det-dl-kbps" type="number" min="0" style="width:90px;" /></label><br />
                 <label>アップロード帯域上限 (KB/s): <input id="det-ul-kbps" type="number" min="0" style="width:90px;" /></label><br />
+                <label>同時接続上限 (0=無制限・グループ上限に従う): <input id="det-max-concurrent" type="number" min="0" max="10000" value="0" style="width:90px;" /></label><br />
                 <div style="margin:8px 0;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:4px;">
                   アップロード量: <strong id="det-up-bytes">0.00 KB</strong> /
                   ダウンロード量: <strong id="det-down-bytes">0.00 KB</strong>
                   <button class="small" onclick="resetDetailTransferStats()" style="margin-left:8px;">リセット</button>
                 </div>
-                <div>
-                  <strong>IP 許可 / 拒否リスト</strong>(<code>!IP</code> で拒否):<br />
-                  <input id="det-ip-input" placeholder="例: 192.168.1.* または !192.168.1.50" size="30" />
-                  <button class="small" onclick="addDetailIpPattern()">追加</button>
-                  <ul id="det-ip-list" style="margin:6px 0;padding-left:18px;"></ul>
+                <div class="ac-subcard">
+                  <h4 class="ac-subcard-title">IPv4/IPv6 CIDR アクセスルール</h4>
+                  <div id="det-ip-rules-editor"></div>
+                </div>
+                <div class="ac-subcard">
+                  <h4 class="ac-subcard-title">接続許可時間帯</h4>
+                  <div id="det-schedule-editor"></div>
                 </div>
               </div>
               <div>
@@ -1431,6 +1486,10 @@
               </table>
             </div>
           </div>
+          <div class="sftp-subcard">
+            <h4 class="sftp-subcard-title">サーバー全体 IP アクセスルール (IPv4/IPv6 CIDR)</h4>
+            <div id="s-server-ip-rules-editor"></div>
+          </div>
           <div class="section-actions" data-settings-section="scr040-sec-1">
             <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-1">キャンセル (再読み込み)</button>
             <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-1">OK (保存して即時適用)</button>
@@ -1682,6 +1741,27 @@
               同一イベント連続送信抑止(クールダウン):
               <input id="s-notify-cooldown" type="number" min="0" max="86400" value="300" style="width:90px;" /> 秒
               <span class="muted">(既定: 300 秒 = 5 分 / 0 で無効)</span>
+            </div>
+            <div class="muted ac-editor-hint">
+              アカウント有効期限警告 (AccountExpiryWarning) およびアカウント有効期限切れ (AccountExpired) の通知は、下の「アカウント有効期限通知」設定で制御します。
+            </div>
+          </div>
+
+          <div class="sftp-subcard" style="margin-bottom:12px;">
+            <h4 class="sftp-subcard-title">アカウント有効期限通知</h4>
+            <label class="ac-schedule-enable-label">
+              <input type="checkbox" id="s-expiry-notify-en" checked />
+              アカウント有効期限通知を有効にする (事前警告・期限切れ通知)
+            </label>
+            <div class="ac-form-grid">
+              <label>事前通知日数 (カンマ区切り):<br />
+                <input id="s-expiry-warning-days" type="text" value="7,3,1" placeholder="7,3,1" />
+                <div class="muted ac-editor-hint">1 〜 365 日をカンマ区切りで最大 10 件まで指定できます。</div>
+              </label>
+              <label>チェック間隔 (分):<br />
+                <input id="s-expiry-check-interval" type="number" min="5" max="1440" value="60" />
+                <div class="muted ac-editor-hint">5 〜 1440 分の範囲で指定します。既定は 60 分です。</div>
+              </label>
             </div>
           </div>
 
@@ -3336,5 +3416,6 @@
   <script src="/js/modules.js"></script>
   <script src="/js/sftp-keys.js"></script>
   <script src="/js/app.js"></script>
+  <script defer src="/js/access-control.js"></script>
 </body>
 </html>

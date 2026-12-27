@@ -200,3 +200,46 @@ select.policy-select:disabled { opacity: 0.92; cursor: default; color: #f8fafc; 
 .section-feedback-error { margin-top: 8px; margin-bottom: 0; padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
 .scr040-footer-bar { justify-content: flex-start; align-items: center; }
 
+/* アクセス制御高度化 (CIDR ルール・接続許可時間帯・グループ要約・有効期限アラート) */
+.dash-expiring-alert { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; padding: 10px 14px; border: 1px solid #f59e0b; border-radius: 6px; background: rgba(120,53,15,0.4); color: #fde68a; font-size: 13px; }
+.dash-expiring-alert.hidden { display: none; }
+.dash-expiring-alert-text { flex: 1 1 220px; font-weight: 600; overflow-wrap: anywhere; }
+.ac-subcard { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: #0b1220; }
+.ac-subcard-title { margin: 0 0 6px 0; font-size: 13px; color: #38bdf8; }
+.ac-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+.ac-form-grid input[type="text"],
+.ac-form-grid input[type="number"] { width: 100%; box-sizing: border-box; margin: 4px 0 0 0; }
+.ac-inline-check { display: inline-flex; align-items: center; gap: 6px; align-self: end; padding-bottom: 6px; }
+.ac-editor-root { display: flex; flex-direction: column; gap: 6px; }
+.ac-editor-hint { font-size: 12px; line-height: 1.45; }
+.ac-rule-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ac-rule-toolbar input,
+.ac-rule-toolbar select,
+.ac-rule-toolbar button { margin: 0; }
+.ac-action-select { flex: 0 0 130px; }
+.ac-cidr-input { flex: 1 1 200px; min-width: 140px; font-family: ui-monospace, Consolas, monospace; }
+.ac-desc-input { flex: 1 1 140px; min-width: 120px; }
+.ac-rule-list { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.ac-rule-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 6px; border-bottom: 1px solid rgba(51,65,85,0.55); font-size: 12px; }
+.ac-rule-row:last-child { border-bottom: none; }
+.ac-rule-cidr { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #e2e8f0; overflow-wrap: anywhere; }
+.ac-rule-desc { flex: 1 1 auto; overflow-wrap: anywhere; }
+.ac-rule-del-btn { margin: 0 0 0 auto; }
+.ac-empty-row { font-size: 12px; padding: 4px; }
+.ac-inline-error { padding: 6px 10px; border: 1px solid #ef4444; border-radius: 6px; background: rgba(127,29,29,0.28); color: #fecaca; font-size: 12px; }
+.ac-inline-error.hidden { display: none; }
+.ac-schedule-enable-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.ac-schedule-body { display: flex; flex-direction: column; gap: 8px; }
+.ac-schedule-body.is-disabled { opacity: 0.6; }
+.ac-schedule-tz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.ac-tz-input { width: 180px; margin: 0; }
+.ac-schedule-days { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ac-schedule-day-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); font-size: 12px; cursor: pointer; }
+.ac-schedule-day-chip input { margin: 0; }
+.ac-schedule-time-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.ac-time-input { width: 76px; font-family: ui-monospace, Consolas, monospace; margin: 0; }
+.ac-field-label { display: inline-flex; align-items: center; gap: 4px; }
+.ac-group-summary { font-size: 11px; margin-top: 2px; line-height: 1.4; }
+.ac-row-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ac-row-actions button { margin: 0; }
+

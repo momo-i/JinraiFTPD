@@ -107,6 +107,7 @@ public sealed class EmbeddedWebRootFileProviderTests
             "modules-editors.js",
             "modules.js",
             "sftp-keys.js",
+            "access-control.js",
             "app.js",
         ]);
         provider.GetDirectoryContents("/no-such-dir").Exists.Should().BeFalse();

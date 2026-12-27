@@ -2823,6 +2823,232 @@ public sealed class DesktopViewModelTests
         vm.SettingsFeedbackMessage.Should().Contain("設定検証エラーが発生しました。");
     }
 
+    /// <summary>
+    /// [UT_UI_ACCESS_CONTROL_001_UserAndGroupAccessControl_RoundTrip]
+    /// FTP ユーザー詳細編集およびグループ詳細編集モーダルで同時接続上限・CIDR ルール・接続許可時間帯の
+    /// 読込・追加・保存リクエスト JSON 往復を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_UI_ACCESS_CONTROL_001_UserAndGroupAccessControl_RoundTrip()
+    {
+        var userId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        string? capturedUserPut = null;
+        string? capturedGroupPut = null;
+
+        var group = new DesktopFtpGroup(
+            groupId,
+            "ops",
+            "運用グループ",
+            true,
+            MaxConcurrentConnections: 5,
+            IpAccessRules: [new DesktopIpAccessRule("allow", "10.0.0.0/8", "社内")],
+            AccessSchedule: new DesktopAccessTimeSchedule(true, "Asia/Tokyo", [new DesktopAccessTimeWindow([1, 2, 3, 4, 5], "09:00", "18:00")]));
+        var user = new DesktopFtpUser(
+            userId,
+            "alice",
+            true,
+            "/",
+            0,
+            GroupIds: [groupId],
+            MaxConcurrentConnections: 2,
+            IpAccessRules: [new DesktopIpAccessRule("allow", "192.168.1.0/24", "拠点")],
+            AccessSchedule: new DesktopAccessTimeSchedule(false, string.Empty, []));
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/users")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { user });
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/groups")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { group });
+            }
+            if (req.Method == HttpMethod.Get && (path == "/api/v1/mounts" || path.EndsWith("/ssh-keys", StringComparison.Ordinal)))
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+            if (req.Method == HttpMethod.Put && path == $"/api/v1/users/{userId}")
+            {
+                capturedUserPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            if (req.Method == HttpMethod.Put && path == $"/api/v1/groups/{groupId}")
+            {
+                capturedGroupPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, group with { Name = "ops-v2", MaxConcurrentConnections = 8 });
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        await vm.LoadUsersCommand.ExecuteAsync(null);
+        vm.SelectedUserRow = vm.UserGridRows.Single();
+        vm.GroupDisplays.Single().AccessSummary.Should().Contain("同時接続上限: 5");
+        vm.GroupDisplays.Single().AccessSummary.Should().Contain("IP ルール: 1 件");
+
+        // ユーザー詳細編集
+        await vm.OpenDetailModalCommand.ExecuteAsync(null);
+        vm.DetailMaxConcurrentConnections.Should().Be(2);
+        vm.DetailIpAccessRules.Should().ContainSingle(r => r.Cidr == "192.168.1.0/24");
+
+        vm.DetailMaxConcurrentConnections = 4;
+        vm.DetailNewIpRuleAction = vm.IpRuleActionOptions[1]; // deny
+        vm.DetailNewIpRuleCidr = "2001:db8::/32";
+        vm.DetailNewIpRuleDescription = "遮断";
+        vm.AddDetailIpAccessRuleCommand.Execute(null);
+        vm.DetailScheduleEnabled = true;
+        vm.DetailScheduleTimeZoneId = "Asia/Tokyo";
+        vm.DetailSchedStartTime = "08:30";
+        vm.DetailSchedEndTime = "17:30";
+        vm.AddDetailScheduleWindowCommand.Execute(null);
+
+        await vm.SaveDetailModalCommand.ExecuteAsync(null);
+        capturedUserPut.Should().NotBeNull();
+        capturedUserPut.Should().Contain("\"maxConcurrentConnections\":4");
+        capturedUserPut.Should().Contain("2001:db8::/32");
+        capturedUserPut.Should().Contain("\"startTime\":\"08:30\"");
+
+        // グループ詳細編集
+        vm.OpenGroupEditModalCommand.Execute(groupId);
+        vm.IsGroupEditModalOpen.Should().BeTrue();
+        vm.GroupEditName = "ops-v2";
+        vm.GroupEditMaxConcurrentConnections = 8;
+        vm.GroupEditNewIpRuleAction = vm.IpRuleActionOptions[1];
+        vm.GroupEditNewIpRuleCidr = "203.0.113.0/24";
+        vm.AddGroupEditIpAccessRuleCommand.Execute(null);
+        await vm.SaveGroupEditModalCommand.ExecuteAsync(null);
+
+        vm.IsGroupEditModalOpen.Should().BeFalse();
+        capturedGroupPut.Should().NotBeNull();
+        capturedGroupPut.Should().Contain("\"name\":\"ops-v2\"");
+        capturedGroupPut.Should().Contain("\"maxConcurrentConnections\":8");
+        capturedGroupPut.Should().Contain("203.0.113.0/24");
+    }
+
+    /// <summary>
+    /// [UT_UI_ACCESS_CONTROL_002_SettingsAndDashboardExpiringAlert]
+    /// サーバー全体 CIDR ルール・アカウント有効期限通知設定の保存往復と、
+    /// ダッシュボード期限アラートバナー・対象アカウントモーダル表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_UI_ACCESS_CONTROL_002_SettingsAndDashboardExpiringAlert()
+    {
+        var now = DateTimeOffset.UtcNow;
+        string? capturedSettingsPut = null;
+        int expiringCount = 2;
+        int expiredCount = 1;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new { ipv4Addresses = Array.Empty<string>(), ipv6Addresses = Array.Empty<string>() });
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21, ImplicitFtpsPort: 990, ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000, PasvPortMax: 50100, AllowPlaintextFtp: false,
+                    RequireProtP: true, MaxConnections: 100, MaxConnectionsPerIp: 10,
+                    Generation: 3,
+                    ServerIpAccessRules: [new DesktopIpAccessRule("allow", "10.0.0.0/8", "初期")],
+                    AccountExpiryNotificationEnabled: true,
+                    AccountExpiryWarningDays: [14, 7, 1],
+                    AccountExpiryCheckIntervalMinutes: 30));
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/settings")
+            {
+                capturedSettingsPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21, ImplicitFtpsPort: 990, ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000, PasvPortMax: 50100, AllowPlaintextFtp: false,
+                    RequireProtP: true, MaxConnections: 100, MaxConnectionsPerIp: 10,
+                    Generation: 4,
+                    ServerIpAccessRules: [new DesktopIpAccessRule("allow", "10.0.0.0/8", "初期"), new DesktopIpAccessRule("deny", "198.51.100.0/24", null)],
+                    AccountExpiryNotificationEnabled: true,
+                    AccountExpiryWarningDays: [10, 5, 1],
+                    AccountExpiryCheckIntervalMinutes: 45));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/dashboard/snapshot")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopDashboardSnapshot(
+                    new DesktopDashboardServerInfo("JinraiFTPD", "0.0.0.0:21", "127.0.0.1", "21", 100, 300, now, "running", 0, 0, 0, 0, 4, 0, 0, expiringCount, expiredCount),
+                    [],
+                    []));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/ftp-users/expiring")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopExpiringFtpUser(Guid.NewGuid(), "old-user", now.AddDays(-2), -2, "expired"),
+                    new DesktopExpiringFtpUser(Guid.NewGuid(), "soon-user", now.AddDays(3), 3, "expiring_soon"),
+                });
+            }
+            if (req.Method == HttpMethod.Get && (path == "/api/v1/sftp/host-keys" || path == "/api/v1/security/ip-blocks"))
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // サーバー設定読込・変更・保存
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.ServerIpAccessRules.Should().ContainSingle(r => r.Cidr == "10.0.0.0/8");
+        vm.SettingAccountExpiryWarningDaysText.Should().Be("14,7,1");
+        vm.SettingAccountExpiryCheckIntervalMinutes.Should().Be(30);
+
+        vm.ServerNewIpRuleAction = vm.IpRuleActionOptions[1];
+        vm.ServerNewIpRuleCidr = "198.51.100.0/24";
+        vm.AddServerIpAccessRuleCommand.Execute(null);
+        vm.SettingAccountExpiryWarningDaysText = "10,5,1";
+        vm.SettingAccountExpiryCheckIntervalMinutes = 45;
+        await vm.SaveServerSettingsCommand.ExecuteAsync("sec8");
+
+        capturedSettingsPut.Should().NotBeNull();
+        capturedSettingsPut.Should().Contain("198.51.100.0/24");
+        capturedSettingsPut.Should().Contain("\"accountExpiryWarningDays\":[10,5,1]");
+        capturedSettingsPut.Should().Contain("\"accountExpiryCheckIntervalMinutes\":45");
+
+        // ダッシュボード期限アラート & モーダル
+        await vm.RefreshDashboardCommand.ExecuteAsync(null);
+        vm.HasDashboardExpiringAlert.Should().BeTrue();
+        vm.DashboardExpiringAlertText.Should().Contain("1 件");
+        vm.DashboardExpiringAlertText.Should().Contain("2 件");
+
+        await vm.OpenExpiringUsersModalCommand.ExecuteAsync(null);
+        vm.IsExpiringUsersModalOpen.Should().BeTrue();
+        vm.ExpiringUsers.Should().HaveCount(2);
+        vm.ExpiringUsers.Should().Contain(r => r.Username == "old-user" && r.StatusDisplay == "期限切れ");
+        vm.ExpiringUsers.Should().Contain(r => r.Username == "soon-user" && r.StatusDisplay == "期限間近");
+
+        vm.CloseExpiringUsersModalCommand.Execute(null);
+        vm.IsExpiringUsersModalOpen.Should().BeFalse();
+
+        // 0 件時はバナー非表示
+        expiringCount = 0;
+        expiredCount = 0;
+        await vm.RefreshDashboardCommand.ExecuteAsync(null);
+        vm.HasDashboardExpiringAlert.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

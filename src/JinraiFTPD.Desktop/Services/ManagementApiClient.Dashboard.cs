@@ -139,6 +139,17 @@ public sealed partial class ManagementApiClient
             ct: ct);
 
     /// <summary>
+    /// [GetExpiringUsersAsync] 有効期限切れまたは期限間近の FTP アカウント一覧を取得します。
+    /// </summary>
+    public async Task<IReadOnlyList<DesktopExpiringFtpUser>> GetExpiringUsersAsync(int? withinDays = null, CancellationToken ct = default)
+    {
+        string url = withinDays is int d
+            ? $"/api/v1/ftp-users/expiring?withinDays={Math.Clamp(d, 1, 365)}"
+            : "/api/v1/ftp-users/expiring";
+        return await SendJsonAsync<List<DesktopExpiringFtpUser>>(HttpMethod.Get, url, ct: ct) ?? [];
+    }
+
+    /// <summary>
     /// [GetTrafficHistoryAsync] 指定された秒数分のトラフィック時系列履歴を取得します。
     /// </summary>
     public Task<DesktopTrafficHistory?> GetTrafficHistoryAsync(int seconds = 300, CancellationToken ct = default) =>

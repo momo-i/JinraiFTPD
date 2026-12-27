@@ -516,6 +516,7 @@ public sealed partial class MainWindowViewModel
         {
             foreach (string p in u.AllowedIpPatterns) DetailIpPatterns.Add(p);
         }
+        LoadDetailAccessControlFields(u);
         DetailUseCustomFs = !string.IsNullOrEmpty(u.HomeVirtualPath) && u.HomeVirtualPath != "/";
         DetailHomePath = string.IsNullOrWhiteSpace(u.HomeVirtualPath) ? "/" : u.HomeVirtualPath;
 
@@ -662,8 +663,12 @@ public sealed partial class MainWindowViewModel
             DetailDownloadKbps,
             DetailIgnoreIpCheck,
             DetailIgnoreMaxUsers,
-            DetailIpPatterns.ToArray(),
-            DetailMemo), ct);
+            [],
+            DetailMemo,
+            ResetTransferStats: false,
+            MaxConcurrentConnections: Math.Clamp(DetailMaxConcurrentConnections, 0, 10000),
+            IpAccessRules: BuildDetailIpAccessRulesPayload(),
+            AccessSchedule: BuildDetailAccessSchedulePayload()), ct);
 
         if (!ok)
         {

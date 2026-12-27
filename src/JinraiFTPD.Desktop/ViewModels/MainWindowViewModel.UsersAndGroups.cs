@@ -350,7 +350,9 @@ public sealed partial class MainWindowViewModel
                 item.Name,
                 item.Description,
                 item.IsEnabled,
-                memberCounts.GetValueOrDefault(item.Id)));
+                memberCounts.GetValueOrDefault(item.Id),
+                FormatGroupAccessSummary(item),
+                item));
         }
     }
 

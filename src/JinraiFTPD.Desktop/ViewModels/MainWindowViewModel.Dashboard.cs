@@ -579,6 +579,7 @@ public sealed partial class MainWindowViewModel
             _lastDashboardSnapshot = snap;
             DesktopDashboardServerInfo srv = snap.Server;
             ApplyHealthDisplay(true, srv.ServerState == "running");
+            ApplyDashboardExpiringCounts(srv);
             DashboardSummary = $"Conn={srv.ActiveConnections}, Transfers={srv.ActiveTransfers}, Gen={srv.ConfigGeneration}";
 
             if (snap.Logs.Count > 0)

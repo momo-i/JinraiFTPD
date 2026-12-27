@@ -173,6 +173,10 @@ public sealed partial class ManagementApiClient
                 sftpAllowPublicKeyAuth = req.SftpAllowPublicKeyAuth,
                 sftpRequirePublicKey = req.SftpRequirePublicKey,
                 sftpBanner = req.SftpBanner ?? string.Empty,
+                serverIpAccessRules = req.ServerIpAccessRules ?? [],
+                accountExpiryNotificationEnabled = req.AccountExpiryNotificationEnabled,
+                accountExpiryWarningDays = req.AccountExpiryWarningDays ?? [7, 3, 1],
+                accountExpiryCheckIntervalMinutes = req.AccountExpiryCheckIntervalMinutes,
             },
             ct: ct);
 

@@ -613,6 +613,7 @@ public sealed partial class MainWindowViewModel
             ApplyNotificationSettingsToUi(d);
             ApplyIpBlockSettingsToUi(d);
             ApplySftpSettingsToUi(d);
+            ApplyAccessControlSettingsToUi(d);
             await LoadSshHostKeysInternalAsync(ct);
             _ = LoadIpBlocksAsync(ct);
 
@@ -687,6 +688,13 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
+        if (!TryParseWarningDaysText(SettingAccountExpiryWarningDaysText, out int[] expiryWarningDays, out string? expiryDaysError))
+        {
+            SetSettingsSectionFeedback(sectionKey, expiryDaysError!, isError: true);
+            OperationFeedback = expiryDaysError!;
+            return;
+        }
+
         IsSettingsActionBusy = true;
         try
         {
@@ -702,7 +710,7 @@ public sealed partial class MainWindowViewModel
                 SettingIpv6CustomAddress,
                 SettingBindAddress);
 
-            DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
+            DesktopServerSettings? saved = await _apiClient.UpdateSettingsFullAsync(AttachAccessControlSettings(AttachSftpSettings(AttachIpBlockSettings(AttachNotificationSettings(new DesktopServerSettings(
                 FtpPort: SettingFtpPort,
                 ImplicitFtpsPort: SettingImplicitFtpsPort,
                 ManagementHttpsPort: SettingHttpsPort,
@@ -766,7 +774,7 @@ public sealed partial class MainWindowViewModel
                 Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
                 Ipv6BindMode: bindCfg.Ipv6BindMode,
                 Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
-                LogCompressArchive: SettingLogCompressArchive)))), ct);
+                LogCompressArchive: SettingLogCompressArchive)))), expiryWarningDays), ct);
 
             if (saved is null)
             {
@@ -791,6 +799,7 @@ public sealed partial class MainWindowViewModel
             ApplyNotificationSettingsToUi(saved);
             ApplyIpBlockSettingsToUi(saved);
             ApplySftpSettingsToUi(saved);
+            ApplyAccessControlSettingsToUi(saved);
             await LoadSshHostKeysInternalAsync(ct, showFeedback: false, preserveFeedback: true);
             RefreshAllTimestampDisplays();
             if (!string.IsNullOrWhiteSpace(saved.CurrentClientIp))

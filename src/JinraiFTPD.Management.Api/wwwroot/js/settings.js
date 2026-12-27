@@ -519,6 +519,17 @@ async function loadSettings(options = {}) {
     applyNotificationSettingsToUi(d);
     applyIpBlockSettingsToUi(d);
     applySftpSettingsToUi(d);
+    if (typeof getServerIpRulesEditor === 'function') {
+      const serverIpEd = getServerIpRulesEditor();
+      serverIpEd.setReadOnly(currentRole !== 'SuperAdmin');
+      serverIpEd.setRules(d.serverIpAccessRules || []);
+    }
+    const expNotifyEn = document.getElementById('s-expiry-notify-en');
+    if (expNotifyEn) expNotifyEn.checked = d.accountExpiryNotificationEnabled !== false;
+    const expDays = document.getElementById('s-expiry-warning-days');
+    if (expDays) expDays.value = Array.isArray(d.accountExpiryWarningDays) ? d.accountExpiryWarningDays.join(',') : '7,3,1';
+    const expInterval = document.getElementById('s-expiry-check-interval');
+    if (expInterval) expInterval.value = String(d.accountExpiryCheckIntervalMinutes ?? 60);
     loadIpBlocks();
     if (typeof loadSftpHostKeys === 'function') void loadSftpHostKeys();
     updateConcurrentPolicyWarning();
@@ -639,7 +650,11 @@ async function saveSettings(options = {}) {
     displayTimeZone: v('s-display-timezone') || 'auto',
     ...readNotificationSettingsFromUi(),
     ...readIpBlockSettingsFromUi(),
-    ...sftpSettings
+    ...sftpSettings,
+    serverIpAccessRules: typeof getServerIpRulesEditor === 'function' ? getServerIpRulesEditor().getRules() : [],
+    accountExpiryNotificationEnabled: document.getElementById('s-expiry-notify-en') ? document.getElementById('s-expiry-notify-en').checked : true,
+    accountExpiryWarningDays: (document.getElementById('s-expiry-warning-days')?.value || '').trim(),
+    accountExpiryCheckIntervalMinutes: parseInt(document.getElementById('s-expiry-check-interval')?.value || '60', 10) || 60
   });
   if (!r.ok) {
     showSettingsSectionErrors(sectionId, extractApiErrorList(r));
@@ -653,6 +668,17 @@ async function saveSettings(options = {}) {
     applyNotificationSettingsToUi(r.data);
     applyIpBlockSettingsToUi(r.data);
     applySftpSettingsToUi(r.data);
+    if (typeof getServerIpRulesEditor === 'function') {
+      const serverIpEd = getServerIpRulesEditor();
+      serverIpEd.setReadOnly(currentRole !== 'SuperAdmin');
+      serverIpEd.setRules(r.data.serverIpAccessRules || []);
+    }
+    const expNotifyEnSaved = document.getElementById('s-expiry-notify-en');
+    if (expNotifyEnSaved) expNotifyEnSaved.checked = r.data.accountExpiryNotificationEnabled !== false;
+    const expDaysSaved = document.getElementById('s-expiry-warning-days');
+    if (expDaysSaved) expDaysSaved.value = Array.isArray(r.data.accountExpiryWarningDays) ? r.data.accountExpiryWarningDays.join(',') : '7,3,1';
+    const expIntervalSaved = document.getElementById('s-expiry-check-interval');
+    if (expIntervalSaved) expIntervalSaved.value = String(r.data.accountExpiryCheckIntervalMinutes ?? 60);
     if (typeof loadSftpHostKeys === 'function') void loadSftpHostKeys({ preserveFeedback: true });
     refreshAllTimeDisplays();
     const nextAddrs = Array.isArray(r.data.managementBindAddresses) ? r.data.managementBindAddresses : mgmtBindAddresses;

@@ -487,7 +487,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/modules-editor-metrics.js",
                 "js/modules.js",
                 "js/sftp-keys.js",
-                "js/app.js");
+                "js/app.js",
+                "js/access-control.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -675,7 +676,7 @@ public sealed class WebUiScriptSyntaxTests
 
         string usersGroupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "users-groups.js"), Encoding.UTF8);
         usersGroupsJs.Should().Contain("data-label=\"ユーザー名\"");
-        usersGroupsJs.Should().Contain("data-label=\"グループ名\"");
+        usersGroupsJs.Should().Contain("setAttribute('data-label', 'グループ名')");
 
         string adminsJs = File.ReadAllText(Path.Combine(webRoot, "js", "admins.js"), Encoding.UTF8);
         adminsJs.Should().Contain("data-label=\"ロール\"");
@@ -1783,6 +1784,80 @@ public sealed class WebUiScriptSyntaxTests
         componentsCss.Should().Contain(".section-actions");
         string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
         responsiveScreensCss.Should().Contain("#SCR-040 .section-actions");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_ACCESS_CONTROL_001_AccessControlUiUsesSafeDomAndBindings]
+    /// 高度アクセス制御 UI（CIDR ルール・接続許可時間帯・グループ詳細編集・有効期限通知・期限アラート）が
+    /// XSS 安全な DOM 生成（innerHTML 不使用・インラインイベント不使用）と <c>defer</c> スクリプト読込、
+    /// および Desktop AXAML バインディングを正しく備えていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_ACCESS_CONTROL_001_AccessControlUiUsesSafeDomAndBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string acJsPath = Path.Combine(webRoot, "js", "access-control.js");
+        File.Exists(acJsPath).Should().BeTrue();
+        string acJs = File.ReadAllText(acJsPath, Encoding.UTF8);
+        string axamlPath = Path.Combine(WebUiTestAssetLoader.FindRepoRoot(), "src", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml");
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+
+        html.Should().Contain("<script defer src=\"/js/access-control.js\"></script>");
+        acJs.Should().NotContain(".innerHTML");
+        acJs.Should().NotContain("window.confirm");
+        acJs.Should().NotContain("confirm(");
+        acJs.Should().Contain("document.createElement");
+        acJs.Should().Contain("textContent");
+        acJs.Should().Contain("addEventListener");
+
+        if (TryRunNodeSyntaxCheck(acJs, out string? nodeErr))
+        {
+            nodeErr.Should().BeNull();
+        }
+
+        string[] requiredIds =
+        [
+            "dash-expiring-alert",
+            "btn-dash-expiring-view",
+            "expiring-users-modal",
+            "expiring-users-tbody",
+            "det-max-concurrent",
+            "det-ip-rules-editor",
+            "det-schedule-editor",
+            "group-edit-modal",
+            "grp-edit-max-concurrent",
+            "grp-edit-ip-rules-editor",
+            "grp-edit-schedule-editor",
+            "s-server-ip-rules-editor",
+            "s-expiry-notify-en",
+            "s-expiry-warning-days",
+            "s-expiry-check-interval",
+        ];
+        foreach (string id in requiredIds)
+        {
+            html.Should().Contain($"id=\"{id}\"");
+        }
+
+        string[] requiredAxamlBindings =
+        [
+            "HasDashboardExpiringAlert",
+            "OpenExpiringUsersModalCommand",
+            "DetailMaxConcurrentConnections",
+            "AddDetailIpAccessRuleCommand",
+            "AddDetailScheduleWindowCommand",
+            "OpenGroupEditModalCommand",
+            "IsGroupEditModalOpen",
+            "SaveGroupEditModalCommand",
+            "AddServerIpAccessRuleCommand",
+            "SettingAccountExpiryNotificationEnabled",
+            "SettingAccountExpiryWarningDaysText",
+            "SettingAccountExpiryCheckIntervalMinutes",
+        ];
+        foreach (string binding in requiredAxamlBindings)
+        {
+            axaml.Should().Contain(binding);
+        }
     }
 
     /// <summary>

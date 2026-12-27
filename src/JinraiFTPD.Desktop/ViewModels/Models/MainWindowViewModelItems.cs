@@ -82,14 +82,72 @@ public sealed record AclDisplayEntry(
 /// <param name="Description">グループの説明（未設定時は null）。</param>
 /// <param name="IsEnabled">グループが有効かどうか。</param>
 /// <param name="MemberCount">所属メンバー数。</param>
+/// <param name="AccessSummary">同時接続上限・IP ルール・時間帯制限の要約文字列。</param>
+/// <param name="Raw">元の FTP グループ DTO。</param>
 /// <remarks>
 /// 注意点：特になし。
 /// </remarks>
-public sealed record DesktopFtpGroupDisplay(Guid Id, string Name, string? Description, bool IsEnabled, int MemberCount)
+public sealed record DesktopFtpGroupDisplay(
+    Guid Id,
+    string Name,
+    string? Description,
+    bool IsEnabled,
+    int MemberCount,
+    string AccessSummary = "",
+    DesktopFtpGroup? Raw = null)
 {
     /// <summary>グループ一覧の「説明」列向け表示文字列（未入力時は "-"）を取得します。</summary>
     public string DescriptionDisplay => string.IsNullOrWhiteSpace(Description) ? "-" : Description.Trim();
+
+    /// <summary>アクセス制御要約行の表示有無を取得します。</summary>
+    public bool HasAccessSummary => !string.IsNullOrWhiteSpace(AccessSummary);
 }
+
+/// <summary>
+/// [DesktopIpAccessRuleRow] IPv4/IPv6 CIDR アクセスルール一覧の 1 行表示モデルです。
+/// </summary>
+public sealed record DesktopIpAccessRuleRow(string Action, string Cidr, string Description)
+{
+    public bool IsDeny => string.Equals(Action, "deny", StringComparison.OrdinalIgnoreCase);
+    public string ActionDisplay => IsDeny ? "拒否" : "許可";
+    public string BadgeBackground => IsDeny ? "#7F1D1D" : "#064E3B";
+    public string BadgeBorderBrush => IsDeny ? "#EF4444" : "#22C55E";
+    public string BadgeForeground => IsDeny ? "#FECACA" : "#BBF7D0";
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
+}
+
+/// <summary>
+/// [DesktopAccessTimeWindowRow] 接続許可時間帯ルール一覧の 1 行表示モデルです。
+/// </summary>
+public sealed record DesktopAccessTimeWindowRow(IReadOnlyList<int> DaysOfWeek, string StartTime, string EndTime)
+{
+    private static readonly string[] DayLabels = ["日", "月", "火", "水", "木", "金", "土"];
+
+    public string DaysDisplay
+    {
+        get
+        {
+            var sorted = DaysOfWeek.Where(d => d is >= 0 and <= 6).Distinct().OrderBy(d => d).ToArray();
+            return sorted.Length == 0 ? "-" : string.Join("・", sorted.Select(d => DayLabels[d]));
+        }
+    }
+
+    public string TimeRangeDisplay => $"{StartTime} 〜 {EndTime}";
+}
+
+/// <summary>
+/// [DesktopExpiringUserRow] ダッシュボードの有効期限切れ・期限間近アカウント一覧の 1 行表示モデルです。
+/// </summary>
+public sealed record DesktopExpiringUserRow(
+    Guid UserId,
+    string Username,
+    string ExpiresAtDisplay,
+    string RemainingDaysDisplay,
+    string Status,
+    string StatusDisplay,
+    string StatusBackground,
+    string StatusBorderBrush,
+    string StatusForeground);
 
 /// <summary>
 /// [DesktopUserGridRow] ユーザー一覧グリッドの1行分の表示データを表します。

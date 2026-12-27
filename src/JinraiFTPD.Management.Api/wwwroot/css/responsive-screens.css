@@ -624,6 +624,46 @@
     overflow-wrap: anywhere;
     word-break: break-all;
   }
+
+  /* アクセス制御高度化 (CIDR ルール・接続許可時間帯・有効期限アラート) */
+  .dash-expiring-alert {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dash-expiring-alert button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .ac-rule-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ac-action-select,
+  .ac-cidr-input,
+  .ac-desc-input,
+  .ac-tz-input {
+    width: 100% !important;
+    flex: 1 1 auto;
+    font-size: 16px;
+  }
+
+  .ac-schedule-time-row {
+    align-items: stretch;
+  }
+
+  .ac-time-input {
+    font-size: 16px;
+  }
+
+  .ac-rule-toolbar button,
+  .ac-schedule-time-row button,
+  .ac-rule-del-btn,
+  .ac-row-actions button {
+    min-height: 44px;
+  }
 }
 
 /* 小型スマートフォン (<= 480px) */

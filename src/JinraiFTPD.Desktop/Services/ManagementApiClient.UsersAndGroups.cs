@@ -82,6 +82,9 @@ public sealed partial class ManagementApiClient
         ignoreIpCheck = req.IgnoreIpCheck,
         ignoreMaxUsersLimit = req.IgnoreMaxUsersLimit,
         allowedIpPatterns = req.AllowedIpPatterns,
+        maxConcurrentConnections = req.MaxConcurrentConnections,
+        ipAccessRules = req.IpAccessRules,
+        accessSchedule = req.AccessSchedule,
         memo = req.Memo,
         resetTransferStats = req.ResetTransferStats,
     };
@@ -165,6 +168,27 @@ public sealed partial class ManagementApiClient
             HttpMethod.Post,
             "/api/v1/groups",
             new { name, description, isEnabled = true, failOnDuplicate },
+            ct: ct);
+
+    /// <summary>
+    /// [UpdateGroupAsync] 指定された FTP グループの基本情報およびアクセス制御設定を更新します。
+    /// </summary>
+    public Task<DesktopFtpGroup?> UpdateGroupAsync(
+        Guid groupId,
+        DesktopFtpGroupUpdate req,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopFtpGroup>(
+            HttpMethod.Put,
+            $"/api/v1/groups/{groupId}",
+            new
+            {
+                name = req.Name,
+                description = req.Description,
+                isEnabled = req.IsEnabled,
+                maxConcurrentConnections = req.MaxConcurrentConnections,
+                ipAccessRules = req.IpAccessRules ?? [],
+                accessSchedule = req.AccessSchedule,
+            },
             ct: ct);
 
     /// <summary>

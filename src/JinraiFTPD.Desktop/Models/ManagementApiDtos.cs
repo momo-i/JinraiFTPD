@@ -136,6 +136,51 @@ public sealed record DesktopRestartPollResult(
     DesktopMaintenanceStatus? Status);
 
 /// <summary>
+/// IPv4/IPv6 CIDR 統合アクセスルールの 1 エントリを表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopIpAccessRule(
+    string Action,
+    string Cidr,
+    string? Description = null);
+
+/// <summary>
+/// 接続許可時間帯の単一ルール (曜日・開始時刻・終了時刻) を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopAccessTimeWindow(
+    IReadOnlyList<int> DaysOfWeek,
+    string StartTime,
+    string EndTime);
+
+/// <summary>
+/// ユーザーまたはグループの接続許可時間帯設定を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopAccessTimeSchedule(
+    bool Enabled,
+    string TimeZoneId,
+    IReadOnlyList<DesktopAccessTimeWindow> Rules);
+
+/// <summary>
+/// FTP グループ更新 API (PUT /api/v1/groups/{id}) のリクエストを表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopFtpGroupUpdate(
+    string Name,
+    string? Description,
+    bool IsEnabled,
+    int MaxConcurrentConnections = 0,
+    IReadOnlyList<DesktopIpAccessRule>? IpAccessRules = null,
+    DesktopAccessTimeSchedule? AccessSchedule = null);
+
+/// <summary>
+/// 有効期限切れ・期限間近 FTP アカウント一覧 API (GET /api/v1/ftp-users/expiring) の応答要素を表す Desktop 用 DTO です。
+/// </summary>
+public sealed record DesktopExpiringFtpUser(
+    Guid UserId,
+    string Username,
+    DateTimeOffset ExpiresAtUtc,
+    int RemainingDays,
+    string Status);
+
+/// <summary>
 /// 管理コンソールで扱う FTP ユーザー情報を表すレコードです。
 /// </summary>
 public sealed record DesktopFtpUser(
@@ -159,7 +204,10 @@ public sealed record DesktopFtpUser(
     int FailedLoginCount = 0,
     bool IsLocked = false,
     DateTimeOffset? LockedUntilUtc = null,
-    DateTimeOffset? LastFailedLoginAtUtc = null);
+    DateTimeOffset? LastFailedLoginAtUtc = null,
+    int MaxConcurrentConnections = 0,
+    IReadOnlyList<DesktopIpAccessRule>? IpAccessRules = null,
+    DesktopAccessTimeSchedule? AccessSchedule = null);
 
 /// <summary>
 /// FTP ユーザーの作成・更新リクエスト用ペイロードを表すレコードです。
@@ -179,12 +227,22 @@ public sealed record DesktopFtpUserUpsert(
     bool IgnoreMaxUsersLimit = false,
     IReadOnlyList<string>? AllowedIpPatterns = null,
     string? Memo = null,
-    bool ResetTransferStats = false);
+    bool ResetTransferStats = false,
+    int MaxConcurrentConnections = 0,
+    IReadOnlyList<DesktopIpAccessRule>? IpAccessRules = null,
+    DesktopAccessTimeSchedule? AccessSchedule = null);
 
 /// <summary>
 /// FTP グループ情報を表すレコードです。
 /// </summary>
-public sealed record DesktopFtpGroup(Guid Id, string Name, string? Description, bool IsEnabled);
+public sealed record DesktopFtpGroup(
+    Guid Id,
+    string Name,
+    string? Description,
+    bool IsEnabled,
+    int MaxConcurrentConnections = 0,
+    IReadOnlyList<DesktopIpAccessRule>? IpAccessRules = null,
+    DesktopAccessTimeSchedule? AccessSchedule = null);
 
 /// <summary>
 /// 仮想ファイルシステムのマウントポイント設定を表すレコードです。
@@ -546,7 +604,11 @@ public sealed record DesktopServerSettings(
     bool SftpAllowPasswordAuth = true,
     bool SftpAllowPublicKeyAuth = true,
     bool SftpRequirePublicKey = false,
-    string SftpBanner = "");
+    string SftpBanner = "",
+    IReadOnlyList<DesktopIpAccessRule>? ServerIpAccessRules = null,
+    bool AccountExpiryNotificationEnabled = true,
+    IReadOnlyList<int>? AccountExpiryWarningDays = null,
+    int AccountExpiryCheckIntervalMinutes = 60);
 
 /// <summary>
 /// SFTP サーバーのアクティブ SSH ホスト鍵の公開情報（秘密鍵非含有）を表す Desktop 用 DTO です。
@@ -746,7 +808,9 @@ public sealed record DesktopDashboardServerInfo(
     double InSpeedKbps,
     long ConfigGeneration,
     int ActiveConnections,
-    int ActiveTransfers);
+    int ActiveTransfers,
+    int ExpiringUsersCount = 0,
+    int ExpiredUsersCount = 0);
 
 /// <summary>
 /// ダッシュボードに表示する接続中クライアントセッションの詳細情報を表すレコードです。

@@ -100,6 +100,9 @@ async function loadDashboard() {
   const srv = r.data.server;
   if (srv) {
     updateConnectionStatusBadge(true, srv.serverState === 'running');
+    if (typeof renderDashboardExpiringAlert === 'function') {
+      renderDashboardExpiringAlert(srv);
+    }
   }
   if (Array.isArray(r.data.logs) && r.data.logs.length > 0) {
     for (const l of r.data.logs) {

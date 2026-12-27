@@ -481,6 +481,56 @@
             <TextBlock Text="{Binding SetupSummaryBanner}" TextWrapping="Wrap" Foreground="#38BDF8" FontWeight="SemiBold" />
           </Border>
 
+          <!-- アカウント有効期限アラートバナー & 詳細モーダル -->
+          <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasDashboardExpiringAlert}">
+            <DockPanel LastChildFill="True">
+              <Button DockPanel.Dock="Right" Content="対象アカウントを確認" Command="{Binding OpenExpiringUsersModalCommand}" Padding="10,4" Margin="8,0,0,0" />
+              <TextBlock Text="{Binding DashboardExpiringAlertText}" Foreground="#FDE68A" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+          </Border>
+
+          <Border Background="#1E293B" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="12" IsVisible="{Binding IsExpiringUsersModalOpen}">
+            <StackPanel Spacing="8">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="閉じる" Command="{Binding CloseExpiringUsersModalCommand}" Padding="10,3" />
+                <TextBlock Text="有効期限切れ・期限間近の FTP アカウント" FontWeight="Bold" Foreground="#FDE68A" VerticalAlignment="Center" />
+              </DockPanel>
+              <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasExpiringUsersError}">
+                <TextBlock Text="{Binding ExpiringUsersErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <TextBlock Text="読み込み中..." Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsExpiringUsersLoading}" />
+              <TextBlock Text="該当するアカウントはありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoExpiringUsers}" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Grid.Row="0" Background="#0B1220" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
+                    <Grid ColumnDefinitions="*,150,100,90" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="ユーザー名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="有効期限" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="残り日数" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="状態" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                  </Border>
+                  <ItemsControl Grid.Row="1" ItemsSource="{Binding ExpiringUsers}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DesktopExpiringUserRow">
+                        <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
+                          <Grid ColumnDefinitions="*,150,100,90" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding Username}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding ExpiresAtDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding RemainingDaysDisplay}" FontSize="12" VerticalAlignment="Center" />
+                            <Border Grid.Column="3" Background="{Binding StatusBackground}" BorderBrush="{Binding StatusBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding StatusDisplay}" Foreground="{Binding StatusForeground}" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- ヘッダー制御バー -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1022,27 +1072,152 @@
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
                 <Grid RowDefinitions="Auto,*">
                   <Border Grid.Row="0" Background="#0B1220" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
-                    <Grid ColumnDefinitions="160,1*,100,80" ColumnSpacing="8">
+                    <Grid ColumnDefinitions="160,1*,90,140" ColumnSpacing="8">
                       <TextBlock Grid.Column="0" Text="グループ名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                       <TextBlock Grid.Column="1" Text="説明" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                       <TextBlock Grid.Column="2" Text="メンバー数" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                       <TextBlock Grid.Column="3" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                     </Grid>
                   </Border>
-                  <ListBox Grid.Row="1" ItemsSource="{Binding GroupDisplays}" Height="140">
+                  <ListBox Grid.Row="1" ItemsSource="{Binding GroupDisplays}" Height="160">
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="vm:DesktopFtpGroupDisplay">
-                        <Grid ColumnDefinitions="160,1*,100,80" ColumnSpacing="8">
+                        <Grid ColumnDefinitions="160,1*,90,140" ColumnSpacing="8">
                           <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="1" Text="{Binding DescriptionDisplay}" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding DescriptionDisplay}" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding AccessSummary}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasAccessSummary}" />
+                          </StackPanel>
                           <TextBlock Grid.Column="2" Text="{Binding MemberCount, StringFormat='{}{0} 名'}" VerticalAlignment="Center" />
-                          <Button Grid.Column="3" Content="削除" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteGroupCommand}" CommandParameter="{Binding Id}" />
+                          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button Content="編集" Padding="8,3" FontSize="12"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenGroupEditModalCommand}"
+                                    CommandParameter="{Binding Id}" />
+                            <Button Content="削除" Padding="8,3" FontSize="12"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteGroupCommand}"
+                                    CommandParameter="{Binding Id}" />
+                          </StackPanel>
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
                   </ListBox>
                 </Grid>
               </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- Group Detail Edit Panel -->
+          <Border BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="12" Background="#1E293B" IsVisible="{Binding IsGroupEditModalOpen}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="グループ詳細編集" FontWeight="Bold" />
+              <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasGroupEditError}">
+                <TextBlock Text="{Binding GroupEditErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="グループ名:" FontSize="12" />
+                  <TextBox Text="{Binding GroupEditName}" MaxLength="128" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="説明:" FontSize="12" />
+                  <TextBox Text="{Binding GroupEditDescription}" MaxLength="256" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="同時接続上限 (0=無制限):" FontSize="12" />
+                  <NumericUpDown Minimum="0" Maximum="10000" Value="{Binding GroupEditMaxConcurrentConnections}" Width="120" />
+                </StackPanel>
+              </Grid>
+              <CheckBox Content="グループを有効にする" IsChecked="{Binding GroupEditIsEnabled}" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Background="#0F172A">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="IPv4/IPv6 CIDR アクセスルール" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <TextBlock Text="拒否 (deny) ルールは許可 (allow) ルールより優先されます。最大 256 件まで登録できます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal">
+                    <ComboBox Width="135" ItemsSource="{Binding IpRuleActionOptions}" SelectedItem="{Binding GroupEditNewIpRuleAction}" Margin="0,0,6,4">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:NotificationSelectChoice">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBox Width="230" Watermark="例: 192.168.1.0/24 または 2001:db8::/32" Text="{Binding GroupEditNewIpRuleCidr}" Margin="0,0,6,4" />
+                    <TextBox Width="170" Watermark="説明 (任意)" MaxLength="128" Text="{Binding GroupEditNewIpRuleDescription}" Margin="0,0,6,4" />
+                    <Button Content="追加" Command="{Binding AddGroupEditIpAccessRuleCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,0,4" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding GroupEditIpRuleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasGroupEditIpRuleError}" TextWrapping="Wrap" />
+                  <TextBlock Text="ルールは未設定です。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoGroupEditIpAccessRules}" />
+                  <ItemsControl ItemsSource="{Binding GroupEditIpAccessRules}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DesktopIpAccessRuleRow">
+                        <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                            <Border Grid.Column="0" Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="7,1" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding ActionDisplay}" Foreground="{Binding BadgeForeground}" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="{Binding Cidr}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding Description}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Grid.Column="3" Content="削除" Padding="8,2" FontSize="11"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveGroupEditIpAccessRuleCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Background="#0F172A">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="接続許可時間帯" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <CheckBox Content="時間帯制限を有効にする" IsChecked="{Binding GroupEditScheduleEnabled}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding GroupEditScheduleEnabled}">
+                    <TextBlock Text="タイムゾーン (任意):" VerticalAlignment="Center" FontSize="12" />
+                    <TextBox Width="180" Watermark="例: Asia/Tokyo" Text="{Binding GroupEditScheduleTimeZoneId}" />
+                    <TextBlock Text="空欄時はサーバーのローカル時刻を使用します。" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <WrapPanel Orientation="Horizontal" IsEnabled="{Binding GroupEditScheduleEnabled}">
+                    <CheckBox Content="日" IsChecked="{Binding GroupEditSchedSun}" Margin="0,0,8,4" />
+                    <CheckBox Content="月" IsChecked="{Binding GroupEditSchedMon}" Margin="0,0,8,4" />
+                    <CheckBox Content="火" IsChecked="{Binding GroupEditSchedTue}" Margin="0,0,8,4" />
+                    <CheckBox Content="水" IsChecked="{Binding GroupEditSchedWed}" Margin="0,0,8,4" />
+                    <CheckBox Content="木" IsChecked="{Binding GroupEditSchedThu}" Margin="0,0,8,4" />
+                    <CheckBox Content="金" IsChecked="{Binding GroupEditSchedFri}" Margin="0,0,8,4" />
+                    <CheckBox Content="土" IsChecked="{Binding GroupEditSchedSat}" Margin="0,0,12,4" />
+                    <TextBlock Text="開始時刻:" VerticalAlignment="Center" Margin="0,0,4,4" FontSize="12" />
+                    <TextBox Width="70" MaxLength="5" Watermark="09:00" Text="{Binding GroupEditSchedStartTime}" Margin="0,0,8,4" />
+                    <TextBlock Text="終了時刻:" VerticalAlignment="Center" Margin="0,0,4,4" FontSize="12" />
+                    <TextBox Width="70" MaxLength="5" Watermark="18:00" Text="{Binding GroupEditSchedEndTime}" Margin="0,0,8,4" />
+                    <Button Content="時間帯を追加" Command="{Binding AddGroupEditScheduleWindowCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,0,4" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding GroupEditScheduleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasGroupEditScheduleError}" TextWrapping="Wrap" />
+                  <TextBlock Text="時間帯ルールは未設定です。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoGroupEditScheduleWindows}" />
+                  <ItemsControl ItemsSource="{Binding GroupEditScheduleWindows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DesktopAccessTimeWindowRow">
+                        <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <Border Grid.Column="0" Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="999" Padding="7,1" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding DaysDisplay}" Foreground="#BBF7D0" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="{Binding TimeRangeDisplay}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Content="削除" Padding="8,2" FontSize="11"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveGroupEditScheduleWindowCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル" Command="{Binding CloseGroupEditModalCommand}" />
+                <Button Content="保存" Classes="accent" Command="{Binding SaveGroupEditModalCommand}" IsEnabled="{Binding CanOperate}" />
+              </StackPanel>
             </StackPanel>
           </Border>
 
@@ -1094,16 +1269,97 @@
                     <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding DetailUploadKbps}" Width="110" />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="同時接続上限 (0=無制限・グループ上限に従う):" VerticalAlignment="Center" />
+                    <NumericUpDown Minimum="0" Maximum="10000" Value="{Binding DetailMaxConcurrentConnections}" Width="110" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="{Binding DetailUploadedText, StringFormat='アップロード量: {0}'}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding DetailDownloadedText, StringFormat='ダウンロード量: {0}'}" VerticalAlignment="Center" />
                     <Button Content="リセット" Command="{Binding ResetDetailTransferStatsCommand}" />
                   </StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBox Width="220" Watermark="IP 許可/拒否 (!IP)" Text="{Binding DetailNewIpPattern}" />
-                    <Button Content="追加" Command="{Binding AddDetailIpPatternCommand}" />
-                    <Button Content="削除" Command="{Binding RemoveDetailIpPatternCommand}" />
-                  </StackPanel>
-                  <ListBox ItemsSource="{Binding DetailIpPatterns}" SelectedItem="{Binding DetailSelectedIpPattern}" Height="70" />
+                  <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Background="#0F172A">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="IPv4/IPv6 CIDR アクセスルール" FontWeight="SemiBold" Foreground="#38BDF8" FontSize="12" />
+                      <TextBlock Text="拒否 (deny) ルールは許可 (allow) ルールより優先されます。最大 256 件まで登録できます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      <WrapPanel Orientation="Horizontal">
+                        <ComboBox Width="130" ItemsSource="{Binding IpRuleActionOptions}" SelectedItem="{Binding DetailNewIpRuleAction}" Margin="0,0,6,4">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:NotificationSelectChoice">
+                              <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBox Width="200" Watermark="例: 192.168.1.0/24" Text="{Binding DetailNewIpRuleCidr}" Margin="0,0,6,4" />
+                        <TextBox Width="130" Watermark="説明 (任意)" MaxLength="128" Text="{Binding DetailNewIpRuleDescription}" Margin="0,0,6,4" />
+                        <Button Content="追加" Command="{Binding AddDetailIpAccessRuleCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,0,4" />
+                      </WrapPanel>
+                      <TextBlock Text="{Binding DetailIpRuleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasDetailIpRuleError}" TextWrapping="Wrap" />
+                      <TextBlock Text="ルールは未設定です。" Foreground="#94A3B8" FontSize="11" IsVisible="{Binding HasNoDetailIpAccessRules}" />
+                      <ItemsControl ItemsSource="{Binding DetailIpAccessRules}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DesktopIpAccessRuleRow">
+                            <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                              <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+                                <Border Grid.Column="0" Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="7,1" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding ActionDisplay}" Foreground="{Binding BadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{Binding Cidr}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding Description}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Grid.Column="3" Content="削除" Padding="6,2" FontSize="11"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveDetailIpAccessRuleCommand}"
+                                        CommandParameter="{Binding}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                  <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Background="#0F172A">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="接続許可時間帯" FontWeight="SemiBold" Foreground="#38BDF8" FontSize="12" />
+                      <CheckBox Content="時間帯制限を有効にする" IsChecked="{Binding DetailScheduleEnabled}" />
+                      <TextBlock Text="無効または未設定の場合、所属グループの時間帯設定を引き継ぎます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding DetailScheduleEnabled}">
+                        <TextBlock Text="タイムゾーン (任意):" VerticalAlignment="Center" FontSize="11" />
+                        <TextBox Width="160" Watermark="例: Asia/Tokyo" Text="{Binding DetailScheduleTimeZoneId}" />
+                      </StackPanel>
+                      <WrapPanel Orientation="Horizontal" IsEnabled="{Binding DetailScheduleEnabled}">
+                        <CheckBox Content="日" IsChecked="{Binding DetailSchedSun}" Margin="0,0,6,4" />
+                        <CheckBox Content="月" IsChecked="{Binding DetailSchedMon}" Margin="0,0,6,4" />
+                        <CheckBox Content="火" IsChecked="{Binding DetailSchedTue}" Margin="0,0,6,4" />
+                        <CheckBox Content="水" IsChecked="{Binding DetailSchedWed}" Margin="0,0,6,4" />
+                        <CheckBox Content="木" IsChecked="{Binding DetailSchedThu}" Margin="0,0,6,4" />
+                        <CheckBox Content="金" IsChecked="{Binding DetailSchedFri}" Margin="0,0,6,4" />
+                        <CheckBox Content="土" IsChecked="{Binding DetailSchedSat}" Margin="0,0,8,4" />
+                        <TextBox Width="66" MaxLength="5" Watermark="09:00" Text="{Binding DetailSchedStartTime}" Margin="0,0,4,4" />
+                        <TextBlock Text="〜" VerticalAlignment="Center" Margin="0,0,4,4" />
+                        <TextBox Width="66" MaxLength="5" Watermark="18:00" Text="{Binding DetailSchedEndTime}" Margin="0,0,6,4" />
+                        <Button Content="時間帯を追加" Command="{Binding AddDetailScheduleWindowCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,0,4" />
+                      </WrapPanel>
+                      <TextBlock Text="{Binding DetailScheduleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasDetailScheduleError}" TextWrapping="Wrap" />
+                      <TextBlock Text="時間帯ルールは未設定です。" Foreground="#94A3B8" FontSize="11" IsVisible="{Binding HasNoDetailScheduleWindows}" />
+                      <ItemsControl ItemsSource="{Binding DetailScheduleWindows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DesktopAccessTimeWindowRow">
+                            <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                                <Border Grid.Column="0" Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="999" Padding="7,1" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding DaysDisplay}" Foreground="#BBF7D0" FontSize="11" FontWeight="Bold" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{Binding TimeRangeDisplay}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Content="削除" Padding="6,2" FontSize="11"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanOperate}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveDetailScheduleWindowCommand}"
+                                        CommandParameter="{Binding}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
 
                 <!-- Right Pane -->
@@ -2067,6 +2323,45 @@
                   </ItemsControl>
                 </StackPanel>
               </Border>
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Background="#0B1220">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="サーバー全体 IP アクセスルール (IPv4/IPv6 CIDR)" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <TextBlock Text="サーバー全体の FTP 接続に適用されるルールです。拒否 (deny) ルールは許可 (allow) ルールより優先されます。最大 256 件まで登録できます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal">
+                    <ComboBox Width="135" ItemsSource="{Binding IpRuleActionOptions}" SelectedItem="{Binding ServerNewIpRuleAction}" IsEnabled="{Binding CanAdminister}" Margin="0,0,6,4">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:NotificationSelectChoice">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBox Width="240" Watermark="例: 192.168.1.0/24 または 2001:db8::/32" Text="{Binding ServerNewIpRuleCidr}" IsEnabled="{Binding CanAdminister}" Margin="0,0,6,4" />
+                    <TextBox Width="180" Watermark="説明 (任意)" MaxLength="128" Text="{Binding ServerNewIpRuleDescription}" IsEnabled="{Binding CanAdminister}" Margin="0,0,6,4" />
+                    <Button Content="追加" Command="{Binding AddServerIpAccessRuleCommand}" IsEnabled="{Binding CanAdminister}" Margin="0,0,0,4" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding ServerIpRuleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasServerIpRuleError}" TextWrapping="Wrap" />
+                  <TextBlock Text="ルールは未設定です。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoServerIpAccessRules}" />
+                  <ItemsControl ItemsSource="{Binding ServerIpAccessRules}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DesktopIpAccessRuleRow">
+                        <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                            <Border Grid.Column="0" Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="7,1" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding ActionDisplay}" Foreground="{Binding BadgeForeground}" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="{Binding Cidr}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding Description}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Grid.Column="3" Content="削除" Padding="8,2" FontSize="11"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveServerIpAccessRuleCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
               <Separator Margin="0,6,0,0" />
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec1" IsEnabled="{Binding CanReloadServerSettings}" />
@@ -2356,6 +2651,26 @@
                     <TextBox Width="90" Text="{Binding SettingNotificationCooldownSeconds}" />
                     <TextBlock Text="秒 (既定: 300 秒 = 5 分 / 0 で無効)" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
                   </StackPanel>
+                  <TextBlock Text="アカウント有効期限警告 (AccountExpiryWarning) およびアカウント有効期限切れ (AccountExpired) の通知は、下の「アカウント有効期限通知」設定で制御します。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+              </Border>
+
+              <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="アカウント有効期限通知" FontWeight="SemiBold" Foreground="#38BDF8" />
+                  <CheckBox Content="アカウント有効期限通知を有効にする (事前警告・期限切れ通知)" IsChecked="{Binding SettingAccountExpiryNotificationEnabled}" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="事前通知日数 (カンマ区切り):" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Watermark="7,3,1" Text="{Binding SettingAccountExpiryWarningDaysText}" />
+                      <TextBlock Text="1 〜 365 日をカンマ区切りで最大 10 件まで指定できます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="チェック間隔 (分):" Foreground="#CBD5E1" FontSize="12" />
+                      <NumericUpDown Minimum="5" Maximum="1440" Value="{Binding SettingAccountExpiryCheckIntervalMinutes}" Width="140" HorizontalAlignment="Left" />
+                      <TextBlock Text="5 〜 1440 分の範囲で指定します。既定は 60 分です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
                 </StackPanel>
               </Border>
 
