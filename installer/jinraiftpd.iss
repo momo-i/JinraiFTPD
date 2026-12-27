@@ -997,6 +997,12 @@ begin
     Result := VER_CMP_UPGRADE;
 end;
 
+function DetectExistingInstall: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7D5A8E2-6C4E-4B1B-9F2D-8A3F1C5E7D90}_is1')
+    or FileExists(ExpandConstant('{autopf}\JinraiFTPD\JinraiFTPD.Host.exe'));
+end;
+
 function InitializeSetup(): Boolean;
 var
   Msg: string;
@@ -1040,12 +1046,6 @@ begin
     end;
     Result := False;
   end;
-end;
-
-function DetectExistingInstall: Boolean;
-begin
-  Result := RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7D5A8E2-6C4E-4B1B-9F2D-8A3F1C5E7D90}_is1')
-    or FileExists(ExpandConstant('{autopf}\JinraiFTPD\JinraiFTPD.Host.exe'));
 end;
 
 function IsExistingInstall: Boolean;

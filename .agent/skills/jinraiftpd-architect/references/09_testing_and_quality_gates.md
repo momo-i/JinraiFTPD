@@ -15,3 +15,11 @@
 ## 4. 互換性・UI E2E・負荷障害テスト (`CT-001〜002`, `UI-001〜005`, `PT-001〜005`)
 - FileZilla / WinSCP での Explicit FTPS データ接続 TLS セッション再利用成立（`CT-001`）。
 - 2,000同時制御接続維持（`PT-001`）、低速クライアント接続時の HTTP/2 バックプレッシャーメモリ抑制（`PT-003`）、Engine強制終了からの自動回復（`PT-004`）、Host停止時の `421` 安全縮退（`PT-005`）。
+
+## 5. Windows インストーラー（`installer/jinraiftpd.iss`）実コンパイル検証
+- ローカル環境の Inno Setup コンパイラパスは **`C:\Program Files\Inno Setup 7\ISCC.exe`** を最優先で確認する（未検出時のみ `C:\Program Files (x86)\Inno Setup 6\ISCC.exe` や `PATH` を探索する）。
+- `.iss` を変更した際は、リポジトリ外の一時ディレクトリ（例: `%TEMP%\jinraiftpd-iss-check`）に最小ダミー入力（`server` / `desktop`）および一時出力先を用意し、以下のように実コンパイル検証を実行すること（Pascal Script の宣言順・型・`CustomMessages`・`[Run]` フラグの完全検証）:
+  ```powershell
+  & "C:\Program Files\Inno Setup 7\ISCC.exe" "/DServerSourceDir=$srv" "/DDesktopSourceDir=$desk" "/O$out" "installer\jinraiftpd.iss"
+  ```
+- 終了コード `0` を確認した後、一時ディレクトリは必ず削除し、リポジトリ内にビルド成果物を一切残さないこと。
