@@ -50,6 +50,7 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | モジュール拡張（`IJinraiModule` / `IFtpEventHook`）・プロセス外プラグイン基盤（v1.1 以降） | `references/10_module_plugin_design.md` | モジュール・プラグイン拡張設計書 v1.0 (Draft) |
 | UI 用語集・表記統一・句読点・ライティング規約（Web / Desktop / バックエンド表示文言） | [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) | UI 用語集・ライティング規約 v1.0 |
 | 脆弱性対応・複数系列バックポート・Dependabot PR マージ後の衛生チェック | [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) | 脆弱性対応・バックポート運用規約 v1.0 |
+| 耐量子暗号 (PQC) 適用範囲・ハイブリッド鍵交換の設計方針 | [`references/13_post_quantum_cryptography_policy.md`](references/13_post_quantum_cryptography_policy.md) | 耐量子暗号設計方針 v1.0 |
 
 ---
 
