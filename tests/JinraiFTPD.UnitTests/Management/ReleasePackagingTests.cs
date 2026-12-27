@@ -392,6 +392,7 @@ public sealed class ReleasePackagingTests
 
         // 1) 更新・再インストール時の言語選択スキップ
         iss.Should().Contain("UsePreviousLanguage=yes");
+        iss.Should().Contain("ShowLanguageDialog=auto");
 
         // 2) 新規時のデータ配置場所 (DataDirectory) 指定ページ・復元・バリデーション・永続化・アンインストール参照
         iss.Should().Contain("CreateInputDirPage(");

@@ -44,6 +44,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 UsePreviousLanguage=yes
+ShowLanguageDialog=auto
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 RestartApplications=no
