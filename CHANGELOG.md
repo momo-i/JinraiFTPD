@@ -3,6 +3,18 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.5.2] - 2026-12-27
+
+### 追加（アクセス制御の高度化）
+- ユーザー／グループ単位の接続許可時間帯（曜日・時刻レンジ、日跨ぎ・`24:00`・任意タイムゾーン・ユーザー優先＆グループ継承対応、FTPS / FTP / SFTP 全プロトコル認証へ一貫適用）を実装
+- IPv4 / IPv6 CIDR 統合ルール（Allow / Deny・明示的拒否優先・IPv4 射影 IPv6 透過正規化・サーバー全体／グループ／ユーザー階層評価・既存許可リスト後方互換）を実装
+- ユーザー／グループ単位の同時接続上限（FTPS / FTP / SFTP 全セッション合算カウント・アトミック上限判定）およびグループ編集 API（`PUT /api/v1/groups/{id}`）を実装
+- アカウント有効期限通知（事前通知日数・チェック間隔設定、重複送信抑止付きバックグラウンド監視、Webhook / SIEM / 監査ログ連携、`GET /api/v1/ftp-users/expiring`、ダッシュボード期限アラート一覧）を実装
+- Web UI / Desktop UI にアクセス制御高度化設定（ユーザー詳細・グループ編集・サーバー設定・ダッシュボード期限アラート）・用語集用語・MkDocs 公式ガイド（`access-control.md`）および `.jfbak` バックアップ／リストア対応を追加
+
+### 修正（Windows インストーラー）
+- `ShowLanguageDialog=auto` を設定し、更新・再インストール時および日本語／英語 Windows での新規インストール時に言語選択ダイアログを自動スキップするよう改善
+
 ## [1.5.1] - 2026-12-27
 
 ### 改善（UI / UX）
@@ -157,6 +169,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.5.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.5...v1.5.0
 [1.4.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.4...v1.4.5
