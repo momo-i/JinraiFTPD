@@ -18,6 +18,7 @@ using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Auth;
+using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
@@ -66,9 +67,12 @@ internal sealed class DbUserAuthenticator(
     IMaintenanceCoordinator? maintenanceCoordinator = null,
     IFtpAuthProviderRegistry? authProviderRegistry = null,
     VfsPathNormalizer? pathNormalizer = null,
-    IServerSettingsRuntimeNotifier? settingsNotifier = null) : IUserAuthenticator
+    IServerSettingsRuntimeNotifier? settingsNotifier = null,
+    ActiveSessionStore? sessionStore = null,
+    IEnumerable<IObservabilityEventSink>? observabilitySinks = null) : IUserAuthenticator
 {
     private readonly VfsPathNormalizer _pathNormalizer = pathNormalizer ?? new VfsPathNormalizer();
+    private readonly IObservabilityEventSink[] _observabilitySinks = observabilitySinks?.Where(static s => s is not null).ToArray() ?? [];
 
     /// <summary>
     /// [AuthenticateAsync] クライアント IP 指定なしでユーザー名とパスワードによる認証を実行します。
@@ -259,7 +263,20 @@ internal sealed class DbUserAuthenticator(
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
         }
 
-        if (!user.IgnoreIpCheck && !IsIpAllowed(user.AllowedIpPatterns, clientIp))
+        if (!await EvaluateIpAccessAndAuditAsync(
+            db,
+            audit,
+            user.Id.ToString("D"),
+            user.Username,
+            sourceIp,
+            clientIp,
+            FtpAuthProviderRegistry.LocalProviderId,
+            isTlsEncrypted ? "FTPS" : "FTP",
+            GetEnabledGroupIpRuleSets(user.UserGroups),
+            IpCidrRuleEvaluator.DeserializeRules(user.IpAccessRulesJson),
+            user.AllowedIpPatterns,
+            user.IgnoreIpCheck,
+            ct))
         {
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Client IP is not permitted.");
         }
@@ -333,6 +350,39 @@ internal sealed class DbUserAuthenticator(
         }
 
         ipBlockService?.ResetFailures(clientIp);
+        string localProtocol = isTlsEncrypted ? "FTPS" : "FTP";
+
+        if (!await EvaluateScheduleAndAuditAsync(
+            audit,
+            user.Id.ToString("D"),
+            user.Username,
+            sourceIp,
+            FtpAuthProviderRegistry.LocalProviderId,
+            localProtocol,
+            now,
+            AccessScheduleEvaluator.DeserializeSchedule(user.AccessScheduleJson),
+            GetEnabledGroupSchedules(user.UserGroups),
+            ct))
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Connection is outside the permitted schedule.");
+        }
+
+        Dictionary<Guid, int> groupMaxLimits = BuildGroupMaxConcurrentMap(user.UserGroups);
+        if (!await EvaluateConcurrentLimitAndAuditAsync(
+            audit,
+            user.Id,
+            user.Username,
+            sourceIp,
+            FtpAuthProviderRegistry.LocalProviderId,
+            localProtocol,
+            user.MaxConcurrentConnections,
+            groupMaxLimits,
+            now,
+            ct))
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "Maximum concurrent connections limit reached.");
+        }
+
         user.FailedLoginCount = 0;
         user.IsLocked = false;
         user.LockedUntil = null;
@@ -370,7 +420,9 @@ internal sealed class DbUserAuthenticator(
             user.DownloadedBytes,
             user.UploadSpeedLimitKbps,
             user.DownloadSpeedLimitKbps,
-            FtpAuthProviderRegistry.LocalProviderId));
+            FtpAuthProviderRegistry.LocalProviderId,
+            user.MaxConcurrentConnections,
+            groupMaxLimits));
     }
 
     /// <summary>
@@ -516,7 +568,20 @@ internal sealed class DbUserAuthenticator(
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
         }
 
-        if (!user.IgnoreIpCheck && !IsIpAllowed(user.AllowedIpPatterns, clientIp))
+        if (!await EvaluateIpAccessAndAuditAsync(
+            db,
+            audit,
+            user.Id.ToString("D"),
+            user.Username,
+            sourceIp,
+            clientIp,
+            FtpAuthProviderRegistry.LocalProviderId,
+            "SFTP",
+            GetEnabledGroupIpRuleSets(user.UserGroups),
+            IpCidrRuleEvaluator.DeserializeRules(user.IpAccessRulesJson),
+            user.AllowedIpPatterns,
+            user.IgnoreIpCheck,
+            ct))
         {
             return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Client IP is not permitted.");
         }
@@ -615,6 +680,38 @@ internal sealed class DbUserAuthenticator(
         }
 
         ipBlockService?.ResetFailures(clientIp);
+
+        if (!await EvaluateScheduleAndAuditAsync(
+            audit,
+            user.Id.ToString("D"),
+            user.Username,
+            sourceIp,
+            FtpAuthProviderRegistry.LocalProviderId,
+            "SFTP",
+            now,
+            AccessScheduleEvaluator.DeserializeSchedule(user.AccessScheduleJson),
+            GetEnabledGroupSchedules(user.UserGroups),
+            ct))
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Connection is outside the permitted schedule.");
+        }
+
+        Dictionary<Guid, int> groupMaxLimits = BuildGroupMaxConcurrentMap(user.UserGroups);
+        if (!await EvaluateConcurrentLimitAndAuditAsync(
+            audit,
+            user.Id,
+            user.Username,
+            sourceIp,
+            FtpAuthProviderRegistry.LocalProviderId,
+            "SFTP",
+            user.MaxConcurrentConnections,
+            groupMaxLimits,
+            now,
+            ct))
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "Maximum concurrent connections limit reached.");
+        }
+
         user.FailedLoginCount = 0;
         user.IsLocked = false;
         user.LockedUntil = null;
@@ -659,7 +756,9 @@ internal sealed class DbUserAuthenticator(
             user.DownloadedBytes,
             user.UploadSpeedLimitKbps,
             user.DownloadSpeedLimitKbps,
-            FtpAuthProviderRegistry.LocalProviderId));
+            FtpAuthProviderRegistry.LocalProviderId,
+            user.MaxConcurrentConnections,
+            groupMaxLimits));
     }
 
     /// <summary>
@@ -724,7 +823,68 @@ internal sealed class DbUserAuthenticator(
                         continue;
                     }
 
-                    AuthenticatedUser externalUser = await BuildExternalAuthenticatedUserAsync(db, provider, result.Identity, normalizedUsername, ct);
+                    (AuthenticatedUser externalUser, IReadOnlyList<FtpGroupEntity> matchedGroups) =
+                        await BuildExternalAuthenticatedUserAsync(db, provider, result.Identity, normalizedUsername, ct);
+                    DateTimeOffset extNow = (timeProvider ?? TimeProvider.System).GetUtcNow();
+                    string extProtocol = isTlsEncrypted ? "FTPS" : "FTP";
+
+                    IReadOnlyList<IReadOnlyList<IpAccessRule>> extGroupIpRules = matchedGroups
+                        .Select(static g => IpCidrRuleEvaluator.DeserializeRules(g.IpAccessRulesJson))
+                        .Where(static r => r.Count > 0)
+                        .ToArray();
+                    if (!await EvaluateIpAccessAndAuditAsync(
+                        db,
+                        audit,
+                        externalUser.UserId.ToString("D"),
+                        externalUser.Username,
+                        sourceIp,
+                        clientIp,
+                        externalUser.AuthProviderId,
+                        extProtocol,
+                        extGroupIpRules,
+                        userRules: null,
+                        legacyUserAllowedIpPatterns: null,
+                        ignoreUserIpCheck: false,
+                        ct))
+                    {
+                        return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Client IP is not permitted.");
+                    }
+
+                    AccessTimeSchedule[] extGroupSchedules = matchedGroups
+                        .Select(static g => AccessScheduleEvaluator.DeserializeSchedule(g.AccessScheduleJson))
+                        .Where(static s => s is { Enabled: true })
+                        .Select(static s => s!)
+                        .ToArray();
+                    if (!await EvaluateScheduleAndAuditAsync(
+                        audit,
+                        externalUser.UserId.ToString("D"),
+                        externalUser.Username,
+                        sourceIp,
+                        externalUser.AuthProviderId,
+                        extProtocol,
+                        extNow,
+                        userSchedule: null,
+                        extGroupSchedules,
+                        ct))
+                    {
+                        return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Connection is outside the permitted schedule.");
+                    }
+
+                    if (!await EvaluateConcurrentLimitAndAuditAsync(
+                        audit,
+                        externalUser.UserId,
+                        externalUser.Username,
+                        sourceIp,
+                        externalUser.AuthProviderId,
+                        extProtocol,
+                        externalUser.MaxConcurrentConnections,
+                        externalUser.GroupMaxConcurrentConnections,
+                        extNow,
+                        ct))
+                    {
+                        return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "Maximum concurrent connections limit reached.");
+                    }
+
                     ipBlockService?.ResetFailures(clientIp);
 
                     string groupsDisplay = externalUser.GroupNames is { Count: > 0 } ? string.Join(",", externalUser.GroupNames) : "-";
@@ -797,7 +957,7 @@ internal sealed class DbUserAuthenticator(
     /// <param name="requestedUsername">クライアント要求ユーザー名。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>構築済みの <see cref="AuthenticatedUser"/>。</returns>
-    private async Task<AuthenticatedUser> BuildExternalAuthenticatedUserAsync(
+    private async Task<(AuthenticatedUser User, IReadOnlyList<FtpGroupEntity> MatchedGroups)> BuildExternalAuthenticatedUserAsync(
         JinraiFtpdDbContext db,
         IFtpAuthProvider provider,
         FtpExternalIdentity identity,
@@ -832,8 +992,10 @@ internal sealed class DbUserAuthenticator(
             }
         }
 
+        List<FtpGroupEntity> matched = [];
         Guid[] groupIds = [];
         string[] groupNames = [];
+        var groupMaxLimits = new Dictionary<Guid, int>();
         if (candidateGroupNames.Count > 0)
         {
             List<FtpGroupEntity> enabledGroups = await db.FtpGroups
@@ -841,13 +1003,20 @@ internal sealed class DbUserAuthenticator(
                 .Where(g => g.IsEnabled)
                 .ToListAsync(ct);
 
-            var matched = enabledGroups
+            matched = enabledGroups
                 .Where(g => candidateGroupNames.Contains(g.Name.Trim()))
                 .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             groupIds = matched.Select(g => g.Id).ToArray();
             groupNames = matched.Select(g => g.Name).ToArray();
+            foreach (FtpGroupEntity g in matched)
+            {
+                if (g.MaxConcurrentConnections > 0)
+                {
+                    groupMaxLimits[g.Id] = g.MaxConcurrentConnections;
+                }
+            }
         }
 
         VirtualPath homePath = VirtualPath.Root;
@@ -872,7 +1041,7 @@ internal sealed class DbUserAuthenticator(
             ? $"External ({effectiveProviderId})"
             : identity.DisplayName.Trim();
 
-        return new AuthenticatedUser(
+        var externalUser = new AuthenticatedUser(
             userId,
             resolvedUsername,
             homePath,
@@ -885,7 +1054,11 @@ internal sealed class DbUserAuthenticator(
             DownloadedBytes: 0,
             UploadSpeedLimitKbps: uploadKbps,
             DownloadSpeedLimitKbps: downloadKbps,
-            AuthProviderId: effectiveProviderId);
+            AuthProviderId: effectiveProviderId,
+            MaxConcurrentConnections: 0,
+            GroupMaxConcurrentConnections: groupMaxLimits);
+
+        return (externalUser, matched);
     }
 
     /// <summary>
@@ -1005,74 +1178,361 @@ internal sealed class DbUserAuthenticator(
     }
 
     /// <summary>
-    /// [IsIpAllowed] 許可・拒否ルール文字列に基づき、クライアント IP の接続可否を判定します。
+    /// [ResolveServerIpAccessRulesAsync] ランタイム設定または DB の <c>ftp.settings</c> からサーバー全体 IP アクセスルールを取得します。
     /// </summary>
-    /// <param name="allowedPatterns">改行・カンマ・セミコロン区切りの IP パターン群（先頭 ! は拒否ルール）。</param>
-    /// <param name="clientIp">判定対象のクライアント IP アドレス。</param>
-    /// <returns>接続を許可する場合は true、拒否する場合は false。</returns>
-    /// <remarks>
-    /// 注意点：拒否ルール（! プレフィックス）が優先して評価され、パターン未指定時は true を返します。
-    /// </remarks>
-    private static bool IsIpAllowed(string allowedPatterns, string? clientIp)
+    private async Task<IReadOnlyList<IpAccessRule>> ResolveServerIpAccessRulesAsync(JinraiFtpdDbContext db, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(allowedPatterns) || string.IsNullOrWhiteSpace(clientIp))
+        ServerSettingsRuntimeSnapshot? snap = settingsNotifier?.GetCurrentSnapshot();
+        if (snap is not null)
         {
-            return true;
+            return snap.ServerIpAccessRules ?? [];
         }
 
-        string[] tokens = allowedPatterns.Split(['\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (tokens.Length == 0)
+        SettingEntity? row = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+        if (row is null || string.IsNullOrWhiteSpace(row.Value))
         {
-            return true;
+            return [];
         }
 
-        string ip = clientIp.Trim();
-        var allowRules = new List<string>();
-        foreach (string token in tokens)
+        try
         {
-            if (token.StartsWith('!'))
-            {
-                if (MatchIpPattern(token[1..].Trim(), ip))
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                allowRules.Add(token);
-            }
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(row.Value);
+            return parsed?.ServerIpAccessRules ?? [];
         }
-
-        return allowRules.Count == 0 || allowRules.Any(p => MatchIpPattern(p, ip));
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     /// <summary>
-    /// [MatchIpPattern] 単一の IP パターン（完全一致または末尾ワイルドカード *）が対象 IP に一致するか判定します。
+    /// [EvaluateIpAccessAndAuditAsync] サーバー・グループ・ユーザー階層の IPv4/IPv6 CIDR ルールを評価し、拒否時は監査ログ・SIEM・テレメトリへ記録します。
     /// </summary>
-    /// <param name="pattern">評価する IP パターン文字列。</param>
-    /// <param name="ip">比較対象の IP アドレス文字列。</param>
-    /// <returns>パターンに一致する場合は true、それ以外は false。</returns>
-    /// <remarks>
-    /// 注意点：大文字・小文字を区別せず比較します。
-    /// </remarks>
-    private static bool MatchIpPattern(string pattern, string ip)
+    private async Task<bool> EvaluateIpAccessAndAuditAsync(
+        JinraiFtpdDbContext db,
+        IAuditLogService? audit,
+        string actorId,
+        string username,
+        string sourceIp,
+        string? clientIp,
+        string providerId,
+        string protocol,
+        IReadOnlyList<IReadOnlyList<IpAccessRule>> groupRuleSets,
+        IReadOnlyList<IpAccessRule>? userRules,
+        string? legacyUserAllowedIpPatterns,
+        bool ignoreUserIpCheck,
+        CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            return false;
-        }
+        IReadOnlyList<IpAccessRule> serverRules = await ResolveServerIpAccessRulesAsync(db, ct);
+        IpCidrRuleEvaluationResult eval = IpCidrRuleEvaluator.EvaluateHierarchy(
+            clientIp,
+            serverRules,
+            groupRuleSets,
+            userRules,
+            legacyUserAllowedIpPatterns,
+            ignoreUserIpCheck);
 
-        if (pattern == "*" || string.Equals(pattern, ip, StringComparison.OrdinalIgnoreCase))
+        if (eval.IsAllowed)
         {
             return true;
         }
 
-        if (pattern.EndsWith('*'))
+        string scope = eval.MatchedScope ?? "Unknown";
+        string msg = $"{protocol} IP アクセスルールにより接続を拒否しました(ユーザー名={username}, IP={sourceIp}, スコープ={scope}, 理由={eval.Reason})";
+        logger?.LogWarning("{Message}", msg);
+        telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", msg);
+
+        if (audit is not null)
         {
-            return ip.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase);
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser",
+                actorId,
+                sourceIp,
+                "LOGIN_DENIED_IP_RULE",
+                $"{protocol.ToLowerInvariant()}:{username}",
+                "Denied",
+                JsonSerializer.Serialize(new
+                {
+                    providerId,
+                    protocol,
+                    scope,
+                    reason = eval.Reason,
+                    ruleAction = eval.MatchedRule?.Action,
+                    ruleCidr = eval.MatchedRule?.Cidr,
+                })), ct);
         }
 
+        PublishSecurityObservabilityEvent("LOGIN_DENIED_IP_RULE", msg, username, sourceIp, protocol);
         return false;
+    }
+
+    /// <summary>
+    /// [EvaluateScheduleAndAuditAsync] 接続許可時間帯スケジュールを評価し、許可時間外の場合は監査ログ・SIEM・テレメトリへ記録します。
+    /// </summary>
+    private async Task<bool> EvaluateScheduleAndAuditAsync(
+        IAuditLogService? audit,
+        string actorId,
+        string username,
+        string sourceIp,
+        string providerId,
+        string protocol,
+        DateTimeOffset nowUtc,
+        AccessTimeSchedule? userSchedule,
+        IReadOnlyList<AccessTimeSchedule> enabledGroupSchedules,
+        CancellationToken ct)
+    {
+        AccessScheduleEvaluationResult eval = AccessScheduleEvaluator.EvaluateHierarchy(nowUtc, userSchedule, enabledGroupSchedules);
+        if (eval.IsAllowed)
+        {
+            return true;
+        }
+
+        string scope = eval.MatchedScope ?? "Unknown";
+        string msg = $"{protocol} 接続許可時間帯外のためログインを拒否しました(ユーザー名={username}, IP={sourceIp}, スコープ={scope}, タイムゾーン={eval.EvaluatedTimeZoneId})";
+        logger?.LogWarning("{Message}", msg);
+        telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", msg);
+
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser",
+                actorId,
+                sourceIp,
+                "LOGIN_DENIED_OUTSIDE_SCHEDULE",
+                $"{protocol.ToLowerInvariant()}:{username}",
+                "Denied",
+                JsonSerializer.Serialize(new
+                {
+                    providerId,
+                    protocol,
+                    scope,
+                    timeZoneId = eval.EvaluatedTimeZoneId,
+                    reason = eval.Reason,
+                })), ct);
+        }
+
+        PublishSecurityObservabilityEvent("LOGIN_DENIED_OUTSIDE_SCHEDULE", msg, username, sourceIp, protocol);
+        return false;
+    }
+
+    /// <summary>
+    /// [EvaluateConcurrentLimitAndAuditAsync] ユーザーおよび所属グループの同時接続上限を事前評価し、超過時は監査ログ・SIEM・テレメトリへ記録します。
+    /// </summary>
+    private async Task<bool> EvaluateConcurrentLimitAndAuditAsync(
+        IAuditLogService? audit,
+        Guid userId,
+        string username,
+        string sourceIp,
+        string providerId,
+        string protocol,
+        int userMaxConcurrentConnections,
+        IReadOnlyDictionary<Guid, int>? groupMaxConcurrentConnections,
+        DateTimeOffset nowUtc,
+        CancellationToken ct)
+    {
+        if (sessionStore is null)
+        {
+            return true;
+        }
+
+        ConcurrentLimitCheckResult check = sessionStore.CheckConcurrentLimits(
+            userId,
+            userMaxConcurrentConnections,
+            groupMaxConcurrentConnections,
+            nowUtc);
+        if (check.IsAllowed)
+        {
+            return true;
+        }
+
+        string msg = $"{protocol} 同時接続上限超過のためログインを拒否しました(ユーザー名={username}, IP={sourceIp}, スコープ={check.Scope}, 上限={check.ConfiguredLimit}, 現在={check.ActiveCount})";
+        logger?.LogWarning("{Message}", msg);
+        telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", msg);
+
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser",
+                userId.ToString("D"),
+                sourceIp,
+                "LOGIN_DENIED_CONCURRENT_LIMIT",
+                $"{protocol.ToLowerInvariant()}:{username}",
+                "Denied",
+                JsonSerializer.Serialize(new
+                {
+                    providerId,
+                    protocol,
+                    scope = check.Scope,
+                    groupId = check.GroupId,
+                    limit = check.ConfiguredLimit,
+                    activeCount = check.ActiveCount,
+                })), ct);
+        }
+
+        PublishSecurityObservabilityEvent("LOGIN_DENIED_CONCURRENT_LIMIT", msg, username, sourceIp, protocol);
+        return false;
+    }
+
+    private void PublishSecurityObservabilityEvent(string eventType, string message, string username, string sourceIp, string protocol)
+    {
+        if (_observabilitySinks.Length == 0)
+        {
+            return;
+        }
+
+        var obsEvent = new ObservabilityEvent(
+            Category: "Security",
+            EventType: eventType,
+            Severity: "Warning",
+            Message: message,
+            TimestampUtc: (timeProvider ?? TimeProvider.System).GetUtcNow(),
+            Username: username,
+            RemoteIp: sourceIp,
+            Outcome: "Denied",
+            Attributes: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["protocol"] = protocol,
+            });
+
+        foreach (IObservabilityEventSink sink in _observabilitySinks)
+        {
+            try
+            {
+                sink.Publish(obsEvent);
+            }
+            catch
+            {
+                // 転送シンク障害が認証処理を妨げてはならない
+            }
+        }
+    }
+
+    private static IReadOnlyList<IReadOnlyList<IpAccessRule>> GetEnabledGroupIpRuleSets(ICollection<FtpUserGroupEntity> userGroups)
+    {
+        var sets = new List<IReadOnlyList<IpAccessRule>>();
+        foreach (FtpUserGroupEntity ug in userGroups)
+        {
+            if (ug.Group is { IsEnabled: true } && !string.IsNullOrWhiteSpace(ug.Group.IpAccessRulesJson))
+            {
+                IReadOnlyList<IpAccessRule> rules = IpCidrRuleEvaluator.DeserializeRules(ug.Group.IpAccessRulesJson);
+                if (rules.Count > 0)
+                {
+                    sets.Add(rules);
+                }
+            }
+        }
+
+        return sets;
+    }
+
+    private static AccessTimeSchedule[] GetEnabledGroupSchedules(ICollection<FtpUserGroupEntity> userGroups)
+    {
+        var schedules = new List<AccessTimeSchedule>();
+        foreach (FtpUserGroupEntity ug in userGroups)
+        {
+            if (ug.Group is { IsEnabled: true } && !string.IsNullOrWhiteSpace(ug.Group.AccessScheduleJson))
+            {
+                AccessTimeSchedule? schedule = AccessScheduleEvaluator.DeserializeSchedule(ug.Group.AccessScheduleJson);
+                if (schedule is { Enabled: true })
+                {
+                    schedules.Add(schedule);
+                }
+            }
+        }
+
+        return schedules.ToArray();
+    }
+
+    private static Dictionary<Guid, int> BuildGroupMaxConcurrentMap(ICollection<FtpUserGroupEntity> userGroups)
+    {
+        var map = new Dictionary<Guid, int>();
+        foreach (FtpUserGroupEntity ug in userGroups)
+        {
+            if (ug.Group is { IsEnabled: true } g && g.MaxConcurrentConnections > 0)
+            {
+                map[g.Id] = g.MaxConcurrentConnections;
+            }
+        }
+
+        return map;
+    }
+}
+
+/// <summary>
+/// [HostConcurrentLimitDenialRecorder] セッション登録時の競合による同時接続上限超過を監査ログ・SIEM・テレメトリへ記録します。
+/// </summary>
+internal sealed class HostConcurrentLimitDenialRecorder(
+    IServiceScopeFactory scopeFactory,
+    IDashboardTelemetryService? telemetry = null,
+    TimeProvider? timeProvider = null,
+    ILogger<HostConcurrentLimitDenialRecorder>? logger = null,
+    IEnumerable<IObservabilityEventSink>? observabilitySinks = null) : IConcurrentLimitDenialRecorder
+{
+    private readonly IObservabilityEventSink[] _observabilitySinks = observabilitySinks?.Where(static s => s is not null).ToArray() ?? [];
+
+    /// <inheritdoc />
+    public async Task RecordConcurrentLimitDeniedAsync(
+        AuthenticatedUser user,
+        string clientIp,
+        string protocol,
+        ConcurrentLimitCheckResult checkResult,
+        CancellationToken ct = default)
+    {
+        string sourceIp = string.IsNullOrWhiteSpace(clientIp) ? "unknown" : clientIp.Trim();
+        string msg = $"{protocol} 同時接続上限超過のためログインを拒否しました(ユーザー名={user.Username}, IP={sourceIp}, スコープ={checkResult.Scope}, 上限={checkResult.ConfiguredLimit}, 現在={checkResult.ActiveCount})";
+        logger?.LogWarning("{Message}", msg);
+        telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", msg);
+
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+        IAuditLogService? audit = scope.ServiceProvider.GetService<IAuditLogService>();
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser",
+                user.UserId.ToString("D"),
+                sourceIp,
+                "LOGIN_DENIED_CONCURRENT_LIMIT",
+                $"{protocol.ToLowerInvariant()}:{user.Username}",
+                "Denied",
+                JsonSerializer.Serialize(new
+                {
+                    providerId = user.AuthProviderId,
+                    protocol,
+                    scope = checkResult.Scope,
+                    groupId = checkResult.GroupId,
+                    limit = checkResult.ConfiguredLimit,
+                    activeCount = checkResult.ActiveCount,
+                })), ct);
+        }
+
+        if (_observabilitySinks.Length > 0)
+        {
+            var obsEvent = new ObservabilityEvent(
+                Category: "Security",
+                EventType: "LOGIN_DENIED_CONCURRENT_LIMIT",
+                Severity: "Warning",
+                Message: msg,
+                TimestampUtc: (timeProvider ?? TimeProvider.System).GetUtcNow(),
+                Username: user.Username,
+                RemoteIp: sourceIp,
+                Outcome: "Denied",
+                Attributes: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["protocol"] = protocol,
+                });
+
+            foreach (IObservabilityEventSink sink in _observabilitySinks)
+            {
+                try
+                {
+                    sink.Publish(obsEvent);
+                }
+                catch
+                {
+                    // 転送シンク障害が認証処理を妨げてはならない
+                }
+            }
+        }
     }
 }
 

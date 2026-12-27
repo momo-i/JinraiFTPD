@@ -3,7 +3,7 @@
 // 機能概要   : イベント通知ドメインモデル・設定スナップショット・Webhook ペイロード整形・通知サービス契約定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Net.Mail;
@@ -22,6 +22,8 @@ public enum NotificationEventType
     ServerLifecycle,
     StorageOrTempFileWarning,
     MalwareDetected,
+    AccountExpiryWarning,
+    AccountExpired,
     Test,
 }
 
@@ -156,7 +158,8 @@ public sealed record NotificationRuntimeConfiguration(
     string? SmtpUsername = null,
     string? SmtpPassword = null,
     string? EmailFrom = null,
-    string? EmailTo = null);
+    string? EmailTo = null,
+    bool NotifyOnAccountExpiry = true);
 
 /// <summary>
 /// [NotificationWebhookTestSettings] Webhook テスト送信 API へ渡す入力パラメータを表します。

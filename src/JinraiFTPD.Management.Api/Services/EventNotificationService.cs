@@ -3,7 +3,7 @@
 // 機能概要   : イベント通知の非同期キュー配信・同一イベント連打抑止(クールダウン)・Webhook/メールテスト送信を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -100,6 +100,8 @@ public sealed class EventNotificationService(
         string eventTypeName = notification.EventType.ToString();
         string category = notification.EventType is NotificationEventType.LoginBruteForceDetected
             or NotificationEventType.MalwareDetected
+            or NotificationEventType.AccountExpiryWarning
+            or NotificationEventType.AccountExpired
             ? "Security"
             : "System";
         string severity = notification.Severity switch
@@ -409,6 +411,8 @@ public sealed class EventNotificationService(
             NotificationEventType.ServerLifecycle => cfg.NotifyOnServerLifecycle,
             NotificationEventType.StorageOrTempFileWarning => cfg.NotifyOnStorageWarning,
             NotificationEventType.MalwareDetected => true,
+            NotificationEventType.AccountExpiryWarning => cfg.NotifyOnAccountExpiry,
+            NotificationEventType.AccountExpired => cfg.NotifyOnAccountExpiry,
             NotificationEventType.Test => true,
             _ => false,
         };

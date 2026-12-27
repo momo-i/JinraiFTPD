@@ -247,7 +247,11 @@ public static partial class ManagementResourceEndpoints
         SftpAllowPasswordAuth: true,
         SftpAllowPublicKeyAuth: true,
         SftpRequirePublicKey: false,
-        SftpBanner: string.Empty);
+        SftpBanner: string.Empty,
+        ServerIpAccessRules: [],
+        AccountExpiryNotificationEnabled: AccountExpirySettingsHelper.DefaultEnabled,
+        AccountExpiryWarningDays: [.. AccountExpirySettingsHelper.DefaultWarningDays],
+        AccountExpiryCheckIntervalMinutes: AccountExpirySettingsHelper.DefaultCheckIntervalMinutes);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -368,6 +372,13 @@ public static partial class ManagementResourceEndpoints
             SftpAllowPublicKeyAuth = req.SftpAllowPublicKeyAuth ?? true,
             SftpRequirePublicKey = req.SftpRequirePublicKey ?? false,
             SftpBanner = string.IsNullOrWhiteSpace(req.SftpBanner) ? string.Empty : req.SftpBanner.Trim(),
+            ServerIpAccessRules = IpCidrRuleEvaluator.ValidateRules(req.ServerIpAccessRules, "サーバー全体").NormalizedRules,
+            AccountExpiryNotificationEnabled = req.AccountExpiryNotificationEnabled ?? AccountExpirySettingsHelper.DefaultEnabled,
+            AccountExpiryWarningDays = AccountExpirySettingsHelper.NormalizeWarningDays(req.AccountExpiryWarningDays),
+            AccountExpiryCheckIntervalMinutes = Math.Clamp(
+                req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes,
+                AccountExpirySettingsHelper.MinCheckIntervalMinutes,
+                AccountExpirySettingsHelper.MaxCheckIntervalMinutes),
         };
     }
 
@@ -489,7 +500,11 @@ public static partial class ManagementResourceEndpoints
             SftpAllowPasswordAuth: req.SftpAllowPasswordAuth ?? true,
             SftpAllowPublicKeyAuth: req.SftpAllowPublicKeyAuth ?? true,
             SftpRequirePublicKey: req.SftpRequirePublicKey ?? false,
-            SftpBanner: req.SftpBanner ?? string.Empty);
+            SftpBanner: req.SftpBanner ?? string.Empty,
+            ServerIpAccessRules: req.ServerIpAccessRules ?? [],
+            AccountExpiryNotificationEnabled: req.AccountExpiryNotificationEnabled ?? AccountExpirySettingsHelper.DefaultEnabled,
+            AccountExpiryWarningDays: AccountExpirySettingsHelper.NormalizeWarningDays(req.AccountExpiryWarningDays),
+            AccountExpiryCheckIntervalMinutes: req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes);
     }
 
     /// <summary>
@@ -583,7 +598,8 @@ public static partial class ManagementResourceEndpoints
                 SmtpUsername: norm.NotificationSmtpUsername,
                 SmtpPassword: decryptedPassword,
                 EmailFrom: norm.NotificationEmailFrom,
-                EmailTo: norm.NotificationEmailTo);
+                EmailTo: norm.NotificationEmailTo,
+                NotifyOnAccountExpiry: norm.AccountExpiryNotificationEnabled ?? AccountExpirySettingsHelper.DefaultEnabled);
         }
         catch
         {
@@ -693,6 +709,10 @@ public static partial class ManagementResourceEndpoints
             SftpAllowPasswordAuth: req.SftpAllowPasswordAuth ?? true,
             SftpAllowPublicKeyAuth: req.SftpAllowPublicKeyAuth ?? true,
             SftpRequirePublicKey: req.SftpRequirePublicKey ?? false,
-            SftpBanner: req.SftpBanner ?? string.Empty);
+            SftpBanner: req.SftpBanner ?? string.Empty,
+            ServerIpAccessRules: req.ServerIpAccessRules ?? [],
+            AccountExpiryNotificationEnabled: req.AccountExpiryNotificationEnabled ?? AccountExpirySettingsHelper.DefaultEnabled,
+            AccountExpiryWarningDays: AccountExpirySettingsHelper.NormalizeWarningDays(req.AccountExpiryWarningDays),
+            AccountExpiryCheckIntervalMinutes: req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes);
     }
 }

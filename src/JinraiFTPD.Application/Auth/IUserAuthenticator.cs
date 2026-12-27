@@ -26,7 +26,9 @@ public sealed record AuthenticatedUser(
     long DownloadedBytes = 0,
     int UploadSpeedLimitKbps = 0,
     int DownloadSpeedLimitKbps = 0,
-    string AuthProviderId = "local");
+    string AuthProviderId = "local",
+    int MaxConcurrentConnections = 0,
+    IReadOnlyDictionary<Guid, int>? GroupMaxConcurrentConnections = null);
 
 /// <summary>
 /// ユーザー資格情報の認証を行う認証プロバイダーインターフェース。

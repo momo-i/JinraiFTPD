@@ -17,6 +17,7 @@ using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;
@@ -305,6 +306,19 @@ public static partial class ManagementResourceEndpoints
             if (floor < JinraiFtpdLogLevel.Info) floor = JinraiFtpdLogLevel.Info;
             IReadOnlyList<LiveLogEntry> logs = telemetry?.GetLogs(sinceLogId ?? 0, floor) ?? [];
 
+            int[] warningDays = AccountExpirySettingsHelper.NormalizeWarningDays(cfg.AccountExpiryWarningDays);
+            int maxWarningDays = warningDays.Length > 0 ? warningDays.Max() : AccountExpirySettingsHelper.FallbackExpiringQueryDays;
+            List<FtpUserEntity> expiryCandidates = await db.FtpUsers
+                .AsNoTracking()
+                .Where(u => u.IsEnabled && u.ExpiresAt != null)
+                .ToListAsync(ct);
+            IReadOnlyList<ExpiringFtpUserDto> expiringList = AccountExpiryMonitorService.BuildExpiringUsersList(
+                expiryCandidates,
+                now,
+                maxWarningDays);
+            int expiredUsersCount = expiringList.Count(static x => x.Status == "expired");
+            int expiringUsersCount = expiringList.Count(static x => x.Status == "expiring_soon");
+
             var serverDto = new DashboardServerInfoDto(
                 ServerName: cfg.ServerName,
                 Address: address,
@@ -320,7 +334,9 @@ public static partial class ManagementResourceEndpoints
                 InSpeedKbps: eng?.InSpeedKbps ?? 0,
                 ConfigGeneration: genSetting?.Generation ?? 1,
                 ActiveConnections: Math.Max(eng?.ActiveConnections ?? 0, activeSessions.Count),
-                ActiveTransfers: eng?.ActiveTransfers ?? 0);
+                ActiveTransfers: eng?.ActiveTransfers ?? 0,
+                ExpiringUsersCount: expiringUsersCount,
+                ExpiredUsersCount: expiredUsersCount);
 
             var logDtos = logs.Select(l => new DashboardLogEntryDto(l.Id, l.TimestampUtc, l.Category, l.Message, l.Level)).ToArray();
             return Results.Ok(new DashboardSnapshotDto(serverDto, clients, logDtos));

@@ -39,6 +39,7 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
     public DbSet<VfsRetentionRunEntity> VfsRetentionRuns => Set<VfsRetentionRunEntity>();
     public DbSet<SshHostKeyEntity> SshHostKeys => Set<SshHostKeyEntity>();
     public DbSet<FtpUserSshKeyEntity> FtpUserSshKeys => Set<FtpUserSshKeyEntity>();
+    public DbSet<AccountExpiryNotificationEntity> AccountExpiryNotifications => Set<AccountExpiryNotificationEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -67,6 +68,7 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
         ConfigureVfsRetentionRuns(modelBuilder);
         ConfigureSshHostKeys(modelBuilder);
         ConfigureFtpUserSshKeys(modelBuilder);
+        ConfigureAccountExpiryNotifications(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -118,6 +120,9 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
                 ("ignore_ip_check", "INTEGER NOT NULL DEFAULT 0"),
                 ("ignore_max_users_limit", "INTEGER NOT NULL DEFAULT 0"),
                 ("allowed_ip_patterns", "TEXT NOT NULL DEFAULT ''"),
+                ("max_concurrent_connections", "INTEGER NOT NULL DEFAULT 0"),
+                ("ip_access_rules_json", "TEXT NOT NULL DEFAULT ''"),
+                ("access_schedule_json", "TEXT NOT NULL DEFAULT ''"),
                 ("memo", "TEXT NOT NULL DEFAULT ''"),
                 ("failed_login_count", "INTEGER NOT NULL DEFAULT 0"),
                 ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
@@ -130,6 +135,9 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             "ftp_groups",
             [
                 ("description", "TEXT NULL"),
+                ("max_concurrent_connections", "INTEGER NOT NULL DEFAULT 0"),
+                ("ip_access_rules_json", "TEXT NOT NULL DEFAULT ''"),
+                ("access_schedule_json", "TEXT NOT NULL DEFAULT ''"),
             ],
             ct);
 
@@ -304,6 +312,16 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             );
             CREATE INDEX IF NOT EXISTS "IX_ftp_user_ssh_keys_ftp_user_id" ON "ftp_user_ssh_keys" ("ftp_user_id");
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_ftp_user_ssh_keys_ftp_user_id_fingerprint_sha256" ON "ftp_user_ssh_keys" ("ftp_user_id", "fingerprint_sha256");
+            CREATE TABLE IF NOT EXISTS "account_expiry_notifications" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_account_expiry_notifications" PRIMARY KEY,
+                "ftp_user_id" TEXT NOT NULL,
+                "expires_at_utc" TEXT NOT NULL,
+                "notification_kind" TEXT NOT NULL,
+                "notified_at_utc" TEXT NOT NULL,
+                CONSTRAINT "FK_account_expiry_notifications_ftp_users_ftp_user_id" FOREIGN KEY ("ftp_user_id") REFERENCES "ftp_users" ("id") ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS "IX_account_expiry_notifications_ftp_user_id" ON "account_expiry_notifications" ("ftp_user_id");
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_account_expiry_notifications_ftp_user_id_expires_at_utc_notification_kind" ON "account_expiry_notifications" ("ftp_user_id", "expires_at_utc", "notification_kind");
             """,
             ct);
     }
@@ -396,6 +414,9 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.Property(x => x.IgnoreIpCheck).HasColumnName("ignore_ip_check").HasDefaultValue(false);
             b.Property(x => x.IgnoreMaxUsersLimit).HasColumnName("ignore_max_users_limit").HasDefaultValue(false);
             b.Property(x => x.AllowedIpPatterns).HasColumnName("allowed_ip_patterns").HasMaxLength(4096).HasDefaultValue(string.Empty);
+            b.Property(x => x.MaxConcurrentConnections).HasColumnName("max_concurrent_connections").HasDefaultValue(0);
+            b.Property(x => x.IpAccessRulesJson).HasColumnName("ip_access_rules_json").HasDefaultValue(string.Empty);
+            b.Property(x => x.AccessScheduleJson).HasColumnName("access_schedule_json").HasDefaultValue(string.Empty);
             b.Property(x => x.Memo).HasColumnName("memo").HasMaxLength(2048).HasDefaultValue(string.Empty);
             b.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
             b.Property(x => x.IsLocked).HasColumnName("is_locked").HasDefaultValue(false);
@@ -424,6 +445,9 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
             b.Property(x => x.Description).HasColumnName("description").HasMaxLength(512);
             b.Property(x => x.IsEnabled).HasColumnName("is_enabled").HasDefaultValue(true);
+            b.Property(x => x.MaxConcurrentConnections).HasColumnName("max_concurrent_connections").HasDefaultValue(0);
+            b.Property(x => x.IpAccessRulesJson).HasColumnName("ip_access_rules_json").HasDefaultValue(string.Empty);
+            b.Property(x => x.AccessScheduleJson).HasColumnName("access_schedule_json").HasDefaultValue(string.Empty);
             b.HasIndex(x => x.Name).IsUnique();
         });
     }
@@ -859,6 +883,30 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.HasIndex(x => new { x.FtpUserId, x.FingerprintSha256 }).IsUnique();
             b.HasOne(x => x.FtpUser)
                 .WithMany(u => u.SshKeys)
+                .HasForeignKey(x => x.FtpUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureAccountExpiryNotifications] <see cref="AccountExpiryNotificationEntity"/> のテーブル、重複防止一意制約および外部キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureAccountExpiryNotifications(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AccountExpiryNotificationEntity>(b =>
+        {
+            b.ToTable("account_expiry_notifications");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.FtpUserId).HasColumnName("ftp_user_id");
+            b.Property(x => x.ExpiresAtUtc).HasColumnName("expires_at_utc");
+            b.Property(x => x.NotificationKind).HasColumnName("notification_kind").HasMaxLength(32).IsRequired();
+            b.Property(x => x.NotifiedAtUtc).HasColumnName("notified_at_utc");
+            b.HasIndex(x => x.FtpUserId);
+            b.HasIndex(x => new { x.FtpUserId, x.ExpiresAtUtc, x.NotificationKind }).IsUnique();
+            b.HasOne(x => x.FtpUser)
+                .WithMany()
                 .HasForeignKey(x => x.FtpUserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

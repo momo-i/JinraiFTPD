@@ -3,7 +3,7 @@
 // 機能概要   : FTP ユーザーを束ねるグループ情報を永続化するエンティティクラス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-27
 // ============================================================================
 
 namespace JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -20,6 +20,12 @@ public sealed class FtpGroupEntity
     public string? Description { get; set; }
 
     public bool IsEnabled { get; set; } = true;
+
+    public int MaxConcurrentConnections { get; set; }
+
+    public string IpAccessRulesJson { get; set; } = string.Empty;
+
+    public string AccessScheduleJson { get; set; } = string.Empty;
 
     public ICollection<FtpUserGroupEntity> UserGroups { get; set; } = [];
 }

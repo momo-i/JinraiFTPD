@@ -49,6 +49,12 @@ public sealed class FtpUserEntity
 
     public string AllowedIpPatterns { get; set; } = string.Empty;
 
+    public int MaxConcurrentConnections { get; set; }
+
+    public string IpAccessRulesJson { get; set; } = string.Empty;
+
+    public string AccessScheduleJson { get; set; } = string.Empty;
+
     public string Memo { get; set; } = string.Empty;
 
     public int FailedLoginCount { get; set; }

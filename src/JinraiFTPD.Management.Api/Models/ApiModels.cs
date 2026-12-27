@@ -10,8 +10,86 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Notifications;
+using JinraiFTPD.Core.Security;
 
 namespace JinraiFTPD.Management.Api.Models;
+
+/// <summary>
+/// [FlexibleWarningDaysJsonConverter] 整数配列(<c>[7,3,1]</c>)およびカンマ区切り文字列(<c>"7,3,1"</c>)の両方を読み取る JSON コンバーターです。
+/// </summary>
+public sealed class FlexibleWarningDaysJsonConverter : JsonConverter<IReadOnlyList<int>?>
+{
+    /// <inheritdoc />
+    public override IReadOnlyList<int>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            string? s = reader.GetString();
+            if (string.IsNullOrWhiteSpace(s))
+            {
+                return [];
+            }
+
+            if (AccountExpirySettingsHelper.TryParseWarningDaysString(s, out int[] parsed, out string? error))
+            {
+                return parsed;
+            }
+
+            throw new JsonException(error ?? "Invalid warning days string.");
+        }
+
+        if (reader.TokenType == JsonTokenType.StartArray)
+        {
+            var list = new List<int>();
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndArray)
+                {
+                    return list;
+                }
+
+                if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int num))
+                {
+                    list.Add(num);
+                    continue;
+                }
+
+                if (reader.TokenType == JsonTokenType.String && int.TryParse(reader.GetString(), out int strNum))
+                {
+                    list.Add(strNum);
+                    continue;
+                }
+
+                throw new JsonException("Invalid warning day element.");
+            }
+        }
+
+        throw new JsonException("Invalid warning days value.");
+    }
+
+    /// <inheritdoc />
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<int>? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartArray();
+        foreach (int item in value)
+        {
+            writer.WriteNumberValue(item);
+        }
+
+        writer.WriteEndArray();
+    }
+}
 
 /// <summary>
 /// [EmptyStringToNullableGuidConverter] 空文字または空白文字列を null として読み取る Nullable&lt;Guid&gt; 用 JSON コンバーターです。
@@ -338,7 +416,10 @@ public sealed record FtpUserDto(
     int FailedLoginCount = 0,
     bool IsLocked = false,
     DateTimeOffset? LockedUntilUtc = null,
-    DateTimeOffset? LastFailedLoginAtUtc = null);
+    DateTimeOffset? LastFailedLoginAtUtc = null,
+    int MaxConcurrentConnections = 0,
+    IReadOnlyList<IpAccessRule>? IpAccessRules = null,
+    AccessTimeSchedule? AccessSchedule = null);
 
 /// <summary>
 /// [FtpUserUpsertRequest] FTP ユーザーの作成・更新リクエストレコードです。
@@ -364,7 +445,10 @@ public sealed record FtpUserUpsertRequest(
     [property: JsonConverter(typeof(EmptyStringToNullableGuidConverter))] Guid? GroupId = null,
     string? GroupName = null,
     [property: JsonConverter(typeof(EmptyStringToNullableDateTimeOffsetConverter))] DateTimeOffset? ExpiresAt = null,
-    bool? IgnoreMaxUsers = null);
+    bool? IgnoreMaxUsers = null,
+    int? MaxConcurrentConnections = null,
+    IReadOnlyList<IpAccessRule>? IpAccessRules = null,
+    AccessTimeSchedule? AccessSchedule = null);
 
 /// <summary>
 /// [FtpUserStatusUpdateRequest] FTP ユーザーの有効/無効状態更新リクエストレコードです。
@@ -379,7 +463,14 @@ public sealed record FtpUserGroupsUpdateRequest(IReadOnlyList<Guid> GroupIds);
 /// <summary>
 /// [FtpGroupDto] FTP グループ情報を表す DTO レコードです。
 /// </summary>
-public sealed record FtpGroupDto(Guid Id, string Name, string? Description, bool IsEnabled);
+public sealed record FtpGroupDto(
+    Guid Id,
+    string Name,
+    string? Description,
+    bool IsEnabled,
+    int MaxConcurrentConnections = 0,
+    IReadOnlyList<IpAccessRule>? IpAccessRules = null,
+    AccessTimeSchedule? AccessSchedule = null);
 
 /// <summary>
 /// [FtpGroupUpsertRequest] FTP グループの作成・更新リクエストレコードです。
@@ -388,7 +479,25 @@ public sealed record FtpGroupUpsertRequest(
     string Name,
     string? Description,
     bool IsEnabled,
-    bool FailOnDuplicate = false);
+    bool FailOnDuplicate = false,
+    int? MaxConcurrentConnections = null,
+    IReadOnlyList<IpAccessRule>? IpAccessRules = null,
+    AccessTimeSchedule? AccessSchedule = null);
+
+/// <summary>
+/// [ExpiringFtpUserDto] 有効期限切れまたは期限間近の有効 FTP ユーザー一覧 API 応答 DTO です。
+/// </summary>
+/// <param name="UserId">FTP ユーザー ID。</param>
+/// <param name="Username">ユーザー名。</param>
+/// <param name="ExpiresAtUtc">有効期限日時(UTC)。</param>
+/// <param name="RemainingDays">残り日数(期限切れ時は 0 以下)。</param>
+/// <param name="Status">状態(<c>expired</c> または <c>expiring_soon</c>)。</param>
+public sealed record ExpiringFtpUserDto(
+    Guid UserId,
+    string Username,
+    DateTimeOffset ExpiresAtUtc,
+    int RemainingDays,
+    string Status);
 
 /// <summary>
 /// [MountDto] 仮想ファイルシステムマウント設定を表す DTO レコードです。
@@ -597,7 +706,11 @@ public sealed record ServerSettingsDto(
     bool SftpAllowPasswordAuth = true,
     bool SftpAllowPublicKeyAuth = true,
     bool SftpRequirePublicKey = false,
-    string SftpBanner = "");
+    string SftpBanner = "",
+    IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null,
+    bool AccountExpiryNotificationEnabled = true,
+    IReadOnlyList<int>? AccountExpiryWarningDays = null,
+    int AccountExpiryCheckIntervalMinutes = 60);
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -703,7 +816,11 @@ public sealed record ServerSettingsUpdateRequest(
     bool? SftpAllowPasswordAuth = null,
     bool? SftpAllowPublicKeyAuth = null,
     bool? SftpRequirePublicKey = null,
-    string? SftpBanner = null);
+    string? SftpBanner = null,
+    IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null,
+    bool? AccountExpiryNotificationEnabled = null,
+    [property: JsonConverter(typeof(FlexibleWarningDaysJsonConverter))] IReadOnlyList<int>? AccountExpiryWarningDays = null,
+    int? AccountExpiryCheckIntervalMinutes = null);
 
 /// <summary>
 /// [NotificationWebhookTestRequest] Webhook テスト送信 API のリクエスト DTO です。
@@ -1110,7 +1227,9 @@ public sealed record DashboardServerInfoDto(
     double InSpeedKbps,
     long ConfigGeneration,
     int ActiveConnections,
-    int ActiveTransfers);
+    int ActiveTransfers,
+    int ExpiringUsersCount = 0,
+    int ExpiredUsersCount = 0);
 
 /// <summary>
 /// [DashboardSessionDetailDto] ダッシュボード表示用の接続中クライアントセッション詳細 DTO レコードです。

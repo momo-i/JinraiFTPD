@@ -36,6 +36,238 @@ public sealed record ActiveSession(
     string Protocol = "FTPS");
 
 /// <summary>
+/// [ConcurrentLimitCheckResult] ユーザーおよびグループ単位の同時接続上限評価結果を表します。
+/// </summary>
+/// <param name="IsAllowed">接続を許可する場合は <see langword="true"/>。</param>
+/// <param name="Scope">拒否時の超過スコープ(<c>User</c> または <c>Group</c>)。</param>
+/// <param name="GroupId">グループ超過時の対象グループ ID。</param>
+/// <param name="ConfiguredLimit">超過した上限設定値。</param>
+/// <param name="ActiveCount">評価時点のアクティブセッション数。</param>
+public sealed record ConcurrentLimitCheckResult(
+    bool IsAllowed,
+    string? Scope = null,
+    Guid? GroupId = null,
+    int ConfiguredLimit = 0,
+    int ActiveCount = 0);
+
+/// <summary>
+/// [IConcurrentLimitDenialRecorder] セッション登録時の同時接続上限超過拒否を監査ログ・テレメトリへ記録する契約です。
+/// </summary>
+public interface IConcurrentLimitDenialRecorder
+{
+    /// <summary>
+    /// [RecordConcurrentLimitDeniedAsync] 同時接続上限超過によるログイン拒否を記録します。
+    /// </summary>
+    /// <param name="user">認証済みユーザー情報。</param>
+    /// <param name="clientIp">接続元クライアント IP。</param>
+    /// <param name="protocol">プロトコル名(FTPS / FTP / SFTP)。</param>
+    /// <param name="checkResult">上限超過チェック結果。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期記録完了タスク。</returns>
+    Task RecordConcurrentLimitDeniedAsync(
+        AuthenticatedUser user,
+        string clientIp,
+        string protocol,
+        ConcurrentLimitCheckResult checkResult,
+        CancellationToken ct = default);
+}
+
+/// <summary>
+/// [ActiveSessionStore] アクティブセッション辞書とユーザー/グループ別同時接続上限のアトミック検証・登録を共有するスレッドセーフストアです。
+/// </summary>
+public sealed class ActiveSessionStore
+{
+    private readonly ConcurrentDictionary<string, ActiveSession> _sessions = new(StringComparer.Ordinal);
+    private readonly object _limitLock = new();
+
+    /// <summary>内部のアクティブセッション辞書を取得します。</summary>
+    internal ConcurrentDictionary<string, ActiveSession> Sessions => _sessions;
+
+    /// <summary>
+    /// [CheckConcurrentLimits] 期限切れセッションを整理したうえで、ユーザーおよび全所属グループの同時接続上限を検証します。
+    /// </summary>
+    /// <param name="userId">対象ユーザー ID。</param>
+    /// <param name="userMaxConcurrentConnections">ユーザー個別上限(0 は無制限)。</param>
+    /// <param name="groupMaxConcurrentConnections">所属グループ ID と上限値のマップ(0 以下は無制限)。</param>
+    /// <param name="now">現在時刻(UTC)。</param>
+    /// <returns>上限評価結果。</returns>
+    public ConcurrentLimitCheckResult CheckConcurrentLimits(
+        Guid userId,
+        int userMaxConcurrentConnections,
+        IReadOnlyDictionary<Guid, int>? groupMaxConcurrentConnections,
+        DateTimeOffset now)
+    {
+        lock (_limitLock)
+        {
+            PurgeExpiredNoLock(now);
+            return CheckConcurrentLimitsNoLock(userId, userMaxConcurrentConnections, groupMaxConcurrentConnections);
+        }
+    }
+
+    /// <summary>
+    /// [TryRegisterSession] 同時接続上限検証とセッション辞書登録を単一ロック内でアトミックに実行します。
+    /// </summary>
+    /// <param name="user">認証済みユーザー情報。</param>
+    /// <param name="session">登録対象のセッション。</param>
+    /// <param name="now">現在時刻(UTC)。</param>
+    /// <param name="limitCheck">上限評価結果。</param>
+    /// <returns>登録成功時は <see langword="true"/>、上限超過時は <see langword="false"/>。</returns>
+    public bool TryRegisterSession(
+        AuthenticatedUser user,
+        ActiveSession session,
+        DateTimeOffset now,
+        out ConcurrentLimitCheckResult limitCheck)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(session);
+
+        lock (_limitLock)
+        {
+            PurgeExpiredNoLock(now);
+            limitCheck = CheckConcurrentLimitsNoLock(
+                user.UserId,
+                user.MaxConcurrentConnections,
+                user.GroupMaxConcurrentConnections);
+            if (!limitCheck.IsAllowed)
+            {
+                return false;
+            }
+
+            _sessions[session.SessionToken] = session;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// [GetActiveSessionCountByUser] 指定ユーザーの現在有効なセッション合計数(全プロトコル合算)を返します。
+    /// </summary>
+    /// <param name="userId">対象ユーザー ID。</param>
+    /// <param name="now">現在時刻(UTC)。</param>
+    /// <returns>有効セッション数。</returns>
+    public int GetActiveSessionCountByUser(Guid userId, DateTimeOffset now)
+    {
+        lock (_limitLock)
+        {
+            PurgeExpiredNoLock(now);
+            int count = 0;
+            foreach (ActiveSession s in _sessions.Values)
+            {
+                if (s.UserId == userId)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// [GetActiveSessionCountByGroup] 指定グループに所属する全ユーザーの現在有効なセッション合計数(全プロトコル合算)を返します。
+    /// </summary>
+    /// <param name="groupId">対象グループ ID。</param>
+    /// <param name="now">現在時刻(UTC)。</param>
+    /// <returns>有効セッション数。</returns>
+    public int GetActiveSessionCountByGroup(Guid groupId, DateTimeOffset now)
+    {
+        lock (_limitLock)
+        {
+            PurgeExpiredNoLock(now);
+            int count = 0;
+            foreach (ActiveSession s in _sessions.Values)
+            {
+                if (ContainsGroupId(s.GroupIds, groupId))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    private void PurgeExpiredNoLock(DateTimeOffset now)
+    {
+        foreach (KeyValuePair<string, ActiveSession> kvp in _sessions)
+        {
+            if (now >= kvp.Value.ExpiresAtUtc)
+            {
+                _sessions.TryRemove(kvp.Key, out _);
+            }
+        }
+    }
+
+    private ConcurrentLimitCheckResult CheckConcurrentLimitsNoLock(
+        Guid userId,
+        int userMaxConcurrentConnections,
+        IReadOnlyDictionary<Guid, int>? groupMaxConcurrentConnections)
+    {
+        if (userMaxConcurrentConnections > 0)
+        {
+            int userActive = 0;
+            foreach (ActiveSession s in _sessions.Values)
+            {
+                if (s.UserId == userId)
+                {
+                    userActive++;
+                }
+            }
+
+            if (userActive >= userMaxConcurrentConnections)
+            {
+                return new ConcurrentLimitCheckResult(false, "User", null, userMaxConcurrentConnections, userActive);
+            }
+        }
+
+        if (groupMaxConcurrentConnections is { Count: > 0 })
+        {
+            foreach (KeyValuePair<Guid, int> kvp in groupMaxConcurrentConnections)
+            {
+                if (kvp.Value <= 0)
+                {
+                    continue;
+                }
+
+                Guid groupId = kvp.Key;
+                int groupActive = 0;
+                foreach (ActiveSession s in _sessions.Values)
+                {
+                    if (ContainsGroupId(s.GroupIds, groupId))
+                    {
+                        groupActive++;
+                    }
+                }
+
+                if (groupActive >= kvp.Value)
+                {
+                    return new ConcurrentLimitCheckResult(false, "Group", groupId, kvp.Value, groupActive);
+                }
+            }
+        }
+
+        return new ConcurrentLimitCheckResult(true);
+    }
+
+    private static bool ContainsGroupId(IReadOnlyList<Guid>? groupIds, Guid target)
+    {
+        if (groupIds is null || groupIds.Count == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < groupIds.Count; i++)
+        {
+            if (groupIds[i] == target)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+/// <summary>
 /// クライアントセッションの発行・検証・終了・強制切断を管理するインターフェース。
 /// </summary>
 public interface ISessionManager
@@ -140,6 +372,22 @@ public interface ISessionManager
     /// 注意点：既定実装では常に null を返却します。
     /// </remarks>
     ActiveSession? CloseSessionByToken(string sessionToken) => null;
+
+    /// <summary>
+    /// [GetActiveSessionCountByUser] 指定ユーザーの現在有効なセッション合計数(全プロトコル合算)を返します。
+    /// </summary>
+    /// <param name="userId">対象ユーザー ID。</param>
+    /// <returns>有効セッション数。</returns>
+    int GetActiveSessionCountByUser(Guid userId) =>
+        GetActiveSessions().Count(s => s.UserId == userId);
+
+    /// <summary>
+    /// [GetActiveSessionCountByGroup] 指定グループに所属する全ユーザーの現在有効なセッション合計数(全プロトコル合算)を返します。
+    /// </summary>
+    /// <param name="groupId">対象グループ ID。</param>
+    /// <returns>有効セッション数。</returns>
+    int GetActiveSessionCountByGroup(Guid groupId) =>
+        GetActiveSessions().Count(s => s.GroupIds.Contains(groupId));
 }
 
 /// <summary>
@@ -167,12 +415,17 @@ public interface ISessionKickNotifier
 /// <param name="authenticator">ユーザー資格情報の検証に使用する認証プロバイダー。</param>
 /// <param name="timeProvider">現在時刻の取得に使用するタイムプロバイダー（省略時はシステム時刻）。</param>
 /// <param name="sessionLifetime">セッションの有効期限（省略時は 12 時間）。</param>
+/// <param name="sessionStore">アクティブセッション共有ストア（省略時は内部生成）。</param>
+/// <param name="limitDenialRecorder">同時接続上限超過時の監査記録サービス（省略可）。</param>
 public sealed class InMemorySessionManager(
     IUserAuthenticator authenticator,
     TimeProvider? timeProvider = null,
-    TimeSpan? sessionLifetime = null) : ISessionManager
+    TimeSpan? sessionLifetime = null,
+    ActiveSessionStore? sessionStore = null,
+    IConcurrentLimitDenialRecorder? limitDenialRecorder = null) : ISessionManager
 {
-    private readonly ConcurrentDictionary<string, ActiveSession> _sessions = new(StringComparer.Ordinal);
+    private readonly ActiveSessionStore _store = sessionStore ?? new ActiveSessionStore();
+    private ConcurrentDictionary<string, ActiveSession> _sessions => _store.Sessions;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly TimeSpan _sessionLifetime = sessionLifetime ?? TimeSpan.FromHours(12);
 
@@ -216,7 +469,9 @@ public sealed class InMemorySessionManager(
 
         AuthenticatedUser user = authResult.Value;
         string token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        DateTimeOffset expiresAt = _timeProvider.GetUtcNow().Add(_sessionLifetime);
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset expiresAt = now.Add(_sessionLifetime);
+        string normalizedProtocol = NormalizeProtocol(protocol, isTls);
 
         var session = new ActiveSession(
             token,
@@ -228,16 +483,25 @@ public sealed class InMemorySessionManager(
             user.GroupIds,
             expiresAt,
             clientIp,
-            _timeProvider.GetUtcNow(),
+            now,
             user.UserLevel,
             user.Memo,
             user.GroupNames,
             user.UploadedBytes,
             user.DownloadedBytes,
             string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId,
-            NormalizeProtocol(protocol, isTls));
+            normalizedProtocol);
 
-        _sessions[token] = session;
+        if (!_store.TryRegisterSession(user, session, now, out ConcurrentLimitCheckResult limitCheck))
+        {
+            if (limitDenialRecorder is not null)
+            {
+                await limitDenialRecorder.RecordConcurrentLimitDeniedAsync(user, clientIp, normalizedProtocol, limitCheck, ct);
+            }
+
+            return VfsResult<ActiveSession>.Failure(ErrorCode.RateLimited, "Maximum concurrent connections limit reached.");
+        }
+
         return VfsResult<ActiveSession>.Success(session);
     }
 
@@ -284,6 +548,7 @@ public sealed class InMemorySessionManager(
         AuthenticatedUser user = authResult.Value;
         string token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         DateTimeOffset now = _timeProvider.GetUtcNow();
+        string normalizedProtocol = NormalizeProtocol(protocol, isTls: true);
         var session = new ActiveSession(
             token,
             engineId,
@@ -301,9 +566,18 @@ public sealed class InMemorySessionManager(
             user.UploadedBytes,
             user.DownloadedBytes,
             string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId,
-            NormalizeProtocol(protocol, isTls: true));
+            normalizedProtocol);
 
-        _sessions[token] = session;
+        if (!_store.TryRegisterSession(user, session, now, out ConcurrentLimitCheckResult limitCheck))
+        {
+            if (limitDenialRecorder is not null)
+            {
+                await limitDenialRecorder.RecordConcurrentLimitDeniedAsync(user, clientIp, normalizedProtocol, limitCheck, ct);
+            }
+
+            return VfsResult<ActiveSession>.Failure(ErrorCode.RateLimited, "Maximum concurrent connections limit reached.");
+        }
+
         return VfsResult<ActiveSession>.Success(session);
     }
 
@@ -439,5 +713,21 @@ public sealed class InMemorySessionManager(
     {
         return _sessions.TryRemove(sessionToken, out ActiveSession? removed) ? removed : null;
     }
+
+    /// <summary>
+    /// [GetActiveSessionCountByUser] 指定ユーザーの現在有効なセッション合計数(全プロトコル合算)を返します。
+    /// </summary>
+    /// <param name="userId">対象ユーザー ID。</param>
+    /// <returns>有効セッション数。</returns>
+    public int GetActiveSessionCountByUser(Guid userId) =>
+        _store.GetActiveSessionCountByUser(userId, _timeProvider.GetUtcNow());
+
+    /// <summary>
+    /// [GetActiveSessionCountByGroup] 指定グループに所属する全ユーザーの現在有効なセッション合計数(全プロトコル合算)を返します。
+    /// </summary>
+    /// <param name="groupId">対象グループ ID。</param>
+    /// <returns>有効セッション数。</returns>
+    public int GetActiveSessionCountByGroup(Guid groupId) =>
+        _store.GetActiveSessionCountByGroup(groupId, _timeProvider.GetUtcNow());
 }
 

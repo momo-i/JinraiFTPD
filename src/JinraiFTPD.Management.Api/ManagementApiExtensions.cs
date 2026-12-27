@@ -105,6 +105,9 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<VfsRetentionOptions>(_ => new VfsRetentionOptions());
         services.TryAddSingleton<VfsRetentionService>();
         services.AddHostedService<VfsRetentionBackgroundService>();
+        services.TryAddSingleton<AccountExpiryMonitorOptions>(_ => new AccountExpiryMonitorOptions());
+        services.TryAddSingleton<AccountExpiryMonitorService>();
+        services.AddHostedService<AccountExpiryMonitorHostedService>();
         services.TryAddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStorageProviderFactory, LocalStorageProviderFactory>());
         services.TryAddSingleton<IStorageProviderRegistry, StorageProviderRegistry>();
@@ -123,6 +126,7 @@ public static class ManagementApiExtensions
 
         services.AddScoped<IValidator<BootstrapRequest>, BootstrapRequestValidator>();
         services.AddScoped<IValidator<FtpUserUpsertRequest>, FtpUserUpsertValidator>();
+        services.AddScoped<IValidator<FtpGroupUpsertRequest>, FtpGroupUpsertValidator>();
         services.AddScoped<IValidator<MountUpsertRequest>, MountUpsertValidator>();
         services.AddScoped<IValidator<ServerSettingsUpdateRequest>, ServerSettingsValidator>();
         services.AddScoped<IValidator<CertificateUploadRequest>, CertificateUploadValidator>();

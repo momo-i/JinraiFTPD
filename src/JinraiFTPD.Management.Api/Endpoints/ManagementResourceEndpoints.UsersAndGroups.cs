@@ -3,13 +3,15 @@
 // 機能概要   : FTP ユーザー・グループ・管理者アカウント・ロック解除・TOTP 再発行エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-27
 // ============================================================================
 using System.Security.Claims;
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;
@@ -39,6 +41,37 @@ public static partial class ManagementResourceEndpoints
 
             List<FtpUserEntity> users = await db.FtpUsers.AsNoTracking().Include(u => u.UserGroups).ToListAsync(ct);
             return Results.Ok(users.Select(ToUserDto));
+        });
+
+        group.MapGet("/ftp-users/expiring", async (
+            int? withinDays,
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            if (withinDays.HasValue
+                && withinDays.Value is < AccountExpirySettingsHelper.MinWarningDay or > AccountExpirySettingsHelper.MaxWarningDay)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"withinDays は {AccountExpirySettingsHelper.MinWarningDay}〜{AccountExpirySettingsHelper.MaxWarningDay} の範囲で指定してください。",
+                });
+            }
+
+            int effectiveWithinDays = withinDays ?? await ResolveMaxWarningDaysForQueryAsync(db, ct);
+            List<FtpUserEntity> users = await db.FtpUsers
+                .AsNoTracking()
+                .Where(u => u.IsEnabled && u.ExpiresAt != null)
+                .ToListAsync(ct);
+
+            return Results.Ok(AccountExpiryMonitorService.BuildExpiringUsersList(
+                users,
+                timeProvider.GetUtcNow(),
+                effectiveWithinDays));
         });
 
         group.MapPost("/users", async (
@@ -110,6 +143,11 @@ public static partial class ManagementResourceEndpoints
                 IgnoreIpCheck = req.IgnoreIpCheck,
                 IgnoreMaxUsersLimit = ignoreMaxUsers,
                 AllowedIpPatterns = JoinIpPatterns(req.AllowedIpPatterns),
+                MaxConcurrentConnections = req.MaxConcurrentConnections ?? 0,
+                IpAccessRulesJson = IpCidrRuleEvaluator.SerializeRules(
+                    IpCidrRuleEvaluator.ValidateRules(req.IpAccessRules, "ユーザー").NormalizedRules),
+                AccessScheduleJson = AccessScheduleEvaluator.SerializeSchedule(
+                    AccessScheduleEvaluator.ValidateSchedule(req.AccessSchedule).NormalizedSchedule),
                 Memo = req.Memo?.Trim() ?? string.Empty,
                 CreatedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
@@ -172,6 +210,22 @@ public static partial class ManagementResourceEndpoints
             entity.IgnoreMaxUsersLimit = req.IgnoreMaxUsersLimit || (req.IgnoreMaxUsers ?? false);
             if (req.AllowedIpPatterns is not null)
                 entity.AllowedIpPatterns = JoinIpPatterns(req.AllowedIpPatterns);
+            if (req.MaxConcurrentConnections.HasValue)
+                entity.MaxConcurrentConnections = req.MaxConcurrentConnections.Value;
+            if (req.IpAccessRules is not null)
+            {
+                IReadOnlyList<IpAccessRule> normRules = IpCidrRuleEvaluator.ValidateRules(req.IpAccessRules, "ユーザー").NormalizedRules;
+                entity.IpAccessRulesJson = IpCidrRuleEvaluator.SerializeRules(normRules);
+                if (req.AllowedIpPatterns is null && normRules.Count == 0)
+                {
+                    entity.AllowedIpPatterns = string.Empty;
+                }
+            }
+            if (req.AccessSchedule is not null)
+            {
+                AccessTimeSchedule? normSchedule = AccessScheduleEvaluator.ValidateSchedule(req.AccessSchedule).NormalizedSchedule;
+                entity.AccessScheduleJson = AccessScheduleEvaluator.SerializeSchedule(normSchedule);
+            }
             if (req.Memo is not null)
                 entity.Memo = req.Memo.Trim();
             if (req.ResetTransferStats)
@@ -295,6 +349,28 @@ public static partial class ManagementResourceEndpoints
                 dto => res.StatusCode == StatusCodes.Status200OK
                     ? Results.Ok(dto)
                     : Results.Created($"/api/v1/groups/{dto.Id}", dto));
+        });
+
+        group.MapPut("/groups/{id:guid}", async (
+            Guid id,
+            FtpGroupUpsertRequest req,
+            FtpGroupManagementService groupMgmt,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<FtpGroupDto> res = await groupMgmt.UpdateAsync(id, req, ct);
+            if (res.Value is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
+                    "GROUP_UPDATE", $"group:{res.Value.Name}", "Success", "{}"), ct);
+            }
+
+            return ToAdminOperationResult(res, Results.Ok);
         });
 
         group.MapDelete("/groups/{id:guid}", async (
@@ -542,7 +618,30 @@ public static partial class ManagementResourceEndpoints
             locked ? u.FailedLoginCount : u.FailedLoginCount,
             locked,
             locked ? u.LockedUntil : null,
-            u.LastFailedLoginAt);
+            u.LastFailedLoginAt,
+            u.MaxConcurrentConnections,
+            IpCidrRuleEvaluator.DeserializeRules(u.IpAccessRulesJson),
+            AccessScheduleEvaluator.DeserializeSchedule(u.AccessScheduleJson));
+    }
+
+    private static async Task<int> ResolveMaxWarningDaysForQueryAsync(JinraiFtpdDbContext db, CancellationToken ct)
+    {
+        SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings", ct);
+        if (setting is null || string.IsNullOrWhiteSpace(setting.Value))
+        {
+            return AccountExpirySettingsHelper.FallbackExpiringQueryDays;
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(setting.Value);
+            int[] normalized = AccountExpirySettingsHelper.NormalizeWarningDays(parsed?.AccountExpiryWarningDays);
+            return normalized.Length > 0 ? normalized.Max() : AccountExpirySettingsHelper.FallbackExpiringQueryDays;
+        }
+        catch (JsonException)
+        {
+            return AccountExpirySettingsHelper.FallbackExpiringQueryDays;
+        }
     }
 
     /// <summary>

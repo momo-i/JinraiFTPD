@@ -6,6 +6,8 @@
 // 更新日     : 2026-12-27
 // ============================================================================
 
+using JinraiFTPD.Core.Security;
+
 namespace JinraiFTPD.Application.Settings;
 
 /// <summary>
@@ -74,7 +76,11 @@ public sealed record ServerSettingsRuntimeSnapshot(
     bool SftpAllowPasswordAuth = true,
     bool SftpAllowPublicKeyAuth = true,
     bool SftpRequirePublicKey = false,
-    string SftpBanner = "")
+    string SftpBanner = "",
+    IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null,
+    bool AccountExpiryNotificationEnabled = true,
+    IReadOnlyList<int>? AccountExpiryWarningDays = null,
+    int AccountExpiryCheckIntervalMinutes = 60)
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。

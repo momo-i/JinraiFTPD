@@ -426,6 +426,7 @@ public sealed class BackupRestoreService(
 
             if (selected.Contains(BackupCategoryIds.FtpUsersAndGroups, StringComparer.Ordinal) && payload.FtpUsersAndGroups is not null)
             {
+                await db.AccountExpiryNotifications.ExecuteDeleteAsync(ct);
                 await db.FtpUserSshKeys.ExecuteDeleteAsync(ct);
                 await db.FtpUserGroups.ExecuteDeleteAsync(ct);
                 await db.FtpUsers.ExecuteDeleteAsync(ct);
@@ -439,6 +440,9 @@ public sealed class BackupRestoreService(
                         Name = g.Name,
                         Description = g.Description,
                         IsEnabled = g.IsEnabled,
+                        MaxConcurrentConnections = g.MaxConcurrentConnections,
+                        IpAccessRulesJson = g.IpAccessRulesJson ?? string.Empty,
+                        AccessScheduleJson = g.AccessScheduleJson ?? string.Empty,
                     });
                 }
 
@@ -464,6 +468,9 @@ public sealed class BackupRestoreService(
                         IgnoreIpCheck = u.IgnoreIpCheck,
                         IgnoreMaxUsersLimit = u.IgnoreMaxUsersLimit,
                         AllowedIpPatterns = u.AllowedIpPatterns,
+                        MaxConcurrentConnections = u.MaxConcurrentConnections,
+                        IpAccessRulesJson = u.IpAccessRulesJson ?? string.Empty,
+                        AccessScheduleJson = u.AccessScheduleJson ?? string.Empty,
                         Memo = u.Memo,
                         FailedLoginCount = u.FailedLoginCount,
                         IsLocked = u.IsLocked,
@@ -506,6 +513,24 @@ public sealed class BackupRestoreService(
                                 FingerprintSha256 = sk.FingerprintSha256,
                                 CreatedAtUtc = sk.CreatedAtUtc,
                                 LastUsedAtUtc = sk.LastUsedAtUtc,
+                            });
+                        }
+                    }
+                }
+
+                if (payload.FtpUsersAndGroups.ExpiryNotifications is { Count: > 0 } expiryNotifications)
+                {
+                    foreach (BackupAccountExpiryNotificationRecord n in expiryNotifications)
+                    {
+                        if (validUserIds.Contains(n.FtpUserId))
+                        {
+                            db.AccountExpiryNotifications.Add(new AccountExpiryNotificationEntity
+                            {
+                                Id = n.Id,
+                                FtpUserId = n.FtpUserId,
+                                ExpiresAtUtc = n.ExpiresAtUtc,
+                                NotificationKind = n.NotificationKind,
+                                NotifiedAtUtc = n.NotifiedAtUtc,
                             });
                         }
                     }
@@ -942,6 +967,7 @@ public sealed class BackupRestoreService(
             List<FtpGroupEntity> groups = await db.FtpGroups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
             List<FtpUserGroupEntity> userGroups = await db.FtpUserGroups.AsNoTracking().ToListAsync(ct);
             List<FtpUserSshKeyEntity> sshKeys = await db.FtpUserSshKeys.AsNoTracking().OrderBy(k => k.CreatedAtUtc).ToListAsync(ct);
+            List<AccountExpiryNotificationEntity> expiryNotifications = await db.AccountExpiryNotifications.AsNoTracking().OrderBy(n => n.NotifiedAtUtc).ToListAsync(ct);
             ftpUsers = new BackupFtpUsersSection(
                 Users: users.Select(u => new BackupFtpUserRecord(
                     u.Id, u.Username, u.PasswordHash, u.IsEnabled, u.HomeVirtualPath,
@@ -949,12 +975,17 @@ public sealed class BackupRestoreService(
                     u.UserLevel, u.ExpiresAt, u.LastOnlineAt, u.UploadedBytes, u.DownloadedBytes,
                     u.UploadSpeedLimitKbps, u.DownloadSpeedLimitKbps, u.IgnoreIpCheck, u.IgnoreMaxUsersLimit,
                     u.AllowedIpPatterns, u.Memo, u.FailedLoginCount, u.IsLocked, u.LockedUntil,
-                    u.LastFailedLoginAt, u.CreatedAt, u.UpdatedAt)).ToArray(),
-                Groups: groups.Select(g => new BackupFtpGroupRecord(g.Id, g.Name, g.Description, g.IsEnabled)).ToArray(),
+                    u.LastFailedLoginAt, u.CreatedAt, u.UpdatedAt,
+                    u.MaxConcurrentConnections, u.IpAccessRulesJson, u.AccessScheduleJson)).ToArray(),
+                Groups: groups.Select(g => new BackupFtpGroupRecord(
+                    g.Id, g.Name, g.Description, g.IsEnabled,
+                    g.MaxConcurrentConnections, g.IpAccessRulesJson, g.AccessScheduleJson)).ToArray(),
                 UserGroups: userGroups.Select(ug => new BackupFtpUserGroupRecord(ug.UserId, ug.GroupId, ug.AssignedAt)).ToArray(),
                 SshKeys: sshKeys.Select(k => new BackupFtpUserSshKeyRecord(
                     k.Id, k.FtpUserId, k.Label, k.Algorithm, k.PublicKeyOpenSsh,
-                    k.PublicKeyBlobBase64, k.FingerprintSha256, k.CreatedAtUtc, k.LastUsedAtUtc)).ToArray());
+                    k.PublicKeyBlobBase64, k.FingerprintSha256, k.CreatedAtUtc, k.LastUsedAtUtc)).ToArray(),
+                ExpiryNotifications: expiryNotifications.Select(n => new BackupAccountExpiryNotificationRecord(
+                    n.Id, n.FtpUserId, n.ExpiresAtUtc, n.NotificationKind, n.NotifiedAtUtc)).ToArray());
         }
 
         BackupVfsAclSection? vfsAcl = null;
@@ -1369,7 +1400,15 @@ public sealed class BackupRestoreService(
         IReadOnlyList<BackupFtpUserRecord> Users,
         IReadOnlyList<BackupFtpGroupRecord> Groups,
         IReadOnlyList<BackupFtpUserGroupRecord> UserGroups,
-        IReadOnlyList<BackupFtpUserSshKeyRecord>? SshKeys = null);
+        IReadOnlyList<BackupFtpUserSshKeyRecord>? SshKeys = null,
+        IReadOnlyList<BackupAccountExpiryNotificationRecord>? ExpiryNotifications = null);
+
+    private sealed record BackupAccountExpiryNotificationRecord(
+        Guid Id,
+        Guid FtpUserId,
+        DateTimeOffset ExpiresAtUtc,
+        string NotificationKind,
+        DateTimeOffset NotifiedAtUtc);
 
     private sealed record BackupFtpUserSshKeyRecord(
         Guid Id,
@@ -1407,13 +1446,19 @@ public sealed class BackupRestoreService(
         DateTimeOffset? LockedUntil,
         DateTimeOffset? LastFailedLoginAt,
         DateTimeOffset CreatedAt,
-        DateTimeOffset UpdatedAt);
+        DateTimeOffset UpdatedAt,
+        int MaxConcurrentConnections = 0,
+        string IpAccessRulesJson = "",
+        string AccessScheduleJson = "");
 
     private sealed record BackupFtpGroupRecord(
         Guid Id,
         string Name,
         string? Description,
-        bool IsEnabled);
+        bool IsEnabled,
+        int MaxConcurrentConnections = 0,
+        string IpAccessRulesJson = "",
+        string AccessScheduleJson = "");
 
     private sealed record BackupFtpUserGroupRecord(
         Guid UserId,

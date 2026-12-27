@@ -479,6 +479,8 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<EngineRuntimeSettingsStore>();
     builder.Services.AddSingleton<IServerSettingsRuntimeNotifier>(sp => sp.GetRequiredService<EngineRuntimeSettingsStore>());
     builder.Services.TryAddSingleton<IFtpAuthProviderRegistry, FtpAuthProviderRegistry>();
+    builder.Services.AddSingleton<ActiveSessionStore>();
+    builder.Services.AddSingleton<IConcurrentLimitDenialRecorder, HostConcurrentLimitDenialRecorder>();
     builder.Services.AddSingleton<IUserAuthenticator, DbUserAuthenticator>();
     builder.Services.AddSingleton<IUserTransferStatsRecorder, DbUserTransferStatsRecorder>();
     builder.Services.AddSingleton<ISessionManager, InMemorySessionManager>();

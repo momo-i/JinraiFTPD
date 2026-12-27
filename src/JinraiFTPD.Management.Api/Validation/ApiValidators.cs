@@ -117,6 +117,88 @@ public sealed class FtpUserUpsertValidator : AbstractValidator<FtpUserUpsertRequ
         RuleFor(x => x.UserLevel)
             .Must(v => string.IsNullOrWhiteSpace(v) || v.Trim() is "Root" or "Super" or "Normal" or "Guest")
             .WithMessage("ユーザーレベルは Root / Super / Normal / Guest のいずれかを指定してください。");
+
+        RuleFor(x => x.MaxConcurrentConnections)
+            .Must(v => !v.HasValue || v.Value is >= 0 and <= 10_000)
+            .WithMessage("同時接続上限は 0(無制限)〜10000 の範囲で指定してください。");
+
+        RuleFor(x => x.IpAccessRules).Custom((rules, context) =>
+        {
+            IpCidrRuleValidationResult res = IpCidrRuleEvaluator.ValidateRules(rules, "ユーザー");
+            if (!res.IsValid)
+            {
+                foreach (string error in res.Errors)
+                {
+                    context.AddFailure(nameof(FtpUserUpsertRequest.IpAccessRules), error);
+                }
+            }
+        });
+
+        RuleFor(x => x.AccessSchedule).Custom((schedule, context) =>
+        {
+            AccessScheduleValidationResult res = AccessScheduleEvaluator.ValidateSchedule(schedule);
+            if (!res.IsValid)
+            {
+                foreach (string error in res.Errors)
+                {
+                    context.AddFailure(nameof(FtpUserUpsertRequest.AccessSchedule), error);
+                }
+            }
+        });
+    }
+}
+
+/// <summary>
+/// [FtpGroupUpsertValidator] FTP グループ作成・更新リクエスト（FtpGroupUpsertRequest）の入力検証を行うバリデーターです。
+/// </summary>
+public sealed class FtpGroupUpsertValidator : AbstractValidator<FtpGroupUpsertRequest>
+{
+    /// <summary>
+    /// [FtpGroupUpsertValidator] グループ名・説明・同時接続上限・IP CIDR ルール・接続許可時間帯の検証ルールを構成します。
+    /// </summary>
+    public FtpGroupUpsertValidator()
+    {
+        RuleFor(x => x.Name)
+            .Must(v => !string.IsNullOrWhiteSpace(v))
+            .WithMessage("グループ名を入力してください。")
+            .Must(v => !InputSanitizer.ContainsControlCharacters(v))
+            .WithMessage("グループ名に使用できない制御文字が含まれています。")
+            .Must(v => InputSanitizer.TrimText(v).Length <= 128)
+            .WithMessage("グループ名は 128 文字以内で入力してください。");
+
+        RuleFor(x => x.Description)
+            .Must(v => string.IsNullOrWhiteSpace(v) || !InputSanitizer.ContainsControlCharacters(v))
+            .WithMessage("説明に使用できない制御文字が含まれています。")
+            .Must(v => string.IsNullOrWhiteSpace(v) || v.Trim().Length <= 512)
+            .WithMessage("説明は 512 文字以内で入力してください。");
+
+        RuleFor(x => x.MaxConcurrentConnections)
+            .Must(v => !v.HasValue || v.Value is >= 0 and <= 10_000)
+            .WithMessage("グループの同時接続上限は 0(無制限)〜10000 の範囲で指定してください。");
+
+        RuleFor(x => x.IpAccessRules).Custom((rules, context) =>
+        {
+            IpCidrRuleValidationResult res = IpCidrRuleEvaluator.ValidateRules(rules, "グループ");
+            if (!res.IsValid)
+            {
+                foreach (string error in res.Errors)
+                {
+                    context.AddFailure(nameof(FtpGroupUpsertRequest.IpAccessRules), error);
+                }
+            }
+        });
+
+        RuleFor(x => x.AccessSchedule).Custom((schedule, context) =>
+        {
+            AccessScheduleValidationResult res = AccessScheduleEvaluator.ValidateSchedule(schedule);
+            if (!res.IsValid)
+            {
+                foreach (string error in res.Errors)
+                {
+                    context.AddFailure(nameof(FtpGroupUpsertRequest.AccessSchedule), error);
+                }
+            }
+        });
     }
 }
 
@@ -537,6 +619,30 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x)
             .Must(x => !(x.SftpRequirePublicKey == true && x.SftpAllowPublicKeyAuth == false))
             .WithMessage("公開鍵認証を必須にする場合は、公開鍵認証を有効にしてください。");
+
+        RuleFor(x => x.ServerIpAccessRules).Custom((rules, context) =>
+        {
+            IpCidrRuleValidationResult res = IpCidrRuleEvaluator.ValidateRules(rules, "サーバー全体");
+            if (!res.IsValid)
+            {
+                foreach (string error in res.Errors)
+                {
+                    context.AddFailure(nameof(ServerSettingsUpdateRequest.ServerIpAccessRules), error);
+                }
+            }
+        });
+
+        RuleFor(x => x.AccountExpiryWarningDays).Custom((days, context) =>
+        {
+            if (!AccountExpirySettingsHelper.ValidateWarningDays(days, out string? error) && !string.IsNullOrEmpty(error))
+            {
+                context.AddFailure(nameof(ServerSettingsUpdateRequest.AccountExpiryWarningDays), error);
+            }
+        });
+
+        RuleFor(x => x.AccountExpiryCheckIntervalMinutes)
+            .Must(v => !v.HasValue || v.Value is >= AccountExpirySettingsHelper.MinCheckIntervalMinutes and <= AccountExpirySettingsHelper.MaxCheckIntervalMinutes)
+            .WithMessage($"有効期限チェック間隔は {AccountExpirySettingsHelper.MinCheckIntervalMinutes}〜{AccountExpirySettingsHelper.MaxCheckIntervalMinutes} 分の範囲で指定してください。");
     }
 }
 
