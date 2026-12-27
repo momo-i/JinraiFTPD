@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード・システム状態・トラフィック統計・テレメトリ WebSocket・セッション/転送制御エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-27
 // ============================================================================
 using System.Net;
 using System.Net.NetworkInformation;
@@ -278,13 +278,15 @@ public static partial class ManagementResourceEndpoints
                     UserDownloadedBytes: dlTotal,
                     UserUploadedBytes: ulTotal,
                     UserLevel: userLevel,
-                    GroupNames: groupNames));
+                    GroupNames: groupNames,
+                    Protocol: string.IsNullOrWhiteSpace(sess.Protocol) ? "FTPS" : sess.Protocol));
             }
 
             var portParts = new List<string>();
             if (cfg.ExplicitFtpsEnabled) portParts.Add($"{cfg.ExplicitFtpsPort ?? cfg.FtpPort} (Explicit FTPS)");
             if (cfg.ImplicitFtpsEnabled) portParts.Add($"{cfg.ImplicitFtpsPort} (Implicit FTPS)");
             if (cfg.PlainFtpEnabled ?? cfg.AllowPlaintextFtp) portParts.Add($"{cfg.PlainFtpPort} (Plain FTP)");
+            if (cfg.SftpEnabled == true) portParts.Add($"{cfg.SftpPort ?? 2222} (SFTP)");
 
             ServerBindConfiguration bindCfg = ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
                 cfg.BindIpFamily,

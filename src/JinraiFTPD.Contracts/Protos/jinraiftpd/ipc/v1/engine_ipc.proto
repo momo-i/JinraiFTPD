@@ -15,25 +15,30 @@ service EngineControlService {
 
   // Session & Authentication
   rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
+  rpc AuthenticatePublicKey(AuthenticatePublicKeyRequest) returns (AuthenticateResponse);
   rpc ValidateSession(ValidateSessionRequest) returns (ValidateSessionResponse);
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
 
   // VFS Metadata Operations
   rpc AuthorizePath(AuthorizePathRequest) returns (AuthorizePathResponse);
   rpc GetEntry(GetEntryRequest) returns (GetEntryResponse);
+  rpc Stat(StatRequest) returns (StatResponse);
   rpc ListDirectory(ListDirectoryRequest) returns (stream ListDirectoryResponse);
   rpc CreateDirectory(CreateDirectoryRequest) returns (CreateDirectoryResponse);
   rpc DeleteEntry(DeleteEntryRequest) returns (DeleteEntryResponse);
+  rpc RemoveDirectory(RemoveDirectoryRequest) returns (RemoveDirectoryResponse);
   rpc MoveEntry(MoveEntryRequest) returns (MoveEntryResponse);
 
   // Download Lifecycle (RETR)
   rpc OpenRead(OpenReadRequest) returns (OpenReadResponse);
   rpc ReadFile(ReadFileRequest) returns (stream ReadFileResponse);
+  rpc ReadAt(ReadAtRequest) returns (ReadAtResponse);
   rpc CloseRead(CloseReadRequest) returns (CloseReadResponse);
 
   // Upload Lifecycle (STOR / APPE / STOU)
   rpc OpenWrite(OpenWriteRequest) returns (OpenWriteResponse);
   rpc WriteFile(stream WriteFileRequest) returns (WriteFileResponse);
+  rpc WriteAt(WriteAtRequest) returns (WriteAtResponse);
   rpc CommitWrite(CommitWriteRequest) returns (CommitWriteResponse);
   rpc AbortWrite(AbortWriteRequest) returns (AbortWriteResponse);
 
@@ -94,6 +99,19 @@ message RuntimeLimits {
   repeated string resolved_bind_ips = 50;
   bool maintenance_mode = 51;
   string maintenance_reason = 52;
+  bool sftp_enabled = 53;
+  uint32 sftp_port = 54;
+  bool sftp_allow_password_auth = 55;
+  bool sftp_allow_public_key_auth = 56;
+  bool sftp_require_public_key = 57;
+  string sftp_banner = 58;
+  repeated SshHostKeyData ssh_host_keys = 59;
+}
+
+message SshHostKeyData {
+  string algorithm = 1;
+  string private_key_pem = 2;
+  string fingerprint_sha256 = 3;
 }
 
 message RegisterEngineRequest {
@@ -162,6 +180,7 @@ message SessionCommandEvent {
   string arg_redacted = 5;
   string client_type = 6;
   string current_virtual_cwd = 7;
+  string protocol = 8;
 }
 
 message HostCommandEvent {
@@ -203,6 +222,17 @@ message AuthenticateRequest {
   uint32 client_port = 5;
   bool is_tls = 6;
   string protocol = 7;
+}
+
+message AuthenticatePublicKeyRequest {
+  string engine_id = 1;
+  string username = 2;
+  bytes public_key_blob = 3;
+  string algorithm = 4;
+  string client_ip = 5;
+  uint32 client_port = 6;
+  string session_id = 7;
+  string protocol = 8;
 }
 
 message AuthenticateResponse {
@@ -261,6 +291,18 @@ message GetEntryResponse {
   VfsEntry entry = 2;
 }
 
+message StatRequest {
+  string engine_id = 1;
+  string session_token = 2;
+  string current_virtual_cwd = 3;
+  string target_path = 4;
+}
+
+message StatResponse {
+  OperationStatus status = 1;
+  VfsEntry entry = 2;
+}
+
 message ListDirectoryRequest {
   string engine_id = 1;
   string session_token = 2;
@@ -296,6 +338,17 @@ message DeleteEntryRequest {
 }
 
 message DeleteEntryResponse {
+  OperationStatus status = 1;
+}
+
+message RemoveDirectoryRequest {
+  string engine_id = 1;
+  string session_token = 2;
+  string current_virtual_cwd = 3;
+  string target_path = 4;
+}
+
+message RemoveDirectoryResponse {
   OperationStatus status = 1;
 }
 
@@ -343,6 +396,21 @@ message ReadFileResponse {
   bool is_eof = 4;
 }
 
+message ReadAtRequest {
+  string engine_id = 1;
+  string read_handle = 2;
+  int64 offset = 3;
+  uint32 length = 4;
+  string session_token = 5;
+}
+
+message ReadAtResponse {
+  OperationStatus status = 1;
+  bytes data = 2;
+  int64 offset = 3;
+  bool is_eof = 4;
+}
+
 message CloseReadRequest {
   string engine_id = 1;
   string read_handle = 2;
@@ -363,6 +431,7 @@ message OpenWriteRequest {
   string target_path = 5;
   WriteMode mode = 6;
   int64 resume_offset = 7;
+  bool require_existing = 8;
 }
 
 message OpenWriteResponse {
@@ -383,6 +452,20 @@ message WriteFileRequest {
 message WriteFileResponse {
   OperationStatus status = 1;
   int64 bytes_written = 2;
+}
+
+message WriteAtRequest {
+  string engine_id = 1;
+  string write_handle = 2;
+  int64 offset = 3;
+  bytes data = 4;
+  string session_token = 5;
+}
+
+message WriteAtResponse {
+  OperationStatus status = 1;
+  int64 bytes_written = 2;
+  int64 current_size_bytes = 3;
 }
 
 message CommitWriteRequest {

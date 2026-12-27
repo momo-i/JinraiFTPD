@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Reflection;
@@ -81,7 +81,8 @@ public sealed class BackupRestoreService(
     IServerSettingsRuntimeNotifier? settingsNotifier = null,
     AcmeCertificateOrchestrator? certOrchestrator = null,
     INotificationService? notificationService = null,
-    IIpBlockService? ipBlockService = null)
+    IIpBlockService? ipBlockService = null,
+    SshHostKeyService? sshHostKeyService = null)
 {
     /// <summary>自動バックアップ設定の DB 設定キー。</summary>
     public const string AutoBackupSettingsKey = "backup.auto.settings";
@@ -317,6 +318,16 @@ public sealed class BackupRestoreService(
             {
                 notices.Add("TLS 証明書をリストアしました。");
             }
+
+            if (sshHostKeyService is not null)
+            {
+                await sshHostKeyService.RefreshCacheAsync(ct);
+            }
+
+            if (settingsNotifier is not null)
+            {
+                await settingsNotifier.NotifySshHostKeysUpdatedAsync(ct);
+            }
         }
 
         if (restoreFtpUsers)
@@ -415,6 +426,7 @@ public sealed class BackupRestoreService(
 
             if (selected.Contains(BackupCategoryIds.FtpUsersAndGroups, StringComparer.Ordinal) && payload.FtpUsersAndGroups is not null)
             {
+                await db.FtpUserSshKeys.ExecuteDeleteAsync(ct);
                 await db.FtpUserGroups.ExecuteDeleteAsync(ct);
                 await db.FtpUsers.ExecuteDeleteAsync(ct);
                 await db.FtpGroups.ExecuteDeleteAsync(ct);
@@ -474,6 +486,28 @@ public sealed class BackupRestoreService(
                             GroupId = ug.GroupId,
                             AssignedAt = ug.AssignedAt,
                         });
+                    }
+                }
+
+                if (payload.FtpUsersAndGroups.SshKeys is { Count: > 0 } sshKeys)
+                {
+                    foreach (BackupFtpUserSshKeyRecord sk in sshKeys)
+                    {
+                        if (validUserIds.Contains(sk.FtpUserId))
+                        {
+                            db.FtpUserSshKeys.Add(new FtpUserSshKeyEntity
+                            {
+                                Id = sk.Id,
+                                FtpUserId = sk.FtpUserId,
+                                Label = sk.Label,
+                                Algorithm = sk.Algorithm,
+                                PublicKeyOpenSsh = sk.PublicKeyOpenSsh,
+                                PublicKeyBlobBase64 = sk.PublicKeyBlobBase64,
+                                FingerprintSha256 = sk.FingerprintSha256,
+                                CreatedAtUtc = sk.CreatedAtUtc,
+                                LastUsedAtUtc = sk.LastUsedAtUtc,
+                            });
+                        }
                     }
                 }
             }
@@ -543,6 +577,7 @@ public sealed class BackupRestoreService(
 
             if (selected.Contains(BackupCategoryIds.TlsCertificates, StringComparer.Ordinal) && payload.TlsCertificates is not null)
             {
+                await db.SshHostKeys.ExecuteDeleteAsync(ct);
                 await db.Certificates.ExecuteDeleteAsync(ct);
                 await db.AcmeWizardDrafts.ExecuteDeleteAsync(ct);
                 await db.Settings.Where(s => s.Key == ActiveCertificatesKey || s.Key == ZeroSslLastEabKey).ExecuteDeleteAsync(ct);
@@ -621,6 +656,26 @@ public sealed class BackupRestoreService(
                         Generation = 1,
                         RequiresRestart = false,
                     });
+                }
+
+                if (payload.TlsCertificates.SshHostKeys is { Count: > 0 } hostKeys)
+                {
+                    foreach (BackupSshHostKeyRecord hk in hostKeys)
+                    {
+                        db.SshHostKeys.Add(new SshHostKeyEntity
+                        {
+                            Id = hk.Id,
+                            Algorithm = hk.Algorithm,
+                            PublicKeyOpenSsh = hk.PublicKeyOpenSsh,
+                            FingerprintSha256 = hk.FingerprintSha256,
+                            EncryptedPrivateKeyPem = string.IsNullOrEmpty(hk.PrivateKeyPemPlain)
+                                ? string.Empty
+                                : secretProtector.Protect(hk.PrivateKeyPemPlain),
+                            IsActive = hk.IsActive,
+                            CreatedAtUtc = hk.CreatedAtUtc,
+                            UpdatedAtUtc = hk.UpdatedAtUtc,
+                        });
+                    }
                 }
             }
 
@@ -886,6 +941,7 @@ public sealed class BackupRestoreService(
             List<FtpUserEntity> users = await db.FtpUsers.AsNoTracking().OrderBy(u => u.Username).ToListAsync(ct);
             List<FtpGroupEntity> groups = await db.FtpGroups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
             List<FtpUserGroupEntity> userGroups = await db.FtpUserGroups.AsNoTracking().ToListAsync(ct);
+            List<FtpUserSshKeyEntity> sshKeys = await db.FtpUserSshKeys.AsNoTracking().OrderBy(k => k.CreatedAtUtc).ToListAsync(ct);
             ftpUsers = new BackupFtpUsersSection(
                 Users: users.Select(u => new BackupFtpUserRecord(
                     u.Id, u.Username, u.PasswordHash, u.IsEnabled, u.HomeVirtualPath,
@@ -895,7 +951,10 @@ public sealed class BackupRestoreService(
                     u.AllowedIpPatterns, u.Memo, u.FailedLoginCount, u.IsLocked, u.LockedUntil,
                     u.LastFailedLoginAt, u.CreatedAt, u.UpdatedAt)).ToArray(),
                 Groups: groups.Select(g => new BackupFtpGroupRecord(g.Id, g.Name, g.Description, g.IsEnabled)).ToArray(),
-                UserGroups: userGroups.Select(ug => new BackupFtpUserGroupRecord(ug.UserId, ug.GroupId, ug.AssignedAt)).ToArray());
+                UserGroups: userGroups.Select(ug => new BackupFtpUserGroupRecord(ug.UserId, ug.GroupId, ug.AssignedAt)).ToArray(),
+                SshKeys: sshKeys.Select(k => new BackupFtpUserSshKeyRecord(
+                    k.Id, k.FtpUserId, k.Label, k.Algorithm, k.PublicKeyOpenSsh,
+                    k.PublicKeyBlobBase64, k.FingerprintSha256, k.CreatedAtUtc, k.LastUsedAtUtc)).ToArray());
         }
 
         BackupVfsAclSection? vfsAcl = null;
@@ -923,6 +982,7 @@ public sealed class BackupRestoreService(
             List<AcmeWizardDraftEntity> drafts = await db.AcmeWizardDrafts.AsNoTracking().ToListAsync(ct);
             SettingEntity? activeCertSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ActiveCertificatesKey, ct);
             SettingEntity? lastEabSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ZeroSslLastEabKey, ct);
+            List<SshHostKeyEntity> hostKeys = await db.SshHostKeys.AsNoTracking().OrderBy(k => k.CreatedAtUtc).ToListAsync(ct);
 
             tlsCerts = new BackupTlsCertificatesSection(
                 Certificates: certs.Select(c => new BackupCertificateRecord(
@@ -936,7 +996,10 @@ public sealed class BackupRestoreService(
                     d.Id, d.CurrentStep, d.WizardPayloadJson, SafeUnprotect(d.ProtectedEabKid),
                     SafeUnprotect(d.ProtectedEabHmacKey), d.PendingCertificateId, SafeUnprotect(d.PendingChallengeJson), d.UpdatedAtUtc)).ToArray(),
                 ActiveCertificatesJson: activeCertSetting?.Value,
-                ZeroSslLastEabPlain: SafeUnprotect(lastEabSetting?.Value));
+                ZeroSslLastEabPlain: SafeUnprotect(lastEabSetting?.Value),
+                SshHostKeys: hostKeys.Select(k => new BackupSshHostKeyRecord(
+                    k.Id, k.Algorithm, k.PublicKeyOpenSsh, k.FingerprintSha256,
+                    SafeUnprotect(k.EncryptedPrivateKeyPem), k.IsActive, k.CreatedAtUtc, k.UpdatedAtUtc)).ToArray());
         }
 
         BackupAdminAccountsSection? adminAccounts = null;
@@ -1224,11 +1287,13 @@ public sealed class BackupRestoreService(
         {
             int uc = doc.FtpUsersAndGroups.Users.Count;
             int gc = doc.FtpUsersAndGroups.Groups.Count;
+            int kc = doc.FtpUsersAndGroups.SshKeys?.Count ?? 0;
+            string sshDesc = kc > 0 ? $" / SSH 公開鍵: {kc} 件" : string.Empty;
             list.Add(new BackupCategorySummaryDto(
                 BackupCategoryIds.FtpUsersAndGroups,
                 BackupCategoryIds.GetDisplayName(BackupCategoryIds.FtpUsersAndGroups),
-                $"FTPユーザー: {uc} 件 / グループ: {gc} 件",
-                uc + gc));
+                $"FTPユーザー: {uc} 件 / グループ: {gc} 件{sshDesc}",
+                uc + gc + kc));
         }
         if (doc.VfsAndAcl is not null)
         {
@@ -1243,11 +1308,13 @@ public sealed class BackupRestoreService(
         if (doc.TlsCertificates is not null)
         {
             int cc = doc.TlsCertificates.Certificates.Count;
+            int hkc = doc.TlsCertificates.SshHostKeys?.Count ?? 0;
+            string hkDesc = hkc > 0 ? $" / SSH ホスト鍵: {hkc} 件" : string.Empty;
             list.Add(new BackupCategorySummaryDto(
                 BackupCategoryIds.TlsCertificates,
                 BackupCategoryIds.GetDisplayName(BackupCategoryIds.TlsCertificates),
-                $"TLS 証明書: {cc} 件",
-                cc));
+                $"TLS 証明書: {cc} 件{hkDesc}",
+                cc + hkc));
         }
         if (doc.AdminAccounts is not null)
         {
@@ -1301,7 +1368,19 @@ public sealed class BackupRestoreService(
     private sealed record BackupFtpUsersSection(
         IReadOnlyList<BackupFtpUserRecord> Users,
         IReadOnlyList<BackupFtpGroupRecord> Groups,
-        IReadOnlyList<BackupFtpUserGroupRecord> UserGroups);
+        IReadOnlyList<BackupFtpUserGroupRecord> UserGroups,
+        IReadOnlyList<BackupFtpUserSshKeyRecord>? SshKeys = null);
+
+    private sealed record BackupFtpUserSshKeyRecord(
+        Guid Id,
+        Guid FtpUserId,
+        string Label,
+        string Algorithm,
+        string PublicKeyOpenSsh,
+        string PublicKeyBlobBase64,
+        string FingerprintSha256,
+        DateTimeOffset CreatedAtUtc,
+        DateTimeOffset? LastUsedAtUtc);
 
     private sealed record BackupFtpUserRecord(
         Guid Id,
@@ -1387,7 +1466,18 @@ public sealed class BackupRestoreService(
         IReadOnlyList<BackupCertificateRecord> Certificates,
         IReadOnlyList<BackupAcmeDraftRecord> Drafts,
         string? ActiveCertificatesJson,
-        string? ZeroSslLastEabPlain);
+        string? ZeroSslLastEabPlain,
+        IReadOnlyList<BackupSshHostKeyRecord>? SshHostKeys = null);
+
+    private sealed record BackupSshHostKeyRecord(
+        Guid Id,
+        string Algorithm,
+        string PublicKeyOpenSsh,
+        string FingerprintSha256,
+        string PrivateKeyPemPlain,
+        bool IsActive,
+        DateTimeOffset CreatedAtUtc,
+        DateTimeOffset UpdatedAtUtc);
 
     private sealed record BackupCertificateRecord(
         Guid Id,

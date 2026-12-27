@@ -3,7 +3,7 @@
 // 機能概要   : エンジンのランタイム設定スナップショット保持および更新通知を行うストア。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using JinraiFTPD.Application.Settings;
@@ -17,10 +17,13 @@ namespace JinraiFTPD.Engine.Ipc;
 /// ホスト内の最新ランタイム設定を保持し、変更時に接続中エンジンへ設定更新を通知するストアです。
 /// </summary>
 /// <param name="eventHub">設定変更通知の配信先となるイベントハブ。</param>
+/// <param name="sshHostKeyProvider">アクティブ SSH ホスト鍵のランタイム供給プロバイダ（任意）。</param>
 /// <remarks>
 /// 注意点：スナップショットの読み書きは Volatile 操作によりスレッドセーフに行われます。
 /// </remarks>
-public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServerSettingsRuntimeNotifier, IMaintenanceStateNotifier
+public sealed class EngineRuntimeSettingsStore(
+    EngineEventHub eventHub,
+    ISshHostKeyRuntimeProvider? sshHostKeyProvider = null) : IServerSettingsRuntimeNotifier, IMaintenanceStateNotifier
 {
     private ServerSettingsRuntimeSnapshot _current = ServerSettingsRuntimeSnapshot.CreateDefault();
     private volatile bool _maintenanceMode;
@@ -62,7 +65,7 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
     public RuntimeLimits BuildRuntimeLimits(EngineIpcOptions options)
     {
         RuntimeLimits limits = ToRuntimeLimits(Volatile.Read(ref _current), options);
-        ApplyMaintenanceFlags(limits);
+        ApplyRuntimeExtras(limits);
         return limits;
     }
 
@@ -78,7 +81,7 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
         _maintenanceMode = enabled;
         Volatile.Write(ref _maintenanceReason, enabled && !string.IsNullOrWhiteSpace(reason) ? reason.Trim() : null);
         RuntimeLimits limits = ToRuntimeLimits(Volatile.Read(ref _current), new EngineIpcOptions());
-        ApplyMaintenanceFlags(limits);
+        ApplyRuntimeExtras(limits);
         await eventHub.PublishConfigUpdatedAsync(ActiveGeneration, limits, ct);
     }
 
@@ -95,14 +98,42 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
     {
         Volatile.Write(ref _current, snapshot);
         RuntimeLimits limits = ToRuntimeLimits(snapshot, new EngineIpcOptions());
-        ApplyMaintenanceFlags(limits);
+        ApplyRuntimeExtras(limits);
         await eventHub.PublishConfigUpdatedAsync((ulong)Math.Max(1, snapshot.Generation), limits, ct);
     }
 
-    private void ApplyMaintenanceFlags(RuntimeLimits limits)
+    /// <summary>
+    /// [NotifySshHostKeysUpdatedAsync] SSH ホスト鍵の更新後に最新のホスト鍵一覧を含む RuntimeLimits をエンジンへ再配信します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>非同期通知タスク。</returns>
+    public async Task NotifySshHostKeysUpdatedAsync(CancellationToken ct = default)
+    {
+        ServerSettingsRuntimeSnapshot snapshot = Volatile.Read(ref _current);
+        RuntimeLimits limits = ToRuntimeLimits(snapshot, new EngineIpcOptions());
+        ApplyRuntimeExtras(limits);
+        await eventHub.PublishConfigUpdatedAsync(ActiveGeneration, limits, ct);
+    }
+
+    /// <summary>
+    /// [ApplyRuntimeExtras] メンテナンスフラグおよびアクティブ SSH ホスト鍵一覧を RuntimeLimits へ反映します。
+    /// </summary>
+    private void ApplyRuntimeExtras(RuntimeLimits limits)
     {
         limits.MaintenanceMode = _maintenanceMode;
         limits.MaintenanceReason = Volatile.Read(ref _maintenanceReason) ?? string.Empty;
+        if (sshHostKeyProvider is not null)
+        {
+            foreach (SshHostKeyRuntimeEntry key in sshHostKeyProvider.GetActiveHostKeys())
+            {
+                limits.SshHostKeys.Add(new SshHostKeyData
+                {
+                    Algorithm = key.Algorithm,
+                    PrivateKeyPem = key.PrivateKeyPem,
+                    FingerprintSha256 = key.FingerprintSha256,
+                });
+            }
+        }
     }
 
     /// <summary>
@@ -176,6 +207,12 @@ public sealed class EngineRuntimeSettingsStore(EngineEventHub eventHub) : IServe
             Ipv4CustomAddress = bindCfg.Ipv4CustomAddress ?? string.Empty,
             Ipv6BindMode = bindCfg.Ipv6BindMode,
             Ipv6CustomAddress = bindCfg.Ipv6CustomAddress ?? string.Empty,
+            SftpEnabled = snapshot.SftpEnabled,
+            SftpPort = (uint)Math.Clamp(snapshot.SftpPort, 1, 65_535),
+            SftpAllowPasswordAuth = snapshot.SftpAllowPasswordAuth,
+            SftpAllowPublicKeyAuth = snapshot.SftpAllowPublicKeyAuth,
+            SftpRequirePublicKey = snapshot.SftpRequirePublicKey,
+            SftpBanner = snapshot.SftpBanner ?? string.Empty,
         };
 
         limits.AdditionalServerIps.AddRange(snapshot.AdditionalServerIps);

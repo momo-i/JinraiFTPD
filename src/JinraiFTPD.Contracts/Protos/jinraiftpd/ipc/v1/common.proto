@@ -48,6 +48,7 @@ enum WriteMode {
   WRITE_MODE_OVERWRITE = 2;  // STOR
   WRITE_MODE_APPEND = 3;     // APPE
   WRITE_MODE_RESUME = 4;     // REST + STOR
+  WRITE_MODE_PARTIAL_WRITE = 5; // SFTP arbitrary offset write
 }
 
 enum PathOperation {

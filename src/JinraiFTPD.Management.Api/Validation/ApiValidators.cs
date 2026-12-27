@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Net;
@@ -490,6 +490,53 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.AutoIpBlockWhitelist)
             .Must(list => list is null || list.All(IpAddressCidrHelper.IsValidIpOrCidrEntry))
             .WithMessage("自動 IP ブロックのホワイトリストに無効な IP アドレスまたは CIDR 表記が含まれています。");
+
+        RuleFor(x => x.SftpPort)
+            .Must(p => !p.HasValue || p.Value is >= 1 and <= 65_535)
+            .WithMessage("SFTP ポートは 1〜65535 の範囲で指定してください。");
+
+        RuleFor(x => x.SftpBanner)
+            .Must(v => v is null || (!InputSanitizer.ContainsControlCharacters(v) && v.Trim().Length <= 256))
+            .WithMessage("SFTP バナーは制御文字を含めず 256 文字以内で指定してください。");
+
+        RuleFor(x => x)
+            .Must(x =>
+            {
+                if (x.SftpEnabled != true)
+                {
+                    return true;
+                }
+
+                int sftpPort = x.SftpPort ?? 2222;
+                int explicitPort = x.ExplicitFtpsPort ?? x.FtpPort;
+                int effectiveMgmtPort = x.ManagementPort ?? x.ManagementHttpsPort;
+                bool plainEnabled = x.PlainFtpEnabled ?? x.AllowPlaintextFtp;
+
+                if (sftpPort == effectiveMgmtPort) return false;
+                if (x.ExplicitFtpsEnabled && sftpPort == explicitPort) return false;
+                if (x.ImplicitFtpsEnabled && sftpPort == x.ImplicitFtpsPort) return false;
+                if (plainEnabled && sftpPort == x.PlainFtpPort) return false;
+                return true;
+            })
+            .WithMessage("SFTP ポートが有効な他の待受ポート(Explicit FTPS / Implicit FTPS / 平文 FTP / 管理画面 HTTPS)と重複しています。");
+
+        RuleFor(x => x)
+            .Must(x =>
+            {
+                if (x.SftpEnabled != true)
+                {
+                    return true;
+                }
+
+                bool allowPw = x.SftpAllowPasswordAuth ?? true;
+                bool allowKey = x.SftpAllowPublicKeyAuth ?? true;
+                return allowPw || allowKey;
+            })
+            .WithMessage("SFTP を有効にする場合は、パスワード認証または公開鍵認証の少なくとも一方を有効にしてください。");
+
+        RuleFor(x => x)
+            .Must(x => !(x.SftpRequirePublicKey == true && x.SftpAllowPublicKeyAuth == false))
+            .WithMessage("公開鍵認証を必須にする場合は、公開鍵認証を有効にしてください。");
     }
 }
 

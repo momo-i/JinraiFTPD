@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using FluentValidation;
@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using JinraiFTPD.Application.Auditing;
+using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core.Maintenance;
 using JinraiFTPD.Core.Notifications;
@@ -53,6 +54,8 @@ public static class ManagementApiExtensions
         services.AddSingleton<AccountLockoutPolicyService>();
         services.AddSingleton<ManagementSessionService>();
         services.AddSingleton<CertificateSecretProtector>();
+        services.TryAddSingleton<SshHostKeyService>();
+        services.TryAddSingleton<ISshHostKeyRuntimeProvider>(sp => sp.GetRequiredService<SshHostKeyService>());
         services.AddSingleton<AcmeChallengeStore>();
         services.TryAddSingleton<ManagementCertificateHolder>();
         services.AddSingleton<TlsCertificateRuntimeService>();

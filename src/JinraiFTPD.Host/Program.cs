@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Net;
@@ -527,6 +527,16 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         {
             telemetrySvc.AppendLog(JinraiFtpdLogLevel.Fatal, "DB", $"Database initialization failed: {ex.Message}");
             throw;
+        }
+
+        try
+        {
+            SshHostKeyService sshHostKeys = scope.ServiceProvider.GetRequiredService<SshHostKeyService>();
+            await sshHostKeys.EnsureActiveHostKeyAsync();
+        }
+        catch (Exception ex)
+        {
+            telemetrySvc.AppendLog(JinraiFtpdLogLevel.Warn, "SFTP", $"SSH ホスト鍵の初期化に失敗しました: {ex.Message}");
         }
 
         var settingRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "ftp.settings");

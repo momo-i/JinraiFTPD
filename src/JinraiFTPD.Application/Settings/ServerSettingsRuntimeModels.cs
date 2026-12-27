@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定のランタイムスナップショットおよび更新通知インターフェースを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-27
 // ============================================================================
 
 namespace JinraiFTPD.Application.Settings;
@@ -68,7 +68,13 @@ public sealed record ServerSettingsRuntimeSnapshot(
     string? Ipv4CustomAddress = null,
     string Ipv6BindMode = "All",
     string? Ipv6CustomAddress = null,
-    bool LogCompressArchive = true)
+    bool LogCompressArchive = true,
+    bool SftpEnabled = false,
+    int SftpPort = 2222,
+    bool SftpAllowPasswordAuth = true,
+    bool SftpAllowPublicKeyAuth = true,
+    bool SftpRequirePublicKey = false,
+    string SftpBanner = "")
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
@@ -135,7 +141,13 @@ public sealed record ServerSettingsRuntimeSnapshot(
         Ipv4CustomAddress: null,
         Ipv6BindMode: "All",
         Ipv6CustomAddress: null,
-        LogCompressArchive: true);
+        LogCompressArchive: true,
+        SftpEnabled: false,
+        SftpPort: 2222,
+        SftpAllowPasswordAuth: true,
+        SftpAllowPublicKeyAuth: true,
+        SftpRequirePublicKey: false,
+        SftpBanner: string.Empty);
 }
 
 /// <summary>
@@ -162,5 +174,42 @@ public interface IServerSettingsRuntimeNotifier
     /// 注意点：特になし。
     /// </remarks>
     Task NotifySettingsUpdatedAsync(ServerSettingsRuntimeSnapshot snapshot, CancellationToken ct = default);
+
+    /// <summary>
+    /// [NotifySshHostKeysUpdatedAsync] SSH ホスト鍵のローテーションやリストア後に最新の鍵一覧をエンジンへ再配信します。
+    /// </summary>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>非同期通知処理を表すタスク。</returns>
+    Task NotifySshHostKeysUpdatedAsync(CancellationToken ct = default) => Task.CompletedTask;
+}
+
+/// <summary>
+/// [SshHostKeyRuntimeEntry] Rust エンジンへ IPC 経由で配布するアクティブ SSH ホスト鍵 1 件分のランタイム情報です。
+/// </summary>
+/// <param name="Algorithm">SSH ホスト鍵アルゴリズム（例: <c>ecdsa-sha2-nistp256</c> / <c>ssh-ed25519</c>）。</param>
+/// <param name="PrivateKeyPem">復号済み PKCS#8 PEM 秘密鍵（ログ・API 応答への出力厳禁）。</param>
+/// <param name="FingerprintSha256">OpenSSH 標準の <c>SHA256:...</c> フィンガープリント。</param>
+public sealed record SshHostKeyRuntimeEntry(
+    string Algorithm,
+    string PrivateKeyPem,
+    string FingerprintSha256);
+
+/// <summary>
+/// [ISshHostKeyRuntimeProvider] IPC 設定同期時にアクティブ SSH ホスト鍵を供給するためのインターフェースです。
+/// </summary>
+public interface ISshHostKeyRuntimeProvider
+{
+    /// <summary>
+    /// [GetActiveHostKeys] キャッシュ済みのアクティブ SSH ホスト鍵一覧を同期取得します。
+    /// </summary>
+    /// <returns>アクティブ SSH ホスト鍵の読み取り専用リスト。</returns>
+    IReadOnlyList<SshHostKeyRuntimeEntry> GetActiveHostKeys();
+
+    /// <summary>
+    /// [RefreshCacheAsync] DB 上のアクティブ SSH ホスト鍵を再読み込みしてメモリキャッシュを更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>非同期更新処理を表すタスク。</returns>
+    Task RefreshCacheAsync(CancellationToken ct = default);
 }
 

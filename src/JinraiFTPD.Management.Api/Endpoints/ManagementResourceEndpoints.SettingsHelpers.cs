@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定 JSON の正規化・抽出・ランタイムスナップショット構築ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-27
 // ============================================================================
 using System.Net;
 using System.Text.Json;
@@ -241,7 +241,13 @@ public static partial class ManagementResourceEndpoints
         AutoIpBlockMonitorFtp: true,
         AutoIpBlockMonitorManagement: true,
         AutoIpBlockWhitelist: IpAddressCidrHelper.DefaultWhitelist,
-        LogCompressArchive: true);
+        LogCompressArchive: true,
+        SftpEnabled: false,
+        SftpPort: 2222,
+        SftpAllowPasswordAuth: true,
+        SftpAllowPublicKeyAuth: true,
+        SftpRequirePublicKey: false,
+        SftpBanner: string.Empty);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -356,6 +362,12 @@ public static partial class ManagementResourceEndpoints
             AutoIpBlockMonitorFtp = req.AutoIpBlockMonitorFtp ?? true,
             AutoIpBlockMonitorManagement = req.AutoIpBlockMonitorManagement ?? true,
             AutoIpBlockWhitelist = IpAddressCidrHelper.NormalizeWhitelistEntries(req.AutoIpBlockWhitelist),
+            SftpEnabled = req.SftpEnabled ?? false,
+            SftpPort = req.SftpPort is >= 1 and <= 65_535 ? req.SftpPort.Value : 2222,
+            SftpAllowPasswordAuth = req.SftpAllowPasswordAuth ?? true,
+            SftpAllowPublicKeyAuth = req.SftpAllowPublicKeyAuth ?? true,
+            SftpRequirePublicKey = req.SftpRequirePublicKey ?? false,
+            SftpBanner = string.IsNullOrWhiteSpace(req.SftpBanner) ? string.Empty : req.SftpBanner.Trim(),
         };
     }
 
@@ -471,7 +483,13 @@ public static partial class ManagementResourceEndpoints
             AutoIpBlockMonitorFtp: req.AutoIpBlockMonitorFtp ?? true,
             AutoIpBlockMonitorManagement: req.AutoIpBlockMonitorManagement ?? true,
             AutoIpBlockWhitelist: req.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist,
-            LogCompressArchive: req.LogCompressArchive ?? true);
+            LogCompressArchive: req.LogCompressArchive ?? true,
+            SftpEnabled: req.SftpEnabled ?? false,
+            SftpPort: req.SftpPort ?? 2222,
+            SftpAllowPasswordAuth: req.SftpAllowPasswordAuth ?? true,
+            SftpAllowPublicKeyAuth: req.SftpAllowPublicKeyAuth ?? true,
+            SftpRequirePublicKey: req.SftpRequirePublicKey ?? false,
+            SftpBanner: req.SftpBanner ?? string.Empty);
     }
 
     /// <summary>
@@ -669,6 +687,12 @@ public static partial class ManagementResourceEndpoints
             Ipv4CustomAddress: req.Ipv4CustomAddress,
             Ipv6BindMode: IpBindModes.Normalize(req.Ipv6BindMode),
             Ipv6CustomAddress: req.Ipv6CustomAddress,
-            LogCompressArchive: req.LogCompressArchive ?? true);
+            LogCompressArchive: req.LogCompressArchive ?? true,
+            SftpEnabled: req.SftpEnabled ?? false,
+            SftpPort: req.SftpPort ?? 2222,
+            SftpAllowPasswordAuth: req.SftpAllowPasswordAuth ?? true,
+            SftpAllowPublicKeyAuth: req.SftpAllowPublicKeyAuth ?? true,
+            SftpRequirePublicKey: req.SftpRequirePublicKey ?? false,
+            SftpBanner: req.SftpBanner ?? string.Empty);
     }
 }

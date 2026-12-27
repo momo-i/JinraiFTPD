@@ -3,7 +3,7 @@
 // 機能概要   : FTP/FTPS セッションの認証・検証・失効管理を行うコンポーネントを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Buffers.Text;
@@ -32,7 +32,8 @@ public sealed record ActiveSession(
     IReadOnlyList<string>? GroupNames = null,
     long InitialUploadedBytes = 0,
     long InitialDownloadedBytes = 0,
-    string AuthProviderId = "local");
+    string AuthProviderId = "local",
+    string Protocol = "FTPS");
 
 /// <summary>
 /// クライアントセッションの発行・検証・終了・強制切断を管理するインターフェース。
@@ -63,6 +64,31 @@ public interface ISessionManager
         bool isTls,
         string protocol,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH 公開鍵認証を実行し、成功時に新しいセッションを発行します。
+    /// </summary>
+    /// <param name="engineId">認証を要求したエンジンの識別子。</param>
+    /// <param name="username">ユーザー名。</param>
+    /// <param name="publicKeyBlob">SSH wire format の公開鍵バイト列。</param>
+    /// <param name="algorithm">クライアント申告のアルゴリズム名（任意）。</param>
+    /// <param name="clientIp">クライアントの IP アドレス。</param>
+    /// <param name="clientPort">クライアントの接続ポート番号。</param>
+    /// <param name="protocol">使用プロトコル名（既定: <c>SFTP</c>）。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>発行された <see cref="ActiveSession"/> を含む処理結果。</returns>
+    Task<VfsResult<ActiveSession>> AuthenticatePublicKeyAsync(
+        string engineId,
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string clientIp,
+        uint clientPort,
+        string protocol = "SFTP",
+        CancellationToken ct = default) =>
+        Task.FromResult(VfsResult<ActiveSession>.Failure(
+            ErrorCode.AuthInvalidCredentials,
+            "Public key authentication is not supported."));
 
     /// <summary>
     /// [ValidateSession] 指定されたエンジン ID とセッショントークンの有効性を検証します。
@@ -208,10 +234,101 @@ public sealed class InMemorySessionManager(
             user.GroupNames,
             user.UploadedBytes,
             user.DownloadedBytes,
-            string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId);
+            string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId,
+            NormalizeProtocol(protocol, isTls));
 
         _sessions[token] = session;
         return VfsResult<ActiveSession>.Success(session);
+    }
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH 公開鍵認証を実行し、成功時に暗号学的に安全なランダムトークンを持つセッションを生成・登録します。
+    /// </summary>
+    /// <param name="engineId">認証を要求したエンジンの識別子。</param>
+    /// <param name="username">ユーザー名。</param>
+    /// <param name="publicKeyBlob">SSH wire format の公開鍵バイト列。</param>
+    /// <param name="algorithm">クライアント申告のアルゴリズム名（任意）。</param>
+    /// <param name="clientIp">クライアントの IP アドレス。</param>
+    /// <param name="clientPort">クライアントの接続ポート番号。</param>
+    /// <param name="protocol">使用プロトコル名（既定: <c>SFTP</c>）。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>生成された <see cref="ActiveSession"/> を含む成功結果、または失敗結果。</returns>
+    public async Task<VfsResult<ActiveSession>> AuthenticatePublicKeyAsync(
+        string engineId,
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string clientIp,
+        uint clientPort,
+        string protocol = "SFTP",
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(engineId))
+        {
+            return VfsResult<ActiveSession>.Failure(ErrorCode.AccessDenied, "Engine ID is required.");
+        }
+
+        VfsResult<AuthenticatedUser> authResult = await authenticator.AuthenticatePublicKeyAsync(
+            username,
+            publicKeyBlob,
+            algorithm,
+            clientIp,
+            ct);
+        if (!authResult.IsSuccess || authResult.Value is null)
+        {
+            return VfsResult<ActiveSession>.Failure(
+                authResult.ErrorCode == ErrorCode.Unspecified ? ErrorCode.AuthInvalidCredentials : authResult.ErrorCode,
+                authResult.DebugMessage);
+        }
+
+        AuthenticatedUser user = authResult.Value;
+        string token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        var session = new ActiveSession(
+            token,
+            engineId,
+            user.UserId,
+            user.Username,
+            user.HomeVirtualPath,
+            user.BandwidthLimitBps,
+            user.GroupIds,
+            now.Add(_sessionLifetime),
+            clientIp,
+            now,
+            user.UserLevel,
+            user.Memo,
+            user.GroupNames,
+            user.UploadedBytes,
+            user.DownloadedBytes,
+            string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId,
+            NormalizeProtocol(protocol, isTls: true));
+
+        _sessions[token] = session;
+        return VfsResult<ActiveSession>.Success(session);
+    }
+
+    /// <summary>
+    /// [NormalizeProtocol] プロトコル表記を <c>SFTP</c> / <c>FTPS</c> / <c>FTP</c> の正規大文字形式へ統一します。
+    /// </summary>
+    private static string NormalizeProtocol(string? protocol, bool isTls)
+    {
+        if (string.IsNullOrWhiteSpace(protocol))
+        {
+            return isTls ? "FTPS" : "FTP";
+        }
+
+        string upper = protocol.Trim().ToUpperInvariant();
+        if (upper.Contains("SFTP", StringComparison.Ordinal))
+        {
+            return "SFTP";
+        }
+
+        if (upper.Contains("FTPS", StringComparison.Ordinal) || isTls)
+        {
+            return "FTPS";
+        }
+
+        return "FTP";
     }
 
     /// <summary>

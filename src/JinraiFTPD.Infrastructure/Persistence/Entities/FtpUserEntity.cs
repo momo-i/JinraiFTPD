@@ -3,7 +3,7 @@
 // 機能概要   : FTP/FTPS 接続ユーザーアカウント・帯域制限・統計情報を永続化するエンティティクラス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-27
 // ============================================================================
 
 namespace JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -64,5 +64,7 @@ public sealed class FtpUserEntity
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public ICollection<FtpUserGroupEntity> UserGroups { get; set; } = [];
+
+    public ICollection<FtpUserSshKeyEntity> SshKeys { get; set; } = [];
 }
 

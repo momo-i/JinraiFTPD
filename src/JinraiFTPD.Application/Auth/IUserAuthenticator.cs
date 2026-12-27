@@ -3,7 +3,7 @@
 // 機能概要   : ユーザー認証および転送量統計記録のインターフェースを定義します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using JinraiFTPD.Core;
@@ -85,6 +85,25 @@ public interface IUserAuthenticator
         bool isTlsEncrypted,
         CancellationToken ct = default) =>
         AuthenticateAsync(username, password, clientIp, ct);
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SFTP 等の SSH 公開鍵認証を非同期で実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="publicKeyBlob">SSH wire format の公開鍵バイト列。</param>
+    /// <param name="algorithm">クライアント申告のアルゴリズム名（任意）。</param>
+    /// <param name="clientIp">接続元クライアント IP アドレス（任意）。</param>
+    /// <param name="ct">キャンセル要求を監視するトークン。</param>
+    /// <returns>認証成功時はユーザー情報を含む <see cref="VfsResult{T}"/>、失敗時はエラーコード付きの結果。</returns>
+    Task<VfsResult<AuthenticatedUser>> AuthenticatePublicKeyAsync(
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string? clientIp,
+        CancellationToken ct = default) =>
+        Task.FromResult(VfsResult<AuthenticatedUser>.Failure(
+            ErrorCode.AuthInvalidCredentials,
+            "Public key authentication is not supported."));
 }
 
 /// <summary>

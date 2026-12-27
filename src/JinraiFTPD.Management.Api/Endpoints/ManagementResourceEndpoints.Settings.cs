@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・ネットワーク待受アドレス・通知テスト送信エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-27
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
@@ -175,6 +175,15 @@ public static partial class ManagementResourceEndpoints
                     JinraiFtpdLogLevel.Notice,
                     "SETTINGS",
                     $"Server settings updated by {GetActorId(http)} (Generation={setting.Generation}, FileLogLevel={normalized.FileLogLevel}, LogRetentionDays={normalized.LogRetentionDays}, LogCompressArchive={normalized.LogCompressArchive}, AdminSessionTimeoutSeconds={normalized.AdminSessionTimeoutSeconds}, MgmtPort={nextMgmtPort}, MgmtBind=[{string.Join(", ", nextAddrs)}]).");
+            }
+
+            if (normalized.SftpEnabled == true)
+            {
+                SshHostKeyService? sshHostKeys = http.RequestServices.GetService<SshHostKeyService>();
+                if (sshHostKeys is not null)
+                {
+                    await sshHostKeys.EnsureActiveHostKeyAsync(ct);
+                }
             }
 
             var notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();

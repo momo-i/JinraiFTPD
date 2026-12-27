@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Buffers;
@@ -77,7 +77,7 @@ public sealed record EngineIpcOptions(
 /// <remarks>
 /// 注意点：gRPC サーバーによってリクエストごとにスレッドセーフに呼び出されます。
 /// </remarks>
-public sealed class EngineIpcService(
+public sealed partial class EngineIpcService(
     ISessionManager sessionManager,
     IVfsContextProvider vfsContextProvider,
     VfsPathNormalizer pathNormalizer,
@@ -321,6 +321,27 @@ public sealed class EngineIpcService(
             Succeeded: false,
             Protocol: request.Protocol,
             RemotePort: checked((int)request.ClientPort));
+
+        if (string.Equals(request.Protocol, "SFTP", StringComparison.OrdinalIgnoreCase)
+            && settingsStore?.GetCurrentSnapshot() is { } sftpSnap
+            && (!sftpSnap.SftpAllowPasswordAuth || sftpSnap.SftpRequirePublicKey))
+        {
+            string denyReason = sftpSnap.SftpRequirePublicKey
+                ? "Public key authentication is required for SFTP."
+                : "Password authentication is disabled for SFTP.";
+            telemetry?.AppendLog("WARN", $"SFTP password login denied for '{request.Username}' ({request.ClientIp}): {denyReason}");
+            if (hookDispatcher is not null)
+            {
+                await hookDispatcher.DispatchPostLoginAsync(
+                    loginHookCtx with { Succeeded = false },
+                    context.CancellationToken);
+            }
+
+            return new AuthenticateResponse
+            {
+                Status = FailureStatus(CoreErrorCode.AuthInvalidCredentials, denyReason),
+            };
+        }
 
         if (hookDispatcher is not null)
         {
@@ -1288,6 +1309,31 @@ public sealed class EngineIpcService(
             }
         }
 
+        if (request.RequireExisting)
+        {
+            bool exists = false;
+            foreach (IStorageProvider provider in access.Mount.AllProviders)
+            {
+                VfsResult<StorageEntryInfo> probe = await vfsService.GetEntryAsync(
+                    provider,
+                    access.ResolvedMount.ProviderRelativePath,
+                    context.CancellationToken);
+                if (probe.IsSuccess && probe.Value is not null)
+                {
+                    exists = true;
+                    break;
+                }
+            }
+
+            if (!exists)
+            {
+                return new OpenWriteResponse
+                {
+                    Status = FailureStatus(CoreErrorCode.PathNotFound, "Target file does not exist."),
+                };
+            }
+        }
+
         VfsResult<IStorageWriteHandle> openResult = await access.Mount.StorageProvider.OpenWriteAsync(
             access.ResolvedMount.ProviderRelativePath,
             request.TransferId,
@@ -2076,6 +2122,7 @@ public sealed class EngineIpcService(
         ProtoWriteMode.Overwrite => CoreWriteMode.Overwrite,
         ProtoWriteMode.Append => CoreWriteMode.Append,
         ProtoWriteMode.Resume => CoreWriteMode.Resume,
+        ProtoWriteMode.PartialWrite => CoreWriteMode.PartialWrite,
         _ => CoreWriteMode.Overwrite,
     };
 

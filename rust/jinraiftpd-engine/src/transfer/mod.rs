@@ -3,7 +3,7 @@
 //! 機能概要   : ストリーミング形式のダウンロード・アップロード転送処理および帯域幅制限（TokenBucket）
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-27
 //! ============================================================================
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -284,6 +284,7 @@ pub async fn execute_upload(
             target_path: ctx.target_path,
             mode: mode as i32,
             resume_offset,
+            require_existing: false,
         })
         .await
         .map_err(|e| TransferError::Ipc(e.to_string()))?
@@ -540,15 +541,17 @@ mod tests {
         EngineControlService, EngineControlServiceServer,
     };
     use crate::ipc::proto::v1::{
-        AbortWriteResponse, AuthenticateRequest, AuthenticateResponse, AuthorizePathRequest,
-        AuthorizePathResponse, CancelTransferRequest, CancelTransferResponse, CloseReadResponse,
-        CloseSessionRequest, CloseSessionResponse, CommitWriteResponse, CreateDirectoryRequest,
-        CreateDirectoryResponse, DeleteEntryRequest, DeleteEntryResponse, EngineEvent,
-        GetEntryRequest, GetEntryResponse, HostCommandEvent, ListDirectoryRequest,
+        AbortWriteResponse, AuthenticatePublicKeyRequest, AuthenticateRequest, AuthenticateResponse,
+        AuthorizePathRequest, AuthorizePathResponse, CancelTransferRequest, CancelTransferResponse,
+        CloseReadResponse, CloseSessionRequest, CloseSessionResponse, CommitWriteResponse,
+        CreateDirectoryRequest, CreateDirectoryResponse, DeleteEntryRequest, DeleteEntryResponse,
+        EngineEvent, GetEntryRequest, GetEntryResponse, HostCommandEvent, ListDirectoryRequest,
         ListDirectoryResponse, MoveEntryRequest, MoveEntryResponse, OpenReadResponse,
-        OpenWriteResponse, OperationStatus, ReadFileResponse, RegisterEngineRequest,
-        RegisterEngineResponse, ReportEngineStatusRequest, ReportEngineStatusResponse,
-        ValidateSessionRequest, ValidateSessionResponse, WriteFileResponse,
+        OpenWriteResponse, OperationStatus, ReadAtRequest, ReadAtResponse, ReadFileResponse,
+        RegisterEngineRequest, RegisterEngineResponse, RemoveDirectoryRequest,
+        RemoveDirectoryResponse, ReportEngineStatusRequest, ReportEngineStatusResponse,
+        StatRequest, StatResponse, ValidateSessionRequest, ValidateSessionResponse,
+        WriteAtRequest, WriteAtResponse, WriteFileResponse,
     };
 
     #[derive(Clone, Default)]
@@ -740,6 +743,38 @@ mod tests {
             &self,
             _: Request<CancelTransferRequest>,
         ) -> Result<Response<CancelTransferResponse>, Status> {
+            Err(Status::unimplemented("not used"))
+        }
+
+        async fn authenticate_public_key(
+            &self,
+            _: Request<AuthenticatePublicKeyRequest>,
+        ) -> Result<Response<AuthenticateResponse>, Status> {
+            Err(Status::unimplemented("not used"))
+        }
+
+        async fn stat(&self, _: Request<StatRequest>) -> Result<Response<StatResponse>, Status> {
+            Err(Status::unimplemented("not used"))
+        }
+
+        async fn remove_directory(
+            &self,
+            _: Request<RemoveDirectoryRequest>,
+        ) -> Result<Response<RemoveDirectoryResponse>, Status> {
+            Err(Status::unimplemented("not used"))
+        }
+
+        async fn read_at(
+            &self,
+            _: Request<ReadAtRequest>,
+        ) -> Result<Response<ReadAtResponse>, Status> {
+            Err(Status::unimplemented("not used"))
+        }
+
+        async fn write_at(
+            &self,
+            _: Request<WriteAtRequest>,
+        ) -> Result<Response<WriteAtResponse>, Status> {
             Err(Status::unimplemented("not used"))
         }
     }

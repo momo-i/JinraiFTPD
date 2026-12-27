@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -59,7 +59,8 @@ public sealed record SessionLiveTelemetrySnapshot(
     long TransferBytesDone,
     long TransferBytesTotal,
     double RealtimeSpeedKbps,
-    int? EstimatedRemainingSeconds);
+    int? EstimatedRemainingSeconds,
+    string Protocol = "FTPS");
 
 /// <summary>
 /// 管理画面および CLI 向けにエンジン状態・セッション状態・ログストリームを提供するテレメトリサービスインターフェース。
@@ -336,6 +337,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         public string Username = string.Empty;
         public string GroupsLabel = "-";
         public string ClientType = "Unknown";
+        public string Protocol = "FTPS";
         public string CurrentVirtualDirectory = "/";
         public string LastCommand = "IDLE";
         public DateTimeOffset ConnectedAtUtc;
@@ -614,8 +616,11 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             st.ClientIp = string.IsNullOrWhiteSpace(session.ClientIp) ? "-" : session.ClientIp;
             st.Username = session.Username;
             st.GroupsLabel = groupsLabel;
+            st.Protocol = string.IsNullOrWhiteSpace(session.Protocol) ? "FTPS" : session.Protocol;
             st.CurrentVirtualDirectory = session.HomeVirtualPath.Value;
-            st.LastCommand = "PASS ********";
+            st.LastCommand = string.Equals(st.Protocol, "SFTP", StringComparison.OrdinalIgnoreCase)
+                ? "AUTH PUBLICKEY"
+                : "PASS ********";
             st.ConnectedAtUtc = now;
             st.LastActivityAtUtc = now;
         }
@@ -928,7 +933,8 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                         TransferBytesDone: st.IsTransferring ? st.TransferBytesDone : 0,
                         TransferBytesTotal: st.IsTransferring ? st.TransferBytesTotal : 0,
                         RealtimeSpeedKbps: st.IsTransferring ? st.RealtimeSpeedKbps : 0,
-                        EstimatedRemainingSeconds: st.IsTransferring ? st.EstimatedRemainingSeconds : null));
+                        EstimatedRemainingSeconds: st.IsTransferring ? st.EstimatedRemainingSeconds : null,
+                        Protocol: st.Protocol));
                 }
             }
             else
@@ -952,7 +958,8 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                     TransferBytesDone: 0,
                     TransferBytesTotal: 0,
                     RealtimeSpeedKbps: 0,
-                    EstimatedRemainingSeconds: null));
+                    EstimatedRemainingSeconds: null,
+                    Protocol: string.IsNullOrWhiteSpace(s.Protocol) ? "FTPS" : s.Protocol));
             }
         }
         return result;

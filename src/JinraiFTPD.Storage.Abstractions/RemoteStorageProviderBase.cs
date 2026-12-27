@@ -3,7 +3,7 @@
 // 機能概要   : リモートストレージプロバイダ向けにローカルステージング一時ファイル管理（アップロード検証・ダウンロード・GC）を共通提供する基底クラス
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Runtime.CompilerServices;
@@ -209,7 +209,7 @@ public abstract class RemoteStorageProviderBase : IStorageProvider
                     return VfsResult<IStorageWriteHandle>.Failure(ErrorCode.PathInvalid, "Resume offset exceeds existing file size.");
                 }
 
-                if (mode is WriteMode.Append or WriteMode.Resume)
+                if (mode is WriteMode.Append or WriteMode.Resume or WriteMode.PartialWrite)
                 {
                     VfsResult dlRes = await DownloadToFileAsync(normalizedTarget, stagingPath, ct);
                     if (!dlRes.IsSuccess)
@@ -217,17 +217,24 @@ public abstract class RemoteStorageProviderBase : IStorageProvider
                         return VfsResult<IStorageWriteHandle>.Failure(dlRes.ErrorCode, dlRes.DebugMessage);
                     }
 
-                    long targetPrefixLen = mode == WriteMode.Append ? existingRes.Value.SizeBytes : resumeOffset;
-                    var truncateStream = new FileStream(stagingPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 131_072, useAsync: true);
-                    if (truncateStream.Length > targetPrefixLen)
+                    var stagingStream = new FileStream(stagingPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 131_072, useAsync: true);
+                    if (mode == WriteMode.PartialWrite)
                     {
-                        truncateStream.SetLength(targetPrefixLen);
+                        initialized = true;
+                        return VfsResult<IStorageWriteHandle>.Success(
+                            new StagingWriteHandle(stagingStream, tempRel, normalizedTarget, mode, initialOffset: 0, stagingPath));
                     }
 
-                    initialOffset = Math.Min(truncateStream.Length, targetPrefixLen);
+                    long targetPrefixLen = mode == WriteMode.Append ? existingRes.Value.SizeBytes : resumeOffset;
+                    if (stagingStream.Length > targetPrefixLen)
+                    {
+                        stagingStream.SetLength(targetPrefixLen);
+                    }
+
+                    initialOffset = Math.Min(stagingStream.Length, targetPrefixLen);
                     initialized = true;
                     return VfsResult<IStorageWriteHandle>.Success(
-                        new StagingWriteHandle(truncateStream, tempRel, normalizedTarget, mode, initialOffset, stagingPath));
+                        new StagingWriteHandle(stagingStream, tempRel, normalizedTarget, mode, initialOffset, stagingPath));
                 }
             }
             else if (existingRes.ErrorCode != ErrorCode.PathNotFound)
@@ -544,7 +551,17 @@ public abstract class RemoteStorageProviderBase : IStorageProvider
             Mode = mode;
             InitialOffset = initialOffset;
             StagingPhysicalPath = stagingPhysicalPath;
-            _currentSizeBytes = initialOffset;
+            long streamLen = 0;
+            try
+            {
+                streamLen = stream.Length;
+            }
+            catch
+            {
+                streamLen = 0;
+            }
+
+            _currentSizeBytes = Math.Max(initialOffset, streamLen);
         }
 
         public string TempRelativePath { get; }

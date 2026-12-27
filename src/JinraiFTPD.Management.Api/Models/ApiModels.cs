@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Text.Json;
@@ -591,7 +591,13 @@ public sealed record ServerSettingsDto(
     bool AutoIpBlockMonitorFtp = true,
     bool AutoIpBlockMonitorManagement = true,
     IReadOnlyList<string>? AutoIpBlockWhitelist = null,
-    bool LogCompressArchive = true);
+    bool LogCompressArchive = true,
+    bool SftpEnabled = false,
+    int SftpPort = 2222,
+    bool SftpAllowPasswordAuth = true,
+    bool SftpAllowPublicKeyAuth = true,
+    bool SftpRequirePublicKey = false,
+    string SftpBanner = "");
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -691,7 +697,13 @@ public sealed record ServerSettingsUpdateRequest(
     bool? AutoIpBlockMonitorFtp = null,
     bool? AutoIpBlockMonitorManagement = null,
     IReadOnlyList<string>? AutoIpBlockWhitelist = null,
-    bool? LogCompressArchive = null);
+    bool? LogCompressArchive = null,
+    bool? SftpEnabled = null,
+    int? SftpPort = null,
+    bool? SftpAllowPasswordAuth = null,
+    bool? SftpAllowPublicKeyAuth = null,
+    bool? SftpRequirePublicKey = null,
+    string? SftpBanner = null);
 
 /// <summary>
 /// [NotificationWebhookTestRequest] Webhook テスト送信 API のリクエスト DTO です。
@@ -1125,7 +1137,8 @@ public sealed record DashboardSessionDetailDto(
     long UserDownloadedBytes,
     long UserUploadedBytes,
     string UserLevel,
-    string GroupNames);
+    string GroupNames,
+    string Protocol = "FTPS");
 
 /// <summary>
 /// [DashboardSnapshotDto] サーバー情報・接続中クライアント一覧・ログ一覧を含むダッシュボード全体スナップショット DTO レコードです。
@@ -1862,6 +1875,40 @@ public sealed record VfsRetentionRunResultDto(
     string Status,
     string SummaryMessage,
     IReadOnlyList<VfsRetentionPreviewFileDto> PreviewFiles);
+
+/// <summary>
+/// [SshHostKeyDto] SFTP サーバーのアクティブ SSH ホスト鍵の公開情報（秘密鍵を含まない）を表す DTO です。
+/// </summary>
+public sealed record SshHostKeyDto(
+    Guid Id,
+    string Algorithm,
+    string PublicKeyOpenSsh,
+    string FingerprintSha256,
+    bool IsActive,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// [FtpUserSshKeyDto] FTP/SFTP ユーザーに登録された SSH 公開鍵情報を表す DTO です。
+/// </summary>
+public sealed record FtpUserSshKeyDto(
+    Guid Id,
+    Guid FtpUserId,
+    string Label,
+    string Algorithm,
+    string PublicKeyOpenSsh,
+    string FingerprintSha256,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastUsedAtUtc);
+
+/// <summary>
+/// [FtpUserSshKeyCreateRequest] FTP/SFTP ユーザーへ SSH 公開鍵を新規登録するリクエスト DTO です。
+/// </summary>
+/// <param name="PublicKeyOpenSsh">OpenSSH 1 行形式の公開鍵文字列。</param>
+/// <param name="Label">任意の表示ラベル（最大 128 文字）。</param>
+public sealed record FtpUserSshKeyCreateRequest(
+    string PublicKeyOpenSsh,
+    string? Label = null);
 
 
 

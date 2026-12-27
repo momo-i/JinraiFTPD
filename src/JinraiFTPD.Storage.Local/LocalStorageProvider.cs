@@ -3,7 +3,7 @@
 // 機能概要   : ローカルファイルシステム上のマウントルートに対する安全な読み書き・一覧・移動・削除を提供するストレージプロバイダ実装
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Buffers;
@@ -438,11 +438,16 @@ public sealed class LocalStorageProvider : ILocalPathStorageProvider, IDisposabl
                 return VfsResult<IStorageWriteHandle>.Failure(tempCreateResult.ErrorCode, tempCreateResult.DebugMessage);
             }
 
-            if (mode is WriteMode.Append or WriteMode.Resume)
+            if (mode is WriteMode.Append or WriteMode.Resume or WriteMode.PartialWrite)
             {
-                long copyLimit = mode == WriteMode.Append ? existingLen : resumeOffset;
+                long copyLimit = mode switch
+                {
+                    WriteMode.Append => existingLen,
+                    WriteMode.Resume => resumeOffset,
+                    _ => existingLen,
+                };
                 await CopyHandlePrefixAsync(existingHandle, tempCreateResult.Value, copyLimit, ct);
-                initialOffset = copyLimit;
+                initialOffset = mode == WriteMode.PartialWrite ? 0 : copyLimit;
             }
 
             return VfsResult<IStorageWriteHandle>.Success(

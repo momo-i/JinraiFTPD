@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Quota;
+using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Application.Vfs;
 using JinraiFTPD.Contracts.Auth;
@@ -64,7 +65,8 @@ internal sealed class DbUserAuthenticator(
     IIpBlockService? ipBlockService = null,
     IMaintenanceCoordinator? maintenanceCoordinator = null,
     IFtpAuthProviderRegistry? authProviderRegistry = null,
-    VfsPathNormalizer? pathNormalizer = null) : IUserAuthenticator
+    VfsPathNormalizer? pathNormalizer = null,
+    IServerSettingsRuntimeNotifier? settingsNotifier = null) : IUserAuthenticator
 {
     private readonly VfsPathNormalizer _pathNormalizer = pathNormalizer ?? new VfsPathNormalizer();
 
@@ -355,6 +357,295 @@ internal sealed class DbUserAuthenticator(
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .Select(n => n!)
             .ToArray();
+        return VfsResult<AuthenticatedUser>.Success(new AuthenticatedUser(
+            user.Id,
+            user.Username,
+            new VirtualPath(user.HomeVirtualPath),
+            effectiveBps,
+            groupIds,
+            user.UserLevel,
+            user.Memo,
+            groupNames,
+            user.UploadedBytes,
+            user.DownloadedBytes,
+            user.UploadSpeedLimitKbps,
+            user.DownloadSpeedLimitKbps,
+            FtpAuthProviderRegistry.LocalProviderId));
+    }
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH 公開鍵（wire format blob）による SFTP 認証を、既存のロック・IP ブロック・期限・許可 IP・監査ログ規約に従って実行します。
+    /// </summary>
+    /// <param name="username">認証対象のユーザー名。</param>
+    /// <param name="publicKeyBlob">SSH wire format 公開鍵バイト列。</param>
+    /// <param name="algorithm">クライアント申告のアルゴリズム名（任意）。</param>
+    /// <param name="clientIp">接続元クライアント IP アドレス（任意）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>認証成功時の <see cref="AuthenticatedUser"/> またはエラー結果。</returns>
+    public async Task<VfsResult<AuthenticatedUser>> AuthenticatePublicKeyAsync(
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string? clientIp,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(username) || publicKeyBlob.IsEmpty)
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Missing username or public key.");
+        }
+
+        string normalized = username.Trim();
+        if (IsProhibitedAnonymousUsername(normalized))
+        {
+            string anonMsg = $"匿名 SFTP ログイン試行を拒否しました(ユーザー名={normalized}, IP={clientIp})";
+            logger?.LogWarning("{Message}", anonMsg);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", anonMsg);
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Anonymous login is prohibited.");
+        }
+
+        if (maintenanceCoordinator?.IsMaintenanceMode == true)
+        {
+            string maintMsg = $"メンテナンスモード稼働中のため新規 SFTP ログインを拒否しました(ユーザー名={normalized}, IP={clientIp})";
+            logger?.LogWarning("{Message}", maintMsg);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", maintMsg);
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.MaintenanceMode, "Service not available, maintenance in progress.");
+        }
+
+        ServerSettingsRuntimeSnapshot? runtimeSnap = settingsNotifier?.GetCurrentSnapshot();
+        if (runtimeSnap is not null && !runtimeSnap.SftpAllowPublicKeyAuth)
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Public key authentication is disabled.");
+        }
+
+        if (ipBlockService is not null && ipBlockService.CheckBlocked(clientIp).IsBlocked)
+        {
+            string blockedLog = $"IP ブロック中の SFTP 接続を拒否しました(ユーザー名={normalized}, IP={clientIp})";
+            logger?.LogWarning("{Message}", blockedLog);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", blockedLog);
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+        }
+
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+        var audit = scope.ServiceProvider.GetService<IAuditLogService>();
+        string sourceIp = string.IsNullOrWhiteSpace(clientIp) ? "unknown" : clientIp.Trim();
+        DateTimeOffset now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+
+        if (!SshPublicKeyHelper.TryParseBlob(publicKeyBlob.Span, out ParsedSshPublicKey? parsedKey, out string? keyErr, expectedAlgorithm: string.IsNullOrWhiteSpace(algorithm) ? null : algorithm.Trim())
+            || parsedKey is null)
+        {
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", normalized, sourceIp,
+                    "SFTP_LOGIN_FAILED", $"sftp:{normalized}", "Failure",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "invalid_public_key" })), ct);
+            }
+
+            if (await RecordIpFailureAndCheckBlockedAsync(clientIp, normalized, ct))
+            {
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, keyErr ?? "Invalid SSH public key.");
+        }
+
+        FtpUserEntity? user = await db.FtpUsers
+            .Include(u => u.UserGroups)
+            .ThenInclude(ug => ug.Group)
+            .Include(u => u.SshKeys)
+            .FirstOrDefaultAsync(u => u.Username == normalized, ct);
+
+        if (user is null || !user.IsEnabled)
+        {
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user?.Id.ToString("D") ?? normalized, sourceIp,
+                    "SFTP_LOGIN_FAILED", $"sftp:{normalized}", "Failure",
+                    JsonSerializer.Serialize(new
+                    {
+                        providerId = FtpAuthProviderRegistry.LocalProviderId,
+                        reason = user is null ? "user_not_found" : "account_disabled",
+                        fingerprintSha256 = parsedKey.FingerprintSha256,
+                    })), ct);
+            }
+
+            if (await RecordIpFailureAndCheckBlockedAsync(clientIp, normalized, ct))
+            {
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or public key.");
+        }
+
+        AccountLockoutPolicySnapshot policy = (lockoutPolicy ?? new AccountLockoutPolicyService()).Current;
+        if (AccountLockoutPolicyService.IsExpiredLock(user.IsLocked, user.LockedUntil, now))
+        {
+            user.IsLocked = false;
+            user.LockedUntil = null;
+            user.FailedLoginCount = 0;
+            await db.SaveChangesAsync(ct);
+        }
+        else if (policy.FtpLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(user.IsLocked, user.LockedUntil, now))
+        {
+            string warnMsg = $"SFTP アカウントロックによる拒否（ユーザー名={user.Username}, IP={sourceIp}）";
+            logger?.LogWarning("{Message}", warnMsg);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SFTP", warnMsg);
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "SFTP_LOGIN_LOCKED", $"sftp:{user.Username}", "Denied",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, fingerprintSha256 = parsedKey.FingerprintSha256 })), ct);
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or public key.");
+        }
+
+        if (user.ExpiresAt is not null && user.ExpiresAt <= now)
+        {
+            if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "SFTP_LOGIN_FAILED", $"sftp:{user.Username}", "Failure",
+                    JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "account_expired" })), ct);
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
+        }
+
+        if (!user.IgnoreIpCheck && !IsIpAllowed(user.AllowedIpPatterns, clientIp))
+        {
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AccessDenied, "Client IP is not permitted.");
+        }
+
+        FtpUserSshKeyEntity? matchedKey = null;
+        foreach (FtpUserSshKeyEntity candidate in user.SshKeys)
+        {
+            try
+            {
+                byte[] storedBlob = Convert.FromBase64String(candidate.PublicKeyBlobBase64);
+                if (storedBlob.Length == parsedKey.KeyBlob.Length
+                    && CryptographicOperations.FixedTimeEquals(storedBlob, parsedKey.KeyBlob))
+                {
+                    matchedKey = candidate;
+                }
+            }
+            catch (FormatException)
+            {
+                // Skip malformed stored entry
+            }
+        }
+
+        if (matchedKey is null)
+        {
+            if (policy.FtpLockoutEnabled)
+            {
+                user.FailedLoginCount++;
+                user.LastFailedLoginAt = now;
+                if (user.FailedLoginCount >= policy.FtpMaxFailedAttempts)
+                {
+                    user.IsLocked = true;
+                    user.LockedUntil = AccountLockoutPolicyService.ComputeLockedUntil(now, policy.FtpLockoutDurationHours);
+                    await db.SaveChangesAsync(ct);
+
+                    string lockMsg = $"SFTP アカウントをロックしました（ユーザー名={user.Username}, 失敗回数={user.FailedLoginCount}, IP={sourceIp}）";
+                    logger?.LogWarning("{Message}", lockMsg);
+                    telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SFTP", lockMsg);
+                    if (audit is not null)
+                    {
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "FtpUser", user.Id.ToString("D"), sourceIp,
+                            "SFTP_USER_LOCKOUT", $"sftp:{user.Username}", "Locked",
+                            JsonSerializer.Serialize(new
+                            {
+                                providerId = FtpAuthProviderRegistry.LocalProviderId,
+                                failedCount = user.FailedLoginCount,
+                                fingerprintSha256 = parsedKey.FingerprintSha256,
+                            })), ct);
+                    }
+
+                    notificationService?.Publish(new NotificationEvent(
+                        EventType: NotificationEventType.LoginBruteForceDetected,
+                        Severity: NotificationSeverity.Warning,
+                        Title: "SFTP ログイン連続失敗を検知",
+                        Message: $"FTP ユーザー '{user.Username}' が SFTP 公開鍵認証の連続失敗({user.FailedLoginCount} 回, IP={sourceIp})によりロックされました。",
+                        TimestampUtc: now,
+                        ServerName: notificationService.GetConfiguration().ServerName,
+                        CooldownKey: $"BruteForce:Ftp:{user.Username}"));
+                }
+                else
+                {
+                    await db.SaveChangesAsync(ct);
+                    if (audit is not null)
+                    {
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "FtpUser", user.Id.ToString("D"), sourceIp,
+                            "SFTP_LOGIN_FAILED", $"sftp:{user.Username}", "Failure",
+                            JsonSerializer.Serialize(new
+                            {
+                                providerId = FtpAuthProviderRegistry.LocalProviderId,
+                                reason = "public_key_mismatch",
+                                fingerprintSha256 = parsedKey.FingerprintSha256,
+                            })), ct);
+                    }
+                }
+            }
+            else if (audit is not null)
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "FtpUser", user.Id.ToString("D"), sourceIp,
+                    "SFTP_LOGIN_FAILED", $"sftp:{user.Username}", "Failure",
+                    JsonSerializer.Serialize(new
+                    {
+                        providerId = FtpAuthProviderRegistry.LocalProviderId,
+                        reason = "public_key_mismatch",
+                        fingerprintSha256 = parsedKey.FingerprintSha256,
+                    })), ct);
+            }
+
+            if (await RecordIpFailureAndCheckBlockedAsync(clientIp, user.Username, ct))
+            {
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or public key.");
+        }
+
+        ipBlockService?.ResetFailures(clientIp);
+        user.FailedLoginCount = 0;
+        user.IsLocked = false;
+        user.LockedUntil = null;
+        user.LastOnlineAt = now;
+        matchedKey.LastUsedAtUtc = now;
+        await db.SaveChangesAsync(ct);
+
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser", user.Id.ToString("D"), sourceIp,
+                "SFTP_LOGIN_SUCCESS", $"sftp:{user.Username}", "Success",
+                JsonSerializer.Serialize(new
+                {
+                    providerId = FtpAuthProviderRegistry.LocalProviderId,
+                    algorithm = matchedKey.Algorithm,
+                    fingerprintSha256 = matchedKey.FingerprintSha256,
+                })), ct);
+        }
+
+        long effectiveBps = user.BandwidthLimitBps > 0
+            ? user.BandwidthLimitBps
+            : Math.Max(user.DownloadSpeedLimitKbps, user.UploadSpeedLimitKbps) * 1024L;
+
+        Guid[] groupIds = user.UserGroups.Select(g => g.GroupId).ToArray();
+        string[] groupNames = user.UserGroups
+            .Select(g => g.Group?.Name)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Select(n => n!)
+            .ToArray();
+
         return VfsResult<AuthenticatedUser>.Success(new AuthenticatedUser(
             user.Id,
             user.Username,

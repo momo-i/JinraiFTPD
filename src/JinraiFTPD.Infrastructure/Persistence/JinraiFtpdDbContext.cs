@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-27
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +37,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
     public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
     public DbSet<VfsRetentionPolicyEntity> VfsRetentionPolicies => Set<VfsRetentionPolicyEntity>();
     public DbSet<VfsRetentionRunEntity> VfsRetentionRuns => Set<VfsRetentionRunEntity>();
+    public DbSet<SshHostKeyEntity> SshHostKeys => Set<SshHostKeyEntity>();
+    public DbSet<FtpUserSshKeyEntity> FtpUserSshKeys => Set<FtpUserSshKeyEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -63,6 +65,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
         ConfigureIpBlocks(modelBuilder);
         ConfigureVfsRetentionPolicies(modelBuilder);
         ConfigureVfsRetentionRuns(modelBuilder);
+        ConfigureSshHostKeys(modelBuilder);
+        ConfigureFtpUserSshKeys(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -274,6 +278,32 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             );
             CREATE INDEX IF NOT EXISTS "IX_vfs_retention_runs_started_at_utc" ON "vfs_retention_runs" ("started_at_utc");
             CREATE INDEX IF NOT EXISTS "IX_vfs_retention_runs_policy_id" ON "vfs_retention_runs" ("policy_id");
+            CREATE TABLE IF NOT EXISTS "ssh_host_keys" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_ssh_host_keys" PRIMARY KEY,
+                "algorithm" TEXT NOT NULL,
+                "public_key_openssh" TEXT NOT NULL,
+                "fingerprint_sha256" TEXT NOT NULL,
+                "encrypted_private_key_pem" TEXT NOT NULL,
+                "is_active" INTEGER NOT NULL DEFAULT 1,
+                "created_at_utc" TEXT NOT NULL,
+                "updated_at_utc" TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_ssh_host_keys_is_active" ON "ssh_host_keys" ("is_active");
+            CREATE INDEX IF NOT EXISTS "IX_ssh_host_keys_algorithm" ON "ssh_host_keys" ("algorithm");
+            CREATE TABLE IF NOT EXISTS "ftp_user_ssh_keys" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_ftp_user_ssh_keys" PRIMARY KEY,
+                "ftp_user_id" TEXT NOT NULL,
+                "label" TEXT NOT NULL DEFAULT '',
+                "algorithm" TEXT NOT NULL,
+                "public_key_openssh" TEXT NOT NULL,
+                "public_key_blob_base64" TEXT NOT NULL,
+                "fingerprint_sha256" TEXT NOT NULL,
+                "created_at_utc" TEXT NOT NULL,
+                "last_used_at_utc" TEXT NULL,
+                CONSTRAINT "FK_ftp_user_ssh_keys_ftp_users_ftp_user_id" FOREIGN KEY ("ftp_user_id") REFERENCES "ftp_users" ("id") ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS "IX_ftp_user_ssh_keys_ftp_user_id" ON "ftp_user_ssh_keys" ("ftp_user_id");
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_ftp_user_ssh_keys_ftp_user_id_fingerprint_sha256" ON "ftp_user_ssh_keys" ("ftp_user_id", "fingerprint_sha256");
             """,
             ct);
     }
@@ -780,6 +810,57 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.Property(x => x.SummaryMessage).HasColumnName("summary_message").HasMaxLength(1024).HasDefaultValue(string.Empty);
             b.HasIndex(x => x.StartedAtUtc);
             b.HasIndex(x => x.PolicyId);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureSshHostKeys] <see cref="SshHostKeyEntity"/> のテーブルおよび検索用インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureSshHostKeys(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<SshHostKeyEntity>(b =>
+        {
+            b.ToTable("ssh_host_keys");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.Algorithm).HasColumnName("algorithm").HasMaxLength(64).IsRequired();
+            b.Property(x => x.PublicKeyOpenSsh).HasColumnName("public_key_openssh").HasMaxLength(8192).IsRequired();
+            b.Property(x => x.FingerprintSha256).HasColumnName("fingerprint_sha256").HasMaxLength(128).IsRequired();
+            b.Property(x => x.EncryptedPrivateKeyPem).HasColumnName("encrypted_private_key_pem").IsRequired();
+            b.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            b.HasIndex(x => x.IsActive);
+            b.HasIndex(x => x.Algorithm);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureFtpUserSshKeys] <see cref="FtpUserSshKeyEntity"/> のテーブル、重複防止一意制約、およびユーザー削除時カスケード外部キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureFtpUserSshKeys(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<FtpUserSshKeyEntity>(b =>
+        {
+            b.ToTable("ftp_user_ssh_keys");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.FtpUserId).HasColumnName("ftp_user_id");
+            b.Property(x => x.Label).HasColumnName("label").HasMaxLength(128).HasDefaultValue(string.Empty);
+            b.Property(x => x.Algorithm).HasColumnName("algorithm").HasMaxLength(64).IsRequired();
+            b.Property(x => x.PublicKeyOpenSsh).HasColumnName("public_key_openssh").HasMaxLength(8192).IsRequired();
+            b.Property(x => x.PublicKeyBlobBase64).HasColumnName("public_key_blob_base64").HasMaxLength(8192).IsRequired();
+            b.Property(x => x.FingerprintSha256).HasColumnName("fingerprint_sha256").HasMaxLength(128).IsRequired();
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.LastUsedAtUtc).HasColumnName("last_used_at_utc");
+            b.HasIndex(x => x.FtpUserId);
+            b.HasIndex(x => new { x.FtpUserId, x.FingerprintSha256 }).IsUnique();
+            b.HasOne(x => x.FtpUser)
+                .WithMany(u => u.SshKeys)
+                .HasForeignKey(x => x.FtpUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

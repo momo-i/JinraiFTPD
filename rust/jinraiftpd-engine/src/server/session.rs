@@ -511,6 +511,7 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     arg_redacted,
                     client_type: session.machine.client_type.clone(),
                     current_virtual_cwd: session.machine.current_virtual_cwd.clone(),
+                    protocol: String::from("FTPS"),
                 }),
             ),
         });
