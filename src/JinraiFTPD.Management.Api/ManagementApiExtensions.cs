@@ -105,6 +105,8 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<VfsRetentionOptions>(_ => new VfsRetentionOptions());
         services.TryAddSingleton<VfsRetentionService>();
         services.AddHostedService<VfsRetentionBackgroundService>();
+        services.TryAddSingleton<ShareLinkService>();
+        services.TryAddSingleton<ShareLinkTransferService>();
         services.TryAddSingleton<AccountExpiryMonitorOptions>(_ => new AccountExpiryMonitorOptions());
         services.TryAddSingleton<AccountExpiryMonitorService>();
         services.AddHostedService<AccountExpiryMonitorHostedService>();
@@ -215,6 +217,7 @@ public static class ManagementApiExtensions
 
         app.MapAuthEndpoints();
         app.MapManagementResourceEndpoints();
+        app.MapPublicShareEndpoints();
 
         return app;
     }

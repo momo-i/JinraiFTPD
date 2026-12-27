@@ -251,7 +251,12 @@ public static partial class ManagementResourceEndpoints
         ServerIpAccessRules: [],
         AccountExpiryNotificationEnabled: AccountExpirySettingsHelper.DefaultEnabled,
         AccountExpiryWarningDays: [.. AccountExpirySettingsHelper.DefaultWarningDays],
-        AccountExpiryCheckIntervalMinutes: AccountExpirySettingsHelper.DefaultCheckIntervalMinutes);
+        AccountExpiryCheckIntervalMinutes: AccountExpirySettingsHelper.DefaultCheckIntervalMinutes,
+        ShareLinksEnabled: false,
+        ShareLinkPublicBaseUrl: string.Empty,
+        ShareLinkDefaultExpiryHours: 72,
+        ShareLinkMaxExpiryDays: 30,
+        ShareLinkDefaultMaxUploadSizeMb: 100);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -379,6 +384,11 @@ public static partial class ManagementResourceEndpoints
                 req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes,
                 AccountExpirySettingsHelper.MinCheckIntervalMinutes,
                 AccountExpirySettingsHelper.MaxCheckIntervalMinutes),
+            ShareLinksEnabled = req.ShareLinksEnabled ?? false,
+            ShareLinkPublicBaseUrl = string.IsNullOrWhiteSpace(req.ShareLinkPublicBaseUrl) ? string.Empty : req.ShareLinkPublicBaseUrl.Trim().TrimEnd('/'),
+            ShareLinkDefaultExpiryHours = Math.Clamp(req.ShareLinkDefaultExpiryHours ?? 72, 1, 8760),
+            ShareLinkMaxExpiryDays = Math.Clamp(req.ShareLinkMaxExpiryDays ?? 30, 1, 365),
+            ShareLinkDefaultMaxUploadSizeMb = Math.Clamp(req.ShareLinkDefaultMaxUploadSizeMb ?? 100, 1, 10_240),
         };
     }
 
@@ -504,7 +514,12 @@ public static partial class ManagementResourceEndpoints
             ServerIpAccessRules: req.ServerIpAccessRules ?? [],
             AccountExpiryNotificationEnabled: req.AccountExpiryNotificationEnabled ?? AccountExpirySettingsHelper.DefaultEnabled,
             AccountExpiryWarningDays: AccountExpirySettingsHelper.NormalizeWarningDays(req.AccountExpiryWarningDays),
-            AccountExpiryCheckIntervalMinutes: req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes);
+            AccountExpiryCheckIntervalMinutes: req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes,
+            ShareLinksEnabled: req.ShareLinksEnabled ?? false,
+            ShareLinkPublicBaseUrl: req.ShareLinkPublicBaseUrl ?? string.Empty,
+            ShareLinkDefaultExpiryHours: req.ShareLinkDefaultExpiryHours ?? 72,
+            ShareLinkMaxExpiryDays: req.ShareLinkMaxExpiryDays ?? 30,
+            ShareLinkDefaultMaxUploadSizeMb: req.ShareLinkDefaultMaxUploadSizeMb ?? 100);
     }
 
     /// <summary>
@@ -713,6 +728,57 @@ public static partial class ManagementResourceEndpoints
             ServerIpAccessRules: req.ServerIpAccessRules ?? [],
             AccountExpiryNotificationEnabled: req.AccountExpiryNotificationEnabled ?? AccountExpirySettingsHelper.DefaultEnabled,
             AccountExpiryWarningDays: AccountExpirySettingsHelper.NormalizeWarningDays(req.AccountExpiryWarningDays),
-            AccountExpiryCheckIntervalMinutes: req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes);
+            AccountExpiryCheckIntervalMinutes: req.AccountExpiryCheckIntervalMinutes ?? AccountExpirySettingsHelper.DefaultCheckIntervalMinutes,
+            ShareLinksEnabled: req.ShareLinksEnabled ?? false,
+            ShareLinkPublicBaseUrl: req.ShareLinkPublicBaseUrl ?? string.Empty,
+            ShareLinkDefaultExpiryHours: req.ShareLinkDefaultExpiryHours ?? 72,
+            ShareLinkMaxExpiryDays: req.ShareLinkMaxExpiryDays ?? 30,
+            ShareLinkDefaultMaxUploadSizeMb: req.ShareLinkDefaultMaxUploadSizeMb ?? 100);
+    }
+
+    /// <summary>
+    /// [ShareLinkRuntimeSettings] セキュア共有リンク機能がランタイムで参照する設定スナップショットです。
+    /// </summary>
+    public sealed record ShareLinkRuntimeSettings(
+        bool Enabled = false,
+        string PublicBaseUrl = "",
+        int DefaultExpiryHours = 72,
+        int MaxExpiryDays = 30,
+        int DefaultMaxUploadSizeMb = 100,
+        IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null);
+
+    /// <summary>
+    /// [ExtractShareLinkSettings] 保存済み <c>ftp.settings</c> JSON からセキュア共有リンク設定およびサーバー全体 IP ルールを抽出します。
+    /// </summary>
+    /// <param name="settingsJson">DB に保存された設定 JSON 文字列。</param>
+    /// <returns>正規化済みの <see cref="ShareLinkRuntimeSettings"/>。</returns>
+    public static ShareLinkRuntimeSettings ExtractShareLinkSettings(string? settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return new ShareLinkRuntimeSettings();
+        }
+
+        try
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(settingsJson);
+            if (parsed is null)
+            {
+                return new ShareLinkRuntimeSettings();
+            }
+
+            ServerSettingsUpdateRequest norm = NormalizeSettingsRequest(parsed);
+            return new ShareLinkRuntimeSettings(
+                Enabled: norm.ShareLinksEnabled ?? false,
+                PublicBaseUrl: norm.ShareLinkPublicBaseUrl ?? string.Empty,
+                DefaultExpiryHours: norm.ShareLinkDefaultExpiryHours ?? 72,
+                MaxExpiryDays: norm.ShareLinkMaxExpiryDays ?? 30,
+                DefaultMaxUploadSizeMb: norm.ShareLinkDefaultMaxUploadSizeMb ?? 100,
+                ServerIpAccessRules: norm.ServerIpAccessRules ?? []);
+        }
+        catch
+        {
+            return new ShareLinkRuntimeSettings();
+        }
     }
 }

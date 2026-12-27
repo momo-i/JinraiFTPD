@@ -62,6 +62,12 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
             return;
         }
 
+        if (context.Request.Path.StartsWithSegments("/api/public/shares", StringComparison.OrdinalIgnoreCase))
+        {
+            await next(context);
+            return;
+        }
+
         string? rawBearer = ExtractBearerToken(context.Request);
         if (!string.IsNullOrWhiteSpace(rawBearer))
         {

@@ -426,6 +426,8 @@ public sealed class BackupRestoreService(
 
             if (selected.Contains(BackupCategoryIds.FtpUsersAndGroups, StringComparer.Ordinal) && payload.FtpUsersAndGroups is not null)
             {
+                await db.ShareLinkAccessLogs.ExecuteDeleteAsync(ct);
+                await db.ShareLinks.ExecuteDeleteAsync(ct);
                 await db.AccountExpiryNotifications.ExecuteDeleteAsync(ct);
                 await db.FtpUserSshKeys.ExecuteDeleteAsync(ct);
                 await db.FtpUserGroups.ExecuteDeleteAsync(ct);
@@ -531,6 +533,39 @@ public sealed class BackupRestoreService(
                                 ExpiresAtUtc = n.ExpiresAtUtc,
                                 NotificationKind = n.NotificationKind,
                                 NotifiedAtUtc = n.NotifiedAtUtc,
+                            });
+                        }
+                    }
+                }
+
+                if (payload.FtpUsersAndGroups.ShareLinks is { Count: > 0 } shareLinks)
+                {
+                    foreach (BackupShareLinkRecord sl in shareLinks)
+                    {
+                        if (validUserIds.Contains(sl.OwnerFtpUserId))
+                        {
+                            db.ShareLinks.Add(new ShareLinkEntity
+                            {
+                                Id = sl.Id,
+                                TokenHashSha256 = sl.TokenHashSha256,
+                                TokenPrefix = sl.TokenPrefix,
+                                ShareType = sl.ShareType,
+                                OwnerFtpUserId = sl.OwnerFtpUserId,
+                                VirtualPath = sl.VirtualPath,
+                                DisplayName = sl.DisplayName,
+                                PasswordHash = sl.PasswordHash,
+                                ExpiresAtUtc = sl.ExpiresAtUtc,
+                                MaxUses = sl.MaxUses,
+                                UsedCount = sl.UsedCount,
+                                MaxUploadSizeBytes = sl.MaxUploadSizeBytes,
+                                AllowOverwrite = sl.AllowOverwrite,
+                                IsRevoked = sl.IsRevoked,
+                                RevokedAtUtc = sl.RevokedAtUtc,
+                                CreatedByAdminId = sl.CreatedByAdminId,
+                                CreatedByAdminUsername = sl.CreatedByAdminUsername ?? string.Empty,
+                                Note = sl.Note ?? string.Empty,
+                                CreatedAtUtc = sl.CreatedAtUtc,
+                                LastAccessedAtUtc = sl.LastAccessedAtUtc,
                             });
                         }
                     }
@@ -968,6 +1003,7 @@ public sealed class BackupRestoreService(
             List<FtpUserGroupEntity> userGroups = await db.FtpUserGroups.AsNoTracking().ToListAsync(ct);
             List<FtpUserSshKeyEntity> sshKeys = await db.FtpUserSshKeys.AsNoTracking().OrderBy(k => k.CreatedAtUtc).ToListAsync(ct);
             List<AccountExpiryNotificationEntity> expiryNotifications = await db.AccountExpiryNotifications.AsNoTracking().OrderBy(n => n.NotifiedAtUtc).ToListAsync(ct);
+            List<ShareLinkEntity> shareLinks = await db.ShareLinks.AsNoTracking().OrderBy(s => s.CreatedAtUtc).ToListAsync(ct);
             ftpUsers = new BackupFtpUsersSection(
                 Users: users.Select(u => new BackupFtpUserRecord(
                     u.Id, u.Username, u.PasswordHash, u.IsEnabled, u.HomeVirtualPath,
@@ -985,7 +1021,13 @@ public sealed class BackupRestoreService(
                     k.Id, k.FtpUserId, k.Label, k.Algorithm, k.PublicKeyOpenSsh,
                     k.PublicKeyBlobBase64, k.FingerprintSha256, k.CreatedAtUtc, k.LastUsedAtUtc)).ToArray(),
                 ExpiryNotifications: expiryNotifications.Select(n => new BackupAccountExpiryNotificationRecord(
-                    n.Id, n.FtpUserId, n.ExpiresAtUtc, n.NotificationKind, n.NotifiedAtUtc)).ToArray());
+                    n.Id, n.FtpUserId, n.ExpiresAtUtc, n.NotificationKind, n.NotifiedAtUtc)).ToArray(),
+                ShareLinks: shareLinks.Select(s => new BackupShareLinkRecord(
+                    s.Id, s.TokenHashSha256, s.TokenPrefix, s.ShareType, s.OwnerFtpUserId,
+                    s.VirtualPath, s.DisplayName, s.PasswordHash, s.ExpiresAtUtc,
+                    s.MaxUses, s.UsedCount, s.MaxUploadSizeBytes, s.AllowOverwrite,
+                    s.IsRevoked, s.RevokedAtUtc, s.CreatedByAdminId, s.CreatedByAdminUsername,
+                    s.Note, s.CreatedAtUtc, s.LastAccessedAtUtc)).ToArray());
         }
 
         BackupVfsAclSection? vfsAcl = null;
@@ -1401,7 +1443,30 @@ public sealed class BackupRestoreService(
         IReadOnlyList<BackupFtpGroupRecord> Groups,
         IReadOnlyList<BackupFtpUserGroupRecord> UserGroups,
         IReadOnlyList<BackupFtpUserSshKeyRecord>? SshKeys = null,
-        IReadOnlyList<BackupAccountExpiryNotificationRecord>? ExpiryNotifications = null);
+        IReadOnlyList<BackupAccountExpiryNotificationRecord>? ExpiryNotifications = null,
+        IReadOnlyList<BackupShareLinkRecord>? ShareLinks = null);
+
+    private sealed record BackupShareLinkRecord(
+        Guid Id,
+        string TokenHashSha256,
+        string TokenPrefix,
+        string ShareType,
+        Guid OwnerFtpUserId,
+        string VirtualPath,
+        string DisplayName,
+        string? PasswordHash,
+        DateTimeOffset ExpiresAtUtc,
+        int MaxUses,
+        int UsedCount,
+        long MaxUploadSizeBytes,
+        bool AllowOverwrite,
+        bool IsRevoked,
+        DateTimeOffset? RevokedAtUtc,
+        Guid? CreatedByAdminId,
+        string? CreatedByAdminUsername,
+        string? Note,
+        DateTimeOffset CreatedAtUtc,
+        DateTimeOffset? LastAccessedAtUtc);
 
     private sealed record BackupAccountExpiryNotificationRecord(
         Guid Id,

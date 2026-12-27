@@ -34,7 +34,8 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
     {
         if (IsInternalIpcRequest(context)
             || IsPendingAcmeHttpChallengeRequest(context)
-            || IsPrometheusMetricsRequest(context))
+            || IsPrometheusMetricsRequest(context)
+            || IsPublicShareApiRequest(context))
         {
             await next(context);
             return;
@@ -142,5 +143,16 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
         IMetricsScrapePathMatcher? matcher = context.RequestServices.GetService<IMetricsScrapePathMatcher>();
         return matcher is not null && matcher.IsEnabledScrapeRequest(context.Request.Method, context.Request.Path.Value);
     }
+
+    /// <summary>
+    /// [IsPublicShareApiRequest] 外部向けセキュア共有リンク公開 API (/api/public/shares/...) かを判定します。
+    /// </summary>
+    /// <param name="context">現在の HTTP コンテキスト。</param>
+    /// <returns>公開共有 API 経路の場合は <see langword="true"/>。</returns>
+    /// <remarks>
+    /// 注意点：公開共有 API 側で ShareLinksEnabled・動的 IP ブロック・サーバー全体 IP 拒否ルールを独立検証します。
+    /// </remarks>
+    private static bool IsPublicShareApiRequest(HttpContext context) =>
+        context.Request.Path.StartsWithSegments("/api/public/shares", StringComparison.OrdinalIgnoreCase);
 }
 

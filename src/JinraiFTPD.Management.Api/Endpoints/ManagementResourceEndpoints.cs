@@ -32,6 +32,7 @@ public static partial class ManagementResourceEndpoints
         MapMaintenanceAndModuleEndpoints(group);
         MapBackupEndpoints(group);
         MapUsersAndGroupsEndpoints(group);
+        MapShareLinkEndpoints(group);
         MapVfsEndpoints(group);
         MapRetentionEndpoints(group);
         MapSettingsEndpoints(group);

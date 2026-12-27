@@ -710,7 +710,12 @@ public sealed record ServerSettingsDto(
     IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null,
     bool AccountExpiryNotificationEnabled = true,
     IReadOnlyList<int>? AccountExpiryWarningDays = null,
-    int AccountExpiryCheckIntervalMinutes = 60);
+    int AccountExpiryCheckIntervalMinutes = 60,
+    bool ShareLinksEnabled = false,
+    string ShareLinkPublicBaseUrl = "",
+    int ShareLinkDefaultExpiryHours = 72,
+    int ShareLinkMaxExpiryDays = 30,
+    int ShareLinkDefaultMaxUploadSizeMb = 100);
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -820,7 +825,118 @@ public sealed record ServerSettingsUpdateRequest(
     IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null,
     bool? AccountExpiryNotificationEnabled = null,
     [property: JsonConverter(typeof(FlexibleWarningDaysJsonConverter))] IReadOnlyList<int>? AccountExpiryWarningDays = null,
-    int? AccountExpiryCheckIntervalMinutes = null);
+    int? AccountExpiryCheckIntervalMinutes = null,
+    bool? ShareLinksEnabled = null,
+    string? ShareLinkPublicBaseUrl = null,
+    int? ShareLinkDefaultExpiryHours = null,
+    int? ShareLinkMaxExpiryDays = null,
+    int? ShareLinkDefaultMaxUploadSizeMb = null);
+
+/// <summary>
+/// [ShareLinkCreateRequest] セキュア共有リンク新規作成 API のリクエスト DTO です。
+/// </summary>
+public sealed record ShareLinkCreateRequest(
+    string ShareType,
+    Guid OwnerFtpUserId,
+    string VirtualPath,
+    string DisplayName,
+    string? Password = null,
+    DateTimeOffset? ExpiresAtUtc = null,
+    int? ExpiresInHours = null,
+    int MaxUses = 0,
+    long? MaxUploadSizeBytes = null,
+    bool AllowOverwrite = false,
+    string? Note = null);
+
+/// <summary>
+/// [ShareLinkDto] 管理画面・一覧 API で返却するセキュア共有リンク情報です (ハッシュ値は非露出)。
+/// </summary>
+public sealed record ShareLinkDto(
+    Guid Id,
+    string TokenPrefix,
+    string ShareType,
+    Guid OwnerFtpUserId,
+    string OwnerUsername,
+    string VirtualPath,
+    string DisplayName,
+    bool HasPassword,
+    DateTimeOffset ExpiresAtUtc,
+    int MaxUses,
+    int UsedCount,
+    int? RemainingUses,
+    long MaxUploadSizeBytes,
+    bool AllowOverwrite,
+    bool IsRevoked,
+    DateTimeOffset? RevokedAtUtc,
+    string Status,
+    Guid? CreatedByAdminId,
+    string CreatedByAdminUsername,
+    string Note,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastAccessedAtUtc,
+    int AccessCount);
+
+/// <summary>
+/// [ShareLinkCreateResponse] セキュア共有リンク作成 API の応答 DTO です (生トークンはこの 1 回のみ返却されます)。
+/// </summary>
+public sealed record ShareLinkCreateResponse(
+    ShareLinkDto Link,
+    string RawToken,
+    string ShareUrl);
+
+/// <summary>
+/// [ShareLinkAccessLogDto] 共有リンクのアクセス履歴 1 件分の DTO です。
+/// </summary>
+public sealed record ShareLinkAccessLogDto(
+    Guid Id,
+    DateTimeOffset AccessedAtUtc,
+    string ClientIp,
+    string Action,
+    string? FileName,
+    long BytesTransferred,
+    bool Succeeded,
+    string? FailureReason);
+
+/// <summary>
+/// [ShareLinkDetailResponse] 共有リンク詳細および直近アクセスログ (最新 100 件) の応答 DTO です。
+/// </summary>
+public sealed record ShareLinkDetailResponse(
+    ShareLinkDto Link,
+    IReadOnlyList<ShareLinkAccessLogDto> RecentAccessLogs);
+
+/// <summary>
+/// [PublicShareInfoResponse] 公開共有リンク情報 API (/api/public/shares/{token}/info) の応答 DTO です。
+/// </summary>
+public sealed record PublicShareInfoResponse(
+    string ShareType,
+    string DisplayName,
+    bool RequiresPassword,
+    bool IsVerified,
+    DateTimeOffset ExpiresAtUtc,
+    int? RemainingUses,
+    long MaxUploadSizeBytes,
+    long? FileSizeBytes);
+
+/// <summary>
+/// [PublicShareVerifyRequest] 公開共有リンクのパスワード検証リクエスト DTO です。
+/// </summary>
+public sealed record PublicShareVerifyRequest(string Password);
+
+/// <summary>
+/// [PublicShareVerifyResponse] 公開共有リンクのパスワード検証成功応答 DTO です。
+/// </summary>
+public sealed record PublicShareVerifyResponse(
+    bool Verified,
+    DateTimeOffset ExpiresAtUtc);
+
+/// <summary>
+/// [PublicShareUploadResponse] 公開共有リンク経由のアップロード完了応答 DTO です。
+/// </summary>
+public sealed record PublicShareUploadResponse(
+    bool Uploaded,
+    string FileName,
+    long SizeBytes,
+    int? RemainingUses);
 
 /// <summary>
 /// [NotificationWebhookTestRequest] Webhook テスト送信 API のリクエスト DTO です。

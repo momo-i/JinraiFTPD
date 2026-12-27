@@ -40,6 +40,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
     public DbSet<SshHostKeyEntity> SshHostKeys => Set<SshHostKeyEntity>();
     public DbSet<FtpUserSshKeyEntity> FtpUserSshKeys => Set<FtpUserSshKeyEntity>();
     public DbSet<AccountExpiryNotificationEntity> AccountExpiryNotifications => Set<AccountExpiryNotificationEntity>();
+    public DbSet<ShareLinkEntity> ShareLinks => Set<ShareLinkEntity>();
+    public DbSet<ShareLinkAccessLogEntity> ShareLinkAccessLogs => Set<ShareLinkAccessLogEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -69,6 +71,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
         ConfigureSshHostKeys(modelBuilder);
         ConfigureFtpUserSshKeys(modelBuilder);
         ConfigureAccountExpiryNotifications(modelBuilder);
+        ConfigureShareLinks(modelBuilder);
+        ConfigureShareLinkAccessLogs(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -322,6 +326,46 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             );
             CREATE INDEX IF NOT EXISTS "IX_account_expiry_notifications_ftp_user_id" ON "account_expiry_notifications" ("ftp_user_id");
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_account_expiry_notifications_ftp_user_id_expires_at_utc_notification_kind" ON "account_expiry_notifications" ("ftp_user_id", "expires_at_utc", "notification_kind");
+            CREATE TABLE IF NOT EXISTS "share_links" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_share_links" PRIMARY KEY,
+                "token_hash_sha256" TEXT NOT NULL,
+                "token_prefix" TEXT NOT NULL,
+                "share_type" TEXT NOT NULL,
+                "owner_ftp_user_id" TEXT NOT NULL,
+                "virtual_path" TEXT NOT NULL,
+                "display_name" TEXT NOT NULL,
+                "password_hash" TEXT NULL,
+                "expires_at_utc" TEXT NOT NULL,
+                "max_uses" INTEGER NOT NULL DEFAULT 0,
+                "used_count" INTEGER NOT NULL DEFAULT 0,
+                "max_upload_size_bytes" INTEGER NOT NULL DEFAULT 0,
+                "allow_overwrite" INTEGER NOT NULL DEFAULT 0,
+                "is_revoked" INTEGER NOT NULL DEFAULT 0,
+                "revoked_at_utc" TEXT NULL,
+                "created_by_admin_id" TEXT NULL,
+                "created_by_admin_username" TEXT NOT NULL DEFAULT '',
+                "note" TEXT NOT NULL DEFAULT '',
+                "created_at_utc" TEXT NOT NULL,
+                "last_accessed_at_utc" TEXT NULL,
+                CONSTRAINT "FK_share_links_ftp_users_owner_ftp_user_id" FOREIGN KEY ("owner_ftp_user_id") REFERENCES "ftp_users" ("id") ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_share_links_token_hash_sha256" ON "share_links" ("token_hash_sha256");
+            CREATE INDEX IF NOT EXISTS "IX_share_links_owner_ftp_user_id" ON "share_links" ("owner_ftp_user_id");
+            CREATE INDEX IF NOT EXISTS "IX_share_links_expires_at_utc" ON "share_links" ("expires_at_utc");
+            CREATE TABLE IF NOT EXISTS "share_link_access_logs" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_share_link_access_logs" PRIMARY KEY,
+                "share_link_id" TEXT NOT NULL,
+                "accessed_at_utc" TEXT NOT NULL,
+                "client_ip" TEXT NOT NULL,
+                "action" TEXT NOT NULL,
+                "file_name" TEXT NULL,
+                "bytes_transferred" INTEGER NOT NULL DEFAULT 0,
+                "succeeded" INTEGER NOT NULL DEFAULT 0,
+                "failure_reason" TEXT NULL,
+                CONSTRAINT "FK_share_link_access_logs_share_links_share_link_id" FOREIGN KEY ("share_link_id") REFERENCES "share_links" ("id") ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS "IX_share_link_access_logs_share_link_id" ON "share_link_access_logs" ("share_link_id");
+            CREATE INDEX IF NOT EXISTS "IX_share_link_access_logs_accessed_at_utc" ON "share_link_access_logs" ("accessed_at_utc");
             """,
             ct);
     }
@@ -908,6 +952,74 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.HasOne(x => x.FtpUser)
                 .WithMany()
                 .HasForeignKey(x => x.FtpUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureShareLinks] <see cref="ShareLinkEntity"/> のテーブル、一意インデックスおよび外部キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureShareLinks(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ShareLinkEntity>(b =>
+        {
+            b.ToTable("share_links");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.TokenHashSha256).HasColumnName("token_hash_sha256").HasMaxLength(64).IsRequired();
+            b.Property(x => x.TokenPrefix).HasColumnName("token_prefix").HasMaxLength(16).IsRequired();
+            b.Property(x => x.ShareType).HasColumnName("share_type").HasMaxLength(16).IsRequired();
+            b.Property(x => x.OwnerFtpUserId).HasColumnName("owner_ftp_user_id");
+            b.Property(x => x.VirtualPath).HasColumnName("virtual_path").HasMaxLength(1024).IsRequired();
+            b.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(256).IsRequired();
+            b.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(512);
+            b.Property(x => x.ExpiresAtUtc).HasColumnName("expires_at_utc");
+            b.Property(x => x.MaxUses).HasColumnName("max_uses").HasDefaultValue(0);
+            b.Property(x => x.UsedCount).HasColumnName("used_count").HasDefaultValue(0);
+            b.Property(x => x.MaxUploadSizeBytes).HasColumnName("max_upload_size_bytes").HasDefaultValue(0L);
+            b.Property(x => x.AllowOverwrite).HasColumnName("allow_overwrite").HasDefaultValue(false);
+            b.Property(x => x.IsRevoked).HasColumnName("is_revoked").HasDefaultValue(false);
+            b.Property(x => x.RevokedAtUtc).HasColumnName("revoked_at_utc");
+            b.Property(x => x.CreatedByAdminId).HasColumnName("created_by_admin_id");
+            b.Property(x => x.CreatedByAdminUsername).HasColumnName("created_by_admin_username").HasMaxLength(128).HasDefaultValue(string.Empty);
+            b.Property(x => x.Note).HasColumnName("note").HasMaxLength(512).HasDefaultValue(string.Empty);
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.LastAccessedAtUtc).HasColumnName("last_accessed_at_utc");
+            b.HasIndex(x => x.TokenHashSha256).IsUnique();
+            b.HasIndex(x => x.OwnerFtpUserId);
+            b.HasIndex(x => x.ExpiresAtUtc);
+            b.HasOne(x => x.OwnerFtpUser)
+                .WithMany()
+                .HasForeignKey(x => x.OwnerFtpUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureShareLinkAccessLogs] <see cref="ShareLinkAccessLogEntity"/> のテーブル、インデックスおよび外部キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureShareLinkAccessLogs(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ShareLinkAccessLogEntity>(b =>
+        {
+            b.ToTable("share_link_access_logs");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.ShareLinkId).HasColumnName("share_link_id");
+            b.Property(x => x.AccessedAtUtc).HasColumnName("accessed_at_utc");
+            b.Property(x => x.ClientIp).HasColumnName("client_ip").HasMaxLength(64).IsRequired();
+            b.Property(x => x.Action).HasColumnName("action").HasMaxLength(32).IsRequired();
+            b.Property(x => x.FileName).HasColumnName("file_name").HasMaxLength(256);
+            b.Property(x => x.BytesTransferred).HasColumnName("bytes_transferred").HasDefaultValue(0L);
+            b.Property(x => x.Succeeded).HasColumnName("succeeded").HasDefaultValue(false);
+            b.Property(x => x.FailureReason).HasColumnName("failure_reason").HasMaxLength(256);
+            b.HasIndex(x => x.ShareLinkId);
+            b.HasIndex(x => x.AccessedAtUtc);
+            b.HasOne(x => x.ShareLink)
+                .WithMany(s => s.AccessLogs)
+                .HasForeignKey(x => x.ShareLinkId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

@@ -115,6 +115,17 @@ public sealed class CertificateSecretProtector
     }
 
     /// <summary>
+    /// [DeriveSubKey] 用途別のドメイン分離文字列を用いてマスターキーから 32 バイトの HMAC サブキーを導出します。
+    /// </summary>
+    /// <param name="purpose">サブキーの用途識別文字列。</param>
+    /// <returns>導出された 32 バイトの鍵配列。</returns>
+    public byte[] DeriveSubKey(string purpose)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
+        return HMACSHA256.HashData(_masterKey, Encoding.UTF8.GetBytes(purpose));
+    }
+
+    /// <summary>
     /// [LoadOrCreateMasterKey] 指定データディレクトリ配下のマスターキーを読み込むか 32 バイト乱数で新規作成します。
     /// </summary>
     /// <param name="baseDir">データディレクトリ。</param>

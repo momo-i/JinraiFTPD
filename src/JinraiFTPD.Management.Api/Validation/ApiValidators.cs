@@ -643,6 +643,52 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.AccountExpiryCheckIntervalMinutes)
             .Must(v => !v.HasValue || v.Value is >= AccountExpirySettingsHelper.MinCheckIntervalMinutes and <= AccountExpirySettingsHelper.MaxCheckIntervalMinutes)
             .WithMessage($"有効期限チェック間隔は {AccountExpirySettingsHelper.MinCheckIntervalMinutes}〜{AccountExpirySettingsHelper.MaxCheckIntervalMinutes} 分の範囲で指定してください。");
+
+        RuleFor(x => x.ShareLinkPublicBaseUrl).Custom((raw, context) =>
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return;
+            }
+
+            string trimmed = raw.Trim();
+            if (trimmed.Length > 512)
+            {
+                context.AddFailure(nameof(ServerSettingsUpdateRequest.ShareLinkPublicBaseUrl), "共有リンクの外部公開ベース URL は 512 文字以下で指定してください。");
+                return;
+            }
+
+            if (InputSanitizer.ContainsControlCharacters(trimmed))
+            {
+                context.AddFailure(nameof(ServerSettingsUpdateRequest.ShareLinkPublicBaseUrl), "共有リンクの外部公開ベース URL に制御文字を含めることはできません。");
+                return;
+            }
+
+            if (trimmed.Contains('?', StringComparison.Ordinal) || trimmed.Contains('#', StringComparison.Ordinal))
+            {
+                context.AddFailure(nameof(ServerSettingsUpdateRequest.ShareLinkPublicBaseUrl), "共有リンクの外部公開ベース URL にクエリ文字列やフラグメントを含めることはできません。");
+                return;
+            }
+
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
+                || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(uri.Host))
+            {
+                context.AddFailure(nameof(ServerSettingsUpdateRequest.ShareLinkPublicBaseUrl), "共有リンクの外部公開ベース URL は https:// で始まる有効な URL を指定してください。");
+            }
+        });
+
+        RuleFor(x => x.ShareLinkDefaultExpiryHours)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 8760)
+            .WithMessage("共有リンクの既定有効期限は 1〜8760 時間の範囲で指定してください。");
+
+        RuleFor(x => x.ShareLinkMaxExpiryDays)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 365)
+            .WithMessage("共有リンクの最大有効期限は 1〜365 日の範囲で指定してください。");
+
+        RuleFor(x => x.ShareLinkDefaultMaxUploadSizeMb)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 10_240)
+            .WithMessage("共有リンクの既定アップロードサイズ上限は 1〜10240 MB の範囲で指定してください。");
     }
 }
 

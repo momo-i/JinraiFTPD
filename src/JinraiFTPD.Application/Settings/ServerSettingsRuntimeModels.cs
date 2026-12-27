@@ -80,7 +80,12 @@ public sealed record ServerSettingsRuntimeSnapshot(
     IReadOnlyList<IpAccessRule>? ServerIpAccessRules = null,
     bool AccountExpiryNotificationEnabled = true,
     IReadOnlyList<int>? AccountExpiryWarningDays = null,
-    int AccountExpiryCheckIntervalMinutes = 60)
+    int AccountExpiryCheckIntervalMinutes = 60,
+    bool ShareLinksEnabled = false,
+    string ShareLinkPublicBaseUrl = "",
+    int ShareLinkDefaultExpiryHours = 72,
+    int ShareLinkMaxExpiryDays = 30,
+    int ShareLinkDefaultMaxUploadSizeMb = 100)
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。

@@ -1,0 +1,538 @@
+// ============================================================================
+// ファイル名 : ShareLinkTests.cs
+// 機能概要   : セキュア共有リンク (設定・トークン安全性・公開送受信・ClamAV 検証・パスワード保護・管理 API・バックアップ) の単体/結合テスト
+// 作成者     : momo-i
+// 作成日     : 2026-12-28
+// 更新日     : 2026-12-28
+// ============================================================================
+
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using JinraiFTPD.Contracts.Hooks;
+using JinraiFTPD.Core;
+using JinraiFTPD.Infrastructure.Persistence;
+using JinraiFTPD.Infrastructure.Persistence.Entities;
+using JinraiFTPD.Management.Api;
+using JinraiFTPD.Management.Api.Auth;
+using JinraiFTPD.Management.Api.Endpoints;
+using JinraiFTPD.Management.Api.Models;
+using JinraiFTPD.Management.Api.Security;
+using JinraiFTPD.Management.Api.Services;
+using JinraiFTPD.Management.Api.Validation;
+
+namespace JinraiFTPD.UnitTests.Management;
+
+/// <summary>
+/// [ShareLinkTests] セキュア共有リンクのセキュリティ不変条件・送受信制御・管理 API・.jfbak バックアップ復元を検証します。
+/// </summary>
+public sealed class ShareLinkTests
+{
+    /// <summary>
+    /// [UT_SHARE_001_SettingsValidation_And_DisabledGuard]
+    /// 無効時 (<c>ShareLinksEnabled=false</c>) に全公開 API が 404 を返すこと、および不正ベース URL・期限超過が拒否されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_001_SettingsValidation_And_DisabledGuard()
+    {
+        var validator = new ServerSettingsValidator();
+        var baseReq = new ServerSettingsUpdateRequest(
+            21, 990, 8443, 50000, 50100, false, true, 100, 10,
+            ShareLinksEnabled: true,
+            ShareLinkPublicBaseUrl: "http://example.com",
+            ShareLinkMaxExpiryDays: 400);
+        var valRes = await validator.ValidateAsync(baseReq);
+        valRes.IsValid.Should().BeFalse();
+        valRes.Errors.Should().Contain(e => e.PropertyName == nameof(ServerSettingsUpdateRequest.ShareLinkPublicBaseUrl));
+        valRes.Errors.Should().Contain(e => e.PropertyName == nameof(ServerSettingsUpdateRequest.ShareLinkMaxExpiryDays));
+
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: false);
+        string fakeToken = ShareLinkService.GenerateRawToken();
+
+        (await fx.Client.GetAsync($"/api/public/shares/{fakeToken}/info")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await fx.Client.PostAsJsonAsync($"/api/public/shares/{fakeToken}/verify", new { password = "pw" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await fx.Client.GetAsync($"/api/public/shares/{fakeToken}/download")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var mp = CreateSingleFileMultipart("a.txt", "hello"u8.ToArray());
+        (await fx.Client.PostAsync($"/api/public/shares/{fakeToken}/upload", mp)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// [UT_SHARE_002_TokenHashedOnly_And_DownloadLifecycle]
+    /// DB へ生トークンが保存されないこと、通常ダウンロード・利用回数上限・失効・オーナー無効化・ヘッダー検証を行います。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_002_TokenHashedOnly_And_DownloadLifecycle()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        File.WriteAllText(Path.Combine(fx.RootDir, "report.txt"), "secret-report-content", Encoding.UTF8);
+
+        ShareLinkCreateResponse created = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/report.txt",
+            DisplayName: "Quarterly Report",
+            ExpiresInHours: 24,
+            MaxUses: 2,
+            Note: "admin-only-memo"));
+
+        created.RawToken.Length.Should().Be(43);
+        created.ShareUrl.Should().Contain($"/share/{created.RawToken}");
+
+        // DB には生トークンが一切存在しないこと
+        using (IServiceScope scope = fx.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            ShareLinkEntity row = await db.ShareLinks.SingleAsync(x => x.Id == created.Link.Id);
+            row.TokenHashSha256.Should().NotBe(created.RawToken);
+            row.TokenHashSha256.Length.Should().Be(64);
+            ShareLinkService.TryComputeTokenHashSha256(created.RawToken, out string expectedHash).Should().BeTrue();
+            row.TokenHashSha256.Should().Be(expectedHash);
+        }
+
+        // 不正トークン拒否
+        (await fx.Client.GetAsync("/api/public/shares/not-valid!/info")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // /info に管理者メモ・オーナー名・物理パスが含まれないこと
+        HttpResponseMessage infoResp = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/info");
+        infoResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        infoResp.Headers.CacheControl!.NoStore.Should().BeTrue();
+        string infoJson = await infoResp.Content.ReadAsStringAsync();
+        infoJson.Should().NotContain("admin-only-memo");
+        infoJson.Should().NotContain(fx.OwnerUsername);
+        infoJson.Should().NotContain(fx.RootDir);
+
+        // 1〜2 回目ダウンロード成功、3 回目は上限到達で 410
+        for (int i = 0; i < 2; i++)
+        {
+            HttpResponseMessage dl = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download");
+            dl.StatusCode.Should().Be(HttpStatusCode.OK);
+            dl.Content.Headers.ContentDisposition!.DispositionType.Should().Be("attachment");
+            dl.Headers.CacheControl!.NoStore.Should().BeTrue();
+            (await dl.Content.ReadAsStringAsync()).Should().Be("secret-report-content");
+        }
+
+        (await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download")).StatusCode.Should().Be(HttpStatusCode.Gone);
+
+        // 失効テスト & オーナー無効化テスト
+        ShareLinkCreateResponse second = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/report.txt",
+            DisplayName: "Report 2",
+            ExpiresInHours: 24,
+            MaxUses: 0));
+        HttpResponseMessage revokeResp = await fx.SendAdminAsync(HttpMethod.Post, $"/api/v1/share-links/{second.Link.Id}/revoke", fx.OperatorToken);
+        revokeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await fx.Client.GetAsync($"/api/public/shares/{second.RawToken}/download")).StatusCode.Should().Be(HttpStatusCode.Gone);
+
+        ShareLinkCreateResponse third = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/report.txt",
+            DisplayName: "Report 3",
+            ExpiresInHours: 24));
+        using (IServiceScope scope = fx.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            FtpUserEntity owner = await db.FtpUsers.SingleAsync(u => u.Id == fx.OwnerId);
+            owner.IsEnabled = false;
+            await db.SaveChangesAsync();
+        }
+        (await fx.Client.GetAsync($"/api/public/shares/{third.RawToken}/download")).StatusCode.Should().Be(HttpStatusCode.Gone);
+    }
+
+    /// <summary>
+    /// [UT_SHARE_003_UploadValidation_SizeLimit_Overwrite_And_ClamAvReject]
+    /// ストリーミングアップロード成功・サイズ超過 413・危険ファイル名 400・上書き衝突 409・ClamAV 検証拒否時ファイル非残留を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_003_UploadValidation_SizeLimit_Overwrite_And_ClamAvReject()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        Directory.CreateDirectory(Path.Combine(fx.RootDir, "inbox"));
+
+        ShareLinkCreateResponse link = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "upload",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/inbox",
+            DisplayName: "Upload Inbox",
+            ExpiresInHours: 24,
+            MaxUploadSizeBytes: 1024,
+            AllowOverwrite: false));
+
+        // 正常アップロード
+        using (var okMp = CreateSingleFileMultipart("hello.txt", Encoding.UTF8.GetBytes("clean-payload")))
+        {
+            HttpResponseMessage resp = await fx.Client.PostAsync($"/api/public/shares/{link.RawToken}/upload", okMp);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        File.ReadAllText(Path.Combine(fx.RootDir, "inbox", "hello.txt")).Should().Be("clean-payload");
+
+        // 上書き禁止 409
+        using (var dupMp = CreateSingleFileMultipart("hello.txt", Encoding.UTF8.GetBytes("overwrite-attempt")))
+        {
+            HttpResponseMessage resp = await fx.Client.PostAsync($"/api/public/shares/{link.RawToken}/upload", dupMp);
+            resp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
+        // サイズ超過 413 & ファイル非残留
+        using (var bigMp = CreateSingleFileMultipart("too-big.bin", new byte[2048]))
+        {
+            HttpResponseMessage resp = await fx.Client.PostAsync($"/api/public/shares/{link.RawToken}/upload", bigMp);
+            resp.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        }
+        File.Exists(Path.Combine(fx.RootDir, "inbox", "too-big.bin")).Should().BeFalse();
+
+        // 危険ファイル名 400
+        foreach (string badName in new[] { "../evil.txt", "CON.txt", "sub/dir.txt" })
+        {
+            using var badMp = CreateSingleFileMultipart(badName, Encoding.UTF8.GetBytes("x"));
+            HttpResponseMessage resp = await fx.Client.PostAsync($"/api/public/shares/{link.RawToken}/upload", badMp);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        // 検証フック (ClamAV 相当) 拒否 -> 422 & ファイルおよび一時ファイル非残留
+        fx.HookDispatcher.NextVerifyResult = HookResult.Deny(550, "EICAR detected");
+        using (var infectedMp = CreateSingleFileMultipart("infected.txt", Encoding.UTF8.GetBytes("EICAR-TEST")))
+        {
+            HttpResponseMessage resp = await fx.Client.PostAsync($"/api/public/shares/{link.RawToken}/upload", infectedMp);
+            resp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        }
+        Directory.GetFiles(Path.Combine(fx.RootDir, "inbox")).Select(Path.GetFileName).Should().Equal("hello.txt");
+    }
+
+    /// <summary>
+    /// [UT_SHARE_004_PasswordProtection_Cookie_And_BruteForceLockout]
+    /// パスワード保護リンクの未検証 401、検証 Cookie 属性とダウンロード成功、5 回連続失敗ロックアウト 429 を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_004_PasswordProtection_Cookie_And_BruteForceLockout()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        File.WriteAllText(Path.Combine(fx.RootDir, "secret.txt"), "top-secret", Encoding.UTF8);
+
+        ShareLinkCreateResponse link = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/secret.txt",
+            DisplayName: "Protected Secret",
+            Password: "CorrectPassword!23",
+            ExpiresInHours: 24));
+
+        // 未認証時は /download が 401
+        (await fx.Client.GetAsync($"/api/public/shares/{link.RawToken}/download")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 誤パスワード 5 回で 429 ロックアウト
+        for (int i = 0; i < 4; i++)
+        {
+            HttpResponseMessage bad = await fx.Client.PostAsJsonAsync($"/api/public/shares/{link.RawToken}/verify", new { password = "wrong" });
+            bad.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+        HttpResponseMessage locked = await fx.Client.PostAsJsonAsync($"/api/public/shares/{link.RawToken}/verify", new { password = "wrong" });
+        locked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        // 正しいパスワードでもロック中は 429
+        (await fx.Client.PostAsJsonAsync($"/api/public/shares/{link.RawToken}/verify", new { password = "CorrectPassword!23" })).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests);
+
+        // 別リンクで正常検証 Cookie 属性とダウンロード成功を検証
+        ShareLinkCreateResponse link2 = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/secret.txt",
+            DisplayName: "Protected Secret 2",
+            Password: "CorrectPassword!23",
+            ExpiresInHours: 24));
+
+        HttpResponseMessage verifyOk = await fx.Client.PostAsJsonAsync($"/api/public/shares/{link2.RawToken}/verify", new { password = "CorrectPassword!23" });
+        verifyOk.StatusCode.Should().Be(HttpStatusCode.OK);
+        verifyOk.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies).Should().BeTrue();
+        string rawSetCookie = cookies!.Single();
+        string lowerSetCookie = rawSetCookie.ToLowerInvariant();
+        lowerSetCookie.Should().Contain("httponly", Exactly.Once());
+        lowerSetCookie.Should().Contain("secure", Exactly.Once());
+        lowerSetCookie.Should().Contain("samesite=strict", Exactly.Once());
+        lowerSetCookie.Should().Contain($"path={ShareLinkService.AccessCookiePath.ToLowerInvariant()}", Exactly.Once());
+
+        string cookiePair = rawSetCookie.Split(';')[0];
+        using var dlReq = new HttpRequestMessage(HttpMethod.Get, $"/api/public/shares/{link2.RawToken}/download");
+        dlReq.Headers.Add("Cookie", cookiePair);
+        HttpResponseMessage dlOk = await fx.Client.SendAsync(dlReq);
+        dlOk.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await dlOk.Content.ReadAsStringAsync()).Should().Be("top-secret");
+    }
+
+    /// <summary>
+    /// [UT_SHARE_005_ManagementRbac_AccessLogs_And_BackupRestore]
+    /// Auditor ロールの変更拒否、アクセスログ詳細取得、および .jfbak 暗号化バックアップ/リストア整合性を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_005_ManagementRbac_AccessLogs_And_BackupRestore()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        File.WriteAllText(Path.Combine(fx.RootDir, "data.bin"), "backup-check", Encoding.UTF8);
+
+        // Auditor は作成・失効・削除不可
+        using var auditorCreate = await fx.SendAdminAsync(
+            HttpMethod.Post,
+            "/api/v1/share-links",
+            fx.AuditorToken,
+            new ShareLinkCreateRequest("download", fx.OwnerId, "/data.bin", "Denied", ExpiresInHours: 24));
+        auditorCreate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Operator で作成 → ダウンロード → Auditor で詳細・アクセスログ取得
+        ShareLinkCreateResponse created = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/data.bin",
+            DisplayName: "Backup Check",
+            Password: "SharePassword!1",
+            ExpiresInHours: 48,
+            MaxUses: 5,
+            Note: "keep-in-backup"));
+
+        await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/info");
+
+        HttpResponseMessage listResp = await fx.SendAdminAsync(HttpMethod.Get, "/api/v1/share-links", fx.AuditorToken);
+        listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        string listJson = await listResp.Content.ReadAsStringAsync();
+        listJson.Should().NotContain("tokenHashSha256");
+        listJson.Should().NotContain("passwordHash");
+
+        HttpResponseMessage detailResp = await fx.SendAdminAsync(HttpMethod.Get, $"/api/v1/share-links/{created.Link.Id}", fx.AuditorToken);
+        detailResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        ShareLinkDetailResponse? detail = await detailResp.Content.ReadFromJsonAsync<ShareLinkDetailResponse>();
+        detail!.RecentAccessLogs.Should().Contain(l => l.Action == "info" && l.Succeeded);
+
+        // .jfbak エクスポート → share_links 削除 → リストア完全復元
+        const string passphrase = "BackupPassphrase!2026";
+        using IServiceScope expScope = fx.App.Services.CreateScope();
+        var backupSvc = expScope.ServiceProvider.GetRequiredService<BackupRestoreService>();
+        AdminOperationResult<BackupExportArtifact> exported = await backupSvc.ExportAsync(
+            new BackupExportRequest("custom", [BackupCategoryIds.ServerSettings, BackupCategoryIds.FtpUsersAndGroups], passphrase, passphrase),
+            fx.OperatorId.ToString("D"),
+            "127.0.0.1");
+        exported.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        using (IServiceScope delScope = fx.App.Services.CreateScope())
+        {
+            var db = delScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            await db.ShareLinkAccessLogs.ExecuteDeleteAsync();
+            await db.ShareLinks.ExecuteDeleteAsync();
+            await db.Settings.ExecuteDeleteAsync();
+        }
+
+        AdminOperationResult<BackupRestoreResponse> restored = await backupSvc.RestoreAsync(
+            new BackupRestoreRequest(exported.Value!.ContentUtf8, passphrase, "custom", [BackupCategoryIds.ServerSettings, BackupCategoryIds.FtpUsersAndGroups]),
+            fx.OperatorId.ToString("D"),
+            "127.0.0.1");
+        restored.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        using (IServiceScope verScope = fx.App.Services.CreateScope())
+        {
+            var db = verScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            ShareLinkEntity restoredLink = await db.ShareLinks.SingleAsync(s => s.Id == created.Link.Id);
+            restoredLink.DisplayName.Should().Be("Backup Check");
+            restoredLink.Note.Should().Be("keep-in-backup");
+            restoredLink.MaxUses.Should().Be(5);
+            restoredLink.PasswordHash.Should().NotBeNullOrEmpty();
+
+            SettingEntity restoredSetting = await db.Settings.SingleAsync(s => s.Key == "ftp.settings");
+            ManagementResourceEndpoints.ExtractShareLinkSettings(restoredSetting.Value).Enabled.Should().BeTrue();
+        }
+    }
+
+    private static MultipartFormDataContent CreateSingleFileMultipart(string fileName, byte[] bytes)
+    {
+        var content = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(bytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        content.Add(fileContent, "file", fileName);
+        return content;
+    }
+
+    private sealed class StubHookDispatcher : IFtpEventHookDispatcher
+    {
+        public HookResult NextVerifyResult { get; set; } = HookResult.Ok();
+
+        public Task<HookResult> DispatchPreLoginAsync(FtpLoginContext ctx, CancellationToken ct = default) => Task.FromResult(HookResult.Ok());
+        public Task DispatchPostLoginAsync(FtpLoginContext ctx, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<HookResult> DispatchPreUploadAsync(FtpTransferContext ctx, CancellationToken ct = default) => Task.FromResult(HookResult.Ok());
+        public Task DispatchPostUploadAsync(FtpTransferContext ctx, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<HookResult> DispatchUploadVerifyAsync(FtpUploadVerifyContext ctx, CancellationToken ct = default) => Task.FromResult(NextVerifyResult);
+        public Task<HookResult> DispatchPreDeleteAsync(FtpPathContext ctx, CancellationToken ct = default) => Task.FromResult(HookResult.Ok());
+        public Task DispatchPostDeleteAsync(FtpPathContext ctx, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class ShareLinkTestFixture : IAsyncDisposable
+    {
+        public required WebApplication App { get; init; }
+        public required HttpClient Client { get; init; }
+        public required SqliteConnection Connection { get; init; }
+        public required string TempDir { get; init; }
+        public required string RootDir { get; init; }
+        public required Guid OwnerId { get; init; }
+        public required string OwnerUsername { get; init; }
+        public required Guid OperatorId { get; init; }
+        public required string OperatorToken { get; init; }
+        public required string AuditorToken { get; init; }
+        public required StubHookDispatcher HookDispatcher { get; init; }
+
+        public static async Task<ShareLinkTestFixture> CreateAsync(bool shareLinksEnabled)
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-share-test-{Guid.NewGuid():N}");
+            string dataDir = Path.Combine(tempDir, "data");
+            string rootDir = Path.Combine(tempDir, "ftproot");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(rootDir);
+
+            var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+
+            var hookDispatcher = new StubHookDispatcher();
+            WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Services.AddSingleton(new ManagementHostRuntimeInfo("JinraiFTPD", "1.5.2-test", dataDir, DateTimeOffset.UtcNow, null, Path.Combine(tempDir, "logs")));
+            builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(connection));
+            builder.Services.AddSingleton<IFtpEventHookDispatcher>(hookDispatcher);
+            builder.Services.AddJinraiFtpdManagementApi();
+
+            WebApplication app = builder.Build();
+            app.UseJinraiFtpdManagementApi();
+
+            Guid ownerId = Guid.NewGuid();
+            const string ownerName = "share-owner";
+            Guid operatorId = Guid.NewGuid();
+            Guid auditorId = Guid.NewGuid();
+
+            using (IServiceScope scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                await db.Database.EnsureCreatedAsync();
+                await db.EnsureSqliteSchemaColumnsAsync();
+
+                var hasher = scope.ServiceProvider.GetRequiredService<PasswordHasher>();
+                db.FtpUsers.Add(new FtpUserEntity
+                {
+                    Id = ownerId,
+                    Username = ownerName,
+                    PasswordHash = hasher.HashPassword("OwnerPass!123"),
+                    IsEnabled = true,
+                    HomeVirtualPath = "/",
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                });
+
+                db.Mounts.Add(new MountEntity
+                {
+                    Id = Guid.NewGuid(),
+                    VirtualPath = "/",
+                    ProviderType = "Local",
+                    ProviderConfigEnc = rootDir,
+                    IsReadOnly = false,
+                    IsEnabled = true,
+                    OwnerUserId = ownerId,
+                    OwnerPermissionsMask = (int)(VfsPermission.Read | VfsPermission.List | VfsPermission.Write | VfsPermission.Delete | VfsPermission.Rename | VfsPermission.CreateDir),
+                    GroupPermissionsMask = 0,
+                    OtherPermissionsMask = 0,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                });
+
+                db.AdminUsers.Add(new AdminUserEntity
+                {
+                    Id = operatorId,
+                    Username = "op",
+                    PasswordHash = hasher.HashPassword("OpPass!123456"),
+                    Role = ManagementRbac.RoleOperator,
+                });
+                db.AdminUsers.Add(new AdminUserEntity
+                {
+                    Id = auditorId,
+                    Username = "aud",
+                    PasswordHash = hasher.HashPassword("AudPass!12345"),
+                    Role = ManagementRbac.RoleAuditor,
+                });
+
+                var settings = new ServerSettingsUpdateRequest(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10,
+                    ShareLinksEnabled: shareLinksEnabled,
+                    ShareLinkDefaultExpiryHours: 72,
+                    ShareLinkMaxExpiryDays: 30,
+                    ShareLinkDefaultMaxUploadSizeMb: 100);
+                db.Settings.Add(new SettingEntity
+                {
+                    Key = "ftp.settings",
+                    Value = JsonSerializer.Serialize(settings),
+                    Generation = 1,
+                    RequiresRestart = false,
+                });
+
+                await db.SaveChangesAsync();
+            }
+
+            var sessionSvc = app.Services.GetRequiredService<ManagementSessionService>();
+            string opToken = sessionSvc.CreateSession(operatorId, "op", ManagementRbac.RoleOperator).Token;
+            string audToken = sessionSvc.CreateSession(auditorId, "aud", ManagementRbac.RoleAuditor).Token;
+
+            await app.StartAsync();
+            string baseAddress = app.Urls.First();
+            var client = new HttpClient { BaseAddress = new Uri(baseAddress) };
+
+            return new ShareLinkTestFixture
+            {
+                App = app,
+                Client = client,
+                Connection = connection,
+                TempDir = tempDir,
+                RootDir = rootDir,
+                OwnerId = ownerId,
+                OwnerUsername = ownerName,
+                OperatorId = operatorId,
+                OperatorToken = opToken,
+                AuditorToken = audToken,
+                HookDispatcher = hookDispatcher,
+            };
+        }
+
+        public async Task<HttpResponseMessage> SendAdminAsync(HttpMethod method, string path, string token, object? body = null)
+        {
+            var req = new HttpRequestMessage(method, path);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (body is not null)
+            {
+                req.Content = JsonContent.Create(body);
+            }
+
+            return await Client.SendAsync(req);
+        }
+
+        public async Task<ShareLinkCreateResponse> CreateShareLinkAsync(ShareLinkCreateRequest req)
+        {
+            HttpResponseMessage resp = await SendAdminAsync(HttpMethod.Post, "/api/v1/share-links", OperatorToken, req);
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+            return (await resp.Content.ReadFromJsonAsync<ShareLinkCreateResponse>())!;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await App.StopAsync();
+            await App.DisposeAsync();
+            await Connection.DisposeAsync();
+            if (Directory.Exists(TempDir))
+            {
+                try { Directory.Delete(TempDir, recursive: true); } catch { /* ignore */ }
+            }
+        }
+    }
+}
+
