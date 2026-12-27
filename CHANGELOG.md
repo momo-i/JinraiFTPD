@@ -3,6 +3,18 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.5.0] - 2026-12-27
+
+### 追加（SFTP プロトコル対応）
+- Rust エンジンへ `russh` / `russh-sftp` による SFTP v3 専用サーバーを実装（シェル・PTY・`exec`・ポートフォワーディング・`symlink` を全面拒否するハードニング設計、既存の VFS・ACL・クォータ・帯域制限・ClamAV・IP ブロック・アカウントロック・監査ログ・SIEM・監視メトリクス・セッション Kick・グレースフル停止と完全連動）
+- .NET 側へ SFTP サーバー設定（有効化・待受ポート・パスワード／公開鍵認証・公開鍵必須・バナー）、SSH ホスト鍵管理（ECDSA P-256 自動生成・暗号化永続化・ローテーション API）、ユーザー別 SSH 公開鍵管理（純 C# OpenSSH パーサー・`SHA256` フィンガープリント・2048bit 未満 RSA / DSA 拒否・上限 32 件・暗号化バックアップ＆リストア対応）、および gRPC IPC 契約拡張（`AuthenticatePublicKey` / `Stat` / `RemoveDirectory` / `ReadAt` / `WriteAt`）を追加
+- Web UI / Desktop UI のサーバー設定画面へ SFTP 設定・SSH ホスト鍵管理（SuperAdmin ローテーション）、FTP ユーザー詳細編集モーダルへ SSH 公開鍵管理、ダッシュボードへプロトコル表示（`FTPS` / `FTP` / `SFTP`）を追加
+- MkDocs 公式マニュアルへ SFTP 接続ガイド（`sftp.md`：FileZilla / WinSCP / OpenSSH `sftp` 手順）および画面解説・用語集用語を追記
+
+### 改善（依存関係・CI）
+- `Cargo.lock` の `yanked` クレート（`pin-project-lite` / `serde` 系）を更新し `cargo audit` の警告を 0 件へ解消
+- `release.yml` の `cargo audit` ステップへ Informational 警告の詳細出力（種別・パッケージ名・バージョン・ID・タイトル）を追加
+
 ## [1.4.5] - 2026-12-27
 
 ### 修正（FTPS エンジン）
@@ -135,6 +147,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.5.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.5...v1.5.0
 [1.4.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.2...v1.4.3

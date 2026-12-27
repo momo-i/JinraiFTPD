@@ -11,7 +11,7 @@
 > - Because this is network-facing server software, users must thoroughly perform operational testing, security verification (such as firewall, TLS, and ACL settings), and backups at their own responsibility before deploying it to any production environment.
 > - Aside from basic file uploads, downloads, and a few core operations, almost all features have not been thoroughly tested in real-world environments. Please thoroughly validate everything in your own environment before use.
 
-A native Windows / Linux **C# (.NET 10) + Rust hybrid FTP / FTPS server** with a cross-platform management console (embedded Web UI / Avalonia Desktop GUI).
+A native Windows / Linux **C# (.NET 10) + Rust hybrid FTP / FTPS / SFTP server** with a cross-platform management console (embedded Web UI / Avalonia Desktop GUI).
 
 ## Architecture Overview
 
@@ -25,6 +25,10 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - Explicit FTPS (Port 21) and Implicit FTPS (Port 990) with TLS 1.2 / 1.3 support
   - Enforced TLS Session Resumption between control and data connections, mandatory `PROT P`
   - Protection against FTP Bounce attacks (`PORT` / `EPRT`) and PASV hijacking
+- **SFTP Protocol Support (SFTP v3 Only)**
+  - Hardened SFTP v3-only subsystem in the Rust engine (`russh` / `russh-sftp`); rejects shell, PTY, `exec`, port forwarding, and `symlink` operations
+  - SSH public key authentication (Ed25519 / ECDSA / RSA 2048-bit+, up to 32 keys per user) and SSH host key management (auto-generated ECDSA P-256, encrypted persistence, and rotation)
+  - Full integration with existing VFS, ACLs, Quotas, bandwidth limits, ClamAV scanning, IP blocking, account lockout, audit logs, SIEM, and monitoring metrics
 - **Virtual File System (VFS) & Storage**
   - 6-stage virtual path normalization and safe OS handle traversal (`openat O_NOFOLLOW` / `OPEN_REPARSE_POINT`)
   - Hierarchical per-user and per-group ACLs (Explicit Deny takes highest priority) and Quota management
@@ -44,7 +48,7 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
 - **OS Service Integration**
   - Native Windows Service and Linux `systemd` (`Type=notify`) support
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
-- **Extension Module Platform (Modular Monolith / v1.4.5)**
+- **Extension Module Platform (Modular Monolith / v1.5.0)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (Custom Webhook Notification: HMAC-SHA256 signed custom JSON Webhooks for FTP login, upload, delete, and malware detection events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
@@ -67,7 +71,7 @@ Download the appropriate package for your environment from the [Releases](../../
   - `jinraiftpd_<version>_amd64.deb`: DEB package for Debian / Ubuntu
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`: Portable build (Rust engine statically linked with `musl`)
 - **Documentation (Offline)**
-  - `jinraiftpd-docs-v1.4.5.zip`: Fully offline manual with Japanese full-text search (extract to `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
+  - `jinraiftpd-docs-v1.5.0.zip`: Fully offline manual with Japanese full-text search (extract to `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
 
 ## Quick Start
 
@@ -114,34 +118,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "1.4.5" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.5.0" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "1.4.5" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.5.0" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "1.4.5" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.5.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.4.5 --runtime linux-x64
+./scripts/publish.sh --version 1.5.0 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
 Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases with release notes automatically extracted from [`CHANGELOG.md`](CHANGELOG.md) (`v1.0.0` and later are published as General Availability / Stable releases).
 
 ```powershell
-git tag v1.4.5
-git push origin v1.4.5
+git tag v1.5.0
+git push origin v1.5.0
 ```
 
 ## Documentation
 
 - **Online Manual**: https://momo-i.github.io/JinraiFTPD/
 - **Glossary**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **Offline Manual ZIP**: `jinraiftpd-docs-v1.4.5.zip` (available on GitHub Releases; extract to `<DataDirectory>/docs`)
+- **Offline Manual ZIP**: `jinraiftpd-docs-v1.5.0.zip` (available on GitHub Releases; extract to `<DataDirectory>/docs`)
 
 ## Changelog
 
