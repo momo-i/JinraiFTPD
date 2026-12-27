@@ -541,17 +541,17 @@ mod tests {
         EngineControlService, EngineControlServiceServer,
     };
     use crate::ipc::proto::v1::{
-        AbortWriteResponse, AuthenticatePublicKeyRequest, AuthenticateRequest, AuthenticateResponse,
-        AuthorizePathRequest, AuthorizePathResponse, CancelTransferRequest, CancelTransferResponse,
-        CloseReadResponse, CloseSessionRequest, CloseSessionResponse, CommitWriteResponse,
-        CreateDirectoryRequest, CreateDirectoryResponse, DeleteEntryRequest, DeleteEntryResponse,
-        EngineEvent, GetEntryRequest, GetEntryResponse, HostCommandEvent, ListDirectoryRequest,
-        ListDirectoryResponse, MoveEntryRequest, MoveEntryResponse, OpenReadResponse,
-        OpenWriteResponse, OperationStatus, ReadAtRequest, ReadAtResponse, ReadFileResponse,
-        RegisterEngineRequest, RegisterEngineResponse, RemoveDirectoryRequest,
+        AbortWriteResponse, AuthenticatePublicKeyRequest, AuthenticateRequest,
+        AuthenticateResponse, AuthorizePathRequest, AuthorizePathResponse, CancelTransferRequest,
+        CancelTransferResponse, CloseReadResponse, CloseSessionRequest, CloseSessionResponse,
+        CommitWriteResponse, CreateDirectoryRequest, CreateDirectoryResponse, DeleteEntryRequest,
+        DeleteEntryResponse, EngineEvent, GetEntryRequest, GetEntryResponse, HostCommandEvent,
+        ListDirectoryRequest, ListDirectoryResponse, MoveEntryRequest, MoveEntryResponse,
+        OpenReadResponse, OpenWriteResponse, OperationStatus, ReadAtRequest, ReadAtResponse,
+        ReadFileResponse, RegisterEngineRequest, RegisterEngineResponse, RemoveDirectoryRequest,
         RemoveDirectoryResponse, ReportEngineStatusRequest, ReportEngineStatusResponse,
-        StatRequest, StatResponse, ValidateSessionRequest, ValidateSessionResponse,
-        WriteAtRequest, WriteAtResponse, WriteFileResponse,
+        StatRequest, StatResponse, ValidateSessionRequest, ValidateSessionResponse, WriteAtRequest,
+        WriteAtResponse, WriteFileResponse,
     };
 
     #[derive(Clone, Default)]

@@ -596,8 +596,10 @@ foreach ($p in $cargoMeta.packages) {
     }
     $rawLic = if ($null -ne $p.license) { ([string]$p.license).Trim() } else { "" }
     $normalizedLic = $rawLic
-    if ($p.name -eq "fnv" -and $rawLic -eq "Apache-2.0 / MIT") {
+    if ($rawLic -eq "Apache-2.0 / MIT") {
         $normalizedLic = "Apache-2.0 OR MIT"
+    } elseif ($rawLic -eq "MIT/Apache-2.0" -or $rawLic -eq "MIT / Apache-2.0") {
+        $normalizedLic = "MIT OR Apache-2.0"
     }
     $isValid = Test-SpdxLicenseExpression -Expr $normalizedLic
     $reason = ""

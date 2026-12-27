@@ -3,13 +3,13 @@
 //! 機能概要   : FTP/FTPSサーバーの公開型定義・リスナー起動・接続受付およびサブモジュール統合を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-26
+//! 更新日     : 2026-12-27
 //! ============================================================================
 
 mod auth;
 mod data_channel;
 mod file_ops;
-mod listing;
+pub(crate) mod listing;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -494,8 +494,24 @@ impl FtpServer {
             }));
         }
 
+        let sftp_supervisor = crate::sftp::spawn_sftp_supervisor(
+            crate::sftp::SftpSupervisorContext {
+                ipc: ipc.clone(),
+                engine_id: shared_config.engine_id.clone(),
+                limits_rx: limits_rx.clone(),
+                event_tx: event_tx.clone(),
+                registry: self.registry.clone(),
+                metrics: self.metrics.clone(),
+                conn_semaphore: conn_semaphore.clone(),
+                ip_tracker: ip_tracker.clone(),
+                fallback_bind_addrs: control_addrs.clone(),
+            },
+            shutdown.clone(),
+        );
+
         shutdown.cancelled().await;
         info!("FTP server shutting down gracefully");
+        let _ = sftp_supervisor.await;
         for h in accept_handles {
             let _ = h.await;
         }
@@ -533,7 +549,7 @@ pub(super) struct ConnectionContext {
     pub(super) is_implicit_tls: bool,
 }
 
-pub(super) static TRANSFER_SEQ: AtomicU64 = AtomicU64::new(1);
+pub(crate) static TRANSFER_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// [next_transfer_id] アトミックカウンタを用いて一意な転送ID文字列を生成します。
 ///
@@ -542,7 +558,7 @@ pub(super) static TRANSFER_SEQ: AtomicU64 = AtomicU64::new(1);
 ///
 /// # 注意点
 /// 特になし。
-pub(super) fn next_transfer_id() -> String {
+pub(crate) fn next_transfer_id() -> String {
     let seq = TRANSFER_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("tx-{seq}")
 }
@@ -572,7 +588,7 @@ fn shared_config_id_helper(id: &str) -> String {
 ///
 /// # 注意点
 /// `try_send` を使用するため、チャネルが満杯の場合はイベントを破棄します。
-pub(super) fn emit_engine_log(
+pub(crate) fn emit_engine_log(
     tx: &mpsc::Sender<EngineEvent>,
     engine_id: &str,
     level: &str,
@@ -605,7 +621,7 @@ pub(super) fn emit_engine_log(
 ///
 /// # 注意点
 /// `tracker` の `Mutex` がポイズン状態の場合はフェイルオープンとして `true` を返します。
-fn check_client_ip_policy(
+pub(crate) fn check_client_ip_policy(
     tracker: &Mutex<HashMap<IpAddr, usize>>,
     ip: IpAddr,
     limits: &RuntimeLimits,
@@ -634,7 +650,7 @@ fn check_client_ip_policy(
 ///
 /// # 注意点
 /// カウントが 1 以下の場合はマップからエントリを削除します。`Mutex` がポイズン状態の場合は何もせず終了します。
-pub(super) fn release_client_ip(tracker: &Mutex<HashMap<IpAddr, usize>>, ip: IpAddr) {
+pub(crate) fn release_client_ip(tracker: &Mutex<HashMap<IpAddr, usize>>, ip: IpAddr) {
     if let Ok(mut map) = tracker.lock() {
         if let Some(cnt) = map.get_mut(&ip) {
             if *cnt <= 1 {

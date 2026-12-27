@@ -3,7 +3,7 @@
 //! 機能概要   : ホストプロセスとの gRPC IPC クライアント接続・エンジン登録・双方向イベント監視
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-27
 //! ============================================================================
 
 use hyper_util::rt::TokioIo;
@@ -22,7 +22,16 @@ use tracing::{error, info, warn};
 use crate::ipc::error_mapping::error_code_from_i32;
 use crate::ipc::proto::v1::engine_control_service_client::EngineControlServiceClient;
 use crate::ipc::proto::v1::host_command_event::Command as HostCommand;
-use crate::ipc::proto::v1::{EngineEvent, ErrorCode, RegisterEngineRequest, RuntimeLimits};
+use crate::ipc::proto::v1::{
+    AbortWriteRequest, AbortWriteResponse, AuthenticatePublicKeyRequest, AuthenticateRequest,
+    AuthenticateResponse, CloseReadRequest, CloseReadResponse, CloseSessionRequest,
+    CloseSessionResponse, CommitWriteRequest, CommitWriteResponse, CreateDirectoryRequest,
+    CreateDirectoryResponse, DeleteEntryRequest, DeleteEntryResponse, EngineEvent, ErrorCode,
+    ListDirectoryRequest, ListDirectoryResponse, MoveEntryRequest, MoveEntryResponse,
+    OpenReadRequest, OpenReadResponse, OpenWriteRequest, OpenWriteResponse, ReadAtRequest,
+    ReadAtResponse, RegisterEngineRequest, RemoveDirectoryRequest, RemoveDirectoryResponse,
+    RuntimeLimits, StatRequest, StatResponse, WriteAtRequest, WriteAtResponse, WriteMode,
+};
 use crate::protocol::redact_sensitive;
 use crate::session::SessionRegistry;
 
@@ -90,7 +99,7 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
-    /// [from_channel] 既存の tonic `Channel` からテスト用の `IpcClient` を生成します。
+    /// [from_channel] 既存の tonic `Channel` から `IpcClient` を生成します。
     ///
     /// # 引数
     /// * `channel` - 接続済みの gRPC `Channel`
@@ -100,8 +109,7 @@ impl IpcClient {
     /// 初期化された `IpcClient` を返します。
     ///
     /// # 注意点
-    /// 単体テスト専用です。
-    #[cfg(test)]
+    /// 単体テスト・結合テストからインプロセス gRPC サーバーへ接続する用途でも使用されます。
     pub fn from_channel(channel: Channel, engine_id: String) -> Self {
         Self {
             inner: EngineControlServiceClient::new(channel),
@@ -317,6 +325,548 @@ impl IpcClient {
                 }
             }
         })
+    }
+
+    /// [authenticate_password] パスワード認証 RPC（`Authenticate`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `username` - 認証ユーザー名
+    /// * `password` - 認証パスワード（ログ出力不可）
+    /// * `client_ip` - 接続元クライアント IP アドレス文字列
+    /// * `client_port` - 接続元クライアントポート番号
+    /// * `is_tls` - 暗号化チャネル上の認証かどうか
+    /// * `protocol` - 接続プロトコル名（`"SFTP"` / `"FTPS"` / `"FTP"`）
+    ///
+    /// # 戻り値
+    /// 認証結果レスポンス `AuthenticateResponse`。
+    ///
+    /// # 注意点
+    /// パスワードの生値はログへ絶対に出力しません。
+    pub async fn authenticate_password(
+        &self,
+        username: String,
+        password: String,
+        client_ip: String,
+        client_port: u32,
+        is_tls: bool,
+        protocol: &str,
+    ) -> Result<AuthenticateResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .authenticate(AuthenticateRequest {
+                engine_id: self.engine_id.clone(),
+                username,
+                password,
+                client_ip,
+                client_port,
+                is_tls,
+                protocol: protocol.to_string(),
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [authenticate_public_key] SSH 公開鍵認証 RPC（`AuthenticatePublicKey`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `username` - 認証ユーザー名
+    /// * `public_key_blob` - OpenSSH wire 形式の公開鍵バイト列
+    /// * `algorithm` - 検証済み署名アルゴリズム名（例: `"ssh-ed25519"`）
+    /// * `client_ip` - 接続元クライアント IP アドレス文字列
+    /// * `client_port` - 接続元クライアントポート番号
+    /// * `session_id` - SSH セッション識別子
+    /// * `protocol` - 接続プロトコル名（`"SFTP"`）
+    ///
+    /// # 戻り値
+    /// 認証結果レスポンス `AuthenticateResponse`。
+    ///
+    /// # 注意点
+    /// 必ず署名検証完了後のコールバックからのみ呼び出してください。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn authenticate_public_key(
+        &self,
+        username: String,
+        public_key_blob: Vec<u8>,
+        algorithm: String,
+        client_ip: String,
+        client_port: u32,
+        session_id: String,
+        protocol: &str,
+    ) -> Result<AuthenticateResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .authenticate_public_key(AuthenticatePublicKeyRequest {
+                engine_id: self.engine_id.clone(),
+                username,
+                public_key_blob,
+                algorithm,
+                client_ip,
+                client_port,
+                session_id,
+                protocol: protocol.to_string(),
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [close_session] セッション終了 RPC（`CloseSession`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 終了対象のセッショントークン
+    /// * `reason` - 切断理由文字列
+    ///
+    /// # 戻り値
+    /// `CloseSessionResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn close_session(
+        &self,
+        session_token: String,
+        reason: &str,
+    ) -> Result<CloseSessionResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .close_session(CloseSessionRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                reason: reason.to_string(),
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [stat] 仮想パスの属性取得 RPC（`Stat`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 属性取得対象の仮想パス
+    ///
+    /// # 戻り値
+    /// `StatResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn stat(
+        &self,
+        session_token: String,
+        current_virtual_cwd: String,
+        target_path: String,
+    ) -> Result<StatResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .stat(StatRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                current_virtual_cwd,
+                target_path,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [list_directory] 仮想ディレクトリ一覧取得ストリーミング RPC（`ListDirectory`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 一覧取得対象の仮想パス
+    /// * `batch_size` - 1 応答あたりの最大エントリ数
+    ///
+    /// # 戻り値
+    /// `tonic::Streaming<ListDirectoryResponse>`。
+    ///
+    /// # 注意点
+    /// メモリ圧迫防止のため呼び出し側でチャンク単位に消費してください。
+    pub async fn list_directory(
+        &self,
+        session_token: String,
+        current_virtual_cwd: String,
+        target_path: String,
+        batch_size: u32,
+    ) -> Result<tonic::Streaming<ListDirectoryResponse>, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .list_directory(ListDirectoryRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                current_virtual_cwd,
+                target_path,
+                batch_size,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [create_directory] 仮想ディレクトリ作成 RPC（`CreateDirectory`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 作成対象の仮想パス
+    ///
+    /// # 戻り値
+    /// `CreateDirectoryResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn create_directory(
+        &self,
+        session_token: String,
+        current_virtual_cwd: String,
+        target_path: String,
+    ) -> Result<CreateDirectoryResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .create_directory(CreateDirectoryRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                current_virtual_cwd,
+                target_path,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [delete_entry] 仮想ファイルまたはディレクトリ削除 RPC（`DeleteEntry`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 削除対象の仮想パス
+    /// * `directory_only` - ディレクトリのみ対象とする場合は `true`
+    ///
+    /// # 戻り値
+    /// `DeleteEntryResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn delete_entry(
+        &self,
+        session_token: String,
+        current_virtual_cwd: String,
+        target_path: String,
+        directory_only: bool,
+    ) -> Result<DeleteEntryResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .delete_entry(DeleteEntryRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                current_virtual_cwd,
+                target_path,
+                directory_only,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [remove_directory] 空の仮想ディレクトリ削除 RPC（`RemoveDirectory`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 削除対象の仮想ディレクトリパス
+    ///
+    /// # 戻り値
+    /// `RemoveDirectoryResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn remove_directory(
+        &self,
+        session_token: String,
+        current_virtual_cwd: String,
+        target_path: String,
+    ) -> Result<RemoveDirectoryResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .remove_directory(RemoveDirectoryRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                current_virtual_cwd,
+                target_path,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [move_entry] 仮想エントリ移動・リネーム RPC（`MoveEntry`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `source_path` - 移動元の仮想パス
+    /// * `destination_path` - 移動先の仮想パス
+    ///
+    /// # 戻り値
+    /// `MoveEntryResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn move_entry(
+        &self,
+        session_token: String,
+        current_virtual_cwd: String,
+        source_path: String,
+        destination_path: String,
+    ) -> Result<MoveEntryResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .move_entry(MoveEntryRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                current_virtual_cwd,
+                source_path,
+                destination_path,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [open_read] 読み取りハンドル発行 RPC（`OpenRead`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `transfer_id` - 転送識別子
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 対象仮想ファイルパス
+    /// * `offset` - 初期オフセット
+    /// * `length` - 読み取り予定長（0 は末尾まで）
+    ///
+    /// # 戻り値
+    /// `OpenReadResponse`。
+    ///
+    /// # 注意点
+    /// 取得したハンドルは必ず `close_read` で解放してください。
+    pub async fn open_read(
+        &self,
+        session_token: String,
+        transfer_id: String,
+        current_virtual_cwd: String,
+        target_path: String,
+        offset: i64,
+        length: i64,
+    ) -> Result<OpenReadResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .open_read(OpenReadRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                transfer_id,
+                current_virtual_cwd,
+                target_path,
+                offset,
+                length,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [read_at] 任意オフセット読み取り RPC（`ReadAt`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `read_handle` - 発行済み読み取りハンドル
+    /// * `offset` - 読み取り開始オフセット
+    /// * `length` - 読み取り要求バイト長
+    ///
+    /// # 戻り値
+    /// `ReadAtResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn read_at(
+        &self,
+        session_token: String,
+        read_handle: String,
+        offset: i64,
+        length: u32,
+    ) -> Result<ReadAtResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .read_at(ReadAtRequest {
+                engine_id: self.engine_id.clone(),
+                read_handle,
+                offset,
+                length,
+                session_token,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [close_read] 読み取りハンドル解放 RPC（`CloseRead`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `read_handle` - 解放対象の読み取りハンドル
+    /// * `completed` - 正常完了かどうか
+    /// * `bytes_sent` - 送信済みバイト数
+    ///
+    /// # 戻り値
+    /// `CloseReadResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn close_read(
+        &self,
+        session_token: String,
+        read_handle: String,
+        completed: bool,
+        bytes_sent: i64,
+    ) -> Result<CloseReadResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .close_read(CloseReadRequest {
+                engine_id: self.engine_id.clone(),
+                read_handle,
+                completed,
+                bytes_sent,
+                session_token,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [open_write] 書き込みハンドル発行 RPC（`OpenWrite`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `transfer_id` - 転送識別子
+    /// * `current_virtual_cwd` - 基準仮想ディレクトリ
+    /// * `target_path` - 対象仮想ファイルパス
+    /// * `mode` - 書き込みモード
+    /// * `resume_offset` - 再開オフセット
+    /// * `require_existing` - 既存ファイル必須かどうか（SFTP で `CREATE` フラグ未指定時）
+    ///
+    /// # 戻り値
+    /// `OpenWriteResponse`。
+    ///
+    /// # 注意点
+    /// 取得したハンドルは正常クローズ時に `commit_write`、異常・切断時に `abort_write` を必ず呼び出してください。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open_write(
+        &self,
+        session_token: String,
+        transfer_id: String,
+        current_virtual_cwd: String,
+        target_path: String,
+        mode: WriteMode,
+        resume_offset: i64,
+        require_existing: bool,
+    ) -> Result<OpenWriteResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .open_write(OpenWriteRequest {
+                engine_id: self.engine_id.clone(),
+                session_token,
+                transfer_id,
+                current_virtual_cwd,
+                target_path,
+                mode: mode as i32,
+                resume_offset,
+                require_existing,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [write_at] 任意オフセット書き込み RPC（`WriteAt`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `write_handle` - 発行済み書き込みハンドル
+    /// * `offset` - 書き込み開始オフセット
+    /// * `data` - 書き込むデータバイト列
+    ///
+    /// # 戻り値
+    /// `WriteAtResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn write_at(
+        &self,
+        session_token: String,
+        write_handle: String,
+        offset: i64,
+        data: Vec<u8>,
+    ) -> Result<WriteAtResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .write_at(WriteAtRequest {
+                engine_id: self.engine_id.clone(),
+                write_handle,
+                offset,
+                data,
+                session_token,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [commit_write] 書き込みハンドル確定 RPC（`CommitWrite`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `write_handle` - 確定対象の書き込みハンドル
+    /// * `idempotency_key` - 冪等性キー
+    /// * `expected_total_bytes` - 期待される総サイズ（不明時は負数または実測値）
+    ///
+    /// # 戻り値
+    /// `CommitWriteResponse`。
+    ///
+    /// # 注意点
+    /// Host 側で ClamAV 検証フックおよびクォータ再計算が実行されます。
+    pub async fn commit_write(
+        &self,
+        session_token: String,
+        write_handle: String,
+        idempotency_key: String,
+        expected_total_bytes: i64,
+    ) -> Result<CommitWriteResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .commit_write(CommitWriteRequest {
+                engine_id: self.engine_id.clone(),
+                write_handle,
+                idempotency_key,
+                expected_total_bytes,
+                session_token,
+            })
+            .await?;
+        Ok(resp.into_inner())
+    }
+
+    /// [abort_write] 書き込みハンドル中断・破棄 RPC（`AbortWrite`）を呼び出します。
+    ///
+    /// # 引数
+    /// * `session_token` - 認証済みセッショントークン
+    /// * `write_handle` - 中断対象の書き込みハンドル
+    /// * `reason` - 中断理由文字列
+    ///
+    /// # 戻り値
+    /// `AbortWriteResponse`。
+    ///
+    /// # 注意点
+    /// 特になし。
+    pub async fn abort_write(
+        &self,
+        session_token: String,
+        write_handle: String,
+        reason: &str,
+    ) -> Result<AbortWriteResponse, IpcError> {
+        let mut client = self.inner.clone();
+        let resp = client
+            .abort_write(AbortWriteRequest {
+                engine_id: self.engine_id.clone(),
+                write_handle,
+                reason: reason.to_string(),
+                session_token,
+            })
+            .await?;
+        Ok(resp.into_inner())
     }
 }
 
