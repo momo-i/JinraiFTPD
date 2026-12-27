@@ -107,6 +107,11 @@ jobs:
             echo "- Reported vulnerabilities: ${vuln_count}"
             echo "- Critical / High (network-reachable) vulnerabilities: ${high_crit_count}"
             echo "- Informational warnings (unmaintained/yanked/unsound): ${warn_count}"
+            if [[ "$warn_count" -gt 0 ]]; then
+              echo ""
+              echo "#### Informational Warning Details"
+              jq -r '(.warnings // {}) | to_entries[] | .key as $kind | .value[] | "- [\($kind)] `\(.package.name) \(.package.version)` (\(.advisory.id // "N/A")): \(.advisory.title // "No advisory title")"' rust-audit.json
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "$vuln_count" -gt 0 ]]; then
