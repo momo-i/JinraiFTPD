@@ -7,7 +7,7 @@
 JinraiFTPD は以下の 2 つのコンポーネントと管理 UI で構成されます。
 
 - **JinraiFTPD.Host (.NET 10)**: 設定・DB・認証・VFS・アクセス権判定・管理 API を担当する信頼境界です。
-- **jinraiftpd-engine (Rust)**: FTP / Explicit FTPS / Implicit FTPS の通信処理と転送を担当するネットワークエッジです。
+- **jinraiftpd-engine (Rust)**: FTP / Explicit FTPS / Implicit FTPS / SFTP v3 の通信処理と転送を担当するネットワークエッジです。
 - **管理 UI**: Web 管理画面 (ブラウザ) および Desktop 管理アプリ (Avalonia GUI) から同じ管理 API を操作します。
 
 ## サービスの起動状態の確認
@@ -16,6 +16,9 @@ JinraiFTPD は以下の 2 つのコンポーネントと管理 UI で構成さ�
 
 インストーラーから導入した場合、Windows サービスとして登録できます。
 
+- 新規インストール時は、データフォルダ (`DataDirectory`、既定 `C:\ProgramData\JinraiFTPD\data`) を指定できます。`/DATADIR=` コマンドライン引数にも対応しています。
+- 更新・再インストール時は、前回の言語選択と既存のデータフォルダが自動で引き継がれ、選択画面はスキップされます。
+- 完了画面では「JinraiFTPD サービスを開始する」と「Web UI を起動する」が連動します。サービス開始が有効な状態で完了すると、起動待機 (最大 15 秒) 後に通常ユーザー権限の既定ブラウザで管理画面が開きます。
 - 「サービス」管理ツール (`services.msc`) で `JinraiFTPD` の状態を確認します。
 - 既定では管理画面は `https://localhost:8443` (またはインストール時に指定したポート) で待ち受けます。
 

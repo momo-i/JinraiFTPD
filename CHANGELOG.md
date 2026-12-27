@@ -3,6 +3,16 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.5.1] - 2026-12-27
+
+### 改善（UI / UX）
+- サーバー設定画面（Web UI / Desktop UI）のセクション 1〜10 ごとに「キャンセル (再読み込み)」「OK (保存して即時適用)」ボタンおよび操作セクション直下のフィードバック表示を配置し、上部設定変更時のスクロール操作を不要化（二重送信防止・読み取り専用ロールのボタン無効化・モバイル幅最適化に対応）
+
+### 改善（Windows インストーラー）
+- 更新・再インストール時の前回選択言語の自動引き継ぎ（`UsePreviousLanguage=yes`）を追加
+- 新規インストール時のデータ配置場所（`DataDirectory`、既定 `C:\ProgramData\JinraiFTPD\data`、`/DATADIR=` 引数対応、更新時は既存パスをレジストリ／サービス `ImagePath`／`appsettings.json` から自動復元してスキップ）指定ページを追加し、アンインストール時の参照先も整合
+- 新規・更新・再インストール共通の完了画面で「JinraiFTPD サービスを開始する」＆「Web UI を起動する」チェックボックスを連動（ON 時は有効化＆既定 ON、OFF 時はグレーアウト＆自動解除、完了時はサービス開始と最大 15 秒の待受待機後に通常ユーザー権限で既定ブラウザを起動）
+
 ## [1.5.0] - 2026-12-27
 
 ### 追加（SFTP プロトコル対応）
@@ -147,6 +157,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.5.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.5...v1.5.0
 [1.4.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.3...v1.4.4
