@@ -242,6 +242,7 @@ impl IpcClient {
             max_handle_lifetime_seconds: 86_400,
             global_bandwidth_limit_bps: 0,
             check_data_connection_ip: true,
+            prefer_post_quantum_key_exchange: true,
             ..Default::default()
         }))
     }
@@ -342,6 +343,7 @@ impl IpcClient {
     ///
     /// # 注意点
     /// パスワードの生値はログへ絶対に出力しません。
+    #[allow(clippy::too_many_arguments)]
     pub async fn authenticate_password(
         &self,
         username: String,
@@ -350,6 +352,8 @@ impl IpcClient {
         client_port: u32,
         is_tls: bool,
         protocol: &str,
+        key_exchange_algorithm: String,
+        is_post_quantum_kex: bool,
     ) -> Result<AuthenticateResponse, IpcError> {
         let mut client = self.inner.clone();
         let resp = client
@@ -361,6 +365,8 @@ impl IpcClient {
                 client_port,
                 is_tls,
                 protocol: protocol.to_string(),
+                key_exchange_algorithm,
+                is_post_quantum_kex,
             })
             .await?;
         Ok(resp.into_inner())
@@ -392,6 +398,8 @@ impl IpcClient {
         client_port: u32,
         session_id: String,
         protocol: &str,
+        key_exchange_algorithm: String,
+        is_post_quantum_kex: bool,
     ) -> Result<AuthenticateResponse, IpcError> {
         let mut client = self.inner.clone();
         let resp = client
@@ -404,6 +412,8 @@ impl IpcClient {
                 client_port,
                 session_id,
                 protocol: protocol.to_string(),
+                key_exchange_algorithm,
+                is_post_quantum_kex,
             })
             .await?;
         Ok(resp.into_inner())

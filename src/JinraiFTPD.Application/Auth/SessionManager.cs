@@ -33,7 +33,9 @@ public sealed record ActiveSession(
     long InitialUploadedBytes = 0,
     long InitialDownloadedBytes = 0,
     string AuthProviderId = "local",
-    string Protocol = "FTPS");
+    string Protocol = "FTPS",
+    string KeyExchangeAlgorithm = "",
+    bool IsPostQuantumKeyExchange = false);
 
 /// <summary>
 /// [ConcurrentLimitCheckResult] ユーザーおよびグループ単位の同時接続上限評価結果を表します。
@@ -298,6 +300,22 @@ public interface ISessionManager
         CancellationToken ct = default);
 
     /// <summary>
+    /// [AuthenticateAsync] 鍵交換アルゴリズム情報を含めてユーザー認証を実行し、成功時に新しいセッションを発行します。
+    /// </summary>
+    Task<VfsResult<ActiveSession>> AuthenticateAsync(
+        string engineId,
+        string username,
+        string password,
+        string clientIp,
+        uint clientPort,
+        bool isTls,
+        string protocol,
+        string keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(engineId, username, password, clientIp, clientPort, isTls, protocol, ct);
+
+    /// <summary>
     /// [AuthenticatePublicKeyAsync] SSH 公開鍵認証を実行し、成功時に新しいセッションを発行します。
     /// </summary>
     /// <param name="engineId">認証を要求したエンジンの識別子。</param>
@@ -321,6 +339,22 @@ public interface ISessionManager
         Task.FromResult(VfsResult<ActiveSession>.Failure(
             ErrorCode.AuthInvalidCredentials,
             "Public key authentication is not supported."));
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH KEX アルゴリズム情報を含めて公開鍵認証を実行します。
+    /// </summary>
+    Task<VfsResult<ActiveSession>> AuthenticatePublicKeyAsync(
+        string engineId,
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string clientIp,
+        uint clientPort,
+        string protocol,
+        string keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
+        CancellationToken ct = default) =>
+        AuthenticatePublicKeyAsync(engineId, username, publicKeyBlob, algorithm, clientIp, clientPort, protocol, ct);
 
     /// <summary>
     /// [ValidateSession] 指定されたエンジン ID とセッショントークンの有効性を検証します。
@@ -444,6 +478,20 @@ public sealed class InMemorySessionManager(
     /// <remarks>
     /// 注意点：スレッドセーフ。<paramref name="engineId"/> が空白の場合は <see cref="ErrorCode.AccessDenied"/> を返します。
     /// </remarks>
+    public Task<VfsResult<ActiveSession>> AuthenticateAsync(
+        string engineId,
+        string username,
+        string password,
+        string clientIp,
+        uint clientPort,
+        bool isTls,
+        string protocol,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(engineId, username, password, clientIp, clientPort, isTls, protocol, string.Empty, false, ct);
+
+    /// <summary>
+    /// [AuthenticateAsync] 鍵交換アルゴリズム情報を含めてユーザー認証を実行し、セッションを生成・登録します。
+    /// </summary>
     public async Task<VfsResult<ActiveSession>> AuthenticateAsync(
         string engineId,
         string username,
@@ -452,6 +500,8 @@ public sealed class InMemorySessionManager(
         uint clientPort,
         bool isTls,
         string protocol,
+        string keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(engineId))
@@ -459,7 +509,15 @@ public sealed class InMemorySessionManager(
             return VfsResult<ActiveSession>.Failure(ErrorCode.AccessDenied, "Engine ID is required.");
         }
 
-        VfsResult<AuthenticatedUser> authResult = await authenticator.AuthenticateAsync(username, password, clientIp, isTls, ct);
+        string normalizedKex = (keyExchangeAlgorithm ?? string.Empty).Trim();
+        VfsResult<AuthenticatedUser> authResult = await authenticator.AuthenticateAsync(
+            username,
+            password,
+            clientIp,
+            isTls,
+            normalizedKex,
+            isPostQuantumKeyExchange,
+            ct);
         if (!authResult.IsSuccess || authResult.Value is null)
         {
             return VfsResult<ActiveSession>.Failure(
@@ -490,7 +548,9 @@ public sealed class InMemorySessionManager(
             user.UploadedBytes,
             user.DownloadedBytes,
             string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId,
-            normalizedProtocol);
+            normalizedProtocol,
+            normalizedKex,
+            isPostQuantumKeyExchange);
 
         if (!_store.TryRegisterSession(user, session, now, out ConcurrentLimitCheckResult limitCheck))
         {
@@ -517,7 +577,7 @@ public sealed class InMemorySessionManager(
     /// <param name="protocol">使用プロトコル名（既定: <c>SFTP</c>）。</param>
     /// <param name="ct">キャンセル要求を監視するトークン。</param>
     /// <returns>生成された <see cref="ActiveSession"/> を含む成功結果、または失敗結果。</returns>
-    public async Task<VfsResult<ActiveSession>> AuthenticatePublicKeyAsync(
+    public Task<VfsResult<ActiveSession>> AuthenticatePublicKeyAsync(
         string engineId,
         string username,
         ReadOnlyMemory<byte> publicKeyBlob,
@@ -525,6 +585,22 @@ public sealed class InMemorySessionManager(
         string clientIp,
         uint clientPort,
         string protocol = "SFTP",
+        CancellationToken ct = default) =>
+        AuthenticatePublicKeyAsync(engineId, username, publicKeyBlob, algorithm, clientIp, clientPort, protocol, string.Empty, false, ct);
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH KEX アルゴリズム情報を含めて公開鍵認証を実行し、セッションを生成・登録します。
+    /// </summary>
+    public async Task<VfsResult<ActiveSession>> AuthenticatePublicKeyAsync(
+        string engineId,
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string clientIp,
+        uint clientPort,
+        string protocol,
+        string keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(engineId))
@@ -532,11 +608,14 @@ public sealed class InMemorySessionManager(
             return VfsResult<ActiveSession>.Failure(ErrorCode.AccessDenied, "Engine ID is required.");
         }
 
+        string normalizedKex = (keyExchangeAlgorithm ?? string.Empty).Trim();
         VfsResult<AuthenticatedUser> authResult = await authenticator.AuthenticatePublicKeyAsync(
             username,
             publicKeyBlob,
             algorithm,
             clientIp,
+            normalizedKex,
+            isPostQuantumKeyExchange,
             ct);
         if (!authResult.IsSuccess || authResult.Value is null)
         {
@@ -566,7 +645,9 @@ public sealed class InMemorySessionManager(
             user.UploadedBytes,
             user.DownloadedBytes,
             string.IsNullOrWhiteSpace(user.AuthProviderId) ? "local" : user.AuthProviderId,
-            normalizedProtocol);
+            normalizedProtocol,
+            normalizedKex,
+            isPostQuantumKeyExchange);
 
         if (!_store.TryRegisterSession(user, session, now, out ConcurrentLimitCheckResult limitCheck))
         {

@@ -7,6 +7,7 @@
 //! ============================================================================
 
 pub mod handles;
+pub mod kex_observer;
 pub mod path;
 pub mod sftp_handler;
 pub mod ssh_handler;
@@ -33,6 +34,7 @@ use crate::metrics::EngineMetrics;
 use crate::server::{check_client_ip_policy, emit_engine_log, release_client_ip};
 use crate::session::SessionRegistry;
 
+use self::kex_observer::{build_preferred_kex, KexObservingStream, SharedNegotiatedKex};
 use self::ssh_handler::{SharedSftpSession, SshConnectionHandler, MAX_AUTH_ATTEMPTS};
 
 /// SSH 識別バナー文字列。
@@ -65,6 +67,7 @@ struct SftpReloadKey {
     allow_password_auth: bool,
     allow_public_key_auth: bool,
     require_public_key: bool,
+    prefer_post_quantum_key_exchange: bool,
 }
 
 /// [decode_ssh_host_keys] `RuntimeLimits.ssh_host_keys` の PEM 文字列群を `russh::keys::PrivateKey` へデコードします。
@@ -122,6 +125,10 @@ pub fn build_ssh_server_config(
     }
 
     let idle_secs = u64::from(limits.idle_timeout_seconds.max(10));
+    let preferred = russh::Preferred {
+        kex: build_preferred_kex(limits.prefer_post_quantum_key_exchange),
+        ..russh::Preferred::default()
+    };
     Arc::new(SshConfig {
         server_id: SshId::Standard(Cow::Borrowed(SFTP_SERVER_ID)),
         methods,
@@ -131,6 +138,7 @@ pub fn build_ssh_server_config(
         max_auth_attempts: MAX_AUTH_ATTEMPTS,
         inactivity_timeout: Some(Duration::from_secs(idle_secs)),
         nodelay: true,
+        preferred,
         ..Default::default()
     })
 }
@@ -192,6 +200,7 @@ fn build_reload_key(limits: &RuntimeLimits, fallback_addrs: &[SocketAddr]) -> Sf
         allow_password_auth: limits.sftp_allow_password_auth,
         allow_public_key_auth: limits.sftp_allow_public_key_auth,
         require_public_key: limits.sftp_require_public_key,
+        prefer_post_quantum_key_exchange: limits.prefer_post_quantum_key_exchange,
     }
 }
 
@@ -436,6 +445,12 @@ pub async fn handle_sftp_connection(
     let conn_seq = SFTP_CONN_SEQ.fetch_add(1, Ordering::Relaxed);
     let conn_id = format!("sftp-conn-{conn_seq}");
     let authenticated: SharedSftpSession = Arc::new(AsyncMutex::new(None));
+    let negotiated_kex: SharedNegotiatedKex = Arc::new(Mutex::new(None));
+    let observing_stream = KexObservingStream::new(
+        stream,
+        ssh_config.preferred.kex.clone(),
+        negotiated_kex.clone(),
+    );
 
     let handler = SshConnectionHandler::new(
         ipc.clone(),
@@ -447,10 +462,11 @@ pub async fn handle_sftp_connection(
         peer_addr,
         conn_id,
         authenticated.clone(),
+        negotiated_kex,
     );
 
     let mut close_reason = "DISCONNECT";
-    match russh::server::run_stream(ssh_config, stream, handler).await {
+    match russh::server::run_stream(ssh_config, observing_stream, handler).await {
         Ok(mut running) => {
             let ssh_handle = running.handle();
             tokio::select! {

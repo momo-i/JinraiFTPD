@@ -173,6 +173,8 @@ pub struct SessionMachine {
     pub transfer_type: TransferType,
     pub user_bandwidth_limit_bps: u64,
     pub client_type: String,
+    pub key_exchange_algorithm: String,
+    pub is_post_quantum_kex: bool,
 }
 
 impl SessionMachine {
@@ -209,6 +211,8 @@ impl SessionMachine {
             transfer_type: TransferType::Image,
             user_bandwidth_limit_bps: 0,
             client_type: String::from("Unknown"),
+            key_exchange_algorithm: String::new(),
+            is_post_quantum_kex: false,
         }
     }
 

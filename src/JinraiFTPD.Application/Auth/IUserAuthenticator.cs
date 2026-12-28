@@ -89,6 +89,19 @@ public interface IUserAuthenticator
         AuthenticateAsync(username, password, clientIp, ct);
 
     /// <summary>
+    /// [AuthenticateAsync] 鍵交換アルゴリズム情報を含めてユーザー認証を非同期で実行します。
+    /// </summary>
+    Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
+        string username,
+        string password,
+        string? clientIp,
+        bool isTlsEncrypted,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(username, password, clientIp, isTlsEncrypted, ct);
+
+    /// <summary>
     /// [AuthenticatePublicKeyAsync] SFTP 等の SSH 公開鍵認証を非同期で実行します。
     /// </summary>
     /// <param name="username">認証対象のユーザー名。</param>
@@ -106,6 +119,19 @@ public interface IUserAuthenticator
         Task.FromResult(VfsResult<AuthenticatedUser>.Failure(
             ErrorCode.AuthInvalidCredentials,
             "Public key authentication is not supported."));
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH KEX アルゴリズム情報を含めて公開鍵認証を非同期で実行します。
+    /// </summary>
+    Task<VfsResult<AuthenticatedUser>> AuthenticatePublicKeyAsync(
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string? clientIp,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
+        CancellationToken ct = default) =>
+        AuthenticatePublicKeyAsync(username, publicKeyBlob, algorithm, clientIp, ct);
 }
 
 /// <summary>

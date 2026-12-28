@@ -261,7 +261,9 @@ public sealed partial class EngineIpcService(
                                 cmd.Verb,
                                 cmd.ArgRedacted,
                                 cmd.ClientType,
-                                cmd.CurrentVirtualCwd);
+                                cmd.CurrentVirtualCwd,
+                                cmd.KeyExchangeAlgorithm,
+                                cmd.IsPostQuantumKex);
                         }
                     }
                 }
@@ -369,6 +371,8 @@ public sealed partial class EngineIpcService(
             request.ClientPort,
             request.IsTls,
             request.Protocol,
+            request.KeyExchangeAlgorithm,
+            request.IsPostQuantumKex,
             context.CancellationToken);
 
         if (!result.IsSuccess || result.Value is null)
@@ -1980,6 +1984,7 @@ public sealed partial class EngineIpcService(
         MaxHandleLifetimeSeconds = _options.MaxHandleLifetimeSeconds,
         GlobalBandwidthLimitBps = _options.GlobalBandwidthLimitBps,
         CheckDataConnectionIp = true,
+        PreferPostQuantumKeyExchange = true,
     };
 
     /// <summary>

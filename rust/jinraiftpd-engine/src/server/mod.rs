@@ -34,6 +34,7 @@ use crate::ipc::proto::v1::{EngineEvent, EngineHeartbeatEvent, EngineLogEvent, R
 use crate::ipc::{IpcClient, IpcEndpoint};
 use crate::metrics::EngineMetrics;
 use crate::session::{SessionRegistry, SessionSecurityPolicy};
+use crate::tls::SharedTlsConfigSet;
 
 /// FTPサーバー起動および実行時に発生するエラー種別を表します。
 #[derive(Debug, Error)]
@@ -134,28 +135,26 @@ impl Default for ServerLifecycle {
 /// FTP/FTPS 制御接続の受付とセッション・メトリクス・IPC連携を統括するサーバー本体です。
 pub struct FtpServer {
     config: EngineConfig,
-    shared_tls_config: Option<Arc<ServerConfig>>,
+    shared_tls_configs: Option<SharedTlsConfigSet>,
     lifecycle: ServerLifecycle,
     registry: SessionRegistry,
     metrics: Arc<EngineMetrics>,
 }
 
 impl FtpServer {
-    /// [new] 指定された設定と TLS 構成で新しい FtpServer インスタンスを生成します。
-    ///
-    /// # 引数
-    /// * `config` - エンジン設定（バインドアドレス、IPC接続先、セキュリティポリシー等）
-    /// * `shared_tls_config` - FTPS 用に共有する `rustls::ServerConfig`（無効時は `None`）
-    ///
-    /// # 戻り値
-    /// 初期化された `FtpServer` インスタンス
-    ///
-    /// # 注意点
-    /// 特になし。
+    /// [new] 指定された設定と単一 TLS 構成で新しい FtpServer インスタンスを生成します。
     pub fn new(config: EngineConfig, shared_tls_config: Option<Arc<ServerConfig>>) -> Self {
+        Self::new_with_tls_configs(config, shared_tls_config.map(SharedTlsConfigSet::from_single))
+    }
+
+    /// [new_with_tls_configs] 耐量子優先／従来互換の TLS 設定ペアを用いて FtpServer を生成します。
+    pub fn new_with_tls_configs(
+        config: EngineConfig,
+        shared_tls_configs: Option<SharedTlsConfigSet>,
+    ) -> Self {
         Self {
             config,
-            shared_tls_config,
+            shared_tls_configs,
             lifecycle: ServerLifecycle::new(),
             registry: SessionRegistry::new(),
             metrics: Arc::new(EngineMetrics::default()),
@@ -345,7 +344,7 @@ impl FtpServer {
             let imp_cfg = shared_config.clone();
             let imp_limits_rx = limits_rx.clone();
             let imp_event_tx = event_tx.clone();
-            let imp_tls = self.shared_tls_config.clone();
+            let imp_tls = self.shared_tls_configs.clone();
             let imp_reg = self.registry.clone();
             let imp_metrics = self.metrics.clone();
             let imp_sem = conn_semaphore.clone();
@@ -385,7 +384,7 @@ impl FtpServer {
                                         config: imp_cfg.clone(),
                                         limits_rx: imp_limits_rx.clone(),
                                         event_tx: imp_event_tx.clone(),
-                                        tls_config: imp_tls.clone(),
+                                        tls_configs: imp_tls.clone(),
                                         registry: imp_reg.clone(),
                                         metrics: imp_metrics.clone(),
                                         ip_tracker: imp_ips.clone(),
@@ -413,7 +412,7 @@ impl FtpServer {
             let l_cfg = shared_config.clone();
             let l_limits_rx = limits_rx.clone();
             let l_event_tx = event_tx.clone();
-            let l_tls = self.shared_tls_config.clone();
+            let l_tls = self.shared_tls_configs.clone();
             let l_reg = self.registry.clone();
             let l_metrics = self.metrics.clone();
             let l_sem = conn_semaphore.clone();
@@ -470,7 +469,7 @@ impl FtpServer {
                                         config: l_cfg.clone(),
                                         limits_rx: l_limits_rx.clone(),
                                         event_tx: l_event_tx.clone(),
-                                        tls_config: l_tls.clone(),
+                                        tls_configs: l_tls.clone(),
                                         registry: l_reg.clone(),
                                         metrics: l_metrics.clone(),
                                         ip_tracker: l_ips.clone(),
@@ -540,7 +539,7 @@ pub(super) struct ConnectionContext {
     pub(super) config: Arc<EngineConfig>,
     pub(super) limits_rx: watch::Receiver<RuntimeLimits>,
     pub(super) event_tx: mpsc::Sender<EngineEvent>,
-    pub(super) tls_config: Option<Arc<ServerConfig>>,
+    pub(super) tls_configs: Option<SharedTlsConfigSet>,
     pub(super) registry: SessionRegistry,
     pub(super) metrics: Arc<EngineMetrics>,
     pub(super) ip_tracker: Arc<Mutex<HashMap<IpAddr, usize>>>,

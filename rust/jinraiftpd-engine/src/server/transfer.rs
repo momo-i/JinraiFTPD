@@ -170,7 +170,12 @@ impl ControlSession {
             channel,
             self.ctx.peer_addr.ip(),
             cur_limits.check_data_connection_ip,
-            self.ctx.tls_config.clone(),
+            self.active_tls_config.clone().or_else(|| {
+                self.ctx
+                    .tls_configs
+                    .as_ref()
+                    .map(|s| s.select(cur_limits.prefer_post_quantum_key_exchange))
+            }),
             self.machine.is_prot_p,
             &self.ctx.session_cancel,
             DATA_CONNECT_TIMEOUT,
@@ -289,7 +294,12 @@ impl ControlSession {
             channel,
             self.ctx.peer_addr.ip(),
             cur_limits.check_data_connection_ip,
-            self.ctx.tls_config.clone(),
+            self.active_tls_config.clone().or_else(|| {
+                self.ctx
+                    .tls_configs
+                    .as_ref()
+                    .map(|s| s.select(cur_limits.prefer_post_quantum_key_exchange))
+            }),
             self.machine.is_prot_p,
             &self.ctx.session_cancel,
             DATA_CONNECT_TIMEOUT,

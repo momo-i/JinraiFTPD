@@ -60,6 +60,8 @@ pub struct SftpSessionInfo {
     pub home_virtual_path: String,
     pub user_bandwidth_limit_bps: u64,
     pub peer_addr: SocketAddr,
+    pub key_exchange_algorithm: String,
+    pub is_post_quantum_kex: bool,
 }
 
 /// SFTP ハンドルテーブルの共有型エイリアス。

@@ -60,7 +60,9 @@ public sealed record SessionLiveTelemetrySnapshot(
     long TransferBytesTotal,
     double RealtimeSpeedKbps,
     int? EstimatedRemainingSeconds,
-    string Protocol = "FTPS");
+    string Protocol = "FTPS",
+    string KeyExchangeAlgorithm = "",
+    bool IsPostQuantumKeyExchange = false);
 
 /// <summary>
 /// 管理画面および CLI 向けにエンジン状態・セッション状態・ログストリームを提供するテレメトリサービスインターフェース。
@@ -217,6 +219,21 @@ public interface IDashboardTelemetryService
     void RecordSessionCommand(string sessionToken, string clientIp, string username, string verb, string argRedacted, string? clientType, string? cwd);
 
     /// <summary>
+    /// [RecordSessionCommand] 鍵交換アルゴリズム情報を含めてセッションのコマンド履歴を更新します。
+    /// </summary>
+    void RecordSessionCommand(
+        string sessionToken,
+        string clientIp,
+        string username,
+        string verb,
+        string argRedacted,
+        string? clientType,
+        string? cwd,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange) =>
+        RecordSessionCommand(sessionToken, clientIp, username, verb, argRedacted, clientType, cwd);
+
+    /// <summary>
     /// [RecordTransferStarted] ファイル転送の開始を記録します。
     /// </summary>
     /// <param name="sessionToken">対象セッショントークン。</param>
@@ -338,6 +355,8 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         public string GroupsLabel = "-";
         public string ClientType = "Unknown";
         public string Protocol = "FTPS";
+        public string KeyExchangeAlgorithm = string.Empty;
+        public bool IsPostQuantumKeyExchange;
         public string CurrentVirtualDirectory = "/";
         public string LastCommand = "IDLE";
         public DateTimeOffset ConnectedAtUtc;
@@ -617,6 +636,11 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             st.Username = session.Username;
             st.GroupsLabel = groupsLabel;
             st.Protocol = string.IsNullOrWhiteSpace(session.Protocol) ? "FTPS" : session.Protocol;
+            if (!string.IsNullOrWhiteSpace(session.KeyExchangeAlgorithm))
+            {
+                st.KeyExchangeAlgorithm = session.KeyExchangeAlgorithm.Trim();
+                st.IsPostQuantumKeyExchange = session.IsPostQuantumKeyExchange;
+            }
             st.CurrentVirtualDirectory = session.HomeVirtualPath.Value;
             st.LastCommand = string.Equals(st.Protocol, "SFTP", StringComparison.OrdinalIgnoreCase)
                 ? "AUTH PUBLICKEY"
@@ -662,7 +686,22 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// <remarks>
     /// 注意点：スレッドセーフ。<paramref name="clientType"/> および <paramref name="cwd"/> は null を許容します。
     /// </remarks>
-    public void RecordSessionCommand(string sessionToken, string clientIp, string username, string verb, string argRedacted, string? clientType, string? cwd)
+    public void RecordSessionCommand(string sessionToken, string clientIp, string username, string verb, string argRedacted, string? clientType, string? cwd) =>
+        RecordSessionCommand(sessionToken, clientIp, username, verb, argRedacted, clientType, cwd, null, false);
+
+    /// <summary>
+    /// [RecordSessionCommand] 鍵交換アルゴリズム情報を含めてセッションのコマンド履歴と作業ディレクトリを更新します。
+    /// </summary>
+    public void RecordSessionCommand(
+        string sessionToken,
+        string clientIp,
+        string username,
+        string verb,
+        string argRedacted,
+        string? clientType,
+        string? cwd,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange)
     {
         DateTimeOffset now = _time.GetUtcNow();
         string cmdText = string.IsNullOrWhiteSpace(argRedacted) ? verb : $"{verb} {argRedacted}";
@@ -675,6 +714,11 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                 st.LastActivityAtUtc = now;
                 if (!string.IsNullOrWhiteSpace(clientType)) st.ClientType = clientType.Trim();
                 if (!string.IsNullOrWhiteSpace(cwd)) st.CurrentVirtualDirectory = cwd;
+                if (!string.IsNullOrWhiteSpace(keyExchangeAlgorithm))
+                {
+                    st.KeyExchangeAlgorithm = keyExchangeAlgorithm.Trim();
+                    st.IsPostQuantumKeyExchange = isPostQuantumKeyExchange;
+                }
             }
         }
 
@@ -934,7 +978,9 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                         TransferBytesTotal: st.IsTransferring ? st.TransferBytesTotal : 0,
                         RealtimeSpeedKbps: st.IsTransferring ? st.RealtimeSpeedKbps : 0,
                         EstimatedRemainingSeconds: st.IsTransferring ? st.EstimatedRemainingSeconds : null,
-                        Protocol: st.Protocol));
+                        Protocol: st.Protocol,
+                        KeyExchangeAlgorithm: string.IsNullOrWhiteSpace(st.KeyExchangeAlgorithm) ? s.KeyExchangeAlgorithm : st.KeyExchangeAlgorithm,
+                        IsPostQuantumKeyExchange: string.IsNullOrWhiteSpace(st.KeyExchangeAlgorithm) ? s.IsPostQuantumKeyExchange : st.IsPostQuantumKeyExchange));
                 }
             }
             else
@@ -959,7 +1005,9 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                     TransferBytesTotal: 0,
                     RealtimeSpeedKbps: 0,
                     EstimatedRemainingSeconds: null,
-                    Protocol: string.IsNullOrWhiteSpace(s.Protocol) ? "FTPS" : s.Protocol));
+                    Protocol: string.IsNullOrWhiteSpace(s.Protocol) ? "FTPS" : s.Protocol,
+                    KeyExchangeAlgorithm: s.KeyExchangeAlgorithm,
+                    IsPostQuantumKeyExchange: s.IsPostQuantumKeyExchange));
             }
         }
         return result;

@@ -213,6 +213,7 @@ public sealed class EngineRuntimeSettingsStore(
             SftpAllowPublicKeyAuth = snapshot.SftpAllowPublicKeyAuth,
             SftpRequirePublicKey = snapshot.SftpRequirePublicKey,
             SftpBanner = snapshot.SftpBanner ?? string.Empty,
+            PreferPostQuantumKeyExchange = snapshot.PreferPostQuantumKeyExchange,
         };
 
         limits.AdditionalServerIps.AddRange(snapshot.AdditionalServerIps);

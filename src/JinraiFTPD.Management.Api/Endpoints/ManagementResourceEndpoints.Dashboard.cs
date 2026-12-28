@@ -280,7 +280,13 @@ public static partial class ManagementResourceEndpoints
                     UserUploadedBytes: ulTotal,
                     UserLevel: userLevel,
                     GroupNames: groupNames,
-                    Protocol: string.IsNullOrWhiteSpace(sess.Protocol) ? "FTPS" : sess.Protocol));
+                    Protocol: string.IsNullOrWhiteSpace(sess.Protocol) ? "FTPS" : sess.Protocol,
+                    KeyExchangeAlgorithm: !string.IsNullOrWhiteSpace(live?.KeyExchangeAlgorithm)
+                        ? live.KeyExchangeAlgorithm
+                        : sess.KeyExchangeAlgorithm,
+                    IsPostQuantumKeyExchange: !string.IsNullOrWhiteSpace(live?.KeyExchangeAlgorithm)
+                        ? live.IsPostQuantumKeyExchange
+                        : sess.IsPostQuantumKeyExchange));
             }
 
             var portParts = new List<string>();
@@ -336,7 +342,9 @@ public static partial class ManagementResourceEndpoints
                 ActiveConnections: Math.Max(eng?.ActiveConnections ?? 0, activeSessions.Count),
                 ActiveTransfers: eng?.ActiveTransfers ?? 0,
                 ExpiringUsersCount: expiringUsersCount,
-                ExpiredUsersCount: expiredUsersCount);
+                ExpiredUsersCount: expiredUsersCount,
+                PreferPostQuantumKeyExchange: cfg.PreferPostQuantumKeyExchange ?? true,
+                PostQuantumSessionCount: clients.Count(static c => c.IsPostQuantumKeyExchange));
 
             var logDtos = logs.Select(l => new DashboardLogEntryDto(l.Id, l.TimestampUtc, l.Category, l.Message, l.Level)).ToArray();
             return Results.Ok(new DashboardSnapshotDto(serverDto, clients, logDtos));

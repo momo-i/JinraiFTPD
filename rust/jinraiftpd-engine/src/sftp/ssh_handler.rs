@@ -27,6 +27,7 @@ use crate::server::emit_engine_log;
 use crate::session::SessionRegistry;
 
 use super::handles::SftpSessionInfo;
+use super::kex_observer::{is_post_quantum_ssh_kex, SharedNegotiatedKex};
 use super::sftp_handler::SftpSubsystemHandler;
 
 /// 1 SSH 接続あたりの最大認証試行回数。
@@ -57,6 +58,7 @@ pub struct SshConnectionHandler {
     connection_id: String,
     auth_attempts: usize,
     authenticated: SharedSftpSession,
+    negotiated_kex: SharedNegotiatedKex,
     channels: HashMap<ChannelId, Channel<Msg>>,
 }
 
@@ -90,6 +92,7 @@ impl SshConnectionHandler {
         peer_addr: SocketAddr,
         connection_id: String,
         authenticated: SharedSftpSession,
+        negotiated_kex: SharedNegotiatedKex,
     ) -> Self {
         Self {
             ipc,
@@ -102,8 +105,20 @@ impl SshConnectionHandler {
             connection_id,
             auth_attempts: 0,
             authenticated,
+            negotiated_kex,
             channels: HashMap::new(),
         }
+    }
+
+    fn current_kex_info(&self) -> (String, bool) {
+        let kex = self
+            .negotiated_kex
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        let is_pqc = is_post_quantum_ssh_kex(&kex);
+        (kex, is_pqc)
     }
 
     /// [finalize_auth] gRPC 認証成功後にセッション情報を保持し、`SessionRegistry` へ登録します。
@@ -121,6 +136,8 @@ impl SshConnectionHandler {
         &mut self,
         username: &str,
         resp: crate::ipc::proto::v1::AuthenticateResponse,
+        key_exchange_algorithm: String,
+        is_post_quantum_kex: bool,
     ) -> Auth {
         let token = resp.session_token;
         let home = if resp.home_virtual_path.trim().is_empty() {
@@ -132,6 +149,8 @@ impl SshConnectionHandler {
         info!(
             peer = %self.peer_addr,
             session_token = redact_sensitive(&token),
+            kex = %key_exchange_algorithm,
+            is_pqc = is_post_quantum_kex,
             "SFTP user authenticated"
         );
         self.registry
@@ -144,6 +163,8 @@ impl SshConnectionHandler {
             home_virtual_path: home,
             user_bandwidth_limit_bps: resp.user_bandwidth_limit_bps,
             peer_addr: self.peer_addr,
+            key_exchange_algorithm,
+            is_post_quantum_kex,
         };
         *self.authenticated.lock().await = Some(info);
         Auth::Accept
@@ -234,6 +255,7 @@ impl russh::server::Handler for SshConnectionHandler {
             return Ok(self.record_auth_failure());
         }
 
+        let (kex_algo, is_pqc) = self.current_kex_info();
         match self
             .ipc
             .authenticate_password(
@@ -243,6 +265,8 @@ impl russh::server::Handler for SshConnectionHandler {
                 u32::from(self.peer_addr.port()),
                 true,
                 "SFTP",
+                kex_algo.clone(),
+                is_pqc,
             )
             .await
         {
@@ -253,7 +277,7 @@ impl russh::server::Handler for SshConnectionHandler {
                     .map(|s| error_code_from_i32(s.code))
                     .unwrap_or(ErrorCode::InternalError);
                 if code == ErrorCode::Ok {
-                    Ok(self.finalize_auth(user, resp).await)
+                    Ok(self.finalize_auth(user, resp, kex_algo, is_pqc).await)
                 } else {
                     if matches!(code, ErrorCode::RateLimited | ErrorCode::MaintenanceMode) {
                         self.session_cancel.cancel();
@@ -320,6 +344,7 @@ impl russh::server::Handler for SshConnectionHandler {
 
         let blob = key.public_key.public_key_bytes();
         let algorithm = key.algorithm.as_str().to_string();
+        let (kex_algo, is_pqc) = self.current_kex_info();
         match self
             .ipc
             .authenticate_public_key(
@@ -330,6 +355,8 @@ impl russh::server::Handler for SshConnectionHandler {
                 u32::from(self.peer_addr.port()),
                 self.connection_id.clone(),
                 "SFTP",
+                kex_algo.clone(),
+                is_pqc,
             )
             .await
         {
@@ -340,7 +367,7 @@ impl russh::server::Handler for SshConnectionHandler {
                     .map(|s| error_code_from_i32(s.code))
                     .unwrap_or(ErrorCode::InternalError);
                 if code == ErrorCode::Ok {
-                    Ok(self.finalize_auth(user, resp).await)
+                    Ok(self.finalize_auth(user, resp, kex_algo, is_pqc).await)
                 } else {
                     if matches!(code, ErrorCode::RateLimited | ErrorCode::MaintenanceMode) {
                         self.session_cancel.cancel();

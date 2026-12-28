@@ -257,7 +257,8 @@ public static partial class ManagementResourceEndpoints
         ShareLinkPublicBaseUrl: string.Empty,
         ShareLinkDefaultExpiryHours: 72,
         ShareLinkMaxExpiryDays: 30,
-        ShareLinkDefaultMaxUploadSizeMb: 100);
+        ShareLinkDefaultMaxUploadSizeMb: 100,
+        PreferPostQuantumKeyExchange: true);
 
     /// <summary>
     /// [NormalizeSettingsRequest] サーバー設定更新リクエストの各フィールドと互換エイリアスを正規化します。
@@ -391,6 +392,7 @@ public static partial class ManagementResourceEndpoints
             ShareLinkDefaultExpiryHours = Math.Clamp(req.ShareLinkDefaultExpiryHours ?? 72, 1, 8760),
             ShareLinkMaxExpiryDays = Math.Clamp(req.ShareLinkMaxExpiryDays ?? 30, 1, 365),
             ShareLinkDefaultMaxUploadSizeMb = Math.Clamp(req.ShareLinkDefaultMaxUploadSizeMb ?? 100, 1, 10_240),
+            PreferPostQuantumKeyExchange = req.PreferPostQuantumKeyExchange ?? true,
         };
     }
 
@@ -521,7 +523,8 @@ public static partial class ManagementResourceEndpoints
             ShareLinkPublicBaseUrl: req.ShareLinkPublicBaseUrl ?? string.Empty,
             ShareLinkDefaultExpiryHours: req.ShareLinkDefaultExpiryHours ?? 72,
             ShareLinkMaxExpiryDays: req.ShareLinkMaxExpiryDays ?? 30,
-            ShareLinkDefaultMaxUploadSizeMb: req.ShareLinkDefaultMaxUploadSizeMb ?? 100);
+            ShareLinkDefaultMaxUploadSizeMb: req.ShareLinkDefaultMaxUploadSizeMb ?? 100,
+            PreferPostQuantumKeyExchange: req.PreferPostQuantumKeyExchange ?? true);
     }
 
     /// <summary>
@@ -736,7 +739,8 @@ public static partial class ManagementResourceEndpoints
             ShareLinkPublicBaseUrl: req.ShareLinkPublicBaseUrl ?? string.Empty,
             ShareLinkDefaultExpiryHours: req.ShareLinkDefaultExpiryHours ?? 72,
             ShareLinkMaxExpiryDays: req.ShareLinkMaxExpiryDays ?? 30,
-            ShareLinkDefaultMaxUploadSizeMb: req.ShareLinkDefaultMaxUploadSizeMb ?? 100);
+            ShareLinkDefaultMaxUploadSizeMb: req.ShareLinkDefaultMaxUploadSizeMb ?? 100,
+            PreferPostQuantumKeyExchange: req.PreferPostQuantumKeyExchange ?? true);
     }
 
     /// <summary>

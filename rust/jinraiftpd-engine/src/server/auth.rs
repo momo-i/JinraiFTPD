@@ -13,7 +13,7 @@ use crate::ipc::error_mapping::{error_code_from_i32, error_code_to_ftp_reply};
 use crate::ipc::proto::v1::{AuthenticateRequest, CloseSessionRequest, ErrorCode};
 use crate::protocol::redact_sensitive;
 use crate::session::SessionState;
-use crate::tls::{create_tls_acceptor, validate_prot_command};
+use crate::tls::{create_tls_acceptor, extract_tls_handshake_info, validate_prot_command};
 
 use super::data_channel::PendingDataChannel;
 use super::emit_engine_log;
@@ -70,7 +70,13 @@ impl ControlSession {
             let _ = send_reply(&mut io.writer, 504, "AUTH mechanism not supported.").await;
             return (Some(io), CommandFlow::SkipPostHook);
         }
-        let Some(cfg) = self.ctx.tls_config.clone() else {
+        let prefer_pqc = self.ctx.limits_rx.borrow().prefer_post_quantum_key_exchange;
+        let Some(cfg) = self
+            .ctx
+            .tls_configs
+            .as_ref()
+            .map(|s| s.select(prefer_pqc))
+        else {
             let _ = send_reply(&mut io.writer, 534, "TLS certificate not configured.").await;
             return (Some(io), CommandFlow::SkipPostHook);
         };
@@ -84,22 +90,29 @@ impl ControlSession {
         let stream = io.reader.unsplit(io.writer);
         match stream {
             ControlStream::Plain(tcp) => {
-                let acceptor = create_tls_acceptor(cfg);
+                let acceptor = create_tls_acceptor(cfg.clone());
                 match acceptor.accept(tcp).await {
                     Ok(mut tls) => {
                         let _ = tls.flush().await;
+                        let tls_info = extract_tls_handshake_info(tls.get_ref().1);
                         emit_engine_log(
                             &self.ctx.event_tx,
                             &self.ctx.ipc.engine_id,
                             "DEBUG",
                             "TLS",
                             format!(
-                                "Explicit AUTH TLS handshake succeeded for {}",
-                                self.ctx.peer_addr
+                                "Explicit AUTH TLS handshake succeeded for {} (kex={}, pqc={}, proto={})",
+                                self.ctx.peer_addr,
+                                tls_info.key_exchange_algorithm,
+                                tls_info.is_post_quantum_kex,
+                                tls_info.protocol_version
                             ),
                         );
                         let (reader, writer) = tokio::io::split(ControlStream::Tls(Box::new(tls)));
+                        self.active_tls_config = Some(cfg);
                         self.machine.is_tls = true;
+                        self.machine.key_exchange_algorithm = tls_info.key_exchange_algorithm;
+                        self.machine.is_post_quantum_kex = tls_info.is_post_quantum_kex;
                         self.machine.state = SessionState::Unauthenticated;
                         (Some(ControlIo { reader, writer }), CommandFlow::Completed)
                     }
@@ -227,6 +240,8 @@ impl ControlSession {
                 client_port: u32::from(self.ctx.peer_addr.port()),
                 is_tls: self.machine.is_tls,
                 protocol: String::from(if self.machine.is_tls { "FTPS" } else { "FTP" }),
+                key_exchange_algorithm: self.machine.key_exchange_algorithm.clone(),
+                is_post_quantum_kex: self.machine.is_post_quantum_kex,
             })
             .await;
 

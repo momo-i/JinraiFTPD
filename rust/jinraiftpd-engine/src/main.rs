@@ -9,7 +9,7 @@
 use jinraiftpd_engine::ipc::IpcEndpoint;
 use jinraiftpd_engine::server::{EngineConfig, FtpServer};
 use jinraiftpd_engine::session::SessionSecurityPolicy;
-use jinraiftpd_engine::tls::build_shared_server_config;
+use jinraiftpd_engine::tls::SharedTlsConfigSet;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::net::{IpAddr, SocketAddr};
 #[cfg(not(windows))]
@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
         .unwrap_or(true);
 
-    let shared_tls_config = match (
+    let shared_tls_configs = match (
         std::env::var("JINRAIFTPD_TLS_CERT_DER"),
         std::env::var("JINRAIFTPD_TLS_KEY_DER"),
     ) {
@@ -111,7 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let key_bytes = tokio::fs::read(&key_path).await?;
             let cert = CertificateDer::from(cert_bytes);
             let key = PrivateKeyDer::Pkcs8(key_bytes.into());
-            Some(build_shared_server_config(vec![cert], key)?)
+            Some(SharedTlsConfigSet::from_cert_and_key(vec![cert], key)?)
         }
         _ => None,
     };
@@ -143,7 +143,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Starting jinraiftpd-engine"
     );
 
-    let server = FtpServer::new(config, shared_tls_config);
+    let server = FtpServer::new_with_tls_configs(config, shared_tls_configs);
     let shutdown = server.shutdown_token();
     tokio::spawn(async move {
         let ctrl_c = tokio::signal::ctrl_c();

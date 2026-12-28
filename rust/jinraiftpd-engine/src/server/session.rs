@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use crate::ipc::proto::v1::{CloseSessionRequest, EngineEvent, SessionCommandEvent};
 use crate::protocol::{format_command_for_log, read_command_line, ProtocolError};
 use crate::session::SessionMachine;
-use crate::tls::create_tls_acceptor;
+use crate::tls::{create_tls_acceptor, extract_tls_handshake_info, TlsHandshakeInfo};
 
 use super::data_channel::PendingDataChannel;
 use super::{emit_engine_log, listing, release_client_ip, ConnectionContext, TRANSFER_SEQ};
@@ -185,12 +185,16 @@ pub(super) enum CommandFlow {
     Disconnect,
 }
 
+use rustls::ServerConfig;
+use std::sync::Arc;
+
 /// 単一クライアント制御接続の実行状態と依存コンテキストを保持する構造体です。
 pub(super) struct ControlSession {
     pub(super) ctx: ConnectionContext,
     pub(super) local_ip: IpAddr,
     pub(super) machine: SessionMachine,
     pub(super) pending_data: PendingDataChannel,
+    pub(super) active_tls_config: Option<Arc<ServerConfig>>,
 }
 
 /// [handle_control_connection] 単一の FTP/FTPS 制御接続を受け持ち、コマンドループと後処理を実行します。
@@ -211,24 +215,39 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
         .map(|a| a.ip())
         .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
 
+    let init_limits = ctx.limits_rx.borrow().clone();
+    let mut initial_tls_config: Option<Arc<ServerConfig>> = None;
+    let mut initial_tls_info = TlsHandshakeInfo::default();
     let control_stream = if ctx.is_implicit_tls {
-        let Some(cfg) = ctx.tls_config.clone() else {
+        let Some(cfg) = ctx
+            .tls_configs
+            .as_ref()
+            .map(|s| s.select(init_limits.prefer_post_quantum_key_exchange))
+        else {
             ctx.metrics
                 .active_connections
                 .fetch_sub(1, Ordering::Relaxed);
             release_client_ip(&ctx.ip_tracker, ctx.peer_addr.ip());
             return;
         };
+        initial_tls_config = Some(cfg.clone());
         let acceptor = create_tls_acceptor(cfg);
         match acceptor.accept(tcp_stream).await {
             Ok(mut tls) => {
                 let _ = tls.flush().await;
+                initial_tls_info = extract_tls_handshake_info(tls.get_ref().1);
                 emit_engine_log(
                     &ctx.event_tx,
                     &ctx.ipc.engine_id,
                     "DEBUG",
                     "TLS",
-                    format!("Implicit TLS handshake succeeded for {}", ctx.peer_addr),
+                    format!(
+                        "Implicit TLS handshake succeeded for {} (kex={}, pqc={}, proto={})",
+                        ctx.peer_addr,
+                        initial_tls_info.key_exchange_algorithm,
+                        initial_tls_info.is_post_quantum_kex,
+                        initial_tls_info.protocol_version
+                    ),
                 );
                 ControlStream::Tls(Box::new(tls))
             }
@@ -254,7 +273,6 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
 
     let (reader, writer) = tokio::io::split(control_stream);
     let mut io = Some(ControlIo { reader, writer });
-    let init_limits = ctx.limits_rx.borrow().clone();
     let banner_name = if init_limits.server_name.trim().is_empty() {
         "JinraiFTPD"
     } else {
@@ -264,12 +282,15 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
         let _ = send_reply(&mut cur_io.writer, 220, &format!("{banner_name} Ready.")).await;
     }
 
-    let machine = SessionMachine::new(ctx.config.security_policy, ctx.is_implicit_tls);
+    let mut machine = SessionMachine::new(ctx.config.security_policy, ctx.is_implicit_tls);
+    machine.key_exchange_algorithm = initial_tls_info.key_exchange_algorithm;
+    machine.is_post_quantum_kex = initial_tls_info.is_post_quantum_kex;
     let mut session = ControlSession {
         ctx,
         local_ip,
         machine,
         pending_data: PendingDataChannel::None,
+        active_tls_config: initial_tls_config,
     };
 
     while let Some(cur_io) = io.as_mut() {
@@ -511,7 +532,9 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     arg_redacted,
                     client_type: session.machine.client_type.clone(),
                     current_virtual_cwd: session.machine.current_virtual_cwd.clone(),
-                    protocol: String::from("FTPS"),
+                    protocol: String::from(if session.machine.is_tls { "FTPS" } else { "FTP" }),
+                    key_exchange_algorithm: session.machine.key_exchange_algorithm.clone(),
+                    is_post_quantum_kex: session.machine.is_post_quantum_kex,
                 }),
             ),
         });

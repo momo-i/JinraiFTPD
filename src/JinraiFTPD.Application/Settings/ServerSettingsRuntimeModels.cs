@@ -85,7 +85,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
     string ShareLinkPublicBaseUrl = "",
     int ShareLinkDefaultExpiryHours = 72,
     int ShareLinkMaxExpiryDays = 30,
-    int ShareLinkDefaultMaxUploadSizeMb = 100)
+    int ShareLinkDefaultMaxUploadSizeMb = 100,
+    bool PreferPostQuantumKeyExchange = true)
 {
     /// <summary>
     /// [CreateDefault] 既定値で初期化された <see cref="ServerSettingsRuntimeSnapshot"/> インスタンスを生成します。
@@ -158,7 +159,8 @@ public sealed record ServerSettingsRuntimeSnapshot(
         SftpAllowPasswordAuth: true,
         SftpAllowPublicKeyAuth: true,
         SftpRequirePublicKey: false,
-        SftpBanner: string.Empty);
+        SftpBanner: string.Empty,
+        PreferPostQuantumKeyExchange: true);
 }
 
 /// <summary>

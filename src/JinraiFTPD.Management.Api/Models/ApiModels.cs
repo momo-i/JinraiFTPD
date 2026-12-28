@@ -716,7 +716,8 @@ public sealed record ServerSettingsDto(
     string ShareLinkPublicBaseUrl = "",
     int ShareLinkDefaultExpiryHours = 72,
     int ShareLinkMaxExpiryDays = 30,
-    int ShareLinkDefaultMaxUploadSizeMb = 100);
+    int ShareLinkDefaultMaxUploadSizeMb = 100,
+    bool PreferPostQuantumKeyExchange = true);
 
 /// <summary>
 /// [LocalNetworkAddressesDto] サーバーが現在保有している IPv4 / IPv6 ユニキャストアドレス一覧を返す DTO レコードです。
@@ -832,7 +833,8 @@ public sealed record ServerSettingsUpdateRequest(
     string? ShareLinkPublicBaseUrl = null,
     int? ShareLinkDefaultExpiryHours = null,
     int? ShareLinkMaxExpiryDays = null,
-    int? ShareLinkDefaultMaxUploadSizeMb = null);
+    int? ShareLinkDefaultMaxUploadSizeMb = null,
+    bool? PreferPostQuantumKeyExchange = null);
 
 /// <summary>
 /// [ShareLinkCreateRequest] セキュア共有リンク新規作成 API のリクエスト DTO です。
@@ -1384,7 +1386,9 @@ public sealed record DashboardServerInfoDto(
     int ActiveConnections,
     int ActiveTransfers,
     int ExpiringUsersCount = 0,
-    int ExpiredUsersCount = 0);
+    int ExpiredUsersCount = 0,
+    bool PreferPostQuantumKeyExchange = true,
+    int PostQuantumSessionCount = 0);
 
 /// <summary>
 /// [DashboardSessionDetailDto] ダッシュボード表示用の接続中クライアントセッション詳細 DTO レコードです。
@@ -1412,7 +1416,9 @@ public sealed record DashboardSessionDetailDto(
     long UserUploadedBytes,
     string UserLevel,
     string GroupNames,
-    string Protocol = "FTPS");
+    string Protocol = "FTPS",
+    string KeyExchangeAlgorithm = "",
+    bool IsPostQuantumKeyExchange = false);
 
 /// <summary>
 /// [DashboardSnapshotDto] サーバー情報・接続中クライアント一覧・ログ一覧を含むダッシュボード全体スナップショット DTO レコードです。

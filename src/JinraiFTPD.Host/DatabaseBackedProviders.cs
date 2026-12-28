@@ -121,11 +121,24 @@ internal sealed class DbUserAuthenticator(
     /// 注意点：空ユーザー名・空パスワード・匿名ユーザー（<c>anonymous</c> / <c>ftp</c>）・メンテナンスモード・自動 IP ブロックを最前段で遮断します。
     /// 認証元プロバイダ名は監査ログへ記録し、パスワード平文は一切出力しません。
     /// </remarks>
+    public Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
+        string username,
+        string password,
+        string? clientIp,
+        bool isTlsEncrypted,
+        CancellationToken ct = default) =>
+        AuthenticateAsync(username, password, clientIp, isTlsEncrypted, null, false, ct);
+
+    /// <summary>
+    /// [AuthenticateAsync] 鍵交換アルゴリズム情報を含めてローカル優先＋外部プロバイダ認証を実行し、成功時の監査ログへ KEX 情報を記録します。
+    /// </summary>
     public async Task<VfsResult<AuthenticatedUser>> AuthenticateAsync(
         string username,
         string password,
         string? clientIp,
         bool isTlsEncrypted,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
@@ -203,6 +216,8 @@ internal sealed class DbUserAuthenticator(
                 clientIp,
                 sourceIp,
                 isTlsEncrypted,
+                keyExchangeAlgorithm,
+                isPostQuantumKeyExchange,
                 ct);
         }
 
@@ -391,10 +406,14 @@ internal sealed class DbUserAuthenticator(
 
         if (audit is not null)
         {
+            string? kex = string.IsNullOrWhiteSpace(keyExchangeAlgorithm) ? null : keyExchangeAlgorithm.Trim();
+            string auditDetails = kex is null
+                ? JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId })
+                : JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, kex, isPostQuantumKex = isPostQuantumKeyExchange });
             await audit.RecordAsync(new AuditLogEntryInput(
                 "FtpUser", user.Id.ToString("D"), sourceIp,
                 "FTP_LOGIN_SUCCESS", $"ftp:{user.Username}", "Success",
-                JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId })), ct);
+                auditDetails), ct);
         }
 
         long effectiveBps = user.BandwidthLimitBps > 0
@@ -434,11 +453,24 @@ internal sealed class DbUserAuthenticator(
     /// <param name="clientIp">接続元クライアント IP アドレス（任意）。</param>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>認証成功時の <see cref="AuthenticatedUser"/> またはエラー結果。</returns>
+    public Task<VfsResult<AuthenticatedUser>> AuthenticatePublicKeyAsync(
+        string username,
+        ReadOnlyMemory<byte> publicKeyBlob,
+        string? algorithm,
+        string? clientIp,
+        CancellationToken ct = default) =>
+        AuthenticatePublicKeyAsync(username, publicKeyBlob, algorithm, clientIp, null, false, ct);
+
+    /// <summary>
+    /// [AuthenticatePublicKeyAsync] SSH KEX アルゴリズム情報を含めて公開鍵認証を実行し、成功時の監査ログへ KEX 情報を記録します。
+    /// </summary>
     public async Task<VfsResult<AuthenticatedUser>> AuthenticatePublicKeyAsync(
         string username,
         ReadOnlyMemory<byte> publicKeyBlob,
         string? algorithm,
         string? clientIp,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(username) || publicKeyBlob.IsEmpty)
@@ -721,15 +753,26 @@ internal sealed class DbUserAuthenticator(
 
         if (audit is not null)
         {
-            await audit.RecordAsync(new AuditLogEntryInput(
-                "FtpUser", user.Id.ToString("D"), sourceIp,
-                "SFTP_LOGIN_SUCCESS", $"sftp:{user.Username}", "Success",
-                JsonSerializer.Serialize(new
+            string? kex = string.IsNullOrWhiteSpace(keyExchangeAlgorithm) ? null : keyExchangeAlgorithm.Trim();
+            string auditDetails = kex is null
+                ? JsonSerializer.Serialize(new
                 {
                     providerId = FtpAuthProviderRegistry.LocalProviderId,
                     algorithm = matchedKey.Algorithm,
                     fingerprintSha256 = matchedKey.FingerprintSha256,
-                })), ct);
+                })
+                : JsonSerializer.Serialize(new
+                {
+                    providerId = FtpAuthProviderRegistry.LocalProviderId,
+                    algorithm = matchedKey.Algorithm,
+                    fingerprintSha256 = matchedKey.FingerprintSha256,
+                    kex,
+                    isPostQuantumKex = isPostQuantumKeyExchange,
+                });
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "FtpUser", user.Id.ToString("D"), sourceIp,
+                "SFTP_LOGIN_SUCCESS", $"sftp:{user.Username}", "Success",
+                auditDetails), ct);
         }
 
         long effectiveBps = user.BandwidthLimitBps > 0
@@ -781,6 +824,8 @@ internal sealed class DbUserAuthenticator(
         string? clientIp,
         string sourceIp,
         bool isTlsEncrypted,
+        string? keyExchangeAlgorithm,
+        bool isPostQuantumKeyExchange,
         CancellationToken ct)
     {
         IReadOnlyList<IFtpAuthProvider> externalProviders = authProviderRegistry?.GetProviders() ?? [];
@@ -895,14 +940,24 @@ internal sealed class DbUserAuthenticator(
 
                     if (audit is not null)
                     {
-                        await audit.RecordAsync(new AuditLogEntryInput(
-                            "FtpUser", externalUser.UserId.ToString("D"), sourceIp,
-                            "FTP_LOGIN_SUCCESS", $"ftp:{externalUser.Username}", "Success",
-                            JsonSerializer.Serialize(new
+                        string? kex = string.IsNullOrWhiteSpace(keyExchangeAlgorithm) ? null : keyExchangeAlgorithm.Trim();
+                        string auditDetails = kex is null
+                            ? JsonSerializer.Serialize(new
                             {
                                 providerId = externalUser.AuthProviderId,
                                 resolvedGroupCount = externalUser.GroupIds.Count,
-                            })), ct);
+                            })
+                            : JsonSerializer.Serialize(new
+                            {
+                                providerId = externalUser.AuthProviderId,
+                                resolvedGroupCount = externalUser.GroupIds.Count,
+                                kex,
+                                isPostQuantumKex = isPostQuantumKeyExchange,
+                            });
+                        await audit.RecordAsync(new AuditLogEntryInput(
+                            "FtpUser", externalUser.UserId.ToString("D"), sourceIp,
+                            "FTP_LOGIN_SUCCESS", $"ftp:{externalUser.Username}", "Success",
+                            auditDetails), ct);
                     }
 
                     return VfsResult<AuthenticatedUser>.Success(externalUser);

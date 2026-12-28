@@ -174,6 +174,8 @@ impl SftpSubsystemHandler {
                     client_type: String::from("SFTP"),
                     current_virtual_cwd: self.session.home_virtual_path.clone(),
                     protocol: String::from("SFTP"),
+                    key_exchange_algorithm: self.session.key_exchange_algorithm.clone(),
+                    is_post_quantum_kex: self.session.is_post_quantum_kex,
                 }),
             ),
         });

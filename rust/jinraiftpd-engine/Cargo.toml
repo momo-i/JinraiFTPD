@@ -11,7 +11,7 @@ prost = "0.13"
 prost-types = "0.13"
 russh = "0.66"
 russh-sftp = "4.0"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "ring", "std", "tls12"] }
 socket2 = "0.5"
 thiserror = "2.0"
 tokio = { version = "1.43", features = ["full"] }

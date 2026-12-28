@@ -83,6 +83,8 @@ public sealed partial class EngineIpcService
             request.ClientIp,
             request.ClientPort,
             effectiveProtocol,
+            request.KeyExchangeAlgorithm,
+            request.IsPostQuantumKex,
             context.CancellationToken);
 
         if (!result.IsSuccess || result.Value is null)
