@@ -410,6 +410,80 @@ public sealed class ShareLinkTests
         }
     }
 
+    /// <summary>
+    /// [UT_SHARE_007_GroupMemberOwner_CreateRevokeDelete_NoChangeTrackerCollision]
+    /// グループ所属済み FTP ユーザーをオーナーに指定した場合でも、共有リンクの作成・失効・削除および監査ログ記録で
+    /// ftp_user_groups 重複 INSERT 等の ChangeTracker 汚染が発生しないことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_007_GroupMemberOwner_CreateRevokeDelete_NoChangeTrackerCollision()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        File.WriteAllText(Path.Combine(fx.RootDir, "grouped.txt"), "group-file", Encoding.UTF8);
+        Directory.CreateDirectory(Path.Combine(fx.RootDir, "grouped-in"));
+
+        Guid groupId = Guid.NewGuid();
+        using (IServiceScope seedScope = fx.App.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            db.FtpGroups.Add(new FtpGroupEntity
+            {
+                Id = groupId,
+                Name = "share-group",
+                Description = "Group for regression test",
+                IsEnabled = true,
+            });
+            db.FtpUserGroups.Add(new FtpUserGroupEntity
+            {
+                UserId = fx.OwnerId,
+                GroupId = groupId,
+                AssignedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // ダウンロード共有作成
+        ShareLinkCreateResponse dl = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/grouped.txt",
+            DisplayName: "Grouped Download",
+            ExpiresInHours: 24));
+        dl.Link.OwnerUsername.Should().Be(fx.OwnerUsername);
+
+        // アップロード共有作成
+        ShareLinkCreateResponse ul = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "upload",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/grouped-in",
+            DisplayName: "Grouped Upload",
+            ExpiresInHours: 24));
+        ul.Link.OwnerUsername.Should().Be(fx.OwnerUsername);
+
+        // 失効 & 削除
+        HttpResponseMessage revokeResp = await fx.SendAdminAsync(HttpMethod.Post, $"/api/v1/share-links/{dl.Link.Id}/revoke", fx.OperatorToken);
+        revokeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        ShareLinkDto? revoked = await revokeResp.Content.ReadFromJsonAsync<ShareLinkDto>();
+        revoked!.IsRevoked.Should().BeTrue();
+        revoked.OwnerUsername.Should().Be(fx.OwnerUsername);
+
+        HttpResponseMessage delResp = await fx.SendAdminAsync(HttpMethod.Delete, $"/api/v1/share-links/{ul.Link.Id}", fx.OperatorToken);
+        delResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // ftp_user_groups の整合性と監査ログ記録を確認
+        using (IServiceScope verifyScope = fx.App.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            int membershipCount = await db.FtpUserGroups.CountAsync(ug => ug.UserId == fx.OwnerId && ug.GroupId == groupId);
+            membershipCount.Should().Be(1);
+
+            List<string> actions = await db.AuditLogs.AsNoTracking().Select(a => a.Action).ToListAsync();
+            actions.Should().Contain("SHARE_LINK_CREATE");
+            actions.Should().Contain("SHARE_LINK_REVOKE");
+            actions.Should().Contain("SHARE_LINK_DELETE");
+        }
+    }
+
     private static MultipartFormDataContent CreateSingleFileMultipart(string fileName, byte[] bytes)
     {
         var content = new MultipartFormDataContent();

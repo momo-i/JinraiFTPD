@@ -550,8 +550,8 @@ public sealed class ShareLinkService
 
         db.ShareLinks.Add(entity);
         await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
 
-        entity.OwnerFtpUser = owner;
         string baseUrl = !string.IsNullOrWhiteSpace(settings.PublicBaseUrl)
             ? settings.PublicBaseUrl.TrimEnd('/')
             : requestBaseUrl.TrimEnd('/');
@@ -585,7 +585,7 @@ public sealed class ShareLinkService
 
         return new AdminOperationResult<ShareLinkCreateResponse>(
             StatusCodes.Status201Created,
-            new ShareLinkCreateResponse(ToDto(entity, 0, now), rawToken, shareUrl),
+            new ShareLinkCreateResponse(ToDto(entity, 0, now, owner.Username), rawToken, shareUrl),
             []);
     }
 
@@ -603,7 +603,6 @@ public sealed class ShareLinkService
         var audit = scope.ServiceProvider.GetService<IAuditLogService>();
 
         ShareLinkEntity? entity = await db.ShareLinks
-            .Include(s => s.OwnerFtpUser)
             .FirstOrDefaultAsync(s => s.Id == id, ct);
 
         if (entity is null)
@@ -617,6 +616,7 @@ public sealed class ShareLinkService
             entity.IsRevoked = true;
             entity.RevokedAtUtc = now;
             await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
 
             if (audit is not null)
             {
@@ -631,8 +631,13 @@ public sealed class ShareLinkService
             }
         }
 
-        int count = await db.ShareLinkAccessLogs.CountAsync(l => l.ShareLinkId == id, ct);
-        return new AdminOperationResult<ShareLinkDto>(StatusCodes.Status200OK, ToDto(entity, count, now), []);
+        string ownerUsername = await db.FtpUsers
+            .AsNoTracking()
+            .Where(u => u.Id == entity.OwnerFtpUserId)
+            .Select(u => u.Username)
+            .FirstOrDefaultAsync(ct) ?? string.Empty;
+        int count = await db.ShareLinkAccessLogs.AsNoTracking().CountAsync(l => l.ShareLinkId == id, ct);
+        return new AdminOperationResult<ShareLinkDto>(StatusCodes.Status200OK, ToDto(entity, count, now, ownerUsername), []);
     }
 
     /// <summary>
@@ -657,6 +662,7 @@ public sealed class ShareLinkService
         string prefix = entity.TokenPrefix;
         db.ShareLinks.Remove(entity);
         await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
 
         if (audit is not null)
         {
@@ -853,7 +859,7 @@ public sealed class ShareLinkService
         }
     }
 
-    private static ShareLinkDto ToDto(ShareLinkEntity e, int accessCount, DateTimeOffset now)
+    private static ShareLinkDto ToDto(ShareLinkEntity e, int accessCount, DateTimeOffset now, string? ownerUsernameOverride = null)
     {
         int? remaining = e.MaxUses > 0 ? Math.Max(0, e.MaxUses - e.UsedCount) : null;
         return new ShareLinkDto(
@@ -861,7 +867,7 @@ public sealed class ShareLinkService
             e.TokenPrefix,
             e.ShareType,
             e.OwnerFtpUserId,
-            e.OwnerFtpUser?.Username ?? string.Empty,
+            ownerUsernameOverride ?? e.OwnerFtpUser?.Username ?? string.Empty,
             e.VirtualPath,
             e.DisplayName,
             !string.IsNullOrEmpty(e.PasswordHash),
