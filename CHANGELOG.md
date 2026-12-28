@@ -3,6 +3,14 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.5.4] - 2026-12-28
+
+### 追加（サーバー間設定同期 / 分散基盤）
+- Primary / Replica 方式による複数 JinraiFTPD ノード間の暗号化設定同期・分散通知基盤を実装（既定 `Standalone` で `/api/cluster/v1/*` は全面 `404`）
+- .NET 10 標準暗号のみ（外部依存ゼロ）で、共有シークレット（256-bit 暗号化保存・1 回限り表示）＋ `HKDF-SHA256` 用途別サブ鍵導出、`HMAC-SHA256` リクエスト署名（±300 秒タイムスタンプ・10 分ノンスリプレイ防止）、`AES-256-GCM`＋AAD 束縛エンベロープ暗号化、および `https://` 限定＋ピア TLS 証明書 SHA-256 ピンニングを実装
+- Primary 変更時のデバウンス付き暗号化 Push 通知（`POST /api/cluster/v1/notify`）と Replica の即時／定期フォールバック Pull 同期（`GET /api/cluster/v1/snapshot`・変更なし時 `304`・6 カテゴリ選択可能・Replica 自ノード設定および `SuperAdmin` 保護維持）を実装
+- Web UI / Desktop UI へ「クラスタ / 同期」管理画面（`SCR-047`：`SuperAdmin` 限定操作、ノード ID コピー、ピア管理・疎通確認・手動同期・同期履歴）、ダッシュボードクラスタ概要表示、`ClusterSyncFailed` 通知イベント連携、用語集用語、および MkDocs 公式ガイド（`cluster-sync.md`）を追加
+
 ## [1.5.3] - 2026-12-28
 
 ### 追加（セキュア共有リンク）
@@ -181,6 +189,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.5.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.0...v1.5.1
