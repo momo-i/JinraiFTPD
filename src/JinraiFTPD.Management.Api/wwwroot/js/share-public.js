@@ -169,15 +169,72 @@
 
     if (data.shareType === 'download') {
       const nameEl = byId('share-dl-name');
+      const countRow = byId('share-dl-file-count-row');
+      const countEl = byId('share-dl-file-count');
+      const sizeLabelEl = byId('share-dl-size-label');
       const sizeEl = byId('share-dl-size');
       const expEl = byId('share-dl-expires');
       const remEl = byId('share-dl-remaining');
+      const listWrap = byId('share-dl-file-list-wrap');
+      const listEl = byId('share-dl-file-list');
       const btn = byId('share-dl-btn');
+
+      const files = Array.isArray(data.files) ? data.files : [];
+      const fileCount = typeof data.fileCount === 'number' && data.fileCount > 0 ? data.fileCount : (files.length || 1);
+      const isMulti = fileCount > 1;
+      const isZip = isMulti && !!data.bundleAsZip;
+      const totalSize = typeof data.totalSizeBytes === 'number' ? data.totalSizeBytes : data.fileSizeBytes;
+      const exhausted = data.remainingUses === 0;
+
       if (nameEl) nameEl.textContent = data.displayName || '共有ファイル';
-      if (sizeEl) sizeEl.textContent = formatBytes(data.fileSizeBytes);
+      setHidden(countRow, !isMulti);
+      if (countEl) countEl.textContent = `${fileCount} 件`;
+      if (sizeLabelEl) sizeLabelEl.textContent = isMulti ? '合計サイズ' : 'ファイルサイズ';
+      if (sizeEl) sizeEl.textContent = formatBytes(totalSize);
       if (expEl) expEl.textContent = formatLocalDateTime(data.expiresAtUtc);
       if (remEl) remEl.textContent = formatRemainingUses(data.remainingUses);
-      if (btn) btn.disabled = data.remainingUses === 0;
+
+      if (listEl) {
+        while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+        if (isMulti && files.length > 0) {
+          files.forEach(item => {
+            const li = document.createElement('li');
+            li.className = 'share-file-item';
+
+            const meta = document.createElement('div');
+            meta.className = 'share-file-item-meta';
+            const fn = document.createElement('span');
+            fn.className = 'share-file-item-name';
+            fn.textContent = item.fileName || '-';
+            const sz = document.createElement('span');
+            sz.className = 'share-file-item-size';
+            sz.textContent = formatBytes(item.sizeBytes);
+            meta.appendChild(fn);
+            meta.appendChild(sz);
+            li.appendChild(meta);
+
+            if (!isZip) {
+              const dlItemBtn = document.createElement('button');
+              dlItemBtn.type = 'button';
+              dlItemBtn.className = 'share-btn share-btn-primary share-file-dl-btn';
+              dlItemBtn.textContent = 'ダウンロード';
+              dlItemBtn.disabled = exhausted;
+              dlItemBtn.addEventListener('click', () => void triggerDownload(item.index, dlItemBtn));
+              li.appendChild(dlItemBtn);
+            }
+
+            listEl.appendChild(li);
+          });
+        }
+      }
+      setHidden(listWrap, !(isMulti && files.length > 0));
+
+      if (btn) {
+        setHidden(btn, isMulti && !isZip);
+        btn.textContent = isZip ? 'まとめてダウンロード (.zip)' : 'ファイルをダウンロード';
+        btn.disabled = exhausted;
+      }
+
       showOnlyPanel('share-download-panel');
       return;
     }
@@ -296,11 +353,12 @@
   }
 
   /**
-   * [handleDownloadClick] 事前状態確認のうえでストリーミングダウンロードを開始し、残り利用回数を更新します。
+   * [triggerDownload] 事前状態確認のうえで単一ファイル・ZIP まとめ・個別ファイルのダウンロードを開始します。
+   * @param {number|null} fileIndex - 個別ダウンロード時のファイルインデックス（全体または単一時は null）
+   * @param {HTMLButtonElement|null} btn - 操作元ボタン
    * @returns {Promise<void>} 完了時に解決する Promise
    */
-  async function handleDownloadClick() {
-    const btn = byId('share-dl-btn');
+  async function triggerDownload(fileIndex, btn) {
     setAlert('share-dl-error', '');
     setAlert('share-dl-feedback', '');
     if (btn) btn.disabled = true;
@@ -317,8 +375,12 @@
         return;
       }
 
+      const downloadUrl = fileIndex !== null && fileIndex !== undefined
+        ? `${buildApiUrl('download')}?fileIndex=${encodeURIComponent(String(fileIndex))}`
+        : buildApiUrl('download');
+
       const link = document.createElement('a');
-      link.href = buildApiUrl('download');
+      link.href = downloadUrl;
       link.setAttribute('download', '');
       link.rel = 'noopener noreferrer';
       link.className = 'hidden';
@@ -337,6 +399,14 @@
         btn.disabled = false;
       }
     }
+  }
+
+  /**
+   * [handleDownloadClick] メインダウンロードボタン押下時のハンドラです。
+   * @returns {Promise<void>} 完了時に解決する Promise
+   */
+  async function handleDownloadClick() {
+    await triggerDownload(null, byId('share-dl-btn'));
   }
 
   /**

@@ -40,8 +40,12 @@
         <div class="share-type-badge share-type-download">ダウンロード共有</div>
         <h2 id="share-dl-name" class="share-item-title"></h2>
         <dl class="share-meta">
+          <div id="share-dl-file-count-row" class="share-meta-row hidden">
+            <dt>対象ファイル数</dt>
+            <dd id="share-dl-file-count">-</dd>
+          </div>
           <div class="share-meta-row">
-            <dt>ファイルサイズ</dt>
+            <dt id="share-dl-size-label">ファイルサイズ</dt>
             <dd id="share-dl-size">-</dd>
           </div>
           <div class="share-meta-row">
@@ -53,6 +57,10 @@
             <dd id="share-dl-remaining">-</dd>
           </div>
         </dl>
+        <div id="share-dl-file-list-wrap" class="share-file-list-wrap hidden">
+          <div class="share-file-list-title">対象ファイル一覧</div>
+          <ul id="share-dl-file-list" class="share-file-list"></ul>
+        </div>
         <div id="share-dl-error" class="share-alert share-alert-error hidden" role="alert"></div>
         <div id="share-dl-feedback" class="share-alert share-alert-ok hidden" role="status"></div>
         <button id="share-dl-btn" class="share-btn share-btn-primary" type="button">ファイルをダウンロード</button>

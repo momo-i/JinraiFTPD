@@ -125,4 +125,24 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .share-detail-log-wrap { max-height: 280px; overflow-y: auto; }
 .share-log-ok { color: #86efac; }
 .share-log-fail { color: #fecaca; }
+.share-vpath-input-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.share-vpath-input-row .share-control { flex: 1 1 260px; }
+.share-vfs-browser { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: rgba(15, 23, 42, 0.72); display: flex; flex-direction: column; gap: 8px; }
+.share-vfs-toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.share-vfs-path { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #7dd3fc; overflow-wrap: anywhere; }
+.share-vfs-entries { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.share-vfs-entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #1e293b; border-radius: 6px; background: #0f172a; }
+.share-vfs-entry-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.share-vfs-entry-name { font-size: 12.5px; overflow-wrap: anywhere; }
+.share-vfs-entry-meta { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.share-vfs-entry-dir { background: none; border: none; color: #7dd3fc; cursor: pointer; padding: 2px 0; text-align: left; font-size: 12.5px; overflow-wrap: anywhere; }
+.share-vfs-entry-dir:hover { text-decoration: underline; }
+.share-selected-files { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: rgba(15, 23, 42, 0.45); display: flex; flex-direction: column; gap: 6px; }
+.share-selected-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.share-selected-title { font-size: 12px; font-weight: 600; color: #cbd5e1; }
+.share-selected-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; }
+.share-selected-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; background: #1e293b; border: 1px solid #334155; font-size: 12px; }
+.share-selected-item-path { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.share-bundle-zip-wrap { padding-top: 6px; border-top: 1px solid var(--border); }
+.share-detail-paths-list { margin: 0; padding-left: 18px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; max-height: 120px; overflow-y: auto; overflow-wrap: anywhere; }
 

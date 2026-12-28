@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Text.Json;
@@ -846,7 +846,9 @@ public sealed record ShareLinkCreateRequest(
     int MaxUses = 0,
     long? MaxUploadSizeBytes = null,
     bool AllowOverwrite = false,
-    string? Note = null);
+    string? Note = null,
+    IReadOnlyList<string>? VirtualPaths = null,
+    bool BundleAsZip = false);
 
 /// <summary>
 /// [ShareLinkDto] 管理画面・一覧 API で返却するセキュア共有リンク情報です (ハッシュ値は非露出)。
@@ -874,7 +876,10 @@ public sealed record ShareLinkDto(
     string Note,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? LastAccessedAtUtc,
-    int AccessCount);
+    int AccessCount,
+    IReadOnlyList<string>? VirtualPaths = null,
+    int FileCount = 1,
+    bool BundleAsZip = false);
 
 /// <summary>
 /// [ShareLinkCreateResponse] セキュア共有リンク作成 API の応答 DTO です (生トークンはこの 1 回のみ返却されます)。
@@ -905,6 +910,14 @@ public sealed record ShareLinkDetailResponse(
     IReadOnlyList<ShareLinkAccessLogDto> RecentAccessLogs);
 
 /// <summary>
+/// [PublicShareFileItemDto] 公開共有リンクに含まれるダウンロード対象ファイルの公開情報 (物理パス非含有) です。
+/// </summary>
+public sealed record PublicShareFileItemDto(
+    int Index,
+    string FileName,
+    long SizeBytes);
+
+/// <summary>
 /// [PublicShareInfoResponse] 公開共有リンク情報 API (/api/public/shares/{token}/info) の応答 DTO です。
 /// </summary>
 public sealed record PublicShareInfoResponse(
@@ -915,7 +928,31 @@ public sealed record PublicShareInfoResponse(
     DateTimeOffset ExpiresAtUtc,
     int? RemainingUses,
     long MaxUploadSizeBytes,
-    long? FileSizeBytes);
+    long? FileSizeBytes,
+    bool BundleAsZip = false,
+    int FileCount = 1,
+    IReadOnlyList<PublicShareFileItemDto>? Files = null,
+    long? TotalSizeBytes = null);
+
+/// <summary>
+/// [ShareLinkVfsBrowseEntryDto] 共有リンク作成時の VFS ブラウザー 1 行エントリ DTO です (物理パス非含有)。
+/// </summary>
+public sealed record ShareLinkVfsBrowseEntryDto(
+    string Name,
+    string VirtualPath,
+    bool IsDirectory,
+    long SizeBytes,
+    DateTimeOffset? LastModifiedUtc,
+    bool CanRead,
+    bool CanWrite);
+
+/// <summary>
+/// [ShareLinkVfsBrowseResponse] 共有リンク作成時の VFS ブラウザー応答 DTO です。
+/// </summary>
+public sealed record ShareLinkVfsBrowseResponse(
+    string CurrentPath,
+    string? ParentPath,
+    IReadOnlyList<ShareLinkVfsBrowseEntryDto> Entries);
 
 /// <summary>
 /// [PublicShareVerifyRequest] 公開共有リンクのパスワード検証リクエスト DTO です。

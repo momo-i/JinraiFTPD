@@ -999,7 +999,10 @@ public sealed record DesktopShareLink(
     string Note,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? LastAccessedAtUtc,
-    int AccessCount);
+    int AccessCount,
+    IReadOnlyList<string>? VirtualPaths = null,
+    int FileCount = 1,
+    bool BundleAsZip = false);
 
 /// <summary>
 /// セキュア共有リンク新規作成リクエスト DTO です。
@@ -1015,7 +1018,29 @@ public sealed record DesktopShareLinkCreateRequest(
     int MaxUses = 0,
     long? MaxUploadSizeBytes = null,
     bool AllowOverwrite = false,
-    string? Note = null);
+    string? Note = null,
+    IReadOnlyList<string>? VirtualPaths = null,
+    bool BundleAsZip = false);
+
+/// <summary>
+/// 共有リンク作成時の VFS ブラウザー 1 行エントリ DTO です（物理パス非含有）。
+/// </summary>
+public sealed record DesktopShareLinkVfsBrowseEntry(
+    string Name,
+    string VirtualPath,
+    bool IsDirectory,
+    long SizeBytes,
+    DateTimeOffset? LastModifiedUtc,
+    bool CanRead,
+    bool CanWrite);
+
+/// <summary>
+/// 共有リンク作成時の VFS ブラウザー応答 DTO です。
+/// </summary>
+public sealed record DesktopShareLinkVfsBrowseResponse(
+    string CurrentPath,
+    string? ParentPath,
+    IReadOnlyList<DesktopShareLinkVfsBrowseEntry> Entries);
 
 /// <summary>
 /// セキュア共有リンク新規作成応答 DTO です（生トークン・公開 URL はこの 1 回のみ返却）。

@@ -3234,6 +3234,92 @@ public sealed class DesktopViewModelTests
         vm.IsShareLinkCreateModalOpen.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_SHARE_LINKS_002_VfsPicker_MultiFile_And_ZipOption]
+    /// Desktop UI の VFS ブラウザー・複数ファイル選択/削除・ZIP まとめオプション表示制御および API 送信内容を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SHARE_LINKS_002_VfsPicker_MultiFile_And_ZipOption()
+    {
+        Guid ownerId = Guid.NewGuid();
+        Guid linkId = Guid.NewGuid();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string? capturedCreateBody = null;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 1,
+                    ShareLinksEnabled: true));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/users")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpUser(ownerId, "share-owner", true, "/", 0),
+                });
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/share-links")
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<DesktopShareLink>());
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/share-links/vfs-browse")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopShareLinkVfsBrowseResponse(
+                    "/",
+                    null,
+                    [
+                        new DesktopShareLinkVfsBrowseEntry("docs", "/docs", true, 0, null, true, true),
+                        new DesktopShareLinkVfsBrowseEntry("a.txt", "/a.txt", false, 128, now, true, true),
+                        new DesktopShareLinkVfsBrowseEntry("b.txt", "/b.txt", false, 256, now, true, true),
+                    ]));
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/share-links")
+            {
+                capturedCreateBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                var dto = new DesktopShareLink(
+                    linkId, "abcd1234", "download", ownerId, "share-owner", "/a.txt", "Multi",
+                    false, now.AddHours(24), 0, 0, null, 0, false, false, null, "active",
+                    Guid.NewGuid(), "admin", string.Empty, now, null, 0,
+                    ["/a.txt", "/b.txt"], 2, true);
+                return JsonResponse(HttpStatusCode.Created, new DesktopShareLinkCreateResponse(dto, "tok", "https://example.com/share/tok"));
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        await vm.OpenCreateShareLinkModalCommand.ExecuteAsync(null);
+        await vm.ToggleShareVfsBrowserCommand.ExecuteAsync(null);
+        vm.IsShareVfsBrowserVisible.Should().BeTrue();
+        vm.ShareVfsEntries.Should().HaveCount(3);
+
+        // VFS から 2 ファイルを追加 → ZIP オプション表示
+        await vm.OpenOrSelectShareVfsEntryCommand.ExecuteAsync(vm.ShareVfsEntries[1]);
+        vm.ShareLinkSelectedPaths.Should().Equal("/a.txt");
+        vm.ShowShareLinkBundleZipOption.Should().BeFalse();
+
+        await vm.OpenOrSelectShareVfsEntryCommand.ExecuteAsync(vm.ShareVfsEntries[2]);
+        vm.ShareLinkSelectedPaths.Should().Equal("/a.txt", "/b.txt");
+        vm.ShowShareLinkBundleZipOption.Should().BeTrue();
+        vm.ShareLinkCreateBundleAsZip.Should().BeTrue();
+
+        // 作成 API へ virtualPaths と bundleAsZip が送信されること
+        await vm.SubmitCreateShareLinkCommand.ExecuteAsync(null);
+        capturedCreateBody.Should().NotBeNull();
+        capturedCreateBody.Should().Contain("\"/a.txt\",\"/b.txt\"");
+        capturedCreateBody.Should().Contain("\"bundleAsZip\":true");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

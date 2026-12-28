@@ -14,6 +14,25 @@ namespace JinraiFTPD.Desktop.Services;
 public sealed partial class ManagementApiClient
 {
     /// <summary>
+    /// [BrowseShareLinkVfsAsync] 指定オーナーユーザーの VFS 権限範囲内でディレクトリ一覧を取得します。
+    /// </summary>
+    /// <param name="ownerUserId">オーナー FTP ユーザー ID。</param>
+    /// <param name="path">参照対象の仮想ディレクトリパス。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>VFS 一覧応答（失敗時は <see langword="null"/>）。</returns>
+    public Task<DesktopShareLinkVfsBrowseResponse?> BrowseShareLinkVfsAsync(
+        Guid ownerUserId,
+        string? path = null,
+        CancellationToken ct = default)
+    {
+        string encodedPath = Uri.EscapeDataString(string.IsNullOrWhiteSpace(path) ? "/" : path.Trim());
+        return SendJsonAsync<DesktopShareLinkVfsBrowseResponse>(
+            HttpMethod.Get,
+            $"/api/v1/share-links/vfs-browse?ownerUserId={ownerUserId:D}&path={encodedPath}",
+            ct: ct);
+    }
+
+    /// <summary>
     /// [GetShareLinksAsync] 登録されているセキュア共有リンク一覧を取得します。
     /// </summary>
     /// <param name="ct">キャンセル通知用トークン。</param>

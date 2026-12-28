@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -333,6 +333,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
                 "share_type" TEXT NOT NULL,
                 "owner_ftp_user_id" TEXT NOT NULL,
                 "virtual_path" TEXT NOT NULL,
+                "virtual_paths_json" TEXT NOT NULL DEFAULT '',
+                "bundle_as_zip" INTEGER NOT NULL DEFAULT 0,
                 "display_name" TEXT NOT NULL,
                 "password_hash" TEXT NULL,
                 "expires_at_utc" TEXT NOT NULL,
@@ -367,6 +369,14 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             CREATE INDEX IF NOT EXISTS "IX_share_link_access_logs_share_link_id" ON "share_link_access_logs" ("share_link_id");
             CREATE INDEX IF NOT EXISTS "IX_share_link_access_logs_accessed_at_utc" ON "share_link_access_logs" ("accessed_at_utc");
             """,
+            ct);
+
+        await EnsureTableColumnsAsync(
+            "share_links",
+            [
+                ("virtual_paths_json", "TEXT NOT NULL DEFAULT ''"),
+                ("bundle_as_zip", "INTEGER NOT NULL DEFAULT 0"),
+            ],
             ct);
     }
 
@@ -972,6 +982,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.Property(x => x.ShareType).HasColumnName("share_type").HasMaxLength(16).IsRequired();
             b.Property(x => x.OwnerFtpUserId).HasColumnName("owner_ftp_user_id");
             b.Property(x => x.VirtualPath).HasColumnName("virtual_path").HasMaxLength(1024).IsRequired();
+            b.Property(x => x.VirtualPathsJson).HasColumnName("virtual_paths_json").HasDefaultValue(string.Empty);
+            b.Property(x => x.BundleAsZip).HasColumnName("bundle_as_zip").HasDefaultValue(false);
             b.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(256).IsRequired();
             b.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(512);
             b.Property(x => x.ExpiresAtUtc).HasColumnName("expires_at_utc");

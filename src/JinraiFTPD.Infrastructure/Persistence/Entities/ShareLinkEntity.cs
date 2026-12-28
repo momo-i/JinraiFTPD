@@ -25,6 +25,10 @@ public sealed class ShareLinkEntity
 
     public string VirtualPath { get; set; } = "/";
 
+    public string VirtualPathsJson { get; set; } = string.Empty;
+
+    public bool BundleAsZip { get; set; }
+
     public string DisplayName { get; set; } = string.Empty;
 
     public string? PasswordHash { get; set; }

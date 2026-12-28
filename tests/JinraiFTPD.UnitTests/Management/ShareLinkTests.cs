@@ -6,6 +6,7 @@
 // 更新日     : 2026-12-28
 // ============================================================================
 
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -481,6 +482,206 @@ public sealed class ShareLinkTests
             actions.Should().Contain("SHARE_LINK_CREATE");
             actions.Should().Contain("SHARE_LINK_REVOKE");
             actions.Should().Contain("SHARE_LINK_DELETE");
+        }
+    }
+
+    /// <summary>
+    /// [UT_SHARE_008_VfsBrowse_Permissions_And_TraversalGuard]
+    /// GET /api/v1/share-links/vfs-browse の一覧・ソート・ACL フラグ・トラバーサル拒否・Auditor 403 を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_008_VfsBrowse_Permissions_And_TraversalGuard()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        Directory.CreateDirectory(Path.Combine(fx.RootDir, "reports"));
+        File.WriteAllText(Path.Combine(fx.RootDir, "zeta.txt"), "z", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(fx.RootDir, "reports", "q1.txt"), "q1", Encoding.UTF8);
+
+        // Auditor は拒否
+        HttpResponseMessage audResp = await fx.SendAdminAsync(
+            HttpMethod.Get,
+            $"/api/v1/share-links/vfs-browse?ownerUserId={fx.OwnerId:D}&path=/",
+            fx.AuditorToken);
+        audResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // ルート一覧 (ディレクトリ優先、物理パス非含有)
+        HttpResponseMessage rootResp = await fx.SendAdminAsync(
+            HttpMethod.Get,
+            $"/api/v1/share-links/vfs-browse?ownerUserId={fx.OwnerId:D}&path=/",
+            fx.OperatorToken);
+        rootResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        string rootJson = await rootResp.Content.ReadAsStringAsync();
+        rootJson.Should().NotContain(fx.RootDir.Replace("\\", "\\\\"));
+        ShareLinkVfsBrowseResponse? root = await rootResp.Content.ReadFromJsonAsync<ShareLinkVfsBrowseResponse>();
+        root!.CurrentPath.Should().Be("/");
+        root.ParentPath.Should().BeNull();
+        root.Entries.Should().HaveCount(2);
+        root.Entries[0].Name.Should().Be("reports");
+        root.Entries[0].IsDirectory.Should().BeTrue();
+        root.Entries[1].Name.Should().Be("zeta.txt");
+        root.Entries[1].CanRead.Should().BeTrue();
+
+        // サブディレクトリ移動
+        HttpResponseMessage subResp = await fx.SendAdminAsync(
+            HttpMethod.Get,
+            $"/api/v1/share-links/vfs-browse?ownerUserId={fx.OwnerId:D}&path=/reports",
+            fx.OperatorToken);
+        subResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        ShareLinkVfsBrowseResponse? sub = await subResp.Content.ReadFromJsonAsync<ShareLinkVfsBrowseResponse>();
+        sub!.CurrentPath.Should().Be("/reports");
+        sub.ParentPath.Should().Be("/");
+        sub.Entries.Should().ContainSingle(e => e.VirtualPath == "/reports/q1.txt");
+
+        // パストラバーサル拒否
+        HttpResponseMessage travResp = await fx.SendAdminAsync(
+            HttpMethod.Get,
+            $"/api/v1/share-links/vfs-browse?ownerUserId={fx.OwnerId:D}&path=/../secret",
+            fx.OperatorToken);
+        travResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// [UT_SHARE_009_MultiFileDownload_ZipBundle_DuplicateRename_And_NoTempLeak]
+    /// 複数ファイル + bundleAsZip=true 共有で ZIP 内全ファイル内容一致・同名衝突回避リネーム・一時ファイル非残存・UsedCount 増加を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_009_MultiFileDownload_ZipBundle_DuplicateRename_And_NoTempLeak()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        Directory.CreateDirectory(Path.Combine(fx.RootDir, "a"));
+        Directory.CreateDirectory(Path.Combine(fx.RootDir, "b"));
+        Directory.CreateDirectory(Path.Combine(fx.RootDir, "c"));
+        File.WriteAllText(Path.Combine(fx.RootDir, "a", "dup.txt"), "content-from-a", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(fx.RootDir, "b", "dup.txt"), "content-from-b", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(fx.RootDir, "c", "note.txt"), "content-note", Encoding.UTF8);
+
+        ShareLinkCreateResponse created = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/a/dup.txt",
+            DisplayName: "Bundle Pack",
+            ExpiresInHours: 24,
+            MaxUses: 5,
+            VirtualPaths: ["/a/dup.txt", "/b/dup.txt", "/c/note.txt"],
+            BundleAsZip: true));
+
+        created.Link.FileCount.Should().Be(3);
+        created.Link.BundleAsZip.Should().BeTrue();
+        created.Link.VirtualPaths.Should().Equal("/a/dup.txt", "/b/dup.txt", "/c/note.txt");
+
+        // /info に files 配列が物理パス非含有で含まれること
+        PublicShareInfoResponse? info = await fx.Client.GetFromJsonAsync<PublicShareInfoResponse>($"/api/public/shares/{created.RawToken}/info");
+        info!.BundleAsZip.Should().BeTrue();
+        info.FileCount.Should().Be(3);
+        info.Files.Should().HaveCount(3);
+        info.Files!.Select(f => f.FileName).Should().Equal("dup.txt", "dup.txt", "note.txt");
+
+        int beforeTempCount = Directory.GetFiles(Path.GetTempPath(), "jinraiftpd-share-*.zip").Length;
+
+        HttpResponseMessage zipResp = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download");
+        zipResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        zipResp.Content.Headers.ContentType?.MediaType.Should().Be("application/zip");
+        zipResp.Content.Headers.ContentDisposition?.FileName.Should().Contain("Bundle Pack.zip");
+
+        byte[] zipBytes = await zipResp.Content.ReadAsByteArrayAsync();
+        using (var ms = new MemoryStream(zipBytes))
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Read))
+        {
+            archive.Entries.Select(e => e.FullName).Should().BeEquivalentTo(["dup.txt", "dup (2).txt", "note.txt"]);
+
+            var contents = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                using var sr = new StreamReader(entry.Open(), Encoding.UTF8);
+                contents[entry.FullName] = await sr.ReadToEndAsync();
+            }
+
+            contents["dup.txt"].Should().Be("content-from-a");
+            contents["dup (2).txt"].Should().Be("content-from-b");
+            contents["note.txt"].Should().Be("content-note");
+        }
+
+        // 一時 ZIP ファイルが残留していないこと
+        Directory.GetFiles(Path.GetTempPath(), "jinraiftpd-share-*.zip").Length.Should().Be(beforeTempCount);
+
+        // UsedCount が 1 増加していること
+        HttpResponseMessage detailResp = await fx.SendAdminAsync(HttpMethod.Get, $"/api/v1/share-links/{created.Link.Id}", fx.AuditorToken);
+        ShareLinkDetailResponse? detail = await detailResp.Content.ReadFromJsonAsync<ShareLinkDetailResponse>();
+        detail!.Link.UsedCount.Should().Be(1);
+    }
+
+    /// <summary>
+    /// [UT_SHARE_010_MultiFileDownload_IndividualFileIndex_And_BackupRestore]
+    /// 複数ファイル + bundleAsZip=false の個別ダウンロード (?fileIndex) および .jfbak バックアップ復元整合性を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_010_MultiFileDownload_IndividualFileIndex_And_BackupRestore()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        File.WriteAllText(Path.Combine(fx.RootDir, "first.txt"), "first-body", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(fx.RootDir, "second.txt"), "second-body", Encoding.UTF8);
+
+        ShareLinkCreateResponse created = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/first.txt",
+            DisplayName: "Individual Pack",
+            ExpiresInHours: 24,
+            MaxUses: 5,
+            VirtualPaths: ["/first.txt", "/second.txt"],
+            BundleAsZip: false));
+
+        // 未指定・範囲外は 400
+        (await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download?fileIndex=2")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 個別取得成功
+        HttpResponseMessage dl0 = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download?fileIndex=0");
+        dl0.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await dl0.Content.ReadAsStringAsync()).Should().Be("first-body");
+
+        HttpResponseMessage dl1 = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download?fileIndex=1");
+        dl1.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await dl1.Content.ReadAsStringAsync()).Should().Be("second-body");
+
+        // .jfbak バックアップ & リストア整合 (VirtualPathsJson & BundleAsZip)
+        ShareLinkCreateResponse zipLink = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/first.txt",
+            DisplayName: "Zip Backup Pack",
+            ExpiresInHours: 24,
+            VirtualPaths: ["/first.txt", "/second.txt"],
+            BundleAsZip: true));
+
+        const string passphrase = "BackupPassphrase!2026";
+        using IServiceScope expScope = fx.App.Services.CreateScope();
+        var backupSvc = expScope.ServiceProvider.GetRequiredService<BackupRestoreService>();
+        AdminOperationResult<BackupExportArtifact> exported = await backupSvc.ExportAsync(
+            new BackupExportRequest("custom", [BackupCategoryIds.FtpUsersAndGroups], passphrase, passphrase),
+            fx.OperatorId.ToString("D"),
+            "127.0.0.1");
+        exported.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        using (IServiceScope delScope = fx.App.Services.CreateScope())
+        {
+            var db = delScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            await db.ShareLinkAccessLogs.ExecuteDeleteAsync();
+            await db.ShareLinks.ExecuteDeleteAsync();
+        }
+
+        AdminOperationResult<BackupRestoreResponse> restored = await backupSvc.RestoreAsync(
+            new BackupRestoreRequest(exported.Value!.ContentUtf8, passphrase, "custom", [BackupCategoryIds.FtpUsersAndGroups]),
+            fx.OperatorId.ToString("D"),
+            "127.0.0.1");
+        restored.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        using (IServiceScope verScope = fx.App.Services.CreateScope())
+        {
+            var db = verScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            ShareLinkEntity restoredZip = await db.ShareLinks.SingleAsync(s => s.Id == zipLink.Link.Id);
+            restoredZip.BundleAsZip.Should().BeTrue();
+            ShareLinkService.ResolveVirtualPaths(restoredZip).Should().Equal("/first.txt", "/second.txt");
         }
     }
 

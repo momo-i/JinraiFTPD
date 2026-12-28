@@ -36,6 +36,24 @@ public static partial class ManagementResourceEndpoints
             return Results.Ok(items);
         });
 
+        group.MapGet("/share-links/vfs-browse", async (
+            Guid ownerUserId,
+            string? path,
+            HttpContext http,
+            ShareLinkTransferService transferService,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<ShareLinkVfsBrowseResponse> result = await transferService.BrowseOwnerVfsAsync(
+                ownerUserId,
+                path,
+                ct);
+
+            return ToAdminOperationResult(result, Results.Ok);
+        });
+
         group.MapPost("/share-links", async (
             ShareLinkCreateRequest req,
             HttpContext http,

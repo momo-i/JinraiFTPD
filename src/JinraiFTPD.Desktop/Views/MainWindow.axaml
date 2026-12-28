@@ -6167,11 +6167,80 @@
                     <ComboBox ItemsSource="{Binding ShareLinkOwnerOptions}" SelectedItem="{Binding SelectedShareLinkOwnerOption}" DisplayMemberBinding="{Binding Username}" HorizontalAlignment="Stretch" />
                   </StackPanel>
                 </Grid>
-                <StackPanel Spacing="3">
+                <StackPanel Spacing="4">
                   <TextBlock Text="仮想パス" FontSize="12" />
-                  <TextBox Text="{Binding ShareLinkCreateVirtualPath}" Watermark="/reports/sample.pdf" />
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <TextBox Grid.Column="0" Text="{Binding ShareLinkCreateVirtualPath}" Watermark="/reports/sample.pdf" />
+                    <Button Grid.Column="1" Content="リストへ追加" IsVisible="{Binding !IsShareLinkCreateUploadType}" Command="{Binding AddShareLinkPathCommand}" />
+                    <Button Grid.Column="2" Content="VFS から選択" Command="{Binding ToggleShareVfsBrowserCommand}" />
+                  </Grid>
                   <TextBlock Text="{Binding ShareLinkCreateVirtualPathHint}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                 </StackPanel>
+
+                <!-- VFS ブラウザーパネル -->
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsShareVfsBrowserVisible}">
+                  <StackPanel Spacing="6">
+                    <WrapPanel Orientation="Horizontal">
+                      <Button Content="上の階層へ" IsEnabled="{Binding CanNavigateShareVfsUp}" Command="{Binding NavigateShareVfsUpCommand}" Margin="0,0,6,4" />
+                      <Button Content="このディレクトリを選択" Classes="accent" IsVisible="{Binding IsShareLinkCreateUploadType}" Command="{Binding SelectCurrentShareVfsDirectoryCommand}" Margin="0,0,6,4" />
+                      <TextBlock Text="{Binding ShareVfsCurrentPath}" Foreground="#7DD3FC" FontFamily="Consolas, Courier New, monospace" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,4" />
+                    </WrapPanel>
+                    <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="6" IsVisible="{Binding HasShareVfsBrowserError}">
+                      <TextBlock Text="{Binding ShareVfsBrowserErrorMessage}" Foreground="#FECACA" FontSize="11.5" TextWrapping="Wrap" />
+                    </Border>
+                    <ScrollViewer MaxHeight="200">
+                      <ItemsControl ItemsSource="{Binding ShareVfsEntries}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DesktopShareLinkVfsEntryRow">
+                            <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="6,4" Margin="0,0,0,3">
+                              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                <TextBlock Grid.Column="0" Text="{Binding DisplayLabel}" Foreground="#E2E8F0" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="{Binding SizeDisplay}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" />
+                                <Button Grid.Column="2"
+                                        Content="{Binding ActionLabel}"
+                                        IsEnabled="{Binding CanInteract}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenOrSelectShareVfsEntryCommand}"
+                                        CommandParameter="{Binding}"
+                                        Padding="8,2"
+                                        FontSize="11.5" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </StackPanel>
+                </Border>
+
+                <!-- 選択済み複数ファイル一覧 & ZIP オプション -->
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding !IsShareLinkCreateUploadType}">
+                  <StackPanel Spacing="6">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding ShareLinkSelectedPathsCountText}" Foreground="#94A3B8" FontSize="11.5" />
+                      <TextBlock Text="選択中のファイル" Foreground="#CBD5E1" FontSize="12" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding ShareLinkSelectedPaths}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="0,0,0,3">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                              <TextBlock Grid.Column="0" Text="{Binding}" FontFamily="Consolas, Courier New, monospace" FontSize="11.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <Button Grid.Column="1"
+                                      Content="削除"
+                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveShareLinkPathCommand}"
+                                      CommandParameter="{Binding}"
+                                      Padding="8,2"
+                                      FontSize="11" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <CheckBox Content="複数ファイルを 1 つの ZIP にまとめてダウンロードする"
+                              IsVisible="{Binding ShowShareLinkBundleZipOption}"
+                              IsChecked="{Binding ShareLinkCreateBundleAsZip}" />
+                  </StackPanel>
+                </Border>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                   <StackPanel Grid.Column="0" Spacing="3">
                     <TextBlock Text="表示名 (任意)" FontSize="12" />

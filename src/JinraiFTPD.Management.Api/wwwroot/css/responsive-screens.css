@@ -721,5 +721,14 @@
     flex: 1 1 100%;
     font-size: 16px;
   }
+
+  .share-vpath-input-row .share-control {
+    flex: 1 1 100%;
+  }
+
+  .share-vfs-entry {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 

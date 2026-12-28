@@ -3495,8 +3495,34 @@
           </div>
           <div class="share-form-row share-form-row-full">
             <label for="share-create-vpath">仮想パス</label>
-            <input id="share-create-vpath" type="text" class="share-control" placeholder="/reports/sample.pdf" />
+            <div class="share-vpath-input-row">
+              <input id="share-create-vpath" type="text" class="share-control" placeholder="/reports/sample.pdf" />
+              <button id="btn-share-add-path" type="button" class="small">リストへ追加</button>
+              <button id="btn-share-vfs-browse-toggle" type="button" class="small">VFS から選択</button>
+            </div>
             <div id="share-create-vpath-hint" class="muted share-field-hint">ダウンロード共有では対象ファイルの仮想パスを指定してください。例: /reports/sample.pdf</div>
+          </div>
+          <div id="share-vfs-browser-panel" class="share-vfs-browser share-form-row-full hidden">
+            <div class="share-vfs-toolbar">
+              <button id="btn-share-vfs-up" type="button" class="small" disabled>上の階層へ</button>
+              <button id="btn-share-vfs-reload" type="button" class="small">再読み込み</button>
+              <button id="btn-share-vfs-select-dir" type="button" class="small primary hidden">このディレクトリを選択</button>
+              <span id="share-vfs-current-path" class="share-vfs-path">/</span>
+            </div>
+            <div id="share-vfs-browser-error" class="danger-box hidden" role="alert"></div>
+            <div id="share-vfs-entries" class="share-vfs-entries"></div>
+          </div>
+          <div id="share-selected-files-wrap" class="share-selected-files share-form-row-full">
+            <div class="share-selected-header">
+              <span class="share-selected-title">選択中のファイル</span>
+              <span id="share-selected-files-count" class="muted">0 / 100 件</span>
+            </div>
+            <ul id="share-selected-files-list" class="share-selected-list"></ul>
+            <div id="share-bundle-zip-wrap" class="share-bundle-zip-wrap hidden">
+              <label class="share-settings-check-label">
+                <input id="share-create-bundle-zip" type="checkbox" checked /> 複数ファイルを 1 つの ZIP にまとめてダウンロードする
+              </label>
+            </div>
           </div>
           <div class="share-form-row share-form-row-full">
             <label for="share-create-name">表示名 (任意)</label>

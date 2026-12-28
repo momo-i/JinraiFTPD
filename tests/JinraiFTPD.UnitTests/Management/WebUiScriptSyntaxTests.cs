@@ -1946,11 +1946,18 @@ public sealed class WebUiScriptSyntaxTests
             "btn-share-created-url-copy",
             "share-detail-modal",
             "share-detail-logs-tbody",
+            "btn-share-add-path",
+            "btn-share-vfs-browse-toggle",
+            "share-vfs-browser-panel",
+            "share-vfs-entries",
+            "share-selected-files-list",
+            "share-create-bundle-zip",
         ];
         foreach (string id in requiredWebIds)
         {
             indexHtml.Should().Contain($"id=\"{id}\"");
         }
+        shareHtml.Should().Contain("id=\"share-dl-file-list\"");
 
         // Desktop AXAML Bindings
         string[] requiredAxamlBindings =
@@ -1971,6 +1978,10 @@ public sealed class WebUiScriptSyntaxTests
             "RequestRevokeShareLinkCommand",
             "RequestDeleteShareLinkCommand",
             "ConfirmShareLinkActionCommand",
+            "ToggleShareVfsBrowserCommand",
+            "ShareVfsEntries",
+            "ShareLinkSelectedPaths",
+            "ShareLinkCreateBundleAsZip",
         ];
         foreach (string binding in requiredAxamlBindings)
         {

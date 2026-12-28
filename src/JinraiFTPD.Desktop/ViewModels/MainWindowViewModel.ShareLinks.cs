@@ -53,6 +53,20 @@ public sealed record DesktopShareLinkAccessLogRow(
 public sealed record DesktopShareLinkOwnerOption(Guid Id, string Username);
 
 /// <summary>
+/// [DesktopShareLinkVfsEntryRow] 共有リンク作成時 VFS ブラウザーの 1 行表示モデルです。
+/// </summary>
+public sealed record DesktopShareLinkVfsEntryRow(
+    string Name,
+    string VirtualPath,
+    bool IsDirectory,
+    string DisplayLabel,
+    string SizeDisplay,
+    string ActionLabel,
+    bool CanInteract,
+    bool CanRead,
+    bool CanWrite);
+
+/// <summary>
 /// セキュア共有リンク設定および管理画面（SCR-046）を担当する partial クラスです。
 /// </summary>
 public sealed partial class MainWindowViewModel
@@ -125,6 +139,22 @@ public sealed partial class MainWindowViewModel
     public ObservableCollection<DesktopShareLinkOwnerOption> ShareLinkOwnerOptions { get; } = [];
     [ObservableProperty] private DesktopShareLinkOwnerOption? _selectedShareLinkOwnerOption;
     [ObservableProperty] private string _shareLinkCreateVirtualPath = string.Empty;
+    public ObservableCollection<string> ShareLinkSelectedPaths { get; } = [];
+    public bool ShowShareLinkBundleZipOption => !IsShareLinkCreateUploadType && ShareLinkSelectedPaths.Count >= 2;
+    public string ShareLinkSelectedPathsCountText => $"{ShareLinkSelectedPaths.Count} / 100 件";
+    [ObservableProperty] private bool _shareLinkCreateBundleAsZip = true;
+
+    // --- VFS ブラウザー ---
+    [ObservableProperty] private bool _isShareVfsBrowserVisible;
+    [ObservableProperty] private string _shareVfsCurrentPath = "/";
+    [ObservableProperty] private string? _shareVfsParentPath;
+    [ObservableProperty] private bool _canNavigateShareVfsUp;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasShareVfsBrowserError))]
+    private string _shareVfsBrowserErrorMessage = string.Empty;
+    public bool HasShareVfsBrowserError => !string.IsNullOrWhiteSpace(ShareVfsBrowserErrorMessage);
+    public ObservableCollection<DesktopShareLinkVfsEntryRow> ShareVfsEntries { get; } = [];
+
     [ObservableProperty] private string _shareLinkCreateDisplayName = string.Empty;
     [ObservableProperty] private string _shareLinkCreatePassword = string.Empty;
     [ObservableProperty] private int _shareLinkCreateExpiresInHours = 72;
@@ -153,6 +183,34 @@ public sealed partial class MainWindowViewModel
 
     partial void OnSelectedShareLinkStatusFilterChanged(NotificationSelectChoice? value) =>
         ApplyShareLinkFilter();
+
+    partial void OnShareLinkCreateTypeOptionChanged(NotificationSelectChoice? value)
+    {
+        OnPropertyChanged(nameof(ShowShareLinkBundleZipOption));
+        if (IsShareVfsBrowserVisible)
+        {
+            _ = LoadShareVfsBrowserAsync(ShareVfsCurrentPath);
+        }
+    }
+
+    partial void OnSelectedShareLinkOwnerOptionChanged(DesktopShareLinkOwnerOption? value)
+    {
+        ShareLinkSelectedPaths.Clear();
+        NotifyShareSelectedPathsChanged();
+        ShareVfsCurrentPath = "/";
+        ShareVfsParentPath = null;
+        CanNavigateShareVfsUp = false;
+        if (IsShareVfsBrowserVisible && value is not null)
+        {
+            _ = LoadShareVfsBrowserAsync("/");
+        }
+    }
+
+    private void NotifyShareSelectedPathsChanged()
+    {
+        OnPropertyChanged(nameof(ShowShareLinkBundleZipOption));
+        OnPropertyChanged(nameof(ShareLinkSelectedPathsCountText));
+    }
 
     /// <summary>
     /// [ApplyShareLinkSettingsToUi] サーバー設定 DTO から共有リンク設定 5 項目を ViewModel へ反映します。
@@ -232,6 +290,9 @@ public sealed partial class MainWindowViewModel
                 : "ダウンロード";
             string usage = item.MaxUses > 0 ? $"{item.UsedCount} / {item.MaxUses}" : $"{item.UsedCount} / 無制限";
             bool canRevoke = CanManageShareLinks && !item.IsRevoked && string.Equals(item.Status, "active", StringComparison.OrdinalIgnoreCase);
+            string virtualPathSummary = item.FileCount > 1
+                ? $"{item.VirtualPath} 他 {item.FileCount - 1} 件{(item.BundleAsZip ? " [ZIP]" : string.Empty)}"
+                : item.VirtualPath;
 
             ShareLinkRows.Add(new DesktopShareLinkRow(
                 item.Id,
@@ -240,7 +301,7 @@ public sealed partial class MainWindowViewModel
                 typeLabel,
                 item.DisplayName,
                 item.OwnerUsername,
-                item.VirtualPath,
+                virtualPathSummary,
                 item.HasPassword ? "あり" : "なし",
                 usage,
                 FormatUiDateTime(item.ExpiresAtUtc, "yyyy/MM/dd HH:mm"),
@@ -275,6 +336,15 @@ public sealed partial class MainWindowViewModel
         CreatedShareLinkCopyMessage = string.Empty;
         ShareLinkCreateTypeOption = ShareLinkTypeOptions[0];
         ShareLinkCreateVirtualPath = string.Empty;
+        ShareLinkSelectedPaths.Clear();
+        NotifyShareSelectedPathsChanged();
+        ShareLinkCreateBundleAsZip = true;
+        IsShareVfsBrowserVisible = false;
+        ShareVfsCurrentPath = "/";
+        ShareVfsParentPath = null;
+        CanNavigateShareVfsUp = false;
+        ShareVfsBrowserErrorMessage = string.Empty;
+        ShareVfsEntries.Clear();
         ShareLinkCreateDisplayName = string.Empty;
         ShareLinkCreatePassword = string.Empty;
         ShareLinkCreateExpiresInHours = SettingShareLinkDefaultExpiryHours > 0 ? SettingShareLinkDefaultExpiryHours : 72;
@@ -315,6 +385,185 @@ public sealed partial class MainWindowViewModel
     }
 
     /// <summary>
+    /// [AddShareLinkPath] 入力欄の仮想パスを複数ファイル共有リストへ追加します。
+    /// </summary>
+    [RelayCommand]
+    public void AddShareLinkPath()
+    {
+        string vp = (ShareLinkCreateVirtualPath ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(vp))
+        {
+            return;
+        }
+
+        if (!vp.StartsWith('/'))
+        {
+            ShareLinkCreateErrorMessage = "仮想パスは / で始まる形式で指定してください。";
+            return;
+        }
+
+        if (!ShareLinkSelectedPaths.Contains(vp))
+        {
+            if (ShareLinkSelectedPaths.Count >= 100)
+            {
+                ShareLinkCreateErrorMessage = "1 つの共有リンクで指定できるファイルは最大 100 件です。";
+                return;
+            }
+
+            int prev = ShareLinkSelectedPaths.Count;
+            ShareLinkSelectedPaths.Add(vp);
+            if (prev < 2 && ShareLinkSelectedPaths.Count >= 2)
+            {
+                ShareLinkCreateBundleAsZip = true;
+            }
+            NotifyShareSelectedPathsChanged();
+        }
+
+        ShareLinkCreateVirtualPath = string.Empty;
+        ShareLinkCreateErrorMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// [RemoveShareLinkPath] 指定された仮想パスを複数ファイル共有リストから削除します。
+    /// </summary>
+    [RelayCommand]
+    public void RemoveShareLinkPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        ShareLinkSelectedPaths.Remove(path);
+        NotifyShareSelectedPathsChanged();
+    }
+
+    /// <summary>
+    /// [ToggleShareVfsBrowserAsync] VFS ブラウザーパネルの表示状態を切り替え、表示時は一覧を読み込みます。
+    /// </summary>
+    [RelayCommand]
+    public Task ToggleShareVfsBrowserAsync(CancellationToken ct = default)
+    {
+        IsShareVfsBrowserVisible = !IsShareVfsBrowserVisible;
+        return IsShareVfsBrowserVisible ? LoadShareVfsBrowserAsync(ShareVfsCurrentPath, ct) : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// [NavigateShareVfsUpAsync] VFS ブラウザーで 1 つ上の親ディレクトリへ移動します。
+    /// </summary>
+    [RelayCommand]
+    public Task NavigateShareVfsUpAsync(CancellationToken ct = default) =>
+        string.IsNullOrEmpty(ShareVfsParentPath) ? Task.CompletedTask : LoadShareVfsBrowserAsync(ShareVfsParentPath, ct);
+
+    /// <summary>
+    /// [SelectCurrentShareVfsDirectory] アップロード共有向けに現在表示中のディレクトリを対象仮想パスへ設定します。
+    /// </summary>
+    [RelayCommand]
+    public void SelectCurrentShareVfsDirectory() =>
+        ShareLinkCreateVirtualPath = string.IsNullOrWhiteSpace(ShareVfsCurrentPath) ? "/" : ShareVfsCurrentPath;
+
+    /// <summary>
+    /// [OpenOrSelectShareVfsEntryAsync] VFS ブラウザー行の操作を実行します (ディレクトリ移動またはファイル追加/解除)。
+    /// </summary>
+    [RelayCommand]
+    public Task OpenOrSelectShareVfsEntryAsync(DesktopShareLinkVfsEntryRow? row, CancellationToken ct = default)
+    {
+        if (row is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (row.IsDirectory)
+        {
+            if (IsShareLinkCreateUploadType && row.CanWrite)
+            {
+                ShareLinkCreateVirtualPath = row.VirtualPath;
+                return Task.CompletedTask;
+            }
+
+            return LoadShareVfsBrowserAsync(row.VirtualPath, ct);
+        }
+
+        if (IsShareLinkCreateUploadType)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (ShareLinkSelectedPaths.Contains(row.VirtualPath))
+        {
+            ShareLinkSelectedPaths.Remove(row.VirtualPath);
+            NotifyShareSelectedPathsChanged();
+        }
+        else if (ShareLinkSelectedPaths.Count < 100)
+        {
+            int prev = ShareLinkSelectedPaths.Count;
+            ShareLinkSelectedPaths.Add(row.VirtualPath);
+            if (prev < 2 && ShareLinkSelectedPaths.Count >= 2)
+            {
+                ShareLinkCreateBundleAsZip = true;
+            }
+            NotifyShareSelectedPathsChanged();
+        }
+        else
+        {
+            ShareLinkCreateErrorMessage = "1 つの共有リンクで指定できるファイルは最大 100 件です。";
+        }
+
+        return LoadShareVfsBrowserAsync(ShareVfsCurrentPath, ct);
+    }
+
+    /// <summary>
+    /// [LoadShareVfsBrowserAsync] オーナーユーザー権限で VFS ディレクトリ一覧を取得し <see cref="ShareVfsEntries"/> を更新します。
+    /// </summary>
+    public Task LoadShareVfsBrowserAsync(string? path = null, CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        ShareVfsBrowserErrorMessage = string.Empty;
+        ShareVfsEntries.Clear();
+
+        if (SelectedShareLinkOwnerOption is null)
+        {
+            ShareVfsBrowserErrorMessage = "先にオーナーユーザーを選択してください。";
+            return;
+        }
+
+        DesktopShareLinkVfsBrowseResponse? res = await _apiClient.BrowseShareLinkVfsAsync(
+            SelectedShareLinkOwnerOption.Id,
+            path ?? ShareVfsCurrentPath,
+            ct);
+        if (res is null)
+        {
+            ShareVfsBrowserErrorMessage = _apiClient.LastErrorMessage ?? "VFS 一覧の取得に失敗しました。";
+            return;
+        }
+
+        ShareVfsCurrentPath = res.CurrentPath;
+        ShareVfsParentPath = res.ParentPath;
+        CanNavigateShareVfsUp = !string.IsNullOrEmpty(res.ParentPath);
+
+        foreach (DesktopShareLinkVfsBrowseEntry entry in res.Entries)
+        {
+            bool selected = ShareLinkSelectedPaths.Contains(entry.VirtualPath);
+            string actionLabel = entry.IsDirectory
+                ? (IsShareLinkCreateUploadType ? "選択" : "開く")
+                : (selected ? "解除" : "追加");
+            bool canInteract = entry.IsDirectory
+                ? (!IsShareLinkCreateUploadType || entry.CanWrite)
+                : (!IsShareLinkCreateUploadType && (entry.CanRead || selected));
+
+            ShareVfsEntries.Add(new DesktopShareLinkVfsEntryRow(
+                entry.Name,
+                entry.VirtualPath,
+                entry.IsDirectory,
+                entry.IsDirectory ? $"[DIR] {entry.Name}" : entry.Name,
+                entry.IsDirectory ? "-" : FormatFileSize(entry.SizeBytes),
+                actionLabel,
+                canInteract,
+                entry.CanRead,
+                entry.CanWrite));
+        }
+    });
+
+    /// <summary>
     /// [SubmitCreateShareLinkAsync] 作成フォームの入力を検証して API へ送信し、成功時に 1 回限り URL を表示します。
     /// </summary>
     [RelayCommand]
@@ -337,20 +586,52 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        if (!vpath.StartsWith('/'))
+        List<string> targetPaths;
+        if (string.Equals(shareType, "upload", StringComparison.OrdinalIgnoreCase))
         {
-            ShareLinkCreateErrorMessage = "仮想パスは / で始まる形式で指定してください。";
-            return;
+            if (!vpath.StartsWith('/'))
+            {
+                ShareLinkCreateErrorMessage = "仮想パスは / で始まる形式で指定してください。";
+                return;
+            }
+
+            targetPaths = [vpath];
+        }
+        else
+        {
+            targetPaths = ShareLinkSelectedPaths.ToList();
+            if (targetPaths.Count == 0 && !string.IsNullOrEmpty(vpath))
+            {
+                if (!vpath.StartsWith('/'))
+                {
+                    ShareLinkCreateErrorMessage = "仮想パスは / で始まる形式で指定してください。";
+                    return;
+                }
+
+                targetPaths.Add(vpath);
+            }
+
+            if (targetPaths.Count == 0)
+            {
+                ShareLinkCreateErrorMessage = "対象ファイルを 1 件以上指定してください。";
+                return;
+            }
         }
 
+        bool bundleAsZip = string.Equals(shareType, "download", StringComparison.OrdinalIgnoreCase)
+            && targetPaths.Count > 1
+            && ShareLinkCreateBundleAsZip;
+
         string displayName = string.IsNullOrWhiteSpace(ShareLinkCreateDisplayName)
-            ? (vpath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "共有リンク")
+            ? (targetPaths.Count > 1
+                ? $"共有ファイル ({targetPaths.Count} 件)"
+                : (targetPaths[0].Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "共有リンク"))
             : ShareLinkCreateDisplayName.Trim();
 
         var req = new DesktopShareLinkCreateRequest(
             ShareType: shareType,
             OwnerFtpUserId: owner.Id,
-            VirtualPath: vpath,
+            VirtualPath: targetPaths[0],
             DisplayName: displayName,
             Password: string.IsNullOrEmpty(ShareLinkCreatePassword) ? null : ShareLinkCreatePassword,
             ExpiresInHours: Math.Clamp(ShareLinkCreateExpiresInHours, 1, 8760),
@@ -359,7 +640,9 @@ public sealed partial class MainWindowViewModel
                 ? Math.Clamp(ShareLinkCreateMaxUploadSizeMb, 1, 10240) * 1024L * 1024L
                 : null,
             AllowOverwrite: string.Equals(shareType, "upload", StringComparison.OrdinalIgnoreCase) && ShareLinkCreateAllowOverwrite,
-            Note: string.IsNullOrWhiteSpace(ShareLinkCreateNote) ? null : ShareLinkCreateNote.Trim());
+            Note: string.IsNullOrWhiteSpace(ShareLinkCreateNote) ? null : ShareLinkCreateNote.Trim(),
+            VirtualPaths: string.Equals(shareType, "download", StringComparison.OrdinalIgnoreCase) ? targetPaths : null,
+            BundleAsZip: bundleAsZip);
 
         DesktopShareLinkCreateResponse? created = await _apiClient.CreateShareLinkAsync(req, ct);
         if (created is null)
@@ -419,8 +702,14 @@ public sealed partial class MainWindowViewModel
         DesktopShareLink l = detail.Link;
         string typeLabel = string.Equals(l.ShareType, "upload", StringComparison.OrdinalIgnoreCase) ? "アップロード" : "ダウンロード";
         string usage = l.MaxUses > 0 ? $"{l.UsedCount} / {l.MaxUses}" : $"{l.UsedCount} / 無制限";
+        string targetInfo = l.FileCount > 1
+            ? (l.BundleAsZip ? $"複数ファイル ({l.FileCount} 件 / ZIP まとめ)" : $"複数ファイル ({l.FileCount} 件 / 個別)")
+            : "単一";
+        string allPathsLine = l.VirtualPaths is { Count: > 1 }
+            ? $"\n対象ファイル: {string.Join(", ", l.VirtualPaths)}"
+            : string.Empty;
         ShareLinkDetailSummary =
-            $"表示名: {l.DisplayName}\n種別: {typeLabel} / 共有トークン: {l.TokenPrefix}...\nオーナーユーザー: {l.OwnerUsername} / 仮想パス: {l.VirtualPath}\nパスワード保護: {(l.HasPassword ? "あり" : "なし")} / 利用回数: {usage}\n有効期限: {FormatUiDateTime(l.ExpiresAtUtc, "yyyy/MM/dd HH:mm")}\n管理者メモ: {(string.IsNullOrWhiteSpace(l.Note) ? "-" : l.Note)}";
+            $"表示名: {l.DisplayName}\n種別: {typeLabel} / 対象形式: {targetInfo} / 共有トークン: {l.TokenPrefix}...\nオーナーユーザー: {l.OwnerUsername} / 仮想パス: {l.VirtualPath}{allPathsLine}\nパスワード保護: {(l.HasPassword ? "あり" : "なし")} / 利用回数: {usage}\n有効期限: {FormatUiDateTime(l.ExpiresAtUtc, "yyyy/MM/dd HH:mm")}\n管理者メモ: {(string.IsNullOrWhiteSpace(l.Note) ? "-" : l.Note)}";
 
         ShareLinkDetailLogs.Clear();
         foreach (DesktopShareLinkAccessLog log in detail.RecentAccessLogs)

@@ -8,6 +8,7 @@
 
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
@@ -47,6 +48,7 @@ public sealed class ShareLinkTransferService(
     ManagementHostRuntimeInfo? runtimeInfo = null)
 {
     private const int StreamBufferBytes = 65_536;
+    private const long MaxZipTotalBytes = 2L * 1024L * 1024L * 1024L;
 
     private static readonly HashSet<string> ReservedWindowsDeviceNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -108,6 +110,179 @@ public sealed class ShareLinkTransferService(
     }
 
     /// <summary>
+    /// [BrowseOwnerVfsAsync] 共有リンク作成 UI 向けに、指定オーナーの VFS 権限範囲内でディレクトリ配下を一覧取得します (物理パス非返却)。
+    /// </summary>
+    public async Task<AdminOperationResult<ShareLinkVfsBrowseResponse>> BrowseOwnerVfsAsync(
+        Guid ownerUserId,
+        string? rawPath,
+        CancellationToken ct)
+    {
+        if (ownerUserId == Guid.Empty)
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status400BadRequest, null, ["オーナーユーザーを指定してください。"]);
+        }
+
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+
+        FtpUserEntity? owner = await db.FtpUsers
+            .AsNoTracking()
+            .Include(u => u.UserGroups)
+            .FirstOrDefaultAsync(u => u.Id == ownerUserId, ct);
+
+        if (owner is null)
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status404NotFound, null, ["指定されたオーナー FTP ユーザーが見つかりません。"]);
+        }
+
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        if (!owner.IsEnabled || (owner.ExpiresAt.HasValue && owner.ExpiresAt.Value <= now))
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status400BadRequest, null, ["有効かつ未期限切れのオーナー FTP ユーザーを指定してください。"]);
+        }
+
+        string homeRaw = string.IsNullOrWhiteSpace(owner.HomeVirtualPath) ? "/" : owner.HomeVirtualPath;
+        VfsResult<VirtualPath> homeRes = _pathNormalizer.Normalize(homeRaw, VirtualPath.Root);
+        if (!homeRes.IsSuccess)
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status400BadRequest, null, ["オーナーのホーム仮想パスが無効です。"]);
+        }
+
+        string homeValue = homeRes.Value.Value;
+        string requestedRaw = string.IsNullOrWhiteSpace(rawPath) ? homeValue : rawPath.Trim();
+        VfsResult<VirtualPath> normRes = _pathNormalizer.Normalize(requestedRaw, VirtualPath.Root);
+        if (!normRes.IsSuccess)
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status400BadRequest, null, ["無効な仮想パスが指定されました。"]);
+        }
+
+        string currentPath = normRes.Value.Value;
+        if (homeValue != "/"
+            && !string.Equals(currentPath, homeValue, StringComparison.Ordinal)
+            && !currentPath.StartsWith(homeValue + "/", StringComparison.Ordinal))
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status403Forbidden, null, ["指定パスはオーナーのホームディレクトリ外です。"]);
+        }
+
+        List<MountEntity> mountEntities = await db.Mounts
+            .AsNoTracking()
+            .Where(m => m.IsEnabled)
+            .ToListAsync(ct);
+
+        List<AclEntryEntity> aclEntities = await db.AclEntries.AsNoTracking().ToListAsync(ct);
+        AclEntryRule[] rules = aclEntities.Select(a => new AclEntryRule(
+            a.VirtualPathPrefix,
+            string.Equals(a.PrincipalType, "Group", StringComparison.OrdinalIgnoreCase) ? AclPrincipalType.Group : AclPrincipalType.User,
+            a.PrincipalId,
+            string.Equals(a.Effect, "Deny", StringComparison.OrdinalIgnoreCase) ? AclEffect.Deny : AclEffect.Allow,
+            (VfsPermission)a.PermissionsMask,
+            a.InheritToChildren)).ToArray();
+        Guid[] groupIds = owner.UserGroups.Select(ug => ug.GroupId).ToArray();
+
+        var defs = mountEntities.Select(m => new VfsMountDefinition(
+            m.Id,
+            new VirtualPath(m.VirtualPath),
+            m.IsReadOnly,
+            m.IsEnabled)).ToArray();
+
+        var entriesMap = new Dictionary<string, ShareLinkVfsBrowseEntryDto>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+        // 1. currentPath 直下にぶら下がる子マウントを仮想ディレクトリとして合成
+        string prefix = currentPath == "/" ? "/" : currentPath + "/";
+        foreach (MountEntity m in mountEntities)
+        {
+            string mp = m.VirtualPath;
+            if (mp == "/" || !mp.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string remainder = mp[prefix.Length..];
+            int slashIdx = remainder.IndexOf('/');
+            string childName = slashIdx >= 0 ? remainder[..slashIdx] : remainder;
+            if (string.IsNullOrEmpty(childName) || entriesMap.ContainsKey(childName))
+            {
+                continue;
+            }
+
+            string childVPath = currentPath == "/" ? "/" + childName : currentPath + "/" + childName;
+            bool isExactMount = slashIdx < 0;
+            bool canRead = !isExactMount || EvaluateOwnerPermission(owner.Id, groupIds, new VirtualPath(childVPath), VfsPermission.Read, rules, m);
+            bool canWrite = isExactMount && !m.IsReadOnly && EvaluateOwnerPermission(owner.Id, groupIds, new VirtualPath(childVPath), VfsPermission.Write, rules, m);
+            entriesMap[childName] = new ShareLinkVfsBrowseEntryDto(childName, childVPath, true, 0, null, canRead, canWrite);
+        }
+
+        // 2. currentPath に一致するマウント配下の実エントリを列挙
+        VfsResult<ResolvedMountPath> resolvedMount = _pathNormalizer.NormalizeAndResolveMount(currentPath, VirtualPath.Root, defs);
+        if (resolvedMount.IsSuccess && resolvedMount.Value is not null)
+        {
+            MountEntity mount = mountEntities.First(m => m.Id == resolvedMount.Value.MountId);
+            bool canList = EvaluateOwnerPermission(owner.Id, groupIds, normRes.Value, VfsPermission.List, rules, mount);
+            if (!canList && entriesMap.Count == 0)
+            {
+                return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status403Forbidden, null, ["オーナーはこのディレクトリの一覧表示権限を保有していません。"]);
+            }
+
+            if (canList)
+            {
+                IReadOnlyList<IStorageProvider> providers = ResolveProvidersForMount(mount);
+                if (providers.Count > 0)
+                {
+                    bool mountReadOnly = mount.IsReadOnly || providers[0].Capabilities.IsReadOnly;
+                    await foreach (StorageEntryInfo entry in _vfsService.ListDirectoryUnionAsync(providers, resolvedMount.Value.ProviderRelativePath, ct))
+                    {
+                        if (entriesMap.ContainsKey(entry.Name))
+                        {
+                            continue;
+                        }
+
+                        string childVPath = currentPath == "/" ? "/" + entry.Name : currentPath + "/" + entry.Name;
+                        var childVp = new VirtualPath(childVPath);
+                        bool canRead = EvaluateOwnerPermission(owner.Id, groupIds, childVp, VfsPermission.Read, rules, mount);
+                        bool canWrite = !mountReadOnly && EvaluateOwnerPermission(owner.Id, groupIds, childVp, VfsPermission.Write, rules, mount);
+                        entriesMap[entry.Name] = new ShareLinkVfsBrowseEntryDto(
+                            entry.Name,
+                            childVPath,
+                            entry.IsDirectory,
+                            entry.IsDirectory ? 0 : entry.SizeBytes,
+                            entry.ModifiedAtUtc == default ? null : entry.ModifiedAtUtc,
+                            canRead,
+                            canWrite);
+                    }
+                }
+            }
+        }
+        else if (entriesMap.Count == 0)
+        {
+            return new AdminOperationResult<ShareLinkVfsBrowseResponse>(StatusCodes.Status404NotFound, null, ["対象パスに対応する有効なマウントが見つかりません。"]);
+        }
+
+        string? parentPath = null;
+        if (currentPath != "/" && currentPath != homeValue)
+        {
+            int lastSlash = currentPath.LastIndexOf('/');
+            parentPath = lastSlash <= 0 ? "/" : currentPath[..lastSlash];
+            if (homeValue != "/"
+                && !string.Equals(parentPath, homeValue, StringComparison.Ordinal)
+                && !parentPath.StartsWith(homeValue + "/", StringComparison.Ordinal))
+            {
+                parentPath = homeValue;
+            }
+        }
+
+        ShareLinkVfsBrowseEntryDto[] sorted = entriesMap.Values
+            .OrderBy(static e => e.IsDirectory ? 0 : 1)
+            .ThenBy(static e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new AdminOperationResult<ShareLinkVfsBrowseResponse>(
+            StatusCodes.Status200OK,
+            new ShareLinkVfsBrowseResponse(currentPath, parentPath, sorted),
+            []);
+    }
+
+    /// <summary>
     /// [GetPublicInfoAsync] 公開共有リンクのメタ情報を返却します (オーナー名・物理パス・管理者メモは一切含めません)。
     /// </summary>
     public async Task<(int StatusCode, PublicShareInfoResponse? Info, string? ErrorMessage)> GetPublicInfoAsync(
@@ -128,23 +303,46 @@ public sealed class ShareLinkTransferService(
         ShareLinkEntity link = resolution.Link;
         bool requiresPassword = !string.IsNullOrEmpty(link.PasswordHash);
         bool isVerified = !requiresPassword || shareLinkService.TryValidateAccessCookie(accessCookie, link.Id);
-
-        VfsResult<ResolvedTarget> resolved = await ResolveAuthorizedTargetAsync(db, link.OwnerFtpUser, link.VirtualPath, link.ShareType, ct);
-        if (!resolved.IsSuccess || resolved.Value is null)
-        {
-            return (StatusCodes.Status410Gone, null, "この共有リンクは現在利用できません。");
-        }
+        IReadOnlyList<string> paths = ShareLinkService.ResolveVirtualPaths(link);
+        bool bundleAsZip = link.ShareType == ShareLinkService.ShareTypeDownload && link.BundleAsZip && paths.Count > 1;
 
         long? fileSize = null;
+        long? totalSize = null;
+        PublicShareFileItemDto[]? fileItems = null;
+
         if (link.ShareType == ShareLinkService.ShareTypeDownload && isVerified)
         {
-            VfsResult<StorageEntryInfo> entry = await _vfsService.GetEntryUnionAsync(resolved.Value.Providers, resolved.Value.RelativePath, ct);
-            if (!entry.IsSuccess || entry.Value is null || entry.Value.IsDirectory)
+            var items = new List<PublicShareFileItemDto>(paths.Count);
+            long sum = 0;
+            for (int i = 0; i < paths.Count; i++)
             {
-                return (StatusCodes.Status404NotFound, null, "対象ファイルが見つかりません。");
+                VfsResult<ResolvedTarget> resolved = await ResolveAuthorizedTargetAsync(db, link.OwnerFtpUser, paths[i], link.ShareType, ct);
+                if (!resolved.IsSuccess || resolved.Value is null)
+                {
+                    return (StatusCodes.Status410Gone, null, "この共有リンクは現在利用できません。");
+                }
+
+                VfsResult<StorageEntryInfo> entry = await _vfsService.GetEntryUnionAsync(resolved.Value.Providers, resolved.Value.RelativePath, ct);
+                if (!entry.IsSuccess || entry.Value is null || entry.Value.IsDirectory)
+                {
+                    return (StatusCodes.Status404NotFound, null, "対象ファイルが見つかりません。");
+                }
+
+                items.Add(new PublicShareFileItemDto(i, entry.Value.Name, entry.Value.SizeBytes));
+                sum += entry.Value.SizeBytes;
             }
 
-            fileSize = entry.Value.SizeBytes;
+            fileItems = items.ToArray();
+            totalSize = sum;
+            fileSize = items.Count == 1 ? items[0].SizeBytes : sum;
+        }
+        else if (link.ShareType == ShareLinkService.ShareTypeUpload)
+        {
+            VfsResult<ResolvedTarget> resolved = await ResolveAuthorizedTargetAsync(db, link.OwnerFtpUser, link.VirtualPath, link.ShareType, ct);
+            if (!resolved.IsSuccess || resolved.Value is null)
+            {
+                return (StatusCodes.Status410Gone, null, "この共有リンクは現在利用できません。");
+            }
         }
 
         await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "info", null, 0, true, null, ct);
@@ -158,17 +356,22 @@ public sealed class ShareLinkTransferService(
             link.ExpiresAtUtc,
             remaining,
             link.MaxUploadSizeBytes,
-            fileSize), null);
+            fileSize,
+            bundleAsZip,
+            paths.Count,
+            fileItems,
+            totalSize), null);
     }
 
     /// <summary>
-    /// [HandleDownloadAsync] 公開ダウンロード共有リンクのファイルをストリーミング返却します。
+    /// [HandleDownloadAsync] 公開ダウンロード共有リンクの単一ファイル・個別指定ファイル・一時 ZIP まとめダウンロードをストリーミング返却します。
     /// </summary>
     public async Task<IResult?> HandleDownloadAsync(
         HttpContext http,
         string rawToken,
         string? accessCookie,
         string clientIp,
+        int? fileIndex,
         CancellationToken ct)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -192,26 +395,52 @@ public sealed class ShareLinkTransferService(
             return Results.Json(new { error = "パスワード認証が必要です。" }, statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        VfsResult<ResolvedTarget> resolved = await ResolveAuthorizedTargetAsync(db, link.OwnerFtpUser, link.VirtualPath, link.ShareType, ct);
+        IReadOnlyList<string> paths = ShareLinkService.ResolveVirtualPaths(link);
+        if (paths.Count > 1 && link.BundleAsZip)
+        {
+            return await HandleZipBundleDownloadAsync(http, db, audit, link, paths, clientIp, ct);
+        }
+
+        string targetVirtualPath;
+        if (paths.Count == 1)
+        {
+            if (fileIndex.HasValue && fileIndex.Value != 0)
+            {
+                return Results.Json(new { error = "指定されたファイルインデックスが無効です。" }, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            targetVirtualPath = paths[0];
+        }
+        else
+        {
+            if (!fileIndex.HasValue || fileIndex.Value < 0 || fileIndex.Value >= paths.Count)
+            {
+                return Results.Json(new { error = "ダウンロード対象のファイルインデックスを正しく指定してください。" }, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            targetVirtualPath = paths[fileIndex.Value];
+        }
+
+        return await HandleSingleFileDownloadAsync(http, db, audit, link, targetVirtualPath, clientIp, ct);
+    }
+
+    private async Task<IResult?> HandleSingleFileDownloadAsync(
+        HttpContext http,
+        JinraiFtpdDbContext db,
+        IAuditLogService? audit,
+        ShareLinkEntity link,
+        string targetVirtualPath,
+        string clientIp,
+        CancellationToken ct)
+    {
+        VfsResult<ResolvedTarget> resolved = await ResolveAuthorizedTargetAsync(db, link.OwnerFtpUser, targetVirtualPath, link.ShareType, ct);
         if (!resolved.IsSuccess || resolved.Value is null)
         {
             await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", null, 0, false, "access_denied", ct);
             return Results.Json(new { error = "対象ファイルへアクセスできません。" }, statusCode: StatusCodes.Status403Forbidden);
         }
 
-        IStorageProvider? chosenProvider = null;
-        StorageEntryInfo? targetEntry = null;
-        foreach (IStorageProvider provider in resolved.Value.Providers)
-        {
-            VfsResult<StorageEntryInfo> entryRes = await _vfsService.GetEntryAsync(provider, resolved.Value.RelativePath, ct);
-            if (entryRes.IsSuccess && entryRes.Value is not null && !entryRes.Value.IsDirectory)
-            {
-                chosenProvider = provider;
-                targetEntry = entryRes.Value;
-                break;
-            }
-        }
-
+        (IStorageProvider? chosenProvider, StorageEntryInfo? targetEntry) = await FindReadableFileAsync(resolved.Value, ct);
         if (chosenProvider is null || targetEntry is null)
         {
             await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", null, 0, false, "not_found", ct);
@@ -273,46 +502,7 @@ public sealed class ShareLinkTransferService(
                 ArrayPool<byte>.Shared.Return(buffer);
             }
 
-            DateTimeOffset now = timeProvider.GetUtcNow();
-            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", targetEntry.Name, bytesSent, true, null, ct);
-
-            if (statsRecorder is not null)
-            {
-                await statsRecorder.RecordDownloadAsync(link.OwnerFtpUserId, bytesSent, ct);
-            }
-
-            telemetry?.RecordTransferCompleted($"share:{link.Id:N}", isDownload: true, bytesSent, succeeded: true);
-
-            if (audit is not null)
-            {
-                await audit.RecordAsync(new AuditLogEntryInput(
-                    "Anonymous",
-                    clientIp,
-                    clientIp,
-                    "SHARE_LINK_DOWNLOAD",
-                    $"share:{link.Id:D}",
-                    "Success",
-                    JsonSerializer.Serialize(new
-                    {
-                        tokenPrefix = link.TokenPrefix,
-                        fileName = SanitizeHeaderFileName(targetEntry.Name),
-                        bytesTransferred = bytesSent,
-                    })), ct);
-            }
-
-            shareLinkService.PublishObservabilityEvent(new ObservabilityEvent(
-                Category: "Audit",
-                EventType: "SHARE_LINK_DOWNLOAD",
-                Severity: "Info",
-                Message: $"共有リンク経由でファイルがダウンロード済みです: Prefix={link.TokenPrefix}, File={targetEntry.Name}, Bytes={bytesSent}",
-                TimestampUtc: now,
-                Username: link.OwnerFtpUser.Username,
-                RemoteIp: clientIp,
-                VirtualPath: link.VirtualPath,
-                TargetResource: $"share:{link.Id:D}",
-                Outcome: "Success",
-                BytesTransferred: bytesSent));
-
+            await RecordDownloadSuccessAsync(audit, link, targetVirtualPath, targetEntry.Name, bytesSent, clientIp, isZip: false, fileCount: 1, ct);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -334,6 +524,315 @@ public sealed class ShareLinkTransferService(
             {
                 await readHandle.DisposeAsync();
             }
+        }
+    }
+
+    private async Task<IResult?> HandleZipBundleDownloadAsync(
+        HttpContext http,
+        JinraiFtpdDbContext db,
+        IAuditLogService? audit,
+        ShareLinkEntity link,
+        IReadOnlyList<string> paths,
+        string clientIp,
+        CancellationToken ct)
+    {
+        var filesToZip = new List<(string VirtualPath, IStorageProvider Provider, string RelativePath, StorageEntryInfo Entry)>(paths.Count);
+        long totalBytes = 0;
+
+        foreach (string vp in paths)
+        {
+            VfsResult<ResolvedTarget> resolved = await ResolveAuthorizedTargetAsync(db, link.OwnerFtpUser, vp, link.ShareType, ct);
+            if (!resolved.IsSuccess || resolved.Value is null)
+            {
+                await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", null, 0, false, "access_denied", ct);
+                return Results.Json(new { error = "対象ファイルへアクセスできません。" }, statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            (IStorageProvider? provider, StorageEntryInfo? entry) = await FindReadableFileAsync(resolved.Value, ct);
+            if (provider is null || entry is null)
+            {
+                await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", null, 0, false, "not_found", ct);
+                return Results.Json(new { error = "対象ファイルが見つかりません。" }, statusCode: StatusCodes.Status404NotFound);
+            }
+
+            totalBytes += entry.SizeBytes;
+            if (totalBytes > MaxZipTotalBytes)
+            {
+                await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", null, 0, false, "zip_size_limit", ct);
+                return Results.Json(new { error = "合計ファイルサイズが ZIP ダウンロード上限 (2 GB) を超えています。" }, statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            filesToZip.Add((vp, provider, resolved.Value.RelativePath, entry));
+        }
+
+        if (!await shareLinkService.TryClaimUsageSlotAsync(link.Id, ct))
+        {
+            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", null, 0, false, "exhausted", ct);
+            return Results.Json(new { error = "この共有リンクの利用上限に達しました。" }, statusCode: StatusCodes.Status410Gone);
+        }
+
+        string zipFileName = BuildZipDownloadFileName(link.DisplayName);
+        string tempZipPath = Path.Combine(Path.GetTempPath(), $"jinraiftpd-share-{Guid.NewGuid():N}.zip");
+        long bytesSent = 0;
+        bool responseStarted = false;
+
+        try
+        {
+            var usedEntryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(StreamBufferBytes);
+            try
+            {
+                await using (var tempWriteStream = new FileStream(
+                    tempZipPath,
+                    FileMode.CreateNew,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    StreamBufferBytes,
+                    FileOptions.Asynchronous))
+                using (var archive = new ZipArchive(tempWriteStream, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    foreach ((_, IStorageProvider provider, string relPath, StorageEntryInfo entry) in filesToZip)
+                    {
+                        VfsResult<IStorageReadHandle> openRes = await provider.OpenReadAsync(relPath, 0, ct);
+                        if (!openRes.IsSuccess || openRes.Value is null)
+                        {
+                            throw new IOException($"Failed to open file '{entry.Name}' for ZIP bundling.");
+                        }
+
+                        await using IStorageReadHandle readHandle = openRes.Value;
+                        string entryName = MakeUniqueZipEntryName(entry.Name, usedEntryNames);
+                        ZipArchiveEntry zipEntry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
+                        await using Stream entryStream = zipEntry.Open();
+
+                        long offset = 0;
+                        while (true)
+                        {
+                            VfsResult<int> readRes = await readHandle.ReadAsync(buffer.AsMemory(0, StreamBufferBytes), offset, ct);
+                            if (!readRes.IsSuccess)
+                            {
+                                throw new IOException($"Storage read failed while bundling '{entry.Name}'.");
+                            }
+
+                            if (readRes.Value == 0)
+                            {
+                                break;
+                            }
+
+                            await entryStream.WriteAsync(buffer.AsMemory(0, readRes.Value), ct);
+                            offset += readRes.Value;
+                        }
+                    }
+                }
+
+                await using var tempReadStream = new FileStream(
+                    tempZipPath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read,
+                    StreamBufferBytes,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+                http.Response.StatusCode = StatusCodes.Status200OK;
+                http.Response.ContentType = "application/zip";
+                http.Response.Headers["Content-Disposition"] = BuildSafeContentDispositionHeader(zipFileName);
+                http.Response.ContentLength = tempReadStream.Length;
+                responseStarted = true;
+
+                int read;
+                while ((read = await tempReadStream.ReadAsync(buffer.AsMemory(0, StreamBufferBytes), ct)) > 0)
+                {
+                    await http.Response.Body.WriteAsync(buffer.AsMemory(0, read), ct);
+                    bytesSent += read;
+                }
+
+                await http.Response.Body.FlushAsync(ct);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
+            await RecordDownloadSuccessAsync(audit, link, link.VirtualPath, zipFileName, bytesSent, clientIp, isZip: true, fileCount: filesToZip.Count, ct);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "共有リンク ZIP ダウンロードに失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
+            if (!responseStarted)
+            {
+                await shareLinkService.RollbackUsageSlotAsync(link.Id, ct);
+            }
+
+            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", zipFileName, bytesSent, false, "zip_error", ct);
+            return responseStarted
+                ? null
+                : Results.Json(new { error = "ZIP ダウンロード処理中にエラーが発生しました。" }, statusCode: StatusCodes.Status500InternalServerError);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempZipPath))
+                {
+                    File.Delete(tempZipPath);
+                }
+            }
+            catch (Exception delEx)
+            {
+                logger.LogWarning(delEx, "一時 ZIP ファイルの削除に失敗しました (Path={TempZipPath})。", tempZipPath);
+            }
+        }
+    }
+
+    private async Task RecordDownloadSuccessAsync(
+        IAuditLogService? audit,
+        ShareLinkEntity link,
+        string virtualPath,
+        string fileName,
+        long bytesSent,
+        string clientIp,
+        bool isZip,
+        int fileCount,
+        CancellationToken ct)
+    {
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", fileName, bytesSent, true, null, ct);
+
+        if (statsRecorder is not null)
+        {
+            await statsRecorder.RecordDownloadAsync(link.OwnerFtpUserId, bytesSent, ct);
+        }
+
+        telemetry?.RecordTransferCompleted($"share:{link.Id:N}", isDownload: true, bytesSent, succeeded: true);
+
+        if (audit is not null)
+        {
+            await audit.RecordAsync(new AuditLogEntryInput(
+                "Anonymous",
+                clientIp,
+                clientIp,
+                "SHARE_LINK_DOWNLOAD",
+                $"share:{link.Id:D}",
+                "Success",
+                JsonSerializer.Serialize(new
+                {
+                    tokenPrefix = link.TokenPrefix,
+                    fileName = SanitizeHeaderFileName(fileName),
+                    bytesTransferred = bytesSent,
+                    bundleAsZip = isZip,
+                    fileCount,
+                })), ct);
+        }
+
+        shareLinkService.PublishObservabilityEvent(new ObservabilityEvent(
+            Category: "Audit",
+            EventType: "SHARE_LINK_DOWNLOAD",
+            Severity: "Info",
+            Message: $"共有リンク経由でファイルがダウンロード済みです: Prefix={link.TokenPrefix}, File={fileName}, Bytes={bytesSent}",
+            TimestampUtc: now,
+            Username: link.OwnerFtpUser.Username,
+            RemoteIp: clientIp,
+            VirtualPath: virtualPath,
+            TargetResource: $"share:{link.Id:D}",
+            Outcome: "Success",
+            BytesTransferred: bytesSent));
+    }
+
+    private async Task<(IStorageProvider? Provider, StorageEntryInfo? Entry)> FindReadableFileAsync(
+        ResolvedTarget resolved,
+        CancellationToken ct)
+    {
+        foreach (IStorageProvider provider in resolved.Providers)
+        {
+            VfsResult<StorageEntryInfo> entryRes = await _vfsService.GetEntryAsync(provider, resolved.RelativePath, ct);
+            if (entryRes.IsSuccess && entryRes.Value is not null && !entryRes.Value.IsDirectory)
+            {
+                return (provider, entryRes.Value);
+            }
+        }
+
+        return (null, null);
+    }
+
+    private bool EvaluateOwnerPermission(
+        Guid ownerId,
+        Guid[] groupIds,
+        VirtualPath targetPath,
+        VfsPermission required,
+        AclEntryRule[] rules,
+        MountEntity mount) =>
+        _aclEvaluator.EvaluateWithOwnerFallback(
+            ownerId,
+            groupIds,
+            targetPath,
+            required,
+            rules,
+            mount.OwnerUserId,
+            mount.OwnerGroupId,
+            mount.OwnerPermissionsMask,
+            mount.GroupPermissionsMask,
+            mount.OtherPermissionsMask);
+
+    private static string BuildZipDownloadFileName(string? displayName)
+    {
+        string raw = (displayName ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return "shared-files.zip";
+        }
+
+        var sb = new StringBuilder(raw.Length);
+        foreach (char c in raw)
+        {
+            if (c == '\0' || c <= 0x1F || c == 0x7F || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|')
+            {
+                sb.Append('_');
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+
+        string cleaned = sb.ToString().Trim(' ', '.');
+        if (string.IsNullOrEmpty(cleaned))
+        {
+            return "shared-files.zip";
+        }
+
+        if (cleaned.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            return cleaned;
+        }
+
+        return cleaned + ".zip";
+    }
+
+    private static string MakeUniqueZipEntryName(string rawFileName, HashSet<string> usedNames)
+    {
+        string safe = Path.GetFileName(rawFileName.Replace('\\', '/'));
+        if (string.IsNullOrWhiteSpace(safe))
+        {
+            safe = "file";
+        }
+
+        if (usedNames.Add(safe))
+        {
+            return safe;
+        }
+
+        string stem = Path.GetFileNameWithoutExtension(safe);
+        string ext = Path.GetExtension(safe);
+        int index = 2;
+        while (true)
+        {
+            string candidate = $"{stem} ({index}){ext}";
+            if (usedNames.Add(candidate))
+            {
+                return candidate;
+            }
+
+            index++;
         }
     }
 

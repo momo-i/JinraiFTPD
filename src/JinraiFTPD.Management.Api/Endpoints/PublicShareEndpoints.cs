@@ -157,13 +157,14 @@ public static class PublicShareEndpoints
 
         group.MapGet("/{token}/download", async (
             string token,
+            int? fileIndex,
             HttpContext http,
             ShareLinkTransferService transferService,
             CancellationToken ct) =>
         {
             string? cookie = http.Request.Cookies.TryGetValue(ShareLinkService.AccessCookieName, out string? c) ? c : null;
             string clientIp = AuthEndpoints.GetClientIp(http);
-            IResult? errorResult = await transferService.HandleDownloadAsync(http, token, cookie, clientIp, ct);
+            IResult? errorResult = await transferService.HandleDownloadAsync(http, token, cookie, clientIp, fileIndex, ct);
             return errorResult ?? Results.Empty;
         });
 

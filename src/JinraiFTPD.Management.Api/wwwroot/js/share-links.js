@@ -9,7 +9,12 @@
 (function () {
   'use strict';
 
+  const MAX_SHARE_FILES = 100;
   let shareLinksCache = [];
+  let selectedDownloadPaths = [];
+  let vfsBrowserOpen = false;
+  let vfsCurrentPath = '/';
+  let vfsParentPath = null;
   let shareLinkDefaults = {
     enabled: false,
     defaultExpiryHours: 72,
@@ -203,7 +208,8 @@
       tr.appendChild(createLabeledCell('表示名', item.displayName || '-'));
       tr.appendChild(createLabeledCell('オーナーユーザー', item.ownerUsername || '-'));
 
-      const pathTd = createLabeledCell('仮想パス', item.virtualPath || '-');
+      const pathLabel = formatVirtualPathSummary(item);
+      const pathTd = createLabeledCell('仮想パス', pathLabel);
       pathTd.className = 'share-wrap-cell';
       tr.appendChild(pathTd);
 
@@ -326,6 +332,200 @@
   }
 
   /**
+   * [formatVirtualPathSummary] 一覧表示向けに単一・複数ファイル・ZIP まとめ情報を整形します。
+   * @param {object} item - ShareLinkDto
+   * @returns {string} 表示用仮想パス概要
+   */
+  function formatVirtualPathSummary(item) {
+    const primary = item.virtualPath || '-';
+    const count = Number(item.fileCount || (Array.isArray(item.virtualPaths) ? item.virtualPaths.length : 1));
+    if (count > 1) {
+      return `${primary} 他 ${count - 1} 件${item.bundleAsZip ? ' [ZIP]' : ''}`;
+    }
+    return primary;
+  }
+
+  /**
+   * [renderSelectedDownloadPaths] ダウンロード共有用に選択されたファイル一覧と ZIP オプション表示を更新します。
+   * @returns {void} なし
+   */
+  function renderSelectedDownloadPaths() {
+    const listEl = byId('share-selected-files-list');
+    const countEl = byId('share-selected-files-count');
+    const zipWrap = byId('share-bundle-zip-wrap');
+    const typeVal = byId('share-create-type')?.value || 'download';
+    const isUpload = typeVal === 'upload';
+
+    if (countEl) countEl.textContent = `${selectedDownloadPaths.length} / ${MAX_SHARE_FILES} 件`;
+    if (zipWrap) zipWrap.classList.toggle('hidden', isUpload || selectedDownloadPaths.length < 2);
+    if (!listEl) return;
+
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    selectedDownloadPaths.forEach(vp => {
+      const li = document.createElement('li');
+      li.className = 'share-selected-item';
+      const pathSpan = document.createElement('span');
+      pathSpan.className = 'share-selected-item-path';
+      pathSpan.textContent = vp;
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'small';
+      removeBtn.textContent = '削除';
+      removeBtn.addEventListener('click', () => {
+        selectedDownloadPaths = selectedDownloadPaths.filter(x => x !== vp);
+        renderSelectedDownloadPaths();
+      });
+      li.appendChild(pathSpan);
+      li.appendChild(removeBtn);
+      listEl.appendChild(li);
+    });
+  }
+
+  /**
+   * [addDownloadPath] 仮想パスを選択済みファイル一覧へ重複排除しつつ追加します。
+   * @param {string} rawPath - 追加する仮想パス
+   * @returns {void} なし
+   */
+  function addDownloadPath(rawPath) {
+    const normalized = String(rawPath || '').trim();
+    if (!normalized) return;
+    if (!normalized.startsWith('/')) {
+      renderInlineErrorBox('share-create-error', ['仮想パスは / で始まる形式で指定してください。']);
+      return;
+    }
+    if (selectedDownloadPaths.includes(normalized)) {
+      return;
+    }
+    if (selectedDownloadPaths.length >= MAX_SHARE_FILES) {
+      renderInlineErrorBox('share-create-error', [`1 つの共有リンクで指定できるファイルは最大 ${MAX_SHARE_FILES} 件です。`]);
+      return;
+    }
+
+    const prevCount = selectedDownloadPaths.length;
+    selectedDownloadPaths.push(normalized);
+    if (prevCount < 2 && selectedDownloadPaths.length >= 2) {
+      const zipCheck = byId('share-create-bundle-zip');
+      if (zipCheck) zipCheck.checked = true;
+    }
+    renderInlineErrorBox('share-create-error', []);
+    renderSelectedDownloadPaths();
+  }
+
+  /**
+   * [loadVfsBrowser] 選択中のオーナーユーザー権限で VFS ディレクトリ一覧を取得・描画します。
+   * @param {string} [targetPath] - 移動先の仮想ディレクトリパス
+   * @returns {Promise<void>} 完了時に解決する Promise
+   */
+  async function loadVfsBrowser(targetPath) {
+    const errEl = byId('share-vfs-browser-error');
+    const entriesEl = byId('share-vfs-entries');
+    const pathEl = byId('share-vfs-current-path');
+    const upBtn = byId('btn-share-vfs-up');
+    const ownerId = byId('share-create-owner')?.value || '';
+    const isUpload = (byId('share-create-type')?.value || 'download') === 'upload';
+
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+    if (!entriesEl) return;
+    while (entriesEl.firstChild) entriesEl.removeChild(entriesEl.firstChild);
+
+    if (!ownerId) {
+      if (errEl) {
+        errEl.textContent = '先にオーナーユーザーを選択してください。';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const queryPath = targetPath !== undefined ? targetPath : vfsCurrentPath;
+    const url = `/api/v1/share-links/vfs-browse?ownerUserId=${encodeURIComponent(ownerId)}&path=${encodeURIComponent(queryPath || '/')}`;
+    const res = await api(url);
+    if (!res.ok || !res.data) {
+      if (errEl) {
+        errEl.textContent = extractApiErrorList(res).join(' / ') || 'VFS 一覧の取得に失敗しました。';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    vfsCurrentPath = res.data.currentPath || '/';
+    vfsParentPath = res.data.parentPath || null;
+    if (pathEl) pathEl.textContent = vfsCurrentPath;
+    if (upBtn) upBtn.disabled = !vfsParentPath;
+
+    const entries = Array.isArray(res.data.entries) ? res.data.entries : [];
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = 'このディレクトリに表示可能な項目はありません。';
+      entriesEl.appendChild(empty);
+      return;
+    }
+
+    entries.forEach(entry => {
+      const row = document.createElement('div');
+      row.className = 'share-vfs-entry';
+
+      const main = document.createElement('div');
+      main.className = 'share-vfs-entry-main';
+
+      if (entry.isDirectory) {
+        const dirBtn = document.createElement('button');
+        dirBtn.type = 'button';
+        dirBtn.className = 'share-vfs-entry-dir';
+        dirBtn.textContent = `[DIR] ${entry.name}`;
+        dirBtn.addEventListener('click', () => void loadVfsBrowser(entry.virtualPath));
+        main.appendChild(dirBtn);
+      } else {
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'share-vfs-entry-name';
+        nameSpan.textContent = entry.name;
+        const sizeSpan = document.createElement('span');
+        sizeSpan.className = 'share-vfs-entry-meta';
+        sizeSpan.textContent = formatBytes(entry.sizeBytes);
+        main.appendChild(nameSpan);
+        main.appendChild(sizeSpan);
+      }
+      row.appendChild(main);
+
+      if (isUpload && entry.isDirectory) {
+        const pickDirBtn = document.createElement('button');
+        pickDirBtn.type = 'button';
+        pickDirBtn.className = 'small';
+        pickDirBtn.textContent = '選択';
+        pickDirBtn.disabled = !entry.canWrite;
+        pickDirBtn.addEventListener('click', () => {
+          const inp = byId('share-create-vpath');
+          if (inp) inp.value = entry.virtualPath;
+        });
+        row.appendChild(pickDirBtn);
+      } else if (!isUpload && !entry.isDirectory) {
+        const isSelected = selectedDownloadPaths.includes(entry.virtualPath);
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'small';
+        toggleBtn.textContent = isSelected ? '解除' : '追加';
+        toggleBtn.disabled = !entry.canRead && !isSelected;
+        toggleBtn.addEventListener('click', () => {
+          if (selectedDownloadPaths.includes(entry.virtualPath)) {
+            selectedDownloadPaths = selectedDownloadPaths.filter(x => x !== entry.virtualPath);
+            renderSelectedDownloadPaths();
+          } else {
+            addDownloadPath(entry.virtualPath);
+          }
+          const nowSelected = selectedDownloadPaths.includes(entry.virtualPath);
+          toggleBtn.textContent = nowSelected ? '解除' : '追加';
+        });
+        row.appendChild(toggleBtn);
+      }
+
+      entriesEl.appendChild(row);
+    });
+  }
+
+  /**
    * [syncCreateFormFields] 新規作成モーダルの共有種別・有効期限指定方式に応じて表示欄を切り替えます。
    * @returns {void} なし
    */
@@ -335,6 +535,13 @@
     const uploadOpts = byId('share-create-upload-options');
     if (uploadOpts) uploadOpts.classList.toggle('hidden', !isUpload);
 
+    const addPathBtn = byId('btn-share-add-path');
+    if (addPathBtn) addPathBtn.classList.toggle('hidden', isUpload);
+    const selectDirBtn = byId('btn-share-vfs-select-dir');
+    if (selectDirBtn) selectDirBtn.classList.toggle('hidden', !isUpload);
+    const selectedWrap = byId('share-selected-files-wrap');
+    if (selectedWrap) selectedWrap.classList.toggle('hidden', isUpload);
+
     const vpathInp = byId('share-create-vpath');
     const vpathHint = byId('share-create-vpath-hint');
     if (vpathInp) {
@@ -343,7 +550,7 @@
     if (vpathHint) {
       vpathHint.textContent = isUpload
         ? 'アップロード共有では保存先ディレクトリの仮想パスを指定してください。例: /incoming'
-        : 'ダウンロード共有では対象ファイルの仮想パスを指定してください。例: /reports/sample.pdf';
+        : 'ダウンロード共有では対象ファイルを直接入力または「VFS から選択」で最大 100 件まで追加できます。';
     }
 
     const expMode = byId('share-create-expiry-mode')?.value || 'hours';
@@ -351,6 +558,8 @@
     const atWrap = byId('share-create-expiry-at-wrap');
     if (hoursWrap) hoursWrap.classList.toggle('hidden', expMode !== 'hours');
     if (atWrap) atWrap.classList.toggle('hidden', expMode !== 'datetime');
+    renderSelectedDownloadPaths();
+    if (vfsBrowserOpen) void loadVfsBrowser(vfsCurrentPath);
   }
 
   /**
@@ -428,6 +637,13 @@
     if (overwrite) overwrite.checked = false;
     const note = byId('share-create-note');
     if (note) note.value = '';
+    selectedDownloadPaths = [];
+    vfsBrowserOpen = false;
+    vfsCurrentPath = '/';
+    vfsParentPath = null;
+    byId('share-vfs-browser-panel')?.classList.add('hidden');
+    const zipCheck = byId('share-create-bundle-zip');
+    if (zipCheck) zipCheck.checked = true;
 
     syncCreateFormFields();
     byId('share-create-modal')?.classList.remove('hidden');
@@ -469,20 +685,46 @@
       renderInlineErrorBox('share-create-error', ['オーナーユーザーを選択してください。']);
       return;
     }
-    if (!virtualPath.startsWith('/')) {
-      renderInlineErrorBox('share-create-error', ['仮想パスは / で始まる形式で指定してください。']);
-      return;
+
+    let targetPaths = [];
+    if (shareType === 'upload') {
+      if (!virtualPath.startsWith('/')) {
+        renderInlineErrorBox('share-create-error', ['仮想パスは / で始まる形式で指定してください。']);
+        return;
+      }
+      targetPaths = [virtualPath];
+    } else {
+      targetPaths = [...selectedDownloadPaths];
+      if (targetPaths.length === 0 && virtualPath) {
+        if (!virtualPath.startsWith('/')) {
+          renderInlineErrorBox('share-create-error', ['仮想パスは / で始まる形式で指定してください。']);
+          return;
+        }
+        targetPaths = [virtualPath];
+      }
+      if (targetPaths.length === 0) {
+        renderInlineErrorBox('share-create-error', ['対象ファイルを 1 件以上指定してください。']);
+        return;
+      }
+      if (targetPaths.length > MAX_SHARE_FILES) {
+        renderInlineErrorBox('share-create-error', [`1 つの共有リンクで指定できるファイルは最大 ${MAX_SHARE_FILES} 件です。`]);
+        return;
+      }
     }
+
     if (!Number.isInteger(maxUses) || maxUses < 0 || maxUses > 100000) {
       renderInlineErrorBox('share-create-error', ['最大利用回数は 0〜100000 の整数で指定してください。']);
       return;
     }
 
+    const bundleAsZip = shareType === 'download' && targetPaths.length > 1 && !!byId('share-create-bundle-zip')?.checked;
     const payload = {
       shareType,
       ownerFtpUserId: ownerId,
-      virtualPath,
-      displayName: displayName || virtualPath.split('/').filter(Boolean).pop() || '共有リンク',
+      virtualPath: targetPaths[0],
+      virtualPaths: shareType === 'download' ? targetPaths : null,
+      bundleAsZip,
+      displayName: displayName || (targetPaths.length > 1 ? `共有ファイル (${targetPaths.length} 件)` : (targetPaths[0].split('/').filter(Boolean).pop() || '共有リンク')),
       password: password.length > 0 ? password : null,
       expiresAtUtc: null,
       expiresInHours: null,
@@ -586,7 +828,25 @@
       appendMetaRow(meta, '種別', formatShareTypeLabel(link.shareType));
       appendMetaRow(meta, '共有トークン', `${link.tokenPrefix || ''}...`);
       appendMetaRow(meta, 'オーナーユーザー', link.ownerUsername || '-');
-      appendMetaRow(meta, '仮想パス', link.virtualPath || '-');
+      appendMetaRow(meta, '対象形式', Number(link.fileCount || 1) > 1 ? (link.bundleAsZip ? `複数ファイル (${link.fileCount} 件 / ZIP まとめ)` : `複数ファイル (${link.fileCount} 件 / 個別)`) : '単一');
+      appendMetaRow(meta, '仮想パス', formatVirtualPathSummary(link));
+      if (Array.isArray(link.virtualPaths) && link.virtualPaths.length > 1) {
+        const listWrap = document.createElement('div');
+        listWrap.className = 'share-meta-item share-form-row-full';
+        const listLabel = document.createElement('div');
+        listLabel.className = 'share-meta-label';
+        listLabel.textContent = '全対象仮想パス';
+        const ul = document.createElement('ul');
+        ul.className = 'share-detail-paths-list';
+        link.virtualPaths.forEach(vp => {
+          const li = document.createElement('li');
+          li.textContent = vp;
+          ul.appendChild(li);
+        });
+        listWrap.appendChild(listLabel);
+        listWrap.appendChild(ul);
+        meta.appendChild(listWrap);
+      }
       appendMetaRow(meta, 'パスワード保護', link.hasPassword ? 'あり' : 'なし');
       appendMetaRow(meta, '利用回数', formatUsageText(link));
       appendMetaRow(meta, '有効期限', formatDisplayDateTime(link.expiresAtUtc));
@@ -653,6 +913,31 @@
     });
 
     byId('share-create-type')?.addEventListener('change', () => syncCreateFormFields());
+    byId('share-create-owner')?.addEventListener('change', () => {
+      selectedDownloadPaths = [];
+      renderSelectedDownloadPaths();
+      vfsCurrentPath = '/';
+      if (vfsBrowserOpen) void loadVfsBrowser('/');
+    });
+    byId('btn-share-add-path')?.addEventListener('click', () => {
+      const inp = byId('share-create-vpath');
+      if (!inp) return;
+      addDownloadPath(inp.value);
+      inp.value = '';
+    });
+    byId('btn-share-vfs-browse-toggle')?.addEventListener('click', () => {
+      vfsBrowserOpen = !vfsBrowserOpen;
+      byId('share-vfs-browser-panel')?.classList.toggle('hidden', !vfsBrowserOpen);
+      if (vfsBrowserOpen) void loadVfsBrowser(vfsCurrentPath || '/');
+    });
+    byId('btn-share-vfs-up')?.addEventListener('click', () => {
+      if (vfsParentPath) void loadVfsBrowser(vfsParentPath);
+    });
+    byId('btn-share-vfs-reload')?.addEventListener('click', () => void loadVfsBrowser(vfsCurrentPath || '/'));
+    byId('btn-share-vfs-select-dir')?.addEventListener('click', () => {
+      const inp = byId('share-create-vpath');
+      if (inp) inp.value = vfsCurrentPath || '/';
+    });
     byId('share-create-expiry-mode')?.addEventListener('change', () => syncCreateFormFields());
     byId('btn-share-create-cancel')?.addEventListener('click', () => closeShareCreateModal());
     byId('btn-share-create-submit')?.addEventListener('click', () => void submitShareCreate());

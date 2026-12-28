@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Reflection;
@@ -552,6 +552,8 @@ public sealed class BackupRestoreService(
                                 ShareType = sl.ShareType,
                                 OwnerFtpUserId = sl.OwnerFtpUserId,
                                 VirtualPath = sl.VirtualPath,
+                                VirtualPathsJson = sl.VirtualPathsJson ?? string.Empty,
+                                BundleAsZip = sl.BundleAsZip,
                                 DisplayName = sl.DisplayName,
                                 PasswordHash = sl.PasswordHash,
                                 ExpiresAtUtc = sl.ExpiresAtUtc,
@@ -1027,7 +1029,8 @@ public sealed class BackupRestoreService(
                     s.VirtualPath, s.DisplayName, s.PasswordHash, s.ExpiresAtUtc,
                     s.MaxUses, s.UsedCount, s.MaxUploadSizeBytes, s.AllowOverwrite,
                     s.IsRevoked, s.RevokedAtUtc, s.CreatedByAdminId, s.CreatedByAdminUsername,
-                    s.Note, s.CreatedAtUtc, s.LastAccessedAtUtc)).ToArray());
+                    s.Note, s.CreatedAtUtc, s.LastAccessedAtUtc,
+                    s.VirtualPathsJson, s.BundleAsZip)).ToArray());
         }
 
         BackupVfsAclSection? vfsAcl = null;
@@ -1466,7 +1469,9 @@ public sealed class BackupRestoreService(
         string? CreatedByAdminUsername,
         string? Note,
         DateTimeOffset CreatedAtUtc,
-        DateTimeOffset? LastAccessedAtUtc);
+        DateTimeOffset? LastAccessedAtUtc,
+        string VirtualPathsJson = "",
+        bool BundleAsZip = false);
 
     private sealed record BackupAccountExpiryNotificationRecord(
         Guid Id,

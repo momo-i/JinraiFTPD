@@ -53,6 +53,7 @@ public sealed class ShareLinkService
     public const string ShareTypeDownload = "download";
     public const string ShareTypeUpload = "upload";
     public const int MaxUsesLimit = 100_000;
+    public const int MaxFilesPerShareLink = 100;
     public const int AccessCookieMinutes = 15;
     private const int MaxConsecutivePasswordFailures = 5;
     private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
@@ -90,6 +91,36 @@ public sealed class ShareLinkService
         _ipBlockService = ipBlockService;
         _telemetry = telemetry;
         _observabilitySinks = observabilitySinks?.Where(static s => s is not null).ToArray() ?? [];
+    }
+
+    /// <summary>
+    /// [ResolveVirtualPaths] エンティティに保存された対象仮想パス一覧を後方互換に解決します。
+    /// </summary>
+    public static IReadOnlyList<string> ResolveVirtualPaths(ShareLinkEntity entity)
+    {
+        if (!string.IsNullOrWhiteSpace(entity.VirtualPathsJson))
+        {
+            try
+            {
+                string[]? parsed = JsonSerializer.Deserialize<string[]>(entity.VirtualPathsJson);
+                if (parsed is { Length: > 0 })
+                {
+                    string[] cleaned = parsed
+                        .Where(static p => !string.IsNullOrWhiteSpace(p))
+                        .ToArray();
+                    if (cleaned.Length > 0)
+                    {
+                        return cleaned;
+                    }
+                }
+            }
+            catch
+            {
+                // 壊れた JSON の場合は単一 VirtualPath へフォールバック
+            }
+        }
+
+        return [entity.VirtualPath];
     }
 
     /// <summary>
@@ -510,16 +541,67 @@ public sealed class ShareLinkService
             return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, "有効かつ未期限切れのオーナー FTP ユーザーを指定してください。");
         }
 
-        (bool vfsOk, string? normalizedPath, string? vfsError) = await transferService.ValidateOwnerVfsTargetAsync(
-            db,
-            owner,
-            req.VirtualPath,
-            shareType,
-            ct);
-        if (!vfsOk || string.IsNullOrEmpty(normalizedPath))
+        string[] candidatePaths = (req.VirtualPaths is { Count: > 0 }
+            ? req.VirtualPaths
+            : [req.VirtualPath])
+            .Where(static p => !string.IsNullOrWhiteSpace(p))
+            .Select(static p => p.Trim())
+            .ToArray();
+
+        if (candidatePaths.Length == 0)
         {
-            return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, vfsError ?? "対象 VFS パスの検証に失敗しました。");
+            return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, "対象仮想パスを 1 件以上指定してください。");
         }
+
+        if (shareType == ShareTypeUpload)
+        {
+            if (candidatePaths.Length > 1)
+            {
+                return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, "アップロード共有では単一ディレクトリのみ指定できます。");
+            }
+
+            if (req.BundleAsZip)
+            {
+                return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, "アップロード共有では ZIP まとめダウンロードを指定できません。");
+            }
+        }
+
+        if (candidatePaths.Length > MaxFilesPerShareLink)
+        {
+            return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, $"1 つの共有リンクで指定できるファイルは最大 {MaxFilesPerShareLink} 件です。");
+        }
+
+        var normalizedPaths = new List<string>(candidatePaths.Length);
+        var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string rawPath in candidatePaths)
+        {
+            (bool vfsOk, string? normalizedPath, string? vfsError) = await transferService.ValidateOwnerVfsTargetAsync(
+                db,
+                owner,
+                rawPath,
+                shareType,
+                ct);
+            if (!vfsOk || string.IsNullOrEmpty(normalizedPath))
+            {
+                return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, vfsError ?? "対象 VFS パスの検証に失敗しました。");
+            }
+
+            if (seenPaths.Add(normalizedPath))
+            {
+                normalizedPaths.Add(normalizedPath);
+            }
+        }
+
+        if (normalizedPaths.Count > MaxFilesPerShareLink)
+        {
+            return Fail<ShareLinkCreateResponse>(StatusCodes.Status400BadRequest, $"1 つの共有リンクで指定できるファイルは最大 {MaxFilesPerShareLink} 件です。");
+        }
+
+        bool bundleAsZip = shareType == ShareTypeDownload && normalizedPaths.Count > 1 && req.BundleAsZip;
+        string primaryPath = normalizedPaths[0];
+        string virtualPathsJson = normalizedPaths.Count > 1
+            ? JsonSerializer.Serialize(normalizedPaths)
+            : string.Empty;
 
         string rawToken = GenerateRawToken();
         TryComputeTokenHashSha256(rawToken, out string tokenHash);
@@ -533,7 +615,9 @@ public sealed class ShareLinkService
             TokenPrefix = rawToken[..8],
             ShareType = shareType,
             OwnerFtpUserId = owner.Id,
-            VirtualPath = normalizedPath,
+            VirtualPath = primaryPath,
+            VirtualPathsJson = virtualPathsJson,
+            BundleAsZip = bundleAsZip,
             DisplayName = displayName,
             PasswordHash = passwordHash,
             ExpiresAtUtc = expiresAtUtc,
@@ -572,6 +656,8 @@ public sealed class ShareLinkService
                     shareType = entity.ShareType,
                     ownerUsername = owner.Username,
                     virtualPath = entity.VirtualPath,
+                    fileCount = normalizedPaths.Count,
+                    bundleAsZip = entity.BundleAsZip,
                     expiresAtUtc = entity.ExpiresAtUtc,
                     maxUses = entity.MaxUses,
                     hasPassword = entity.PasswordHash is not null,
@@ -862,6 +948,7 @@ public sealed class ShareLinkService
     private static ShareLinkDto ToDto(ShareLinkEntity e, int accessCount, DateTimeOffset now, string? ownerUsernameOverride = null)
     {
         int? remaining = e.MaxUses > 0 ? Math.Max(0, e.MaxUses - e.UsedCount) : null;
+        IReadOnlyList<string> paths = ResolveVirtualPaths(e);
         return new ShareLinkDto(
             e.Id,
             e.TokenPrefix,
@@ -885,7 +972,10 @@ public sealed class ShareLinkService
             e.Note,
             e.CreatedAtUtc,
             e.LastAccessedAtUtc,
-            accessCount);
+            accessCount,
+            paths,
+            paths.Count,
+            e.BundleAsZip && paths.Count > 1);
     }
 
     private static string ToBase64Url(byte[] data) =>
