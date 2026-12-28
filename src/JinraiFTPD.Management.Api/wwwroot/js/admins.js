@@ -3,7 +3,7 @@
  * @description 管理者アカウント管理・パスワード変更・アクティブセッション管理・パスキー管理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2026-12-29
  */
 
 let pendingAdminPasswordTarget = null;
@@ -180,6 +180,32 @@ function formatSessionClientBadgeHtml(clientType) {
 }
 
 /**
+ * [createSessionClientBadgeElement] クライアント種別（WebUI / Desktop）を人間可読なバッジ要素として生成します。
+ * @param {string} clientType - クライアント種別文字列
+ * @returns {HTMLSpanElement} バッジ要素
+ */
+function createSessionClientBadgeElement(clientType) {
+  const span = document.createElement('span');
+  const isDesktop = String(clientType).toLowerCase() === 'desktop';
+  span.style.display = 'inline-block';
+  span.style.padding = '2px 6px';
+  span.style.borderRadius = '4px';
+  span.style.fontSize = '12px';
+  if (isDesktop) {
+    span.style.background = '#1e3a8a';
+    span.style.border = '1px solid #3b82f6';
+    span.style.color = '#bfdbfe';
+    span.textContent = 'Desktop';
+  } else {
+    span.style.background = '#064e3b';
+    span.style.border = '1px solid #10b981';
+    span.style.color = '#a7f3d0';
+    span.textContent = 'Web UI';
+  }
+  return span;
+}
+
+/**
  * [loadActiveSessions] 現在アクティブな管理セッション一覧を取得しテーブルを描画します。
  * @returns {Promise<void>} 完了時に解決する Promise
  */
@@ -190,31 +216,96 @@ async function loadActiveSessions() {
   const r = await api('/api/v1/auth/sessions');
   if (!r.ok) {
     if (msgEl) msgEl.textContent = extractApiError(r);
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     return;
   }
   const list = Array.isArray(r.data) ? r.data : [];
   if (msgEl) msgEl.textContent = `アクティブセッション: ${list.length} 件`;
+  tbody.replaceChildren();
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="muted">アクティブなセッションはありません。</td></tr>';
+    const emptyTr = document.createElement('tr');
+    const emptyTd = document.createElement('td');
+    emptyTd.colSpan = 7;
+    emptyTd.className = 'muted';
+    emptyTd.textContent = 'アクティブなセッションはありません。';
+    emptyTr.appendChild(emptyTd);
+    tbody.appendChild(emptyTr);
     return;
   }
-  tbody.innerHTML = list.map(s => {
+  for (const s of list) {
     const created = s.createdAtUtc ? formatDisplayDateTime(s.createdAtUtc, 'datetime-sec') : '-';
     const lastAccess = s.lastAccessedAtUtc ? formatDisplayDateTime(s.lastAccessedAtUtc, 'datetime-sec') : '-';
-    const actionHtml = s.isCurrentSession
-      ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;font-size:12px;font-weight:600;">現在のセッション</span>'
-      : `<button class="small danger" onclick="revokeSessionById(${escJsAttr(s.sessionId)}, ${escJsAttr(s.username)})">強制ログアウト</button>`;
-    return `<tr>
-      <td data-label="管理者 ID">${esc(s.username || '')}<br /><span class="muted" style="font-size:11px;">${esc(s.sessionId || '')}</span></td>
-      <td data-label="ロール">${esc(formatAdminRoleLabel(s.role || ''))}</td>
-      <td data-label="クライアント種別">${formatSessionClientBadgeHtml(s.clientType || 'WebUI')}</td>
-      <td data-label="接続元 IP"><code>${esc(s.remoteIpAddress || '-')}</code></td>
-      <td data-label="ログイン日時 (UTC)">${esc(created)}</td>
-      <td data-label="最終アクセス日時 (UTC)">${esc(lastAccess)}</td>
-      <td data-label="操作">${actionHtml}</td>
-    </tr>`;
-  }).join('');
+    const displayName = s.adminUsername || s.username || '-';
+    const tr = document.createElement('tr');
+
+    const tdAdmin = document.createElement('td');
+    tdAdmin.setAttribute('data-label', '管理者');
+    const nameStrong = document.createElement('strong');
+    nameStrong.textContent = displayName;
+    tdAdmin.appendChild(nameStrong);
+    tdAdmin.appendChild(document.createElement('br'));
+    const sessSpan = document.createElement('span');
+    sessSpan.className = 'muted';
+    sessSpan.style.fontSize = '11px';
+    sessSpan.textContent = s.sessionId || '';
+    tdAdmin.appendChild(sessSpan);
+    tr.appendChild(tdAdmin);
+
+    const tdRole = document.createElement('td');
+    tdRole.setAttribute('data-label', 'ロール');
+    tdRole.textContent = formatAdminRoleLabel(s.role || '');
+    tr.appendChild(tdRole);
+
+    const tdClient = document.createElement('td');
+    tdClient.setAttribute('data-label', 'クライアント種別');
+    tdClient.appendChild(createSessionClientBadgeElement(s.clientType || 'WebUI'));
+    tr.appendChild(tdClient);
+
+    const tdIp = document.createElement('td');
+    tdIp.setAttribute('data-label', '接続元 IP');
+    const ipCode = document.createElement('code');
+    ipCode.textContent = s.remoteIpAddress || '-';
+    tdIp.appendChild(ipCode);
+    tr.appendChild(tdIp);
+
+    const tdCreated = document.createElement('td');
+    tdCreated.setAttribute('data-label', 'ログイン日時 (UTC)');
+    tdCreated.textContent = created;
+    tr.appendChild(tdCreated);
+
+    const tdLast = document.createElement('td');
+    tdLast.setAttribute('data-label', '最終アクセス日時 (UTC)');
+    tdLast.textContent = lastAccess;
+    tr.appendChild(tdLast);
+
+    const tdAction = document.createElement('td');
+    tdAction.setAttribute('data-label', '操作');
+    if (s.isCurrentSession) {
+      const curSpan = document.createElement('span');
+      curSpan.style.display = 'inline-block';
+      curSpan.style.padding = '2px 8px';
+      curSpan.style.borderRadius = '4px';
+      curSpan.style.background = '#1e293b';
+      curSpan.style.border = '1px solid #38bdf8';
+      curSpan.style.color = '#7dd3fc';
+      curSpan.style.fontSize = '12px';
+      curSpan.style.fontWeight = '600';
+      curSpan.textContent = '現在のセッション';
+      tdAction.appendChild(curSpan);
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'small danger';
+      btn.textContent = '強制ログアウト';
+      btn.addEventListener('click', () => {
+        void revokeSessionById(s.sessionId, displayName);
+      });
+      tdAction.appendChild(btn);
+    }
+    tr.appendChild(tdAction);
+
+    tbody.appendChild(tr);
+  }
 }
 
 /**

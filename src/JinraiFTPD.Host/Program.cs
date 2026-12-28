@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -527,7 +527,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         }
         catch (Exception ex)
         {
-            telemetrySvc.AppendLog(JinraiFtpdLogLevel.Fatal, "DB", $"Database initialization failed: {ex.Message}");
+            telemetrySvc.AppendLog(JinraiFtpdLogLevel.Fatal, "DB", $"データベースの初期化に失敗しました: {ex.Message}");
             throw;
         }
 
@@ -677,7 +677,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             currentSnap.BindAddress);
         IReadOnlyList<IPAddress> ftpsIps = JinraiFTPD.Core.ServerBindSettingsHelper.ResolveBindIpAddresses(ftpsBindCfg);
         string ftpsEndpointsSummary = JinraiFTPD.Core.ServerBindSettingsHelper.FormatEndpoints(ftpsIps, currentSnap.ExplicitFtpsPort);
-        telemetrySvc.AppendLog(JinraiFtpdLogLevel.Notice, "SYSTEM", $"JinraiFTPD Host started (Management Endpoints=[{endpointsSummary}], FTPS Endpoints=[{ftpsEndpointsSummary}]).");
+        telemetrySvc.AppendLog(JinraiFtpdLogLevel.Notice, "SYSTEM", $"JinraiFTPD Host を起動しました (Management Endpoints=[{endpointsSummary}], FTPS Endpoints=[{ftpsEndpointsSummary}])");
 
         if (notificationSvcForStartup is not null)
         {

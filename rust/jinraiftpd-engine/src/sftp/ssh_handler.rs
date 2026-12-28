@@ -3,7 +3,7 @@
 //! 機能概要   : SFTP 専用にハードニングされた russh サーバー接続ハンドラ実装
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-27
-//! 更新日     : 2026-12-27
+//! 更新日     : 2026-12-29
 //! ============================================================================
 
 use std::collections::HashMap;
@@ -248,7 +248,7 @@ impl russh::server::Handler for SshConnectionHandler {
                 "WARN",
                 "SFTP",
                 format!(
-                    "SFTP password authentication denied by policy for {}",
+                    "ポリシーにより SFTP パスワード認証を拒否しました: {}",
                     self.peer_addr
                 ),
             );

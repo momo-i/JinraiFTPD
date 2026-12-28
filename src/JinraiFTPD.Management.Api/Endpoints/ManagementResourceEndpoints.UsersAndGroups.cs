@@ -3,7 +3,7 @@
 // 機能概要   : FTP ユーザー・グループ・管理者アカウント・ロック解除・TOTP 再発行エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 using System.Security.Claims;
 using System.Text.Json;
@@ -417,7 +417,7 @@ public static partial class ManagementResourceEndpoints
             await db.SaveChangesAsync(ct);
 
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
-            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"管理者 '{target.Username}' のアカウントロックを解除しました。操作者: {GetActorId(http)}");
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"管理者 '{target.Username}' のアカウントロックを解除しました。操作者: {GetActorDisplayName(http)}");
 
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
@@ -449,7 +449,7 @@ public static partial class ManagementResourceEndpoints
             await db.SaveChangesAsync(ct);
 
             var telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
-            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"FTP ユーザー '{target.Username}' のアカウントロックを解除しました。操作者: {GetActorId(http)}");
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Notice, "SECURITY", $"FTP ユーザー '{target.Username}' のアカウントロックを解除しました。操作者: {GetActorDisplayName(http)}");
 
             await audit.RecordAsync(new AuditLogEntryInput(
                 "Admin", GetActorId(http), AuthEndpoints.GetClientIp(http),
@@ -471,7 +471,8 @@ public static partial class ManagementResourceEndpoints
                 req,
                 GetActorId(http),
                 AuthEndpoints.GetClientIp(http),
-                ct);
+                ct,
+                actorDisplayName: GetActorDisplayName(http));
             return ToAdminOperationResult(res, dto => Results.Created($"/api/v1/admin-users/{dto.Id}", dto));
         });
 
@@ -499,7 +500,8 @@ public static partial class ManagementResourceEndpoints
                 GetActorId(http),
                 currentSessionToken,
                 AuthEndpoints.GetClientIp(http),
-                ct);
+                ct,
+                actorDisplayName: GetActorDisplayName(http));
             return ToAdminOperationResult(res, Results.Ok);
         });
 
@@ -523,7 +525,8 @@ public static partial class ManagementResourceEndpoints
                 actorUsername,
                 GetActorId(http),
                 AuthEndpoints.GetClientIp(http),
-                ct);
+                ct,
+                actorDisplayName: GetActorDisplayName(http));
             return ToAdminOperationResult(res, _ => Results.NoContent());
         });
 

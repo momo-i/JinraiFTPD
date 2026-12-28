@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -531,7 +531,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             }
             _lastStatusAtUtc = _time.GetUtcNow();
         }
-        AppendLog(JinraiFtpdLogLevel.Notice, "SYSTEM", $"FTP/FTPS Engine '{engineId}' connected and ready.");
+        AppendLog(JinraiFtpdLogLevel.Notice, "SYSTEM", $"FTP/FTPS エンジン '{engineId}' と接続し、準備が完了しました。");
     }
 
     /// <summary>
@@ -549,7 +549,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             _outSpeedKbps = 0;
             _inSpeedKbps = 0;
         }
-        AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", $"FTP/FTPS Engine '{engineId}' disconnected.");
+        AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", $"FTP/FTPS エンジン '{engineId}' が切断されました。");
     }
 
     /// <summary>
@@ -649,7 +649,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             st.LastActivityAtUtc = now;
         }
         TriggerReverseDnsIfNeeded(session.ClientIp);
-        AppendLog(JinraiFtpdLogLevel.Notice, "AUTH", $"{st.ClientIp} {session.Username}({groupsLabel}) logged in.");
+        AppendLog(JinraiFtpdLogLevel.Notice, "AUTH", $"{st.ClientIp} {session.Username}({groupsLabel}) がログインしました。");
     }
 
     /// <summary>
@@ -669,7 +669,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                 || reason.Contains("ERROR", StringComparison.OrdinalIgnoreCase)
                 || reason.Contains("KICK", StringComparison.OrdinalIgnoreCase);
             JinraiFtpdLogLevel lvl = abnormal ? JinraiFtpdLogLevel.Warn : JinraiFtpdLogLevel.Notice;
-            AppendLog(lvl, "AUTH", $"{st.ClientIp} {st.Username}({st.GroupsLabel}) session closed ({reason}).");
+            AppendLog(lvl, "AUTH", $"{st.ClientIp} {st.Username}({st.GroupsLabel}) のセッションが終了しました ({reason})");
         }
     }
 
@@ -842,7 +842,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             {
                 logLvl = JinraiFtpdLogLevel.Warn;
                 logCat = isDownload ? "DL" : "UL";
-                logMsg = $"{st.ClientIp} {st.Username}({st.GroupsLabel}) \"{vpath}\" transfer aborted ({safeBytes:N0} bytes)";
+                logMsg = $"{st.ClientIp} {st.Username}({st.GroupsLabel}) \"{vpath}\" の転送が中断されました ({safeBytes:N0} bytes)";
             }
 
             st.IsTransferring = false;
@@ -905,7 +905,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     {
         (string ip, string user, string grp) = ResolveSessionIdentity(sessionToken);
         string actor = string.IsNullOrWhiteSpace(username) ? user : username;
-        AppendLog(JinraiFtpdLogLevel.Warn, "ACL", $"{ip} {actor}({grp}) \"{virtualPath}\" denied ({reason})");
+        AppendLog(JinraiFtpdLogLevel.Warn, "ACL", $"{ip} {actor}({grp}) \"{virtualPath}\" へのアクセスが拒否されました ({reason})");
     }
 
     /// <summary>

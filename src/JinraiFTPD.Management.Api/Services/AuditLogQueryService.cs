@@ -3,7 +3,7 @@
 // 機能概要   : 監査ログの期間フィルタ・条件絞り込み・ページネーション検索を実行するクエリサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Linq.Expressions;
@@ -122,14 +122,30 @@ public static class AuditLogQueryService
         if (!string.IsNullOrWhiteSpace(parameters.Keyword))
         {
             string kw = parameters.Keyword.Trim().ToUpperInvariant();
-            query = query.Where(x =>
-                x.Action.ToUpper().Contains(kw)
-                || x.ActorType.ToUpper().Contains(kw)
-                || x.ActorId.ToUpper().Contains(kw)
-                || x.SourceIp.ToUpper().Contains(kw)
-                || x.TargetResource.ToUpper().Contains(kw)
-                || x.Result.ToUpper().Contains(kw)
-                || x.DetailJson.ToUpper().Contains(kw));
+            List<string> matchingActorIds = await FindMatchingActorIdsByUsernameAsync(db, kw, ct);
+            if (matchingActorIds.Count > 0)
+            {
+                query = query.Where(x =>
+                    x.Action.ToUpper().Contains(kw)
+                    || x.ActorType.ToUpper().Contains(kw)
+                    || x.ActorId.ToUpper().Contains(kw)
+                    || matchingActorIds.Contains(x.ActorId)
+                    || x.SourceIp.ToUpper().Contains(kw)
+                    || x.TargetResource.ToUpper().Contains(kw)
+                    || x.Result.ToUpper().Contains(kw)
+                    || x.DetailJson.ToUpper().Contains(kw));
+            }
+            else
+            {
+                query = query.Where(x =>
+                    x.Action.ToUpper().Contains(kw)
+                    || x.ActorType.ToUpper().Contains(kw)
+                    || x.ActorId.ToUpper().Contains(kw)
+                    || x.SourceIp.ToUpper().Contains(kw)
+                    || x.TargetResource.ToUpper().Contains(kw)
+                    || x.Result.ToUpper().Contains(kw)
+                    || x.DetailJson.ToUpper().Contains(kw));
+            }
         }
 
         int totalCount = await query.CountAsync(ct);
@@ -145,6 +161,8 @@ public static class AuditLogQueryService
                 .Take(pageSize)
                 .ToListAsync(ct);
 
+        IReadOnlyDictionary<string, string> actorNameMap = await ResolveActorDisplayNamesAsync(db, entities, ct);
+
         List<AuditLogDto> items = entities
             .Select(l => new AuditLogDto(
                 l.Id,
@@ -157,7 +175,8 @@ public static class AuditLogQueryService
                 l.Result,
                 l.DetailJson,
                 l.PrevHash,
-                AuditLogService.ComputeEntryHash(l)))
+                AuditLogService.ComputeEntryHash(l),
+                ActorDisplayName: ResolveActorDisplayName(l, actorNameMap)))
             .ToList();
 
         return new AuditLogPageResponse(
@@ -168,6 +187,114 @@ public static class AuditLogQueryService
             TotalPages: totalPages,
             HasPreviousPage: totalPages > 0 && page > 1,
             HasNextPage: totalPages > 0 && page < totalPages);
+    }
+
+    /// <summary>
+    /// [ResolveActorDisplayNamesAsync] 監査ログ一覧内の GUID 形式 <c>ActorId</c> を管理者・FTP ユーザーのユーザー名へバッチ解決します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="entities">解決対象の監査ログエンティティ一覧。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns><c>ActorType:ActorId</c>（小文字 GUID）をキー、表示用ユーザー名を値とする辞書。</returns>
+    /// <remarks>
+    /// 注意点：DB 保存値および SHA-256 ハッシュチェーン計算には一切影響しません。解決不能な GUID や非 GUID は辞書に含めません。
+    /// </remarks>
+    internal static async Task<IReadOnlyDictionary<string, string>> ResolveActorDisplayNamesAsync(
+        JinraiFtpdDbContext db,
+        IReadOnlyList<AuditLogEntity> entities,
+        CancellationToken ct = default)
+    {
+        var guidSet = new HashSet<Guid>();
+        foreach (AuditLogEntity e in entities)
+        {
+            if (Guid.TryParse(e.ActorId, out Guid parsed))
+            {
+                guidSet.Add(parsed);
+            }
+        }
+
+        if (guidSet.Count == 0)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        List<Guid> ids = guidSet.ToList();
+        Dictionary<Guid, string> adminMap = await db.AdminUsers
+            .AsNoTracking()
+            .Where(a => ids.Contains(a.Id))
+            .ToDictionaryAsync(a => a.Id, a => a.Username, ct);
+        Dictionary<Guid, string> ftpMap = await db.FtpUsers
+            .AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Username, ct);
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (AuditLogEntity e in entities)
+        {
+            if (!Guid.TryParse(e.ActorId, out Guid parsed))
+            {
+                continue;
+            }
+
+            string? resolved = string.Equals(e.ActorType, "FtpUser", StringComparison.OrdinalIgnoreCase)
+                ? (ftpMap.TryGetValue(parsed, out string? fn) ? fn : (adminMap.TryGetValue(parsed, out string? an) ? an : null))
+                : (adminMap.TryGetValue(parsed, out string? adminName) ? adminName : (ftpMap.TryGetValue(parsed, out string? ftpName) ? ftpName : null));
+
+            if (!string.IsNullOrWhiteSpace(resolved))
+            {
+                result[$"{e.ActorType}:{e.ActorId}"] = resolved;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// [ResolveActorDisplayName] 解決済み辞書から監査ログ 1 件の表示用操作者名を取得し、未解決時は元の <c>ActorId</c> へフォールバックします。
+    /// </summary>
+    /// <param name="entity">監査ログエンティティ。</param>
+    /// <param name="actorNameMap"><see cref="ResolveActorDisplayNamesAsync"/> が返した辞書。</param>
+    /// <returns>表示用操作者名。</returns>
+    internal static string ResolveActorDisplayName(
+        AuditLogEntity entity,
+        IReadOnlyDictionary<string, string> actorNameMap)
+    {
+        if (actorNameMap.TryGetValue($"{entity.ActorType}:{entity.ActorId}", out string? resolved)
+            && !string.IsNullOrWhiteSpace(resolved))
+        {
+            return resolved;
+        }
+
+        return entity.ActorId;
+    }
+
+    /// <summary>
+    /// [FindMatchingActorIdsByUsernameAsync] 検索キーワードをユーザー名に含む管理者・FTP ユーザーの GUID 文字列一覧を取得します。
+    /// </summary>
+    private static async Task<List<string>> FindMatchingActorIdsByUsernameAsync(
+        JinraiFtpdDbContext db,
+        string upperKeyword,
+        CancellationToken ct)
+    {
+        List<Guid> adminIds = await db.AdminUsers
+            .AsNoTracking()
+            .Where(a => a.Username.ToUpper().Contains(upperKeyword))
+            .Select(a => a.Id)
+            .ToListAsync(ct);
+        List<Guid> ftpIds = await db.FtpUsers
+            .AsNoTracking()
+            .Where(u => u.Username.ToUpper().Contains(upperKeyword))
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+
+        var actorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Guid id in adminIds.Concat(ftpIds))
+        {
+            actorIds.Add(id.ToString("D"));
+            actorIds.Add(id.ToString("D").ToUpperInvariant());
+        }
+
+        return actorIds.ToList();
     }
 
     /// <summary>

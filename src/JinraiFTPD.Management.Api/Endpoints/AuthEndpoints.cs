@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の初期ブートストラップ、パスワード/TOTP/Passkey/公開鍵認証およびセッション管理エンドポイント定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -590,7 +590,8 @@ public static class AuthEndpoints
                 s.RemoteIpAddress,
                 s.CreatedAtUtc,
                 s.LastAccessedAtUtc,
-                s.IsCurrentSession)).ToArray();
+                s.IsCurrentSession,
+                AdminUsername: s.Username)).ToArray();
 
             return Results.Ok(dtos);
         });

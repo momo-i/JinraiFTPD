@@ -3,7 +3,7 @@
 // 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.ComponentModel;
@@ -388,7 +388,7 @@ public sealed class RustEngineSupervisorService(
                 _options.EngineId,
                 ipcEndpoint,
                 bindEndpointsDisplay);
-            telemetry?.AppendLog("SYSTEM", $"Starting Rust engine '{_options.EngineId}' (FTPS Listen=[{bindEndpointsDisplay}]).");
+            telemetry?.AppendLog("SYSTEM", $"Rust エンジン '{_options.EngineId}' を起動しています (FTPS Listen=[{bindEndpointsDisplay}])");
 
             if (!process.Start())
             {

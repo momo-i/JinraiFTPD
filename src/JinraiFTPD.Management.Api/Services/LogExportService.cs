@@ -3,7 +3,7 @@
 // 機能概要   : SCR-043 監査ログエクスポート(UTF-8 BOM 付き CSV / JSON)およびアクセスログ・システムログファイル一覧/ダウンロード機能
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-15
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Globalization;
@@ -113,16 +113,18 @@ public sealed class LogExportService(
             .ThenByDescending(x => x.Id)
             .ToListAsync(ct);
 
+        IReadOnlyDictionary<string, string> actorNameMap = await AuditLogQueryService.ResolveActorDisplayNamesAsync(db, entities, ct);
         string stamp = _time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
 
         if (normalizedFormat == "csv")
         {
             var sb = new StringBuilder();
-            sb.Append("日時,ID,操作者種別,操作者ID,接続元IP,アクション,対象リソース,結果,詳細JSON,直前ハッシュ,エントリハッシュ\r\n");
+            sb.Append("日時,ID,操作者種別,操作者ID,接続元IP,アクション,対象リソース,結果,詳細JSON,直前ハッシュ,エントリハッシュ,操作者名\r\n");
             foreach (AuditLogEntity l in entities)
             {
                 string displayTime = DisplayTimeZoneHelper.FormatTimestamp(l.OccurredAt, displayTimeZone);
                 string entryHash = AuditLogService.ComputeEntryHash(l);
+                string actorDisplayName = AuditLogQueryService.ResolveActorDisplayName(l, actorNameMap);
                 sb.Append(EscapeCsvCell(displayTime)).Append(',')
                     .Append(EscapeCsvCell(l.Id.ToString("D"))).Append(',')
                     .Append(EscapeCsvCell(l.ActorType)).Append(',')
@@ -133,7 +135,8 @@ public sealed class LogExportService(
                     .Append(EscapeCsvCell(l.Result)).Append(',')
                     .Append(EscapeCsvCell(l.DetailJson)).Append(',')
                     .Append(EscapeCsvCell(l.PrevHash)).Append(',')
-                    .Append(EscapeCsvCell(entryHash)).Append("\r\n");
+                    .Append(EscapeCsvCell(entryHash)).Append(',')
+                    .Append(EscapeCsvCell(actorDisplayName)).Append("\r\n");
             }
 
             byte[] preamble = Encoding.UTF8.GetPreamble();
@@ -161,6 +164,7 @@ public sealed class LogExportService(
                 occurredAtDisplay = DisplayTimeZoneHelper.FormatTimestamp(l.OccurredAt, displayTimeZone),
                 actorType = l.ActorType,
                 actorId = l.ActorId,
+                actorDisplayName = AuditLogQueryService.ResolveActorDisplayName(l, actorNameMap),
                 sourceIp = l.SourceIp,
                 action = l.Action,
                 targetResource = l.TargetResource,

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
@@ -1069,7 +1069,8 @@ public sealed record ActiveAdminSessionDto(
     string RemoteIpAddress,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset LastAccessedAtUtc,
-    bool IsCurrentSession);
+    bool IsCurrentSession,
+    string AdminUsername = "");
 
 /// <summary>
 /// [RevokeSessionResponse] 個別セッション強制ログアウト API の結果レスポンスです。
@@ -1329,7 +1330,8 @@ public sealed record AuditLogDto(
     string Result,
     string DetailJson,
     string PrevHash,
-    string EntryHash = "");
+    string EntryHash = "",
+    string? ActorDisplayName = null);
 
 /// <summary>
 /// [AuditLogPageResponse] 監査ログ一覧の期間フィルタ・ページネーション付きレスポンスレコードです。

@@ -3,7 +3,7 @@
 // 機能概要   : 管理者アカウントの作成・パスワード変更・削除に関する検証・重複チェック・セッション失効・監査ログ記録サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
@@ -58,12 +58,14 @@ public sealed partial class AdminUserManagementService(
     /// <param name="actorId">操作者の識別子。</param>
     /// <param name="clientIp">操作元の IP アドレス。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="actorDisplayName">システムログ表示用の操作者ユーザー名（任意）。</param>
     /// <returns>作成結果およびエラー一覧。</returns>
     public async Task<AdminOperationResult<AdminUserDto>> CreateAsync(
         AdminUserCreateRequest req,
         string actorId,
         string clientIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? actorDisplayName = null)
     {
         string username = InputSanitizer.TrimText(req.Username);
         string role = InputSanitizer.TrimText(req.Role);
@@ -159,7 +161,7 @@ public sealed partial class AdminUserManagementService(
         telemetry?.AppendLog(
             JinraiFtpdLogLevel.Notice,
             "SECURITY",
-            $"管理者アカウント '{admin.Username}' ({AdminRoleHelper.ToDisplayName(admin.Role)}) を作成しました。操作者: {actorId}");
+            $"管理者アカウント '{admin.Username}' ({AdminRoleHelper.ToDisplayName(admin.Role)}) を作成しました。操作者: {(string.IsNullOrWhiteSpace(actorDisplayName) ? actorId : actorDisplayName)}");
 
         await audit.RecordAsync(new AuditLogEntryInput(
             "Admin",
@@ -193,6 +195,7 @@ public sealed partial class AdminUserManagementService(
     /// <param name="currentSessionToken">操作者自身の現在リクエストセッショントークン（自アカウント変更時は維持）。</param>
     /// <param name="clientIp">操作元の IP アドレス。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="actorDisplayName">システムログ表示用の操作者ユーザー名（任意）。</param>
     /// <returns>更新結果およびエラー一覧。</returns>
     public async Task<AdminOperationResult<AdminUserChangePasswordResponse>> ChangePasswordAsync(
         Guid targetAdminId,
@@ -201,7 +204,8 @@ public sealed partial class AdminUserManagementService(
         string actorId,
         string? currentSessionToken,
         string clientIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? actorDisplayName = null)
     {
         AdminUserEntity? target = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == targetAdminId, ct);
         if (target is null)
@@ -236,7 +240,7 @@ public sealed partial class AdminUserManagementService(
         telemetry?.AppendLog(
             JinraiFtpdLogLevel.Notice,
             "SECURITY",
-            $"管理者 '{target.Username}' のパスワードを変更しました。失効セッション: {revokedCount}、操作者: {actorId}");
+            $"管理者 '{target.Username}' のパスワードを変更しました。失効セッション: {revokedCount}、操作者: {(string.IsNullOrWhiteSpace(actorDisplayName) ? actorId : actorDisplayName)}");
 
         await audit.RecordAsync(new AuditLogEntryInput(
             "Admin",
@@ -262,6 +266,7 @@ public sealed partial class AdminUserManagementService(
     /// <param name="actorId">操作者の識別子。</param>
     /// <param name="clientIp">操作元の IP アドレス。</param>
     /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="actorDisplayName">システムログ表示用の操作者ユーザー名（任意）。</param>
     /// <returns>削除結果およびエラー一覧。</returns>
     public async Task<AdminOperationResult<bool>> DeleteAsync(
         Guid targetAdminId,
@@ -269,7 +274,8 @@ public sealed partial class AdminUserManagementService(
         string? actorUsername,
         string actorId,
         string clientIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? actorDisplayName = null)
     {
         AdminUserEntity? target = await db.AdminUsers.FirstOrDefaultAsync(a => a.Id == targetAdminId, ct);
         if (target is null)
@@ -310,10 +316,13 @@ public sealed partial class AdminUserManagementService(
 
         int revokedCount = sessions.RevokeSessionsByAdminUserId(targetAdminId).Count;
 
+        string resolvedActorDisplay = !string.IsNullOrWhiteSpace(actorDisplayName)
+            ? actorDisplayName
+            : (!string.IsNullOrWhiteSpace(actorUsername) ? actorUsername.Trim() : actorId);
         telemetry?.AppendLog(
             JinraiFtpdLogLevel.Notice,
             "SECURITY",
-            $"管理者アカウント '{deletedUsername}' を削除しました。失効セッション: {revokedCount}、操作者: {actorId}");
+            $"管理者アカウント '{deletedUsername}' を削除しました。失効セッション: {revokedCount}、操作者: {resolvedActorDisplay}");
 
         await audit.RecordAsync(new AuditLogEntryInput(
             "Admin",

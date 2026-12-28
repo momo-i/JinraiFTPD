@@ -3,7 +3,7 @@
 // 機能概要   : ログローテーション(保持日数・GZip 圧縮・連番衝突回避)・監査ログ CSV/JSON エクスポート・ログファイル一覧/ダウンロード API を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.IO.Compression;
@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Auditing;
@@ -437,6 +438,167 @@ public sealed class LogRotationAndExportTests
             {
                 Directory.Delete(tempRoot, recursive: true);
             }
+        }
+    }
+
+    /// <summary>
+    /// [UT_LOG_005_SystemLogsJapaneseAndActorDisplayNameResolution_PreservesAuditHashChain]
+    /// システムログの日本語出力・設定更新ログの管理者名出力、監査ログ API / CSV / JSON の操作者名バッチ解決とキーワード検索、
+    /// ハッシュチェーン整合性維持、およびアクティブセッション一覧の管理者ユーザー名返却を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_LOG_005_SystemLogsJapaneseAndActorDisplayNameResolution_PreservesAuditHashChain()
+    {
+        // 1) DashboardTelemetryService の各イベントが日本語メッセージで記録されること
+        var tel = new DashboardTelemetryService();
+        tel.RecordEngineConnected("engine-01");
+        tel.RecordSessionAuthenticated(new JinraiFTPD.Application.Auth.ActiveSession(
+            SessionToken: "tok-log-005",
+            EngineId: "engine-01",
+            UserId: Guid.NewGuid(),
+            Username: "alice",
+            HomeVirtualPath: JinraiFTPD.Core.VirtualPath.Root,
+            BandwidthLimitBps: 0,
+            GroupIds: [],
+            ExpiresAtUtc: DateTimeOffset.UtcNow.AddHours(1),
+            ClientIp: "192.0.2.50",
+            UserLevel: "Normal",
+            GroupNames: ["users"],
+            Protocol: "FTPS"));
+        tel.RecordTransferStarted("tok-log-005", isDownload: false, virtualPath: "/up.bin", totalBytes: 1024);
+        tel.RecordTransferCompleted("tok-log-005", isDownload: false, totalBytes: 512, succeeded: false);
+        tel.RecordAclDenied("tok-log-005", "alice", "/secret", "explicit_deny");
+        tel.RecordSessionClosed("tok-log-005", "DISCONNECT");
+        tel.RecordEngineDisconnected("engine-01");
+
+        IReadOnlyList<LiveLogEntry> logs = tel.GetLogs(0, JinraiFtpdLogLevel.Trace);
+        logs.Select(l => l.Message).Should().Contain(m => m.Contains("engine-01") && m.Contains("準備が完了しました"));
+        logs.Select(l => l.Message).Should().Contain(m => m.Contains("alice(users)") && m.Contains("がログインしました。"));
+        logs.Select(l => l.Message).Should().Contain(m => m.Contains("/up.bin") && m.Contains("転送が中断されました"));
+        logs.Select(l => l.Message).Should().Contain(m => m.Contains("/secret") && m.Contains("アクセスが拒否されました"));
+        logs.Select(l => l.Message).Should().Contain(m => m.Contains("セッションが終了しました (DISCONNECT)"));
+        logs.Select(l => l.Message).Should().Contain(m => m.Contains("engine-01") && m.Contains("が切断されました。"));
+
+        // 2) 実管理 API: 設定更新システムログのユーザー名出力・監査ログ操作者名解決・ハッシュチェーン維持・セッションユーザー名返却
+        await using var sqlite = new SqliteConnection("Data Source=:memory:");
+        await sqlite.OpenAsync();
+
+        Guid adminId = Guid.CreateVersion7();
+        Guid ftpUserId = Guid.CreateVersion7();
+        Guid unknownId = Guid.CreateVersion7();
+
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
+        builder.Services.AddJinraiFtpdManagementApi();
+
+        await using WebApplication app = builder.Build();
+        using (IServiceScope scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            await db.EnsureSqliteSchemaColumnsAsync();
+
+            db.AdminUsers.Add(new AdminUserEntity
+            {
+                Id = adminId,
+                Username = "superadmin",
+                PasswordHash = "hash",
+                Role = ManagementRbac.RoleSuperAdmin,
+                TotpEnabled = false,
+            });
+            db.FtpUsers.Add(new FtpUserEntity
+            {
+                Id = ftpUserId,
+                Username = "alice",
+                PasswordHash = "hash",
+                HomeVirtualPath = "/",
+                IsEnabled = true,
+                UserLevel = "Normal",
+            });
+            await db.SaveChangesAsync();
+
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+            await audit.RecordAsync(new AuditLogEntryInput("Admin", adminId.ToString("D"), "127.0.0.1", "ADMIN_ACTION", "sys", "Success", "{}"));
+            await audit.RecordAsync(new AuditLogEntryInput("FtpUser", ftpUserId.ToString("D"), "192.0.2.10", "FTP_LOGIN_SUCCESS", "ftp:alice", "Success", "{}"));
+            await audit.RecordAsync(new AuditLogEntryInput("Admin", unknownId.ToString("D"), "127.0.0.1", "DELETED_ADMIN_ACTION", "sys", "Success", "{}"));
+            await audit.RecordAsync(new AuditLogEntryInput("System", "system", "127.0.0.1", "SYSTEM_EVENT", "sys", "Success", "{}"));
+        }
+
+        app.UseJinraiFtpdManagementApi();
+        await app.StartAsync();
+
+        try
+        {
+            var sessions = app.Services.GetRequiredService<ManagementSessionService>();
+            var apiTelemetry = app.Services.GetRequiredService<IDashboardTelemetryService>();
+            string token = sessions.CreateSession(adminId, "superadmin", ManagementRbac.RoleSuperAdmin).Token;
+            using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            // 設定更新のシステムログに GUID ではなく 'superadmin' が出ること
+            var updateReq = new ServerSettingsUpdateRequest(
+                21, 990, 8443, 50000, 50100, false, true, 100, 10,
+                ServerName: "JinraiTest");
+            HttpResponseMessage putResp = await http.PutAsJsonAsync("/api/v1/settings", updateReq);
+            putResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            apiTelemetry.GetLogs(0, JinraiFtpdLogLevel.Trace)
+                .Select(l => l.Message)
+                .Should().Contain(m => m.Contains("管理者 'superadmin' がサーバー設定を更新しました") && !m.Contains(adminId.ToString("D")));
+
+            // 監査ログ一覧 API で GUID がユーザー名へ解決され、未解決・system は元値フォールバックすること
+            HttpResponseMessage auditResp = await http.GetAsync("/api/v1/audit-logs?page=1&pageSize=50");
+            auditResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            AuditLogPageResponse? page = await auditResp.Content.ReadFromJsonAsync<AuditLogPageResponse>();
+            page.Should().NotBeNull();
+            page!.Items.Single(i => i.Action == "ADMIN_ACTION").ActorDisplayName.Should().Be("superadmin");
+            page.Items.Single(i => i.Action == "ADMIN_ACTION").ActorId.Should().Be(adminId.ToString("D"));
+            page.Items.Single(i => i.Action == "FTP_LOGIN_SUCCESS").ActorDisplayName.Should().Be("alice");
+            page.Items.Single(i => i.Action == "DELETED_ADMIN_ACTION").ActorDisplayName.Should().Be(unknownId.ToString("D"));
+            page.Items.Single(i => i.Action == "SYSTEM_EVENT").ActorDisplayName.Should().Be("system");
+
+            // ユーザー名でのキーワード検索が動作すること
+            HttpResponseMessage kwResp = await http.GetAsync("/api/v1/audit-logs?keyword=superadmin");
+            kwResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            AuditLogPageResponse? kwPage = await kwResp.Content.ReadFromJsonAsync<AuditLogPageResponse>();
+            kwPage!.Items.Should().Contain(i => i.Action == "ADMIN_ACTION");
+            kwPage.Items.Should().Contain(i => i.Action == "SETTINGS_UPDATE");
+
+            // CSV / JSON エクスポートに操作者名が含まれること
+            HttpResponseMessage csvResp = await http.GetAsync("/api/v1/audit-logs/export?format=csv");
+            csvResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            byte[] rawCsv = await csvResp.Content.ReadAsByteArrayAsync();
+            string csvText = Encoding.UTF8.GetString(rawCsv, 3, rawCsv.Length - 3);
+            csvText.Should().Contain("日時,ID,操作者種別,操作者ID,接続元IP,アクション,対象リソース,結果,詳細JSON,直前ハッシュ,エントリハッシュ,操作者名");
+            csvText.Should().Contain("superadmin");
+            csvText.Should().Contain("alice");
+
+            HttpResponseMessage jsonResp = await http.GetAsync("/api/v1/audit-logs/export?format=json");
+            jsonResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using JsonDocument jsonDoc = JsonDocument.Parse(await jsonResp.Content.ReadAsStringAsync());
+            jsonDoc.RootElement.GetProperty("items").EnumerateArray()
+                .Single(x => x.GetProperty("action").GetString() == "FTP_LOGIN_SUCCESS")
+                .GetProperty("actorDisplayName").GetString().Should().Be("alice");
+
+            // ハッシュチェーン検証が 100% 正常通過すること
+            HttpResponseMessage verifyResp = await http.PostAsync("/api/v1/audit-logs/verify-integrity", null);
+            verifyResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            AuditIntegrityResponse? verify = await verifyResp.Content.ReadFromJsonAsync<AuditIntegrityResponse>();
+            verify.Should().NotBeNull();
+            verify!.IsValid.Should().BeTrue();
+            verify.CheckedCount.Should().BeGreaterThanOrEqualTo(6);
+
+            // アクティブセッション一覧で AdminUsername が返却されること
+            HttpResponseMessage sessResp = await http.GetAsync("/api/v1/auth/sessions");
+            sessResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            List<ActiveAdminSessionDto>? sessList = await sessResp.Content.ReadFromJsonAsync<List<ActiveAdminSessionDto>>();
+            sessList.Should().NotBeNull();
+            sessList!.Should().ContainSingle();
+            sessList[0].AdminUsername.Should().Be("superadmin");
+        }
+        finally
+        {
+            await app.StopAsync();
         }
     }
 }

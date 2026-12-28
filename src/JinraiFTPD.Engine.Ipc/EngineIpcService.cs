@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Buffers;
@@ -331,7 +331,7 @@ public sealed partial class EngineIpcService(
             string denyReason = sftpSnap.SftpRequirePublicKey
                 ? "Public key authentication is required for SFTP."
                 : "Password authentication is disabled for SFTP.";
-            telemetry?.AppendLog("WARN", $"SFTP password login denied for '{request.Username}' ({request.ClientIp}): {denyReason}");
+            telemetry?.AppendLog("WARN", $"SFTP パスワードログインを拒否しました (ユーザー={request.Username}, IP={request.ClientIp}): {denyReason}");
             if (hookDispatcher is not null)
             {
                 await hookDispatcher.DispatchPostLoginAsync(
@@ -353,7 +353,7 @@ public sealed partial class EngineIpcService(
                 string denyMessage = string.IsNullOrWhiteSpace(preLogin.Message)
                     ? "Login rejected by policy."
                     : preLogin.Message;
-                telemetry?.AppendLog("WARN", $"Login rejected by hook for '{request.Username}' ({request.ClientIp}): {denyMessage}");
+                telemetry?.AppendLog("WARN", $"フックによりログインが拒否されました (ユーザー={request.Username}, IP={request.ClientIp}): {denyMessage}");
                 return new AuthenticateResponse
                 {
                     Status = FailureStatus(
@@ -377,7 +377,7 @@ public sealed partial class EngineIpcService(
 
         if (!result.IsSuccess || result.Value is null)
         {
-            telemetry?.AppendLog("WARN", $"Login failed for '{request.Username}' ({request.ClientIp}): {result.DebugMessage}");
+            telemetry?.AppendLog("WARN", $"ログインに失敗しました (ユーザー={request.Username}, IP={request.ClientIp}): {result.DebugMessage}");
             if (hookDispatcher is not null)
             {
                 await hookDispatcher.DispatchPostLoginAsync(
@@ -1561,7 +1561,7 @@ public sealed partial class EngineIpcService(
                 telemetry?.AppendLog(
                     JinraiFtpdLogLevel.Warn,
                     "UPLOAD",
-                    $"Upload verification denied '{virtualPath}' for '{username}' ({remoteIp}): Status={verifyRes.FtpStatusCode ?? 550}, Reason={denyMessage}");
+                    $"アップロード検証により '{virtualPath}' を拒否しました (ユーザー={username}, IP={remoteIp}, Status={verifyRes.FtpStatusCode ?? 550}): {denyMessage}");
 
                 await hookDispatcher.DispatchPostUploadAsync(
                     new FtpTransferContext(

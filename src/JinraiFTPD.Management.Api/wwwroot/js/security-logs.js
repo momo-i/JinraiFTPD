@@ -3,7 +3,7 @@
  * @description 監査ログ閲覧/ページング/ハッシュ検証・自動 IP ブロック管理・ログファイルエクスポート/ダウンロード
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-29
  */
 
 let cachedAudits = [];
@@ -78,6 +78,96 @@ function prettyFormatAuditDetailJson(raw) {
 }
 
 /**
+ * [resolveAuditActorDisplay] 監査ログの解決済み操作者表示名を取得します。
+ * @param {object} item - 監査ログレコード
+ * @returns {string} 表示用操作者名（未解決時は actorId または '-'）
+ */
+function resolveAuditActorDisplay(item) {
+  if (!item) return '-';
+  const displayName = String(item.actorDisplayName || '').trim();
+  if (displayName) return displayName;
+  const rawId = String(item.actorId || '').trim();
+  return rawId || '-';
+}
+
+/**
+ * [createAuditCategoryBadgeElement] 監査ログカテゴリの色分けバッジ要素を生成します。
+ * @param {string} category - カテゴリ名
+ * @returns {HTMLSpanElement} バッジ要素
+ */
+function createAuditCategoryBadgeElement(category) {
+  const palette = {
+    AUTH: { bg: '#1e3a8a', border: '#3b82f6', color: '#bfdbfe' },
+    SETTINGS: { bg: '#3b0764', border: '#a855f7', color: '#e9d5ff' },
+    USER: { bg: '#0f766e', border: '#14b8a6', color: '#ccfbf1' },
+    VFS: { bg: '#78350f', border: '#f59e0b', color: '#fef3c7' },
+    OTHER: { bg: '#1e293b', border: '#475569', color: '#cbd5e1' }
+  };
+  const st = palette[category] || palette.OTHER;
+  const span = document.createElement('span');
+  span.style.display = 'inline-block';
+  span.style.padding = '2px 6px';
+  span.style.borderRadius = '4px';
+  span.style.fontSize = '11px';
+  span.style.fontWeight = '600';
+  span.style.background = st.bg;
+  span.style.border = `1px solid ${st.border}`;
+  span.style.color = st.color;
+  span.textContent = String(category || 'OTHER');
+  return span;
+}
+
+/**
+ * [createAuditResultBadgeElement] 監査ログ結果文字列の成功/失敗バッジ要素を生成します。
+ * @param {string} result - 結果文字列
+ * @returns {HTMLSpanElement} バッジ要素
+ */
+function createAuditResultBadgeElement(result) {
+  const r = String(result || '');
+  const upper = r.toUpperCase();
+  const isFail = upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
+  const span = document.createElement('span');
+  span.style.display = 'inline-block';
+  span.style.padding = '2px 6px';
+  span.style.borderRadius = '4px';
+  span.style.fontSize = '11px';
+  span.style.fontWeight = '600';
+  if (isFail) {
+    span.style.background = '#7f1d1d';
+    span.style.border = '1px solid #ef4444';
+    span.style.color = '#fecaca';
+  } else {
+    span.style.background = '#064e3b';
+    span.style.border = '1px solid #10b981';
+    span.style.color = '#a7f3d0';
+  }
+  span.textContent = r || 'Unknown';
+  return span;
+}
+
+/**
+ * [appendAuditMetaRow] 監査ログ詳細パネルへラベルと値要素の 1 行を追加します。
+ * @param {HTMLElement} container - 追加先の親要素
+ * @param {string} label - 項目ラベル
+ * @param {Node|string} valueNode - 値ノードまたは文字列
+ * @returns {void} なし
+ */
+function appendAuditMetaRow(container, label, valueNode) {
+  const row = document.createElement('div');
+  const lblSpan = document.createElement('span');
+  lblSpan.className = 'muted';
+  lblSpan.textContent = `${label}:`;
+  row.appendChild(lblSpan);
+  row.appendChild(document.createTextNode(' '));
+  if (typeof valueNode === 'string') {
+    row.appendChild(document.createTextNode(valueNode));
+  } else {
+    row.appendChild(valueNode);
+  }
+  container.appendChild(row);
+}
+
+/**
  * [selectAuditRecord] 指定 ID の監査ログを選択状態にし、詳細パネルを描画します。
  * @param {string} id - 監査ログレコード GUID
  * @returns {void} なし
@@ -86,25 +176,61 @@ function selectAuditRecord(id) {
   selectedAuditId = id;
   const item = cachedAudits.find(x => String(x.id) === String(id));
   const panel = document.getElementById('audit-detail-panel');
-  if (!panel) return;
+  const meta = document.getElementById('audit-detail-meta');
+  if (!panel || !meta) return;
   if (!item) {
     panel.classList.add('hidden');
     return;
   }
   panel.classList.remove('hidden');
   const cat = classifyAuditCategory(item.action);
-  document.getElementById('audit-detail-meta').innerHTML = [
-    ['レコード ID', `<code>${esc(item.id || '-')}</code>`],
-    ['発生日時', esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))],
-    ['カテゴリ', formatAuditCategoryBadgeHtml(cat)],
-    ['結果', formatAuditResultBadgeHtml(item.result)],
-    ['アクション', `<code>${esc(item.action || '-')}</code>`],
-    ['操作者', `${esc(item.actorType || '-')} / <strong>${esc(item.actorId || '-')}</strong>`],
-    ['接続元 IP', `<code>${esc(item.sourceIp || '-')}</code>`],
-    ['対象リソース', `<code>${esc(item.targetResource || '-')}</code>`],
-    ['直前ハッシュ', `<code style="word-break:break-all;">${esc(item.prevHash || '-')}</code>`],
-    ['エントリハッシュ', `<code style="word-break:break-all;">${esc(item.entryHash || '-')}</code>`]
-  ].map(([k, val]) => `<div><span class="muted">${k}:</span> ${val}</div>`).join('');
+  const actorDisplay = resolveAuditActorDisplay(item);
+  const rawActorId = String(item.actorId || '').trim();
+
+  meta.replaceChildren();
+  const idCode = document.createElement('code');
+  idCode.textContent = item.id || '-';
+  appendAuditMetaRow(meta, 'レコード ID', idCode);
+
+  appendAuditMetaRow(meta, '発生日時', formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'));
+  appendAuditMetaRow(meta, 'カテゴリ', createAuditCategoryBadgeElement(cat));
+  appendAuditMetaRow(meta, '結果', createAuditResultBadgeElement(item.result));
+
+  const actionCode = document.createElement('code');
+  actionCode.textContent = item.action || '-';
+  appendAuditMetaRow(meta, 'アクション', actionCode);
+
+  const actorWrap = document.createElement('span');
+  actorWrap.appendChild(document.createTextNode(`${item.actorType || '-'} / `));
+  const actorStrong = document.createElement('strong');
+  actorStrong.textContent = actorDisplay;
+  actorWrap.appendChild(actorStrong);
+  if (rawActorId && actorDisplay !== rawActorId) {
+    const idNote = document.createElement('span');
+    idNote.className = 'muted';
+    idNote.textContent = ` (ID: ${rawActorId})`;
+    actorWrap.appendChild(idNote);
+  }
+  appendAuditMetaRow(meta, '操作者', actorWrap);
+
+  const ipCode = document.createElement('code');
+  ipCode.textContent = item.sourceIp || '-';
+  appendAuditMetaRow(meta, '接続元 IP', ipCode);
+
+  const targetCode = document.createElement('code');
+  targetCode.textContent = item.targetResource || '-';
+  appendAuditMetaRow(meta, '対象リソース', targetCode);
+
+  const prevHashCode = document.createElement('code');
+  prevHashCode.style.wordBreak = 'break-all';
+  prevHashCode.textContent = item.prevHash || '-';
+  appendAuditMetaRow(meta, '直前ハッシュ', prevHashCode);
+
+  const entryHashCode = document.createElement('code');
+  entryHashCode.style.wordBreak = 'break-all';
+  entryHashCode.textContent = item.entryHash || '-';
+  appendAuditMetaRow(meta, 'エントリハッシュ', entryHashCode);
+
   document.getElementById('audit-detail-json').textContent = prettyFormatAuditDetailJson(item.detailJson);
   document.querySelectorAll('#audit-tbody tr').forEach(tr => {
     tr.classList.toggle('selected', tr.dataset.id === String(id));
@@ -314,27 +440,84 @@ function renderAuditsView() {
   const tbody = document.getElementById('audit-tbody');
   if (!tbody) return;
   updateAuditPaginationUi();
+  tbody.replaceChildren();
 
   if (cachedAudits.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="muted">指定された期間・条件に一致する監査ログはありません。</td></tr>';
+    const emptyTr = document.createElement('tr');
+    const emptyTd = document.createElement('td');
+    emptyTd.colSpan = 8;
+    emptyTd.className = 'muted';
+    emptyTd.textContent = '指定された期間・条件に一致する監査ログはありません。';
+    emptyTr.appendChild(emptyTd);
+    tbody.appendChild(emptyTr);
     return;
   }
 
-  tbody.innerHTML = cachedAudits.map(item => {
+  for (const item of cachedAudits) {
     const cat = classifyAuditCategory(item.action);
-    const shortHash = item.entryHash ? String(item.entryHash).slice(0, 12) + '…' : '-';
-    const selClass = selectedAuditId && String(selectedAuditId) === String(item.id) ? 'selected' : '';
-    return `<tr data-id="${esc(item.id)}" class="${selClass}" style="cursor:pointer;" onclick="selectAuditRecord(${escJsAttr(item.id)})">
-      <td data-label="日時" style="white-space:nowrap;">${esc(formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec'))}</td>
-      <td data-label="カテゴリ">${formatAuditCategoryBadgeHtml(cat)}</td>
-      <td data-label="アクション"><code>${esc(item.action || '')}</code></td>
-      <td data-label="結果">${formatAuditResultBadgeHtml(item.result)}</td>
-      <td data-label="操作者">${esc(item.actorType || '')}: <strong>${esc(item.actorId || '')}</strong></td>
-      <td data-label="接続元 IP"><code>${esc(item.sourceIp || '-')}</code></td>
-      <td data-label="対象リソース">${esc(item.targetResource || '-')}</td>
-      <td data-label="エントリハッシュ"><code title="${esc(item.entryHash || '')}">${esc(shortHash)}</code></td>
-    </tr>`;
-  }).join('');
+    const shortHash = item.entryHash ? `${String(item.entryHash).slice(0, 12)}...` : '-';
+    const actorDisplay = resolveAuditActorDisplay(item);
+    const tr = document.createElement('tr');
+    tr.dataset.id = String(item.id || '');
+    if (selectedAuditId && String(selectedAuditId) === String(item.id)) {
+      tr.classList.add('selected');
+    }
+    tr.style.cursor = 'pointer';
+    tr.addEventListener('click', () => selectAuditRecord(item.id));
+
+    const tdTime = document.createElement('td');
+    tdTime.setAttribute('data-label', '日時');
+    tdTime.style.whiteSpace = 'nowrap';
+    tdTime.textContent = formatDisplayDateTime(item.occurredAtUtc, 'datetime-sec');
+    tr.appendChild(tdTime);
+
+    const tdCat = document.createElement('td');
+    tdCat.setAttribute('data-label', 'カテゴリ');
+    tdCat.appendChild(createAuditCategoryBadgeElement(cat));
+    tr.appendChild(tdCat);
+
+    const tdAction = document.createElement('td');
+    tdAction.setAttribute('data-label', 'アクション');
+    const actionCode = document.createElement('code');
+    actionCode.textContent = item.action || '';
+    tdAction.appendChild(actionCode);
+    tr.appendChild(tdAction);
+
+    const tdResult = document.createElement('td');
+    tdResult.setAttribute('data-label', '結果');
+    tdResult.appendChild(createAuditResultBadgeElement(item.result));
+    tr.appendChild(tdResult);
+
+    const tdActor = document.createElement('td');
+    tdActor.setAttribute('data-label', '操作者');
+    tdActor.appendChild(document.createTextNode(`${item.actorType || ''}: `));
+    const actorStrong = document.createElement('strong');
+    actorStrong.textContent = actorDisplay;
+    tdActor.appendChild(actorStrong);
+    tr.appendChild(tdActor);
+
+    const tdIp = document.createElement('td');
+    tdIp.setAttribute('data-label', '接続元 IP');
+    const ipCode = document.createElement('code');
+    ipCode.textContent = item.sourceIp || '-';
+    tdIp.appendChild(ipCode);
+    tr.appendChild(tdIp);
+
+    const tdTarget = document.createElement('td');
+    tdTarget.setAttribute('data-label', '対象リソース');
+    tdTarget.textContent = item.targetResource || '-';
+    tr.appendChild(tdTarget);
+
+    const tdHash = document.createElement('td');
+    tdHash.setAttribute('data-label', 'エントリハッシュ');
+    const hashCode = document.createElement('code');
+    hashCode.title = item.entryHash || '';
+    hashCode.textContent = shortHash;
+    tdHash.appendChild(hashCode);
+    tr.appendChild(tdHash);
+
+    tbody.appendChild(tr);
+  }
 }
 
 /**

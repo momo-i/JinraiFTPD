@@ -623,8 +623,8 @@ public sealed class WebUiScriptSyntaxTests
         appJs.Should().Contain("scheduleTrafficChartRedraw");
 
         securityLogsJs.Should().Contain("data-label=\"IP アドレス\"");
-        securityLogsJs.Should().Contain("data-label=\"日時\"");
-        securityLogsJs.Should().Contain("data-label=\"エントリハッシュ\"");
+        securityLogsJs.Should().Contain("setAttribute('data-label', '日時')");
+        securityLogsJs.Should().Contain("setAttribute('data-label', 'エントリハッシュ')");
         securityLogsJs.Should().Contain("data-label=\"ファイル名\"");
         securityLogsJs.Should().Contain("data-label=\"操作\"");
     }
@@ -683,7 +683,7 @@ public sealed class WebUiScriptSyntaxTests
 
         string adminsJs = File.ReadAllText(Path.Combine(webRoot, "js", "admins.js"), Encoding.UTF8);
         adminsJs.Should().Contain("data-label=\"ロール\"");
-        adminsJs.Should().Contain("data-label=\"クライアント種別\"");
+        adminsJs.Should().Contain("setAttribute('data-label', 'クライアント種別')");
         adminsJs.Should().Contain("data-label=\"デバイス名\"");
         adminsJs.Should().Contain("admin-row-actions");
 
@@ -2328,6 +2328,62 @@ public sealed class WebUiScriptSyntaxTests
         finallyBody.Should().Contain("classList.remove('auth-initializing')");
         bootBody.Should().NotContain(".innerHTML");
         bootBody.Should().NotContain("window.confirm");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_LOGS_001_AuditActorDisplayNameAndActiveSessionsAdminColumn]
+    /// Web UI（<c>security-logs.js</c> / <c>admins.js</c> / <c>index.html</c>）および Desktop XAML において、
+    /// 監査ログ操作者名解決・アクティブセッション「管理者」列・対象関数の <c>.innerHTML</c> 不在を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_LOGS_001_AuditActorDisplayNameAndActiveSessionsAdminColumn()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string securityLogsJs = File.ReadAllText(Path.Combine(webRoot, "js", "security-logs.js"), Encoding.UTF8);
+        string adminsJs = File.ReadAllText(Path.Combine(webRoot, "js", "admins.js"), Encoding.UTF8);
+
+        if (TryRunNodeSyntaxCheck(securityLogsJs, out string? secErr))
+        {
+            secErr.Should().BeNullOrEmpty($"js/security-logs.js に構文エラーがあってはいけません: {secErr}");
+        }
+        if (TryRunNodeSyntaxCheck(adminsJs, out string? admErr))
+        {
+            admErr.Should().BeNullOrEmpty($"js/admins.js に構文エラーがあってはいけません: {admErr}");
+        }
+
+        indexHtml.Should().Contain("<th>管理者</th>");
+        indexHtml.Should().NotContain("<th>管理者 ID</th>");
+
+        securityLogsJs.Should().Contain("actorDisplayName");
+        securityLogsJs.Should().Contain("function resolveAuditActorDisplay(");
+        int selStart = securityLogsJs.IndexOf("function selectAuditRecord(", StringComparison.Ordinal);
+        int selEnd = securityLogsJs.IndexOf("let auditCurrentPage", selStart, StringComparison.Ordinal);
+        selStart.Should().BeGreaterThanOrEqualTo(0);
+        selEnd.Should().BeGreaterThan(selStart);
+        securityLogsJs[selStart..selEnd].Should().NotContain(".innerHTML");
+
+        int rndStart = securityLogsJs.IndexOf("function renderAuditsView()", StringComparison.Ordinal);
+        int rndEnd = securityLogsJs.IndexOf("async function loadAudits(", rndStart, StringComparison.Ordinal);
+        rndStart.Should().BeGreaterThanOrEqualTo(0);
+        rndEnd.Should().BeGreaterThan(rndStart);
+        securityLogsJs[rndStart..rndEnd].Should().NotContain(".innerHTML");
+
+        int sessStart = adminsJs.IndexOf("async function loadActiveSessions()", StringComparison.Ordinal);
+        int sessEnd = adminsJs.IndexOf("async function revokeSessionById(", sessStart, StringComparison.Ordinal);
+        sessStart.Should().BeGreaterThanOrEqualTo(0);
+        sessEnd.Should().BeGreaterThan(sessStart);
+        string sessBody = adminsJs[sessStart..sessEnd];
+        sessBody.Should().Contain("adminUsername");
+        sessBody.Should().Contain("setAttribute('data-label', '管理者')");
+        sessBody.Should().NotContain(".innerHTML");
+        sessBody.Should().NotContain("window.confirm");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("Text=\"管理者\"");
+        axaml.Should().NotContain("Text=\"管理者 ID\"");
+        axaml.Should().Contain("SelectedAuditLogRow.ActorDetailDisplay");
     }
 
     /// <summary>

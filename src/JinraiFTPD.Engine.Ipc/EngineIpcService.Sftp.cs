@@ -3,7 +3,7 @@
 // 機能概要   : SFTP 向け gRPC IPC RPC（公開鍵認証・Stat・RemoveDirectory・ReadAt・WriteAt）を実装する部分クラス
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Buffers;
@@ -65,7 +65,7 @@ public sealed partial class EngineIpcService
                 string denyMessage = string.IsNullOrWhiteSpace(preLogin.Message)
                     ? "Login rejected by policy."
                     : preLogin.Message;
-                telemetry?.AppendLog("WARN", $"SFTP login rejected by hook for '{request.Username}' ({request.ClientIp}): {denyMessage}");
+                telemetry?.AppendLog("WARN", $"フックにより SFTP ログインが拒否されました (ユーザー={request.Username}, IP={request.ClientIp}): {denyMessage}");
                 return new AuthenticateResponse
                 {
                     Status = FailureStatus(
@@ -89,7 +89,7 @@ public sealed partial class EngineIpcService
 
         if (!result.IsSuccess || result.Value is null)
         {
-            telemetry?.AppendLog("WARN", $"SFTP public key login failed for '{request.Username}' ({request.ClientIp}): {result.DebugMessage}");
+            telemetry?.AppendLog("WARN", $"SFTP 公開鍵ログインに失敗しました (ユーザー={request.Username}, IP={request.ClientIp}): {result.DebugMessage}");
             if (hookDispatcher is not null)
             {
                 await hookDispatcher.DispatchPostLoginAsync(

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する認証・システム・ユーザー・VFS・設定・監査ログ・モジュール DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
@@ -713,7 +713,8 @@ public sealed record DesktopActiveAdminSession(
     string RemoteIpAddress,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset LastAccessedAtUtc,
-    bool IsCurrentSession);
+    bool IsCurrentSession,
+    string? AdminUsername = null);
 
 /// <summary>
 /// 現在の管理コンソールセッションの認証状態を表すレコードです。
@@ -760,7 +761,8 @@ public sealed record DesktopAuditLog(
     string SourceIp = "",
     string DetailJson = "",
     string PrevHash = "",
-    string EntryHash = "");
+    string EntryHash = "",
+    string? ActorDisplayName = null);
 
 /// <summary>
 /// 監査ログ一覧の期間フィルタ・ページネーション付きレスポンスを表すレコードです。

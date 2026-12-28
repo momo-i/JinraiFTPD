@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSの認証・TLSネゴシエーション・セッション終了/再初期化コマンド処理を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-26
+//! 更新日     : 2026-12-29
 //! ============================================================================
 
 use tokio::io::{AsyncWriteExt, WriteHalf};
@@ -96,7 +96,7 @@ impl ControlSession {
                             "DEBUG",
                             "TLS",
                             format!(
-                                "Explicit AUTH TLS handshake succeeded for {} (kex={}, pqc={}, proto={})",
+                                "Explicit AUTH TLS ハンドシェイクが完了しました: {} (kex={}, pqc={}, proto={})",
                                 self.ctx.peer_addr,
                                 tls_info.key_exchange_algorithm,
                                 tls_info.is_post_quantum_kex,
@@ -119,7 +119,7 @@ impl ControlSession {
                             "WARN",
                             "TLS",
                             format!(
-                                "Explicit AUTH TLS handshake failed for {}: {e}",
+                                "Explicit AUTH TLS ハンドシェイクに失敗しました ({}): {e}",
                                 self.ctx.peer_addr
                             ),
                         );

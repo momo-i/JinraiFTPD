@@ -3,7 +3,7 @@
 // 機能概要   : IFtpEventHook 群を Priority 順・個別タイムアウト・例外隔離・FailOpen/FailClose 制御付きで実行するディスパッチャ
 // 作成者     : momo-i
 // 作成日     : 2026-12-16
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
@@ -363,7 +363,7 @@ public sealed class FtpEventHookDispatcher : IFtpEventHookDispatcher
         _telemetry?.AppendLog(
             hook.FailurePolicy == HookFailurePolicy.FailClose ? JinraiFtpdLogLevel.Error : JinraiFtpdLogLevel.Warn,
             "HOOK",
-            $"FTP hook '{hook.HookId}' {reason} at {stage} (Policy={policyText}, Resource={targetResource}): {ex.Message}");
+            $"FTP フック '{hook.HookId}' の実行中に{(isTimeout ? "タイムアウト" : "例外")}が発生しました (Stage={stage}, Policy={policyText}, Resource={targetResource}): {ex.Message}");
 
         if (_scopeFactory is null)
         {
@@ -423,7 +423,7 @@ public sealed class FtpEventHookDispatcher : IFtpEventHookDispatcher
         _telemetry?.AppendLog(
             JinraiFtpdLogLevel.Warn,
             "HOOK",
-            $"FTP hook '{hook.HookId}' denied {stage} on {targetResource} (Status={statusCode}, User={actorId}, IP={sourceIp}): {reason}");
+            $"FTP フック '{hook.HookId}' が {stage} を拒否しました (Resource={targetResource}, Status={statusCode}, User={actorId}, IP={sourceIp}): {reason}");
 
         if (_scopeFactory is null)
         {

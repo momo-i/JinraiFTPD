@@ -3,7 +3,7 @@
 // 機能概要   : 監査ログ検索・期間フィルタ・ページング・ハッシュチェーン整合性検証・表示整形ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -41,7 +41,8 @@ public sealed partial class MainWindowViewModel
         string EntryHash,
         string PrevHash,
         string DetailJsonPretty,
-        DesktopAuditLog Raw);
+        DesktopAuditLog Raw,
+        string ActorDetailDisplay = "");
 
 
     [ObservableProperty]
@@ -522,11 +523,19 @@ public sealed partial class MainWindowViewModel
 
             string resBg = isFail ? "#7F1D1D" : "#064E3B";
             string resFg = isFail ? "#FECACA" : "#A7F3D0";
-            string actor = string.IsNullOrWhiteSpace(item.ActorId)
+            string actorDisplayName = !string.IsNullOrWhiteSpace(item.ActorDisplayName)
+                ? item.ActorDisplayName
+                : (item.ActorId ?? string.Empty);
+            string actor = string.IsNullOrWhiteSpace(actorDisplayName)
                 ? item.ActorType
-                : $"{item.ActorType}: {item.ActorId}";
+                : $"{item.ActorType}: {actorDisplayName}";
+            string actorDetail = !string.IsNullOrWhiteSpace(item.ActorId)
+                && !string.IsNullOrWhiteSpace(actorDisplayName)
+                && !string.Equals(actorDisplayName, item.ActorId, StringComparison.OrdinalIgnoreCase)
+                ? $"{actor} (ID: {item.ActorId})"
+                : actor;
             string shortHash = !string.IsNullOrEmpty(item.EntryHash) && item.EntryHash.Length > 12
-                ? $"{item.EntryHash[..12]}…"
+                ? $"{item.EntryHash[..12]}..."
                 : (string.IsNullOrEmpty(item.EntryHash) ? "-" : item.EntryHash);
 
             AuditLogRows.Add(new DesktopAuditLogRow(
@@ -547,7 +556,8 @@ public sealed partial class MainWindowViewModel
                 item.EntryHash,
                 item.PrevHash,
                 PrettyFormatAuditJson(item.DetailJson),
-                item));
+                item,
+                actorDetail));
         }
 
         IsAuditLogEmpty = AuditLogs.Count == 0;

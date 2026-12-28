@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -3812,6 +3812,82 @@ public sealed class DesktopViewModelTests
 
         vm.SelectedDashboardTreeNode = clientNodes.Single(n => n.SessionToken == "tok-ftp-plain");
         vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "鍵交換アルゴリズム" && r.SettingValue == "-" && !r.IsPostQuantumBadge);
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_LOGS_001_AuditActorDisplayNameAndActiveSessionUsername]
+    /// Desktop の監査ログ一覧・詳細パネルで操作者表示名（解決済みユーザー名・詳細時の ID 補足・未解決フォールバック）と、
+    /// アクティブセッション一覧の <c>AdminUsername</c> 表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_LOGS_001_AuditActorDisplayNameAndActiveSessionUsername()
+    {
+        Guid adminId = Guid.CreateVersion7();
+        Guid deletedAdminId = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/audit-logs")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopAuditLogPage(
+                    Items:
+                    [
+                        new DesktopAuditLog(
+                            Guid.CreateVersion7(), now, "Admin", "SETTINGS_UPDATE", "ftp.settings", "Success",
+                            ActorId: adminId.ToString("D"), SourceIp: "127.0.0.1", DetailJson: "{}",
+                            PrevHash: "0", EntryHash: "abcdef1234567890", ActorDisplayName: "superadmin"),
+                        new DesktopAuditLog(
+                            Guid.CreateVersion7(), now.AddSeconds(-1), "Admin", "OLD_ACTION", "sys", "Success",
+                            ActorId: deletedAdminId.ToString("D"), SourceIp: "127.0.0.1", DetailJson: "{}",
+                            PrevHash: "1", EntryHash: "1234567890abcdef", ActorDisplayName: deletedAdminId.ToString("D")),
+                        new DesktopAuditLog(
+                            Guid.CreateVersion7(), now.AddSeconds(-2), "System", "BOOT", "sys", "Success",
+                            ActorId: "system", SourceIp: "127.0.0.1", DetailJson: "{}",
+                            PrevHash: "2", EntryHash: "2234567890abcdef", ActorDisplayName: null),
+                    ],
+                    TotalCount: 3,
+                    Page: 1,
+                    PageSize: 50,
+                    TotalPages: 1,
+                    HasPreviousPage: false,
+                    HasNextPage: false));
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/auth/sessions")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopActiveAdminSession(
+                        "sess-abcd1234", adminId, "fallback-name", "SuperAdmin", "WebUI",
+                        "127.0.0.1", now.AddMinutes(-5), now, true, AdminUsername: "superadmin"),
+                });
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("superadmin", "SuperAdmin");
+
+        await vm.LoadAuditLogsCommand.ExecuteAsync(null);
+        vm.AuditLogRows.Should().HaveCount(3);
+        vm.AuditLogRows[0].ActorDisplay.Should().Be("Admin: superadmin");
+        vm.AuditLogRows[0].ActorDetailDisplay.Should().Be($"Admin: superadmin (ID: {adminId:D})");
+        vm.AuditLogRows[1].ActorDisplay.Should().Be($"Admin: {deletedAdminId:D}");
+        vm.AuditLogRows[1].ActorDetailDisplay.Should().Be($"Admin: {deletedAdminId:D}");
+        vm.AuditLogRows[2].ActorDisplay.Should().Be("System: system");
+        vm.AuditLogRows[2].ActorDetailDisplay.Should().Be("System: system");
+
+        await vm.LoadActiveSessionsCommand.ExecuteAsync(null);
+        vm.ActiveSessionRows.Should().ContainSingle();
+        vm.ActiveSessionRows[0].Username.Should().Be("superadmin");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPS制御ストリーム・セッション状態・メインコマンドループおよび応答送信を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-27
+//! 更新日     : 2026-12-29
 //! ============================================================================
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -242,7 +242,7 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     "DEBUG",
                     "TLS",
                     format!(
-                        "Implicit TLS handshake succeeded for {} (kex={}, pqc={}, proto={})",
+                        "Implicit TLS ハンドシェイクが完了しました: {} (kex={}, pqc={}, proto={})",
                         ctx.peer_addr,
                         initial_tls_info.key_exchange_algorithm,
                         initial_tls_info.is_post_quantum_kex,
@@ -258,7 +258,7 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     &ctx.ipc.engine_id,
                     "WARN",
                     "TLS",
-                    format!("Implicit TLS handshake failed for {}: {e}", ctx.peer_addr),
+                    format!("Implicit TLS ハンドシェイクに失敗しました ({}): {e}", ctx.peer_addr),
                 );
                 ctx.metrics
                     .active_connections

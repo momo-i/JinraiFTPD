@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSサーバーの公開型定義・リスナー起動・接続受付およびサブモジュール統合を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-27
+//! 更新日     : 2026-12-29
 //! ============================================================================
 
 mod auth;
@@ -277,7 +277,7 @@ impl FtpServer {
                         &self.config.engine_id,
                         "FATAL",
                         "LISTENER",
-                        format!("Failed to bind FTP/FTPS control listener on {addr}: {e}"),
+                        format!("FTP/FTPS 制御チャネルリスナーのバインドに失敗しました ({addr}): {e}"),
                     );
                     return Err(ServerError::Bind(e.to_string()));
                 }

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リソースエンドポイントの登録エントリポイントと共通ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
@@ -89,6 +89,20 @@ public static partial class ManagementResourceEndpoints
     /// </remarks>
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+
+    /// <summary>
+    /// [GetActorDisplayName] システムログ表示用に現在の管理ユーザー名を取得します。
+    /// </summary>
+    /// <param name="http">クレームを参照する <see cref="HttpContext"/>。</param>
+    /// <returns><see cref="ClaimTypes.Name"/> が非空であればユーザー名、欠落時は <see cref="GetActorId(HttpContext)"/> の値。</returns>
+    /// <remarks>
+    /// 注意点：監査ログ DB 原本およびハッシュチェーン計算には引き続き <see cref="GetActorId(HttpContext)"/> を使用します。
+    /// </remarks>
+    private static string GetActorDisplayName(HttpContext http)
+    {
+        string? name = http.User.FindFirstValue(ClaimTypes.Name);
+        return string.IsNullOrWhiteSpace(name) ? GetActorId(http) : name.Trim();
+    }
 
     /// <summary>
     /// [NotifyClusterChangeOnMutationFilterAsync] 同期対象リソースの変更系管理 API 成功時にクラスタ分散通知ワーカーへ変更を通知します。

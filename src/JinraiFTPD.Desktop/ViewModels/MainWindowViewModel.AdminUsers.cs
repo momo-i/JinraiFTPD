@@ -3,7 +3,7 @@
 // 機能概要   : 管理者アカウント作成/パスワード変更/削除/ロック解除・アクティブ管理セッション制御ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -519,10 +519,11 @@ public sealed partial class MainWindowViewModel
             string clientDisplay = string.Equals(s.ClientType, "Desktop", StringComparison.OrdinalIgnoreCase)
                 ? "Desktop"
                 : "Web UI";
+            string displayName = !string.IsNullOrWhiteSpace(s.AdminUsername) ? s.AdminUsername : s.Username;
             ActiveSessionRows.Add(new DesktopActiveSessionRow(
                 s.SessionId,
                 s.AdminUserId,
-                s.Username,
+                displayName,
                 s.Role,
                 s.ClientType,
                 clientDisplay,
