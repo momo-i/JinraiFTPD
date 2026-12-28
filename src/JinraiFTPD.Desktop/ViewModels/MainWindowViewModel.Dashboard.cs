@@ -720,7 +720,7 @@ public sealed partial class MainWindowViewModel
 
         if (_selectedClientToken is not null)
         {
-            DesktopDashboardSessionDetail? c = _lastDashboardSnapshot.Clients.FirstOrDefault(x => x.SessionToken == _selectedClientToken);
+            DesktopDashboardSessionDetail? c = (_lastDashboardSnapshot.Clients ?? []).FirstOrDefault(x => x.SessionToken == _selectedClientToken);
             if (c is not null)
             {
                 DashboardInspectorTitle = SelectedClientCount >= 2
@@ -751,7 +751,7 @@ public sealed partial class MainWindowViewModel
             }
         }
 
-        DesktopDashboardServerInfo s = _lastDashboardSnapshot.Server;
+        if (_lastDashboardSnapshot.Server is not { } s) return;
         DashboardInspectorTitle = $"サーバー詳細ステータス: [{s.ServerName}] FTP";
         DashboardInspectorRows.Add(new("アドレス", s.Address));
         DashboardInspectorRows.Add(new("LAN IP", s.LanIps));

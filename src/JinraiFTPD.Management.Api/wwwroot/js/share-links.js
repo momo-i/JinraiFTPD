@@ -115,6 +115,8 @@
     const writable = canManageShareLinks();
     const disabledBanner = byId('share-links-disabled-banner');
     if (disabledBanner) disabledBanner.classList.toggle('hidden', !!shareLinkDefaults.enabled);
+    const adminHint = byId('share-links-disabled-admin-hint');
+    if (adminHint) adminHint.classList.toggle('hidden', currentRole === 'SuperAdmin');
     const readonlyBanner = byId('share-links-readonly-banner');
     if (readonlyBanner) readonlyBanner.classList.toggle('hidden', writable);
     const createBtn = byId('btn-share-links-create');
@@ -902,6 +904,11 @@
 
     byId('btn-share-links-reload')?.addEventListener('click', () => void loadShareLinksScreen());
     byId('btn-share-links-create')?.addEventListener('click', () => void openShareCreateModal());
+    byId('btn-share-goto-settings-sec11')?.addEventListener('click', () => {
+      if (typeof jumpToSettingsSection === 'function') {
+        jumpToSettingsSection('scr040-sec-11');
+      }
+    });
     byId('share-links-status-filter')?.addEventListener('change', () => renderShareLinksTable());
     byId('btn-share-links-confirm-cancel')?.addEventListener('click', () => hideInlineConfirm());
     byId('btn-share-links-confirm-ok')?.addEventListener('click', () => {

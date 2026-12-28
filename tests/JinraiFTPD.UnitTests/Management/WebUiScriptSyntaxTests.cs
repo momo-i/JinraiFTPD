@@ -1760,8 +1760,8 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("AddDetailUserSshKeyCommand");
         axaml.Should().Contain("ConfirmDeleteDetailUserSshKeyCommand");
 
-        // SCR-040 セクション 1〜10 別 OK / キャンセルボタン・インラインフィードバック・インライン属性禁止
-        for (int sec = 1; sec <= 10; sec++)
+        // SCR-040 セクション 1〜11 別 OK / キャンセルボタン・インラインフィードバック・インライン属性禁止
+        for (int sec = 1; sec <= 11; sec++)
         {
             string secId = $"scr040-sec-{sec}";
             html.Should().Contain($"data-settings-section=\"{secId}\"");
@@ -1931,6 +1931,11 @@ public sealed class WebUiScriptSyntaxTests
         // Web DOM IDs
         string[] requiredWebIds =
         [
+            "nav-scr040-sec-11",
+            "scr040-sec-11",
+            "scr040-sec-11-error",
+            "scr040-sec-11-feedback",
+            "btn-share-goto-settings-sec11",
             "s-share-enabled",
             "s-share-base-url",
             "s-share-default-expiry",
@@ -1961,9 +1966,42 @@ public sealed class WebUiScriptSyntaxTests
         }
         shareHtml.Should().Contain("id=\"share-dl-file-list\"");
 
+        // セクション 11 独立移設・セクション 8 からの除去・インライン属性禁止・導線結線検証
+        indexHtml.Should().NotContain("id=\"scr040-share-links-block\"");
+        indexHtml.Should().Contain("data-scr040-section=\"scr040-sec-11\">11. セキュア共有リンク設定</button>");
+        indexHtml.Should().Contain(">11. セキュア共有リンク設定</h3>");
+        indexHtml.Should().Contain("サーバー設定 (11. セキュア共有リンク設定) を開く");
+        Regex.IsMatch(indexHtml, @"<button[^>]*id=""nav-scr040-sec-11""[^>]*\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("nav-scr040-sec-11 にはインライン onclick を付与してはいけません");
+        Regex.IsMatch(indexHtml, @"<button[^>]*id=""btn-share-goto-settings-sec11""[^>]*\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("btn-share-goto-settings-sec11 にはインライン onclick を付与してはいけません");
+        int sec8Start = indexHtml.IndexOf("id=\"scr040-sec-8\"", StringComparison.Ordinal);
+        int sec9Start = indexHtml.IndexOf("id=\"scr040-sec-9\"", StringComparison.Ordinal);
+        sec8Start.Should().BeGreaterThan(0);
+        sec9Start.Should().BeGreaterThan(sec8Start);
+        indexHtml[sec8Start..sec9Start].Should().NotContain("s-share-enabled", "セクション 8 からセキュア共有リンク設定が分離されている必要があります");
+        int sec11Start = indexHtml.IndexOf("id=\"scr040-sec-11\"", StringComparison.Ordinal);
+        int footerStart = indexHtml.IndexOf("class=\"action-bar scr040-footer-bar\"", StringComparison.Ordinal);
+        sec11Start.Should().BeGreaterThan(0);
+        footerStart.Should().BeGreaterThan(sec11Start);
+        string sec11Markup = indexHtml[sec11Start..footerStart];
+        sec11Markup.Should().Contain("s-share-enabled");
+        Regex.IsMatch(sec11Markup, @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("セクション 11 にはインライン onclick / style を記述してはいけません");
+        string settingsJs = File.ReadAllText(Path.Combine(webRoot, "js", "settings.js"), Encoding.UTF8);
+        settingsJs.Should().Contain("scr040-sec-(?:1[01]|[1-9])");
+        settingsJs.Should().Contain("nav-scr040-sec-11");
+        shareLinksJs.Should().Contain("btn-share-goto-settings-sec11");
+        shareLinksJs.Should().Contain("jumpToSettingsSection('scr040-sec-11')");
+
         // Desktop AXAML Bindings
         string[] requiredAxamlBindings =
         [
+            "x:Name=\"Scr040Sec11\"",
+            "11. セキュア共有リンク設定",
+            "HasSec11Feedback",
+            "CommandParameter=\"sec11\"",
+            "OpenShareLinkSettingsSectionCommand",
             "SettingShareLinksEnabled",
             "SettingShareLinkPublicBaseUrl",
             "SettingShareLinkDefaultExpiryHours",

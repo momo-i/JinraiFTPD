@@ -2812,31 +2812,6 @@
                   </StackPanel>
                 </Border>
               </Grid>
-              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
-                <StackPanel Spacing="8">
-                  <TextBlock Text="セキュア共有リンク設定" FontWeight="SemiBold" Foreground="#7DD3FC" />
-                  <TextBlock Text="外部利用者へ時限 URL を発行してダウンロード・アップロードを行う機能です。有効化する場合は HTTPS 公開 URL と適切な有効期限・利用回数制限を設定してください。" Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" />
-                  <CheckBox Content="セキュア共有リンクを有効にする" IsChecked="{Binding SettingShareLinksEnabled}" />
-                  <Grid ColumnDefinitions="2*,*,*,*" ColumnSpacing="10">
-                    <StackPanel Grid.Column="0" Spacing="3">
-                      <TextBlock Text="公開ベース URL (任意・HTTPS のみ)" FontSize="12" />
-                      <TextBox Watermark="https://files.example.com:8443" Text="{Binding SettingShareLinkPublicBaseUrl}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="3">
-                      <TextBlock Text="既定の有効期限 (時間)" FontSize="12" />
-                      <NumericUpDown Minimum="1" Maximum="8760" Value="{Binding SettingShareLinkDefaultExpiryHours}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="3">
-                      <TextBlock Text="最大有効期限 (日)" FontSize="12" />
-                      <NumericUpDown Minimum="1" Maximum="365" Value="{Binding SettingShareLinkMaxExpiryDays}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="3" Spacing="3">
-                      <TextBlock Text="既定の最大アップロードサイズ (MB)" FontSize="12" />
-                      <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingShareLinkDefaultMaxUploadSizeMb}" />
-                    </StackPanel>
-                  </Grid>
-                </StackPanel>
-              </Border>
               <Separator Margin="0,6,0,0" />
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec8" IsEnabled="{Binding CanReloadServerSettings}" />
@@ -3053,6 +3028,42 @@
                 <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec10" IsEnabled="{Binding CanSaveServerSettings}" />
               </StackPanel>
               <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec10Feedback}">
+                <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション11: セキュア共有リンク設定 -->
+          <Border x:Name="Scr040Sec11" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="11. セキュア共有リンク設定" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="外部利用者へ時限 URL を発行してダウンロード・アップロードを行う機能です。有効化する場合は HTTPS 公開 URL と適切な有効期限・利用回数制限を設定してください。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+              <CheckBox Content="セキュア共有リンクを有効にする" IsChecked="{Binding SettingShareLinksEnabled}" />
+              <Grid ColumnDefinitions="2*,*,*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <TextBlock Text="公開ベース URL (任意・HTTPS のみ)" FontSize="12" />
+                  <TextBox Watermark="https://files.example.com:8443" Text="{Binding SettingShareLinkPublicBaseUrl}" />
+                  <TextBlock Text="空欄時は管理画面へのアクセス元 URL を使用します。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="既定の有効期限 (時間)" FontSize="12" />
+                  <NumericUpDown Minimum="1" Maximum="8760" Value="{Binding SettingShareLinkDefaultExpiryHours}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="3">
+                  <TextBlock Text="最大有効期限 (日)" FontSize="12" />
+                  <NumericUpDown Minimum="1" Maximum="365" Value="{Binding SettingShareLinkMaxExpiryDays}" />
+                </StackPanel>
+                <StackPanel Grid.Column="3" Spacing="3">
+                  <TextBlock Text="既定の最大アップロードサイズ (MB)" FontSize="12" />
+                  <NumericUpDown Minimum="1" Maximum="10240" Value="{Binding SettingShareLinkDefaultMaxUploadSizeMb}" />
+                </StackPanel>
+              </Grid>
+              <Separator Margin="0,6,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="キャンセル (再読み込み)" Command="{Binding ReloadServerSettingsCommand}" CommandParameter="sec11" IsEnabled="{Binding CanReloadServerSettings}" />
+                <Button Content="OK (保存して即時適用)" Classes="accent" Command="{Binding SaveServerSettingsCommand}" CommandParameter="sec11" IsEnabled="{Binding CanSaveServerSettings}" />
+              </StackPanel>
+              <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec11Feedback}">
                 <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
               </Border>
             </StackPanel>
@@ -6097,7 +6108,13 @@
           </DockPanel>
 
           <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding ShowShareLinksDisabledBanner}">
-            <TextBlock Text="現在、セキュア共有リンク機能はサーバー設定で無効になっています。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="現在、セキュア共有リンク機能はサーバー設定で無効になっています。" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="有効化は最高管理者 (SuperAdmin) のみ設定できます。" Foreground="#FEF3C7" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding ShowShareLinksDisabledNonAdminHint}" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="サーバー設定 (11. セキュア共有リンク設定) を開く" Command="{Binding OpenShareLinkSettingsSectionCommand}" VerticalAlignment="Center" />
+            </Grid>
           </Border>
           <Border Background="#0F172A" BorderBrush="#475569" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding ShowShareLinksReadOnlyNotice}">
             <TextBlock Text="監査閲覧者ロールのため、共有リンクの作成・失効・削除はできません。閲覧とアクセス履歴の確認のみ可能です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />

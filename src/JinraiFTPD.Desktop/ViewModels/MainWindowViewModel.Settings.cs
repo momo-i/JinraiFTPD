@@ -186,6 +186,7 @@ public sealed partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(HasSec8Feedback))]
     [NotifyPropertyChangedFor(nameof(HasSec9Feedback))]
     [NotifyPropertyChangedFor(nameof(HasSec10Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec11Feedback))]
     [NotifyPropertyChangedFor(nameof(HasFooterSettingsFeedback))]
     private string? _activeSettingsFeedbackSection;
 
@@ -200,6 +201,7 @@ public sealed partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(HasSec8Feedback))]
     [NotifyPropertyChangedFor(nameof(HasSec9Feedback))]
     [NotifyPropertyChangedFor(nameof(HasSec10Feedback))]
+    [NotifyPropertyChangedFor(nameof(HasSec11Feedback))]
     [NotifyPropertyChangedFor(nameof(HasFooterSettingsFeedback))]
     private string _settingsFeedbackMessage = string.Empty;
 
@@ -219,6 +221,7 @@ public sealed partial class MainWindowViewModel
     public bool HasSec8Feedback => IsSectionFeedbackVisible("sec8");
     public bool HasSec9Feedback => IsSectionFeedbackVisible("sec9");
     public bool HasSec10Feedback => IsSectionFeedbackVisible("sec10");
+    public bool HasSec11Feedback => IsSectionFeedbackVisible("sec11");
     public bool HasFooterSettingsFeedback =>
         string.IsNullOrEmpty(ActiveSettingsFeedbackSection) && !string.IsNullOrWhiteSpace(SettingsFeedbackMessage);
 
@@ -228,7 +231,7 @@ public sealed partial class MainWindowViewModel
 
     private static readonly HashSet<string> ValidSettingsSectionKeys = new(StringComparer.Ordinal)
     {
-        "sec1", "sec2", "sec3", "sec4", "sec5", "sec6", "sec7", "sec8", "sec9", "sec10",
+        "sec1", "sec2", "sec3", "sec4", "sec5", "sec6", "sec7", "sec8", "sec9", "sec10", "sec11",
     };
 
     private bool IsSectionFeedbackVisible(string key) =>
@@ -491,7 +494,7 @@ public sealed partial class MainWindowViewModel
     /// <summary>
     /// [ReloadServerSettingsAsync] 指定セクションの操作としてサーバー設定全体を再読み込みし、直下へフィードバックを表示します。
     /// </summary>
-    /// <param name="sectionKey">操作元セクション識別子（<c>sec1</c>〜<c>sec10</c>、省略時はフッター表示）。</param>
+    /// <param name="sectionKey">操作元セクション識別子（<c>sec1</c>〜<c>sec11</c>、省略時はフッター表示）。</param>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     [RelayCommand]
@@ -662,7 +665,7 @@ public sealed partial class MainWindowViewModel
     /// <summary>
     /// [SaveServerSettingsAsync] 指定セクションの操作として画面全体のサーバー設定を保存し、直下へフィードバックを表示します。
     /// </summary>
-    /// <param name="sectionKey">操作元セクション識別子（<c>sec1</c>〜<c>sec10</c>、省略時はフッター表示）。</param>
+    /// <param name="sectionKey">操作元セクション識別子（<c>sec1</c>〜<c>sec11</c>、省略時はフッター表示）。</param>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>非同期処理を表すタスク。</returns>
     [RelayCommand]

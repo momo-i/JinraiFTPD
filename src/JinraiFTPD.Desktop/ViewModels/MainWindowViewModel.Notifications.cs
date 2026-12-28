@@ -68,6 +68,7 @@ public sealed partial class MainWindowViewModel
         new("scr040-sec-8", "8. イベント通知(Webhook / メール)"),
         new("scr040-sec-9", "9. 自動 IP ブロック"),
         new("scr040-sec-10", "10. ログローテーション設定"),
+        new("scr040-sec-11", "11. セキュア共有リンク設定"),
     ];
 
     public ObservableCollection<NotificationSelectChoice> WebhookTypeOptions { get; } =

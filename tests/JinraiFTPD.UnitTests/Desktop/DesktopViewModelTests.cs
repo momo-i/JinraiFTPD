@@ -3097,6 +3097,10 @@ public sealed class DesktopViewModelTests
             {
                 return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
             }
+            if (req.Method == HttpMethod.Get && (path == "/api/v1/sftp/host-keys" || path == "/api/v1/security/ip-blocks"))
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
             if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
             {
                 return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
@@ -3152,7 +3156,7 @@ public sealed class DesktopViewModelTests
                 isDeleted = true;
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
-            return JsonResponse(HttpStatusCode.OK, new { });
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
 
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
@@ -3176,7 +3180,18 @@ public sealed class DesktopViewModelTests
         vm.SettingShareLinkDefaultExpiryHours = 24;
         vm.SettingShareLinkMaxExpiryDays = 7;
         vm.SettingShareLinkDefaultMaxUploadSizeMb = 500;
-        await vm.SaveServerSettingsCommand.ExecuteAsync("sec8");
+        vm.SettingsSectionItems.Should().Contain(i => i.SectionId == "scr040-sec-11" && i.Title == "11. セキュア共有リンク設定");
+        await vm.SaveServerSettingsCommand.ExecuteAsync("sec11");
+        vm.HasSec11Feedback.Should().BeTrue();
+        vm.HasSec8Feedback.Should().BeFalse();
+
+        // 共有リンク画面ショートカットから SCR-040 セクション 11 へ直接遷移
+        string? scrolledSection = null;
+        vm.ScrollToSettingsSection = id => scrolledSection = id;
+        vm.OpenShareLinkSettingsSectionCommand.Execute(null);
+        vm.ActiveScreenId.Should().Be("SCR-040");
+        vm.ActiveSettingsSectionId.Should().Be("scr040-sec-11");
+        scrolledSection.Should().Be("scr040-sec-11");
 
         capturedSettingsPut.Should().NotBeNull();
         capturedSettingsPut.Should().Contain("\"shareLinksEnabled\":true");

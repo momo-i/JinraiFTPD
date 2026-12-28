@@ -84,6 +84,7 @@
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-8" onclick="jumpToSettingsSection('scr040-sec-8')">8. イベント通知(Webhook / メール)</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-9" onclick="jumpToSettingsSection('scr040-sec-9')">9. 自動 IP ブロック</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-10" onclick="jumpToSettingsSection('scr040-sec-10')">10. ログローテーション設定</button>
+          <button id="nav-scr040-sec-11" type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-11">11. セキュア共有リンク設定</button>
         </div>
       </div>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">TLS証明書管理</button>
@@ -1856,36 +1857,6 @@
               <div id="s-notify-mail-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
             </div>
           </div>
-          <div id="scr040-share-links-block" class="share-settings-subblock">
-            <h4 class="share-settings-heading">セキュア共有リンク設定</h4>
-            <p class="muted share-settings-note">外部利用者へ時限 URL を発行してダウンロード・アップロードを行う機能です。有効化する場合は HTTPS 公開 URL と適切な有効期限・利用回数制限を設定してください。</p>
-            <div class="share-settings-check-row">
-              <label class="share-settings-check-label">
-                <input type="checkbox" id="s-share-enabled" /> セキュア共有リンクを有効にする
-              </label>
-            </div>
-            <div class="grid-2 share-settings-grid">
-              <div>
-                <label class="share-settings-field-label" for="s-share-base-url">公開ベース URL (任意・HTTPS のみ)</label>
-                <input id="s-share-base-url" type="text" placeholder="https://files.example.com:8443" class="share-settings-input" />
-                <div class="muted share-settings-hint">空欄時は管理画面へのアクセス元 URL を使用します。</div>
-              </div>
-              <div class="share-settings-num-grid">
-                <div>
-                  <label class="share-settings-field-label" for="s-share-default-expiry">既定の有効期限 (時間)</label>
-                  <input id="s-share-default-expiry" type="number" min="1" max="8760" value="72" class="share-settings-input" />
-                </div>
-                <div>
-                  <label class="share-settings-field-label" for="s-share-max-expiry-days">最大有効期限 (日)</label>
-                  <input id="s-share-max-expiry-days" type="number" min="1" max="365" value="30" class="share-settings-input" />
-                </div>
-                <div>
-                  <label class="share-settings-field-label" for="s-share-default-max-upload-mb">既定の最大アップロードサイズ (MB)</label>
-                  <input id="s-share-default-max-upload-mb" type="number" min="1" max="10240" value="100" class="share-settings-input" />
-                </div>
-              </div>
-            </div>
-          </div>
           <div class="section-actions" data-settings-section="scr040-sec-8">
             <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-8">キャンセル (再読み込み)</button>
             <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-8">OK (保存して即時適用)</button>
@@ -2019,6 +1990,42 @@
           </div>
           <div id="scr040-sec-10-error" class="danger-box section-feedback-error hidden" role="alert"></div>
           <div id="scr040-sec-10-feedback" class="section-feedback-ok hidden" role="status"></div>
+        </div>
+        <div id="scr040-sec-11" class="card scr040-section scr040-section-surface">
+          <h3 class="scr040-section-title">11. セキュア共有リンク設定</h3>
+          <p class="muted share-settings-note">外部利用者へ時限 URL を発行してダウンロード・アップロードを行う機能です。有効化する場合は HTTPS 公開 URL と適切な有効期限・利用回数制限を設定してください。</p>
+          <div class="share-settings-check-row">
+            <label class="share-settings-check-label">
+              <input type="checkbox" id="s-share-enabled" /> セキュア共有リンクを有効にする
+            </label>
+          </div>
+          <div class="grid-2 share-settings-grid">
+            <div>
+              <label class="share-settings-field-label" for="s-share-base-url">公開ベース URL (任意・HTTPS のみ)</label>
+              <input id="s-share-base-url" type="text" placeholder="https://files.example.com:8443" class="share-settings-input" />
+              <div class="muted share-settings-hint">空欄時は管理画面へのアクセス元 URL を使用します。</div>
+            </div>
+            <div class="share-settings-num-grid">
+              <div>
+                <label class="share-settings-field-label" for="s-share-default-expiry">既定の有効期限 (時間)</label>
+                <input id="s-share-default-expiry" type="number" min="1" max="8760" value="72" class="share-settings-input" />
+              </div>
+              <div>
+                <label class="share-settings-field-label" for="s-share-max-expiry-days">最大有効期限 (日)</label>
+                <input id="s-share-max-expiry-days" type="number" min="1" max="365" value="30" class="share-settings-input" />
+              </div>
+              <div>
+                <label class="share-settings-field-label" for="s-share-default-max-upload-mb">既定の最大アップロードサイズ (MB)</label>
+                <input id="s-share-default-max-upload-mb" type="number" min="1" max="10240" value="100" class="share-settings-input" />
+              </div>
+            </div>
+          </div>
+          <div class="section-actions" data-settings-section="scr040-sec-11">
+            <button type="button" class="small" data-settings-action="reload" data-settings-section="scr040-sec-11">キャンセル (再読み込み)</button>
+            <button type="button" class="primary" data-settings-action="save" data-settings-section="scr040-sec-11">OK (保存して即時適用)</button>
+          </div>
+          <div id="scr040-sec-11-error" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="scr040-sec-11-feedback" class="section-feedback-ok hidden" role="status"></div>
         </div>
         <div class="action-bar scr040-footer-bar">
           <span id="settings-gen-badge" class="muted">ConfigGeneration: -</span>
@@ -3107,8 +3114,12 @@
             <button id="btn-share-links-create" type="button" class="primary">新規作成</button>
           </div>
         </div>
-        <div id="share-links-disabled-banner" class="share-banner share-banner-warn hidden" role="status">
-          現在、セキュア共有リンク機能はサーバー設定で無効になっています。
+        <div id="share-links-disabled-banner" class="share-banner share-banner-warn share-disabled-banner-row hidden" role="status">
+          <div class="share-disabled-banner-text">
+            <span>現在、セキュア共有リンク機能はサーバー設定で無効になっています。</span>
+            <span id="share-links-disabled-admin-hint" class="share-disabled-banner-note hidden">有効化は最高管理者 (SuperAdmin) のみ設定できます。</span>
+          </div>
+          <button id="btn-share-goto-settings-sec11" type="button" class="small">サーバー設定 (11. セキュア共有リンク設定) を開く</button>
         </div>
         <div id="share-links-readonly-banner" class="share-banner share-banner-muted hidden" role="status">
           監査閲覧者ロールのため、共有リンクの作成・失効・削除はできません。閲覧とアクセス履歴の確認のみ可能です。

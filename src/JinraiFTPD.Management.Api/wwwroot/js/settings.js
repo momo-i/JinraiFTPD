@@ -62,7 +62,7 @@ function showSettingsSectionFeedback(sectionId, message, isError) {
   clearAllSettingsFeedback();
   const text = String(message || '').trim();
   if (!text) return;
-  const safeId = sectionId && /^scr040-sec-(?:10|[1-9])$/.test(sectionId) ? sectionId : null;
+  const safeId = sectionId && /^scr040-sec-(?:1[01]|[1-9])$/.test(sectionId) ? sectionId : null;
   if (!safeId) {
     if (isError) renderInlineErrorBox('settings-error-box', [text]);
     else renderInlineFeedbackBox('settings-feedback-box', text);
@@ -91,10 +91,18 @@ function showSettingsSectionErrors(sectionId, errors) {
 }
 
 /**
- * [initSettingsSectionActions] SCR-040 セクション 1〜10 の OK / キャンセルボタンへ addEventListener でイベントを一括結線します。
+ * [initSettingsSectionActions] SCR-040 セクション 1〜11 の OK / キャンセルボタンおよびセクション 11 ナビ項目へ addEventListener でイベントを一括結線します。
  * @returns {void} なし
  */
 function initSettingsSectionActions() {
+  const navSec11 = document.getElementById('nav-scr040-sec-11');
+  if (navSec11) {
+    navSec11.addEventListener('click', () => {
+      if (typeof jumpToSettingsSection === 'function') {
+        jumpToSettingsSection('scr040-sec-11');
+      }
+    });
+  }
   const root = getSettingsScreenRoot();
   if (!root) return;
   root.querySelectorAll('button[data-settings-action]').forEach(btn => {

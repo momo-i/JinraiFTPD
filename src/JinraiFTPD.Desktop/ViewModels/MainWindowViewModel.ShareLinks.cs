@@ -88,8 +88,16 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowShareLinksDisabledBanner))]
+    [NotifyPropertyChangedFor(nameof(ShowShareLinksDisabledNonAdminHint))]
     private bool _shareLinksFeatureEnabled;
     public bool ShowShareLinksDisabledBanner => !ShareLinksFeatureEnabled;
+    public bool ShowShareLinksDisabledNonAdminHint => !ShareLinksFeatureEnabled && !CanAdminister;
+
+    /// <summary>
+    /// [OpenShareLinkSettingsSection] 共有リンク画面からサーバー設定「11. セキュア共有リンク設定」へ直接移動します。
+    /// </summary>
+    [RelayCommand]
+    public void OpenShareLinkSettingsSection() => JumpToSettingsSection("scr040-sec-11");
 
     public IReadOnlyList<NotificationSelectChoice> ShareLinkStatusFilterOptions { get; } =
     [

@@ -162,6 +162,7 @@ public sealed partial class MainWindow : Window
         "scr040-sec-8" => Scr040Sec8,
         "scr040-sec-9" => Scr040Sec9,
         "scr040-sec-10" => Scr040Sec10,
+        "scr040-sec-11" => Scr040Sec11,
         _ => null,
     };
 
@@ -237,6 +238,7 @@ public sealed partial class MainWindow : Window
             ("scr040-sec-8", Scr040Sec8),
             ("scr040-sec-9", Scr040Sec9),
             ("scr040-sec-10", Scr040Sec10),
+            ("scr040-sec-11", Scr040Sec11),
         ];
 
         string currentId = "scr040-sec-1";
