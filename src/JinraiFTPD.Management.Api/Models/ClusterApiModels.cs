@@ -24,7 +24,15 @@ public sealed record ClusterStatusResponse(
     int TotalPeerCount,
     int EnabledPeerCount,
     int HealthyPeerCount,
-    int ErrorPeerCount);
+    int ErrorPeerCount,
+    IReadOnlyList<ClusterLocalPathMapping>? LocalPathMappings = null,
+    bool AutoCreateMissingVfsSubdirectories = false,
+    IReadOnlyList<ClusterMissingVfsPathInfo>? MissingLocalVfsPaths = null,
+    int MissingLocalVfsPathCount = 0,
+    string ManagementCertSha256 = "",
+    string? ManagementCertSubject = null,
+    DateTimeOffset? ManagementCertNotAfterUtc = null,
+    bool ManagementCertIsSelfSigned = false);
 
 /// <summary>[ClusterConfigUpdateRequest] 自ノードのクラスタ構成更新リクエスト DTO。</summary>
 public sealed record ClusterConfigUpdateRequest(
@@ -32,7 +40,9 @@ public sealed record ClusterConfigUpdateRequest(
     string? ClusterNodeName,
     int ClusterSyncIntervalSeconds,
     bool ClusterPushNotificationsEnabled,
-    ClusterSyncScope? ClusterSyncScope);
+    ClusterSyncScope? ClusterSyncScope,
+    IReadOnlyList<ClusterLocalPathMapping>? LocalPathMappings = null,
+    bool? AutoCreateMissingVfsSubdirectories = null);
 
 /// <summary>[ClusterPeerDto] 管理 API 返却用ピア情報 DTO (暗号化共有シークレット・平文シークレットは含めません)。</summary>
 public sealed record ClusterPeerDto(
@@ -91,7 +101,8 @@ public sealed record ClusterPeerTestResponse(
     string? RemoteRole = null,
     string? RemoteVersion = null,
     long? RemoteRevision = null,
-    long LatencyMs = 0);
+    long LatencyMs = 0,
+    ClusterSyncScope? RemoteSyncScope = null);
 
 /// <summary>[ClusterSyncTriggerResponse] 手動同期または分散 Push 通知の実行結果 DTO。</summary>
 public sealed record ClusterSyncTriggerResponse(
@@ -142,7 +153,8 @@ public sealed record ClusterHeartbeatPayload(
     string Version,
     long Revision,
     string? SnapshotHash,
-    DateTimeOffset TimestampUtc);
+    DateTimeOffset TimestampUtc,
+    ClusterSyncScope? SyncScope = null);
 
 /// <summary>[ClusterNotifyPayload] Primary → Replica の暗号化分散通知ペイロード DTO。</summary>
 public sealed record ClusterNotifyPayload(
@@ -157,5 +169,6 @@ public sealed record ClusterSnapshotApiResponse(
     bool UpToDate,
     long Revision,
     string? SnapshotHash,
-    ClusterEncryptedEnvelope? Envelope = null);
+    ClusterEncryptedEnvelope? Envelope = null,
+    ClusterSyncScope? SyncScope = null);
 

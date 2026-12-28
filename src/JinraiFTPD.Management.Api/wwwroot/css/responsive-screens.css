@@ -762,5 +762,9 @@
     flex-direction: column;
     align-items: stretch;
   }
+
+  .cluster-map-grid {
+    grid-template-columns: 1fr;
+  }
 }
 

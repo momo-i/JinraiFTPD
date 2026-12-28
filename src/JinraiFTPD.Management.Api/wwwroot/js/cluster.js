@@ -211,6 +211,9 @@
    * @returns {void} なし
    */
   function applyRbacState() {
+    const selectedRole = String(byId('cluster-role-select')?.value || clusterStatusCache?.clusterRole || 'standalone').toLowerCase();
+    const isReplica = selectedRole === 'replica';
+    const isStandalone = selectedRole === 'standalone';
     const canManage = canManageCluster();
     const readonlyNotice = byId('cluster-readonly-notice');
     if (readonlyNotice) readonlyNotice.classList.toggle('hidden', canManage);
@@ -221,12 +224,6 @@
       'cluster-node-name-input',
       'cluster-sync-interval-input',
       'cluster-push-enabled-input',
-      'cluster-scope-settings',
-      'cluster-scope-users',
-      'cluster-scope-vfs',
-      'cluster-scope-certs',
-      'cluster-scope-ipblocks',
-      'cluster-scope-sharelinks',
       'btn-cluster-save-config',
       'btn-cluster-peer-add'
     ];
@@ -234,6 +231,30 @@
       const el = byId(id);
       if (el) el.disabled = !canManage || clusterConfigBusy;
     });
+
+    const scopeIds = [
+      'cluster-scope-settings',
+      'cluster-scope-users',
+      'cluster-scope-vfs',
+      'cluster-scope-certs',
+      'cluster-scope-ipblocks',
+      'cluster-scope-sharelinks'
+    ];
+    scopeIds.forEach(id => {
+      const el = byId(id);
+      if (el) el.disabled = !canManage || clusterConfigBusy || isReplica;
+    });
+
+    const replicaNote = byId('cluster-scope-replica-note');
+    if (replicaNote) replicaNote.classList.toggle('hidden', !isReplica);
+    const standaloneNote = byId('cluster-scope-standalone-note');
+    if (standaloneNote) standaloneNote.classList.toggle('hidden', !isStandalone);
+
+    const mapSection = byId('cluster-path-mappings-section');
+    if (mapSection) mapSection.classList.toggle('hidden', !isReplica);
+    if (window.ClusterPathUi) {
+      window.ClusterPathUi.setCanManage(canManage && !clusterConfigBusy);
+    }
 
     const syncBtn = byId('btn-cluster-manual-sync');
     const syncHint = byId('cluster-standalone-hint');
@@ -277,6 +298,22 @@
     const copyIdBtn = byId('btn-cluster-copy-node-id');
     if (copyIdBtn) copyIdBtn.disabled = !(status && status.clusterNodeId);
 
+    const certSha = String(status?.managementCertSha256 || '').trim();
+    const certShaEl = byId('cluster-self-cert-sha256');
+    if (certShaEl) certShaEl.textContent = certSha || '(未取得)';
+    const copyCertBtn = byId('btn-cluster-copy-cert-sha256');
+    if (copyCertBtn) copyCertBtn.disabled = !certSha;
+    const certMetaEl = byId('cluster-self-cert-meta');
+    if (certMetaEl) {
+      if (certSha) {
+        const expText = status?.managementCertNotAfterUtc ? formatDateTime(status.managementCertNotAfterUtc) : '-';
+        const selfText = status?.managementCertIsSelfSigned ? '自己署名証明書' : 'CA 署名証明書';
+        certMetaEl.textContent = `${selfText} / 有効期限: ${expText}`;
+      } else {
+        certMetaEl.textContent = '管理 Web UI の HTTPS 証明書が未ロードです。';
+      }
+    }
+
     const revEl = byId('cluster-self-revision');
     if (revEl) revEl.textContent = String(status?.syncRevision ?? 0);
     const lastSyncEl = byId('cluster-self-last-sync');
@@ -309,6 +346,13 @@
     setChk('cluster-scope-certs', scope.syncCertificatesAndHostKeys);
     setChk('cluster-scope-ipblocks', scope.syncIpBlocks);
     setChk('cluster-scope-sharelinks', scope.syncShareLinks);
+
+    const autoCreateChk = byId('cluster-auto-create-vfs-input');
+    if (autoCreateChk) autoCreateChk.checked = !!status?.autoCreateMissingVfsSubdirectories;
+    if (window.ClusterPathUi) {
+      window.ClusterPathUi.setMappings(status?.localPathMappings || [], canManageCluster());
+      window.ClusterPathUi.renderMissingPaths(status?.missingLocalVfsPaths || []);
+    }
 
     applyRbacState();
     renderDashboardClusterCard(status);
@@ -346,9 +390,17 @@
     }
 
     const errLink = byId('btn-dash-goto-cluster');
+    const missingCount = Number(status.missingLocalVfsPathCount ?? 0);
     if (errLink) {
-      errLink.textContent = errorCount > 0 ? 'クラスタ / 同期を確認 (エラーあり)' : 'クラスタ / 同期を開く';
-      errLink.classList.toggle('danger', errorCount > 0);
+      const hasAlert = errorCount > 0 || missingCount > 0;
+      errLink.textContent = hasAlert ? 'クラスタ / 同期を確認 (警告あり)' : 'クラスタ / 同期を開く';
+      errLink.classList.toggle('danger', hasAlert);
+    }
+
+    const missingEl = byId('dash-cluster-missing-vfs-text');
+    if (missingEl) {
+      missingEl.textContent = missingCount > 0 ? `存在しないローカル VFS パスが ${missingCount} 件あります。` : '';
+      missingEl.classList.toggle('hidden', missingCount <= 0);
     }
   }
 
@@ -550,7 +602,9 @@
           syncCertificatesAndHostKeys: !!byId('cluster-scope-certs')?.checked,
           syncIpBlocks: !!byId('cluster-scope-ipblocks')?.checked,
           syncShareLinks: !!byId('cluster-scope-sharelinks')?.checked
-        }
+        },
+        localPathMappings: window.ClusterPathUi ? window.ClusterPathUi.getMappings() : [],
+        autoCreateMissingVfsSubdirectories: !!byId('cluster-auto-create-vfs-input')?.checked
       };
 
       const res = await api('/api/v1/cluster/config', 'PUT', body);
@@ -827,6 +881,18 @@
       copyIdBtn.addEventListener('click', () => {
         void copyTextSafely(clusterStatusCache?.clusterNodeId || '', '自ノード ID をクリップボードへコピーしました。');
       });
+    }
+
+    const copyCertBtn = byId('btn-cluster-copy-cert-sha256');
+    if (copyCertBtn) {
+      copyCertBtn.addEventListener('click', () => {
+        void copyTextSafely(clusterStatusCache?.managementCertSha256 || '', '管理 Web UI 証明書 SHA-256 をクリップボードへコピーしました。');
+      });
+    }
+
+    const roleSelect = byId('cluster-role-select');
+    if (roleSelect) {
+      roleSelect.addEventListener('change', applyRbacState);
     }
 
     const saveCfgBtn = byId('btn-cluster-save-config');

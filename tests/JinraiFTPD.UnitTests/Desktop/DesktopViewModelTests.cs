@@ -3548,6 +3548,120 @@ public sealed class DesktopViewModelTests
         vm.ShowClusterReadOnlyNotice.Should().BeTrue();
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_CLUSTER_002_ReplicaScopeReadOnly_PathMappings_MissingWarning_And_SelfCertCopy]
+    /// レプリカ時の同期カテゴリ編集不可化、物理パス置換マップ追加/削除/保存、欠損警告表示、自ノード証明書 SHA-256 コピーおよび RBAC を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_CLUSTER_002_ReplicaScopeReadOnly_PathMappings_MissingWarning_And_SelfCertCopy()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string certSha = new('A', 64);
+        string? copied = null;
+        string? capturedConfigPut = null;
+        string role = "replica";
+        var savedMappings = new List<DesktopClusterLocalPathMapping> { new(@"D:\ftp", @"C:\Replica\ftp", "初期") };
+        bool autoCreate = false;
+
+        DesktopClusterStatus BuildStatus() => new(
+            ClusterRole: role,
+            ClusterNodeId: "rep-01",
+            ClusterNodeName: "replica-node",
+            ClusterSyncIntervalSeconds: 300,
+            ClusterPushNotificationsEnabled: true,
+            ClusterSyncScope: new DesktopClusterSyncScope(true, true, false, true, true, false),
+            SyncRevision: 3,
+            LastSnapshotHash: "h3",
+            LastSyncedAtUtc: now,
+            TotalPeerCount: 1,
+            EnabledPeerCount: 1,
+            HealthyPeerCount: 1,
+            ErrorPeerCount: 0,
+            LocalPathMappings: savedMappings,
+            AutoCreateMissingVfsSubdirectories: autoCreate,
+            MissingLocalVfsPaths: [new DesktopClusterMissingVfsPathInfo("/team", @"E:\team", @"E:\team", "ドライブまたはベースフォルダが存在しません。")],
+            MissingLocalVfsPathCount: 1,
+            ManagementCertSha256: certSha,
+            ManagementCertSubject: "CN=JinraiFTPD Management",
+            ManagementCertNotAfterUtc: now.AddYears(1),
+            ManagementCertIsSelfSigned: true);
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/cluster/status")
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildStatus());
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/cluster/config")
+            {
+                capturedConfigPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                DesktopClusterConfigUpdateRequest? parsed = System.Text.Json.JsonSerializer.Deserialize<DesktopClusterConfigUpdateRequest>(
+                    capturedConfigPut,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (parsed?.LocalPathMappings is not null)
+                {
+                    savedMappings = parsed.LocalPathMappings.ToList();
+                }
+                autoCreate = parsed?.AutoCreateMissingVfsSubdirectories ?? autoCreate;
+                return JsonResponse(HttpStatusCode.OK, BuildStatus());
+            }
+            if (req.Method == HttpMethod.Get && (path == "/api/v1/cluster/peers" || path == "/api/v1/cluster/logs"))
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+            CopyToClipboardAsync = text => { copied = text; return Task.CompletedTask; },
+        };
+
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        await vm.LoadClusterScreenCommand.ExecuteAsync(null);
+
+        // 自ノード証明書 SHA-256 表示 & コピー
+        vm.ClusterSelfCertSha256.Should().Be(certSha);
+        vm.HasClusterSelfCertSha256.Should().BeTrue();
+        await vm.CopyClusterSelfCertSha256Command.ExecuteAsync(null);
+        copied.Should().Be(certSha);
+
+        // レプリカ時は同期カテゴリ編集不可 & パス置換セクション表示
+        vm.IsClusterRoleReplicaSelected.Should().BeTrue();
+        vm.CanEditClusterSyncScope.Should().BeFalse();
+        vm.ShowClusterPathMappingsSection.Should().BeTrue();
+
+        // 欠損警告が SCR-047 およびダッシュボードに反映
+        vm.HasClusterMissingVfsPaths.Should().BeTrue();
+        vm.ClusterMissingVfsPathRows.Should().ContainSingle();
+        vm.ShowDashboardClusterMissingVfsWarning.Should().BeTrue();
+        vm.DashboardClusterMissingVfsText.Should().Contain("1 件");
+
+        // パス置換マップ追加・保存
+        vm.ClusterPathMappingRows.Should().ContainSingle();
+        vm.ClusterMapSourceInput = @"E:\team";
+        vm.ClusterMapTargetInput = @"C:\Replica\team";
+        vm.ClusterMapNoteInput = "チーム用";
+        vm.AddClusterPathMappingCommand.Execute(null);
+        vm.ClusterPathMappingRows.Should().HaveCount(2);
+        vm.ClusterAutoCreateMissingVfsSubdirectoriesInput = true;
+        await vm.SaveClusterConfigCommand.ExecuteAsync(null);
+
+        capturedConfigPut.Should().NotBeNull();
+        capturedConfigPut.Should().Contain("localPathMappings");
+        capturedConfigPut.Should().Contain("autoCreateMissingVfsSubdirectories");
+
+        // Operator は追加・削除不可
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.AddClusterPathMappingCommand.Execute(null);
+        vm.RemoveClusterPathMappingCommand.Execute(vm.ClusterPathMappingRows[0]);
+        vm.ClusterPathMappingRows.Should().HaveCount(2);
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

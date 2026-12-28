@@ -1080,6 +1080,19 @@ public sealed record DesktopClusterSyncScope(
     bool SyncIpBlocks = true,
     bool SyncShareLinks = true);
 
+/// <summary>レプリカ用ローカル VFS 物理パス置換マップ 1 件分の DTO です。</summary>
+public sealed record DesktopClusterLocalPathMapping(
+    string SourcePrefix,
+    string TargetPrefix,
+    string? Note = null);
+
+/// <summary>欠損ローカル VFS パス情報 DTO です。</summary>
+public sealed record DesktopClusterMissingVfsPathInfo(
+    string VirtualPath,
+    string OriginalPhysicalPath,
+    string ResolvedPhysicalPath,
+    string Reason);
+
 /// <summary>自ノードのクラスタ稼働状態・構成サマリー DTO です。</summary>
 public sealed record DesktopClusterStatus(
     string ClusterRole,
@@ -1094,7 +1107,15 @@ public sealed record DesktopClusterStatus(
     int TotalPeerCount,
     int EnabledPeerCount,
     int HealthyPeerCount,
-    int ErrorPeerCount);
+    int ErrorPeerCount,
+    IReadOnlyList<DesktopClusterLocalPathMapping>? LocalPathMappings = null,
+    bool AutoCreateMissingVfsSubdirectories = false,
+    IReadOnlyList<DesktopClusterMissingVfsPathInfo>? MissingLocalVfsPaths = null,
+    int MissingLocalVfsPathCount = 0,
+    string ManagementCertSha256 = "",
+    string? ManagementCertSubject = null,
+    DateTimeOffset? ManagementCertNotAfterUtc = null,
+    bool ManagementCertIsSelfSigned = false);
 
 /// <summary>自ノードのクラスタ構成更新リクエスト DTO です。</summary>
 public sealed record DesktopClusterConfigUpdateRequest(
@@ -1102,7 +1123,9 @@ public sealed record DesktopClusterConfigUpdateRequest(
     string? ClusterNodeName,
     int ClusterSyncIntervalSeconds,
     bool ClusterPushNotificationsEnabled,
-    DesktopClusterSyncScope? ClusterSyncScope);
+    DesktopClusterSyncScope? ClusterSyncScope,
+    IReadOnlyList<DesktopClusterLocalPathMapping>? LocalPathMappings = null,
+    bool? AutoCreateMissingVfsSubdirectories = null);
 
 /// <summary>クラスタピア情報 DTO です（秘密値は含まれません）。</summary>
 public sealed record DesktopClusterPeer(
@@ -1161,7 +1184,8 @@ public sealed record DesktopClusterPeerTestResponse(
     string? RemoteRole = null,
     string? RemoteVersion = null,
     long? RemoteRevision = null,
-    long LatencyMs = 0);
+    long LatencyMs = 0,
+    DesktopClusterSyncScope? RemoteSyncScope = null);
 
 /// <summary>クラスタ手動同期 / 分散通知応答 DTO です。</summary>
 public sealed record DesktopClusterSyncTriggerResponse(

@@ -734,6 +734,9 @@
                   <TextBlock Text="{Binding DashboardClusterRoleLabel}" Foreground="#7DD3FC" FontSize="11.5" FontWeight="SemiBold" />
                 </Border>
                 <TextBlock Text="{Binding DashboardClusterSummaryText}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Border Background="#78350F" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center" IsVisible="{Binding ShowDashboardClusterMissingVfsWarning}">
+                  <TextBlock Text="{Binding DashboardClusterMissingVfsText}" Foreground="#FDE68A" FontSize="11" FontWeight="SemiBold" />
+                </Border>
               </StackPanel>
               <Button Grid.Column="1" Content="{Binding DashboardClusterActionText}" Command="{Binding NavigateToClusterScreenCommand}" VerticalAlignment="Center" />
             </Grid>
@@ -6374,6 +6377,25 @@
             <TextBlock Text="{Binding ClusterFeedbackMessage}" Foreground="#A7F3D0" FontSize="12" TextWrapping="Wrap" />
           </Border>
 
+          <!-- 欠損ローカル VFS パス警告 -->
+          <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding HasClusterMissingVfsPaths}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding ClusterMissingVfsSummaryText}" Foreground="#FDE68A" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding ClusterMissingVfsPathRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DesktopClusterMissingVfsPathRow">
+                    <Border Background="#0F172A" BorderBrush="#B45309" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,4">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding MappingSummary}" FontFamily="Consolas, Courier New, monospace" Foreground="#F8FAFC" FontSize="11.5" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Reason}" Foreground="#FEF3C7" FontSize="11" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
           <!-- 1 回限り表示の共有シークレット -->
           <Border Background="#172554" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="8" Padding="12" IsVisible="{Binding HasOneTimeClusterSecret}">
             <StackPanel Spacing="8">
@@ -6410,6 +6432,18 @@
                 <TextBlock Text="{Binding ClusterSelfPeerSummary, StringFormat=ピア: {0}}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,0,4" />
               </WrapPanel>
 
+              <Border Background="#111827" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="管理 Web UI 証明書 SHA-256" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="SHA-256 をコピー" Command="{Binding CopyClusterSelfCertSha256Command}" IsEnabled="{Binding HasClusterSelfCertSha256}" Padding="8,2" FontSize="11" />
+                  </Grid>
+                  <TextBlock Text="{Binding ClusterSelfCertSha256Display}" FontFamily="Consolas, Courier New, monospace" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ClusterSelfCertMetaText}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock Text="相手ノードのピア登録画面の証明書ピン欄へそのまま貼り付けできます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
               <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
                 <StackPanel Grid.Column="0" Spacing="4">
                   <TextBlock Text="クラスタ役割" Foreground="#CBD5E1" FontSize="12" />
@@ -6441,14 +6475,63 @@
               <StackPanel Spacing="6">
                 <TextBlock Text="同期対象カテゴリ" Foreground="#CBD5E1" FontSize="12" FontWeight="SemiBold" />
                 <WrapPanel Orientation="Horizontal">
-                  <CheckBox Content="サーバー設定" IsChecked="{Binding ClusterScopeSettings}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
-                  <CheckBox Content="ユーザー / グループ" IsChecked="{Binding ClusterScopeUsers}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
-                  <CheckBox Content="VFS マウント / ACL" IsChecked="{Binding ClusterScopeVfs}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
-                  <CheckBox Content="TLS 証明書 / SSH ホスト鍵" IsChecked="{Binding ClusterScopeCerts}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
-                  <CheckBox Content="IP ブロック" IsChecked="{Binding ClusterScopeIpBlocks}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
-                  <CheckBox Content="共有リンク" IsChecked="{Binding ClusterScopeShareLinks}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                  <CheckBox Content="サーバー設定" IsChecked="{Binding ClusterScopeSettings}" IsEnabled="{Binding CanEditClusterSyncScope}" Margin="0,0,16,4" />
+                  <CheckBox Content="ユーザー / グループ" IsChecked="{Binding ClusterScopeUsers}" IsEnabled="{Binding CanEditClusterSyncScope}" Margin="0,0,16,4" />
+                  <CheckBox Content="VFS マウント / ACL" IsChecked="{Binding ClusterScopeVfs}" IsEnabled="{Binding CanEditClusterSyncScope}" Margin="0,0,16,4" />
+                  <CheckBox Content="TLS 証明書 / SSH ホスト鍵" IsChecked="{Binding ClusterScopeCerts}" IsEnabled="{Binding CanEditClusterSyncScope}" Margin="0,0,16,4" />
+                  <CheckBox Content="IP ブロック" IsChecked="{Binding ClusterScopeIpBlocks}" IsEnabled="{Binding CanEditClusterSyncScope}" Margin="0,0,16,4" />
+                  <CheckBox Content="共有リンク" IsChecked="{Binding ClusterScopeShareLinks}" IsEnabled="{Binding CanEditClusterSyncScope}" Margin="0,0,16,4" />
                 </WrapPanel>
+                <TextBlock Text="レプリカモードでは同期対象カテゴリはプライマリ側の設定に従います。同期または疎通確認時に自動反映されます。" Foreground="#FDE68A" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding IsClusterRoleReplicaSelected}" />
               </StackPanel>
+
+              <!-- レプリカ用 VFS 物理パス置換マップ -->
+              <Border Background="#111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding ShowClusterPathMappingsSection}">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="レプリカ用 VFS 物理パス置換マップ" Foreground="#CBD5E1" FontSize="12.5" FontWeight="SemiBold" />
+                  <TextBlock Text="DB 上の原本パスを保持したまま、このレプリカでのローカル VFS 解決時のみ最長プレフィックス一致で透過置換します。最大 64 件まで登録できます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="8,5" IsVisible="{Binding HasClusterMapError}">
+                    <TextBlock Text="{Binding ClusterMapErrorMessage}" Foreground="#FECACA" FontSize="11.5" TextWrapping="Wrap" />
+                  </Border>
+                  <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="置換元プレフィックス" Foreground="#94A3B8" FontSize="11" />
+                      <TextBox Text="{Binding ClusterMapSourceInput}" Watermark="例: D:\ftp" FontFamily="Consolas, Courier New, monospace" IsEnabled="{Binding CanManageCluster}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock Text="置換先プレフィックス" Foreground="#94A3B8" FontSize="11" />
+                      <TextBox Text="{Binding ClusterMapTargetInput}" Watermark="例: C:\JinraiData\ftp" FontFamily="Consolas, Courier New, monospace" IsEnabled="{Binding CanManageCluster}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="2">
+                      <TextBlock Text="メモ (任意)" Foreground="#94A3B8" FontSize="11" />
+                      <TextBox Text="{Binding ClusterMapNoteInput}" Watermark="例: レプリカ D ドライブ不在対応" IsEnabled="{Binding CanManageCluster}" />
+                    </StackPanel>
+                    <Button Grid.Column="3" Content="追加" Command="{Binding AddClusterPathMappingCommand}" IsEnabled="{Binding CanManageCluster}" VerticalAlignment="Bottom" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding ClusterPathMappingRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DesktopClusterPathMappingRow">
+                        <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,4">
+                          <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding SourcePrefix}" FontFamily="Consolas, Courier New, monospace" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Grid.Column="1" Text="{Binding TargetPrefix}" FontFamily="Consolas, Courier New, monospace" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Grid.Column="2" Text="{Binding NoteDisplay}" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Grid.Column="3" Content="削除" Background="#7F1D1D" Foreground="#FECACA" Padding="8,2" FontSize="11"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanManageCluster}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveClusterPathMappingCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="物理パス置換ルールは登録されていません。" Foreground="#94A3B8" FontSize="11.5" IsVisible="{Binding IsClusterPathMappingsEmpty}" />
+                  <CheckBox Content="ルートが存在する場合に未作成のローカル VFS サブフォルダを自動作成する"
+                            IsChecked="{Binding ClusterAutoCreateMissingVfsSubdirectoriesInput}"
+                            IsEnabled="{Binding CanManageCluster}" />
+                  <TextBlock Text="ドライブや置換先ベースフォルダが実在し、OS システム領域外である場合のみサブフォルダを安全に自動作成します。既定はオフです。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
 
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="設定を保存" Classes="accent" Command="{Binding SaveClusterConfigCommand}" IsEnabled="{Binding CanManageCluster}" />
@@ -6512,8 +6595,9 @@
                     </StackPanel>
                   </Grid>
                   <StackPanel Spacing="4">
-                    <TextBlock Text="証明書ピンニング SHA-256 (任意)" Foreground="#CBD5E1" FontSize="12" />
-                    <TextBox Text="{Binding ClusterPeerPinInput}" Watermark="64 桁の 16 進文字列 (自己署名証明書時に推奨)" FontFamily="Consolas, Courier New, monospace" />
+                    <TextBlock Text="証明書 SHA-256 フィンガープリント (任意)" Foreground="#CBD5E1" FontSize="12" />
+                    <TextBox Text="{Binding ClusterPeerPinInput}" Watermark="64 桁の 16 進文字列 (コロン区切り可)" FontFamily="Consolas, Courier New, monospace" />
+                    <TextBlock Text="相手ノードの管理 Web UI ポート (既定 8443) が提示する証明書の SHA-256 を指定します。FTPS 用証明書ではありません。自己署名証明書や社内 CA 証明書を利用する場合は必須です。相手ノードの「クラスタ / 同期」画面からコピーできます。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                   </StackPanel>
                   <StackPanel Spacing="4">
                     <TextBlock Text="共有シークレット (任意)" Foreground="#CBD5E1" FontSize="12" />

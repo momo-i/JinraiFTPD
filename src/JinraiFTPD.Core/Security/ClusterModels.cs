@@ -116,6 +116,43 @@ public sealed record ClusterSyncScope(
     bool SyncShareLinks = true);
 
 /// <summary>
+/// [ClusterLocalPathMapping] レプリカ側でローカル VFS マウントの物理パスを透過置換する 1 件のプレフィックス対応表です。
+/// </summary>
+/// <param name="SourcePrefix">プライマリ側由来の元プレフィックス (例: <c>D:\ftp</c>)。</param>
+/// <param name="TargetPrefix">自ノード上の置換先プレフィックス (例: <c>C:\JinraiData\ftp</c> または <c>/srv/ftp</c>)。</param>
+/// <param name="Note">運用メモ (任意・最大 200 文字)。</param>
+public sealed record ClusterLocalPathMapping(
+    string SourcePrefix,
+    string TargetPrefix,
+    string? Note = null);
+
+/// <summary>
+/// [ClusterMissingVfsPathInfo] 同期後またはマップ変更後の検査で欠損が確認されたローカル VFS マウント情報です。
+/// </summary>
+/// <param name="VirtualPath">マウントの仮想パス。</param>
+/// <param name="OriginalPhysicalPath">DB に保存されているプライマリ由来の原本物理パス。</param>
+/// <param name="ResolvedPhysicalPath">物理パス置換マップ適用後の実効物理パス。</param>
+/// <param name="Reason">欠損理由の日本語説明。</param>
+public sealed record ClusterMissingVfsPathInfo(
+    string VirtualPath,
+    string OriginalPhysicalPath,
+    string ResolvedPhysicalPath,
+    string Reason);
+
+/// <summary>
+/// [ILocalVfsPathResolver] ローカル VFS マウントの物理パスを自ノード固有の置換マップに従って透過解決する契約です。
+/// </summary>
+public interface ILocalVfsPathResolver
+{
+    /// <summary>
+    /// [ResolvePhysicalPath] DB 上のローカル物理パスを実行ノード上の実効物理パスへ変換します。
+    /// </summary>
+    /// <param name="configuredPhysicalPath">DB に保存されている原本物理パス。</param>
+    /// <returns>レプリカかつ一致ルールがある場合は置換後パス、それ以外は元のパス。</returns>
+    string ResolvePhysicalPath(string configuredPhysicalPath);
+}
+
+/// <summary>
 /// [ClusterNodeConfiguration] 自ノード固有のクラスタ構成設定です (ノード間同期スナップショットからは常に除外されます)。
 /// </summary>
 /// <param name="ClusterRole">自ノードの役割 (<c>standalone</c> / <c>primary</c> / <c>replica</c>)。</param>
@@ -124,18 +161,25 @@ public sealed record ClusterSyncScope(
 /// <param name="ClusterSyncIntervalSeconds">Replica の定期フォールバック同期間隔 (秒: 30 〜 86400)。</param>
 /// <param name="ClusterPushNotificationsEnabled">Primary 変更時の暗号化 Push 通知を有効化するか。</param>
 /// <param name="ClusterSyncScope">同期対象カテゴリフラグ。</param>
+/// <param name="LocalPathMappings">レプリカ固有のローカル VFS 物理パス置換マップ (最大 64 件)。</param>
+/// <param name="AutoCreateMissingVfsSubdirectories">ルートが存在する場合に未作成のローカル VFS サブフォルダを自動作成するか (既定無効)。</param>
 public sealed record ClusterNodeConfiguration(
     string ClusterRole = ClusterRoles.Standalone,
     string ClusterNodeId = "",
     string ClusterNodeName = "",
     int ClusterSyncIntervalSeconds = 300,
     bool ClusterPushNotificationsEnabled = true,
-    ClusterSyncScope? ClusterSyncScope = null)
+    ClusterSyncScope? ClusterSyncScope = null,
+    IReadOnlyList<ClusterLocalPathMapping>? LocalPathMappings = null,
+    bool AutoCreateMissingVfsSubdirectories = false)
 {
     public const int MinSyncIntervalSeconds = 30;
     public const int MaxSyncIntervalSeconds = 86400;
     public const int DefaultSyncIntervalSeconds = 300;
     public const int MaxNodeNameLength = 128;
+    public const int MaxLocalPathMappings = 64;
+    public const int MaxLocalPathPrefixLength = 512;
+    public const int MaxLocalPathMappingNoteLength = 200;
 
     /// <summary>
     /// [EffectiveScope] null の場合に既定値で補完した <see cref="Security.ClusterSyncScope"/> を返します。
@@ -143,7 +187,12 @@ public sealed record ClusterNodeConfiguration(
     public ClusterSyncScope EffectiveScope => ClusterSyncScope ?? new ClusterSyncScope();
 
     /// <summary>
-    /// [Normalize] 役割・間隔・ノード名を安全な範囲へ正規化します。
+    /// [EffectiveLocalPathMappings] null の場合に空リストへ補完した物理パス置換マップを返します。
+    /// </summary>
+    public IReadOnlyList<ClusterLocalPathMapping> EffectiveLocalPathMappings => LocalPathMappings ?? [];
+
+    /// <summary>
+    /// [Normalize] 役割・間隔・ノード名・パス置換マップを安全な範囲へ正規化します。
     /// </summary>
     public ClusterNodeConfiguration Normalize()
     {
@@ -164,6 +213,8 @@ public sealed record ClusterNodeConfiguration(
             ClusterNodeName = nodeName,
             ClusterSyncIntervalSeconds = interval,
             ClusterSyncScope = EffectiveScope,
+            LocalPathMappings = EffectiveLocalPathMappings,
+            AutoCreateMissingVfsSubdirectories = AutoCreateMissingVfsSubdirectories,
         };
     }
 }

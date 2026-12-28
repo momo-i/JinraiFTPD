@@ -454,6 +454,7 @@
               <strong>クラスタ / 同期状態:</strong>
               <span id="dash-cluster-role-badge" class="cluster-badge cluster-badge-muted">スタンドアロン</span>
               <span id="dash-cluster-summary-text" class="muted"></span>
+              <span id="dash-cluster-missing-vfs-text" class="dash-cluster-warn hidden"></span>
             </div>
             <button id="btn-dash-goto-cluster" type="button" class="small">クラスタ / 同期を開く</button>
           </div>
@@ -3171,6 +3172,10 @@
         </div>
         <div id="cluster-error-box" class="danger-box hidden" role="alert"></div>
         <div id="cluster-feedback-box" class="cluster-banner cluster-banner-ok hidden" role="status"></div>
+        <div id="cluster-missing-vfs-box" class="cluster-missing-vfs-box hidden" role="alert">
+          <div id="cluster-missing-vfs-title" class="cluster-missing-vfs-title"></div>
+          <div id="cluster-missing-vfs-list" class="cluster-missing-vfs-list"></div>
+        </div>
 
         <div class="cluster-card-section">
           <div class="cluster-header-row">
@@ -3184,6 +3189,15 @@
                 <span id="cluster-self-node-id" class="cluster-mono">-</span>
                 <button id="btn-cluster-copy-node-id" type="button" class="small">ノード ID をコピー</button>
               </div>
+            </div>
+            <div class="cluster-summary-item">
+              <span class="cluster-summary-label">管理 Web UI 証明書 SHA-256</span>
+              <div class="cluster-node-id-row">
+                <span id="cluster-self-cert-sha256" class="cluster-mono cluster-cert-sha256">-</span>
+                <button id="btn-cluster-copy-cert-sha256" type="button" class="small" disabled>SHA-256 をコピー</button>
+              </div>
+              <div id="cluster-self-cert-meta" class="cluster-cert-meta"></div>
+              <div class="cluster-hint">相手ノードのピア登録画面の証明書ピン欄へそのまま貼り付けできます。</div>
             </div>
             <div class="cluster-summary-item">
               <span class="cluster-summary-label">現在リビジョン</span>
@@ -3236,6 +3250,50 @@
               <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-certs" checked /> TLS 証明書・SSH ホスト鍵</label>
               <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-ipblocks" checked /> IP ブロック</label>
               <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-sharelinks" checked /> セキュア共有リンク</label>
+            </div>
+            <div id="cluster-scope-replica-note" class="cluster-scope-note hidden">レプリカモードでは同期対象カテゴリはプライマリ側の設定に従います。同期または疎通確認時に自動反映されます。</div>
+            <div id="cluster-scope-standalone-note" class="cluster-hint hidden">プライマリとして稼働する際に配信対象とするカテゴリを選択します。</div>
+          </div>
+
+          <div id="cluster-path-mappings-section" class="cluster-scope-box hidden">
+            <div class="cluster-scope-title">レプリカ用 VFS 物理パス置換マップ</div>
+            <div class="cluster-hint">DB 上の原本パスを保持したまま、このレプリカでのローカル VFS 解決時のみ最長プレフィックス一致で透過置換します。最大 64 件まで登録できます。</div>
+            <div id="cluster-map-error-box" class="danger-box hidden" role="alert"></div>
+            <div class="cluster-map-grid">
+              <div class="cluster-field">
+                <label class="cluster-field-label" for="cluster-map-source-input">置換元プレフィックス</label>
+                <input id="cluster-map-source-input" type="text" maxlength="512" class="cluster-control cluster-mono" placeholder="例: D:\ftp" />
+              </div>
+              <div class="cluster-field">
+                <label class="cluster-field-label" for="cluster-map-target-input">置換先プレフィックス</label>
+                <input id="cluster-map-target-input" type="text" maxlength="512" class="cluster-control cluster-mono" placeholder="例: C:\JinraiData\ftp" />
+              </div>
+              <div class="cluster-field">
+                <label class="cluster-field-label" for="cluster-map-note-input">メモ (任意)</label>
+                <input id="cluster-map-note-input" type="text" maxlength="200" class="cluster-control" placeholder="例: レプリカ D ドライブ不在対応" />
+              </div>
+              <button id="btn-cluster-map-add" type="button" class="small">追加</button>
+            </div>
+            <div class="cluster-map-table-wrap table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>置換元プレフィックス</th>
+                    <th>置換先プレフィックス</th>
+                    <th>メモ</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="cluster-path-mappings-tbody"></tbody>
+              </table>
+              <div id="cluster-path-mappings-empty" class="muted cluster-empty">物理パス置換ルールは登録されていません。</div>
+            </div>
+            <div class="cluster-auto-create-wrap">
+              <label class="cluster-check-label">
+                <input type="checkbox" id="cluster-auto-create-vfs-input" />
+                ルートが存在する場合に未作成のローカル VFS サブフォルダを自動作成する
+              </label>
+              <div class="cluster-hint">ドライブや置換先ベースフォルダが実在し、OS システム領域外である場合のみサブフォルダを安全に自動作成します。既定はオフです。</div>
             </div>
           </div>
 
@@ -3854,7 +3912,7 @@
       <div class="cluster-field">
         <label class="cluster-field-label" for="cluster-peer-pin-input">証明書 SHA-256 フィンガープリント (任意)</label>
         <input id="cluster-peer-pin-input" type="text" maxlength="128" class="cluster-control cluster-mono" placeholder="64 桁の 16 進文字列 (コロン区切り可)" />
-        <span class="cluster-hint">自己署名証明書や社内 CA 証明書を利用する場合はピン指定が必要です。未指定時は OS 信頼 CA 検証のみ実施します。</span>
+        <span class="cluster-hint">相手ノードの管理 Web UI ポート (既定 8443) が提示する証明書の SHA-256 を指定します。FTPS 用証明書ではありません。自己署名証明書や社内 CA 証明書を利用する場合は必須です。相手ノードの「クラスタ / 同期」画面からコピーできます。</span>
       </div>
       <div class="cluster-field">
         <label class="cluster-field-label" for="cluster-peer-secret-input">共有シークレット (任意)</label>
@@ -3881,6 +3939,7 @@
   </div>
 
   <script defer src="/js/share-links.js"></script>
+  <script defer src="/js/cluster-paths.js"></script>
   <script defer src="/js/cluster.js"></script>
 </body>
 </html>

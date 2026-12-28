@@ -42,6 +42,18 @@ public sealed record DesktopClusterSyncLogRow(
     string ResultForeground,
     string Message);
 
+/// <summary>[DesktopClusterPathMappingRow] レプリカ用 VFS 物理パス置換マップ一覧行レコードです。</summary>
+public sealed record DesktopClusterPathMappingRow(
+    string SourcePrefix,
+    string TargetPrefix,
+    string NoteDisplay,
+    string? Note);
+
+/// <summary>[DesktopClusterMissingVfsPathRow] 欠損ローカル VFS パス警告一覧行レコードです。</summary>
+public sealed record DesktopClusterMissingVfsPathRow(
+    string MappingSummary,
+    string Reason);
+
 public sealed partial class MainWindowViewModel
 {
     public IReadOnlyList<ClusterRoleChoice> ClusterRoleOptions { get; } =
@@ -59,6 +71,8 @@ public sealed partial class MainWindowViewModel
 
     public ObservableCollection<DesktopClusterPeerRow> ClusterPeerRows { get; } = [];
     public ObservableCollection<DesktopClusterSyncLogRow> ClusterSyncLogRows { get; } = [];
+    public ObservableCollection<DesktopClusterPathMappingRow> ClusterPathMappingRows { get; } = [];
+    public ObservableCollection<DesktopClusterMissingVfsPathRow> ClusterMissingVfsPathRows { get; } = [];
 
     [ObservableProperty] private bool _isClusterBusy;
     [ObservableProperty] private bool _isClusterConfigSaving;
@@ -69,6 +83,9 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _clusterSelfRole = "standalone";
     [ObservableProperty] private string _clusterSelfRoleLabel = "スタンドアロン";
     [ObservableProperty] private string _clusterSelfNodeId = "-";
+    [ObservableProperty] private string _clusterSelfCertSha256 = string.Empty;
+    [ObservableProperty] private string _clusterSelfCertSha256Display = "(未取得)";
+    [ObservableProperty] private string _clusterSelfCertMetaText = string.Empty;
     [ObservableProperty] private long _clusterSelfRevision;
     [ObservableProperty] private string _clusterSelfLastSyncDisplay = "-";
     [ObservableProperty] private string _clusterSelfPeerSummary = "有効 0 件 / 正常 0 件 / エラー 0 件";
@@ -86,6 +103,12 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private bool _clusterScopeCerts = true;
     [ObservableProperty] private bool _clusterScopeIpBlocks = true;
     [ObservableProperty] private bool _clusterScopeShareLinks = true;
+    [ObservableProperty] private string _clusterMapSourceInput = string.Empty;
+    [ObservableProperty] private string _clusterMapTargetInput = string.Empty;
+    [ObservableProperty] private string _clusterMapNoteInput = string.Empty;
+    [ObservableProperty] private string _clusterMapErrorMessage = string.Empty;
+    [ObservableProperty] private bool _clusterAutoCreateMissingVfsSubdirectoriesInput;
+    [ObservableProperty] private string _clusterMissingVfsSummaryText = string.Empty;
 
     [ObservableProperty] private bool _hasOneTimeClusterSecret;
     [ObservableProperty] private string _oneTimeClusterSecretTitle = "共有シークレット (1 回限り表示)";
@@ -114,11 +137,21 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _dashboardClusterRoleLabel = "スタンドアロン";
     [ObservableProperty] private string _dashboardClusterSummaryText = string.Empty;
     [ObservableProperty] private string _dashboardClusterActionText = "クラスタ / 同期を開く";
+    [ObservableProperty] private bool _showDashboardClusterMissingVfsWarning;
+    [ObservableProperty] private string _dashboardClusterMissingVfsText = string.Empty;
 
     public bool CanManageCluster => string.Equals(CurrentRole, "SuperAdmin", StringComparison.Ordinal);
     public bool ShowClusterReadOnlyNotice => !CanManageCluster;
     public bool HasClusterError => !string.IsNullOrEmpty(ClusterErrorMessage);
     public bool HasClusterFeedback => !string.IsNullOrEmpty(ClusterFeedbackMessage);
+    public bool HasClusterSelfCertSha256 => !string.IsNullOrEmpty(ClusterSelfCertSha256);
+    public bool IsClusterRoleReplicaSelected => string.Equals(SelectedClusterRoleOption?.Value, "replica", StringComparison.OrdinalIgnoreCase);
+    public bool IsClusterRoleStandaloneSelected => !string.Equals(SelectedClusterRoleOption?.Value, "primary", StringComparison.OrdinalIgnoreCase) && !IsClusterRoleReplicaSelected;
+    public bool CanEditClusterSyncScope => CanManageCluster && !IsClusterRoleReplicaSelected;
+    public bool ShowClusterPathMappingsSection => IsClusterRoleReplicaSelected;
+    public bool IsClusterPathMappingsEmpty => ClusterPathMappingRows.Count == 0;
+    public bool HasClusterMapError => !string.IsNullOrEmpty(ClusterMapErrorMessage);
+    public bool HasClusterMissingVfsPaths => ClusterMissingVfsPathRows.Count > 0;
     public bool HasPendingDeleteClusterPeer => PendingDeleteClusterPeerRow is not null;
     public bool HasClusterPeerModalError => !string.IsNullOrEmpty(ClusterPeerModalError);
     public bool IsClusterPeersEmpty => ClusterPeerRows.Count == 0;
@@ -127,6 +160,15 @@ public sealed partial class MainWindowViewModel
 
     partial void OnClusterErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasClusterError));
     partial void OnClusterFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasClusterFeedback));
+    partial void OnClusterSelfCertSha256Changed(string value) => OnPropertyChanged(nameof(HasClusterSelfCertSha256));
+    partial void OnClusterMapErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasClusterMapError));
+    partial void OnSelectedClusterRoleOptionChanged(ClusterRoleChoice? value)
+    {
+        OnPropertyChanged(nameof(IsClusterRoleReplicaSelected));
+        OnPropertyChanged(nameof(IsClusterRoleStandaloneSelected));
+        OnPropertyChanged(nameof(CanEditClusterSyncScope));
+        OnPropertyChanged(nameof(ShowClusterPathMappingsSection));
+    }
     partial void OnPendingDeleteClusterPeerRowChanged(DesktopClusterPeerRow? value) => OnPropertyChanged(nameof(HasPendingDeleteClusterPeer));
     partial void OnClusterPeerModalErrorChanged(string value) => OnPropertyChanged(nameof(HasClusterPeerModalError));
     partial void OnIsEditingClusterPeerChanged(bool value) => OnPropertyChanged(nameof(IsNewClusterPeer));
@@ -212,6 +254,57 @@ public sealed partial class MainWindowViewModel
         ClusterFeedbackMessage = "自ノード ID をクリップボードへコピーしました。";
     }
 
+    /// <summary>[CopyClusterSelfCertSha256Async] 管理 Web UI 証明書 SHA-256 フィンガープリントをクリップボードへコピーします。</summary>
+    [RelayCommand]
+    public async Task CopyClusterSelfCertSha256Async()
+    {
+        if (string.IsNullOrWhiteSpace(ClusterSelfCertSha256)) return;
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(ClusterSelfCertSha256);
+        }
+
+        ClusterErrorMessage = string.Empty;
+        ClusterFeedbackMessage = "管理 Web UI 証明書 SHA-256 をクリップボードへコピーしました。";
+    }
+
+    /// <summary>[AddClusterPathMapping] レプリカ用 VFS 物理パス置換ルールを一覧へ追加します。</summary>
+    [RelayCommand]
+    public void AddClusterPathMapping()
+    {
+        if (!CanManageCluster) return;
+        string src = ClusterMapSourceInput.Trim();
+        string dst = ClusterMapTargetInput.Trim();
+        string note = ClusterMapNoteInput.Trim();
+        if (string.IsNullOrEmpty(src) || string.IsNullOrEmpty(dst))
+        {
+            ClusterMapErrorMessage = "置換元プレフィックスと置換先プレフィックスはどちらも必須です。";
+            return;
+        }
+
+        if (ClusterPathMappingRows.Count >= 64)
+        {
+            ClusterMapErrorMessage = "物理パス置換マップは最大 64 件まで登録できます。";
+            return;
+        }
+
+        ClusterMapErrorMessage = string.Empty;
+        ClusterPathMappingRows.Add(new DesktopClusterPathMappingRow(src, dst, string.IsNullOrEmpty(note) ? "-" : note, string.IsNullOrEmpty(note) ? null : note));
+        ClusterMapSourceInput = string.Empty;
+        ClusterMapTargetInput = string.Empty;
+        ClusterMapNoteInput = string.Empty;
+        OnPropertyChanged(nameof(IsClusterPathMappingsEmpty));
+    }
+
+    /// <summary>[RemoveClusterPathMapping] 指定のレプリカ用 VFS 物理パス置換ルールを削除します。</summary>
+    [RelayCommand]
+    public void RemoveClusterPathMapping(DesktopClusterPathMappingRow? row)
+    {
+        if (!CanManageCluster || row is null) return;
+        ClusterPathMappingRows.Remove(row);
+        OnPropertyChanged(nameof(IsClusterPathMappingsEmpty));
+    }
+
     /// <summary>[CopyOneTimeClusterSecretAsync] 1 回限り表示の共有シークレットをクリップボードへコピーします。</summary>
     [RelayCommand]
     public async Task CopyOneTimeClusterSecretAsync()
@@ -255,7 +348,11 @@ public sealed partial class MainWindowViewModel
                     ClusterScopeVfs,
                     ClusterScopeCerts,
                     ClusterScopeIpBlocks,
-                    ClusterScopeShareLinks));
+                    ClusterScopeShareLinks),
+                LocalPathMappings: ClusterPathMappingRows
+                    .Select(static r => new DesktopClusterLocalPathMapping(r.SourcePrefix, r.TargetPrefix, r.Note))
+                    .ToArray(),
+                AutoCreateMissingVfsSubdirectories: ClusterAutoCreateMissingVfsSubdirectoriesInput);
 
             DesktopClusterStatus? saved = await _apiClient.UpdateClusterConfigAsync(req, ct);
             if (saved is null)
@@ -512,6 +609,18 @@ public sealed partial class MainWindowViewModel
         ClusterSelfRole = (s.ClusterRole ?? "standalone").ToLowerInvariant();
         ClusterSelfRoleLabel = FormatClusterRoleLabel(ClusterSelfRole);
         ClusterSelfNodeId = string.IsNullOrWhiteSpace(s.ClusterNodeId) ? "-" : s.ClusterNodeId;
+        ClusterSelfCertSha256 = (s.ManagementCertSha256 ?? string.Empty).Trim();
+        ClusterSelfCertSha256Display = string.IsNullOrEmpty(ClusterSelfCertSha256) ? "(未取得)" : ClusterSelfCertSha256;
+        if (!string.IsNullOrEmpty(ClusterSelfCertSha256))
+        {
+            string kind = s.ManagementCertIsSelfSigned ? "自己署名証明書" : "CA 署名証明書";
+            string exp = s.ManagementCertNotAfterUtc.HasValue ? FormatUiDateTime(s.ManagementCertNotAfterUtc.Value, "yyyy/MM/dd HH:mm:ss") : "-";
+            ClusterSelfCertMetaText = $"{kind} / 有効期限: {exp}";
+        }
+        else
+        {
+            ClusterSelfCertMetaText = "管理 Web UI の HTTPS 証明書が未ロードです。";
+        }
         ClusterSelfRevision = s.SyncRevision;
         ClusterSelfLastSyncDisplay = s.LastSyncedAtUtc.HasValue ? FormatUiDateTime(s.LastSyncedAtUtc.Value, "yyyy/MM/dd HH:mm:ss") : "-";
         ClusterSelfPeerSummary = $"有効 {s.EnabledPeerCount} 件 / 正常 {s.HealthyPeerCount} 件 / エラー {s.ErrorPeerCount} 件";
@@ -536,6 +645,37 @@ public sealed partial class MainWindowViewModel
         ClusterScopeIpBlocks = scope.SyncIpBlocks;
         ClusterScopeShareLinks = scope.SyncShareLinks;
 
+        ClusterAutoCreateMissingVfsSubdirectoriesInput = s.AutoCreateMissingVfsSubdirectories;
+        ClusterPathMappingRows.Clear();
+        if (s.LocalPathMappings is not null)
+        {
+            foreach (DesktopClusterLocalPathMapping m in s.LocalPathMappings)
+            {
+                ClusterPathMappingRows.Add(new DesktopClusterPathMappingRow(
+                    m.SourcePrefix,
+                    m.TargetPrefix,
+                    string.IsNullOrWhiteSpace(m.Note) ? "-" : m.Note,
+                    m.Note));
+            }
+        }
+        OnPropertyChanged(nameof(IsClusterPathMappingsEmpty));
+
+        ClusterMissingVfsPathRows.Clear();
+        if (s.MissingLocalVfsPaths is not null)
+        {
+            foreach (DesktopClusterMissingVfsPathInfo m in s.MissingLocalVfsPaths)
+            {
+                ClusterMissingVfsPathRows.Add(new DesktopClusterMissingVfsPathRow(
+                    $"{m.VirtualPath} : {m.OriginalPhysicalPath} → {m.ResolvedPhysicalPath}",
+                    m.Reason));
+            }
+        }
+        ClusterMissingVfsSummaryText = ClusterMissingVfsPathRows.Count > 0
+            ? $"存在しないローカル VFS パスが {ClusterMissingVfsPathRows.Count} 件あります。レプリカ用 VFS 物理パス置換マップを確認してください。"
+            : string.Empty;
+        OnPropertyChanged(nameof(HasClusterMissingVfsPaths));
+        OnPropertyChanged(nameof(CanEditClusterSyncScope));
+
         ApplyDashboardClusterCard(s);
     }
 
@@ -545,13 +685,18 @@ public sealed partial class MainWindowViewModel
         if (role == "standalone")
         {
             ShowDashboardClusterCard = false;
+            ShowDashboardClusterMissingVfsWarning = false;
+            DashboardClusterMissingVfsText = string.Empty;
             return;
         }
 
         ShowDashboardClusterCard = true;
         DashboardClusterRoleLabel = FormatClusterRoleLabel(role);
         DashboardClusterSummaryText = $"有効ピア {s.EnabledPeerCount} 件 / 正常 {s.HealthyPeerCount} 件 / エラー {s.ErrorPeerCount} 件 (リビジョン: {s.SyncRevision})";
-        DashboardClusterActionText = s.ErrorPeerCount > 0 ? "クラスタ / 同期を確認 (エラーあり)" : "クラスタ / 同期を開く";
+        int missingCount = s.MissingLocalVfsPathCount;
+        ShowDashboardClusterMissingVfsWarning = missingCount > 0;
+        DashboardClusterMissingVfsText = missingCount > 0 ? $"存在しないローカル VFS パスが {missingCount} 件あります。" : string.Empty;
+        DashboardClusterActionText = (s.ErrorPeerCount > 0 || missingCount > 0) ? "クラスタ / 同期を確認 (警告あり)" : "クラスタ / 同期を開く";
     }
 
     private DesktopClusterPeerRow ToClusterPeerRow(DesktopClusterPeer p)

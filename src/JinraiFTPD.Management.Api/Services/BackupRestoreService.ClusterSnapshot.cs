@@ -26,7 +26,8 @@ public sealed partial class BackupRestoreService
         IReadOnlyList<ClusterShareLinkRecord>? ShareLinks = null,
         ClusterVfsAndAclRecord? VfsAndAcl = null,
         ClusterTlsCertificatesRecord? TlsCertificates = null,
-        IReadOnlyList<ClusterIpBlockRecord>? IpBlocks = null);
+        IReadOnlyList<ClusterIpBlockRecord>? IpBlocks = null,
+        ClusterSyncScope? SyncScope = null);
 
     internal sealed record ClusterServerSettingsRecord(
         string ValueJson,
@@ -325,7 +326,8 @@ public sealed partial class BackupRestoreService
             ShareLinks: shareLinks,
             VfsAndAcl: vfsAndAcl,
             TlsCertificates: tlsCerts,
-            IpBlocks: ipBlocks);
+            IpBlocks: ipBlocks,
+            SyncScope: scope);
     }
 
     /// <summary>

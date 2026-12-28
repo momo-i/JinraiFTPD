@@ -42,14 +42,33 @@ JinraiFTPD では、プライマリ (`Primary`) とレプリカ (`Replica`) の�
 5. **IP ブロック**
 6. **セキュア共有リンク**
 
+### レプリカ側の同期対象カテゴリ自動追従
+
+- レプリカ (`replica`) モードでは、同期対象カテゴリ 6 項目は画面上で読み取り専用 (グレーアウト) となり、API レベルでも手動上書きは無視されます。
+- 同期対象カテゴリはプライマリ側の設定に従い、疎通確認 (`heartbeat`) または Pull 同期 (`snapshot`) のタイミングで自動反映されます。
+
 ### レプリカ側で上書きされない項目
 
-- レプリカ自身のクラスタ構成 (役割・ノード名・同期間隔・ピア一覧)
+- レプリカ自身のクラスタ構成 (役割・ノード名・同期間隔・ピア一覧・VFS 物理パス置換マップ・自動作成オプション)
 - レプリカ自身の `ClusterNodeId`
 - ノード固有のローカル設定 (待受インターフェースやデータディレクトリ等)
 - レプリカ側の管理者 (`SuperAdmin`) アカウント
 
 また、プライマリとレプリカのリビジョンおよびスナップショットハッシュが同一の場合は `304 Not Modified` (変更なし) として扱われ、不要な書き込みは行われません。
+
+### レプリカ側のローカル VFS 物理パス差異対策
+
+プライマリとレプリカでドライブ構成や OS が異なる場合でも、DB 上の原本パスを書き換えずにレプリカ固有の **VFS 物理パス置換マップ (`LocalPathMappings`)** で解決できます (最大 64 件)。
+
+| 構成例 | 置換元プレフィックス | 置換先プレフィックス | 説明 |
+| :--- | :--- | :--- | :--- |
+| Windows ドライブ差異 | `D:\ftp` | `C:\JinraiData\ftp` | レプリカに `D:` ドライブがない場合に変換します。 |
+| Windows → Linux | `D:\ftp` | `/srv/jinraiftpd/ftp` | 区切り文字は自動で `/` へ変換されます。 |
+
+- **最長一致 & セグメント境界厳守**: `D:\ftp` のルールは `D:\ftp\team` には一致しますが、`D:\ftp2\team` には誤一致しません。
+- **欠損パスの自動検知と非ブロッキング警告**: 同期または設定保存時にローカル VFS マウントの実効パスを検査し、存在しないパスがあれば `SCR-047` 上部およびダッシュボード概要カードに警告を表示します (セキュリティ反映を止めないため、同期適用自体は完了します)。
+- **未作成サブフォルダの自動作成オプション (既定オフ)**: 有効時のみ、ドライブまたは置換先ベースフォルダが実在し OS システム領域外であるサブフォルダを安全に自動作成します。ドライブ不在やルート不在の場合は作成せず警告を維持します。
+- **S3 互換ストレージ / UNC 共有時の考え方**: S3 マウントはローカル欠損検査および置換対象外です。Windows ファイル共有 (UNC) を利用する場合は、サービス実行アカウントが対象共有へアクセスできることを確認してください。
 
 ## 4. 2 台構成 (プライマリ + レプリカ) 構築手順
 
@@ -57,21 +76,37 @@ JinraiFTPD では、プライマリ (`Primary`) とレプリカ (`Replica`) の�
 
 1. **時刻同期 (NTP)**: 両ノードのシステム時刻誤差が `±300` 秒以内であることを確認してください。大きくずれていると署名検証に失敗します。
 2. **管理 HTTPS ポートの疎通**: ファイアウォールやセキュリティグループで、両ノードの管理 HTTPS ポート (既定 `8443`) が相互に到達可能であることを確認してください。
-3. **証明書 SHA-256 フィンガープリントの確認 (自己署名・社内 CA 時)**: 以下のいずれかの方法で対象ノードの TLS 証明書 SHA-256 フィンガープリント (64 桁の 16 進文字列) を取得します。
+3. **証明書 SHA-256 フィンガープリントの確認 (自己署名・社内 CA 時)**: 対象は **FTPS 用証明書ではなく、管理 Web UI ポート (既定 `8443`) が提示する TLS 証明書** です。以下のいずれかの方法で 64 桁の 16 進文字列を取得します。
+
+**方法 A (推奨): 管理画面からコピー**
+
+相手ノードの「クラスタ / 同期」(`SCR-047`) 画面を開き、「自ノード情報 & クラスタ設定」内の **「管理 Web UI 証明書 SHA-256」** の横にある **「SHA-256 をコピー」** ボタンから直接コピーできます。
+
+**方法 B: 稼働中の管理 Web UI ポート (既定 `8443`) へ直接接続して取得**
+
+```powershell
+# Windows / PowerShell (管理 Web UI ポート 8443 へ直接接続)
+$targetHost = "ftp-tokyo-01.example.com"
+$port = 8443
+$tcp = [System.Net.Sockets.TcpClient]::new($targetHost, $port)
+$ssl = [System.Net.Security.SslStream]::new($tcp.GetStream(), $false, { $true })
+try {
+    $ssl.AuthenticateAsClient($targetHost)
+    $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate)
+    $cert.GetCertHashString("SHA256")
+} finally {
+    $ssl.Dispose()
+    $tcp.Dispose()
+}
+```
 
 ```bash
-# Linux / OpenSSL
+# Linux / OpenSSL (管理 Web UI ポート 8443 へ直接接続、FTPS ポートではありません)
 openssl s_client -connect ftp-tokyo-01.example.com:8443 -servername ftp-tokyo-01.example.com </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256
 ```
 
-```powershell
-# Windows / PowerShell
-$cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPemFile("server.crt")
-$cert.GetCertHashString("SHA256")
-```
-
-コロン区切り (`AA:BB:...`) で表示された場合は、コロンを除いた 64 桁の 16 進文字列を指定してください。
+補足: 手元に PEM 形式の証明書ファイル (`server.crt`) がある場合のみ、PowerShell で `[System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPemFile("server.crt").GetCertHashString("SHA256")` でも確認できます。コロン区切り (`AA:BB:...`) で表示された場合は、コロンを除いた 64 桁の 16 進文字列を指定してください。
 
 ### Step-by-step 設定手順
 

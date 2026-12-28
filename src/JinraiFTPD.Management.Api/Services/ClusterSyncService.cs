@@ -29,7 +29,7 @@ namespace JinraiFTPD.Management.Api.Services;
 /// <summary>
 /// [ClusterSyncService] Primary ↔ Replica 間の暗号化設定同期・分散通知・ピア管理・履歴記録を統括します。
 /// </summary>
-public sealed class ClusterSyncService(
+public sealed partial class ClusterSyncService(
     IServiceScopeFactory scopeFactory,
     ClusterConfigService configService,
     CertificateSecretProtector secretProtector,
@@ -38,7 +38,8 @@ public sealed class ClusterSyncService(
     ILogger<ClusterSyncService> logger,
     INotificationService? notificationService = null,
     IEnumerable<IObservabilityEventSink>? observabilitySinks = null,
-    ManagementHostRuntimeInfo? runtimeInfo = null) : IDisposable
+    ManagementHostRuntimeInfo? runtimeInfo = null,
+    ManagementCertificateHolder? managementCertificateHolder = null) : IDisposable
 {
     public const string EnvelopeTypeHeartbeat = "heartbeat";
     public const string EnvelopeTypeNotify = "notify";
@@ -73,6 +74,11 @@ public sealed class ClusterSyncService(
         int healthy = peers.Count(p => p.IsEnabled && p.LastStatus == ClusterPeerStatuses.Healthy);
         int error = peers.Count(p => p.IsEnabled && p.LastStatus == ClusterPeerStatuses.Error);
 
+        IReadOnlyList<ClusterMissingVfsPathInfo> missingPaths = string.Equals(cfg.ClusterRole, ClusterRoles.Replica, StringComparison.Ordinal)
+            ? await InspectLocalVfsMountsAsync(cfg, allowAutoCreate: false, ct)
+            : [];
+        ManagementCertificateSummary certInfo = ResolveManagementCertificateSummary();
+
         return new ClusterStatusResponse(
             cfg.ClusterRole,
             cfg.ClusterNodeId,
@@ -86,7 +92,15 @@ public sealed class ClusterSyncService(
             peers.Count,
             enabled,
             healthy,
-            error);
+            error,
+            LocalPathMappings: cfg.EffectiveLocalPathMappings,
+            AutoCreateMissingVfsSubdirectories: cfg.AutoCreateMissingVfsSubdirectories,
+            MissingLocalVfsPaths: missingPaths,
+            MissingLocalVfsPathCount: missingPaths.Count,
+            ManagementCertSha256: certInfo.Sha256,
+            ManagementCertSubject: certInfo.Subject,
+            ManagementCertNotAfterUtc: certInfo.NotAfterUtc,
+            ManagementCertIsSelfSigned: certInfo.IsSelfSigned);
     }
 
     /// <summary>
@@ -398,7 +412,8 @@ public sealed class ClusterSyncService(
             ResolveAppVersion(),
             state.SyncRevision,
             state.LastSnapshotHash,
-            now);
+            now,
+            SyncScope: string.Equals(cfg.ClusterRole, ClusterRoles.Primary, StringComparison.Ordinal) ? cfg.EffectiveScope : null);
 
         byte[] plainBytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOpts);
         ClusterEnvelopeCipher cipher = ClusterCryptoHelper.EncryptEnvelope(
@@ -475,7 +490,7 @@ public sealed class ClusterSyncService(
                 timeProvider.GetUtcNow(),
                 CancellationToken.None);
 
-            return new ClusterSnapshotApiResponse(true, state.SyncRevision, snapshotHash, null);
+            return new ClusterSnapshotApiResponse(true, state.SyncRevision, snapshotHash, null, SyncScope: cfg.EffectiveScope);
         }
 
         byte[] compressed = GzipCompress(snapshotJson);
@@ -514,7 +529,7 @@ public sealed class ClusterSyncService(
             timeProvider.GetUtcNow(),
             CancellationToken.None);
 
-        return new ClusterSnapshotApiResponse(false, state.SyncRevision, snapshotHash, envelope);
+        return new ClusterSnapshotApiResponse(false, state.SyncRevision, snapshotHash, envelope, SyncScope: cfg.EffectiveScope);
     }
 
     /// <summary>
@@ -541,6 +556,7 @@ public sealed class ClusterSyncService(
         DateTimeOffset startedAt = timeProvider.GetUtcNow();
         var sw = Stopwatch.StartNew();
 
+        ClusterTlsValidationDiagnostic? tlsDiag = null;
         try
         {
             var reqPayload = new ClusterHeartbeatPayload(
@@ -571,7 +587,7 @@ public sealed class ClusterSyncService(
                 cipher.Tag);
 
             byte[] bodyBytes = JsonSerializer.SerializeToUtf8Bytes(reqEnv, JsonOpts);
-            using HttpClient client = httpClientFactory.CreateClient(peer.PinnedCertSha256, ClusterHttpClientFactory.HeartbeatTimeout);
+            using HttpClient client = httpClientFactory.CreateClient(peer.PinnedCertSha256, ClusterHttpClientFactory.HeartbeatTimeout, out tlsDiag);
             using HttpRequestMessage req = BuildSignedRequest(
                 HttpMethod.Post,
                 peer.EndpointBaseUrl,
@@ -613,6 +629,13 @@ public sealed class ClusterSyncService(
                 respEnv.Nonce,
                 respEnv.Tag);
             ClusterHeartbeatPayload? remote = JsonSerializer.Deserialize<ClusterHeartbeatPayload>(decrypted, JsonOpts);
+            if (string.Equals(selfCfg.ClusterRole, ClusterRoles.Replica, StringComparison.Ordinal)
+                && string.Equals(remote?.Role, ClusterRoles.Primary, StringComparison.OrdinalIgnoreCase)
+                && remote?.SyncScope is not null)
+            {
+                await configService.ApplySyncedScopeFromPrimaryAsync(remote.SyncScope, CancellationToken.None);
+            }
+
             DateTimeOffset now = timeProvider.GetUtcNow();
             await UpdatePeerHeartbeatAsync(peer.Id, now, ClusterPeerStatuses.Healthy, null, CancellationToken.None);
             await RecordSyncLogAsync(peer.Id, peer.PeerNodeId, peer.Name, ClusterSyncDirections.Heartbeat, ClusterSyncTriggers.Manual, remote?.Revision ?? 0, remote?.SnapshotHash, bodyBytes.LongLength, true, "ピアとの疎通確認に成功しました。", startedAt, now, CancellationToken.None);
@@ -627,13 +650,15 @@ public sealed class ClusterSyncService(
                     remote?.Role,
                     remote?.Version,
                     remote?.Revision,
-                    sw.ElapsedMilliseconds),
+                    sw.ElapsedMilliseconds,
+                    remote?.SyncScope),
                 []);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             sw.Stop();
-            string errMsg = Truncate($"疎通確認に失敗しました: {ex.Message}", MaxErrorMessageLength);
+            string detail = ClusterHttpClientFactory.FormatTransportException(ex, peer.PinnedCertSha256, tlsDiag);
+            string errMsg = Truncate($"疎通確認に失敗しました: {detail}", MaxErrorMessageLength);
             await UpdatePeerErrorAsync(peer.Id, errMsg, CancellationToken.None);
             await RecordSyncLogAsync(peer.Id, peer.PeerNodeId, peer.Name, ClusterSyncDirections.Heartbeat, ClusterSyncTriggers.Manual, 0, null, 0, false, errMsg, startedAt, timeProvider.GetUtcNow(), CancellationToken.None);
             return new AdminOperationResult<ClusterPeerTestResponse>(
@@ -728,6 +753,7 @@ public sealed class ClusterSyncService(
 
         DateTimeOffset startedAt = timeProvider.GetUtcNow();
         ClusterPeerEntity? primaryPeer = null;
+        ClusterTlsValidationDiagnostic? tlsDiag = null;
         try
         {
             ClusterNodeConfiguration selfCfg = await configService.GetConfigurationAsync(ct);
@@ -753,7 +779,7 @@ public sealed class ClusterSyncService(
             string plainSecret = secretProtector.Unprotect(primaryPeer.EncryptedSharedSecret);
             string pathAndQuery = $"/api/cluster/v1/snapshot?currentRevision={state.SyncRevision}&currentHash={Uri.EscapeDataString(state.LastSnapshotHash ?? string.Empty)}";
 
-            using HttpClient client = httpClientFactory.CreateClient(primaryPeer.PinnedCertSha256, ClusterHttpClientFactory.SnapshotTimeout);
+            using HttpClient client = httpClientFactory.CreateClient(primaryPeer.PinnedCertSha256, ClusterHttpClientFactory.SnapshotTimeout, out tlsDiag);
             using HttpRequestMessage req = BuildSignedRequest(
                 HttpMethod.Get,
                 primaryPeer.EndpointBaseUrl,
@@ -784,6 +810,11 @@ public sealed class ClusterSyncService(
                 const string errMsg = "スナップショット応答が空または不正な形式です。";
                 await HandlePullFailureAsync(selfCfg, primaryPeer, trigger, errMsg, actorId, sourceIp, startedAt, ct);
                 return new ClusterSyncTriggerResponse(false, "pull_sync", "error", errMsg, state.SyncRevision, state.LastSnapshotHash, 1, 0, 1);
+            }
+
+            if (apiResp.SyncScope is not null)
+            {
+                await configService.ApplySyncedScopeFromPrimaryAsync(apiResp.SyncScope, CancellationToken.None);
             }
 
             if (apiResp.UpToDate)
@@ -839,12 +870,13 @@ public sealed class ClusterSyncService(
                 return new ClusterSyncTriggerResponse(false, "pull_sync", "error", errMsg, state.SyncRevision, state.LastSnapshotHash, 1, 0, 1);
             }
 
+            ClusterSyncScope effectiveScope = snapshot.SyncScope ?? apiResp.SyncScope ?? selfCfg.EffectiveScope;
             await using (AsyncServiceScope applyScope = scopeFactory.CreateAsyncScope())
             {
                 var backupSvc = applyScope.ServiceProvider.GetRequiredService<BackupRestoreService>();
                 var audit = applyScope.ServiceProvider.GetService<IAuditLogService>();
 
-                await backupSvc.ApplyClusterSnapshotAsync(snapshot, selfCfg.EffectiveScope, actorId, sourceIp, ct);
+                await backupSvc.ApplyClusterSnapshotAsync(snapshot, effectiveScope, actorId, sourceIp, ct);
                 if (audit is not null)
                 {
                     await audit.RecordAsync(
@@ -860,17 +892,31 @@ public sealed class ClusterSyncService(
                 }
             }
 
+            await configService.ApplySyncedScopeFromPrimaryAsync(effectiveScope, CancellationToken.None);
+            ClusterNodeConfiguration latestSelfCfg = await configService.GetConfigurationAsync(CancellationToken.None);
+            IReadOnlyList<ClusterMissingVfsPathInfo> missingPaths = await RevalidateAndAuditLocalVfsPathsAsync(
+                latestSelfCfg,
+                allowAutoCreate: latestSelfCfg.AutoCreateMissingVfsSubdirectories,
+                actorId,
+                sourceIp,
+                CancellationToken.None);
+
+            string missingSuffix = missingPaths.Count > 0
+                ? $" 警告: 存在しないローカル VFS パスが {missingPaths.Count} 件あります。代表パス: {missingPaths[0].ResolvedPhysicalPath}"
+                : string.Empty;
+
             DateTimeOffset completedAt = timeProvider.GetUtcNow();
             await configService.UpdateStateAsync(env.Revision, actualHash, completedAt, CancellationToken.None);
             await UpdatePeerSyncSuccessAsync(primaryPeer.Id, env.Revision, actualHash, completedAt, CancellationToken.None);
-            await RecordSyncLogAsync(primaryPeer.Id, primaryPeer.PeerNodeId, primaryPeer.Name, ClusterSyncDirections.PullSync, trigger, env.Revision, actualHash, decryptedBytes.LongLength, true, $"リビジョン {env.Revision} を同期適用しました。", startedAt, completedAt, CancellationToken.None);
-            PublishObservability("CLUSTER_SYNC_APPLIED", "Info", $"クラスタ同期を適用しました: Revision={env.Revision}, Primary={primaryPeer.Name}", primaryPeer.PeerNodeId, "Success", decryptedBytes.LongLength);
+            await RecordSyncLogAsync(primaryPeer.Id, primaryPeer.PeerNodeId, primaryPeer.Name, ClusterSyncDirections.PullSync, trigger, env.Revision, actualHash, decryptedBytes.LongLength, true, $"リビジョン {env.Revision} を同期適用しました。{missingSuffix}", startedAt, completedAt, CancellationToken.None);
+            PublishObservability("CLUSTER_SYNC_APPLIED", missingPaths.Count > 0 ? "Warning" : "Info", $"クラスタ同期を適用しました: Revision={env.Revision}, Primary={primaryPeer.Name}{missingSuffix}", primaryPeer.PeerNodeId, "Success", decryptedBytes.LongLength);
 
-            return new ClusterSyncTriggerResponse(true, "pull_sync", "applied", $"リビジョン {env.Revision} の設定同期を適用しました。", env.Revision, actualHash, 1, 1, 0);
+            return new ClusterSyncTriggerResponse(true, "pull_sync", "applied", $"リビジョン {env.Revision} の設定同期を適用しました。{missingSuffix}", env.Revision, actualHash, 1, 1, 0);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            string errMsg = Truncate($"同期適用に失敗しました: {ex.Message}", MaxErrorMessageLength);
+            string detail = ClusterHttpClientFactory.FormatTransportException(ex, primaryPeer?.PinnedCertSha256, tlsDiag);
+            string errMsg = Truncate($"同期適用に失敗しました: {detail}", MaxErrorMessageLength);
             logger.LogWarning(ex, "クラスタ Pull 同期に失敗しました。");
             if (primaryPeer is not null)
             {
@@ -900,6 +946,7 @@ public sealed class ClusterSyncService(
         CancellationToken ct)
     {
         DateTimeOffset startedAt = timeProvider.GetUtcNow();
+        ClusterTlsValidationDiagnostic? tlsDiag = null;
         try
         {
             string plainSecret = secretProtector.Unprotect(replica.EncryptedSharedSecret);
@@ -909,7 +956,7 @@ public sealed class ClusterSyncService(
             var env = new ClusterEncryptedEnvelope(EnvelopeTypeNotify, selfCfg.ClusterNodeId, revision, snapshotHash, 1, startedAt, false, cipher.EncryptedPayload, cipher.Nonce, cipher.Tag);
             byte[] bodyBytes = JsonSerializer.SerializeToUtf8Bytes(env, JsonOpts);
 
-            using HttpClient client = httpClientFactory.CreateClient(replica.PinnedCertSha256, ClusterHttpClientFactory.NotifyTimeout);
+            using HttpClient client = httpClientFactory.CreateClient(replica.PinnedCertSha256, ClusterHttpClientFactory.NotifyTimeout, out tlsDiag);
             using HttpRequestMessage req = BuildSignedRequest(HttpMethod.Post, replica.EndpointBaseUrl, "/api/cluster/v1/notify", selfCfg.ClusterNodeId, plainSecret, bodyBytes);
 
             using HttpResponseMessage resp = await client.SendAsync(req, ct);
@@ -929,7 +976,8 @@ public sealed class ClusterSyncService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            string errMsg = Truncate($"暗号化分散通知に失敗しました: {ex.Message}", MaxErrorMessageLength);
+            string detail = ClusterHttpClientFactory.FormatTransportException(ex, replica.PinnedCertSha256, tlsDiag);
+            string errMsg = Truncate($"暗号化分散通知に失敗しました: {detail}", MaxErrorMessageLength);
             await UpdatePeerErrorAsync(replica.Id, errMsg, CancellationToken.None);
             await RecordSyncLogAsync(replica.Id, replica.PeerNodeId, replica.Name, ClusterSyncDirections.PushNotify, trigger, revision, snapshotHash, 0, false, errMsg, startedAt, timeProvider.GetUtcNow(), CancellationToken.None);
             PublishClusterSyncFailedNotification(selfCfg, replica.Name, errMsg);

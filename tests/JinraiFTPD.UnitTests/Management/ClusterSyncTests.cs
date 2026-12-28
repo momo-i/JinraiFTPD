@@ -381,6 +381,292 @@ public sealed class ClusterSyncTests
         restoredCfg.ClusterNodeName.Should().Be("Replica-Push");
     }
 
+    /// <summary>
+    /// [UT_CLUSTER_005_ReplicaSyncScope_AutoFollowsPrimaryAndRejectsLocalOverride]
+    /// レプリカ側 PUT /api/v1/cluster/config での SyncScope 上書きが無視され、Primary の heartbeat / snapshot から自動追従して無効カテゴリが保護されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CLUSTER_005_ReplicaSyncScope_AutoFollowsPrimaryAndRejectsLocalOverride()
+    {
+        await using var primary = await ClusterNodeFixture.CreateAsync("primary-scope", enableFastWorker: false);
+        await using var replica = await ClusterNodeFixture.CreateAsync("replica-scope", enableFastWorker: false);
+
+        var primaryScope = new ClusterSyncScope(
+            SyncServerSettings: true,
+            SyncUsersAndGroups: true,
+            SyncVfsAndAcl: false,
+            SyncCertificatesAndHostKeys: false,
+            SyncIpBlocks: true,
+            SyncShareLinks: false);
+
+        HttpResponseMessage pResp = await primary.SendAdminAsync(
+            HttpMethod.Put,
+            "/api/v1/cluster/config",
+            primary.SuperAdminToken,
+            new ClusterConfigUpdateRequest(ClusterRoles.Primary, "Primary-Scope", 300, false, primaryScope));
+        pResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        ClusterStatusResponse pCfg = (await pResp.Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts))!;
+
+        ClusterStatusResponse rCfg = await replica.UpdateClusterStatusAsync(
+            ClusterRoles.Replica,
+            "Replica-Scope",
+            pushEnabled: false,
+            scope: new ClusterSyncScope(true, true, true, true, true, true));
+
+        string sharedSecret = ClusterCryptoHelper.GenerateSharedSecret();
+        await primary.CreatePeerAsync(new ClusterPeerCreateRequest(
+            rCfg.ClusterNodeId, "Replica-Scope", ClusterRoles.Replica, replica.BaseUrl, replica.CertSha256, sharedSecret));
+        ClusterPeerCreateResponse replicaPeer = await replica.CreatePeerAsync(new ClusterPeerCreateRequest(
+            pCfg.ClusterNodeId, "Primary-Scope", ClusterRoles.Primary, primary.BaseUrl, primary.CertSha256, sharedSecret));
+
+        // 疎通確認 (heartbeat) で Primary の SyncScope が Replica へ自動反映されること
+        HttpResponseMessage testResp = await replica.SendAdminAsync(HttpMethod.Post, $"/api/v1/cluster/peers/{replicaPeer.Peer.Id}/test", replica.SuperAdminToken);
+        ClusterPeerTestResponse? testDto = await testResp.Content.ReadFromJsonAsync<ClusterPeerTestResponse>(JsonOpts);
+        testDto!.Succeeded.Should().BeTrue();
+        testDto.RemoteSyncScope.Should().Be(primaryScope);
+
+        ClusterStatusResponse? statusAfterHb = await (await replica.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/status", replica.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts);
+        statusAfterHb!.ClusterSyncScope.Should().Be(primaryScope);
+
+        // Replica 側からの手動 SyncScope 上書きは無視されること
+        ClusterStatusResponse statusAfterOverride = await replica.UpdateClusterStatusAsync(
+            ClusterRoles.Replica,
+            "Replica-Scope",
+            pushEnabled: false,
+            scope: new ClusterSyncScope(false, false, true, true, false, true));
+        statusAfterOverride.ClusterSyncScope.Should().Be(primaryScope);
+
+        // VFS 無効時に Replica 既存マウントが同期で消えないこと
+        Guid localMountId = Guid.NewGuid();
+        using (IServiceScope rScope = replica.App.Services.CreateScope())
+        {
+            var rDb = rScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            rDb.Mounts.Add(new MountEntity
+            {
+                Id = localMountId,
+                VirtualPath = "/replica-local-only",
+                ProviderType = "Local",
+                ProviderConfigEnc = replica.DataDir,
+                IsEnabled = true,
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await rDb.SaveChangesAsync();
+        }
+
+        HttpResponseMessage pullResp = await replica.SendAdminAsync(HttpMethod.Post, "/api/v1/cluster/sync", replica.SuperAdminToken);
+        ClusterSyncTriggerResponse? pullDto = await pullResp.Content.ReadFromJsonAsync<ClusterSyncTriggerResponse>(JsonOpts);
+        pullDto!.Succeeded.Should().BeTrue();
+
+        using (IServiceScope rScope = replica.App.Services.CreateScope())
+        {
+            var rDb = rScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            (await rDb.Mounts.AsNoTracking().AnyAsync(m => m.Id == localMountId)).Should().BeTrue();
+        }
+    }
+
+    /// <summary>
+    /// [UT_CLUSTER_006_LocalVfsPathMapper_BoundariesAndCrossOs_And_ReplicaTransparentResolution]
+    /// LocalVfsPathMapper の最長一致・セグメント境界・大小文字無視・Windows/Linux 区切り変換・危険領域拒否および Replica 透過解決を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CLUSTER_006_LocalVfsPathMapper_BoundariesAndCrossOs_And_ReplicaTransparentResolution()
+    {
+        ClusterLocalPathMapping[] maps =
+        [
+            new(@"D:\ftp", @"C:\Replica\ftp"),
+            new(@"D:\ftp\special", @"E:\Special"),
+            new(@"Z:\win-share", "/srv/jinraiftpd/win-share"),
+        ];
+
+        // 最長一致 & セグメント境界 (D:\ftp2 に誤一致しない)
+        LocalVfsPathMapper.MapPath(@"d:\ftp\team\sub", maps, out _).Should().Be(@"C:\Replica\ftp\team\sub");
+        LocalVfsPathMapper.MapPath(@"D:\ftp\special\alpha", maps, out _).Should().Be(@"E:\Special\alpha");
+        LocalVfsPathMapper.MapPath(@"D:\ftp2\other", maps, out _).Should().Be(@"D:\ftp2\other");
+        LocalVfsPathMapper.MapPath(@"Z:\win-share\docs\a.txt", maps, out _).Should().Be("/srv/jinraiftpd/win-share/docs/a.txt");
+
+        // バリデーション (危険領域・重複・トラバーサル拒否)
+        LocalVfsPathMapper.ValidateMappings([new(@"D:\ftp", @"C:\")], out _, out List<string> rootErrors).Should().BeFalse();
+        rootErrors.Should().NotBeEmpty();
+        LocalVfsPathMapper.ValidateMappings([new(@"D:\ftp", @"C:\Windows\Temp")], out _, out _).Should().BeFalse();
+        LocalVfsPathMapper.ValidateMappings([new(@"D:\ftp", @"C:\Safe\a"), new(@"d:\ftp\", @"C:\Safe\b")], out _, out _).Should().BeFalse();
+        LocalVfsPathMapper.ValidateMappings([new(@"D:\ftp", @"C:\Safe\..\escape")], out _, out _).Should().BeFalse();
+
+        // 2 ノード結合: Primary の不在パスを Replica が透過置換し DB 原本は保持・欠損 0 件
+        await using var primary = await ClusterNodeFixture.CreateAsync("primary-map", enableFastWorker: false);
+        await using var replica = await ClusterNodeFixture.CreateAsync("replica-map", enableFastWorker: false);
+
+        string fakePrimaryRoot = @"Z:\nonexistent-primary-ftp-v155";
+        string fakePrimaryTeam = fakePrimaryRoot + @"\team";
+        string replicaActualTeam = Path.Combine(replica.DataDir, "mapped-ftp", "team");
+        Directory.CreateDirectory(replicaActualTeam);
+
+        ClusterNodeConfiguration pCfg = await primary.UpdateClusterConfigAsync(ClusterRoles.Primary, "Primary-Map", pushEnabled: false);
+        ClusterStatusResponse rCfg = await replica.UpdateClusterStatusAsync(
+            ClusterRoles.Replica,
+            "Replica-Map",
+            pushEnabled: false,
+            mappings: [new ClusterLocalPathMapping(fakePrimaryRoot, Path.Combine(replica.DataDir, "mapped-ftp"), "D/Z 不在対応")]);
+
+        string sharedSecret = ClusterCryptoHelper.GenerateSharedSecret();
+        await primary.CreatePeerAsync(new ClusterPeerCreateRequest(
+            rCfg.ClusterNodeId, "Replica-Map", ClusterRoles.Replica, replica.BaseUrl, replica.CertSha256, sharedSecret));
+        await replica.CreatePeerAsync(new ClusterPeerCreateRequest(
+            pCfg.ClusterNodeId, "Primary-Map", ClusterRoles.Primary, primary.BaseUrl, primary.CertSha256, sharedSecret));
+
+        Guid mountId = Guid.NewGuid();
+        using (IServiceScope pScope = primary.App.Services.CreateScope())
+        {
+            var pDb = pScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            pDb.Mounts.Add(new MountEntity
+            {
+                Id = mountId,
+                VirtualPath = "/team",
+                ProviderType = "Local",
+                ProviderConfigEnc = fakePrimaryTeam,
+                IsEnabled = true,
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await pDb.SaveChangesAsync();
+        }
+
+        HttpResponseMessage syncResp = await replica.SendAdminAsync(HttpMethod.Post, "/api/v1/cluster/sync", replica.SuperAdminToken);
+        ClusterSyncTriggerResponse? syncDto = await syncResp.Content.ReadFromJsonAsync<ClusterSyncTriggerResponse>(JsonOpts);
+        syncDto!.Succeeded.Should().BeTrue();
+
+        // DB 原本は Primary パスのまま非破壊・リゾルバーは実在置換先へ即時解決・欠損 0 件
+        using (IServiceScope rScope = replica.App.Services.CreateScope())
+        {
+            var rDb = rScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            MountEntity m = await rDb.Mounts.AsNoTracking().SingleAsync(x => x.Id == mountId);
+            m.ProviderConfigEnc.Should().Be(fakePrimaryTeam);
+        }
+
+        ILocalVfsPathResolver resolver = replica.App.Services.GetRequiredService<ILocalVfsPathResolver>();
+        resolver.ResolvePhysicalPath(fakePrimaryTeam).Should().Be(replicaActualTeam);
+
+        ClusterStatusResponse? status = await (await replica.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/status", replica.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts);
+        status!.MissingLocalVfsPathCount.Should().Be(0);
+    }
+
+    /// <summary>
+    /// [UT_CLUSTER_007_MissingLocalVfsPaths_NonBlockingWarning_And_SafeAutoCreate]
+    /// 欠損パスがあっても同期が成功し警告一覧が返ること、自動作成 ON 時にルート実在サブフォルダのみ安全に作成されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CLUSTER_007_MissingLocalVfsPaths_NonBlockingWarning_And_SafeAutoCreate()
+    {
+        await using var primary = await ClusterNodeFixture.CreateAsync("primary-miss", enableFastWorker: false);
+        await using var replica = await ClusterNodeFixture.CreateAsync("replica-miss", enableFastWorker: false);
+
+        string replicaBaseDir = Path.Combine(replica.DataDir, "auto-root");
+        Directory.CreateDirectory(replicaBaseDir);
+        string subToCreate = Path.Combine(replicaBaseDir, "incoming");
+        var existingDrives = DriveInfo.GetDrives()
+            .Select(static d => char.ToUpperInvariant(d.Name[0]))
+            .ToHashSet();
+        char? missingDrive = Enumerable.Range('G', 20)
+            .Select(static c => (char)c)
+            .Concat(['B', 'A'])
+            .FirstOrDefault(c => !existingDrives.Contains(c));
+        string absentDrivePath = missingDrive.HasValue && missingDrive.Value != '\0'
+            ? $@"{missingDrive.Value}:\no-such-drive-v155\sub"
+            : @"\\nonexistent-jinrai-host-v155\share\sub";
+        string fakeSrcDriveRoot = missingDrive.HasValue && missingDrive.Value != '\0'
+            ? $@"{missingDrive.Value}:\src-root"
+            : @"\\nonexistent-jinrai-src-v155\src-root";
+
+        ClusterNodeConfiguration pCfg = await primary.UpdateClusterConfigAsync(ClusterRoles.Primary, "Primary-Miss", pushEnabled: false);
+        ClusterStatusResponse rCfg = await replica.UpdateClusterStatusAsync(
+            ClusterRoles.Replica,
+            "Replica-Miss",
+            pushEnabled: false,
+            mappings: [new ClusterLocalPathMapping(fakeSrcDriveRoot, replicaBaseDir)],
+            autoCreate: false);
+
+        string sharedSecret = ClusterCryptoHelper.GenerateSharedSecret();
+        await primary.CreatePeerAsync(new ClusterPeerCreateRequest(
+            rCfg.ClusterNodeId, "Replica-Miss", ClusterRoles.Replica, replica.BaseUrl, replica.CertSha256, sharedSecret));
+        await replica.CreatePeerAsync(new ClusterPeerCreateRequest(
+            pCfg.ClusterNodeId, "Primary-Miss", ClusterRoles.Primary, primary.BaseUrl, primary.CertSha256, sharedSecret));
+
+        using (IServiceScope pScope = primary.App.Services.CreateScope())
+        {
+            var pDb = pScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            pDb.Mounts.Add(new MountEntity { Id = Guid.NewGuid(), VirtualPath = "/incoming", ProviderType = "Local", ProviderConfigEnc = fakeSrcDriveRoot + @"\incoming", IsEnabled = true, CreatedAt = DateTimeOffset.UtcNow });
+            pDb.Mounts.Add(new MountEntity { Id = Guid.NewGuid(), VirtualPath = "/absent", ProviderType = "Local", ProviderConfigEnc = absentDrivePath, IsEnabled = true, CreatedAt = DateTimeOffset.UtcNow });
+            await pDb.SaveChangesAsync();
+        }
+
+        // 自動作成 OFF 時: 同期自体は成功し、両方が欠損として検出される
+        ClusterSyncTriggerResponse? syncDto = await (await replica.SendAdminAsync(HttpMethod.Post, "/api/v1/cluster/sync", replica.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterSyncTriggerResponse>(JsonOpts);
+        syncDto!.Succeeded.Should().BeTrue();
+        syncDto.Message.Should().Contain("存在しないローカル VFS パスが 2 件");
+
+        ClusterStatusResponse? statusBefore = await (await replica.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/status", replica.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts);
+        statusBefore!.MissingLocalVfsPathCount.Should().Be(2);
+        Directory.Exists(subToCreate).Should().BeFalse();
+
+        // 自動作成 ON で保存 → ルート実在の /incoming のみ自動作成され、不在ドライブ /absent は警告維持
+        ClusterStatusResponse statusAfter = await replica.UpdateClusterStatusAsync(
+            ClusterRoles.Replica,
+            "Replica-Miss",
+            pushEnabled: false,
+            mappings: [new ClusterLocalPathMapping(fakeSrcDriveRoot, replicaBaseDir)],
+            autoCreate: true);
+        Directory.Exists(subToCreate).Should().BeTrue();
+        statusAfter.MissingLocalVfsPathCount.Should().Be(1);
+        statusAfter.MissingLocalVfsPaths!.Single().VirtualPath.Should().Be("/absent");
+    }
+
+    /// <summary>
+    /// [UT_CLUSTER_008_SelfManagementCertSha256_And_DetailedSslDiagnostics]
+    /// 自ノード管理 Web UI 証明書の SHA-256 返却と、ピン不一致・ピン未指定自己署名時の具体的日本語エラーメッセージを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CLUSTER_008_SelfManagementCertSha256_And_DetailedSslDiagnostics()
+    {
+        await using var primary = await ClusterNodeFixture.CreateAsync("primary-cert", enableFastWorker: false);
+        await using var replica = await ClusterNodeFixture.CreateAsync("replica-cert", enableFastWorker: false);
+
+        ClusterNodeConfiguration pCfg = await primary.UpdateClusterConfigAsync(ClusterRoles.Primary, "Primary-Cert", pushEnabled: false);
+        ClusterNodeConfiguration rCfg = await replica.UpdateClusterConfigAsync(ClusterRoles.Replica, "Replica-Cert", pushEnabled: false);
+
+        ClusterStatusResponse? pStatus = await (await primary.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/status", primary.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts);
+        pStatus!.ManagementCertSha256.Should().Be(primary.CertSha256);
+        pStatus.ManagementCertIsSelfSigned.Should().BeTrue();
+        pStatus.ManagementCertNotAfterUtc.Should().NotBeNull();
+
+        string sharedSecret = ClusterCryptoHelper.GenerateSharedSecret();
+        await primary.CreatePeerAsync(new ClusterPeerCreateRequest(
+            rCfg.ClusterNodeId, "Replica-Cert", ClusterRoles.Replica, replica.BaseUrl, replica.CertSha256, sharedSecret));
+
+        // 1. ピン不一致 → 受信 SHA-256 を含む具体的エラー ("see inner exception" のみでないこと)
+        ClusterPeerCreateResponse peer = await replica.CreatePeerAsync(new ClusterPeerCreateRequest(
+            pCfg.ClusterNodeId, "Primary-Cert", ClusterRoles.Primary, primary.BaseUrl, new string('B', 64), sharedSecret));
+        ClusterPeerTestResponse? mismatch = await (await replica.SendAdminAsync(HttpMethod.Post, $"/api/v1/cluster/peers/{peer.Peer.Id}/test", replica.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterPeerTestResponse>(JsonOpts);
+        mismatch!.Succeeded.Should().BeFalse();
+        mismatch.Message.Should().Contain(primary.CertSha256);
+        mismatch.Message.Should().NotContain("see inner exception");
+
+        // 2. ピン未指定で自己署名証明書 → 信頼されていない旨と SHA-256 コピー案内を表示
+        (await replica.SendAdminAsync(
+            HttpMethod.Put,
+            $"/api/v1/cluster/peers/{peer.Peer.Id}",
+            replica.SuperAdminToken,
+            new ClusterPeerUpdateRequest("Primary-Cert", primary.BaseUrl, null, true))).StatusCode.Should().Be(HttpStatusCode.OK);
+        ClusterPeerTestResponse? untrusted = await (await replica.SendAdminAsync(HttpMethod.Post, $"/api/v1/cluster/peers/{peer.Peer.Id}/test", replica.SuperAdminToken))
+            .Content.ReadFromJsonAsync<ClusterPeerTestResponse>(JsonOpts);
+        untrusted!.Succeeded.Should().BeFalse();
+        untrusted.Message.Should().Contain("SHA-256");
+        untrusted.Message.Should().NotContain("see inner exception");
+    }
+
     private sealed class ClusterNodeFixture : IAsyncDisposable
     {
         public required WebApplication App { get; init; }
@@ -413,6 +699,7 @@ public sealed class ClusterSyncTests
                 kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(serverCert));
             });
             builder.Services.AddSingleton(new ManagementHostRuntimeInfo("JinraiFTPD", "1.5.4-test", dataDir, DateTimeOffset.UtcNow, null, logsDir));
+            builder.Services.AddSingleton(new ManagementCertificateHolder(serverCert));
             builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite($"Data Source={dbPath}"));
             builder.Services.AddSingleton(new VfsRetentionOptions(InitialStartupDelay: TimeSpan.FromHours(1)));
             builder.Services.AddSingleton(new UpdateCheckOptions(InitialStartupDelay: TimeSpan.FromHours(1)));
@@ -491,6 +778,23 @@ public sealed class ClusterSyncTests
                 new ClusterConfigUpdateRequest(role, nodeName, 300, pushEnabled, new ClusterSyncScope()));
             resp.StatusCode.Should().Be(HttpStatusCode.OK);
             return (await resp.Content.ReadFromJsonAsync<ClusterNodeConfiguration>(JsonOpts))!;
+        }
+
+        public async Task<ClusterStatusResponse> UpdateClusterStatusAsync(
+            string role,
+            string nodeName,
+            bool pushEnabled,
+            ClusterSyncScope? scope = null,
+            IReadOnlyList<ClusterLocalPathMapping>? mappings = null,
+            bool? autoCreate = null)
+        {
+            HttpResponseMessage resp = await SendAdminAsync(
+                HttpMethod.Put,
+                "/api/v1/cluster/config",
+                SuperAdminToken,
+                new ClusterConfigUpdateRequest(role, nodeName, 300, pushEnabled, scope, mappings, autoCreate));
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            return (await resp.Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts))!;
         }
 
         public async Task<ClusterPeerCreateResponse> CreatePeerAsync(ClusterPeerCreateRequest req)

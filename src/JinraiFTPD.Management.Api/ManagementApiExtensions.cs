@@ -108,6 +108,7 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<ShareLinkService>();
         services.TryAddSingleton<ShareLinkTransferService>();
         services.TryAddSingleton<ClusterConfigService>();
+        services.TryAddSingleton<ILocalVfsPathResolver, ClusterLocalVfsPathResolver>();
         services.TryAddSingleton<ClusterHttpClientFactory>();
         services.TryAddSingleton<ClusterRequestAuthenticator>();
         services.TryAddSingleton<ClusterSyncService>();

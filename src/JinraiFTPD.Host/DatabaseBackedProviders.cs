@@ -1608,7 +1608,8 @@ internal sealed class DbVfsContextProvider(
     IServiceScopeFactory scopeFactory,
     IStorageProviderRegistry? storageProviderRegistry = null,
     ManagementHostRuntimeInfo? runtimeInfo = null,
-    ILogger<DbVfsContextProvider>? logger = null) : IVfsContextProvider
+    ILogger<DbVfsContextProvider>? logger = null,
+    ILocalVfsPathResolver? localPathResolver = null) : IVfsContextProvider
 {
     private readonly ConcurrentDictionary<string, LocalStorageProvider> _providerCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, IStorageProvider> _remoteProviderCache = new(StringComparer.Ordinal);
@@ -1664,8 +1665,9 @@ internal sealed class DbVfsContextProvider(
                 }
 
                 var providers = new List<IStorageProvider>(physicalPaths.Length);
-                foreach (string physicalPath in physicalPaths)
+                foreach (string rawPhysicalPath in physicalPaths)
                 {
+                    string physicalPath = localPathResolver?.ResolvePhysicalPath(rawPhysicalPath) ?? rawPhysicalPath;
                     if (!_providerCache.TryGetValue(physicalPath, out LocalStorageProvider? provider))
                     {
                         VfsResult<LocalStorageProvider> created = LocalStorageProvider.Create(physicalPath);

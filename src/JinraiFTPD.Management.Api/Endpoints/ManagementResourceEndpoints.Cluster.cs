@@ -38,18 +38,36 @@ public static partial class ManagementResourceEndpoints
             ClusterConfigUpdateRequest req,
             HttpContext http,
             ClusterConfigService configService,
+            ClusterSyncService syncService,
             CancellationToken ct) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
+            string actorId = GetActorId(http);
+            string sourceIp = AuthEndpoints.GetClientIp(http);
             AdminOperationResult<ClusterNodeConfiguration> result = await configService.UpdateConfigurationAsync(
                 req,
-                GetActorId(http),
-                AuthEndpoints.GetClientIp(http),
+                actorId,
+                sourceIp,
                 ct);
 
-            return ToAdminOperationResult(result, Results.Ok);
+            if (result.StatusCode != StatusCodes.Status200OK || result.Value is null)
+            {
+                return ToAdminOperationResult(result, Results.Ok);
+            }
+
+            if (string.Equals(result.Value.ClusterRole, ClusterRoles.Replica, StringComparison.Ordinal))
+            {
+                await syncService.RevalidateAndAuditLocalVfsPathsAsync(
+                    result.Value,
+                    result.Value.AutoCreateMissingVfsSubdirectories,
+                    actorId,
+                    sourceIp,
+                    ct);
+            }
+
+            return Results.Ok(await syncService.GetStatusAsync(ct));
         });
 
         group.MapGet("/cluster/peers", async (

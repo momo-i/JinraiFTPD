@@ -131,7 +131,21 @@ public sealed class ClusterConfigService(
     }
 
     /// <summary>
+    /// [GetCachedConfigurationSnapshot] 同期ホットパス向けに現在のキャッシュ済みクラスタ設定を返します (未ロード時のみ同期取得します)。
+    /// </summary>
+    public ClusterNodeConfiguration GetCachedConfigurationSnapshot()
+    {
+        if (_cachedConfig is { } cached && !string.IsNullOrWhiteSpace(cached.ClusterNodeId))
+        {
+            return cached;
+        }
+
+        return GetConfigurationAsync(CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
     /// [UpdateConfigurationAsync] クラスタ設定を検証・永続化し、監査ログを記録します。
+    /// レプリカ役割の場合、同期対象カテゴリ (<c>ClusterSyncScope</c>) の手動上書きは無視し、プライマリ追従値を維持します。
     /// </summary>
     public async Task<AdminOperationResult<ClusterNodeConfiguration>> UpdateConfigurationAsync(
         ClusterConfigUpdateRequest req,
@@ -164,17 +178,37 @@ public sealed class ClusterConfigService(
                 [$"ノード名は {ClusterNodeConfiguration.MaxNodeNameLength} 文字以内で入力してください。"]);
         }
 
+        List<ClusterLocalPathMapping>? validatedMappings = null;
+        if (req.LocalPathMappings is not null)
+        {
+            if (!LocalVfsPathMapper.ValidateMappings(req.LocalPathMappings, out List<ClusterLocalPathMapping> normalized, out List<string> mapErrors))
+            {
+                return new AdminOperationResult<ClusterNodeConfiguration>(StatusCodes.Status400BadRequest, null, mapErrors);
+            }
+
+            validatedMappings = normalized;
+        }
+
         ClusterNodeConfiguration current = await GetConfigurationAsync(ct);
         await _configLock.WaitAsync(ct);
         try
         {
+            string nextRole = ClusterRoles.Normalize(req.ClusterRole);
+            ClusterSyncScope nextScope = string.Equals(nextRole, ClusterRoles.Replica, StringComparison.Ordinal)
+                ? current.EffectiveScope
+                : (req.ClusterSyncScope ?? current.EffectiveScope);
+            IReadOnlyList<ClusterLocalPathMapping> nextMappings = validatedMappings ?? current.EffectiveLocalPathMappings;
+            bool nextAutoCreate = req.AutoCreateMissingVfsSubdirectories ?? current.AutoCreateMissingVfsSubdirectories;
+
             ClusterNodeConfiguration next = new ClusterNodeConfiguration(
-                ClusterRole: ClusterRoles.Normalize(req.ClusterRole),
+                ClusterRole: nextRole,
                 ClusterNodeId: current.ClusterNodeId,
                 ClusterNodeName: string.IsNullOrEmpty(trimmedName) ? current.ClusterNodeName : trimmedName,
                 ClusterSyncIntervalSeconds: req.ClusterSyncIntervalSeconds,
                 ClusterPushNotificationsEnabled: req.ClusterPushNotificationsEnabled,
-                ClusterSyncScope: req.ClusterSyncScope ?? current.EffectiveScope).Normalize();
+                ClusterSyncScope: nextScope,
+                LocalPathMappings: nextMappings,
+                AutoCreateMissingVfsSubdirectories: nextAutoCreate).Normalize();
 
             string json = JsonSerializer.Serialize(next, JsonOpts);
             await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -218,11 +252,70 @@ public sealed class ClusterConfigService(
                             next.ClusterSyncIntervalSeconds,
                             next.ClusterPushNotificationsEnabled,
                             syncScope = next.EffectiveScope,
+                            localPathMappingCount = next.EffectiveLocalPathMappings.Count,
+                            next.AutoCreateMissingVfsSubdirectories,
                         })),
                     ct);
             }
 
             return new AdminOperationResult<ClusterNodeConfiguration>(StatusCodes.Status200OK, next, []);
+        }
+        finally
+        {
+            _configLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// [ApplySyncedScopeFromPrimaryAsync] レプリカ側がプライマリから受信した同期対象カテゴリを自ノード構成へ自動反映します。
+    /// </summary>
+    public async Task<bool> ApplySyncedScopeFromPrimaryAsync(ClusterSyncScope primaryScope, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(primaryScope);
+        ClusterNodeConfiguration current = await GetConfigurationAsync(ct);
+        if (!string.Equals(current.ClusterRole, ClusterRoles.Replica, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        await _configLock.WaitAsync(ct);
+        try
+        {
+            ClusterNodeConfiguration latest = _cachedConfig ?? current;
+            if (!string.Equals(latest.ClusterRole, ClusterRoles.Replica, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (latest.EffectiveScope == primaryScope)
+            {
+                return false;
+            }
+
+            ClusterNodeConfiguration updated = (latest with { ClusterSyncScope = primaryScope }).Normalize();
+            string json = JsonSerializer.Serialize(updated, JsonOpts);
+            await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            SettingEntity? row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ClusterSettingKeys.Config, ct);
+            if (row is null)
+            {
+                db.Settings.Add(new SettingEntity
+                {
+                    Key = ClusterSettingKeys.Config,
+                    Value = json,
+                    Generation = 1,
+                    RequiresRestart = false,
+                });
+            }
+            else
+            {
+                row.Value = json;
+                row.Generation++;
+            }
+
+            await db.SaveChangesAsync(ct);
+            _cachedConfig = updated;
+            return true;
         }
         finally
         {

@@ -22,6 +22,7 @@ using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Notifications;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Infrastructure.Storage;
@@ -45,7 +46,8 @@ public sealed class ShareLinkTransferService(
     INotificationService? notificationService = null,
     IDashboardTelemetryService? telemetry = null,
     IUserTransferStatsRecorder? statsRecorder = null,
-    ManagementHostRuntimeInfo? runtimeInfo = null)
+    ManagementHostRuntimeInfo? runtimeInfo = null,
+    ILocalVfsPathResolver? localPathResolver = null)
 {
     private const int StreamBufferBytes = 65_536;
     private const long MaxZipTotalBytes = 2L * 1024L * 1024L * 1024L;
@@ -1369,8 +1371,9 @@ public sealed class ShareLinkTransferService(
         {
             string[] paths = mount.ProviderConfigEnc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var list = new List<IStorageProvider>(paths.Length);
-            foreach (string path in paths)
+            foreach (string rawPath in paths)
             {
+                string path = localPathResolver?.ResolvePhysicalPath(rawPath) ?? rawPath;
                 string key = $"Local|{path}";
                 IStorageProvider provider = _providerCache.GetOrAdd(
                     key,

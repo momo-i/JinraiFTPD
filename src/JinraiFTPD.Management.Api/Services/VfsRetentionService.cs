@@ -11,6 +11,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Models;
@@ -45,7 +46,8 @@ public sealed class VfsRetentionService(
     TimeProvider timeProvider,
     ILogger<VfsRetentionService> logger,
     VfsRetentionOptions? options = null,
-    ManagementHostRuntimeInfo? runtimeInfo = null) : IDisposable
+    ManagementHostRuntimeInfo? runtimeInfo = null,
+    ILocalVfsPathResolver? localPathResolver = null) : IDisposable
 {
     private const int MaxPreviewFiles = 100;
     private const int MaxHistoryRetained = 200;
@@ -549,7 +551,7 @@ public sealed class VfsRetentionService(
         int errors = 0;
         long reclaimedBytes = 0;
 
-        (MountEntity? mount, string? targetPhysicalDir, string? resolveError) = ResolveTargetPhysicalDirectory(policy.TargetVirtualPath, enabledMounts);
+        (MountEntity? mount, string? targetPhysicalDir, string? resolveError) = ResolveTargetPhysicalDirectory(policy.TargetVirtualPath, enabledMounts, localPathResolver);
         if (resolveError is not null || mount is null || targetPhysicalDir is null)
         {
             return new VfsRetentionRunResultDto(
@@ -601,7 +603,7 @@ public sealed class VfsRetentionService(
         string? archiveDestFull = null;
         if (VfsRetentionActions.IsArchiveAction(policy.Action))
         {
-            (archiveDestFull, string? destErr) = ResolveArchiveDestinationPhysicalDirectory(policy.ArchiveDestinationPath, enabledMounts);
+            (archiveDestFull, string? destErr) = ResolveArchiveDestinationPhysicalDirectory(policy.ArchiveDestinationPath, enabledMounts, localPathResolver);
             if (destErr is not null || string.IsNullOrWhiteSpace(archiveDestFull))
             {
                 return CreateImmediateSkipped(policy, isDryRun, trigger, destErr ?? "アーカイブ先ディレクトリを解決できませんでした。");
@@ -1169,7 +1171,7 @@ public sealed class VfsRetentionService(
         string? archiveDest = string.IsNullOrWhiteSpace(req.ArchiveDestinationPath) ? null : req.ArchiveDestinationPath.Trim();
 
         IReadOnlyList<string> protectedAppDirs = GetProtectedAppDirectories();
-        (MountEntity? _, string? targetPhys, string? _) = ResolveTargetPhysicalDirectory(normalizedVirtualPath, enabledMounts);
+        (MountEntity? _, string? targetPhys, string? _) = ResolveTargetPhysicalDirectory(normalizedVirtualPath, enabledMounts, localPathResolver);
         if (!string.IsNullOrWhiteSpace(targetPhys)
             && !RetentionPathSafetyGuard.ValidateSafePhysicalDirectory(
                 targetPhys,
@@ -1196,7 +1198,7 @@ public sealed class VfsRetentionService(
                 return (null, "アーカイブ先パスに対象ディレクトリ自身を指定することはできません。");
             }
 
-            (string? destPhys, string? destErr) = ResolveArchiveDestinationPhysicalDirectory(archiveDest, enabledMounts);
+            (string? destPhys, string? destErr) = ResolveArchiveDestinationPhysicalDirectory(archiveDest, enabledMounts, localPathResolver);
             if (destErr is not null)
             {
                 return (null, destErr);
@@ -1233,7 +1235,8 @@ public sealed class VfsRetentionService(
 
     private static (MountEntity? Mount, string? PhysicalPath, string? Error) ResolveTargetPhysicalDirectory(
         string virtualPath,
-        IReadOnlyList<MountEntity> enabledMounts)
+        IReadOnlyList<MountEntity> enabledMounts,
+        ILocalVfsPathResolver? localPathResolver)
     {
         string? normalizedTarget = VfsRetentionHelper.NormalizeVirtualPath(virtualPath);
         if (normalizedTarget is null)
@@ -1280,7 +1283,8 @@ public sealed class VfsRetentionService(
             return (bestMount, null, $"マウント '{bestMount.VirtualPath}' に物理パスが設定されていません。");
         }
 
-        string rootPhys = Path.GetFullPath(physPaths[0]);
+        string mappedRoot = localPathResolver?.ResolvePhysicalPath(physPaths[0]) ?? physPaths[0];
+        string rootPhys = Path.GetFullPath(mappedRoot);
         string relativePart = bestMountVirtual == "/"
             ? normalizedTarget.TrimStart('/')
             : normalizedTarget[bestMountVirtual.Length..].TrimStart('/');
@@ -1307,7 +1311,8 @@ public sealed class VfsRetentionService(
 
     private static (string? PhysicalPath, string? Error) ResolveArchiveDestinationPhysicalDirectory(
         string? configuredDest,
-        IReadOnlyList<MountEntity> enabledMounts)
+        IReadOnlyList<MountEntity> enabledMounts,
+        ILocalVfsPathResolver? localPathResolver)
     {
         if (string.IsNullOrWhiteSpace(configuredDest))
         {
@@ -1326,7 +1331,7 @@ public sealed class VfsRetentionService(
             // Linux 上でも / で始まるパスがマウント仮想パスに一致すれば優先解決する
             if (OperatingSystem.IsLinux() && trimmed.StartsWith('/'))
             {
-                (MountEntity? _, string? vfsPhys, string? vfsErr) = ResolveTargetPhysicalDirectory(trimmed, enabledMounts);
+                (MountEntity? _, string? vfsPhys, string? vfsErr) = ResolveTargetPhysicalDirectory(trimmed, enabledMounts, localPathResolver);
                 if (vfsErr is null && vfsPhys is not null)
                 {
                     return (vfsPhys, null);
@@ -1338,7 +1343,7 @@ public sealed class VfsRetentionService(
 
         if (trimmed.StartsWith('/'))
         {
-            (MountEntity? _, string? vfsPhys, string? vfsErr) = ResolveTargetPhysicalDirectory(trimmed, enabledMounts);
+            (MountEntity? _, string? vfsPhys, string? vfsErr) = ResolveTargetPhysicalDirectory(trimmed, enabledMounts, localPathResolver);
             if (vfsErr is not null || vfsPhys is null)
             {
                 return (null, vfsErr ?? $"アーカイブ先の VFS パス '{trimmed}' を解決できませんでした。");

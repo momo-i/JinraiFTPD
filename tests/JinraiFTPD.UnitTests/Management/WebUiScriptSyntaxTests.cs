@@ -490,6 +490,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/app.js",
                 "js/access-control.js",
                 "js/share-links.js",
+                "js/cluster-paths.js",
                 "js/cluster.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
@@ -2001,18 +2002,26 @@ public sealed class WebUiScriptSyntaxTests
         string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
         string html = WebUiTestAssetLoader.LoadIndexHtml();
         string clusterJs = File.ReadAllText(Path.Combine(webRoot, "js", "cluster.js"), Encoding.UTF8);
+        string clusterPathsJs = File.ReadAllText(Path.Combine(webRoot, "js", "cluster-paths.js"), Encoding.UTF8);
 
-        // Node.js 利用可能環境では js/cluster.js の構文チェックを実行
+        // Node.js 利用可能環境では js/cluster.js および js/cluster-paths.js の構文チェックを実行
         if (TryRunNodeSyntaxCheck(clusterJs, out string? nodeErr))
         {
             nodeErr.Should().BeNullOrEmpty($"js/cluster.js に構文エラーがあってはいけません: {nodeErr}");
         }
+        if (TryRunNodeSyntaxCheck(clusterPathsJs, out string? pathsErr))
+        {
+            pathsErr.Should().BeNullOrEmpty($"js/cluster-paths.js に構文エラーがあってはいけません: {pathsErr}");
+        }
 
         // XSS / 禁止 API 不在
-        clusterJs.Should().NotContain(".innerHTML");
-        clusterJs.Should().NotContain("window.confirm");
-        clusterJs.Should().NotContain("confirm(");
-        clusterJs.Should().NotContain("console.log");
+        foreach (string js in new[] { clusterJs, clusterPathsJs })
+        {
+            js.Should().NotContain(".innerHTML");
+            js.Should().NotContain("window.confirm");
+            js.Should().NotContain("confirm(");
+            js.Should().NotContain("console.log");
+        }
 
         // 主要 API パス存在
         clusterJs.Should().Contain("/api/v1/cluster/status");
@@ -2024,9 +2033,17 @@ public sealed class WebUiScriptSyntaxTests
         // index.html 必須要素とインライン禁止
         html.Should().Contain("id=\"nav-btn-scr047\"");
         html.Should().Contain("id=\"dash-cluster-status-card\"");
+        html.Should().Contain("id=\"dash-cluster-missing-vfs-text\"");
         html.Should().Contain("id=\"s-notify-cluster-sync-failed\"");
         html.Should().Contain("<section id=\"SCR-047\"");
         html.Should().Contain("id=\"cluster-peer-modal\"");
+        html.Should().Contain("id=\"cluster-self-cert-sha256\"");
+        html.Should().Contain("id=\"btn-cluster-copy-cert-sha256\"");
+        html.Should().Contain("id=\"cluster-missing-vfs-box\"");
+        html.Should().Contain("id=\"cluster-path-mappings-section\"");
+        html.Should().Contain("id=\"cluster-auto-create-vfs-input\"");
+        html.Should().Contain("id=\"cluster-scope-replica-note\"");
+        html.Should().Contain("<script defer src=\"/js/cluster-paths.js\"></script>");
         html.Should().Contain("<script defer src=\"/js/cluster.js\"></script>");
 
         string[] sectionIds = ["SCR-047", "cluster-peer-modal", "dash-cluster-status-card"];
@@ -2065,6 +2082,14 @@ public sealed class WebUiScriptSyntaxTests
             "OpenAddClusterPeerModalCommand",
             "ConfirmDeleteClusterPeerCommand",
             "OneTimeClusterSecret",
+            "ClusterSelfCertSha256",
+            "CopyClusterSelfCertSha256Command",
+            "CanEditClusterSyncScope",
+            "ShowClusterPathMappingsSection",
+            "ClusterPathMappingRows",
+            "ClusterMissingVfsPathRows",
+            "ClusterAutoCreateMissingVfsSubdirectoriesInput",
+            "ShowDashboardClusterMissingVfsWarning",
         ];
         foreach (string binding in requiredAxamlBindings)
         {
