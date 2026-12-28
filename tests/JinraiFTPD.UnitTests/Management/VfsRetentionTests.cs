@@ -319,37 +319,39 @@ public sealed class VfsRetentionTests
         await File.WriteAllTextAsync(oldFile, "api test");
         File.SetLastWriteTimeUtc(oldFile, DateTime.UtcNow.AddDays(-60));
 
-        await using var sqlite = new SqliteConnection("Data Source=:memory:");
-        await sqlite.OpenAsync();
+        string dbPath = Path.Combine(tempBase, "retention-api.db");
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
+        builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite($"Data Source={dbPath}"));
         builder.Services.AddSingleton(new VfsRetentionOptions(InitialStartupDelay: TimeSpan.FromHours(1)));
         builder.Services.AddSingleton(new UpdateCheckOptions(InitialStartupDelay: TimeSpan.FromHours(1)));
         builder.Services.AddJinraiFtpdManagementApi();
 
-        await using WebApplication app = builder.Build();
-        using (IServiceScope scope = app.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
-            await db.Database.EnsureCreatedAsync();
-            await db.EnsureSqliteSchemaColumnsAsync();
-            db.Mounts.Add(new MountEntity
-            {
-                VirtualPath = "/",
-                ProviderType = "Local",
-                ProviderConfigEnc = mountRoot,
-                IsEnabled = true,
-                IsReadOnly = false,
-            });
-            await db.SaveChangesAsync();
-        }
-
-        app.UseJinraiFtpdManagementApi();
-        await app.StartAsync();
-
+        WebApplication app = builder.Build();
+        bool appStarted = false;
         try
         {
+            using (IServiceScope scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                await db.Database.EnsureCreatedAsync();
+                await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
+                await db.EnsureSqliteSchemaColumnsAsync();
+                db.Mounts.Add(new MountEntity
+                {
+                    VirtualPath = "/",
+                    ProviderType = "Local",
+                    ProviderConfigEnc = mountRoot,
+                    IsEnabled = true,
+                    IsReadOnly = false,
+                });
+                await db.SaveChangesAsync();
+            }
+
+            app.UseJinraiFtpdManagementApi();
+            await app.StartAsync();
+            appStarted = true;
+
             var sessions = app.Services.GetRequiredService<ManagementSessionService>();
             string opToken = sessions.CreateSession(Guid.CreateVersion7(), "op1", "Operator").Token;
             string superToken = sessions.CreateSession(Guid.CreateVersion7(), "super1", "SuperAdmin").Token;
@@ -381,6 +383,7 @@ public sealed class VfsRetentionTests
             vm.RetentionDaysInput = 30;
             vm.RetentionEnabledInput = true;
             await vm.SaveRetentionPolicyCommand.ExecuteAsync(null);
+            vm.RetentionErrorMessage.Should().BeEmpty();
             vm.RetentionPolicyRows.Should().HaveCount(1);
             vm.RetentionPolicyRows[0].IsDeleteAction.Should().BeTrue();
             vm.RetentionPolicyRows[0].ScheduleDisplay.Should().Be("対象外 (手動のみ)");
@@ -397,11 +400,13 @@ public sealed class VfsRetentionTests
 
             // Dry-Run
             await vm.DryRunRetentionPolicyCommand.ExecuteAsync(vm.RetentionPolicyRows[0]);
+            vm.RetentionErrorMessage.Should().BeEmpty();
             vm.HasRetentionPreview.Should().BeTrue();
             vm.RetentionPreviewRows.Should().ContainSingle(r => r.RelativePath == "old.log");
 
             // run-all は Delete をスキップ
             await vm.RunAllArchivePoliciesCommand.ExecuteAsync(null);
+            vm.RetentionErrorMessage.Should().BeEmpty();
             File.Exists(oldFile).Should().BeTrue();
 
             // 手動削除確認フロー
@@ -411,12 +416,20 @@ public sealed class VfsRetentionTests
             vm.ConfirmManualDeleteChecked = true;
             vm.CanExecuteConfirmedManualDelete.Should().BeTrue();
             await vm.ConfirmManualDeleteRunCommand.ExecuteAsync(null);
+            vm.RetentionErrorMessage.Should().BeEmpty();
             File.Exists(oldFile).Should().BeFalse();
             vm.RetentionHistoryRows.Should().NotBeEmpty();
+            vm.RetentionHistoryRows.Should().Contain(r => r.Action == VfsRetentionActions.Delete && r.Status == VfsRetentionRunStatuses.Succeeded);
         }
         finally
         {
-            await app.StopAsync();
+            if (appStarted)
+            {
+                await app.StopAsync();
+            }
+
+            await app.DisposeAsync();
+            SqliteConnection.ClearAllPools();
             if (Directory.Exists(tempBase))
             {
                 Directory.Delete(tempBase, recursive: true);

@@ -3,7 +3,7 @@
 // 機能概要   : SCR-032 VFS ファイル保持ポリシー（自動アーカイブ・手動削除専用・Dry-Run・履歴）の ViewModel ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-25
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -191,19 +191,21 @@ public sealed partial class MainWindowViewModel
     public async Task LoadRetentionDataAsync(CancellationToken ct = default)
     {
         if (!IsAuthenticated) return;
-        Task<DesktopVfsRetentionSettings?> stTask = _apiClient.GetRetentionSettingsAsync(ct);
-        Task<DesktopVfsRetentionPoliciesResponse?> polTask = _apiClient.GetRetentionPoliciesAsync(ct);
-        Task<List<DesktopVfsRetentionRunResult>?> histTask = _apiClient.GetRetentionHistoryAsync(50, ct);
-        await Task.WhenAll(stTask, polTask, histTask);
 
-        if (stTask.Result is { } st)
+        DesktopVfsRetentionSettings? st = await _apiClient.GetRetentionSettingsAsync(ct);
+        if (st is not null)
         {
             RetentionSchedulerEnabled = st.SchedulerEnabled;
             RetentionCheckIntervalMinutes = st.CheckIntervalMinutes;
             RetentionMaxFilesPerRun = st.MaxFilesPerRun;
         }
+        else if (string.IsNullOrEmpty(RetentionErrorMessage))
+        {
+            RetentionErrorMessage = _apiClient.LastErrorMessage ?? "保持ポリシースケジュール設定の取得に失敗しました。";
+        }
 
-        if (polTask.Result is { } polResp)
+        DesktopVfsRetentionPoliciesResponse? polResp = await _apiClient.GetRetentionPoliciesAsync(ct);
+        if (polResp is not null)
         {
             RetentionMountCandidates.Clear();
             foreach (DesktopVfsRetentionMountCandidate m in polResp.MountCandidates)
@@ -218,8 +220,13 @@ public sealed partial class MainWindowViewModel
             }
             OnPropertyChanged(nameof(IsRetentionPoliciesEmpty));
         }
+        else if (string.IsNullOrEmpty(RetentionErrorMessage))
+        {
+            RetentionErrorMessage = _apiClient.LastErrorMessage ?? "保持ポリシー一覧の取得に失敗しました。";
+        }
 
-        if (histTask.Result is { } hist)
+        List<DesktopVfsRetentionRunResult>? hist = await _apiClient.GetRetentionHistoryAsync(50, ct);
+        if (hist is not null)
         {
             RetentionHistoryRows.Clear();
             foreach (DesktopVfsRetentionRunResult r in hist)
@@ -234,6 +241,10 @@ public sealed partial class MainWindowViewModel
                     r.SummaryMessage));
             }
             OnPropertyChanged(nameof(IsRetentionHistoryEmpty));
+        }
+        else if (string.IsNullOrEmpty(RetentionErrorMessage))
+        {
+            RetentionErrorMessage = _apiClient.LastErrorMessage ?? "保持ポリシー実行履歴の取得に失敗しました。";
         }
     }
 
