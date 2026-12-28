@@ -14,7 +14,7 @@
 
 インターネットに接続できない閉域環境では、以下の手順でローカルマニュアルを利用できます。
 
-1. GitHub Releases の該当バージョンページ (未配置時は案内内のリンクから移動可能) から、同一バージョンの `jinraiftpd-docs-vX.Y.Z.zip` (例: `jinraiftpd-docs-v1.5.2.zip`) をダウンロードします。
+1. GitHub Releases の該当バージョンページ (未配置時は案内内のリンクから移動可能) から、同一バージョンの `jinraiftpd-docs-vX.Y.Z.zip` (例: `jinraiftpd-docs-v1.5.3.zip`) をダウンロードします。
 2. サーバーのデータディレクトリ内にある `docs` フォルダへ ZIP の中身を展開します。
    - **配置例 (Windows)**: `C:\ProgramData\JinraiFTPD\docs\index.html`
    - **配置例 (Linux)**: `/var/lib/jinraiftpd/docs/index.html`
@@ -22,7 +22,7 @@
 3. 管理画面の「ヘルプ & バージョン情報」を再読み込みすると、「ローカルマニュアルを開く」ボタンが有効になります。
 
 !!! tip "展開時の注意"
-    `docs` フォルダの直下に `index.html` と `THIRD-PARTY-DOCS-NOTICES.txt` が配置されていることを確認してください。`docs\jinraiftpd-docs-v1.5.2\index.html` のように 1 階層余分に作成すると検出されません。
+    `docs` フォルダの直下に `index.html` と `THIRD-PARTY-DOCS-NOTICES.txt` が配置されていることを確認してください。`docs\jinraiftpd-docs-v1.5.3\index.html` のように 1 階層余分に作成すると検出されません。
 
 ## アップデート確認
 

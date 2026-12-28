@@ -55,6 +55,7 @@ nav:
   - 画面別ガイド:
       - ダッシュボード・監視: screens/dashboard.md
       - ユーザー・グループ管理: screens/users-and-groups.md
+      - 共有リンク管理: screens/share-links.md
       - 仮想フォルダ (VFS)・マウント: screens/vfs-and-mounts.md
       - ストレージ・保持ポリシー: screens/storage-and-retention.md
       - サーバー設定・通知: screens/server-settings.md
@@ -64,5 +65,6 @@ nav:
       - ヘルプ・アップデート: screens/help-and-updates.md
   - SFTP 接続ガイド: sftp.md
   - アクセス制御高度化: access-control.md
+  - セキュア共有リンク: share-links.md
   - 監視・ログ連携: observability.md
   - 用語集: glossary.md

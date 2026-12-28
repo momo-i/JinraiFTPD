@@ -11,6 +11,7 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 | [はじめに](getting-started.md) | インストール、初回セットアップウィザード、管理画面へのログイン手順 |
 | [ダッシュボード・監視](screens/dashboard.md) | サーバー稼働状態、トラフィック、接続中セッションの確認・切断 |
 | [ユーザー・グループ管理](screens/users-and-groups.md) | FTP ユーザー、グループ、権限レベル、クォータ、認証方式の設定 |
+| [共有リンク管理](screens/share-links.md) | 外部利用者向け時限共有リンクの作成、アクセス履歴確認、失効・削除 |
 | [仮想フォルダ (VFS)・マウント](screens/vfs-and-mounts.md) | 物理フォルダの仮想マウント、アクセス権 (ACL)、Union Mount |
 | [ストレージ・保持ポリシー](screens/storage-and-retention.md) | S3 互換ストレージ連携、ファイルのアーカイブおよび手動削除ポリシー |
 | [サーバー設定・通知](screens/server-settings.md) | ポート、PASV、SFTP 設定、帯域制限、ログ出力、IP ブロック、イベント通知 |
@@ -20,6 +21,7 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 | [ヘルプ・アップデート](screens/help-and-updates.md) | バージョン情報、CLI コマンド、アップデート確認、オフラインマニュアル配置 |
 | [SFTP 接続ガイド](sftp.md) | SFTP v3 セキュリティ仕様、SSH ホスト鍵・公開鍵認証、クライアント接続例 |
 | [アクセス制御高度化](access-control.md) | IPv4/IPv6 CIDR 統合ルール、接続許可時間帯、同時接続上限、有効期限通知 |
+| [セキュア共有リンク](share-links.md) | ブラウザ経由の時限ダウンロード・アップロード共有、複数ファイル一時 ZIP、公開ページ設定 |
 | [監視・ログ連携](observability.md) | SIEM & ログ転送 (Syslog / HTTP / Windows イベントログ) および Prometheus / Zabbix 連携 |
 | [用語集](glossary.md) | JinraiFTPD の統一用語および表記ルール |
 
