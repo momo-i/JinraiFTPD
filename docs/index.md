@@ -18,10 +18,12 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 | [TLS 証明書・ACME](screens/tls-certificates.md) | FTPS / 管理画面の証明書管理、自己署名証明書、Let's Encrypt 自動更新 |
 | [管理者・セキュリティ](screens/admin-and-security.md) | 管理者アカウント、MFA / Passkey、監査ログ検証、バックアップ・リストア |
 | [モジュール管理](screens/modules.md) | ClamAV スキャン、S3 ストレージ、LDAP 認証、カスタム Webhook 通知 |
+| [クラスタ・同期](screens/cluster-sync.md) | プライマリ・レプリカ設定同期、ピア管理、疎通確認、同期履歴 |
 | [ヘルプ・アップデート](screens/help-and-updates.md) | バージョン情報、CLI コマンド、アップデート確認、オフラインマニュアル配置 |
 | [SFTP 接続ガイド](sftp.md) | SFTP v3 セキュリティ仕様、SSH ホスト鍵・公開鍵認証、クライアント接続例 |
 | [アクセス制御高度化](access-control.md) | IPv4/IPv6 CIDR 統合ルール、接続許可時間帯、同時接続上限、有効期限通知 |
 | [セキュア共有リンク](share-links.md) | ブラウザ経由の時限ダウンロード・アップロード共有、複数ファイル一時 ZIP、公開ページ設定 |
+| [サーバー間設定同期 (クラスタ)](cluster-sync.md) | プライマリ / レプリカ暗号化設定同期、証明書ピンニング、分散 Push 通知、2 台構成手順 |
 | [監視・ログ連携](observability.md) | SIEM & ログ転送 (Syslog / HTTP / Windows イベントログ) および Prometheus / Zabbix 連携 |
 | [用語集](glossary.md) | JinraiFTPD の統一用語および表記ルール |
 

@@ -62,9 +62,11 @@ nav:
       - TLS 証明書・ACME: screens/tls-certificates.md
       - 管理者・セキュリティ: screens/admin-and-security.md
       - モジュール管理: screens/modules.md
+      - クラスタ・同期: screens/cluster-sync.md
       - ヘルプ・アップデート: screens/help-and-updates.md
   - SFTP 接続ガイド: sftp.md
   - アクセス制御高度化: access-control.md
   - セキュア共有リンク: share-links.md
+  - サーバー間設定同期 (クラスタ): cluster-sync.md
   - 監視・ログ連携: observability.md
   - 用語集: glossary.md
