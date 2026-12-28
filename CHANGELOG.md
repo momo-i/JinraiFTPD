@@ -3,6 +3,14 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.6.0] - 2026-12-28
+
+### 追加（耐量子ハイブリッド鍵交換 / PQC）
+- FTPS (`rustls` + `aws-lc-rs`: `X25519MLKEM768`) および SFTP (`russh` + `aws-lc-rs`: `mlkem768x25519-sha256`) において、耐量子ハイブリッド鍵交換を既定で最優先提供しつつ、非対応クライアントへ自動フォールバックする機能を実装（外部クレート追加ゼロ）
+- サーバー設定「1. 基本ネットワーク・TLS」へ `PreferPostQuantumKeyExchange`（`耐量子ハイブリッド鍵交換を優先する (FTPS / SFTP)`、既定 ON、ホットリロード対応、`.jfbak` バックアップ＆リストア・クラスタスナップショット同期対応）を追加
+- FTPS / SFTP セッションで実際にネゴシエーションされた鍵交換アルゴリズム名および耐量子ハイブリッド保護状態を gRPC IPC 経由で管理 API・監査ログ（`kex=...`）へ伝播
+- Web UI / Desktop UI のダッシュボード（接続一覧・セッション詳細インスペクター・サーバー詳細インスペクター）へ鍵交換アルゴリズム名、`PQC ハイブリッド` バッジ、および耐量子保護セッション数を追加し、用語集・MkDocs 公式ガイド（`post-quantum-cryptography.md`）を整備
+
 ## [1.5.5] - 2026-12-28
 
 ### 追加（クラスタ運用・同期の堅牢化）
@@ -205,6 +213,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.6.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.5...v1.6.0
 [1.5.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.2...v1.5.3

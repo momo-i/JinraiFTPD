@@ -23,10 +23,12 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 
 - **FTP / FTPS プロトコル**
   - Explicit FTPS（Port 21）および Implicit FTPS（Port 990）、TLS 1.2 / 1.3 対応
+  - **耐量子ハイブリッド鍵交換（PQC）**：FTPS (`X25519MLKEM768`) で耐量子ハイブリッド鍵交換を既定最優先提供、非対応クライアントは従来方式へ自動フォールバック（サーバー設定で切替可・ダッシュボード可視化対応）
   - 制御接続・データ接続間の TLS セッション再利用（Session Resumption）強制、PROT P 必須化
   - FTP Bounce 攻撃（`PORT` / `EPRT`）および PASV ハイジャック防止
 - **SFTP プロトコル対応（SFTP v3 専用）**
   - Rust エンジン（`russh` / `russh-sftp`）による SFTP v3 専用サブシステム実装（シェル・PTY・`exec`・ポートフォワーディング・`symlink` を全面拒否）
+  - **耐量子ハイブリッド鍵交換（PQC）**：`mlkem768x25519-sha256` を最優先 KEX として提供し、非対応クライアントは従来方式へ自動フォールバック（ダッシュボードでの KEX 名・`PQC ハイブリッド` バッジ確認対応）
   - SSH 公開鍵認証（Ed25519 / ECDSA / RSA 2048bit 以上・1 ユーザー最大 32 件）および SSH ホスト鍵管理（ECDSA P-256 自動生成・暗号化永続化・ローテーション）
   - 既存の VFS・ACL・クォータ・帯域制限・ClamAV・IP ブロック・アカウントロック・監査ログ・SIEM・監視メトリクスと完全連動
 - **仮想ファイルシステム（VFS） & ストレージ**
@@ -51,7 +53,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
   - CLI サービス管理コマンド（`service install / uninstall / start / stop / status`）および Desktop GUI からのサービス登録（UAC / `pkexec`）
-- **拡張モジュール基盤（モジュラーモノリス / v1.5.5）**
+- **拡張モジュール基盤（モジュラーモノリス / v1.6.0）**
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（カスタム Webhook 通知：FTP ログイン・アップロード・削除・マルウェア検知イベントの HMAC-SHA256 署名付きカスタム JSON Webhook 通知）
   - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
@@ -74,7 +76,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - `jinraiftpd_<version>_amd64.deb`：Debian / Ubuntu 向け DEB パッケージ
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`：ポータブル版（Rust エンジンは `musl` 静的リンク）
 - **ドキュメント（オフライン閲覧用）**
-  - `jinraiftpd-docs-v1.5.5.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（データディレクトリの `docs` フォルダへ展開すると管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
+  - `jinraiftpd-docs-v1.6.0.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（データディレクトリの `docs` フォルダへ展開すると管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
 
 ## クイックスタート
 
@@ -121,34 +123,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "1.5.5" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.6.0" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "1.5.5" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.6.0" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "1.5.5" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.6.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.5.5 --runtime linux-x64
+./scripts/publish.sh --version 1.6.0 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により品質チェック・自動テスト・Windows / Linux の全パッケージ生成・リリース前検証・`SHA256SUMS.txt` 生成が自動実行され、[`CHANGELOG.md`](CHANGELOG.md) から抽出したリリースノートとともに GitHub Releases へ公開されます（`v1.0.0` 以降は正式版／Stable リリースとして公開）。
 
 ```powershell
-git tag v1.5.5
-git push origin v1.5.5
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 ## ドキュメント
 
 - **オンラインマニュアル**: https://momo-i.github.io/JinraiFTPD/
 - **用語集**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.5.5.zip`（GitHub Releases より取得し、データディレクトリの `docs` フォルダへ展開）
+- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.6.0.zip`（GitHub Releases より取得し、データディレクトリの `docs` フォルダへ展開）
 
 ## 変更履歴
 

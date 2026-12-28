@@ -71,12 +71,7 @@ impl ControlSession {
             return (Some(io), CommandFlow::SkipPostHook);
         }
         let prefer_pqc = self.ctx.limits_rx.borrow().prefer_post_quantum_key_exchange;
-        let Some(cfg) = self
-            .ctx
-            .tls_configs
-            .as_ref()
-            .map(|s| s.select(prefer_pqc))
-        else {
+        let Some(cfg) = self.ctx.tls_configs.as_ref().map(|s| s.select(prefer_pqc)) else {
             let _ = send_reply(&mut io.writer, 534, "TLS certificate not configured.").await;
             return (Some(io), CommandFlow::SkipPostHook);
         };

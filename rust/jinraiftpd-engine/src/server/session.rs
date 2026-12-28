@@ -532,7 +532,11 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     arg_redacted,
                     client_type: session.machine.client_type.clone(),
                     current_virtual_cwd: session.machine.current_virtual_cwd.clone(),
-                    protocol: String::from(if session.machine.is_tls { "FTPS" } else { "FTP" }),
+                    protocol: String::from(if session.machine.is_tls {
+                        "FTPS"
+                    } else {
+                        "FTP"
+                    }),
                     key_exchange_algorithm: session.machine.key_exchange_algorithm.clone(),
                     is_post_quantum_kex: session.machine.is_post_quantum_kex,
                 }),

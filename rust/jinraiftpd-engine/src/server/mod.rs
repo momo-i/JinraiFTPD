@@ -144,7 +144,10 @@ pub struct FtpServer {
 impl FtpServer {
     /// [new] 指定された設定と単一 TLS 構成で新しい FtpServer インスタンスを生成します。
     pub fn new(config: EngineConfig, shared_tls_config: Option<Arc<ServerConfig>>) -> Self {
-        Self::new_with_tls_configs(config, shared_tls_config.map(SharedTlsConfigSet::from_single))
+        Self::new_with_tls_configs(
+            config,
+            shared_tls_config.map(SharedTlsConfigSet::from_single),
+        )
     }
 
     /// [new_with_tls_configs] 耐量子優先／従来互換の TLS 設定ペアを用いて FtpServer を生成します。
