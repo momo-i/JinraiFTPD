@@ -63,7 +63,8 @@ public sealed class AdminAuthMiddleware(RequestDelegate next)
             return;
         }
 
-        if (PublicShareEndpoints.IsPublicShareBypassRequest(context.Request))
+        if (PublicShareEndpoints.IsPublicShareBypassRequest(context.Request)
+            || ClusterProtocolEndpoints.IsClusterProtocolRequest(context.Request))
         {
             await next(context);
             return;

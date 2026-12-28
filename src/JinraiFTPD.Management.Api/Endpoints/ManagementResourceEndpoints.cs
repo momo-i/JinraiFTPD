@@ -3,10 +3,11 @@
 // 機能概要   : 管理 API リソースエンドポイントの登録エントリポイントと共通ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Services;
 
@@ -27,12 +28,14 @@ public static partial class ManagementResourceEndpoints
     public static void MapManagementResourceEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder group = app.MapGroup("/api/v1");
+        group.AddEndpointFilter(NotifyClusterChangeOnMutationFilterAsync);
 
         MapDashboardEndpoints(group);
         MapMaintenanceAndModuleEndpoints(group);
         MapBackupEndpoints(group);
         MapUsersAndGroupsEndpoints(group);
         MapShareLinkEndpoints(group);
+        MapClusterEndpoints(group);
         MapVfsEndpoints(group);
         MapRetentionEndpoints(group);
         MapSettingsEndpoints(group);
@@ -86,6 +89,99 @@ public static partial class ManagementResourceEndpoints
     /// </remarks>
     private static string GetActorId(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+
+    /// <summary>
+    /// [NotifyClusterChangeOnMutationFilterAsync] 同期対象リソースの変更系管理 API 成功時にクラスタ分散通知ワーカーへ変更を通知します。
+    /// </summary>
+    private static async ValueTask<object?> NotifyClusterChangeOnMutationFilterAsync(
+        EndpointFilterInvocationContext context,
+        EndpointFilterDelegate next)
+    {
+        object? result = await next(context);
+
+        HttpContext http = context.HttpContext;
+        if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+        {
+            return result;
+        }
+
+        int statusCode = (result as IStatusCodeHttpResult)?.StatusCode ?? http.Response.StatusCode;
+        if (statusCode is < 200 or >= 300)
+        {
+            return result;
+        }
+
+        string path = http.Request.Path.Value ?? string.Empty;
+        if (TryResolveClusterChangeReason(path, out string reason, out string eventType))
+        {
+            IClusterChangeNotifier? notifier = http.RequestServices.GetService<IClusterChangeNotifier>();
+            if (notifier is not null)
+            {
+                await notifier.NotifyChangeAsync(reason, eventType, http.RequestAborted);
+            }
+        }
+
+        return result;
+    }
+
+    private static bool TryResolveClusterChangeReason(string path, out string reason, out string eventType)
+    {
+        reason = string.Empty;
+        eventType = ClusterNotifyEventTypes.ConfigUpdated;
+
+        if (path.EndsWith("/preview", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith("/test-connection", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith("/verify-integrity", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith("/reset-stats", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (path.StartsWith("/api/v1/security/ip-blocks", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "ip_block_updated";
+            eventType = ClusterNotifyEventTypes.IpBlockUpdated;
+            return true;
+        }
+
+        if (path.StartsWith("/api/v1/settings", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "server_settings_updated";
+            return true;
+        }
+
+        if (path.StartsWith("/api/v1/users", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/groups", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/ftp-users", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/ftp/users", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "users_or_groups_updated";
+            return true;
+        }
+
+        if (path.StartsWith("/api/v1/mounts", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/acls", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/quotas", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "vfs_or_acl_updated";
+            return true;
+        }
+
+        if (path.StartsWith("/api/v1/certificates", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/api/v1/sftp/host-keys", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "certificates_or_hostkeys_updated";
+            return true;
+        }
+
+        if (path.StartsWith("/api/v1/share-links", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "share_links_updated";
+            return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// [ToAdminOperationResult] 管理者操作結果レコードを HTTP レスポンス（JSON エラー整形含む）へ変換します。

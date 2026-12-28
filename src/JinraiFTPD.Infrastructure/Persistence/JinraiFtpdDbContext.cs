@@ -42,6 +42,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
     public DbSet<AccountExpiryNotificationEntity> AccountExpiryNotifications => Set<AccountExpiryNotificationEntity>();
     public DbSet<ShareLinkEntity> ShareLinks => Set<ShareLinkEntity>();
     public DbSet<ShareLinkAccessLogEntity> ShareLinkAccessLogs => Set<ShareLinkAccessLogEntity>();
+    public DbSet<ClusterPeerEntity> ClusterPeers => Set<ClusterPeerEntity>();
+    public DbSet<ClusterSyncLogEntity> ClusterSyncLogs => Set<ClusterSyncLogEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -73,6 +75,8 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
         ConfigureAccountExpiryNotifications(modelBuilder);
         ConfigureShareLinks(modelBuilder);
         ConfigureShareLinkAccessLogs(modelBuilder);
+        ConfigureClusterPeers(modelBuilder);
+        ConfigureClusterSyncLogs(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -377,6 +381,49 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
                 ("virtual_paths_json", "TEXT NOT NULL DEFAULT ''"),
                 ("bundle_as_zip", "INTEGER NOT NULL DEFAULT 0"),
             ],
+            ct);
+
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "cluster_peers" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_cluster_peers" PRIMARY KEY,
+                "peer_node_id" TEXT NOT NULL,
+                "name" TEXT NOT NULL,
+                "role" TEXT NOT NULL,
+                "endpoint_base_url" TEXT NOT NULL,
+                "pinned_cert_sha256" TEXT NULL,
+                "encrypted_shared_secret" TEXT NOT NULL,
+                "secret_prefix" TEXT NOT NULL,
+                "is_enabled" INTEGER NOT NULL DEFAULT 1,
+                "last_sync_revision" INTEGER NOT NULL DEFAULT 0,
+                "last_snapshot_hash" TEXT NULL,
+                "last_synced_at_utc" TEXT NULL,
+                "last_heartbeat_at_utc" TEXT NULL,
+                "last_status" TEXT NOT NULL DEFAULT 'unknown',
+                "last_error_message" TEXT NULL,
+                "created_at_utc" TEXT NOT NULL,
+                "updated_at_utc" TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_cluster_peers_peer_node_id" ON "cluster_peers" ("peer_node_id");
+            CREATE TABLE IF NOT EXISTS "cluster_sync_logs" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_cluster_sync_logs" PRIMARY KEY,
+                "peer_id" TEXT NULL,
+                "peer_node_id" TEXT NOT NULL,
+                "peer_name" TEXT NOT NULL,
+                "direction" TEXT NOT NULL,
+                "trigger" TEXT NOT NULL,
+                "revision" INTEGER NOT NULL DEFAULT 0,
+                "snapshot_hash" TEXT NULL,
+                "payload_bytes" INTEGER NOT NULL DEFAULT 0,
+                "succeeded" INTEGER NOT NULL DEFAULT 0,
+                "message" TEXT NOT NULL,
+                "started_at_utc" TEXT NOT NULL,
+                "completed_at_utc" TEXT NOT NULL,
+                CONSTRAINT "FK_cluster_sync_logs_cluster_peers_peer_id" FOREIGN KEY ("peer_id") REFERENCES "cluster_peers" ("id") ON DELETE SET NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_cluster_sync_logs_peer_id" ON "cluster_sync_logs" ("peer_id");
+            CREATE INDEX IF NOT EXISTS "IX_cluster_sync_logs_started_at_utc" ON "cluster_sync_logs" ("started_at_utc");
+            """,
             ct);
     }
 
@@ -1033,6 +1080,69 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
                 .WithMany(s => s.AccessLogs)
                 .HasForeignKey(x => x.ShareLinkId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureClusterPeers] <see cref="ClusterPeerEntity"/> のテーブルおよび一意インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureClusterPeers(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ClusterPeerEntity>(b =>
+        {
+            b.ToTable("cluster_peers");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.PeerNodeId).HasColumnName("peer_node_id").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Role).HasColumnName("role").HasMaxLength(32).IsRequired();
+            b.Property(x => x.EndpointBaseUrl).HasColumnName("endpoint_base_url").HasMaxLength(512).IsRequired();
+            b.Property(x => x.PinnedCertSha256).HasColumnName("pinned_cert_sha256").HasMaxLength(64);
+            b.Property(x => x.EncryptedSharedSecret).HasColumnName("encrypted_shared_secret").IsRequired();
+            b.Property(x => x.SecretPrefix).HasColumnName("secret_prefix").HasMaxLength(16).IsRequired();
+            b.Property(x => x.IsEnabled).HasColumnName("is_enabled").HasDefaultValue(true);
+            b.Property(x => x.LastSyncRevision).HasColumnName("last_sync_revision").HasDefaultValue(0L);
+            b.Property(x => x.LastSnapshotHash).HasColumnName("last_snapshot_hash").HasMaxLength(128);
+            b.Property(x => x.LastSyncedAtUtc).HasColumnName("last_synced_at_utc");
+            b.Property(x => x.LastHeartbeatAtUtc).HasColumnName("last_heartbeat_at_utc");
+            b.Property(x => x.LastStatus).HasColumnName("last_status").HasMaxLength(32).HasDefaultValue("unknown");
+            b.Property(x => x.LastErrorMessage).HasColumnName("last_error_message").HasMaxLength(512);
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            b.HasIndex(x => x.PeerNodeId).IsUnique();
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureClusterSyncLogs] <see cref="ClusterSyncLogEntity"/> のテーブル・インデックス・外部キーを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureClusterSyncLogs(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ClusterSyncLogEntity>(b =>
+        {
+            b.ToTable("cluster_sync_logs");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.PeerId).HasColumnName("peer_id");
+            b.Property(x => x.PeerNodeId).HasColumnName("peer_node_id").HasMaxLength(128).IsRequired();
+            b.Property(x => x.PeerName).HasColumnName("peer_name").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Direction).HasColumnName("direction").HasMaxLength(32).IsRequired();
+            b.Property(x => x.Trigger).HasColumnName("trigger").HasMaxLength(32).IsRequired();
+            b.Property(x => x.Revision).HasColumnName("revision").HasDefaultValue(0L);
+            b.Property(x => x.SnapshotHash).HasColumnName("snapshot_hash").HasMaxLength(128);
+            b.Property(x => x.PayloadBytes).HasColumnName("payload_bytes").HasDefaultValue(0L);
+            b.Property(x => x.Succeeded).HasColumnName("succeeded").HasDefaultValue(false);
+            b.Property(x => x.Message).HasColumnName("message").HasMaxLength(512).IsRequired();
+            b.Property(x => x.StartedAtUtc).HasColumnName("started_at_utc");
+            b.Property(x => x.CompletedAtUtc).HasColumnName("completed_at_utc");
+            b.HasIndex(x => x.PeerId);
+            b.HasIndex(x => x.StartedAtUtc);
+            b.HasOne(x => x.Peer)
+                .WithMany(p => p.SyncLogs)
+                .HasForeignKey(x => x.PeerId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 

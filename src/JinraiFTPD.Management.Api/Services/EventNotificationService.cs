@@ -3,7 +3,7 @@
 // 機能概要   : イベント通知の非同期キュー配信・同一イベント連打抑止(クールダウン)・Webhook/メールテスト送信を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -413,6 +413,7 @@ public sealed class EventNotificationService(
             NotificationEventType.MalwareDetected => true,
             NotificationEventType.AccountExpiryWarning => cfg.NotifyOnAccountExpiry,
             NotificationEventType.AccountExpired => cfg.NotifyOnAccountExpiry,
+            NotificationEventType.ClusterSyncFailed => true,
             NotificationEventType.Test => true,
             _ => false,
         };

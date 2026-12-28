@@ -107,6 +107,14 @@ public static class ManagementApiExtensions
         services.AddHostedService<VfsRetentionBackgroundService>();
         services.TryAddSingleton<ShareLinkService>();
         services.TryAddSingleton<ShareLinkTransferService>();
+        services.TryAddSingleton<ClusterConfigService>();
+        services.TryAddSingleton<ClusterHttpClientFactory>();
+        services.TryAddSingleton<ClusterRequestAuthenticator>();
+        services.TryAddSingleton<ClusterSyncService>();
+        services.TryAddSingleton<ClusterSyncOptions>(_ => new ClusterSyncOptions());
+        services.TryAddSingleton<ClusterSyncHostedService>();
+        services.TryAddSingleton<IClusterChangeNotifier>(sp => sp.GetRequiredService<ClusterSyncHostedService>());
+        services.AddHostedService(sp => sp.GetRequiredService<ClusterSyncHostedService>());
         services.TryAddSingleton<AccountExpiryMonitorOptions>(_ => new AccountExpiryMonitorOptions());
         services.TryAddSingleton<AccountExpiryMonitorService>();
         services.AddHostedService<AccountExpiryMonitorHostedService>();
@@ -218,6 +226,7 @@ public static class ManagementApiExtensions
         app.MapAuthEndpoints();
         app.MapManagementResourceEndpoints();
         app.MapPublicShareEndpoints(webRootProvider);
+        app.MapClusterProtocolEndpoints();
 
         return app;
     }

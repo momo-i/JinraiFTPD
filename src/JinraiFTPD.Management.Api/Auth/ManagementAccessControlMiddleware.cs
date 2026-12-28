@@ -36,7 +36,8 @@ public sealed class ManagementAccessControlMiddleware(RequestDelegate next)
         if (IsInternalIpcRequest(context)
             || IsPendingAcmeHttpChallengeRequest(context)
             || IsPrometheusMetricsRequest(context)
-            || IsPublicShareApiRequest(context))
+            || IsPublicShareApiRequest(context)
+            || ClusterProtocolEndpoints.IsClusterProtocolRequest(context.Request))
         {
             await next(context);
             return;

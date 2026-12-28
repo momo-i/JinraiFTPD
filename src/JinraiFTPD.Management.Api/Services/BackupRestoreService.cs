@@ -68,7 +68,7 @@ public sealed record BackupExportArtifact(
 /// <summary>
 /// [BackupRestoreService] SCR-044 の設定エクスポート・プレビュー・リストアを一括または個別カテゴリ単位で安全に処理します。
 /// </summary>
-public sealed class BackupRestoreService(
+public sealed partial class BackupRestoreService(
     JinraiFtpdDbContext db,
     CertificateSecretProtector secretProtector,
     IAuditLogService audit,
@@ -420,6 +420,26 @@ public sealed class BackupRestoreService(
                     {
                         existingAuto.Value = autoJsonToStore;
                         existingAuto.Generation++;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.ServerSettings.ClusterConfigJson))
+                {
+                    SettingEntity? existingCluster = await db.Settings.FirstOrDefaultAsync(s => s.Key == ClusterSettingKeys.Config, ct);
+                    if (existingCluster is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = ClusterSettingKeys.Config,
+                            Value = payload.ServerSettings.ClusterConfigJson,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingCluster.Value = payload.ServerSettings.ClusterConfigJson;
+                        existingCluster.Generation++;
                     }
                 }
             }
@@ -979,8 +999,12 @@ public sealed class BackupRestoreService(
         {
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
             SettingEntity? autoSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == AutoBackupSettingsKey, ct);
+            SettingEntity? clusterSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ClusterSettingKeys.Config, ct);
             string? autoBackupJson = autoSetting is not null && !string.IsNullOrWhiteSpace(autoSetting.Value)
                 ? UnprotectAutoBackupSettingsForBackup(autoSetting.Value)
+                : null;
+            string? clusterConfigJson = clusterSetting is not null && !string.IsNullOrWhiteSpace(clusterSetting.Value)
+                ? clusterSetting.Value
                 : null;
 
             if (setting is not null)
@@ -989,11 +1013,12 @@ public sealed class BackupRestoreService(
                     UnprotectSettingsSecretsForBackup(setting.Value),
                     setting.Generation,
                     setting.RequiresRestart,
-                    autoBackupJson);
+                    autoBackupJson,
+                    clusterConfigJson);
             }
             else
             {
-                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson);
+                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson);
             }
         }
 
@@ -1439,7 +1464,8 @@ public sealed class BackupRestoreService(
         string ValueJson,
         long Generation,
         bool RequiresRestart,
-        string? AutoBackupSettingsJson = null);
+        string? AutoBackupSettingsJson = null,
+        string? ClusterConfigJson = null);
 
     private sealed record BackupFtpUsersSection(
         IReadOnlyList<BackupFtpUserRecord> Users,
