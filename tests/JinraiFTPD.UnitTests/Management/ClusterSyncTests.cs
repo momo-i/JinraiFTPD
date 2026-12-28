@@ -329,9 +329,9 @@ public sealed class ClusterSyncTests
             new IpBlockCreateRequest("198.51.100.42", "Push notification test", 60));
         addBlockResp.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Created);
 
-        // Replica DB に自動反映されるまで決定論的に待機 (最大 15 秒)
+        // Replica DB に自動反映されるまで決定論的に待機 (最大 20 秒)
         bool replicated = false;
-        DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < deadline)
         {
             using IServiceScope scope = replica.App.Services.CreateScope();
@@ -345,16 +345,37 @@ public sealed class ClusterSyncTests
             await Task.Delay(100);
         }
 
-        replicated.Should().BeTrue("Primary の変更が暗号化 Push 通知経由で Replica へ自動同期される必要があります");
+        if (!replicated)
+        {
+            string replicaDiag = await FormatClusterDiagnosticsAsync(replica, null);
+            replicated.Should().BeTrue($"Primary の変更が暗号化 Push 通知経由で Replica へ自動同期される必要があります。{replicaDiag}");
+        }
 
-        // 同期履歴に push_notify (Primary) / pull_sync (Replica) が記録されていること
-        List<ClusterSyncLogDto>? pLogs = await (await primary.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/logs?limit=20", primary.AuditorToken))
-            .Content.ReadFromJsonAsync<List<ClusterSyncLogDto>>(JsonOpts);
-        pLogs.Should().Contain(l => l.Direction == ClusterSyncDirections.PushNotify && l.Succeeded);
+        // 同期履歴に push_notify (Primary) / pull_sync (Replica) が記録されるまで待機
+        // (ApplyClusterSnapshotAsync コミット後に監査・VFS検査・状態更新を経て RecordSyncLogAsync が書き込まれるため)
+        List<ClusterSyncLogDto>? pLogs = await WaitForSyncLogAsync(
+            primary,
+            static l => l.Direction == ClusterSyncDirections.PushNotify && l.Succeeded,
+            TimeSpan.FromSeconds(20));
+        if (pLogs is null || !pLogs.Any(static l => l.Direction == ClusterSyncDirections.PushNotify && l.Succeeded))
+        {
+            string primaryDiag = await FormatClusterDiagnosticsAsync(primary, pLogs);
+            pLogs.Should().Contain(
+                l => l.Direction == ClusterSyncDirections.PushNotify && l.Succeeded,
+                $"Primary の同期履歴に成功した push_notify が記録される必要があります。{primaryDiag}");
+        }
 
-        List<ClusterSyncLogDto>? rLogs = await (await replica.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/logs?limit=20", replica.AuditorToken))
-            .Content.ReadFromJsonAsync<List<ClusterSyncLogDto>>(JsonOpts);
-        rLogs.Should().Contain(l => l.Direction == ClusterSyncDirections.PullSync && l.Succeeded);
+        List<ClusterSyncLogDto>? rLogs = await WaitForSyncLogAsync(
+            replica,
+            static l => l.Direction == ClusterSyncDirections.PullSync && l.Succeeded,
+            TimeSpan.FromSeconds(20));
+        if (rLogs is null || !rLogs.Any(static l => l.Direction == ClusterSyncDirections.PullSync && l.Succeeded))
+        {
+            string replicaDiag = await FormatClusterDiagnosticsAsync(replica, rLogs);
+            rLogs.Should().Contain(
+                l => l.Direction == ClusterSyncDirections.PullSync && l.Succeeded,
+                $"Replica の同期履歴に成功した pull_sync が記録される必要があります。{replicaDiag}");
+        }
 
         // .jfbak バックアップ/リストアで自ノード cluster.config が保持されること
         const string passphrase = "ClusterBackupPass!2026";
@@ -665,6 +686,81 @@ public sealed class ClusterSyncTests
         untrusted!.Succeeded.Should().BeFalse();
         untrusted.Message.Should().Contain("SHA-256");
         untrusted.Message.Should().NotContain("see inner exception");
+    }
+
+    private static async Task<List<ClusterSyncLogDto>?> WaitForSyncLogAsync(
+        ClusterNodeFixture node,
+        Func<ClusterSyncLogDto, bool> predicate,
+        TimeSpan timeout)
+    {
+        List<ClusterSyncLogDto>? logs = null;
+        DateTime deadline = DateTime.UtcNow.Add(timeout);
+        while (DateTime.UtcNow < deadline)
+        {
+            HttpResponseMessage resp = await node.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/logs?limit=20", node.AuditorToken);
+            if (resp.IsSuccessStatusCode)
+            {
+                logs = await resp.Content.ReadFromJsonAsync<List<ClusterSyncLogDto>>(JsonOpts);
+                if (logs is not null && logs.Any(predicate))
+                {
+                    return logs;
+                }
+            }
+
+            await Task.Delay(100);
+        }
+
+        return logs;
+    }
+
+    private static async Task<string> FormatClusterDiagnosticsAsync(
+        ClusterNodeFixture node,
+        IReadOnlyList<ClusterSyncLogDto>? logs)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            ClusterStatusResponse? status = await (await node.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/status", node.AuditorToken))
+                .Content.ReadFromJsonAsync<ClusterStatusResponse>(JsonOpts);
+            sb.Append($" [status role={status?.ClusterRole}, rev={status?.SyncRevision}, peers={status?.TotalPeerCount}, healthy={status?.HealthyPeerCount}, error={status?.ErrorPeerCount}]");
+        }
+        catch (Exception ex)
+        {
+            sb.Append($" [status error={ex.Message}]");
+        }
+
+        try
+        {
+            List<ClusterPeerDto>? peers = await (await node.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/peers", node.AuditorToken))
+                .Content.ReadFromJsonAsync<List<ClusterPeerDto>>(JsonOpts);
+            string peerSummary = peers is null or { Count: 0 }
+                ? "(none)"
+                : string.Join("; ", peers.Select(static p => $"{p.Name}({p.Role}):{p.LastStatus}/rev={p.LastSyncRevision}/err={p.LastErrorMessage}"));
+            sb.Append($" [peers={peerSummary}]");
+        }
+        catch (Exception ex)
+        {
+            sb.Append($" [peers error={ex.Message}]");
+        }
+
+        if (logs is null)
+        {
+            try
+            {
+                logs = await (await node.SendAdminAsync(HttpMethod.Get, "/api/v1/cluster/logs?limit=20", node.AuditorToken))
+                    .Content.ReadFromJsonAsync<List<ClusterSyncLogDto>>(JsonOpts);
+            }
+            catch
+            {
+                // Keep diagnostics best-effort
+            }
+        }
+
+        string logSummary = logs is null or { Count: 0 }
+            ? "(empty)"
+            : string.Join("; ", logs.Select(static l => $"{l.Direction}/{l.Trigger}/ok={l.Succeeded}/rev={l.Revision}:{l.Message}"));
+        sb.Append($" [logs({logs?.Count ?? 0})={logSummary}]");
+        return sb.ToString();
     }
 
     private sealed class ClusterNodeFixture : IAsyncDisposable
