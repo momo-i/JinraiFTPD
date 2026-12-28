@@ -3,7 +3,7 @@
  * @description 初期イベントリスナー登録 (visibilitychange / グラフ / クリック / スクロールスパイ) および DOMContentLoaded 起動シーケンス
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-27
+ * @updated 2026-12-29
  */
 
 document.addEventListener('visibilitychange', () => {
@@ -138,47 +138,62 @@ if (typeof initSettingsSectionActions === 'function') initSettingsSectionActions
 })();
 
 window.addEventListener('DOMContentLoaded', async () => {
-  await runHealthCheck();
-  scheduleHealthCheck();
-  if (!isServerConnected) {
-    return;
-  }
-
   try {
-    const r = await api('/api/v1/system/bootstrap-status');
+    await runHealthCheck();
+    scheduleHealthCheck();
     if (!isServerConnected) {
       return;
     }
-    if (r.ok && r.data) {
-      serverHasPasskeys = !!r.data.hasPasskeys;
-      updatePasswordlessPasskeyLoginUi();
+
+    try {
+      const r = await api('/api/v1/system/bootstrap-status');
+      if (!isServerConnected) {
+        return;
+      }
+      if (r.ok && r.data) {
+        serverHasPasskeys = !!r.data.hasPasskeys;
+        updatePasswordlessPasskeyLoginUi();
+      }
+      if (r.ok && r.data && r.data.isInitialized === false) {
+        isInitialized = false;
+        isAuthenticated = false;
+        updateSidebar();
+        showScreen('SCR-002');
+        return;
+      }
+    } catch {
+      // Fallback to login state
     }
-    if (r.ok && r.data && r.data.isInitialized === false) {
-      isInitialized = false;
+
+    isInitialized = true;
+    try {
+      const sess = await api('/api/v1/auth/session');
+      if (!isServerConnected) {
+        return;
+      }
+      if (sess.ok && sess.data && sess.data.authenticated) {
+        setAuth(sess.data.username, sess.data.role);
+        return;
+      }
+    } catch {
+      // Ignore and fall back to login
+    }
+
+    isAuthenticated = false;
+    updateSidebar();
+    showScreen('SCR-003');
+  } catch {
+    if (isServerConnected) {
+      isInitialized = true;
       isAuthenticated = false;
       updateSidebar();
-      showScreen('SCR-002');
-      return;
+      showScreen('SCR-003');
     }
-  } catch {
-    // Fallback to login state
+  } finally {
+    if (typeof finishAuthInitialization === 'function') {
+      finishAuthInitialization();
+    } else if (document.body) {
+      document.body.classList.remove('auth-initializing');
+    }
   }
-
-  isInitialized = true;
-  try {
-    const sess = await api('/api/v1/auth/session');
-    if (!isServerConnected) {
-      return;
-    }
-    if (sess.ok && sess.data && sess.data.authenticated) {
-      setAuth(sess.data.username, sess.data.role);
-      return;
-    }
-  } catch {
-    // Ignore and fall back to login
-  }
-
-  isAuthenticated = false;
-  updateSidebar();
-  showScreen('SCR-003');
 });

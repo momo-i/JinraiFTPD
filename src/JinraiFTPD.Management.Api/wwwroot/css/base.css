@@ -3,7 +3,7 @@
  * 機能概要   : Web 管理 UI のカラーテーマ変数・ベースタイポグラフィ・汎用ユーティリティスタイル
  * 作成者     : momo-i
  * 作成日     : 2026-12-21
- * 更新日     : 2026-12-21
+ * 更新日     : 2026-12-29
  * ============================================================================ */
 
 :root { --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; --border: #334155; }
@@ -12,4 +12,19 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
 .muted { color: var(--muted); font-size: 12px; }
 .hidden, [hidden] { display: none !important; }
+
+.auth-boot-loading { display: none; }
+body.auth-initializing > header,
+body.auth-initializing > #mobile-topbar,
+body.auth-initializing > #mgmt-tls-reload-banner,
+body.auth-initializing > .shell { display: none !important; }
+body.auth-initializing > #auth-boot-loading { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; box-sizing: border-box; }
+.auth-boot-loading-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 22px 28px; text-align: center; box-shadow: 0 16px 40px rgba(0,0,0,0.45); max-width: 360px; width: 100%; box-sizing: border-box; }
+.auth-boot-loading-brand { color: var(--accent); font-size: 14px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 6px; }
+.auth-boot-loading-text { margin: 0; color: var(--muted); font-size: 14px; }
+
+.noscript-overlay { position: fixed; inset: 0; z-index: 9999; background: var(--bg); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 24px 16px; box-sizing: border-box; }
+.noscript-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 24px 28px; max-width: 480px; width: 100%; box-sizing: border-box; box-shadow: 0 20px 50px rgba(0,0,0,0.55); text-align: center; }
+.noscript-title { margin: 0 0 10px 0; font-size: 18px; color: var(--text); }
+.noscript-desc { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
 

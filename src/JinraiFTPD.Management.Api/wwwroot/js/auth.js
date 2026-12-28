@@ -3,7 +3,7 @@
  * @description 認証・ログアウト・Passkey (WebAuthn)・初回セットアップウィザード・画面ルーティング・設定サブメニュー制御
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-28
+ * @updated 2026-12-29
  */
 
 /**
@@ -816,6 +816,17 @@ async function doTotp() {
     document.getElementById('login-pass').value = '';
     resetMfaUiState();
     setAuth(r.data.username, r.data.role);
+  }
+}
+
+/**
+ * [finishAuthInitialization] 起動時の認証・セットアップ判定完了後に body の auth-initializing クラスを解除して本画面を表示します。
+ * @returns {void} なし
+ * @note 例外発生時も finally 経路から呼び出し、ローディング表示で固まらないようにします
+ */
+function finishAuthInitialization() {
+  if (document.body) {
+    document.body.classList.remove('auth-initializing');
   }
 }
 

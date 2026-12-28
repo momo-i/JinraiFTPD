@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Diagnostics;
@@ -2221,6 +2221,113 @@ public sealed class WebUiScriptSyntaxTests
         {
             axaml.Should().Contain(binding);
         }
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_BOOT_001_AuthInitializingFlickerGuardAndNoscriptOverlays]
+    /// Web 管理 UI（<c>index.html</c>）の初期描画ちらつき防止（<c>auth-initializing</c> / <c>#auth-boot-loading</c> / <c>finally</c> 解除）および
+    /// <c>index.html</c>・<c>share.html</c> 両方の JavaScript 無効時 <c>&lt;noscript&gt;</c> オーバーレイを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_BOOT_001_AuthInitializingFlickerGuardAndNoscriptOverlays()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string shareHtml = File.ReadAllText(Path.Combine(webRoot, "share.html"), Encoding.UTF8);
+        string baseCss = File.ReadAllText(Path.Combine(webRoot, "css", "base.css"), Encoding.UTF8);
+        string shareCss = File.ReadAllText(Path.Combine(webRoot, "css", "share-public.css"), Encoding.UTF8);
+        string authJs = File.ReadAllText(Path.Combine(webRoot, "js", "auth.js"), Encoding.UTF8);
+        string appJs = File.ReadAllText(Path.Combine(webRoot, "js", "app.js"), Encoding.UTF8);
+
+        // index.html: body.auth-initializing + #auth-boot-loading + <noscript> オーバーレイ（ゼロインライン）
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(indexHtml).Should().BeEmpty();
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(indexHtml).Should().BeEmpty();
+        indexHtml.Should().Contain("<body class=\"auth-initializing\">");
+        indexHtml.Should().Contain("id=\"auth-boot-loading\"");
+        indexHtml.Should().Contain("role=\"status\"");
+        indexHtml.Should().Contain("読み込み中...");
+
+        int idxNoscriptStart = indexHtml.IndexOf("<noscript>", StringComparison.Ordinal);
+        int idxNoscriptEnd = indexHtml.IndexOf("</noscript>", StringComparison.Ordinal);
+        idxNoscriptStart.Should().BeGreaterThanOrEqualTo(0);
+        idxNoscriptEnd.Should().BeGreaterThan(idxNoscriptStart);
+        string idxNoscript = indexHtml[idxNoscriptStart..idxNoscriptEnd];
+        idxNoscript.Should().Contain("class=\"noscript-overlay\"");
+        idxNoscript.Should().Contain("role=\"alert\"");
+        idxNoscript.Should().Contain("class=\"noscript-card\"");
+        idxNoscript.Should().Contain("JavaScript が無効になっています");
+        idxNoscript.Should().Contain("JinraiFTPD 管理画面を利用するには、ブラウザの設定で JavaScript を有効にしてページを再読み込みしてください。");
+        Regex.IsMatch(idxNoscript, @"\b(style|onclick)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+
+        int idxLoadingStart = indexHtml.IndexOf("id=\"auth-boot-loading\"", StringComparison.Ordinal);
+        idxLoadingStart.Should().BeGreaterThanOrEqualTo(0);
+        string idxLoadingSnippet = indexHtml[idxLoadingStart..idxNoscriptStart];
+        Regex.IsMatch(idxLoadingSnippet, @"\b(style|onclick)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+
+        // base.css: auth-initializing および noscript-overlay スタイル
+        foreach (string expectedCss in new[]
+        {
+            ".auth-boot-loading",
+            "body.auth-initializing",
+            "#auth-boot-loading",
+            ".noscript-overlay",
+            ".noscript-card",
+            "z-index: 9999",
+        })
+        {
+            baseCss.Should().Contain(expectedCss);
+        }
+
+        // share.html: <noscript> オーバーレイ（ゼロインライン）
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(shareHtml).Should().BeEmpty();
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(shareHtml).Should().BeEmpty();
+        int shareNoscriptStart = shareHtml.IndexOf("<noscript>", StringComparison.Ordinal);
+        int shareNoscriptEnd = shareHtml.IndexOf("</noscript>", StringComparison.Ordinal);
+        shareNoscriptStart.Should().BeGreaterThanOrEqualTo(0);
+        shareNoscriptEnd.Should().BeGreaterThan(shareNoscriptStart);
+        string shareNoscript = shareHtml[shareNoscriptStart..shareNoscriptEnd];
+        shareNoscript.Should().Contain("class=\"noscript-overlay\"");
+        shareNoscript.Should().Contain("role=\"alert\"");
+        shareNoscript.Should().Contain("class=\"noscript-card\"");
+        shareNoscript.Should().Contain("JavaScript が無効になっています");
+        shareNoscript.Should().Contain("セキュア共有リンクを利用するには、ブラウザの設定で JavaScript を有効にしてページを再読み込みしてください。");
+        Regex.IsMatch(shareNoscript, @"\b(style|onclick)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+
+        // share-public.css: noscript-overlay スタイル
+        foreach (string expectedCss in new[] { ".noscript-overlay", ".noscript-card", "z-index: 9999" })
+        {
+            shareCss.Should().Contain(expectedCss);
+        }
+
+        // auth.js / app.js: finishAuthInitialization と finally 経路解除・構文・禁止API不在
+        if (TryRunNodeSyntaxCheck(authJs, out string? authErr))
+        {
+            authErr.Should().BeNullOrEmpty($"js/auth.js に構文エラーがあってはいけません: {authErr}");
+        }
+        if (TryRunNodeSyntaxCheck(appJs, out string? appErr))
+        {
+            appErr.Should().BeNullOrEmpty($"js/app.js に構文エラーがあってはいけません: {appErr}");
+        }
+
+        int finishFnStart = authJs.IndexOf("function finishAuthInitialization()", StringComparison.Ordinal);
+        finishFnStart.Should().BeGreaterThanOrEqualTo(0);
+        int finishFnEnd = authJs.IndexOf("function setAuth(", finishFnStart, StringComparison.Ordinal);
+        finishFnEnd.Should().BeGreaterThan(finishFnStart);
+        string finishFnBody = authJs[finishFnStart..finishFnEnd];
+        finishFnBody.Should().Contain("classList.remove('auth-initializing')");
+        finishFnBody.Should().NotContain(".innerHTML");
+        finishFnBody.Should().NotContain("window.confirm");
+
+        int bootStart = appJs.IndexOf("DOMContentLoaded", StringComparison.Ordinal);
+        bootStart.Should().BeGreaterThanOrEqualTo(0);
+        string bootBody = appJs[bootStart..];
+        int finallyIdx = bootBody.IndexOf("finally", StringComparison.Ordinal);
+        finallyIdx.Should().BeGreaterThan(0);
+        string finallyBody = bootBody[finallyIdx..];
+        finallyBody.Should().Contain("finishAuthInitialization()");
+        finallyBody.Should().Contain("classList.remove('auth-initializing')");
+        bootBody.Should().NotContain(".innerHTML");
+        bootBody.Should().NotContain("window.confirm");
     }
 
     /// <summary>

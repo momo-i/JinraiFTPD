@@ -13,7 +13,21 @@
   <link rel="stylesheet" href="/css/responsive.css" />
   <link rel="stylesheet" href="/css/responsive-screens.css" />
 </head>
-<body>
+<body class="auth-initializing">
+  <div id="auth-boot-loading" class="auth-boot-loading" role="status" aria-live="polite">
+    <div class="auth-boot-loading-card">
+      <div class="auth-boot-loading-brand">JinraiFTPD</div>
+      <p class="auth-boot-loading-text">読み込み中...</p>
+    </div>
+  </div>
+  <noscript>
+    <div class="noscript-overlay" role="alert">
+      <div class="noscript-card">
+        <h2 class="noscript-title">JavaScript が無効になっています</h2>
+        <p class="noscript-desc">JinraiFTPD 管理画面を利用するには、ブラウザの設定で JavaScript を有効にしてページを再読み込みしてください。</p>
+      </div>
+    </div>
+  </noscript>
   <header>
     <div style="display:flex;align-items:center;gap:8px;">
       <img src="/app-icon.png" alt="JinraiFTPD" width="24" height="24" style="border-radius:4px;display:block;" />

@@ -3,7 +3,7 @@
  * 機能概要   : 外部利用者向け公開共有ページ (/share/{token}) 専用スタイルシート
  * 作成者     : momo-i
  * 作成日     : 2026-12-28
- * 更新日     : 2026-12-28
+ * 更新日     : 2026-12-29
  * ============================================================================ */
 
 :root {
@@ -38,6 +38,44 @@ body {
 .hidden,
 [hidden] {
   display: none !important;
+}
+
+.noscript-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at top, #172554 0%, var(--share-bg) 55%);
+  color: var(--share-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.noscript-card {
+  width: 100%;
+  max-width: 480px;
+  background: var(--share-panel);
+  border: 1px solid var(--share-border);
+  border-radius: 12px;
+  padding: 24px 28px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+
+.noscript-title {
+  margin: 0 0 10px 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--share-text);
+}
+
+.noscript-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--share-muted);
+  overflow-wrap: anywhere;
 }
 
 .share-page {
