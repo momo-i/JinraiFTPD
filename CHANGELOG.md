@@ -3,6 +3,18 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.5.3] - 2026-12-28
+
+### 追加（セキュア共有リンク）
+- ブラウザ経由で安全にファイル送受信できるセキュア共有リンク機能（既定無効・SHA-256 トークンハッシュ保存・1 回限り URL 表示・有効期限・利用回数上限・任意パスワード保護［短命 `HttpOnly; Secure; SameSite=Strict` 署名 Cookie・連続失敗ロックアウト］）を実装
+- 既存の VFS・ACL・クォータ・ClamAV ウイルススキャン（`OnUploadVerifyAsync`）・IP ブロック・監査ログ・SIEM・監視メトリクス・`.jfbak` 暗号化バックアップ＆リストアと完全連動
+- VFS ツリー＆ファイルピッカー（直接入力併用・S3 マウント対応）およびダウンロード共有での複数ファイル指定（最大 100 件）・一時 ZIP まとめダウンロード／個別ダウンロード切替を実装
+- 外部利用者向け公開ページ（`/share/{token}`：ドラッグ＆ドロップ進捗アップロード・ゼロインライン・`noindex, nofollow`・管理画面 IP 制限との安全な分離境界）および Web UI / Desktop UI の共有リンク管理画面・サーバー設定 UI・用語集・MkDocs 公式ガイド（`share-links.md`）を追加
+
+### 改善（開発指針・互換性）
+- MS Edge 先行読み込み（プリフェッチ）時のアクセスログキャンセル警告を抑止し、一時 ZIP ダウンロードを単一ハンドル（`DeleteOnClose`）＋レスポンス終端後の後処理隔離構成へ堅牢化
+- プロジェクト設計リファレンスへ耐量子暗号 (PQC) ハイブリッド鍵交換の適用方針を追記
+
 ## [1.5.2] - 2026-12-27
 
 ### 追加（アクセス制御の高度化）
@@ -169,6 +181,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.5.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.4.5...v1.5.0
