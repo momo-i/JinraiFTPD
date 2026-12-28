@@ -42,6 +42,17 @@ public sealed class ClusterRequestAuthenticator(
     private DateTimeOffset _lastCleanupUtc = DateTimeOffset.MinValue;
 
     /// <summary>
+    /// [IsTimestampWithinTolerance] 受信タイムスタンプが現在時刻との許容誤差範囲（±<see cref="ClusterCryptoHelper.TimestampToleranceSeconds"/> 秒）内であるか判定します。
+    /// </summary>
+    public static bool IsTimestampWithinTolerance(long nowUnixSeconds, long timestampUnixSeconds)
+    {
+        ulong diff = nowUnixSeconds >= timestampUnixSeconds
+            ? unchecked((ulong)(nowUnixSeconds - timestampUnixSeconds))
+            : unchecked((ulong)(timestampUnixSeconds - nowUnixSeconds));
+        return diff <= (ulong)ClusterCryptoHelper.TimestampToleranceSeconds;
+    }
+
+    /// <summary>
     /// [AuthenticateAsync] HTTP リクエストを厳格検証し、成功時はピア情報・復号済み共有シークレット・本文バイト列を返します。
     /// </summary>
     public async Task<ClusterAuthResult> AuthenticateAsync(
@@ -80,7 +91,7 @@ public sealed class ClusterRequestAuthenticator(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         long nowUnix = now.ToUnixTimeSeconds();
-        if (Math.Abs(nowUnix - timestampUnixSeconds) > ClusterCryptoHelper.TimestampToleranceSeconds)
+        if (!IsTimestampWithinTolerance(nowUnix, timestampUnixSeconds))
         {
             return new ClusterAuthResult(StatusCodes.Status401Unauthorized, "ノード間認証タイムスタンプが許容範囲を超えています。");
         }

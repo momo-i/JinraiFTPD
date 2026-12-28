@@ -44,7 +44,7 @@ public sealed class ClusterSyncTests
 
     /// <summary>
     /// [UT_CLUSTER_001_CryptoEnvelope_AadTamper_HmacTimestampReplay_And_SecretEncryption]
-    /// HKDF/AES-256-GCM 往復復号・AAD 改ざん検出・HMAC 検証・±301 秒拒否・ノンスリプレイ拒否・DB 暗号化保存を検証します。
+    /// HKDF/AES-256-GCM 往復復号・AAD 改ざん検出・HMAC 検証・タイムスタンプ許容境界（固定時刻 ±300/±301 秒 &amp; 実 HTTPS 期限外）・ノンスリプレイ拒否・DB 暗号化保存を検証します。
     /// </summary>
     [Fact]
     public async Task UT_CLUSTER_001_CryptoEnvelope_AadTamper_HmacTimestampReplay_And_SecretEncryption()
@@ -65,7 +65,17 @@ public sealed class ClusterSyncTests
         Action tamperRev = () => ClusterCryptoHelper.DecryptEnvelope(secret, "snapshot", "node-a", 8, cipher.EncryptedPayload, cipher.Nonce, cipher.Tag);
         tamperRev.Should().Throw<CryptographicException>();
 
-        // 実ノード上でタイムスタンプ期限外 (±301 秒)・同一ノンスリプレイ・DB 平文非残存を検証
+        // 実時計非依存の厳密なタイムスタンプ許容境界検証 (±300 秒許可 / ±301 秒拒否 / オーバーフロー安全)
+        const long fixedNow = 1_767_000_000L;
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, fixedNow - 301).Should().BeFalse();
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, fixedNow - 300).Should().BeTrue();
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, fixedNow).Should().BeTrue();
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, fixedNow + 300).Should().BeTrue();
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, fixedNow + 301).Should().BeFalse();
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, long.MinValue).Should().BeFalse();
+        ClusterRequestAuthenticator.IsTimestampWithinTolerance(fixedNow, long.MaxValue).Should().BeFalse();
+
+        // 実ノード上でタイムスタンプ期限外・同一ノンスリプレイ・DB 平文非残存を検証
         await using var node = await ClusterNodeFixture.CreateAsync("primary-test");
         await node.UpdateClusterConfigAsync(ClusterRoles.Primary, "Primary Node", pushEnabled: false);
 
@@ -94,25 +104,28 @@ public sealed class ClusterSyncTests
         listJson.Should().NotContain("encryptedSharedSecret");
 
         // 正常署名リクエスト → 200 OK
-        long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        long validNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         string validNonce = ClusterCryptoHelper.GenerateNonceHex();
-        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, nowUnix, validNonce)).StatusCode
+        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, validNow, validNonce)).StatusCode
             .Should().Be(HttpStatusCode.OK);
 
         // 同一ノンス再送 (リプレイ攻撃) → 401 Unauthorized
-        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, nowUnix, validNonce)).StatusCode
+        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, validNow, validNonce)).StatusCode
             .Should().Be(HttpStatusCode.Unauthorized);
 
-        // タイムスタンプ期限外 (+301 / -301 秒) → 401 Unauthorized
-        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, nowUnix + 301, ClusterCryptoHelper.GenerateNonceHex())).StatusCode
+        // タイムスタンプ期限外 (+360 / -360 秒: CI 遅延に耐える十分な余白) → 401 Unauthorized
+        long futureBase = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, futureBase + 360, ClusterCryptoHelper.GenerateNonceHex())).StatusCode
             .Should().Be(HttpStatusCode.Unauthorized);
-        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, nowUnix - 301, ClusterCryptoHelper.GenerateNonceHex())).StatusCode
+        long pastBase = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        (await node.SendRawSignedHeartbeatAsync("replica-01", peerCreated.RawSharedSecret, pastBase - 360, ClusterCryptoHelper.GenerateNonceHex())).StatusCode
             .Should().Be(HttpStatusCode.Unauthorized);
 
         // 改ざん署名 → 401 Unauthorized
+        long badSigNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         using HttpRequestMessage badSigReq = new(HttpMethod.Post, "/api/cluster/v1/heartbeat");
         badSigReq.Headers.TryAddWithoutValidation(ClusterCryptoHelper.NodeIdHeaderName, "replica-01");
-        badSigReq.Headers.TryAddWithoutValidation(ClusterCryptoHelper.TimestampHeaderName, nowUnix.ToString());
+        badSigReq.Headers.TryAddWithoutValidation(ClusterCryptoHelper.TimestampHeaderName, badSigNow.ToString());
         badSigReq.Headers.TryAddWithoutValidation(ClusterCryptoHelper.NonceHeaderName, ClusterCryptoHelper.GenerateNonceHex());
         badSigReq.Headers.TryAddWithoutValidation(ClusterCryptoHelper.SignatureHeaderName, new string('0', 64));
         (await node.Client.SendAsync(badSigReq)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
