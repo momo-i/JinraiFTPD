@@ -3890,6 +3890,87 @@ public sealed class DesktopViewModelTests
         vm.ActiveSessionRows[0].Username.Should().Be("superadmin");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_WIZARD_001_Step1ValidatesUsernamePasswordAndNewGroupName]
+    /// Desktop 新規 FTP ユーザー追加ウィザード Step 1 で、ユーザー名（必須・制御文字・長さ・文字種・匿名予約名）・
+    /// パスワード（8〜128 文字）・新規グループ名（任意・制御文字・128 文字以内）が検証され、入力変更でエラーがクリアされることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DESKTOP_WIZARD_001_Step1ValidatesUsernamePasswordAndNewGroupName()
+    {
+        var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, new { }));
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("superadmin", "SuperAdmin");
+        vm.OpenAddWizardCommand.Execute(null);
+
+        // 1) 空欄
+        vm.WizardPassword = "Password123!";
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.HasWizardError.Should().BeTrue();
+        vm.WizardErrorMessage.Should().Be("ユーザー名は必須です。");
+
+        // 2) 入力変更で自動クリア
+        vm.WizardUsername = "山田太郎";
+        vm.HasWizardError.Should().BeFalse();
+
+        // 3) 日本語ユーザー名
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.WizardErrorMessage.Should().Be("ユーザー名は半角英数字および記号 (._-) のみ使用できます。");
+
+        // 4) 制御文字
+        vm.WizardUsername = "alice\nbob";
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.WizardErrorMessage.Should().Be("ユーザー名に制御文字は使用できません。");
+
+        // 5) 129 文字
+        vm.WizardUsername = new string('a', 129);
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.WizardErrorMessage.Should().Be("ユーザー名は 1〜128 文字で入力してください。");
+
+        // 6) 匿名予約名
+        foreach (string reserved in new[] { "anonymous", "ftp" })
+        {
+            vm.WizardUsername = reserved;
+            vm.WizardNextCommand.Execute(null);
+            vm.WizardStep.Should().Be(1);
+            vm.WizardErrorMessage.Should().Contain("匿名ログイン禁止");
+        }
+
+        // 7) パスワード長違反 (7 / 129 文字)
+        vm.WizardUsername = "alice_01";
+        vm.WizardPassword = "short";
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.WizardErrorMessage.Should().Be("パスワードは 8 文字以上で入力してください。");
+
+        vm.WizardPassword = new string('p', 129);
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.WizardErrorMessage.Should().Be("パスワードは 128 文字以下で入力してください。");
+
+        // 8) 新規グループ名長違反 (129 文字)
+        vm.WizardPassword = "StrongPassword!1";
+        vm.WizardNewGroupName = new string('g', 129);
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(1);
+        vm.WizardErrorMessage.Should().Be("グループ名は 128 文字以内で入力してください。");
+
+        // 9) 正常値で Step 2 へ遷移
+        vm.WizardNewGroupName = "team-ops";
+        vm.WizardNextCommand.Execute(null);
+        vm.WizardStep.Should().Be(2);
+        vm.HasWizardError.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

@@ -6,12 +6,16 @@
  * 更新日     : 2026-12-29
  * ============================================================================ */
 
-:root { --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; --border: #334155; }
+:root { color-scheme: dark; --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; --border: #334155; }
 body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
 code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 pre { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
 .muted { color: var(--muted); font-size: 12px; }
 .hidden, [hidden] { display: none !important; }
+select { background-color: var(--bg); color: var(--text); }
+select option,
+select optgroup { background-color: #0f172a; color: #f8fafc; }
+select option:checked { background-color: #1e3a8a; color: #f8fafc; }
 
 .auth-boot-loading { display: none; }
 body.auth-initializing > header,

@@ -602,7 +602,8 @@
             <h3>新規 FTP ユーザー追加ウィザード (<span id="wiz-step-label">Step 1 / 4</span>)</h3>
             <div id="wiz-step-1">
               <p><strong>Step 1: アカウント・パスワード・グループ</strong></p>
-              <label>ユーザー名:<br /><input id="wiz-user" placeholder="例: alice" size="30" /></label><br />
+              <label>ユーザー名:<br /><input id="wiz-user" placeholder="例: alice" size="30" /></label>
+              <div class="muted wiz-field-hint">半角英数字および記号 (._-) のみ使用可 (1〜128 文字)</div>
               <label>パスワード:<br /><input id="wiz-pass" type="text" placeholder="8文字以上" size="30" /></label>
               <button class="small" onclick="autoGenerateWizardPassword()">自動</button><br />
               <label>グループ:<br />

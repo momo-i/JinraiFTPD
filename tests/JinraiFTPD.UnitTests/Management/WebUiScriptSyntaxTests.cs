@@ -2387,6 +2387,61 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_UI_001_DarkSelectColorsAndAddUserWizardStep1Validation]
+    /// ダークテーマでの <c>&lt;select&gt;</c> / <c>&lt;option&gt;</c> 白飛び防止スタイル（<c>color-scheme: dark</c> 等）および、
+    /// 新規 FTP ユーザー追加ウィザード Step 1 の文字種・長さ・予約名バリデーションとゼロインライン維持を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_UI_001_DarkSelectColorsAndAddUserWizardStep1Validation()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string baseCss = File.ReadAllText(Path.Combine(webRoot, "css", "base.css"), Encoding.UTF8);
+        string componentsCss = File.ReadAllText(Path.Combine(webRoot, "css", "components.css"), Encoding.UTF8);
+        string usersGroupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "users-groups.js"), Encoding.UTF8);
+
+        // base.css / components.css: color-scheme: dark および option / optgroup 明示色
+        baseCss.Should().Contain("color-scheme: dark");
+        baseCss.Should().Contain("select option");
+        baseCss.Should().Contain("select optgroup");
+        baseCss.Should().Contain("background-color: #0f172a");
+        baseCss.Should().Contain("color: #f8fafc");
+        componentsCss.Should().Contain("select.policy-select option");
+        componentsCss.Should().Contain(".ac-action-select option");
+        componentsCss.Should().Contain(".wiz-field-hint");
+
+        // index.html: Step 1 入力ヒント・ゼロインライン
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(indexHtml).Should().BeEmpty();
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(indexHtml).Should().BeEmpty();
+        indexHtml.Should().Contain("class=\"muted wiz-field-hint\"");
+        indexHtml.Should().Contain("半角英数字および記号 (._-) のみ使用可 (1〜128 文字)");
+
+        // users-groups.js: Step 1 バリデーション・構文チェック・禁止 API 不在
+        if (TryRunNodeSyntaxCheck(usersGroupsJs, out string? ugErr))
+        {
+            ugErr.Should().BeNullOrEmpty($"js/users-groups.js に構文エラーがあってはいけません: {ugErr}");
+        }
+        usersGroupsJs.Should().Contain("function validateAddWizardStep1()");
+        usersGroupsJs.Should().Contain("^[a-zA-Z0-9._-]+$");
+        usersGroupsJs.Should().Contain("ユーザー名は半角英数字および記号 (._-) のみ使用できます。");
+        usersGroupsJs.Should().Contain("addEventListener('input'");
+
+        int valStart = usersGroupsJs.IndexOf("function validateAddWizardStep1()", StringComparison.Ordinal);
+        int valEnd = usersGroupsJs.IndexOf("async function finishAddWizard()", valStart, StringComparison.Ordinal);
+        valStart.Should().BeGreaterThanOrEqualTo(0);
+        valEnd.Should().BeGreaterThan(valStart);
+        string valBody = usersGroupsJs[valStart..valEnd];
+        valBody.Should().NotContain(".innerHTML");
+        valBody.Should().NotContain("window.confirm");
+
+        // Desktop MainWindow.axaml バインディング
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("WizardErrorMessage");
+        axaml.Should().Contain("HasWizardError");
+    }
+
+    /// <summary>
     /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
     /// </summary>
     private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)

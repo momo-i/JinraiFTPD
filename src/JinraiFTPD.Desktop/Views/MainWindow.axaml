@@ -1028,6 +1028,7 @@
               <StackPanel Spacing="6" IsVisible="{Binding IsWizardStep1}">
                 <TextBlock Text="Step 1: アカウント・パスワード・グループ" FontWeight="SemiBold" />
                 <TextBox Watermark="ユーザー名" Text="{Binding WizardUsername}" />
+                <TextBlock Text="半角英数字および記号 (._-) のみ使用可 (1〜128 文字)" Foreground="#94A3B8" FontSize="11" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBox Width="280" Watermark="パスワード (8文字以上)" Text="{Binding WizardPassword}" />
                   <Button Content="自動" Command="{Binding WizardAutoPasswordCommand}" />
@@ -1066,6 +1067,7 @@
                 </StackPanel>
                 <CheckBox Content="一時的なアカウント(3日後に自動的に消去)" IsChecked="{Binding WizardTempAccount}" />
               </StackPanel>
+              <TextBlock Text="{Binding WizardErrorMessage}" Foreground="#FCA5A5" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasWizardError}" />
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Content="キャンセル" Command="{Binding CloseAddWizardCommand}" />
                 <Button Content="&lt; 戻る" Command="{Binding WizardPrevCommand}" IsEnabled="{Binding CanWizardGoBack}" />

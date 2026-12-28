@@ -3,7 +3,7 @@
  * @description FTP ユーザー管理・追加ウィザード・詳細編集モーダル・FTP グループ管理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-27
+ * @updated 2026-12-29
  */
 
 let cachedUsers = [];
@@ -345,6 +345,7 @@ function generateRandomFtpPassword() {
  */
 function autoGenerateWizardPassword() {
   document.getElementById('wiz-pass').value = generateRandomFtpPassword();
+  clearAddWizardError();
 }
 
 /**
@@ -372,21 +373,94 @@ function updateWizStepUi() {
   document.getElementById('wiz-btn-finish').classList.toggle('hidden', wizStep !== 4);
 }
 /**
+ * [clearAddWizardError] 新規 FTP ユーザー追加ウィザードのエラー表示をクリアします。
+ * @returns {void} なし
+ */
+function clearAddWizardError() {
+  const errEl = document.getElementById('wiz-err');
+  if (errEl) errEl.textContent = '';
+}
+
+/**
+ * [validateAddWizardStep1] 新規 FTP ユーザー追加ウィザード Step 1 の入力値をバックエンド仕様と同一ルールで検証します。
+ * @returns {{ fieldId: string, message: string } | null} エラー情報（問題ない場合は null）
+ */
+function validateAddWizardStep1() {
+  const rawUser = v('wiz-user');
+  const trimmedUser = rawUser.trim();
+  const hasControlChar = str => /[\u0000-\u001F\u007F]/.test(str);
+
+  if (!trimmedUser) {
+    return { fieldId: 'wiz-user', message: 'ユーザー名は必須です。' };
+  }
+  if (hasControlChar(rawUser)) {
+    return { fieldId: 'wiz-user', message: 'ユーザー名に制御文字は使用できません。' };
+  }
+  if (trimmedUser.length < 1 || trimmedUser.length > 128) {
+    return { fieldId: 'wiz-user', message: 'ユーザー名は 1〜128 文字で入力してください。' };
+  }
+  if (!/^[a-zA-Z0-9._-]+$/.test(trimmedUser)) {
+    return { fieldId: 'wiz-user', message: 'ユーザー名は半角英数字および記号 (._-) のみ使用できます。' };
+  }
+  const lowerUser = trimmedUser.toLowerCase();
+  if (lowerUser === 'anonymous' || lowerUser === 'ftp') {
+    return { fieldId: 'wiz-user', message: "ユーザー名 'anonymous' および 'ftp' は匿名ログイン禁止のため使用できません。" };
+  }
+
+  const pwd = v('wiz-pass');
+  if (pwd.length < 8) {
+    return { fieldId: 'wiz-pass', message: 'パスワードは 8 文字以上で入力してください。' };
+  }
+  if (pwd.length > 128) {
+    return { fieldId: 'wiz-pass', message: 'パスワードは 128 文字以下で入力してください。' };
+  }
+
+  const rawGroup = v('wiz-new-group');
+  const trimmedGroup = rawGroup.trim();
+  if (trimmedGroup.length > 0) {
+    if (hasControlChar(rawGroup)) {
+      return { fieldId: 'wiz-new-group', message: 'グループ名に使用できない制御文字が含まれています。' };
+    }
+    if (trimmedGroup.length > 128) {
+      return { fieldId: 'wiz-new-group', message: 'グループ名は 128 文字以内で入力してください。' };
+    }
+  }
+
+  return null;
+}
+
+(function initAddWizardStep1Listeners() {
+  for (const id of ['wiz-user', 'wiz-pass', 'wiz-new-group']) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', clearAddWizardError);
+  }
+})();
+
+/**
  * [wizPrev] ユーザー追加ウィザードのステップを 1 つ前へ戻します。
  * @returns {void} なし
  * @note ステップ 1 の場合は何もしません
  */
-function wizPrev() { if (wizStep > 1) { wizStep--; updateWizStepUi(); } }
+function wizPrev() {
+  clearAddWizardError();
+  if (wizStep > 1) { wizStep--; updateWizStepUi(); }
+}
 /**
  * [wizNext] ユーザー追加ウィザードの現在ステップを検証し、問題なければ次のステップへ進みます。
  * @returns {void} なし
- * @note ステップ 1 ではユーザー名と 8 文字以上のパスワード入力を必須とします
+ * @note ステップ 1 ではユーザー名（文字種・長さ・予約名）・パスワード（8〜128 文字）・新規グループ名（任意）を検証します
  */
 function wizNext() {
-  document.getElementById('wiz-err').textContent = '';
-  if (wizStep === 1 && (!v('wiz-user').trim() || v('wiz-pass').length < 8)) {
-    document.getElementById('wiz-err').textContent = 'ユーザー名と8文字以上のパスワードを入力してください。';
-    return;
+  clearAddWizardError();
+  if (wizStep === 1) {
+    const err = validateAddWizardStep1();
+    if (err) {
+      const errEl = document.getElementById('wiz-err');
+      if (errEl) errEl.textContent = err.message;
+      const targetEl = document.getElementById(err.fieldId);
+      if (targetEl && typeof targetEl.focus === 'function') targetEl.focus();
+      return;
+    }
   }
   if (wizStep < 4) { wizStep++; updateWizStepUi(); }
 }

@@ -3,7 +3,7 @@
 // 機能概要   : FTP ユーザー追加ウィザード・グループ管理モーダル・詳細編集モーダルロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Security.Cryptography;
@@ -29,6 +29,17 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     private string _wizardNewGroupName = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWizardError))]
+    private string _wizardErrorMessage = string.Empty;
+
+    /// <summary>ユーザー追加ウィザード内のインラインエラー表示有無を取得します。</summary>
+    public bool HasWizardError => !string.IsNullOrWhiteSpace(WizardErrorMessage);
+
+    partial void OnWizardUsernameChanged(string value) => WizardErrorMessage = string.Empty;
+    partial void OnWizardPasswordChanged(string value) => WizardErrorMessage = string.Empty;
+    partial void OnWizardNewGroupNameChanged(string value) => WizardErrorMessage = string.Empty;
 
     [ObservableProperty]
     private bool _wizardLevelRoot;
@@ -184,6 +195,7 @@ public sealed partial class MainWindowViewModel
         WizardBandwidthLimitEnabled = false;
         WizardBandwidthKbps = 0;
         WizardTempAccount = false;
+        WizardErrorMessage = string.Empty;
         IsAddWizardOpen = true;
     }
 
@@ -205,22 +217,86 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public void WizardPrev()
     {
+        WizardErrorMessage = string.Empty;
         if (WizardStep > 1) WizardStep--;
+    }
+
+    /// <summary>
+    /// [ValidateWizardStep1] ユーザー追加ウィザード Step 1 の入力値をバックエンド仕様と同一ルールで検証します。
+    /// </summary>
+    /// <returns>エラーメッセージ（問題ない場合は <see langword="null"/>）。</returns>
+    private string? ValidateWizardStep1()
+    {
+        string rawUser = WizardUsername ?? string.Empty;
+        string trimmedUser = rawUser.Trim();
+        if (string.IsNullOrWhiteSpace(rawUser))
+        {
+            return "ユーザー名は必須です。";
+        }
+        if (rawUser.Any(c => char.IsControl(c)))
+        {
+            return "ユーザー名に制御文字は使用できません。";
+        }
+        if (trimmedUser.Length is < 1 or > 128)
+        {
+            return "ユーザー名は 1〜128 文字で入力してください。";
+        }
+        if (!System.Text.RegularExpressions.Regex.IsMatch(trimmedUser, @"^[a-zA-Z0-9._-]+$"))
+        {
+            return "ユーザー名は半角英数字および記号 (._-) のみ使用できます。";
+        }
+        if (string.Equals(trimmedUser, "anonymous", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmedUser, "ftp", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ユーザー名 'anonymous' および 'ftp' は匿名ログイン禁止のため使用できません。";
+        }
+
+        string password = WizardPassword ?? string.Empty;
+        if (password.Length < 8)
+        {
+            return "パスワードは 8 文字以上で入力してください。";
+        }
+        if (password.Length > 128)
+        {
+            return "パスワードは 128 文字以下で入力してください。";
+        }
+
+        string rawGroup = WizardNewGroupName ?? string.Empty;
+        string trimmedGroup = rawGroup.Trim();
+        if (trimmedGroup.Length > 0)
+        {
+            if (rawGroup.Any(c => char.IsControl(c)))
+            {
+                return "グループ名に使用できない制御文字が含まれています。";
+            }
+            if (trimmedGroup.Length > 128)
+            {
+                return "グループ名は 128 文字以内で入力してください。";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
     /// [WizardNext] 現在のステップ入力を検証した上でユーザー追加ウィザードの次ステップへ進みます。
     /// </summary>
     /// <remarks>
-    /// 注意点：Step 1 ではユーザー名と8文字以上のパスワード入力が必須です。
+    /// 注意点：Step 1 ではユーザー名（文字種・長さ・予約名）・パスワード（8〜128 文字）・新規グループ名（任意）を検証します。
     /// </remarks>
     [RelayCommand]
     public void WizardNext()
     {
-        if (WizardStep == 1 && (string.IsNullOrWhiteSpace(WizardUsername) || WizardPassword.Length < 8))
+        WizardErrorMessage = string.Empty;
+        if (WizardStep == 1)
         {
-            OperationFeedback = "ユーザー名と8文字以上のパスワードを入力してください。";
-            return;
+            string? err = ValidateWizardStep1();
+            if (err is not null)
+            {
+                WizardErrorMessage = err;
+                OperationFeedback = err;
+                return;
+            }
         }
         if (WizardStep < 4) WizardStep++;
     }
@@ -249,6 +325,7 @@ public sealed partial class MainWindowViewModel
     public void WizardAutoPassword()
     {
         WizardPassword = GenerateRandomFtpPassword();
+        WizardErrorMessage = string.Empty;
     }
 
     /// <summary>
@@ -277,7 +354,9 @@ public sealed partial class MainWindowViewModel
             DesktopFtpGroup? createdGroup = await _apiClient.CreateGroupReturningAsync(WizardNewGroupName.Trim(), string.Empty, ct);
             if (createdGroup is null)
             {
-                OperationFeedback = "新規グループの作成に失敗しました。";
+                string groupErr = _apiClient.LastErrorMessage ?? "新規グループの作成に失敗しました。";
+                WizardErrorMessage = groupErr;
+                OperationFeedback = groupErr;
                 return;
             }
             groupId = createdGroup.Id;
@@ -310,6 +389,7 @@ public sealed partial class MainWindowViewModel
                 ? _apiClient.LastErrorMessages
                 : [_apiClient.LastErrorMessage ?? "ユーザー作成に失敗しました。入力内容を確認してください。"];
             SetUsersErrors(apiErrors);
+            WizardErrorMessage = apiErrors[0];
             OperationFeedback = apiErrors[0];
             return;
         }
