@@ -113,6 +113,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _settingServerName = "JinraiFTPD";
     [ObservableProperty] private string _settingTlsVersionPolicy = "Tls12And13";
     [ObservableProperty] private TlsPolicyOption? _selectedTlsPolicyOption;
+    [ObservableProperty] private bool _settingPreferPostQuantumKeyExchange = true;
 
     [ObservableProperty] private bool _settingExplicitFtpsEnabled = true;
     [ObservableProperty] private int _settingFtpPort = 21;
@@ -546,6 +547,7 @@ public sealed partial class MainWindowViewModel
             SettingServerName = string.IsNullOrWhiteSpace(d.ServerName) ? "JinraiFTPD" : d.ServerName;
             SettingTlsVersionPolicy = d.TlsVersionPolicy;
             SelectedTlsPolicyOption = TlsPolicyOptions.FirstOrDefault(o => o.Value == d.TlsVersionPolicy) ?? TlsPolicyOptions[0];
+            SettingPreferPostQuantumKeyExchange = d.PreferPostQuantumKeyExchange;
             SettingExplicitFtpsEnabled = d.ExplicitFtpsEnabled;
             SettingFtpPort = d.ExplicitFtpsPort > 0 ? d.ExplicitFtpsPort : d.FtpPort;
             SettingImplicitFtpsEnabled = d.ImplicitFtpsEnabled;
@@ -778,7 +780,8 @@ public sealed partial class MainWindowViewModel
                 Ipv4CustomAddress: bindCfg.Ipv4CustomAddress,
                 Ipv6BindMode: bindCfg.Ipv6BindMode,
                 Ipv6CustomAddress: bindCfg.Ipv6CustomAddress,
-                LogCompressArchive: SettingLogCompressArchive)))), expiryWarningDays)), ct);
+                LogCompressArchive: SettingLogCompressArchive,
+                PreferPostQuantumKeyExchange: SettingPreferPostQuantumKeyExchange)))), expiryWarningDays)), ct);
 
             if (saved is null)
             {
@@ -790,6 +793,7 @@ public sealed partial class MainWindowViewModel
             }
 
             ApplyDualStackBindSettingsToUi(saved);
+            SettingPreferPostQuantumKeyExchange = saved.PreferPostQuantumKeyExchange;
             SettingBindAddress = string.IsNullOrWhiteSpace(saved.BindAddress) ? "0.0.0.0" : saved.BindAddress;
 
             string[] savedAddrs = (saved.ManagementBindAddresses ?? mgmtBindAddrs).ToArray();

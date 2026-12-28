@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Net;
@@ -3675,6 +3675,143 @@ public sealed class DesktopViewModelTests
         vm.AddClusterPathMappingCommand.Execute(null);
         vm.RemoveClusterPathMappingCommand.Execute(vm.ClusterPathMappingRows[0]);
         vm.ClusterPathMappingRows.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_PQC_001_SettingsToggleAndDashboardKexAndPqcBadges]
+    /// Desktop の耐量子ハイブリッド鍵交換設定トグルの読込・保存往復と、
+    /// ダッシュボード接続一覧・詳細インスペクターでの KEX アルゴリズムおよび「PQC ハイブリッド」バッジ表示を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_PQC_001_SettingsToggleAndDashboardKexAndPqcBadges()
+    {
+        bool storedPreferPqc = true;
+        string? capturedSettingsPut = null;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        DesktopServerSettings BuildSettings(bool preferPqc) => new(
+            FtpPort: 21,
+            ImplicitFtpsPort: 990,
+            ManagementHttpsPort: 8443,
+            PasvPortMin: 50000,
+            PasvPortMax: 50100,
+            AllowPlaintextFtp: false,
+            RequireProtP: true,
+            MaxConnections: 100,
+            MaxConnectionsPerIp: 10,
+            Generation: 5,
+            PreferPostQuantumKeyExchange: preferPqc);
+
+        DesktopDashboardSnapshot BuildDashboard() => new(
+            Server: new DesktopDashboardServerInfo(
+                ServerName: "JinraiFTPD",
+                Address: "0.0.0.0",
+                LanIps: "127.0.0.1",
+                PortsDisplay: "21 (Explicit FTPS)",
+                MaxUsers: 100,
+                TimeoutSeconds: 300,
+                StartupTimeUtc: now,
+                ServerState: "running",
+                OutputBytesTotal: 1024,
+                InputBytesTotal: 2048,
+                OutSpeedKbps: 1.0,
+                InSpeedKbps: 2.0,
+                ConfigGeneration: 5,
+                ActiveConnections: 3,
+                ActiveTransfers: 0,
+                PreferPostQuantumKeyExchange: true,
+                PostQuantumSessionCount: 1),
+            Clients:
+            [
+                new DesktopDashboardSessionDetail(
+                    "tok-ftps-pqc", "alice", "IDLE", "192.0.2.10", "N/A", "NOT SET", "/",
+                    0, 0, 0, 0, "0/0 bytes", "FileZilla", 0, "-", "10sec", "0sec", "unlimited", 0, 0,
+                    "Normal", "-", Protocol: "FTPS", KeyExchangeAlgorithm: "X25519MLKEM768", IsPostQuantumKeyExchange: true),
+                new DesktopDashboardSessionDetail(
+                    "tok-sftp-classic", "bob", "LIST", "192.0.2.11", "N/A", "NOT SET", "/",
+                    0, 0, 0, 0, "0/0 bytes", "OpenSSH", 0, "-", "20sec", "1sec", "unlimited", 0, 0,
+                    "Normal", "-", Protocol: "SFTP", KeyExchangeAlgorithm: "curve25519-sha256", IsPostQuantumKeyExchange: false),
+                new DesktopDashboardSessionDetail(
+                    "tok-ftp-plain", "carol", "PWD", "192.0.2.12", "N/A", "NOT SET", "/",
+                    0, 0, 0, 0, "0/0 bytes", "ftp", 0, "-", "5sec", "0sec", "unlimited", 0, 0,
+                    "Normal", "-", Protocol: "FTP", KeyExchangeAlgorithm: "", IsPostQuantumKeyExchange: false),
+            ],
+            Logs: []);
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildSettings(storedPreferPqc));
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/settings")
+            {
+                capturedSettingsPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var doc = System.Text.Json.JsonDocument.Parse(capturedSettingsPut);
+                storedPreferPqc = doc.RootElement.GetProperty("preferPostQuantumKeyExchange").GetBoolean();
+                return JsonResponse(HttpStatusCode.OK, BuildSettings(storedPreferPqc));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/dashboard/snapshot")
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildDashboard());
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/network/local-ips")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
+            }
+            if (req.Method == HttpMethod.Get && path is "/api/v1/sftp/host-keys" or "/api/v1/security/ip-blocks")
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        // 1) 設定読込 (true / false 両方)
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingPreferPostQuantumKeyExchange.Should().BeTrue();
+
+        storedPreferPqc = false;
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingPreferPostQuantumKeyExchange.Should().BeFalse();
+
+        // 2) 設定保存 (false 往復)
+        storedPreferPqc = true;
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingPreferPostQuantumKeyExchange.Should().BeTrue();
+        vm.SettingPreferPostQuantumKeyExchange = false;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        capturedSettingsPut.Should().NotBeNull();
+        capturedSettingsPut.Should().Contain("\"preferPostQuantumKeyExchange\":false");
+        vm.SettingPreferPostQuantumKeyExchange.Should().BeFalse();
+
+        // 3) ダッシュボード読込・サーバー詳細・クライアントツリー PQC バッジ・セッション詳細
+        await vm.RefreshDashboardCommand.ExecuteAsync(null);
+        vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "耐量子ハイブリッド鍵交換" && r.SettingValue == "有効");
+        vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "耐量子保護セッション数" && r.SettingValue == "1 / 3 セッション");
+
+        var clientNodes = vm.DashboardTreeNodes.Where(n => n.NodeType == "client").ToList();
+        clientNodes.Should().HaveCount(3);
+        clientNodes.Single(n => n.SessionToken == "tok-ftps-pqc").IsPostQuantumKeyExchange.Should().BeTrue();
+        clientNodes.Single(n => n.SessionToken == "tok-sftp-classic").IsPostQuantumKeyExchange.Should().BeFalse();
+        clientNodes.Single(n => n.SessionToken == "tok-ftp-plain").IsPostQuantumKeyExchange.Should().BeFalse();
+
+        vm.SelectedDashboardTreeNode = clientNodes.Single(n => n.SessionToken == "tok-ftps-pqc");
+        vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "鍵交換アルゴリズム" && r.SettingValue == "X25519MLKEM768" && r.IsPostQuantumBadge);
+
+        vm.SelectedDashboardTreeNode = clientNodes.Single(n => n.SessionToken == "tok-sftp-classic");
+        vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "鍵交換アルゴリズム" && r.SettingValue == "curve25519-sha256" && !r.IsPostQuantumBadge);
+
+        vm.SelectedDashboardTreeNode = clientNodes.Single(n => n.SessionToken == "tok-ftp-plain");
+        vm.DashboardInspectorRows.Should().Contain(r => r.SettingKey == "鍵交換アルゴリズム" && r.SettingValue == "-" && !r.IsPostQuantumBadge);
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

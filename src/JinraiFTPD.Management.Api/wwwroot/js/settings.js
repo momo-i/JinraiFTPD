@@ -468,6 +468,8 @@ async function loadSettings(options = {}) {
     applyDualStackBindToUi(d);
     document.getElementById('s-name').value = d.serverName || 'JinraiFTPD';
     document.getElementById('s-tls-policy').value = d.tlsVersionPolicy || 'Tls12And13';
+    const pqcEl = document.getElementById('s-prefer-pqc-kex');
+    if (pqcEl) pqcEl.checked = d.preferPostQuantumKeyExchange !== false;
     document.getElementById('s-exp-en').checked = d.explicitFtpsEnabled ?? true;
     document.getElementById('s-ftp').value = d.explicitFtpsPort ?? d.ftpPort ?? 21;
     document.getElementById('s-imp-en').checked = d.implicitFtpsEnabled ?? false;
@@ -621,6 +623,7 @@ async function saveSettings(options = {}) {
     ipv6CustomAddress: dualBind.ipv6CustomAddress,
     serverName: v('s-name').trim() || 'JinraiFTPD',
     tlsVersionPolicy: v('s-tls-policy') || 'Tls12And13',
+    preferPostQuantumKeyExchange: document.getElementById('s-prefer-pqc-kex') ? document.getElementById('s-prefer-pqc-kex').checked : true,
     pasvExternalIp: v('s-pasv-ext').trim() || null,
     autoDetectExternalIp: document.getElementById('s-auto-ext').checked,
     ipCheckMode: checkedIp ? checkedIp.value : 'Strict',

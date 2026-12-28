@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード監視・トラフィック履歴グラフ・ライブログ・セッション/転送制御ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-28
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -63,19 +63,21 @@ public sealed partial class MainWindowViewModel
     /// <param name="NodeType">ノード種別（server、summary、client）。</param>
     /// <param name="DisplayText">ノード表示テキスト。</param>
     /// <param name="SessionToken">クライアントノードの場合のセッショントークン（それ以外は null）。</param>
+    /// <param name="IsPostQuantumKeyExchange">耐量子ハイブリッド鍵交換が成立しているクライアントセッションかどうか。</param>
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public sealed record DashboardTreeNodeItem(string NodeType, string DisplayText, string? SessionToken);
+    public sealed record DashboardTreeNodeItem(string NodeType, string DisplayText, string? SessionToken, bool IsPostQuantumKeyExchange = false);
     /// <summary>
     /// [DashboardPropertyRow] ダッシュボードインスペクタに表示するプロパティ行を表します。
     /// </summary>
     /// <param name="SettingKey">項目名。</param>
     /// <param name="SettingValue">項目値。</param>
+    /// <param name="IsPostQuantumBadge">値横に「PQC ハイブリッド」バッジを表示するかどうか。</param>
     /// <remarks>
     /// 注意点：特になし。
     /// </remarks>
-    public sealed record DashboardPropertyRow(string SettingKey, string SettingValue);
+    public sealed record DashboardPropertyRow(string SettingKey, string SettingValue, bool IsPostQuantumBadge = false);
 
     /// <summary>
     /// [TrafficRangeOption] トラフィックグラフの表示レンジ選択肢を表します。
@@ -617,7 +619,7 @@ public sealed partial class MainWindowViewModel
                 foreach (DesktopDashboardSessionDetail c in snap.Clients)
                 {
                     string proto = string.IsNullOrWhiteSpace(c.Protocol) ? "FTPS" : c.Protocol.Trim().ToUpperInvariant();
-                    DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ [{proto}] {c.Username} : {c.LastCommand}", c.SessionToken));
+                    DashboardTreeNodes.Add(new DashboardTreeNodeItem("client", $"    ├ [{proto}] {c.Username} : {c.LastCommand}", c.SessionToken, c.IsPostQuantumKeyExchange));
                 }
 
                 SelectedDashboardTreeNodes.Clear();
@@ -729,6 +731,7 @@ public sealed partial class MainWindowViewModel
                 DashboardInspectorRows.Add(new("接続元 IP", c.ClientIp));
                 string proto = string.IsNullOrWhiteSpace(c.Protocol) ? "FTPS" : c.Protocol.Trim().ToUpperInvariant();
                 DashboardInspectorRows.Add(new("プロトコル", proto));
+                DashboardInspectorRows.Add(new("鍵交換アルゴリズム", string.IsNullOrWhiteSpace(c.KeyExchangeAlgorithm) ? "-" : c.KeyExchangeAlgorithm, IsPostQuantumBadge: c.IsPostQuantumKeyExchange));
                 DashboardInspectorRows.Add(new("ドメイン", string.IsNullOrWhiteSpace(c.DomainName) ? "N/A" : c.DomainName));
                 DashboardInspectorRows.Add(new("コメント", string.IsNullOrWhiteSpace(c.Memo) ? "NOT SET" : c.Memo));
                 DashboardInspectorRows.Add(new("現在の仮想ディレクトリ", c.CurrentVirtualDirectory));
@@ -762,6 +765,9 @@ public sealed partial class MainWindowViewModel
         DashboardInspectorRows.Add(new("サーバー状態", s.ServerState));
         DashboardInspectorRows.Add(new("総送信量", FormatBytes(s.OutputBytesTotal)));
         DashboardInspectorRows.Add(new("総受信量", FormatBytes(s.InputBytesTotal)));
+        int clientCount = (_lastDashboardSnapshot.Clients ?? []).Count;
+        DashboardInspectorRows.Add(new("耐量子ハイブリッド鍵交換", s.PreferPostQuantumKeyExchange ? "有効" : "無効"));
+        DashboardInspectorRows.Add(new("耐量子保護セッション数", $"{s.PostQuantumSessionCount} / {clientCount} セッション"));
     }
 
 

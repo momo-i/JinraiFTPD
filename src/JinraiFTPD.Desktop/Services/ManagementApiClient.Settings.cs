@@ -100,6 +100,7 @@ public sealed partial class ManagementApiClient
                 ipv6CustomAddress = string.IsNullOrWhiteSpace(req.Ipv6CustomAddress) ? null : req.Ipv6CustomAddress.Trim(),
                 serverName = req.ServerName,
                 tlsVersionPolicy = req.TlsVersionPolicy,
+                preferPostQuantumKeyExchange = req.PreferPostQuantumKeyExchange,
                 pasvExternalIp = string.IsNullOrWhiteSpace(req.PasvExternalIp) ? null : req.PasvExternalIp.Trim(),
                 autoDetectExternalIp = req.AutoDetectExternalIp,
                 ipCheckMode = req.IpCheckMode,

@@ -691,7 +691,12 @@
                   </ListBox.ContextMenu>
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardTreeNodeItem">
-                      <TextBlock Text="{Binding DisplayText}" FontFamily="Consolas" FontSize="12" />
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayText}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
+                        <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="10" Padding="6,1" VerticalAlignment="Center" IsVisible="{Binding IsPostQuantumKeyExchange}">
+                          <TextBlock Text="PQC ハイブリッド" Foreground="#6EE7B7" FontSize="10" FontWeight="Bold" />
+                        </Border>
+                      </StackPanel>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
                 </ListBox>
@@ -711,7 +716,12 @@
                     <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardPropertyRow">
                       <Grid ColumnDefinitions="220,*" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="{Binding SettingKey}" FontSize="12" />
-                        <TextBlock Grid.Column="1" Text="{Binding SettingValue}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" />
+                        <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding SettingValue}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" />
+                          <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="10" Padding="6,1" VerticalAlignment="Center" IsVisible="{Binding IsPostQuantumBadge}">
+                            <TextBlock Text="PQC ハイブリッド" Foreground="#6EE7B7" FontSize="10" FontWeight="Bold" />
+                          </Border>
+                        </WrapPanel>
                       </Grid>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
@@ -2237,6 +2247,12 @@
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
+                  <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,4,0,4">
+                    <StackPanel Spacing="4">
+                      <CheckBox Content="耐量子ハイブリッド鍵交換を優先する (FTPS / SFTP)" IsChecked="{Binding SettingPreferPostQuantumKeyExchange}" FontWeight="SemiBold" />
+                      <TextBlock Text="FTPS (X25519MLKEM768) および SFTP (mlkem768x25519-sha256) で耐量子ハイブリッド鍵交換を優先提供し、非対応クライアントは従来方式へ自動フォールバックします。古い中間ネットワーク機器との互換性問題がある場合のみ無効にしてください。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
                   <TextBlock Text="PASV 外部公開 IP (空欄時は自動判定):" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBox Width="180" Text="{Binding SettingPasvExternalIp}" Watermark="203.0.113.1" />

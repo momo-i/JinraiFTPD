@@ -1387,6 +1387,10 @@
                   <option value="Tls13Only">TLS 1.3 のみ</option>
                 </select>
               </div>
+              <div class="pqc-setting-block">
+                <label class="pqc-setting-label"><input type="checkbox" id="s-prefer-pqc-kex" checked /> 耐量子ハイブリッド鍵交換を優先する (FTPS / SFTP)</label>
+                <div class="muted pqc-setting-desc">FTPS (X25519MLKEM768) および SFTP (mlkem768x25519-sha256) で耐量子ハイブリッド鍵交換を優先提供し、非対応クライアントは従来方式へ自動フォールバックします。古い中間ネットワーク機器との互換性問題がある場合のみ無効にしてください。</div>
+              </div>
               <div>
                 <label>PASV 外部公開 IP:</label><br />
                 <input id="s-pasv-ext" placeholder="自動判定時は空欄" style="width:170px;" />

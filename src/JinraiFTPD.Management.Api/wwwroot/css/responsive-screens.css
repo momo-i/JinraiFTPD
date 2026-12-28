@@ -3,7 +3,7 @@
  * 機能概要   : 管理・設定系画面（ユーザー/VFS/クォータ/設定/TLS/管理者/バックアップ/モジュール/ヘルプ）のモバイル対応スタイル
  * 作成者     : momo-i
  * 作成日     : 2026-12-21
- * 更新日     : 2026-12-27
+ * 更新日     : 2026-12-28
  * ============================================================================ */
 
 /* タブレット / 狭幅 PC (<= 1024px) */
@@ -765,6 +765,25 @@
 
   .cluster-map-grid {
     grid-template-columns: 1fr;
+  }
+
+  .pqc-setting-label {
+    min-height: 44px;
+    align-items: flex-start;
+    line-height: 1.4;
+  }
+
+  .pqc-setting-desc {
+    overflow-wrap: anywhere;
+  }
+
+  .dash-pqc-badge {
+    max-width: 100%;
+  }
+
+  .dash-inspector-value-wrap {
+    justify-content: flex-end;
+    max-width: 100%;
   }
 }
 

@@ -3,7 +3,7 @@
  * @description ダッシュボード監視・ライブシステムログ・転送トラフィックグラフ・セッションツリー・OS サービス登録案内
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-27
+ * @updated 2026-12-28
  */
 
 let dashTimer = null;
@@ -651,6 +651,12 @@ function renderDashboardTree() {
     protoBadge.textContent = `[${protoRaw}]`;
     titleSpan.appendChild(protoBadge);
     titleSpan.appendChild(document.createTextNode(` ${c.username || '-'} : ${c.lastCommand || 'IDLE'}`));
+    if (c.isPostQuantumKeyExchange === true) {
+      const pqcBadge = document.createElement('span');
+      pqcBadge.className = 'dash-pqc-badge';
+      pqcBadge.textContent = 'PQC ハイブリッド';
+      titleSpan.appendChild(pqcBadge);
+    }
     clientRow.appendChild(titleSpan);
 
     const metaSpan = document.createElement('span');
@@ -767,6 +773,7 @@ function renderDashboardInspector() {
       rows = [
         ['接続元 IP', c.clientIp],
         ['プロトコル', String(c.protocol || 'FTPS').trim().toUpperCase()],
+        ['鍵交換アルゴリズム', String(c.keyExchangeAlgorithm || '').trim() || '-', c.isPostQuantumKeyExchange === true],
         ['ドメイン', c.domainName || 'N/A'],
         ['コメント', c.memo || 'NOT SET'],
         ['現在の仮想ディレクトリ', c.currentVirtualDirectory || '/'],
@@ -790,6 +797,10 @@ function renderDashboardInspector() {
   }
   if (rows.length === 0) {
     const s = dashSnapshot.server;
+    const clients = dashSnapshot.clients || [];
+    const pqcCount = Number.isFinite(Number(s.postQuantumSessionCount))
+      ? Number(s.postQuantumSessionCount)
+      : clients.filter(x => x.isPostQuantumKeyExchange === true).length;
     const hostingLabel = formatHostingModeLabel(dashSystemStatus?.hostingMode);
     const svcRegisteredText = dashSystemStatus
       ? (dashSystemStatus.isServiceInstalled
@@ -808,10 +819,37 @@ function renderDashboardInspector() {
       ['起動日時', formatLogTimestamp(s.startupTimeUtc)],
       ['サーバー状態', s.serverState || 'running'],
       ['総送信量', formatBytes(s.outputBytesTotal)],
-      ['総受信量', formatBytes(s.inputBytesTotal)]
+      ['総受信量', formatBytes(s.inputBytesTotal)],
+      ['耐量子ハイブリッド鍵交換', s.preferPostQuantumKeyExchange === false ? '無効' : '有効'],
+      ['耐量子保護セッション数', `${pqcCount} / ${clients.length} セッション`]
     ];
   }
-  tbody.innerHTML = rows.map(([k, v]) => `<tr><td data-label="設定">${esc(k)}</td><td data-label="数(値)"><code>${esc(v)}</code></td></tr>`).join('');
+  tbody.replaceChildren();
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const tdKey = document.createElement('td');
+    tdKey.setAttribute('data-label', '設定');
+    tdKey.textContent = String(row[0] ?? '');
+
+    const tdVal = document.createElement('td');
+    tdVal.setAttribute('data-label', '数(値)');
+    const wrap = document.createElement('span');
+    wrap.className = 'dash-inspector-value-wrap';
+    const code = document.createElement('code');
+    code.textContent = String(row[1] ?? '');
+    wrap.appendChild(code);
+    if (row[2] === true) {
+      const pqcBadge = document.createElement('span');
+      pqcBadge.className = 'dash-pqc-badge';
+      pqcBadge.textContent = 'PQC ハイブリッド';
+      wrap.appendChild(pqcBadge);
+    }
+    tdVal.appendChild(wrap);
+
+    tr.appendChild(tdKey);
+    tr.appendChild(tdVal);
+    tbody.appendChild(tr);
+  }
 }
 
 /**

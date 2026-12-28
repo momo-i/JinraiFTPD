@@ -614,7 +614,8 @@ public sealed record DesktopServerSettings(
     string ShareLinkPublicBaseUrl = "",
     int ShareLinkDefaultExpiryHours = 72,
     int ShareLinkMaxExpiryDays = 30,
-    int ShareLinkDefaultMaxUploadSizeMb = 100);
+    int ShareLinkDefaultMaxUploadSizeMb = 100,
+    bool PreferPostQuantumKeyExchange = true);
 
 /// <summary>
 /// SFTP サーバーのアクティブ SSH ホスト鍵の公開情報（秘密鍵非含有）を表す Desktop 用 DTO です。
@@ -816,7 +817,9 @@ public sealed record DesktopDashboardServerInfo(
     int ActiveConnections,
     int ActiveTransfers,
     int ExpiringUsersCount = 0,
-    int ExpiredUsersCount = 0);
+    int ExpiredUsersCount = 0,
+    bool PreferPostQuantumKeyExchange = true,
+    int PostQuantumSessionCount = 0);
 
 /// <summary>
 /// ダッシュボードに表示する接続中クライアントセッションの詳細情報を表すレコードです。
@@ -844,7 +847,9 @@ public sealed record DesktopDashboardSessionDetail(
     long UserUploadedBytes,
     string UserLevel,
     string GroupNames,
-    string Protocol = "FTPS");
+    string Protocol = "FTPS",
+    string KeyExchangeAlgorithm = "",
+    bool IsPostQuantumKeyExchange = false);
 
 /// <summary>
 /// ダッシュボード画面の一括更新用スナップショットを表すレコードです。

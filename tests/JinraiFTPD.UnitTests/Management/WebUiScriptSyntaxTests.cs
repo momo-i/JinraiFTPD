@@ -615,8 +615,8 @@ public sealed class WebUiScriptSyntaxTests
 
         dashboardJs.Should().Contain("scheduleTrafficChartRedraw");
         dashboardJs.Should().Contain("kickSessionByToken");
-        dashboardJs.Should().Contain("data-label=\"設定\"");
-        dashboardJs.Should().Contain("data-label=\"数(値)\"");
+        dashboardJs.Should().Contain("setAttribute('data-label', '設定')");
+        dashboardJs.Should().Contain("setAttribute('data-label', '数(値)')");
         dashboardJs.Should().Contain("dash-client-mobile-kick");
 
         appJs.Should().Contain("ResizeObserver");
@@ -2130,6 +2130,94 @@ public sealed class WebUiScriptSyntaxTests
             "ShowDashboardClusterMissingVfsWarning",
         ];
         foreach (string binding in requiredAxamlBindings)
+        {
+            axaml.Should().Contain(binding);
+        }
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_PQC_001_SettingsAndDashboardPqcUiAndDesktopBindings]
+    /// Web UI（SCR-040 / SCR-010）および Desktop XAML における耐量子ハイブリッド鍵交換設定トグル、
+    /// ダッシュボード KEX アルゴリズム表示、PQC ハイブリッドバッジ、インライン禁止、および <c>.innerHTML</c> 不在を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_PQC_001_SettingsAndDashboardPqcUiAndDesktopBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string settingsJs = File.ReadAllText(Path.Combine(webRoot, "js", "settings.js"), Encoding.UTF8);
+        string dashboardJs = File.ReadAllText(Path.Combine(webRoot, "js", "dashboard.js"), Encoding.UTF8);
+        string componentsCss = File.ReadAllText(Path.Combine(webRoot, "css", "components.css"), Encoding.UTF8);
+        string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
+
+        // index.html 必須要素とインライン禁止
+        WebUiTestAssetLoader.ExtractInlineStyleBlocks(html).Should().BeEmpty();
+        WebUiTestAssetLoader.ExtractInlineScriptBlocks(html).Should().BeEmpty();
+        html.Should().Contain("id=\"s-prefer-pqc-kex\"");
+        html.Should().Contain("耐量子ハイブリッド鍵交換を優先する (FTPS / SFTP)");
+
+        int pqcBlockStart = html.IndexOf("class=\"pqc-setting-block\"", StringComparison.Ordinal);
+        pqcBlockStart.Should().BeGreaterThanOrEqualTo(0);
+        int pqcBlockEnd = html.IndexOf("</div>", html.IndexOf("pqc-setting-desc", pqcBlockStart, StringComparison.Ordinal), StringComparison.Ordinal);
+        pqcBlockEnd.Should().BeGreaterThan(pqcBlockStart);
+        string pqcSnippet = html[pqcBlockStart..pqcBlockEnd];
+        Regex.IsMatch(pqcSnippet, @"\bstyle\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+        Regex.IsMatch(pqcSnippet, @"\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Should().BeFalse();
+
+        // settings.js 構文・読み書き連携
+        if (TryRunNodeSyntaxCheck(settingsJs, out string? settingsErr))
+        {
+            settingsErr.Should().BeNullOrEmpty($"js/settings.js に構文エラーがあってはいけません: {settingsErr}");
+        }
+        settingsJs.Should().Contain("s-prefer-pqc-kex");
+        settingsJs.Should().Contain("preferPostQuantumKeyExchange");
+
+        // dashboard.js 構文・描画項目・renderDashboardInspector 内 innerHTML 撤廃
+        if (TryRunNodeSyntaxCheck(dashboardJs, out string? dashboardErr))
+        {
+            dashboardErr.Should().BeNullOrEmpty($"js/dashboard.js に構文エラーがあってはいけません: {dashboardErr}");
+        }
+        foreach (string expected in new[]
+        {
+            "keyExchangeAlgorithm",
+            "isPostQuantumKeyExchange",
+            "preferPostQuantumKeyExchange",
+            "postQuantumSessionCount",
+            "鍵交換アルゴリズム",
+            "耐量子ハイブリッド鍵交換",
+            "耐量子保護セッション数",
+            "PQC ハイブリッド",
+        })
+        {
+            dashboardJs.Should().Contain(expected);
+        }
+
+        int inspStart = dashboardJs.IndexOf("function renderDashboardInspector()", StringComparison.Ordinal);
+        inspStart.Should().BeGreaterThanOrEqualTo(0);
+        int inspEnd = dashboardJs.IndexOf("async function kickSessionsByTokens(", inspStart, StringComparison.Ordinal);
+        inspEnd.Should().BeGreaterThan(inspStart);
+        string inspBody = dashboardJs[inspStart..inspEnd];
+        inspBody.Should().NotContain(".innerHTML");
+        inspBody.Should().Contain("document.createElement");
+        inspBody.Should().Contain("textContent");
+
+        // CSS 定義
+        componentsCss.Should().Contain(".dash-pqc-badge");
+        componentsCss.Should().Contain(".dash-inspector-value-wrap");
+        componentsCss.Should().Contain(".pqc-setting-block");
+        responsiveScreensCss.Should().Contain(".pqc-setting-label");
+
+        // Desktop MainWindow.axaml バインディング
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        foreach (string binding in new[]
+        {
+            "SettingPreferPostQuantumKeyExchange",
+            "IsPostQuantumKeyExchange",
+            "IsPostQuantumBadge",
+            "耐量子ハイブリッド鍵交換を優先する (FTPS / SFTP)",
+            "PQC ハイブリッド",
+        })
         {
             axaml.Should().Contain(binding);
         }
