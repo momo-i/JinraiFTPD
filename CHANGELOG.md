@@ -3,6 +3,22 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.5.5] - 2026-12-28
+
+### 追加（クラスタ運用・同期の堅牢化）
+- レプリカ側の自ノード固有設定として **VFS 物理パス置換マップ (`LocalPathMappings`)** を追加し、Primary / Replica 間でドライブ構成や OS パスが異なる場合でも DB 原本を書き換えずに VFS 解決レイヤーで透過変換できるよう拡張（最長プレフィックス一致・セグメント境界厳守・Windows / Linux 区切り変換対応）
+- 同期適用後およびパス置換マップ保存後に存在しないローカル VFS パスを自動検知し、同期自体は止めずに警告バナー・欠損一覧・同期ログ・監査ログ (`CLUSTER_VFS_PATH_MISSING`) へ通知する仕組みと、ルート実在時のみ安全に未作成サブフォルダを作成する任意オプション（既定 OFF）を追加
+- 「クラスタ / 同期」画面の自ノード情報に **管理 Web UI 用証明書の SHA-256 フィンガープリント表示とワンクリックコピーボタン** を追加
+
+### 改善（UI・エラー診断・ドキュメント）
+- レプリカモード時は同期対象カテゴリ (`ClusterSyncScope`) をグレーアウト・変更不可（API 側でも上書き拒否）とし、プライマリ側の `heartbeat` / `snapshot` から自動追従・表示するよう改善
+- ピア疎通確認・同期失敗時の SSL/TLS エラー表示を詳細化し、`see inner exception` だけでなく証明書ピン不一致・未信頼の自己署名／社内 CA 証明書・期限切れ・接続障害の具体的原因を表示するよう改善
+- セキュア共有リンク設定をサーバー設定「8. イベント通知 (Webhook / メール)」から独立セクション **「11. セキュア共有リンク設定」** へ移設（Web UI / Desktop UI 両方の左メニュー追加、および共有リンク画面の機能無効バナーからの直接ショートカット導線を追加）
+- `docs/cluster-sync.md` の Windows / PowerShell 証明書 SHA-256 取得手順を管理 Web UI ポート (既定 `8443`) からの直接取得コマンドへ更新し、レプリカのパス置換・同期対象カテゴリ追従・セクション 11 移設をドキュメントへ反映
+
+### 修正（Desktop UI）
+- Desktop ダッシュボード詳細インスペクター再構築時の `Clients` / `Server` に対する null ガードを追加
+
 ## [1.5.4] - 2026-12-28
 
 ### 追加（サーバー間設定同期 / 分散基盤）
@@ -189,6 +205,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.5.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.1...v1.5.2
