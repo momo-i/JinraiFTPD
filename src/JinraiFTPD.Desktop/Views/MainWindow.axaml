@@ -720,6 +720,25 @@
             </Border>
           </Grid>
 
+          <!-- クラスタ / 同期概要カード (primary / replica 時のみ表示) -->
+          <Border Background="#0F172A"
+                  BorderBrush="#334155"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12"
+                  IsVisible="{Binding ShowDashboardClusterCard}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="クラスタ / 同期" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                <Border Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="10" Padding="10,2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DashboardClusterRoleLabel}" Foreground="#7DD3FC" FontSize="11.5" FontWeight="SemiBold" />
+                </Border>
+                <TextBlock Text="{Binding DashboardClusterSummaryText}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="{Binding DashboardClusterActionText}" Command="{Binding NavigateToClusterScreenCommand}" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
           <!-- メンテナンスモード & グレースフル停止 (SuperAdmin のみ操作可) -->
           <Border Background="#0F172A"
                   BorderBrush="#334155"
@@ -2645,6 +2664,7 @@
                     <CheckBox Content="ログイン連続失敗の検知(ブルートフォース警告)" IsChecked="{Binding SettingNotifyLoginBruteForce}" Margin="0,0,16,4" />
                     <CheckBox Content="サーバー起動・停止" IsChecked="{Binding SettingNotifyServerLifecycle}" Margin="0,0,16,4" />
                     <CheckBox Content="ストレージ容量・一時ファイル警告" IsChecked="{Binding SettingNotifyStorageWarning}" Margin="0,0,16,4" />
+                    <CheckBox Content="クラスタ同期失敗 (ClusterSyncFailed)" IsChecked="{Binding SettingNotifyClusterSyncFailed}" Margin="0,0,16,4" />
                   </WrapPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                     <TextBlock Text="同一イベント連続送信抑止(クールダウン):" VerticalAlignment="Center" />
@@ -6322,6 +6342,266 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Text="アクセス履歴はまだありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsShareLinkDetailLogsEmpty}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- SCR-047 -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsScr047}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="クラスタ / 同期" FontSize="18" FontWeight="Bold" />
+              <TextBlock Text="プライマリ・レプリカ間の暗号化設定同期とピアノード管理、分散通知履歴を確認・操作します。" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Content="再読み込み" Command="{Binding LoadClusterScreenCommand}" />
+              <Button Content="{Binding ClusterManualSyncButtonText}"
+                      Classes="accent"
+                      Command="{Binding TriggerClusterManualSyncCommand}"
+                      IsEnabled="{Binding CanExecuteClusterManualSync}" />
+            </StackPanel>
+          </Grid>
+
+          <Border Background="#1E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding ShowClusterReadOnlyNotice}">
+            <TextBlock Text="クラスタ設定の変更・ピアノード管理・疎通確認・手動同期は SuperAdmin のみ実行できます。現在のロールでは閲覧のみ可能です。" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+
+          <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding HasClusterError}">
+            <TextBlock Text="{Binding ClusterErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+
+          <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding HasClusterFeedback}">
+            <TextBlock Text="{Binding ClusterFeedbackMessage}" Foreground="#A7F3D0" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+
+          <!-- 1 回限り表示の共有シークレット -->
+          <Border Background="#172554" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="8" Padding="12" IsVisible="{Binding HasOneTimeClusterSecret}">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="{Binding OneTimeClusterSecretTitle}" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                  <Button Content="シークレットをコピー" Command="{Binding CopyOneTimeClusterSecretCommand}" />
+                  <Button Content="閉じる" Command="{Binding CloseOneTimeClusterSecretCommand}" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Text="この値は一度閉じると再表示できません。相手ノードのピア登録画面へ貼り付けてください。" Foreground="#BFDBFE" FontSize="12" TextWrapping="Wrap" />
+              <TextBox Text="{Binding OneTimeClusterSecret}" IsReadOnly="True" FontFamily="Consolas, Courier New, monospace" FontSize="12" />
+            </StackPanel>
+          </Border>
+
+          <!-- 自ノード情報 & クラスタ設定 -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="自ノード状態 &amp; 同期設定" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="10" Padding="10,2">
+                  <TextBlock Text="{Binding ClusterSelfRoleLabel}" Foreground="#7DD3FC" FontSize="12" FontWeight="SemiBold" />
+                </Border>
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,18,4">
+                  <TextBlock Text="自ノード ID:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding ClusterSelfNodeId}" FontFamily="Consolas, Courier New, monospace" FontSize="12" VerticalAlignment="Center" />
+                  <Button Content="コピー" Command="{Binding CopyClusterSelfNodeIdCommand}" Padding="6,2" FontSize="11" />
+                </StackPanel>
+                <TextBlock Text="{Binding ClusterSelfRevision, StringFormat=リビジョン: #{0}}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,18,4" />
+                <TextBlock Text="{Binding ClusterSelfLastSyncDisplay, StringFormat=最終同期: {0}}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,18,4" />
+                <TextBlock Text="{Binding ClusterSelfPeerSummary, StringFormat=ピア: {0}}" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,0,4" />
+              </WrapPanel>
+
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="クラスタ役割" Foreground="#CBD5E1" FontSize="12" />
+                  <ComboBox ItemsSource="{Binding ClusterRoleOptions}"
+                            SelectedItem="{Binding SelectedClusterRoleOption}"
+                            HorizontalAlignment="Stretch"
+                            IsEnabled="{Binding CanManageCluster}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ClusterRoleChoice">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="ノード名" Foreground="#CBD5E1" FontSize="12" />
+                  <TextBox Text="{Binding ClusterNodeNameInput}" Watermark="例: ftp-tokyo-01" IsEnabled="{Binding CanManageCluster}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="同期間隔 (秒)" Foreground="#CBD5E1" FontSize="12" />
+                  <NumericUpDown Minimum="30" Maximum="86400" Value="{Binding ClusterSyncIntervalInput}" IsEnabled="{Binding CanManageCluster}" HorizontalAlignment="Stretch" />
+                </StackPanel>
+              </Grid>
+
+              <CheckBox Content="変更時にレプリカへ即時 Push 通知を送信する"
+                        IsChecked="{Binding ClusterPushNotificationsEnabledInput}"
+                        IsEnabled="{Binding CanManageCluster}" />
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="同期対象カテゴリ" Foreground="#CBD5E1" FontSize="12" FontWeight="SemiBold" />
+                <WrapPanel Orientation="Horizontal">
+                  <CheckBox Content="サーバー設定" IsChecked="{Binding ClusterScopeSettings}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                  <CheckBox Content="ユーザー / グループ" IsChecked="{Binding ClusterScopeUsers}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                  <CheckBox Content="VFS マウント / ACL" IsChecked="{Binding ClusterScopeVfs}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                  <CheckBox Content="TLS 証明書 / SSH ホスト鍵" IsChecked="{Binding ClusterScopeCerts}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                  <CheckBox Content="IP ブロック" IsChecked="{Binding ClusterScopeIpBlocks}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                  <CheckBox Content="共有リンク" IsChecked="{Binding ClusterScopeShareLinks}" IsEnabled="{Binding CanManageCluster}" Margin="0,0,16,4" />
+                </WrapPanel>
+              </StackPanel>
+
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Content="設定を保存" Classes="accent" Command="{Binding SaveClusterConfigCommand}" IsEnabled="{Binding CanManageCluster}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- ピアノード管理 -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="ピアノード一覧" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="ピアを追加" Classes="accent" Command="{Binding OpenAddClusterPeerModalCommand}" IsEnabled="{Binding CanManageCluster}" />
+              </Grid>
+
+              <!-- インライン削除確認パネル -->
+              <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding HasPendingDeleteClusterPeer}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0" Text="{Binding PendingDeleteClusterPeerMessage}" Foreground="#FECACA" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                    <Button Content="削除を実行" Background="#B91C1C" Foreground="#FFFFFF" Command="{Binding ConfirmDeleteClusterPeerCommand}" />
+                    <Button Content="キャンセル" Command="{Binding CancelDeleteClusterPeerCommand}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- ピア追加・編集パネル -->
+              <Border Background="#111827" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="8" Padding="14" IsVisible="{Binding IsClusterPeerModalOpen}">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="{Binding ClusterPeerModalTitle}" FontSize="14" FontWeight="Bold" Foreground="#7DD3FC" />
+                  <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasClusterPeerModalError}">
+                    <TextBlock Text="{Binding ClusterPeerModalError}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="表示名" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding ClusterPeerNameInput}" Watermark="例: ftp-osaka-01" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="相手ノード ID" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding ClusterPeerNodeIdInput}" Watermark="相手画面からコピーした ID" IsEnabled="{Binding IsNewClusterPeer}" />
+                    </StackPanel>
+                  </Grid>
+                  <Grid ColumnDefinitions="*,2*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="相手の役割" Foreground="#CBD5E1" FontSize="12" />
+                      <ComboBox ItemsSource="{Binding ClusterPeerRoleOptions}"
+                                SelectedItem="{Binding SelectedClusterPeerRoleOption}"
+                                IsEnabled="{Binding IsNewClusterPeer}"
+                                HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:ClusterRoleChoice">
+                            <TextBlock Text="{Binding Label}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="接続先 URL (HTTPS)" Foreground="#CBD5E1" FontSize="12" />
+                      <TextBox Text="{Binding ClusterPeerUrlInput}" Watermark="https://ftp-osaka-01.example.com:8443" />
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="証明書ピンニング SHA-256 (任意)" Foreground="#CBD5E1" FontSize="12" />
+                    <TextBox Text="{Binding ClusterPeerPinInput}" Watermark="64 桁の 16 進文字列 (自己署名証明書時に推奨)" FontFamily="Consolas, Courier New, monospace" />
+                  </StackPanel>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="共有シークレット (任意)" Foreground="#CBD5E1" FontSize="12" />
+                    <TextBox Text="{Binding ClusterPeerSecretInput}" PasswordChar="*" Watermark="空欄で自動生成 (追加時) / 維持 (編集時)" FontFamily="Consolas, Courier New, monospace" />
+                    <TextBlock Text="{Binding ClusterPeerSecretHint}" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <CheckBox Content="新しい共有シークレットを自動生成してローテーションする"
+                            IsChecked="{Binding ClusterPeerRotateSecretChecked}"
+                            IsVisible="{Binding IsEditingClusterPeer}" />
+                  <CheckBox Content="このピアノードを有効にする" IsChecked="{Binding ClusterPeerEnabledInput}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button Content="キャンセル" Command="{Binding CloseClusterPeerModalCommand}" />
+                    <Button Content="保存" Classes="accent" Command="{Binding SaveClusterPeerCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <ItemsControl ItemsSource="{Binding ClusterPeerRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DesktopClusterPeerRow">
+                    <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Border Background="{Binding StatusBackground}" CornerRadius="999" Padding="8,2">
+                              <TextBlock Text="{Binding StatusLabel}" Foreground="{Binding StatusForeground}" FontSize="11" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding Peer.Name}" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding RoleLabel}" Foreground="#7DD3FC" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding EnabledLabel}" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" />
+                          </StackPanel>
+                          <WrapPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Peer.PeerNodeId, StringFormat=ノード ID: {0}}" FontFamily="Consolas, Courier New, monospace" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,14,0" />
+                            <TextBlock Text="{Binding Peer.EndpointBaseUrl, StringFormat=URL: {0}}" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,14,0" />
+                            <TextBlock Text="{Binding PinLabel, StringFormat=証明書ピンニング: {0}}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,14,0" />
+                            <TextBlock Text="{Binding SecretPrefixDisplay, StringFormat=シークレット: {0}}" FontFamily="Consolas, Courier New, monospace" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,14,0" />
+                            <TextBlock Text="{Binding LastSyncDisplay, StringFormat=最終同期: {0}}" Foreground="#94A3B8" FontSize="11.5" />
+                          </WrapPanel>
+                          <TextBlock Text="{Binding ErrorDisplay, StringFormat=直近エラー: {0}}" Foreground="#FCA5A5" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding HasError}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <Button Content="接続テスト"
+                                  IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanManageCluster}"
+                                  Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).TestClusterPeerCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Content="編集"
+                                  IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanManageCluster}"
+                                  Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenEditClusterPeerModalCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Content="削除"
+                                  Background="#7F1D1D"
+                                  Foreground="#FECACA"
+                                  IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanManageCluster}"
+                                  Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteClusterPeerCommand}"
+                                  CommandParameter="{Binding}" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="登録されたピアノードはありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsClusterPeersEmpty}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 同期履歴 -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="同期・分散通知履歴" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <ItemsControl ItemsSource="{Binding ClusterSyncLogRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DesktopClusterSyncLogRow">
+                    <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,4">
+                      <WrapPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding CompletedAtDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding DirectionLabel}" Foreground="#7DD3FC" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding TriggerLabel}" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding PeerDisplay}" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding RevisionDisplay, StringFormat=#{0}}" FontFamily="Consolas, Courier New, monospace" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding SizeDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding ResultLabel}" Foreground="{Binding ResultForeground}" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding Message}" Foreground="#CBD5E1" FontSize="11.5" TextWrapping="Wrap" />
+                      </WrapPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="同期履歴はまだありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsClusterLogsEmpty}" />
             </StackPanel>
           </Border>
         </StackPanel>

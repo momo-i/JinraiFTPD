@@ -738,6 +738,8 @@ function applyNotificationSettingsToUi(d) {
   document.getElementById('s-notify-bruteforce').checked = d.notifyOnLoginBruteForce ?? true;
   document.getElementById('s-notify-lifecycle').checked = d.notifyOnServerLifecycle ?? false;
   document.getElementById('s-notify-storage').checked = d.notifyOnStorageWarning ?? true;
+  const clusterSyncFailEl = document.getElementById('s-notify-cluster-sync-failed');
+  if (clusterSyncFailEl) clusterSyncFailEl.checked = d.notifyOnClusterSyncFailed ?? true;
   document.getElementById('s-notify-cooldown').value = d.notificationCooldownSeconds ?? 300;
   document.getElementById('s-notify-wh-en').checked = d.notificationWebhookEnabled ?? false;
   document.getElementById('s-notify-wh-type').value = d.notificationWebhookType || 'Discord';
@@ -782,6 +784,7 @@ function readNotificationSettingsFromUi() {
     notifyOnLoginBruteForce: document.getElementById('s-notify-bruteforce').checked,
     notifyOnServerLifecycle: document.getElementById('s-notify-lifecycle').checked,
     notifyOnStorageWarning: document.getElementById('s-notify-storage').checked,
+    notifyOnClusterSyncFailed: document.getElementById('s-notify-cluster-sync-failed')?.checked ?? true,
     notificationCooldownSeconds: Number.isFinite(cooldownRaw) ? cooldownRaw : 300,
     notificationWebhookEnabled: document.getElementById('s-notify-wh-en').checked,
     notificationWebhookType: v('s-notify-wh-type') || 'Discord',

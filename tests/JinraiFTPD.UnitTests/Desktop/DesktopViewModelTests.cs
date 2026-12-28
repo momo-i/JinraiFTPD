@@ -3320,6 +3320,234 @@ public sealed class DesktopViewModelTests
         capturedCreateBody.Should().Contain("\"bundleAsZip\":true");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_CLUSTER_001_ConfigPeersTestSyncLogsAndRbac]
+    /// Desktop UI のクラスタ / 同期画面（<c>SCR-047</c>）で、設定読込・保存、ピア作成（1 回限りシークレット表示・コピー・消去）、
+    /// 疎通確認、インライン確認付き削除、手動同期、同期履歴読込、ダッシュボード概要カード表示切替、
+    /// <c>SettingNotifyClusterSyncFailed</c>、および <c>Operator</c> / <c>Auditor</c> 閲覧専用 RBAC を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_CLUSTER_001_ConfigPeersTestSyncLogsAndRbac()
+    {
+        Guid peerId = Guid.NewGuid();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string clusterRole = "standalone";
+        string nodeName = "node-a";
+        bool notifyClusterSyncFailed = true;
+        string? capturedSettingsPut = null;
+        string? capturedConfigPut = null;
+        string? copiedText = null;
+        var peers = new List<DesktopClusterPeer>();
+        var logs = new List<DesktopClusterSyncLog>
+        {
+            new(
+                Id: Guid.NewGuid(),
+                PeerId: peerId,
+                PeerNodeId: "node-b-id",
+                PeerName: "node-b",
+                Direction: "push_notify",
+                Trigger: "manual",
+                Revision: 4,
+                SnapshotHash: "hash-4",
+                PayloadBytes: 2048,
+                Succeeded: true,
+                Message: "Push 通知を完了しました。",
+                StartedAtUtc: now.AddSeconds(-1),
+                CompletedAtUtc: now),
+        };
+
+        DesktopClusterStatus BuildStatus() => new(
+            ClusterRole: clusterRole,
+            ClusterNodeId: "node-a-id",
+            ClusterNodeName: nodeName,
+            ClusterSyncIntervalSeconds: 300,
+            ClusterPushNotificationsEnabled: true,
+            ClusterSyncScope: new DesktopClusterSyncScope(true, true, true, true, true, true),
+            SyncRevision: 4,
+            LastSnapshotHash: "hash-4",
+            LastSyncedAtUtc: now,
+            TotalPeerCount: peers.Count,
+            EnabledPeerCount: peers.Count(p => p.IsEnabled),
+            HealthyPeerCount: peers.Count(p => p.LastStatus == "healthy"),
+            ErrorPeerCount: peers.Count(p => p.LastStatus == "error"));
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new { ipv4Addresses = Array.Empty<string>(), ipv6Addresses = Array.Empty<string>() });
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/settings")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 1,
+                    NotifyOnClusterSyncFailed: notifyClusterSyncFailed));
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/settings")
+            {
+                capturedSettingsPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                notifyClusterSyncFailed = false;
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    21, 990, 8443, 50000, 50100, false, true, 100, 10, 2,
+                    NotifyOnClusterSyncFailed: notifyClusterSyncFailed));
+            }
+            if (req.Method == HttpMethod.Get && (path == "/api/v1/sftp/host-keys" || path == "/api/v1/security/ip-blocks"))
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/cluster/status")
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildStatus());
+            }
+            if (req.Method == HttpMethod.Put && path == "/api/v1/cluster/config")
+            {
+                capturedConfigPut = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                clusterRole = "primary";
+                nodeName = "ftp-tokyo-01";
+                return JsonResponse(HttpStatusCode.OK, BuildStatus());
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/cluster/peers")
+            {
+                return JsonResponse(HttpStatusCode.OK, peers);
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/cluster/peers")
+            {
+                var created = new DesktopClusterPeer(
+                    Id: peerId,
+                    PeerNodeId: "node-b-id",
+                    Name: "ftp-osaka-01",
+                    Role: "replica",
+                    EndpointBaseUrl: "https://osaka.example.com:8443",
+                    PinnedCertSha256: null,
+                    SecretPrefix: "abcdef01",
+                    IsEnabled: true,
+                    LastSyncRevision: 0,
+                    LastSnapshotHash: null,
+                    LastSyncedAtUtc: null,
+                    LastHeartbeatAtUtc: null,
+                    LastStatus: "unknown",
+                    LastErrorMessage: null,
+                    CreatedAtUtc: now,
+                    UpdatedAtUtc: now);
+                peers.Add(created);
+                return JsonResponse(HttpStatusCode.Created, new DesktopClusterPeerCreateResponse(created, "raw-cluster-secret-once"));
+            }
+            if (req.Method == HttpMethod.Post && path == $"/api/v1/cluster/peers/{peerId:D}/test")
+            {
+                DesktopClusterPeer current = peers.Single(p => p.Id == peerId);
+                peers[0] = current with { LastStatus = "healthy", LastSyncRevision = 4, LastSyncedAtUtc = now };
+                return JsonResponse(HttpStatusCode.OK, new DesktopClusterPeerTestResponse(
+                    Succeeded: true,
+                    Message: "OK",
+                    RemoteNodeId: "node-b-id",
+                    RemoteNodeName: "ftp-osaka-01",
+                    RemoteRole: "replica",
+                    RemoteVersion: "1.5.4",
+                    RemoteRevision: 4,
+                    LatencyMs: 12));
+            }
+            if (req.Method == HttpMethod.Delete && path == $"/api/v1/cluster/peers/{peerId:D}")
+            {
+                peers.RemoveAll(p => p.Id == peerId);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/cluster/sync")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopClusterSyncTriggerResponse(
+                    Succeeded: true,
+                    Action: "push_notify",
+                    Status: "completed",
+                    Message: "全レプリカへ Push 通知を完了しました。",
+                    Revision: 4,
+                    SnapshotHash: "hash-4",
+                    TargetPeerCount: 1,
+                    SucceededPeerCount: 1,
+                    FailedPeerCount: 0));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/cluster/logs")
+            {
+                return JsonResponse(HttpStatusCode.OK, logs);
+            }
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+            CopyToClipboardAsync = text => { copiedText = text; return Task.CompletedTask; },
+        };
+
+        // SuperAdmin で読込・standalone 時はダッシュボード概要カード非表示
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+        vm.CanManageCluster.Should().BeTrue();
+        await vm.LoadClusterScreenCommand.ExecuteAsync(null);
+        vm.ClusterSelfRole.Should().Be("standalone");
+        vm.ShowDashboardClusterCard.Should().BeFalse();
+        vm.CanExecuteClusterManualSync.Should().BeFalse();
+        vm.ClusterSyncLogRows.Should().ContainSingle(r => r.DirectionLabel == "Push 通知" && r.ResultLabel == "成功");
+
+        // 設定保存 (primary 化) → ダッシュボード概要カード表示 & 手動同期活性
+        vm.SelectedClusterRoleOption = vm.ClusterRoleOptions.First(o => o.Value == "primary");
+        vm.ClusterNodeNameInput = "ftp-tokyo-01";
+        await vm.SaveClusterConfigCommand.ExecuteAsync(null);
+        capturedConfigPut.Should().NotBeNull();
+        capturedConfigPut.Should().Contain("\"clusterRole\":\"primary\"");
+        vm.ClusterSelfRole.Should().Be("primary");
+        vm.ShowDashboardClusterCard.Should().BeTrue();
+        vm.CanExecuteClusterManualSync.Should().BeTrue();
+
+        // SCR-040 NotifyOnClusterSyncFailed 往復
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingNotifyClusterSyncFailed.Should().BeTrue();
+        vm.SettingNotifyClusterSyncFailed = false;
+        await vm.SaveServerSettingsCommand.ExecuteAsync("sec8");
+        capturedSettingsPut.Should().Contain("\"notifyOnClusterSyncFailed\":false");
+
+        // ピア追加 → 1 回限りシークレット表示・コピー・消去
+        vm.OpenAddClusterPeerModalCommand.Execute(null);
+        vm.IsClusterPeerModalOpen.Should().BeTrue();
+        vm.ClusterPeerNameInput = "ftp-osaka-01";
+        vm.ClusterPeerNodeIdInput = "node-b-id";
+        vm.ClusterPeerUrlInput = "https://osaka.example.com:8443";
+        await vm.SaveClusterPeerCommand.ExecuteAsync(null);
+        vm.IsClusterPeerModalOpen.Should().BeFalse();
+        vm.HasOneTimeClusterSecret.Should().BeTrue();
+        vm.OneTimeClusterSecret.Should().Be("raw-cluster-secret-once");
+        await vm.CopyOneTimeClusterSecretCommand.ExecuteAsync(null);
+        copiedText.Should().Be("raw-cluster-secret-once");
+        vm.CloseOneTimeClusterSecretCommand.Execute(null);
+        vm.HasOneTimeClusterSecret.Should().BeFalse();
+        vm.OneTimeClusterSecret.Should().BeEmpty();
+
+        // 接続テスト & 手動同期
+        await vm.TestClusterPeerCommand.ExecuteAsync(vm.ClusterPeerRows.Single());
+        vm.ClusterFeedbackMessage.Should().Contain("疎通確認に成功");
+        vm.ClusterPeerRows.Single().StatusLabel.Should().Be("正常");
+
+        await vm.TriggerClusterManualSyncCommand.ExecuteAsync(null);
+        vm.ClusterFeedbackMessage.Should().Contain("Push 通知を完了");
+
+        // インライン確認付き削除
+        vm.RequestDeleteClusterPeerCommand.Execute(vm.ClusterPeerRows.Single());
+        vm.HasPendingDeleteClusterPeer.Should().BeTrue();
+        await vm.ConfirmDeleteClusterPeerCommand.ExecuteAsync(null);
+        vm.ClusterPeerRows.Should().BeEmpty();
+
+        // Operator / Auditor は閲覧専用 (変更コマンド無効)
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.CanManageCluster.Should().BeFalse();
+        vm.ShowClusterReadOnlyNotice.Should().BeTrue();
+        vm.OpenAddClusterPeerModalCommand.Execute(null);
+        vm.IsClusterPeerModalOpen.Should().BeFalse();
+
+        vm.ApplyAuthenticatedSession("aud", "Auditor");
+        vm.CanManageCluster.Should().BeFalse();
+        vm.ShowClusterReadOnlyNotice.Should().BeTrue();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

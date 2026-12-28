@@ -110,6 +110,7 @@ public sealed class EmbeddedWebRootFileProviderTests
             "access-control.js",
             "share-links.js",
             "share-public.js",
+            "cluster.js",
             "app.js",
         ]);
         provider.GetDirectoryContents("/no-such-dir").Exists.Should().BeFalse();

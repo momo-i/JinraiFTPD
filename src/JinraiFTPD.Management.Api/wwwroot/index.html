@@ -92,6 +92,7 @@
       <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">バックアップ &amp; リストア</button>
       <button data-scr="SCR-045" onclick="showScreen('SCR-045'); loadModules();">モジュール管理</button>
       <button id="nav-btn-scr046" type="button" data-scr="SCR-046">共有リンク</button>
+      <button id="nav-btn-scr047" type="button" data-scr="SCR-047">クラスタ / 同期</button>
       <button data-scr="SCR-050" class="sidebar-help-btn" onclick="showScreen('SCR-050'); loadSystemInfo();" style="margin-top:8px;border-top:1px solid var(--border);padding-top:9px;"><span>ヘルプ &amp; バージョン情報</span><span id="nav-update-badge" class="nav-update-badge hidden" aria-label="新しいバージョンがあります">NEW</span></button>
     </nav>
     <main>
@@ -447,6 +448,17 @@
         </div>
 
         <!-- OS サービス登録案内 (コンソール起動中 ＆ 未登録 ＆ SuperAdmin のみ表示) -->
+        <div id="dash-cluster-status-card" class="dash-cluster-card hidden">
+          <div class="dash-cluster-row">
+            <div class="dash-cluster-meta">
+              <strong>クラスタ / 同期状態:</strong>
+              <span id="dash-cluster-role-badge" class="cluster-badge cluster-badge-muted">スタンドアロン</span>
+              <span id="dash-cluster-summary-text" class="muted"></span>
+            </div>
+            <button id="btn-dash-goto-cluster" type="button" class="small">クラスタ / 同期を開く</button>
+          </div>
+        </div>
+
         <div id="dash-service-install-guide" class="hidden" style="margin-top:12px;background:#0f172a;border:1px solid #38bdf8;border-radius:6px;padding:12px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
             <strong style="font-size:13px;color:#7dd3fc;">OS サービス登録案内(コンソール起動中)</strong>
@@ -1737,6 +1749,7 @@
               <label><input type="checkbox" id="s-notify-bruteforce" checked /> ログイン連続失敗の検知(ブルートフォース警告)</label>
               <label><input type="checkbox" id="s-notify-lifecycle" /> サーバー起動・停止</label>
               <label><input type="checkbox" id="s-notify-storage" checked /> ストレージ容量・一時ファイル警告</label>
+              <label><input type="checkbox" id="s-notify-cluster-sync-failed" checked /> クラスタ同期失敗 (ClusterSyncFailed)</label>
             </div>
             <div style="margin-top:8px;font-size:13px;">
               同一イベント連続送信抑止(クールダウン):
@@ -3141,6 +3154,169 @@
         <div id="share-links-empty" class="share-empty muted hidden">表示対象の共有リンクはありません。</div>
       </section>
 
+      <section id="SCR-047" class="card screen hidden">
+        <div class="cluster-header-row">
+          <h2 class="cluster-section-title">クラスタ / 同期</h2>
+          <div class="cluster-header-actions">
+            <button id="btn-cluster-reload" type="button" class="small">再読み込み</button>
+            <button id="btn-cluster-manual-sync" type="button" class="primary" disabled>手動同期</button>
+          </div>
+        </div>
+
+        <div id="cluster-readonly-notice" class="cluster-banner cluster-banner-muted hidden" role="status">
+          現在の権限ロールは閲覧専用です。クラスタ設定の変更・ピア管理・疎通確認・手動同期は最高管理者 (SuperAdmin) のみ実行できます。
+        </div>
+        <div id="cluster-standalone-hint" class="cluster-banner cluster-banner-warn hidden" role="status">
+          単独稼働 (スタンドアロン) のため同期は無効です。ノード間同期を行う場合は役割をプライマリまたはレプリカへ変更してください。
+        </div>
+        <div id="cluster-error-box" class="danger-box hidden" role="alert"></div>
+        <div id="cluster-feedback-box" class="cluster-banner cluster-banner-ok hidden" role="status"></div>
+
+        <div class="cluster-card-section">
+          <div class="cluster-header-row">
+            <h3 class="cluster-section-title">自ノード情報 &amp; クラスタ設定</h3>
+            <span id="cluster-role-badge" class="cluster-badge cluster-badge-muted">スタンドアロン</span>
+          </div>
+          <div class="cluster-summary-grid">
+            <div class="cluster-summary-item">
+              <span class="cluster-summary-label">自ノード ID</span>
+              <div class="cluster-node-id-row">
+                <span id="cluster-self-node-id" class="cluster-mono">-</span>
+                <button id="btn-cluster-copy-node-id" type="button" class="small">ノード ID をコピー</button>
+              </div>
+            </div>
+            <div class="cluster-summary-item">
+              <span class="cluster-summary-label">現在リビジョン</span>
+              <span id="cluster-self-revision" class="cluster-summary-value">0</span>
+            </div>
+            <div class="cluster-summary-item">
+              <span class="cluster-summary-label">最終同期日時</span>
+              <span id="cluster-self-last-sync" class="cluster-summary-value">-</span>
+            </div>
+            <div class="cluster-summary-item">
+              <span class="cluster-summary-label">ピア健全性サマリー</span>
+              <span id="cluster-self-peer-summary" class="cluster-summary-value">有効 0 件 / 正常 0 件 / エラー 0 件</span>
+            </div>
+          </div>
+
+          <div class="cluster-form-grid">
+            <div class="cluster-field">
+              <label class="cluster-field-label" for="cluster-role-select">クラスタ役割</label>
+              <select id="cluster-role-select" class="cluster-control">
+                <option value="standalone">スタンドアロン (無効)</option>
+                <option value="primary">プライマリ (同期元)</option>
+                <option value="replica">レプリカ (同期先)</option>
+              </select>
+            </div>
+            <div class="cluster-field">
+              <label class="cluster-field-label" for="cluster-node-name-input">ノード名</label>
+              <input id="cluster-node-name-input" type="text" maxlength="128" class="cluster-control" placeholder="例: ftp-primary-01" />
+            </div>
+            <div class="cluster-field">
+              <label class="cluster-field-label" for="cluster-sync-interval-input">定期同期間隔 (秒)</label>
+              <input id="cluster-sync-interval-input" type="number" min="30" max="86400" value="300" class="cluster-control" />
+              <span class="cluster-hint">30〜86400 秒で指定します。主にレプリカのフォールバック定期同期間隔です。</span>
+            </div>
+          </div>
+
+          <div class="cluster-scope-box">
+            <label class="cluster-check-label">
+              <input type="checkbox" id="cluster-push-enabled-input" checked />
+              変更時に暗号化 Push 通知を送信する
+            </label>
+            <div class="cluster-hint">プライマリ稼働時に設定・ユーザー等の変更を検知して有効な全レプリカへ暗号化通知を送ります。</div>
+          </div>
+
+          <div class="cluster-scope-box">
+            <div class="cluster-scope-title">同期対象カテゴリ</div>
+            <div class="cluster-scope-grid">
+              <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-settings" checked /> サーバー共通設定 (ノード固有設定除外)</label>
+              <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-users" checked /> FTPユーザー・グループ</label>
+              <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-vfs" checked /> VFS・ACL</label>
+              <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-certs" checked /> TLS 証明書・SSH ホスト鍵</label>
+              <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-ipblocks" checked /> IP ブロック</label>
+              <label class="cluster-check-label"><input type="checkbox" id="cluster-scope-sharelinks" checked /> セキュア共有リンク</label>
+            </div>
+          </div>
+
+          <div class="cluster-form-actions">
+            <button id="btn-cluster-save-config" type="button" class="primary">設定を保存</button>
+          </div>
+        </div>
+
+        <div class="cluster-card-section">
+          <div class="cluster-header-row">
+            <h3 class="cluster-section-title">ピアノード管理</h3>
+            <button id="btn-cluster-peer-add" type="button" class="primary">ピアを追加</button>
+          </div>
+
+          <div id="cluster-onetime-secret-box" class="cluster-secret-box hidden" role="alert">
+            <div id="cluster-onetime-secret-title" class="cluster-secret-title">共有シークレット (1 回限り表示)</div>
+            <p class="cluster-secret-note">この共有シークレットはセキュリティ保護のため今だけ表示されます。相手ノードのピア設定へ登録してください。閉じると再確認できません。</p>
+            <div class="cluster-secret-row">
+              <input id="cluster-onetime-secret-value" type="text" readonly class="cluster-secret-input" aria-label="1 回限り表示の共有シークレット" />
+              <button id="btn-cluster-copy-secret" type="button" class="small primary">シークレットをコピー</button>
+              <button id="btn-cluster-close-secret" type="button" class="small">閉じる</button>
+            </div>
+          </div>
+
+          <div id="cluster-inline-delete-confirm" class="cluster-inline-confirm hidden" role="alertdialog" aria-labelledby="cluster-inline-delete-text">
+            <span id="cluster-inline-delete-text"></span>
+            <div class="cluster-row-actions">
+              <button id="btn-cluster-delete-cancel" type="button" class="small">キャンセル</button>
+              <button id="btn-cluster-delete-ok" type="button" class="small danger">削除を実行</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table id="cluster-peers-table" class="mobile-card-table">
+              <thead>
+                <tr>
+                  <th>状態</th>
+                  <th>有効</th>
+                  <th>ピア名</th>
+                  <th>役割</th>
+                  <th>ピアノード ID</th>
+                  <th>エンドポイント URL</th>
+                  <th>証明書ピン</th>
+                  <th>シークレット先頭</th>
+                  <th>最終リビジョン / 同期日時</th>
+                  <th>直近エラー</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="cluster-peers-tbody"></tbody>
+            </table>
+          </div>
+          <div id="cluster-peers-empty" class="cluster-empty muted hidden">登録済みのピアノードはありません。</div>
+        </div>
+
+        <div class="cluster-card-section">
+          <div class="cluster-header-row">
+            <h3 class="cluster-section-title">同期・分散通知履歴 (最新 100 件)</h3>
+            <button id="btn-cluster-logs-reload" type="button" class="small">再読み込み</button>
+          </div>
+          <div class="table-wrap">
+            <table id="cluster-logs-table" class="mobile-card-table">
+              <thead>
+                <tr>
+                  <th>完了日時</th>
+                  <th>方向</th>
+                  <th>トリガー</th>
+                  <th>ピア名</th>
+                  <th>リビジョン</th>
+                  <th>サイズ</th>
+                  <th>結果</th>
+                  <th>メッセージ</th>
+                </tr>
+              </thead>
+              <tbody id="cluster-logs-tbody"></tbody>
+            </table>
+          </div>
+          <div id="cluster-logs-empty" class="cluster-empty muted hidden">同期・分散通知の履歴はまだありません。</div>
+        </div>
+      </section>
+
       <section id="SCR-050" class="screen hidden">
         <div class="card" id="help-docs-card">
           <h3 class="help-docs-title">ドキュメント &amp; マニュアル</h3>
@@ -3648,6 +3824,63 @@
   <script src="/js/sftp-keys.js"></script>
   <script src="/js/app.js"></script>
   <script defer src="/js/access-control.js"></script>
+  <!-- Cluster Peer Add/Edit Modal -->
+  <div id="cluster-peer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cluster-peer-modal-title">
+    <div class="modal-box cluster-modal-box">
+      <h3 id="cluster-peer-modal-title" class="cluster-modal-title">ピアノードの追加</h3>
+      <div id="cluster-peer-modal-error" class="danger-box hidden" role="alert"></div>
+      <div class="cluster-form-grid">
+        <div class="cluster-field">
+          <label class="cluster-field-label" for="cluster-peer-name-input">ピア名 (必須)</label>
+          <input id="cluster-peer-name-input" type="text" maxlength="128" class="cluster-control" placeholder="例: ftp-replica-01" />
+        </div>
+        <div class="cluster-field">
+          <label class="cluster-field-label" for="cluster-peer-role-select">役割</label>
+          <select id="cluster-peer-role-select" class="cluster-control">
+            <option value="replica">レプリカ</option>
+            <option value="primary">プライマリ</option>
+          </select>
+        </div>
+      </div>
+      <div class="cluster-field">
+        <label class="cluster-field-label" for="cluster-peer-node-id-input">ピアノード ID (必須)</label>
+        <input id="cluster-peer-node-id-input" type="text" maxlength="128" class="cluster-control cluster-mono" placeholder="相手ノードの自ノード ID (GUID)" />
+      </div>
+      <div class="cluster-field">
+        <label class="cluster-field-label" for="cluster-peer-url-input">エンドポイント URL (必須・https:// のみ)</label>
+        <input id="cluster-peer-url-input" type="text" maxlength="512" class="cluster-control cluster-mono" placeholder="https://peer.example.com:8443" />
+        <span class="cluster-hint">クエリ文字列・フラグメント・ユーザー情報を含まない https:// URL を指定してください。</span>
+      </div>
+      <div class="cluster-field">
+        <label class="cluster-field-label" for="cluster-peer-pin-input">証明書 SHA-256 フィンガープリント (任意)</label>
+        <input id="cluster-peer-pin-input" type="text" maxlength="128" class="cluster-control cluster-mono" placeholder="64 桁の 16 進文字列 (コロン区切り可)" />
+        <span class="cluster-hint">自己署名証明書や社内 CA 証明書を利用する場合はピン指定が必要です。未指定時は OS 信頼 CA 検証のみ実施します。</span>
+      </div>
+      <div class="cluster-field">
+        <label class="cluster-field-label" for="cluster-peer-secret-input">共有シークレット (任意)</label>
+        <input id="cluster-peer-secret-input" type="password" autocomplete="new-password" class="cluster-control cluster-mono" placeholder="空欄時は自動生成または既存維持" />
+        <span id="cluster-peer-secret-hint" class="cluster-hint"></span>
+      </div>
+      <div id="cluster-peer-rotate-wrap" class="cluster-scope-box hidden">
+        <label class="cluster-check-label">
+          <input type="checkbox" id="cluster-peer-rotate-check" />
+          新しい 256-bit 共有シークレットへ自動ローテーションする
+        </label>
+      </div>
+      <div class="cluster-scope-box">
+        <label class="cluster-check-label">
+          <input type="checkbox" id="cluster-peer-enabled-input" checked />
+          このピアを有効にする
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cluster-peer-cancel" type="button" class="small">キャンセル</button>
+        <button id="btn-cluster-peer-save" type="button" class="primary">保存</button>
+      </div>
+    </div>
+  </div>
+
   <script defer src="/js/share-links.js"></script>
+  <script defer src="/js/cluster.js"></script>
 </body>
 </html>

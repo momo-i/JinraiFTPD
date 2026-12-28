@@ -413,7 +413,7 @@ public sealed class EventNotificationService(
             NotificationEventType.MalwareDetected => true,
             NotificationEventType.AccountExpiryWarning => cfg.NotifyOnAccountExpiry,
             NotificationEventType.AccountExpired => cfg.NotifyOnAccountExpiry,
-            NotificationEventType.ClusterSyncFailed => true,
+            NotificationEventType.ClusterSyncFailed => cfg.NotifyOnClusterSyncFailed,
             NotificationEventType.Test => true,
             _ => false,
         };

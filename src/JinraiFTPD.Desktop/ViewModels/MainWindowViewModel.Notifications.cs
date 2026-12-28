@@ -97,6 +97,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private bool _settingNotifyLoginBruteForce = true;
     [ObservableProperty] private bool _settingNotifyServerLifecycle;
     [ObservableProperty] private bool _settingNotifyStorageWarning = true;
+    [ObservableProperty] private bool _settingNotifyClusterSyncFailed = true;
     [ObservableProperty] private int _settingNotificationCooldownSeconds = 300;
 
     [ObservableProperty] private bool _settingWebhookEnabled;
@@ -304,6 +305,7 @@ public sealed partial class MainWindowViewModel
         SettingNotifyLoginBruteForce = d.NotifyOnLoginBruteForce;
         SettingNotifyServerLifecycle = d.NotifyOnServerLifecycle;
         SettingNotifyStorageWarning = d.NotifyOnStorageWarning;
+        SettingNotifyClusterSyncFailed = d.NotifyOnClusterSyncFailed;
         SettingNotificationCooldownSeconds = Math.Clamp(d.NotificationCooldownSeconds, 0, 86_400);
         SettingWebhookEnabled = d.NotificationWebhookEnabled;
         SelectedWebhookTypeOption = WebhookTypeOptions.FirstOrDefault(
@@ -332,6 +334,7 @@ public sealed partial class MainWindowViewModel
         NotifyOnLoginBruteForce = SettingNotifyLoginBruteForce,
         NotifyOnServerLifecycle = SettingNotifyServerLifecycle,
         NotifyOnStorageWarning = SettingNotifyStorageWarning,
+        NotifyOnClusterSyncFailed = SettingNotifyClusterSyncFailed,
         NotificationCooldownSeconds = Math.Clamp(SettingNotificationCooldownSeconds, 0, 86_400),
         NotificationWebhookEnabled = SettingWebhookEnabled,
         NotificationWebhookType = SelectedWebhookTypeOption?.Value ?? NotificationWebhookTypes.Discord,

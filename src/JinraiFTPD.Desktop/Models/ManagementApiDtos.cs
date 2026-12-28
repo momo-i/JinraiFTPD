@@ -578,6 +578,7 @@ public sealed record DesktopServerSettings(
     bool NotifyOnLoginBruteForce = true,
     bool NotifyOnServerLifecycle = false,
     bool NotifyOnStorageWarning = true,
+    bool NotifyOnClusterSyncFailed = true,
     int NotificationCooldownSeconds = 300,
     bool NotificationWebhookEnabled = false,
     string NotificationWebhookType = "Discord",
@@ -1069,3 +1070,123 @@ public sealed record DesktopShareLinkAccessLog(
 public sealed record DesktopShareLinkDetail(
     DesktopShareLink Link,
     IReadOnlyList<DesktopShareLinkAccessLog> RecentAccessLogs);
+
+/// <summary>クラスタ同期対象カテゴリフラグ DTO です。</summary>
+public sealed record DesktopClusterSyncScope(
+    bool SyncServerSettings = true,
+    bool SyncUsersAndGroups = true,
+    bool SyncVfsAndAcl = true,
+    bool SyncCertificatesAndHostKeys = true,
+    bool SyncIpBlocks = true,
+    bool SyncShareLinks = true);
+
+/// <summary>自ノードのクラスタ稼働状態・構成サマリー DTO です。</summary>
+public sealed record DesktopClusterStatus(
+    string ClusterRole,
+    string ClusterNodeId,
+    string ClusterNodeName,
+    int ClusterSyncIntervalSeconds,
+    bool ClusterPushNotificationsEnabled,
+    DesktopClusterSyncScope? ClusterSyncScope,
+    long SyncRevision,
+    string? LastSnapshotHash,
+    DateTimeOffset? LastSyncedAtUtc,
+    int TotalPeerCount,
+    int EnabledPeerCount,
+    int HealthyPeerCount,
+    int ErrorPeerCount);
+
+/// <summary>自ノードのクラスタ構成更新リクエスト DTO です。</summary>
+public sealed record DesktopClusterConfigUpdateRequest(
+    string ClusterRole,
+    string? ClusterNodeName,
+    int ClusterSyncIntervalSeconds,
+    bool ClusterPushNotificationsEnabled,
+    DesktopClusterSyncScope? ClusterSyncScope);
+
+/// <summary>クラスタピア情報 DTO です（秘密値は含まれません）。</summary>
+public sealed record DesktopClusterPeer(
+    Guid Id,
+    string PeerNodeId,
+    string Name,
+    string Role,
+    string EndpointBaseUrl,
+    string? PinnedCertSha256,
+    string SecretPrefix,
+    bool IsEnabled,
+    long LastSyncRevision,
+    string? LastSnapshotHash,
+    DateTimeOffset? LastSyncedAtUtc,
+    DateTimeOffset? LastHeartbeatAtUtc,
+    string LastStatus,
+    string? LastErrorMessage,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>クラスタピア新規登録リクエスト DTO です。</summary>
+public sealed record DesktopClusterPeerCreateRequest(
+    string PeerNodeId,
+    string Name,
+    string Role,
+    string EndpointBaseUrl,
+    string? PinnedCertSha256 = null,
+    string? SharedSecret = null,
+    bool IsEnabled = true);
+
+/// <summary>クラスタピア新規登録応答 DTO です（1 回限り共有シークレットを含みます）。</summary>
+public sealed record DesktopClusterPeerCreateResponse(
+    DesktopClusterPeer Peer,
+    string RawSharedSecret);
+
+/// <summary>クラスタピア更新リクエスト DTO です。</summary>
+public sealed record DesktopClusterPeerUpdateRequest(
+    string Name,
+    string EndpointBaseUrl,
+    string? PinnedCertSha256 = null,
+    bool IsEnabled = true,
+    string? NewSharedSecret = null,
+    bool RotateSharedSecret = false);
+
+/// <summary>クラスタピア更新応答 DTO です（ローテーション時のみ 1 回限り新シークレットを含みます）。</summary>
+public sealed record DesktopClusterPeerUpdateResponse(
+    DesktopClusterPeer Peer,
+    string? RawSharedSecret = null);
+
+/// <summary>クラスタピア疎通確認応答 DTO です。</summary>
+public sealed record DesktopClusterPeerTestResponse(
+    bool Succeeded,
+    string Message,
+    string? RemoteNodeId = null,
+    string? RemoteNodeName = null,
+    string? RemoteRole = null,
+    string? RemoteVersion = null,
+    long? RemoteRevision = null,
+    long LatencyMs = 0);
+
+/// <summary>クラスタ手動同期 / 分散通知応答 DTO です。</summary>
+public sealed record DesktopClusterSyncTriggerResponse(
+    bool Succeeded,
+    string Action,
+    string Status,
+    string Message,
+    long Revision,
+    string? SnapshotHash,
+    int TargetPeerCount = 0,
+    int SucceededPeerCount = 0,
+    int FailedPeerCount = 0);
+
+/// <summary>クラスタ同期・分散通知履歴 1 件分 DTO です。</summary>
+public sealed record DesktopClusterSyncLog(
+    Guid Id,
+    Guid? PeerId,
+    string PeerNodeId,
+    string PeerName,
+    string Direction,
+    string Trigger,
+    long Revision,
+    string? SnapshotHash,
+    long PayloadBytes,
+    bool Succeeded,
+    string Message,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset CompletedAtUtc);

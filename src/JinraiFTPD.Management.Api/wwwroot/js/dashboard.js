@@ -141,6 +141,9 @@ async function loadDashboard() {
   } else {
     document.getElementById('dash-maintenance-card')?.classList.add('hidden');
   }
+  if (typeof window.refreshDashboardClusterStatus === 'function') {
+    void window.refreshDashboardClusterStatus();
+  }
 }
 
 let trafficTimer = null;

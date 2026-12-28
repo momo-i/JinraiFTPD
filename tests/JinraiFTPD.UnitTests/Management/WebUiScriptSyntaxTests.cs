@@ -359,7 +359,7 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain("<section id=\"SCR-045\"");
         html.Should().Contain(">モジュール管理</h2>");
         combined.Should().Contain("'SCR-045': 'モジュール管理'");
-        combined.Should().Contain("'SCR-045', 'SCR-046', 'SCR-050'");
+        combined.Should().Contain("'SCR-045', 'SCR-046', 'SCR-047', 'SCR-050'");
         html.Should().Contain("id=\"btn-modules-reload\"");
         html.Should().Contain("id=\"modules-list-container\"");
         html.Should().Contain("id=\"modules-error-box\"");
@@ -489,7 +489,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/sftp-keys.js",
                 "js/app.js",
                 "js/access-control.js",
-                "js/share-links.js");
+                "js/share-links.js",
+                "js/cluster.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -1982,6 +1983,88 @@ public sealed class WebUiScriptSyntaxTests
             "ShareVfsEntries",
             "ShareLinkSelectedPaths",
             "ShareLinkCreateBundleAsZip",
+        ];
+        foreach (string binding in requiredAxamlBindings)
+        {
+            axaml.Should().Contain(binding);
+        }
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_CLUSTER_001_ClusterScreenAndDesktopAxaml_AreSafeAndComplete]
+    /// Web UI のクラスタ / 同期画面（<c>SCR-047</c>）・<c>js/cluster.js</c> の構文および XSS 安全性、
+    /// インラインスタイル/スクリプト/イベント不在、ならびに Desktop <c>MainWindow.axaml</c> の必須バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_CLUSTER_001_ClusterScreenAndDesktopAxaml_AreSafeAndComplete()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string clusterJs = File.ReadAllText(Path.Combine(webRoot, "js", "cluster.js"), Encoding.UTF8);
+
+        // Node.js 利用可能環境では js/cluster.js の構文チェックを実行
+        if (TryRunNodeSyntaxCheck(clusterJs, out string? nodeErr))
+        {
+            nodeErr.Should().BeNullOrEmpty($"js/cluster.js に構文エラーがあってはいけません: {nodeErr}");
+        }
+
+        // XSS / 禁止 API 不在
+        clusterJs.Should().NotContain(".innerHTML");
+        clusterJs.Should().NotContain("window.confirm");
+        clusterJs.Should().NotContain("confirm(");
+        clusterJs.Should().NotContain("console.log");
+
+        // 主要 API パス存在
+        clusterJs.Should().Contain("/api/v1/cluster/status");
+        clusterJs.Should().Contain("/api/v1/cluster/config");
+        clusterJs.Should().Contain("/api/v1/cluster/sync");
+        clusterJs.Should().Contain("/api/v1/cluster/peers");
+        clusterJs.Should().Contain("/api/v1/cluster/logs");
+
+        // index.html 必須要素とインライン禁止
+        html.Should().Contain("id=\"nav-btn-scr047\"");
+        html.Should().Contain("id=\"dash-cluster-status-card\"");
+        html.Should().Contain("id=\"s-notify-cluster-sync-failed\"");
+        html.Should().Contain("<section id=\"SCR-047\"");
+        html.Should().Contain("id=\"cluster-peer-modal\"");
+        html.Should().Contain("<script defer src=\"/js/cluster.js\"></script>");
+
+        string[] sectionIds = ["SCR-047", "cluster-peer-modal", "dash-cluster-status-card"];
+        foreach (string id in sectionIds)
+        {
+            int start = html.IndexOf($"id=\"{id}\"", StringComparison.Ordinal);
+            start.Should().BeGreaterThanOrEqualTo(0, $"index.html に id=\"{id}\" が必要です");
+            int endTag = id switch
+            {
+                "SCR-047" => html.IndexOf("</section>", start, StringComparison.Ordinal),
+                "cluster-peer-modal" => html.IndexOf("<script", start, StringComparison.Ordinal),
+                "dash-cluster-status-card" => html.IndexOf("id=\"dash-service-install-guide\"", start, StringComparison.Ordinal),
+                _ => html.IndexOf("<!--", start + 10, StringComparison.Ordinal),
+            };
+            endTag.Should().BeGreaterThan(start);
+            string snippet = html[start..endTag];
+            snippet.Should().NotContain("<script", $"{id} 内にインライン <script> を記述してはいけません");
+            snippet.Should().NotContain("<style", $"{id} 内にインライン <style> を記述してはいけません");
+            Regex.IsMatch(snippet, @"\bonclick\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                .Should().BeFalse($"{id} 内にインライン onclick を記述してはいけません");
+        }
+
+        // Desktop MainWindow.axaml の必須バインディング
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        File.Exists(axamlPath).Should().BeTrue($"Desktop MainWindow.axaml が見つかりません: {axamlPath}");
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+
+        string[] requiredAxamlBindings =
+        [
+            "IsScr047",
+            "CanManageCluster",
+            "SaveClusterConfigCommand",
+            "TriggerClusterManualSyncCommand",
+            "SettingNotifyClusterSyncFailed",
+            "ShowDashboardClusterCard",
+            "OpenAddClusterPeerModalCommand",
+            "ConfirmDeleteClusterPeerCommand",
+            "OneTimeClusterSecret",
         ];
         foreach (string binding in requiredAxamlBindings)
         {

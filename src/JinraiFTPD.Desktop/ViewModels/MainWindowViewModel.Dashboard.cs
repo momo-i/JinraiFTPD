@@ -650,6 +650,7 @@ public sealed partial class MainWindowViewModel
 
         await LoadMaintenanceStatusInternalAsync(ct);
         await LoadOsServiceStatusInternalAsync(ct);
+        await RefreshDashboardClusterStatusAsync(ct);
     });
 
     /// <summary>

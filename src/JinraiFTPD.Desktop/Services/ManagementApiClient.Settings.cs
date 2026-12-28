@@ -148,6 +148,7 @@ public sealed partial class ManagementApiClient
                 notifyOnLoginBruteForce = req.NotifyOnLoginBruteForce,
                 notifyOnServerLifecycle = req.NotifyOnServerLifecycle,
                 notifyOnStorageWarning = req.NotifyOnStorageWarning,
+                notifyOnClusterSyncFailed = req.NotifyOnClusterSyncFailed,
                 notificationCooldownSeconds = req.NotificationCooldownSeconds,
                 notificationWebhookEnabled = req.NotificationWebhookEnabled,
                 notificationWebhookType = string.IsNullOrWhiteSpace(req.NotificationWebhookType) ? "Discord" : req.NotificationWebhookType,

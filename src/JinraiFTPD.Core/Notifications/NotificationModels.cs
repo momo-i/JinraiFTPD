@@ -149,6 +149,7 @@ public sealed record NotificationRuntimeConfiguration(
     bool NotifyOnLoginBruteForce = true,
     bool NotifyOnServerLifecycle = false,
     bool NotifyOnStorageWarning = true,
+    bool NotifyOnClusterSyncFailed = true,
     bool WebhookEnabled = false,
     string WebhookType = NotificationWebhookTypes.Discord,
     string? WebhookUrl = null,

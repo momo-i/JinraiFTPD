@@ -19,7 +19,7 @@ function isMenuButtonVisible(scr) {
   if (scr === 'SCR-002' || scr === 'SCR-003') return false;
   if (currentRole === 'SuperAdmin') return true;
   if (currentRole === 'Operator') return scr !== 'SCR-041' && scr !== 'SCR-044';
-  return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-045', 'SCR-046', 'SCR-050'].includes(scr);
+  return ['SCR-010', 'SCR-020', 'SCR-030', 'SCR-032', 'SCR-040', 'SCR-042', 'SCR-043', 'SCR-045', 'SCR-046', 'SCR-047', 'SCR-050'].includes(scr);
 }
 
 /**
@@ -158,6 +158,7 @@ const SCREEN_TITLE_MAP = {
   'SCR-044': 'バックアップ & リストア',
   'SCR-045': 'モジュール管理',
   'SCR-046': '共有リンク',
+  'SCR-047': 'クラスタ / 同期',
   'SCR-050': 'ヘルプ & バージョン情報'
 };
 

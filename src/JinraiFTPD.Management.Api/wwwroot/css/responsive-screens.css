@@ -732,3 +732,35 @@
   }
 }
 
+@media (max-width: 768px) {
+  .cluster-summary-grid,
+  .cluster-form-grid,
+  .cluster-scope-grid {
+    grid-template-columns: 1fr;
+  }
+
+  #SCR-047 .cluster-control,
+  #cluster-peer-modal .cluster-control {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  #SCR-047 button,
+  #cluster-peer-modal button {
+    min-height: 44px;
+  }
+
+  .cluster-row-actions {
+    width: 100%;
+  }
+
+  .cluster-row-actions button {
+    flex: 1 1 auto;
+  }
+
+  .cluster-secret-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
