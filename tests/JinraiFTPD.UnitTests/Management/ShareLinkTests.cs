@@ -6,6 +6,7 @@
 // 更新日     : 2026-12-28
 // ============================================================================
 
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -19,6 +20,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using JinraiFTPD.Contracts.Hooks;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -685,6 +687,174 @@ public sealed class ShareLinkTests
         }
     }
 
+    /// <summary>
+    /// [UT_SHARE_011_RecordAccessLog_CanceledToken_NoWarning_And_PrefetchSkipsInfoLog]
+    /// キャンセル済みトークンでの <c>RecordAccessLogAsync</c> が警告ログを出さないこと、および
+    /// ブラウザ先行読み込み (<c>Sec-Purpose: prefetch</c> / <c>Purpose: prefetch</c>) 時に
+    /// <c>info</c> アクセスログが記録されないことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_011_RecordAccessLog_CanceledToken_NoWarning_And_PrefetchSkipsInfoLog()
+    {
+        using var logProvider = new CapturingLoggerProvider();
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true, loggerProvider: logProvider);
+        File.WriteAllText(Path.Combine(fx.RootDir, "edge-check.txt"), "hello-edge", Encoding.UTF8);
+
+        ShareLinkCreateResponse created = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/edge-check.txt",
+            DisplayName: "Edge Check",
+            ExpiresInHours: 24,
+            MaxUses: 5));
+
+        // 1. キャンセル済みトークンを渡した RecordAccessLogAsync が例外・Warning 以上を出さないこと
+        logProvider.Clear();
+        using (var cts = new CancellationTokenSource())
+        {
+            cts.Cancel();
+            var shareLinkService = fx.App.Services.GetRequiredService<ShareLinkService>();
+            await shareLinkService.RecordAccessLogAsync(
+                created.Link.Id,
+                "127.0.0.1",
+                "info",
+                null,
+                0,
+                true,
+                null,
+                cts.Token);
+        }
+
+        logProvider.Entries
+            .Where(e => e.Level >= LogLevel.Warning)
+            .Should()
+            .BeEmpty("キャンセル済みトークンによるアクセスログ中止は Warning 以上として記録されてはなりません");
+
+        // 2. Sec-Purpose: prefetch / Purpose: prefetch では 200 OK を返しつつ info ログを記録しないこと
+        foreach ((string headerName, string headerValue) in new[] { ("Sec-Purpose", "prefetch"), ("Sec-Purpose", "prefetch;prerender"), ("Purpose", "prefetch") })
+        {
+            using var prefetchReq = new HttpRequestMessage(HttpMethod.Get, $"/api/public/shares/{created.RawToken}/info");
+            prefetchReq.Headers.TryAddWithoutValidation(headerName, headerValue);
+            HttpResponseMessage prefetchResp = await fx.Client.SendAsync(prefetchReq);
+            prefetchResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (IServiceScope scope = fx.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            int infoCountAfterPrefetch = await db.ShareLinkAccessLogs.CountAsync(l => l.ShareLinkId == created.Link.Id && l.Action == "info");
+            infoCountAfterPrefetch.Should().Be(0);
+        }
+
+        // 3. 通常の GET /info では info ログが 1 件記録されること
+        HttpResponseMessage normalResp = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/info");
+        normalResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (IServiceScope scope = fx.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+            int infoCountAfterNormal = await db.ShareLinkAccessLogs.CountAsync(l => l.ShareLinkId == created.Link.Id && l.Action == "info");
+            infoCountAfterNormal.Should().Be(1);
+        }
+    }
+
+    /// <summary>
+    /// [UT_SHARE_012_ZipBundleDownload_StrictContentLength_Headers_And_ZeroTempLeak]
+    /// 複数ファイル一時 ZIP ダウンロードが厳密な <c>Content-Length</c>・必須セキュリティ/RFC 5987 ヘッダを返し、
+    /// 連続実行後も一時ファイルが一切残留しないことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_SHARE_012_ZipBundleDownload_StrictContentLength_Headers_And_ZeroTempLeak()
+    {
+        await using var fx = await ShareLinkTestFixture.CreateAsync(shareLinksEnabled: true);
+        File.WriteAllText(Path.Combine(fx.RootDir, "alpha.txt"), new string('A', 4096), Encoding.UTF8);
+        File.WriteAllText(Path.Combine(fx.RootDir, "beta.txt"), new string('B', 8192), Encoding.UTF8);
+
+        ShareLinkCreateResponse created = await fx.CreateShareLinkAsync(new ShareLinkCreateRequest(
+            ShareType: "download",
+            OwnerFtpUserId: fx.OwnerId,
+            VirtualPath: "/alpha.txt",
+            DisplayName: "安定性テスト",
+            ExpiresInHours: 24,
+            MaxUses: 10,
+            VirtualPaths: ["/alpha.txt", "/beta.txt"],
+            BundleAsZip: true));
+
+        int beforeTempCount = Directory.GetFiles(Path.GetTempPath(), "jinraiftpd-share-*.zip").Length;
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            HttpResponseMessage resp = await fx.Client.GetAsync($"/api/public/shares/{created.RawToken}/download");
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            resp.Content.Headers.ContentType?.MediaType.Should().Be("application/zip");
+            resp.Headers.CacheControl?.NoStore.Should().BeTrue();
+            resp.Headers.TryGetValues("Referrer-Policy", out IEnumerable<string>? refPol).Should().BeTrue();
+            refPol!.Should().Contain("no-referrer");
+            resp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? xcto).Should().BeTrue();
+            xcto!.Should().Contain("nosniff");
+
+            resp.Content.Headers.TryGetValues("Content-Disposition", out IEnumerable<string>? cdVals).Should().BeTrue();
+            string rawCd = string.Join(";", cdVals!);
+            rawCd.Should().Contain("attachment;");
+            rawCd.Should().Contain("filename=");
+            rawCd.Should().Contain("filename*=UTF-8''");
+
+            long? declaredLength = resp.Content.Headers.ContentLength;
+            declaredLength.Should().NotBeNull();
+
+            byte[] zipBytes = await resp.Content.ReadAsByteArrayAsync();
+            zipBytes.LongLength.Should().Be(declaredLength!.Value);
+
+            using var ms = new MemoryStream(zipBytes);
+            using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+            archive.Entries.Select(e => e.FullName).Should().BeEquivalentTo(["alpha.txt", "beta.txt"]);
+            using (var srAlpha = new StreamReader(archive.GetEntry("alpha.txt")!.Open(), Encoding.UTF8))
+            {
+                (await srAlpha.ReadToEndAsync()).Should().Be(new string('A', 4096));
+            }
+            using (var srBeta = new StreamReader(archive.GetEntry("beta.txt")!.Open(), Encoding.UTF8))
+            {
+                (await srBeta.ReadToEndAsync()).Should().Be(new string('B', 8192));
+            }
+        }
+
+        Directory.GetFiles(Path.GetTempPath(), "jinraiftpd-share-*.zip").Length.Should().Be(beforeTempCount);
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<(LogLevel Level, string Category, string Message)> _entries = new();
+
+        public IReadOnlyCollection<(LogLevel Level, string Category, string Message)> Entries => _entries.ToArray();
+
+        public void Clear() => _entries.Clear();
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, _entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CapturingLogger(
+            string categoryName,
+            ConcurrentQueue<(LogLevel Level, string Category, string Message)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                entries.Enqueue((logLevel, categoryName, formatter(state, exception)));
+            }
+        }
+    }
+
     private static MultipartFormDataContent CreateSingleFileMultipart(string fileName, byte[] bytes)
     {
         var content = new MultipartFormDataContent();
@@ -724,7 +894,8 @@ public sealed class ShareLinkTests
         public static async Task<ShareLinkTestFixture> CreateAsync(
             bool shareLinksEnabled,
             IReadOnlyList<string>? managementAllowedClients = null,
-            bool managementAlwaysAllowLocalhost = true)
+            bool managementAlwaysAllowLocalhost = true,
+            ILoggerProvider? loggerProvider = null)
         {
             string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-share-test-{Guid.NewGuid():N}");
             string dataDir = Path.Combine(tempDir, "data");
@@ -737,6 +908,10 @@ public sealed class ShareLinkTests
 
             var hookDispatcher = new StubHookDispatcher();
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            if (loggerProvider is not null)
+            {
+                builder.Logging.AddProvider(loggerProvider);
+            }
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(new ManagementHostRuntimeInfo("JinraiFTPD", "1.5.2-test", dataDir, DateTimeOffset.UtcNow, null, Path.Combine(tempDir, "logs")));
             builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(connection));

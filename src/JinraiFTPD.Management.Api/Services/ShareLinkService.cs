@@ -799,6 +799,10 @@ public sealed class ShareLinkService
                 .Where(s => s.Id == shareLinkId && s.UsedCount > 0)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.UsedCount, x => x.UsedCount - 1), ct);
         }
+        catch (OperationCanceledException oce) when (ct.IsCancellationRequested)
+        {
+            _logger.LogDebug(oce, "共有リンク利用回数のロールバックがキャンセルされました (ShareLinkId={ShareLinkId})。", shareLinkId);
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "共有リンク利用回数のロールバックに失敗しました (ShareLinkId={ShareLinkId})。", shareLinkId);
@@ -845,6 +849,10 @@ public sealed class ShareLinkService
             }
 
             await db.SaveChangesAsync(ct);
+        }
+        catch (OperationCanceledException oce) when (ct.IsCancellationRequested)
+        {
+            _logger.LogDebug(oce, "共有リンクアクセスログ記録がキャンセルされました (ShareLinkId={ShareLinkId}, Action={Action})。", shareLinkId, action);
         }
         catch (Exception ex)
         {

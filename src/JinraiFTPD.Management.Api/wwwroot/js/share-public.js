@@ -16,7 +16,11 @@
   let currentInfo = null;
   let selectedFile = null;
   let isUploading = false;
+  let isDownloadStarting = false;
+  let isInfoLoading = false;
+  let lastInfoLoadedAtMs = 0;
   let refreshTimerId = null;
+  let downloadCooldownTimerId = null;
 
   /**
    * [byId] 指定 ID の DOM 要素を取得します。
@@ -258,11 +262,16 @@
 
   /**
    * [loadInfo] 公開共有リンクのメタ情報を取得し画面状態を更新します。
-   * @param {object} [options] - 更新オプション（preserveFeedback）
+   * @param {object} [options] - 更新オプション（preserveFeedback / force）
    * @returns {Promise<object|null>} 取得した情報オブジェクト（失敗時は null）
    */
   async function loadInfo(options) {
     const preserveFeedback = !!(options && options.preserveFeedback);
+    const force = !!(options && options.force);
+    if (isInfoLoading && !force) {
+      return currentInfo;
+    }
+
     if (!preserveFeedback) {
       setAlert('share-dl-feedback', '');
       setAlert('share-dl-error', '');
@@ -270,6 +279,7 @@
       setAlert('share-ul-error', '');
     }
 
+    isInfoLoading = true;
     try {
       const resp = await fetch(buildApiUrl('info'), {
         method: 'GET',
@@ -293,11 +303,14 @@
       }
 
       const data = await resp.json();
+      lastInfoLoadedAtMs = Date.now();
       renderInfo(data);
       return data;
     } catch {
       showInvalidState();
       return null;
+    } finally {
+      isInfoLoading = false;
     }
   }
 
@@ -359,12 +372,15 @@
    * @returns {Promise<void>} 完了時に解決する Promise
    */
   async function triggerDownload(fileIndex, btn) {
+    if (isDownloadStarting) return;
+    isDownloadStarting = true;
     setAlert('share-dl-error', '');
     setAlert('share-dl-feedback', '');
     if (btn) btn.disabled = true;
 
+    let started = false;
     try {
-      const latest = await loadInfo({ preserveFeedback: true });
+      const latest = currentInfo || await loadInfo({ preserveFeedback: true, force: true });
       if (!latest) return;
       if (latest.requiresPassword && !latest.isVerified) {
         setAlert('share-auth-error', '認証の有効期限が切れました。再度パスワードを入力してください。');
@@ -387,16 +403,29 @@
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      started = true;
 
       setAlert('share-dl-feedback', 'ダウンロードを開始しました。完了後に残り利用回数が更新されます。');
       if (refreshTimerId !== null) window.clearTimeout(refreshTimerId);
       refreshTimerId = window.setTimeout(() => {
         refreshTimerId = null;
         void loadInfo({ preserveFeedback: true });
-      }, 1500);
+      }, 3000);
     } finally {
-      if (btn && currentInfo && currentInfo.remainingUses !== 0) {
-        btn.disabled = false;
+      if (started) {
+        if (downloadCooldownTimerId !== null) window.clearTimeout(downloadCooldownTimerId);
+        downloadCooldownTimerId = window.setTimeout(() => {
+          downloadCooldownTimerId = null;
+          isDownloadStarting = false;
+          if (btn && currentInfo && currentInfo.remainingUses !== 0) {
+            btn.disabled = false;
+          }
+        }, 1000);
+      } else {
+        isDownloadStarting = false;
+        if (btn && currentInfo && currentInfo.remainingUses !== 0) {
+          btn.disabled = false;
+        }
       }
     }
   }
@@ -591,9 +620,10 @@
     if (ulBtn) ulBtn.addEventListener('click', () => handleUploadClick());
 
     window.addEventListener('focus', () => {
-      if (currentInfo && currentInfo.shareType === 'download' && !isUploading) {
-        void loadInfo({ preserveFeedback: true });
-      }
+      if (!currentInfo || currentInfo.shareType !== 'download') return;
+      if (isUploading || isDownloadStarting || isInfoLoading) return;
+      if (Date.now() - lastInfoLoadedAtMs < 3000) return;
+      void loadInfo({ preserveFeedback: true });
     });
   }
 

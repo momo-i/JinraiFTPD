@@ -60,6 +60,31 @@ public static class PublicShareEndpoints
     }
 
     /// <summary>
+    /// [IsPrefetchRequest] ブラウザの先行読み込み (prefetch / prerender) リクエストかを判定します。
+    /// </summary>
+    /// <param name="request">判定対象の HTTP リクエスト。</param>
+    /// <returns><c>Sec-Purpose</c> または <c>Purpose</c> ヘッダに <c>prefetch</c> を含む場合は <see langword="true"/>。</returns>
+    internal static bool IsPrefetchRequest(HttpRequest request)
+    {
+        foreach (string headerName in (ReadOnlySpan<string>)["Sec-Purpose", "Purpose"])
+        {
+            if (request.Headers.TryGetValue(headerName, out var values))
+            {
+                foreach (string? value in values)
+                {
+                    if (!string.IsNullOrEmpty(value)
+                        && value.Contains("prefetch", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// [MapPublicShareEndpoints] /api/public/shares 配下の API および /share/{token} 公開ページを登録します。
     /// </summary>
     /// <param name="app">エンドポイントを登録する <see cref="IEndpointRouteBuilder"/>。</param>
@@ -119,7 +144,8 @@ public static class PublicShareEndpoints
         {
             string? cookie = http.Request.Cookies.TryGetValue(ShareLinkService.AccessCookieName, out string? c) ? c : null;
             string clientIp = AuthEndpoints.GetClientIp(http);
-            (int statusCode, PublicShareInfoResponse? info, string? error) = await transferService.GetPublicInfoAsync(token, cookie, clientIp, ct);
+            bool isPrefetch = IsPrefetchRequest(http.Request);
+            (int statusCode, PublicShareInfoResponse? info, string? error) = await transferService.GetPublicInfoAsync(token, cookie, clientIp, ct, skipAccessLog: isPrefetch);
             return statusCode == StatusCodes.Status200OK && info is not null
                 ? Results.Ok(info)
                 : Results.Json(new { error }, statusCode: statusCode);

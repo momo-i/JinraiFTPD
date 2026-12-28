@@ -289,7 +289,8 @@ public sealed class ShareLinkTransferService(
         string rawToken,
         string? accessCookie,
         string clientIp,
-        CancellationToken ct)
+        CancellationToken ct = default,
+        bool skipAccessLog = false)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
@@ -345,7 +346,10 @@ public sealed class ShareLinkTransferService(
             }
         }
 
-        await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "info", null, 0, true, null, ct);
+        if (!skipAccessLog)
+        {
+            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "info", null, 0, true, null, ct);
+        }
 
         int? remaining = link.MaxUses > 0 ? Math.Max(0, link.MaxUses - link.UsedCount) : null;
         return (StatusCodes.Status200OK, new PublicShareInfoResponse(
@@ -454,6 +458,7 @@ public sealed class ShareLinkTransferService(
         }
 
         IStorageReadHandle? readHandle = null;
+        byte[]? buffer = null;
         long bytesSent = 0;
         bool responseStarted = false;
         try
@@ -473,53 +478,65 @@ public sealed class ShareLinkTransferService(
             http.Response.ContentLength = readHandle.TotalSizeBytes;
             responseStarted = true;
 
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(StreamBufferBytes);
-            try
+            buffer = ArrayPool<byte>.Shared.Rent(StreamBufferBytes);
+            long offset = 0;
+            while (true)
             {
-                long offset = 0;
-                while (true)
+                VfsResult<int> readRes = await readHandle.ReadAsync(buffer.AsMemory(0, StreamBufferBytes), offset, ct);
+                if (!readRes.IsSuccess)
                 {
-                    VfsResult<int> readRes = await readHandle.ReadAsync(buffer.AsMemory(0, StreamBufferBytes), offset, ct);
-                    if (!readRes.IsSuccess)
-                    {
-                        throw new IOException("Storage read failed during share link download.");
-                    }
-
-                    if (readRes.Value == 0)
-                    {
-                        break;
-                    }
-
-                    await http.Response.Body.WriteAsync(buffer.AsMemory(0, readRes.Value), ct);
-                    offset += readRes.Value;
-                    bytesSent += readRes.Value;
+                    throw new IOException("Storage read failed during share link download.");
                 }
 
-                await http.Response.Body.FlushAsync(ct);
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
+                if (readRes.Value == 0)
+                {
+                    break;
+                }
+
+                await http.Response.Body.WriteAsync(buffer.AsMemory(0, readRes.Value), ct);
+                offset += readRes.Value;
+                bytesSent += readRes.Value;
             }
 
-            await RecordDownloadSuccessAsync(audit, link, targetVirtualPath, targetEntry.Name, bytesSent, clientIp, isZip: false, fileCount: 1, ct);
+            await http.Response.Body.FlushAsync(ct);
+            await readHandle.DisposeAsync();
+            readHandle = null;
+            await http.Response.CompleteAsync();
+
+            await RecordDownloadSuccessSafeAsync(audit, link, targetVirtualPath, targetEntry.Name, bytesSent, clientIp, isZip: false, fileCount: 1);
+            return null;
+        }
+        catch (OperationCanceledException oce) when (ct.IsCancellationRequested)
+        {
+            logger.LogDebug(oce, "共有リンクダウンロードがクライアントによりキャンセルされました (ShareLinkId={ShareLinkId})。", link.Id);
+            if (!responseStarted && !http.Response.HasStarted)
+            {
+                await shareLinkService.RollbackUsageSlotAsync(link.Id, CancellationToken.None);
+            }
+
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "共有リンクダウンロードに失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
-            if (!responseStarted)
+            bool started = responseStarted || http.Response.HasStarted;
+            if (!started)
             {
-                await shareLinkService.RollbackUsageSlotAsync(link.Id, ct);
+                await shareLinkService.RollbackUsageSlotAsync(link.Id, CancellationToken.None);
             }
 
-            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", targetEntry.Name, bytesSent, false, "io_error", ct);
-            return responseStarted
+            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", targetEntry.Name, bytesSent, false, "io_error", CancellationToken.None);
+            return started
                 ? null
                 : Results.Json(new { error = "ダウンロード処理中にエラーが発生しました。" }, statusCode: StatusCodes.Status500InternalServerError);
         }
         finally
         {
+            if (buffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
             if (readHandle is not null)
             {
                 await readHandle.DisposeAsync();
@@ -573,23 +590,23 @@ public sealed class ShareLinkTransferService(
 
         string zipFileName = BuildZipDownloadFileName(link.DisplayName);
         string tempZipPath = Path.Combine(Path.GetTempPath(), $"jinraiftpd-share-{Guid.NewGuid():N}.zip");
+        byte[]? buffer = null;
         long bytesSent = 0;
         bool responseStarted = false;
 
         try
         {
             var usedEntryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(StreamBufferBytes);
-            try
+            buffer = ArrayPool<byte>.Shared.Rent(StreamBufferBytes);
+            await using (var tempZipStream = new FileStream(
+                tempZipPath,
+                FileMode.CreateNew,
+                FileAccess.ReadWrite,
+                FileShare.Read,
+                StreamBufferBytes,
+                FileOptions.Asynchronous | FileOptions.DeleteOnClose))
             {
-                await using (var tempWriteStream = new FileStream(
-                    tempZipPath,
-                    FileMode.CreateNew,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    StreamBufferBytes,
-                    FileOptions.Asynchronous))
-                using (var archive = new ZipArchive(tempWriteStream, ZipArchiveMode.Create, leaveOpen: true))
+                using (var archive = new ZipArchive(tempZipStream, ZipArchiveMode.Create, leaveOpen: true))
                 {
                     foreach ((_, IStorageProvider provider, string relPath, StorageEntryInfo entry) in filesToZip)
                     {
@@ -624,52 +641,56 @@ public sealed class ShareLinkTransferService(
                     }
                 }
 
-                await using var tempReadStream = new FileStream(
-                    tempZipPath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read,
-                    StreamBufferBytes,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                await tempZipStream.FlushAsync(ct);
+                long zipLength = tempZipStream.Length;
+                tempZipStream.Position = 0;
 
                 http.Response.StatusCode = StatusCodes.Status200OK;
                 http.Response.ContentType = "application/zip";
                 http.Response.Headers["Content-Disposition"] = BuildSafeContentDispositionHeader(zipFileName);
-                http.Response.ContentLength = tempReadStream.Length;
+                http.Response.ContentLength = zipLength;
                 responseStarted = true;
 
-                int read;
-                while ((read = await tempReadStream.ReadAsync(buffer.AsMemory(0, StreamBufferBytes), ct)) > 0)
-                {
-                    await http.Response.Body.WriteAsync(buffer.AsMemory(0, read), ct);
-                    bytesSent += read;
-                }
-
+                await tempZipStream.CopyToAsync(http.Response.Body, StreamBufferBytes, ct);
+                bytesSent = zipLength;
                 await http.Response.Body.FlushAsync(ct);
             }
-            finally
+
+            await http.Response.CompleteAsync();
+            await RecordDownloadSuccessSafeAsync(audit, link, link.VirtualPath, zipFileName, bytesSent, clientIp, isZip: true, fileCount: filesToZip.Count);
+            return null;
+        }
+        catch (OperationCanceledException oce) when (ct.IsCancellationRequested)
+        {
+            logger.LogDebug(oce, "共有リンク ZIP ダウンロードがクライアントによりキャンセルされました (ShareLinkId={ShareLinkId})。", link.Id);
+            if (!responseStarted && !http.Response.HasStarted)
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                await shareLinkService.RollbackUsageSlotAsync(link.Id, CancellationToken.None);
             }
 
-            await RecordDownloadSuccessAsync(audit, link, link.VirtualPath, zipFileName, bytesSent, clientIp, isZip: true, fileCount: filesToZip.Count, ct);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "共有リンク ZIP ダウンロードに失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
-            if (!responseStarted)
+            bool started = responseStarted || http.Response.HasStarted;
+            if (!started)
             {
-                await shareLinkService.RollbackUsageSlotAsync(link.Id, ct);
+                await shareLinkService.RollbackUsageSlotAsync(link.Id, CancellationToken.None);
             }
 
-            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", zipFileName, bytesSent, false, "zip_error", ct);
-            return responseStarted
+            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", zipFileName, bytesSent, false, "zip_error", CancellationToken.None);
+            return started
                 ? null
                 : Results.Json(new { error = "ZIP ダウンロード処理中にエラーが発生しました。" }, statusCode: StatusCodes.Status500InternalServerError);
         }
         finally
         {
+            if (buffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
             try
             {
                 if (File.Exists(tempZipPath))
@@ -677,14 +698,17 @@ public sealed class ShareLinkTransferService(
                     File.Delete(tempZipPath);
                 }
             }
+            catch (FileNotFoundException)
+            {
+            }
             catch (Exception delEx)
             {
-                logger.LogWarning(delEx, "一時 ZIP ファイルの削除に失敗しました (Path={TempZipPath})。", tempZipPath);
+                logger.LogDebug(delEx, "一時 ZIP ファイルの削除フォールバックに失敗しました (Path={TempZipPath})。", tempZipPath);
             }
         }
     }
 
-    private async Task RecordDownloadSuccessAsync(
+    private async Task RecordDownloadSuccessSafeAsync(
         IAuditLogService? audit,
         ShareLinkEntity link,
         string virtualPath,
@@ -692,50 +716,87 @@ public sealed class ShareLinkTransferService(
         long bytesSent,
         string clientIp,
         bool isZip,
-        int fileCount,
-        CancellationToken ct)
+        int fileCount)
     {
+        using var postSendCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        CancellationToken postCt = postSendCts.Token;
         DateTimeOffset now = timeProvider.GetUtcNow();
-        await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", fileName, bytesSent, true, null, ct);
+
+        try
+        {
+            await shareLinkService.RecordAccessLogAsync(link.Id, clientIp, "download", fileName, bytesSent, true, null, postCt);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "共有リンクダウンロード成功後のアクセスログ記録に失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
+        }
 
         if (statsRecorder is not null)
         {
-            await statsRecorder.RecordDownloadAsync(link.OwnerFtpUserId, bytesSent, ct);
+            try
+            {
+                await statsRecorder.RecordDownloadAsync(link.OwnerFtpUserId, bytesSent, postCt);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "共有リンクダウンロード統計の更新に失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
+            }
         }
 
-        telemetry?.RecordTransferCompleted($"share:{link.Id:N}", isDownload: true, bytesSent, succeeded: true);
+        try
+        {
+            telemetry?.RecordTransferCompleted($"share:{link.Id:N}", isDownload: true, bytesSent, succeeded: true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "共有リンクダウンロードテレメトリ記録に失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
+        }
 
         if (audit is not null)
         {
-            await audit.RecordAsync(new AuditLogEntryInput(
-                "Anonymous",
-                clientIp,
-                clientIp,
-                "SHARE_LINK_DOWNLOAD",
-                $"share:{link.Id:D}",
-                "Success",
-                JsonSerializer.Serialize(new
-                {
-                    tokenPrefix = link.TokenPrefix,
-                    fileName = SanitizeHeaderFileName(fileName),
-                    bytesTransferred = bytesSent,
-                    bundleAsZip = isZip,
-                    fileCount,
-                })), ct);
+            try
+            {
+                await audit.RecordAsync(new AuditLogEntryInput(
+                    "Anonymous",
+                    clientIp,
+                    clientIp,
+                    "SHARE_LINK_DOWNLOAD",
+                    $"share:{link.Id:D}",
+                    "Success",
+                    JsonSerializer.Serialize(new
+                    {
+                        tokenPrefix = link.TokenPrefix,
+                        fileName = SanitizeHeaderFileName(fileName),
+                        bytesTransferred = bytesSent,
+                        bundleAsZip = isZip,
+                        fileCount,
+                    })), postCt);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "共有リンクダウンロード監査ログ記録に失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
+            }
         }
 
-        shareLinkService.PublishObservabilityEvent(new ObservabilityEvent(
-            Category: "Audit",
-            EventType: "SHARE_LINK_DOWNLOAD",
-            Severity: "Info",
-            Message: $"共有リンク経由でファイルがダウンロード済みです: Prefix={link.TokenPrefix}, File={fileName}, Bytes={bytesSent}",
-            TimestampUtc: now,
-            Username: link.OwnerFtpUser.Username,
-            RemoteIp: clientIp,
-            VirtualPath: virtualPath,
-            TargetResource: $"share:{link.Id:D}",
-            Outcome: "Success",
-            BytesTransferred: bytesSent));
+        try
+        {
+            shareLinkService.PublishObservabilityEvent(new ObservabilityEvent(
+                Category: "Audit",
+                EventType: "SHARE_LINK_DOWNLOAD",
+                Severity: "Info",
+                Message: $"共有リンク経由でファイルがダウンロード済みです: Prefix={link.TokenPrefix}, File={fileName}, Bytes={bytesSent}",
+                TimestampUtc: now,
+                Username: link.OwnerFtpUser.Username,
+                RemoteIp: clientIp,
+                VirtualPath: virtualPath,
+                TargetResource: $"share:{link.Id:D}",
+                Outcome: "Success",
+                BytesTransferred: bytesSent));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "共有リンクダウンロード監視イベント送信に失敗しました (ShareLinkId={ShareLinkId})。", link.Id);
+        }
     }
 
     private async Task<(IStorageProvider? Provider, StorageEntryInfo? Entry)> FindReadableFileAsync(
