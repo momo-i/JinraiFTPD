@@ -43,7 +43,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - **暗号化 + 圧縮バックアップ & リストア（`.jfbak`）**：GZip + PBKDF2 / AES-256-GCM、定期自動バックアップ、世代管理、保存先ドライブ使用率 80% 超過時の安全中断ガード
   - **イベント通知**：Discord / Slack / 汎用 JSON Webhook および SMTP（STARTTLS / SSL/TLS）通知
   - **自動 IP ブロック**：FTP・管理画面の連続ログイン失敗検知、CIDR ホワイトリスト、手動追加・解除
-  - **アクセス制御の高度化**：ユーザー／グループ単位の接続許可時間帯（曜日・時刻レンジ、日またぎ・任意タイムゾーン・グループ継承）、IPv4/IPv6 CIDR 統合ルール（Allow/Deny・明示的拒否優先・IPv4 射影 IPv6 透過正規化）、ユーザー／グループ別同時接続上限（全プロトコル合算）、アカウント有効期限通知・ダッシュボード期限アラート
+  - **アクセス制御の高度化**：ユーザー／グループ単位の接続許可時間帯（曜日・時刻レンジ、日またぎ・任意タイムゾーン・グループ継承、日本の 3 層ハイブリッド祝日カレンダー対応：オフライン自動計算＋内閣府 `syukujitsu.csv`＋カスタム休日／除外日）、IPv4/IPv6 CIDR 統合ルール（Allow/Deny・明示的拒否優先・IPv4 射影 IPv6 透過正規化）、ユーザー／グループ別同時接続上限（全プロトコル合算）、アカウント有効期限通知・ダッシュボード期限アラート
   - **セキュア共有リンク**：ブラウザ経由で安全に送受信できる時限 URL 共有（既定無効・SHA-256 ハッシュ保存・1 回限り URL 表示・パスワード保護・有効期限／利用回数制限、VFS ピッカー＆最大 100 件の複数ファイル一時 ZIP ダウンロード、ClamAV 検証・監査ログ連携）
   - **サーバー間設定同期（クラスタ）**：Primary / Replica 方式による暗号化設定同期・分散通知（既定 `Standalone`、256-bit 共有シークレット＋`HKDF-SHA256`、`HMAC-SHA256` 署名＋リプレイ防止、`AES-256-GCM`＋AAD、TLS 証明書 SHA-256 ピンニング、暗号化 Push 通知＆定期 Pull フォールバック、Web / Desktop `SCR-047` 管理画面）
   - **メンテナンスモード & サーバー停止**：管理画面を維持したまま新規 FTP 接続を `421` 拒否し、進行中転送完了後に安全停止
@@ -53,7 +53,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
   - CLI サービス管理コマンド（`service install / uninstall / start / stop / status`）および Desktop GUI からのサービス登録（UAC / `pkexec`）
-- **拡張モジュール基盤（モジュラーモノリス / v1.6.2）**
+- **拡張モジュール基盤（モジュラーモノリス / v1.7.0）**
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（カスタム Webhook 通知：FTP ログイン・アップロード・削除・マルウェア検知イベントの HMAC-SHA256 署名付きカスタム JSON Webhook 通知）
   - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
@@ -76,7 +76,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - `jinraiftpd_<version>_amd64.deb`：Debian / Ubuntu 向け DEB パッケージ
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`：ポータブル版（Rust エンジンは `musl` 静的リンク）
 - **ドキュメント（オフライン閲覧用）**
-  - `jinraiftpd-docs-v1.6.2.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開すると、管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
+  - `jinraiftpd-docs-v1.7.0.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開すると、管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
 
 ## クイックスタート
 
@@ -123,34 +123,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "1.6.2" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.7.0" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "1.6.2" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.7.0" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "1.6.2" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.7.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.6.2 --runtime linux-x64
+./scripts/publish.sh --version 1.7.0 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により品質チェック・自動テスト・Windows / Linux の全パッケージ生成・リリース前検証・`SHA256SUMS.txt` 生成が自動実行され、[`CHANGELOG.md`](CHANGELOG.md) から抽出したリリースノートとともに GitHub Releases へ公開されます（`v1.0.0` 以降は正式版／Stable リリースとして公開）。
 
 ```powershell
-git tag v1.6.2
-git push origin v1.6.2
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
 ## ドキュメント
 
 - **オンラインマニュアル**: https://momo-i.github.io/JinraiFTPD/
 - **用語集**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.6.2.zip`（GitHub Releases より取得し、ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開）
+- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.7.0.zip`（GitHub Releases より取得し、ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開）
 
 ## 変更履歴
 

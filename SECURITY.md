@@ -12,9 +12,10 @@
 
 | バージョン | サポート状況 |
 | :--- | :--- |
-| `1.6.x`（最新安定版） | :white_check_mark: サポート対象 |
-| `1.5.x` | :white_check_mark: 保守対象（セキュリティ修正のみバックポート） |
-| `1.4.x` | :x: サポート終了（`1.6.x` への移行を推奨） |
+| `1.7.x`（最新安定版） | :white_check_mark: サポート対象 |
+| `1.6.x` | :white_check_mark: 保守対象（セキュリティ修正のみバックポート） |
+| `1.5.x` | :x: サポート終了（`1.7.x` への移行を推奨） |
+| `1.4.x` | :x: サポート終了 |
 | `1.3.x` | :x: サポート終了 |
 | `1.2.x` | :x: サポート終了 |
 | `1.1.x` | :x: サポート終了 |
@@ -49,9 +50,10 @@ The following versions of JinraiFTPD are currently receiving security updates:
 
 | Version | Supported |
 | :--- | :--- |
-| `1.6.x` (Latest Stable) | :white_check_mark: Supported |
-| `1.5.x` | :white_check_mark: Maintenance (security fixes backported) |
-| `1.4.x` | :x: Not supported (please upgrade to `1.6.x`) |
+| `1.7.x` (Latest Stable) | :white_check_mark: Supported |
+| `1.6.x` | :white_check_mark: Maintenance (security fixes backported) |
+| `1.5.x` | :x: Not supported (please upgrade to `1.7.x`) |
+| `1.4.x` | :x: Not supported |
 | `1.3.x` | :x: Not supported |
 | `1.2.x` | :x: Not supported |
 | `1.1.x` | :x: Not supported |

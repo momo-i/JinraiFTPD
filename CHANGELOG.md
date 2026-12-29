@@ -3,6 +3,17 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.7.0] - 2026-12-29
+
+### 新機能（日本の祝日カレンダー ＆ 接続許可時間帯の祝日対応）
+- 閉域網でも完全オフラインで動作する日本の 3 層ハイブリッド祝日カレンダー基盤（祝日法準拠のオフライン自動計算、内閣府 `syukujitsu.csv` の手動アップロード／明示手動取得による上書き、カスタム休日・祝日除外日の最優先設定）を追加（外部パッケージ非依存・純 C# Shift_JIS デコーダー内蔵）
+- サーバー設定（`SCR-040`）へ「12. 祝日カレンダー設定」を新設し、稼働状態サマリー・CSV 取り込み／クリア・カスタム休日／祝日除外日の開始日〜終了日範囲指定（連休一括登録・最大 90 日・当日以降バリデーション）・年間祝日プレビューを Web UI / Desktop UI 双方へ実装
+- FTP ユーザー・グループの「接続許可時間帯」へ「祝日の扱い」（通常曜日扱い・終日拒否・日曜日扱い・終日許可）を追加し、`.jfbak` バックアップ／リストアおよびクラスタ同期（Primary → Replica）に対応
+
+### 改善・修正
+- 接続許可時間帯エディター（Web UI / Desktop UI）へ「終日」ボタン（`00:00` 〜 `24:00` ワンクリック入力）を追加
+- 接続許可時間帯で同一曜日・同一時間帯が重複登録できてしまう不具合をバックエンド・Web UI・Desktop UI で修正
+
 ## [1.6.2] - 2026-12-29
 
 ### ドキュメント・マニュアル改善
@@ -239,6 +250,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.7.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.5...v1.6.0

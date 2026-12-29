@@ -43,7 +43,7 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - **Encrypted + Compressed Backup & Restore (`.jfbak`)**: GZip + PBKDF2 / AES-256-GCM, scheduled automatic backups, retention/generation management, and safety abort guard when destination drive usage exceeds 80%
   - **Event Notifications**: Discord / Slack / Generic JSON Webhook and SMTP (STARTTLS / SSL/TLS) notifications
   - **Automatic IP Blocking**: Consecutive login failure detection for FTP and the management console, CIDR whitelisting, and manual add/remove controls
-  - **Advanced Access Control**: Per-user/group connection schedules (weekdays, time ranges, overnight wrap, optional time zone, group inheritance), unified IPv4/IPv6 CIDR rules (Allow/Deny with explicit deny priority and transparent IPv4-mapped IPv6 normalization), per-user/group concurrent connection limits across all protocols, and account expiry notifications with dashboard alerts
+  - **Advanced Access Control**: Per-user/group connection schedules (weekdays, time ranges, overnight wrap, optional time zone, group inheritance, Japanese 3-layer hybrid holiday calendar: offline auto-calculation + Cabinet Office `syukujitsu.csv` + custom holidays/excluded dates), unified IPv4/IPv6 CIDR rules (Allow/Deny with explicit deny priority and transparent IPv4-mapped IPv6 normalization), per-user/group concurrent connection limits across all protocols, and account expiry notifications with dashboard alerts
   - **Secure Share Links**: Browser-based expiring URL sharing (disabled by default, SHA-256 hashed tokens, one-time URL display, password protection, expiry/use limits, VFS picker & multi-file temp ZIP download up to 100 files, ClamAV verification and audit log integration)
   - **Server-to-Server Config Sync (Cluster)**: Primary / Replica encrypted configuration synchronization and distributed notifications (default `Standalone`, 256-bit shared secret + `HKDF-SHA256`, `HMAC-SHA256` request signing with replay protection, `AES-256-GCM` + AAD, TLS certificate SHA-256 pinning, encrypted Push notifications with periodic Pull fallback, and Web / Desktop `SCR-047` UI)
   - **Maintenance Mode & Graceful Shutdown**: Rejects new FTP connections with `421` while keeping the management console accessible, and safely stops after ongoing transfers complete
@@ -53,7 +53,7 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
 - **OS Service Integration**
   - Native Windows Service and Linux `systemd` (`Type=notify`) support
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
-- **Extension Module Platform (Modular Monolith / v1.6.2)**
+- **Extension Module Platform (Modular Monolith / v1.7.0)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (Custom Webhook Notification: HMAC-SHA256 signed custom JSON Webhooks for FTP login, upload, delete, and malware detection events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
@@ -76,7 +76,7 @@ Download the appropriate package for your environment from the [Releases](../../
   - `jinraiftpd_<version>_amd64.deb`: DEB package for Debian / Ubuntu
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`: Portable build (Rust engine statically linked with `musl`)
 - **Documentation (Offline)**
-  - `jinraiftpd-docs-v1.6.2.zip`: Fully offline manual with Japanese full-text search (extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
+  - `jinraiftpd-docs-v1.7.0.zip`: Fully offline manual with Japanese full-text search (extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
 
 ## Quick Start
 
@@ -123,34 +123,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "1.6.2" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.7.0" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "1.6.2" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.7.0" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "1.6.2" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.7.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.6.2 --runtime linux-x64
+./scripts/publish.sh --version 1.7.0 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
 Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases with release notes automatically extracted from [`CHANGELOG.md`](CHANGELOG.md) (`v1.0.0` and later are published as General Availability / Stable releases).
 
 ```powershell
-git tag v1.6.2
-git push origin v1.6.2
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
 ## Documentation
 
 - **Online Manual**: https://momo-i.github.io/JinraiFTPD/
 - **Glossary**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **Offline Manual ZIP**: `jinraiftpd-docs-v1.6.2.zip` (available on GitHub Releases; extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs`)
+- **Offline Manual ZIP**: `jinraiftpd-docs-v1.7.0.zip` (available on GitHub Releases; extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs`)
 
 ## Changelog
 
