@@ -3,7 +3,7 @@
  * @description VFS マウント管理・S3 互換ストレージ設定・マウント追加ウィザード・サーバーフォルダブラウザ
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-29
  */
 
 let cachedMounts = [];
@@ -400,15 +400,18 @@ function appendPhysicalPathValue(existingValue, pathToAdd) {
 
 /**
  * [openFolderBrowser] 指定された物理パス入力欄向けにサーバー側フォルダ参照モーダルを開きます。
- * @param {string} targetInputId - 確定したパスを連結反映する入力要素 ID
- * @param {string} [feedbackElementId] - 追加結果・重複通知を表示する要素 ID
+ * @param {string} targetInputId - 確定したパスを反映する入力要素 ID
+ * @param {string} [feedbackElementId] - 追加・設定結果通知を表示する要素 ID
+ * @param {{ replaceMode?: boolean, excludeSystemDirs?: boolean }} [options] - 単一置換モードおよび OS 重要システム領域除外オプション
  * @returns {Promise<void>} 初回ルートドライブ一覧取得完了時に解決する Promise
  * @note folder-browser-modal が DOM 上に存在することを前提とします
  */
-async function openFolderBrowser(targetInputId, feedbackElementId) {
+async function openFolderBrowser(targetInputId, feedbackElementId, options = {}) {
   folderBrowserState = {
     targetInputId,
     feedbackElementId: feedbackElementId || '',
+    replaceMode: Boolean(options.replaceMode),
+    excludeSystemDirs: Boolean(options.excludeSystemDirs),
     currentPath: null,
     parentPath: null,
     selectedPath: null,
@@ -447,7 +450,10 @@ async function browseServerFolder(path) {
   listEl.innerHTML = '<div class="muted" style="padding:14px;">読み込み中...</div>';
 
   try {
-    const qs = path ? `?path=${encodeURIComponent(path)}` : '';
+    const qsParams = new URLSearchParams();
+    if (path) qsParams.set('path', path);
+    if (folderBrowserState.excludeSystemDirs) qsParams.set('excludeSystemDirs', 'true');
+    const qs = qsParams.toString() ? `?${qsParams.toString()}` : '';
     const r = await api(`/api/v1/system/filesystem/browse${qs}`);
     if (!r.ok) {
       errEl.textContent = extractApiError(r) || 'フォルダ一覧の取得に失敗しました。';
@@ -592,17 +598,35 @@ async function openFolderBrowserEntry(index) {
 }
 
 /**
+ * [isBlockedAutoBackupFolderSelection] OS 重要システム領域除外モード時に確定不可のパス（ルート直下等）かを判定します。
+ * @param {string} selectedPath - 判定対象のパス
+ * @returns {boolean} 確定を禁止すべきパスの場合 true
+ */
+function isBlockedAutoBackupFolderSelection(selectedPath) {
+  const s = String(selectedPath || '').trim();
+  if (!s) return true;
+  if (s === '/') return true;
+  if (/^[A-Za-z]:\\?$/.test(s)) return true;
+  if (/^[A-Za-z]:\\(ProgramData|Users)\\?$/i.test(s)) return true;
+  if (/^[A-Za-z]:\\(Windows|Program Files|Program Files \(x86\)|Recovery|\$Recycle\.Bin|System Volume Information|Boot|EFI)(\\.*)?$/i.test(s)) return true;
+  if (/^[A-Za-z]:\\ProgramData\\Microsoft(\\.*)?$/i.test(s)) return true;
+  if (/^\/(bin|sbin|usr|lib|lib64|etc|boot|dev|proc|sys|run|root)(\/.*)?$/.test(s)) return true;
+  return false;
+}
+
+/**
  * [updateFolderBrowserFooter] モーダル下部の「選択中のパス」表示と OK ボタンの有効状態を更新します。
  * @returns {void} なし
- * @note selectedPath が未設定の間は OK ボタンを無効化します
+ * @note selectedPath が未設定またはシステム除外モードで保護ルートが選択されている間は OK ボタンを無効化します
  */
 function updateFolderBrowserFooter() {
   const sp = folderBrowserState.selectedPath;
   const pathEl = document.getElementById('fb-selected-path');
   const okBtn = document.getElementById('fb-btn-ok');
   if (sp) {
-    pathEl.textContent = sp;
-    okBtn.disabled = false;
+    const blocked = folderBrowserState.excludeSystemDirs && isBlockedAutoBackupFolderSelection(sp);
+    pathEl.textContent = blocked ? `${sp} (サブフォルダを選択してください)` : sp;
+    okBtn.disabled = blocked;
   } else {
     pathEl.textContent = '(未選択)';
     okBtn.disabled = true;
@@ -610,7 +634,7 @@ function updateFolderBrowserFooter() {
 }
 
 /**
- * [confirmFolderBrowser] 選択中のフォルダを確定して対象入力欄へセミコロン連結（重複時はスキップ通知）しモーダルを閉じます。
+ * [confirmFolderBrowser] 選択中のフォルダを確定して対象入力欄へ反映しモーダルを閉じます。
  * @returns {void} なし
  * @note 重複時は「すでに追加済みのパスです。」を対象フィードバック要素に表示します
  */
@@ -619,14 +643,29 @@ function confirmFolderBrowser() {
   const inputEl = document.getElementById(folderBrowserState.targetInputId);
   if (!selected || !inputEl) return;
 
-  if (folderBrowserState.targetInputId === 'acme-webroot-path' || folderBrowserState.targetInputId === 'acme-hook-deploy-dir') {
+  if (folderBrowserState.excludeSystemDirs && isBlockedAutoBackupFolderSelection(selected)) {
+    const errEl = document.getElementById('fb-error');
+    if (errEl) {
+      errEl.textContent = 'ドライブルートおよび OS の重要システム領域は選択できません。配下の専用サブフォルダを選択してください。';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (folderBrowserState.replaceMode
+      || folderBrowserState.targetInputId === 'acme-webroot-path'
+      || folderBrowserState.targetInputId === 'acme-hook-deploy-dir') {
     inputEl.value = selected;
     closeFolderBrowser();
     if (folderBrowserState.feedbackElementId) {
-      const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
-      if (fbEl) {
-        fbEl.style.color = '#86efac';
-        fbEl.textContent = `フォルダパスを設定しました: ${selected}`;
+      if (folderBrowserState.feedbackElementId === 'backup-auto-feedback') {
+        renderInlineFeedbackBox('backup-auto-feedback', `保存先ディレクトリを設定しました: ${selected}`);
+      } else {
+        const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
+        if (fbEl) {
+          fbEl.style.color = '#86efac';
+          fbEl.textContent = `フォルダパスを設定しました: ${selected}`;
+        }
       }
     }
     return;

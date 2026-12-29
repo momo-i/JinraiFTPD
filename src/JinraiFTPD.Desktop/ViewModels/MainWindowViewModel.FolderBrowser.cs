@@ -3,7 +3,7 @@
 // 機能概要   : サーバー側フォルダ参照モーダルの状態管理・階層移動・パンくず構築ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -47,7 +47,14 @@ public sealed partial class MainWindowViewModel
     private bool _isFolderBrowserOpen;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAutoBackupFolderBrowserTarget))]
+    [NotifyPropertyChangedFor(nameof(CanConfirmFolderBrowser))]
+    [NotifyPropertyChangedFor(nameof(FolderBrowserSelectedPathDisplay))]
     private string _folderBrowserTargetKey = "VfsEditor";
+
+    /// <summary>定期自動バックアップ保存先ディレクトリ選択モードかどうかを返します。</summary>
+    public bool IsAutoBackupFolderBrowserTarget =>
+        string.Equals(FolderBrowserTargetKey, "AutoBackupDir", StringComparison.Ordinal);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FolderBrowserCurrentPathDisplay))]
@@ -84,11 +91,30 @@ public sealed partial class MainWindowViewModel
     public bool CanNavigateFolderBrowserUp => !string.IsNullOrWhiteSpace(FolderBrowserCurrentPath);
 
     /// <summary>下部バーへ表示する選択中パス文字列を取得します。</summary>
-    public string FolderBrowserSelectedPathDisplay =>
-        string.IsNullOrWhiteSpace(FolderBrowserSelectedPath) ? "(未選択)" : FolderBrowserSelectedPath;
+    public string FolderBrowserSelectedPathDisplay
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(FolderBrowserSelectedPath))
+            {
+                return "(未選択)";
+            }
+
+            if (IsAutoBackupFolderBrowserTarget
+                && !RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(FolderBrowserSelectedPath, out _))
+            {
+                return $"{FolderBrowserSelectedPath} (サブフォルダを選択してください)";
+            }
+
+            return FolderBrowserSelectedPath;
+        }
+    }
 
     /// <summary>「追加」ボタンを押下可能かどうかを取得します。</summary>
-    public bool CanConfirmFolderBrowser => !string.IsNullOrWhiteSpace(FolderBrowserSelectedPath);
+    public bool CanConfirmFolderBrowser =>
+        !string.IsNullOrWhiteSpace(FolderBrowserSelectedPath)
+        && (!IsAutoBackupFolderBrowserTarget
+            || RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(FolderBrowserSelectedPath, out _));
 
     /// <summary>モーダル内のエラーメッセージが存在するかどうかを取得します。</summary>
     public bool HasFolderBrowserError => !string.IsNullOrWhiteSpace(FolderBrowserErrorMessage);
@@ -169,7 +195,7 @@ public sealed partial class MainWindowViewModel
         FolderBrowserErrorMessage = null;
         try
         {
-            DesktopFilesystemBrowseResponse? resp = await _apiClient.BrowseFilesystemAsync(path, ct);
+            DesktopFilesystemBrowseResponse? resp = await _apiClient.BrowseFilesystemAsync(path, ct, IsAutoBackupFolderBrowserTarget);
             if (resp is null)
             {
                 FolderBrowserErrorMessage = _apiClient.LastErrorMessage ?? "フォルダ一覧の取得に失敗しました。";
@@ -290,6 +316,23 @@ public sealed partial class MainWindowViewModel
             AcmeHookDeployDirectory = FolderBrowserSelectedPath.Trim();
             IsFolderBrowserOpen = false;
             OperationFeedback = $"配置先フォルダを設定しました: {AcmeHookDeployDirectory}";
+            return;
+        }
+
+        if (IsAutoBackupFolderBrowserTarget)
+        {
+            string selectedDir = FolderBrowserSelectedPath.Trim();
+            if (!RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(selectedDir, out string? safetyError))
+            {
+                FolderBrowserErrorMessage = safetyError ?? "ドライブルートおよび OS の重要システム領域は選択できません。配下の専用サブフォルダを選択してください。";
+                return;
+            }
+
+            AutoBackupDirectory = selectedDir;
+            IsFolderBrowserOpen = false;
+            string okMsg = $"保存先ディレクトリを設定しました: {AutoBackupDirectory}";
+            BackupAutoFeedbackMessage = okMsg;
+            OperationFeedback = okMsg;
             return;
         }
 

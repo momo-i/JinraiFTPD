@@ -231,10 +231,180 @@ function selectAuditRecord(id) {
   entryHashCode.textContent = item.entryHash || '-';
   appendAuditMetaRow(meta, 'エントリハッシュ', entryHashCode);
 
+  renderAuditDetailStructured(item.detailJson);
+  const rawDetailsEl = document.getElementById('audit-raw-json-details');
+  if (rawDetailsEl) rawDetailsEl.open = false;
   document.getElementById('audit-detail-json').textContent = prettyFormatAuditDetailJson(item.detailJson);
   document.querySelectorAll('#audit-tbody tr').forEach(tr => {
     tr.classList.toggle('selected', tr.dataset.id === String(id));
   });
+}
+
+const AUDIT_DETAIL_KEY_LABELS = {
+  mode: '認証方式',
+  deviceName: 'デバイス名',
+  kex: '鍵交換アルゴリズム',
+  kexAlgorithm: '鍵交換アルゴリズム',
+  reason: '理由',
+  username: 'ユーザー名',
+  userName: 'ユーザー名',
+  role: 'ロール',
+  ip: '接続元 IP',
+  remoteIp: '接続元 IP',
+  sourceIp: '接続元 IP',
+  clientIp: '接続元 IP',
+  format: '出力形式',
+  from: '開始日時',
+  to: '終了日時',
+  count: '件数',
+  totalCount: '合計件数',
+  generation: '設定世代',
+  protocol: 'プロトコル',
+  port: 'ポート',
+  virtualPath: '仮想パス',
+  physicalPath: '物理パス',
+  mountId: 'マウント ID',
+  providerType: 'ストレージ種別',
+  isReadOnly: '読み取り専用',
+  isEnabled: '有効状態',
+  enabled: '有効状態',
+  status: '状態',
+  message: 'メッセージ',
+  error: 'エラー',
+  fileName: 'ファイル名',
+  sizeBytes: 'サイズ (バイト)',
+  direction: '方向',
+  peerName: 'ピア名',
+  nodeId: 'ノード ID',
+  shareId: '共有リンク ID',
+  moduleId: 'モジュール ID',
+  fingerprint: 'フィンガープリント',
+  subject: 'サブジェクト',
+  issuer: '発行者',
+  category: 'カテゴリ',
+  categories: '対象カテゴリ',
+  retentionDays: '保持日数',
+  backupDirectory: '保存先ディレクトリ',
+  scheduleFrequency: '実行スケジュール',
+  timeOfDay: '実行時刻',
+  config: '設定内容'
+};
+
+/**
+ * [resolveAuditDetailKeyLabel] 監査ログ詳細 JSON のキー名を日本語ラベルへ変換します。
+ * @param {string} key - JSON オブジェクトのキー名
+ * @returns {string} 日本語ラベル(未知のキーは元のキー名)
+ */
+function resolveAuditDetailKeyLabel(key) {
+  if (Object.prototype.hasOwnProperty.call(AUDIT_DETAIL_KEY_LABELS, key)) {
+    return AUDIT_DETAIL_KEY_LABELS[key];
+  }
+  return key;
+}
+
+/**
+ * [formatAuditDetailValue] 監査ログ詳細 JSON の値を表示用文字列および複数行フラグへ整形します。
+ * @param {*} value - JSON 値
+ * @returns {{ text: string, isMultiline: boolean }} 整形済み表示データ
+ */
+function formatAuditDetailValue(value) {
+  if (value === null || value === undefined) {
+    return { text: '-', isMultiline: false };
+  }
+  if (typeof value === 'boolean') {
+    return { text: value ? 'はい (true)' : 'いいえ (false)', isMultiline: false };
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return { text: '(なし)', isMultiline: false };
+    }
+    const allPrimitive = value.every(v => v === null || typeof v !== 'object');
+    if (allPrimitive) {
+      return { text: value.map(v => (v === null ? '-' : String(v))).join(', '), isMultiline: false };
+    }
+    return { text: JSON.stringify(value, null, 2), isMultiline: true };
+  }
+  if (typeof value === 'object') {
+    return { text: JSON.stringify(value, null, 2), isMultiline: true };
+  }
+  const str = String(value);
+  return { text: str, isMultiline: str.includes('\n') };
+}
+
+/**
+ * [renderAuditDetailStructured] 監査ログ詳細 JSON を日本語ラベル付きキー/値リストとして安全な DOM API で描画します。
+ * @param {string|null|undefined} rawDetailJson - DB に保存された詳細 JSON 文字列
+ * @returns {void} なし
+ */
+function renderAuditDetailStructured(rawDetailJson) {
+  const container = document.getElementById('audit-detail-structured');
+  if (!container) return;
+  container.replaceChildren();
+
+  const trimmed = String(rawDetailJson || '').trim();
+  if (!trimmed || trimmed === '{}' || trimmed === 'null') {
+    const emptyEl = document.createElement('div');
+    emptyEl.className = 'audit-detail-empty';
+    emptyEl.textContent = '追加の詳細情報はありません。';
+    container.appendChild(emptyEl);
+    return;
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    const fallbackPre = document.createElement('pre');
+    fallbackPre.className = 'audit-detail-kv-pre';
+    fallbackPre.textContent = trimmed;
+    container.appendChild(fallbackPre);
+    return;
+  }
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    const valInfo = formatAuditDetailValue(parsed);
+    const valPre = document.createElement('pre');
+    valPre.className = 'audit-detail-kv-pre';
+    valPre.textContent = valInfo.text;
+    container.appendChild(valPre);
+    return;
+  }
+
+  const entries = Object.entries(parsed);
+  if (entries.length === 0) {
+    const emptyEl = document.createElement('div');
+    emptyEl.className = 'audit-detail-empty';
+    emptyEl.textContent = '追加の詳細情報はありません。';
+    container.appendChild(emptyEl);
+    return;
+  }
+
+  const dl = document.createElement('dl');
+  dl.className = 'audit-detail-kv-list';
+  for (const [key, value] of entries) {
+    const row = document.createElement('div');
+    row.className = 'audit-detail-kv-row';
+
+    const dt = document.createElement('dt');
+    dt.className = 'audit-detail-kv-key';
+    dt.textContent = resolveAuditDetailKeyLabel(key);
+    row.appendChild(dt);
+
+    const dd = document.createElement('dd');
+    dd.className = 'audit-detail-kv-val';
+    const valInfo = formatAuditDetailValue(value);
+    if (valInfo.isMultiline) {
+      const pre = document.createElement('pre');
+      pre.className = 'audit-detail-kv-pre';
+      pre.textContent = valInfo.text;
+      dd.appendChild(pre);
+    } else {
+      dd.textContent = valInfo.text;
+    }
+    row.appendChild(dd);
+    dl.appendChild(row);
+  }
+  container.appendChild(dl);
 }
 
 let auditCurrentPage = 1;

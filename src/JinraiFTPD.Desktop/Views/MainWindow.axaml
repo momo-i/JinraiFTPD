@@ -4315,8 +4315,23 @@
               <TextBlock Text="{Binding SelectedAuditLogRow.TargetResource, StringFormat='対象リソース: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
               <TextBlock Text="{Binding SelectedAuditLogRow.PrevHash, StringFormat='直前ハッシュ: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
               <TextBlock Text="{Binding SelectedAuditLogRow.EntryHash, StringFormat='エントリハッシュ: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
-              <TextBlock Text="Detail JSON:" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
-              <TextBox IsReadOnly="True" AcceptsReturn="True" Height="110" FontFamily="Consolas" FontSize="11" Text="{Binding SelectedAuditLogRow.DetailJsonPretty}" />
+              <TextBlock Text="詳細情報" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+              <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSelectedAuditDetailItems}">
+                <ItemsControl ItemsSource="{Binding SelectedAuditLogRow.DetailItems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopAuditDetailItem">
+                      <Grid ColumnDefinitions="190,*" ColumnSpacing="10" Margin="0,2">
+                        <TextBlock Grid.Column="0" Text="{Binding Label}" Foreground="#7DD3FC" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" Text="{Binding Value}" Foreground="#E2E8F0" FontSize="11.5" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+              <TextBlock Text="追加の詳細情報はありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsSelectedAuditDetailEmpty}" />
+              <Expander Header="元の詳細データ (JSON) を表示" IsExpanded="False">
+                <TextBox IsReadOnly="True" AcceptsReturn="True" Height="130" FontFamily="Consolas" FontSize="11" Text="{Binding SelectedAuditLogRow.DetailJsonPretty}" Margin="0,6,0,0" />
+              </Expander>
             </StackPanel>
           </Border>
 
@@ -4570,8 +4585,12 @@
                 </Grid>
 
                 <StackPanel Spacing="4">
-                  <TextBlock Text="保存先ディレクトリ(未作成時は自動作成 / 使用率 80% 以上時は安全のため中断):" FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
-                  <TextBox Text="{Binding AutoBackupDirectory}" Watermark="未入力時はデータディレクトリの backups/auto" />
+                  <TextBlock Text="保存先ディレクトリ:" FontSize="12" Foreground="#CBD5E1" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" Text="{Binding AutoBackupDirectory}" Watermark="未入力時はデータディレクトリの backups/auto" />
+                    <Button Grid.Column="1" Content="参照" Command="{Binding OpenFolderBrowserCommand}" CommandParameter="AutoBackupDir" ToolTip.Tip="サーバー上のフォルダを参照して選択" />
+                  </Grid>
+                  <TextBlock Text="※ 未作成のフォルダは自動作成されます。保存先ドライブの使用率が 80% 以上の場合は安全のため中断されます。" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
@@ -4589,11 +4608,18 @@
                   </StackPanel>
                 </Border>
 
-                <StackPanel Spacing="4">
+                <StackPanel Spacing="6">
                   <TextBlock Text="{Binding AutoBackupPassphraseStatusText}" Foreground="#94A3B8" FontSize="12" />
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                    <TextBox Grid.Column="0" PasswordChar="*" Text="{Binding AutoBackupPassphrase}" Watermark="暗号化パスフレーズ (12 文字以上 / 変更なしは空欄)" />
-                    <TextBox Grid.Column="1" PasswordChar="*" Text="{Binding AutoBackupPassphraseConfirm}" Watermark="確認用パスフレーズ" />
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="暗号化パスフレーズ:" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox PasswordChar="*" Text="{Binding AutoBackupPassphrase}" Watermark="12 文字以上" />
+                      <TextBlock Text="※ 変更しない場合は空欄のままにしてください。" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="確認用パスフレーズ:" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox PasswordChar="*" Text="{Binding AutoBackupPassphraseConfirm}" Watermark="同じパスフレーズを再入力" />
+                    </StackPanel>
                   </Grid>
                 </StackPanel>
 

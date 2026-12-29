@@ -3,7 +3,7 @@
 // 機能概要   : VFS 保持ポリシーがドライブルート・OS 重要領域・JinraiFTPD 自身の配置領域を操作できないよう防ぐ多層ハードブロック安全ガード
 // 作成者     : momo-i
 // 作成日     : 2026-12-25
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text;
@@ -136,6 +136,120 @@ public static class RetentionPathSafetyGuard
         return true;
     }
 
+    /// <summary>
+    /// [ValidateNonSystemCriticalDirectory] 物理ディレクトリパスがドライブルート・UNC ルート・OS の重要システム領域でないことを検証します。
+    /// 定期自動バックアップ保存先など、JinraiFTPD のデータ領域配下は許可しつつ OS 重要領域を拒否する用途で使用します。
+    /// </summary>
+    /// <param name="candidatePath">検証対象の物理ディレクトリパス。</param>
+    /// <param name="rejectionReason">拒否された場合の日本語理由メッセージ。安全な場合は null。</param>
+    /// <param name="isWindowsOverride">単体テスト用の OS 判定オーバーライド（true=Windows / false=Linux・Unix / null=実行環境）。</param>
+    /// <returns>OS 重要システム領域・ルート直下ではない安全なディレクトリなら true。</returns>
+    public static bool ValidateNonSystemCriticalDirectory(
+        string? candidatePath,
+        out string? rejectionReason,
+        bool? isWindowsOverride = null)
+    {
+        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        bool useHostGetFullPath = isWindowsOverride is null;
+
+        if (!TryNormalizePhysicalPath(candidatePath, isWindows, useHostGetFullPath, out string normalized, out string? normError))
+        {
+            rejectionReason = normError ?? "不正な物理パスが指定されたため拒否しました。";
+            return false;
+        }
+
+        if (isWindows)
+        {
+            return ValidateWindowsPath(normalized, useHostGetFullPath, tempDirectoryOverride: "__SKIP_TEMP_CHECK__", out rejectionReason);
+        }
+
+        return ValidateUnixPath(normalized, useHostGetFullPath, tempDirectoryOverride: "__SKIP_TEMP_CHECK__", out rejectionReason);
+    }
+
+    /// <summary>
+    /// [IsBlockedSystemSubdirectoryForBrowse] フォルダ参照一覧（<c>excludeSystemDirs=true</c>）で非表示・参照禁止にすべき
+    /// OS 重要システムサブツリー配下かどうかを判定します。
+    /// </summary>
+    /// <param name="candidatePath">判定対象のディレクトリパス。</param>
+    /// <param name="isWindowsOverride">単体テスト用の OS 判定オーバーライド（null=実行環境）。</param>
+    /// <returns>一覧除外・参照禁止対象のシステムディレクトリまたはその配下なら true。</returns>
+    public static bool IsBlockedSystemSubdirectoryForBrowse(
+        string? candidatePath,
+        bool? isWindowsOverride = null)
+    {
+        bool isWindows = isWindowsOverride ?? OperatingSystem.IsWindows();
+        bool useHostGetFullPath = isWindowsOverride is null;
+
+        if (!TryNormalizePhysicalPath(candidatePath, isWindows, useHostGetFullPath, out string normalized, out _))
+        {
+            return false;
+        }
+
+        if (isWindows)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Environment.SpecialFolder[] subtreeFolders =
+                [
+                    Environment.SpecialFolder.Windows,
+                    Environment.SpecialFolder.ProgramFiles,
+                    Environment.SpecialFolder.ProgramFilesX86,
+                    Environment.SpecialFolder.CommonProgramFiles,
+                    Environment.SpecialFolder.CommonProgramFilesX86,
+                    Environment.SpecialFolder.System,
+                    Environment.SpecialFolder.SystemX86,
+                ];
+
+                foreach (Environment.SpecialFolder sf in subtreeFolders)
+                {
+                    string folderPath = Environment.GetFolderPath(sf);
+                    if (!string.IsNullOrWhiteSpace(folderPath)
+                        && TryNormalizePhysicalPath(folderPath, isWindows: true, useHostGetFullPath: true, out string sysNorm, out _)
+                        && IsSameOrSubPath(normalized, sysNorm, '\\', StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+
+                string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (!string.IsNullOrWhiteSpace(commonAppData)
+                    && TryNormalizePhysicalPath(Path.Combine(commonAppData, "Microsoft"), isWindows: true, useHostGetFullPath: true, out string msDataNorm, out _)
+                    && IsSameOrSubPath(normalized, msDataNorm, '\\', StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            if (TryGetWindowsDriveRoot(normalized, out string driveRoot))
+            {
+                foreach (string topFolder in WindowsCanonicalSubtreeBlockedTopFolders)
+                {
+                    if (IsSameOrSubPath(normalized, driveRoot + topFolder, '\\', StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+
+                if (IsSameOrSubPath(normalized, driveRoot + @"ProgramData\Microsoft", '\\', StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (string blocked in UnixSubtreeBlockedDirs)
+        {
+            if (IsSameOrSubPath(normalized, blocked, '/', StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool ValidateWindowsPath(
         string normalized,
         bool useHostGetFullPath,
@@ -187,11 +301,20 @@ public static class RetentionPathSafetyGuard
 
             string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
             if (!string.IsNullOrWhiteSpace(commonAppData)
-                && TryNormalizePhysicalPath(commonAppData, isWindows: true, useHostGetFullPath: true, out string appDataNorm, out _)
-                && string.Equals(normalized, appDataNorm, StringComparison.OrdinalIgnoreCase))
+                && TryNormalizePhysicalPath(commonAppData, isWindows: true, useHostGetFullPath: true, out string appDataNorm, out _))
             {
-                rejectionReason = $"OS 共有データルート直下 ('{appDataNorm}') は安全ガードにより操作できません。";
-                return false;
+                if (string.Equals(normalized, appDataNorm, StringComparison.OrdinalIgnoreCase))
+                {
+                    rejectionReason = $"OS 共有データルート直下 ('{appDataNorm}') は安全ガードにより操作できません。";
+                    return false;
+                }
+
+                string msDataPath = Path.Combine(appDataNorm, "Microsoft");
+                if (IsSameOrSubPath(normalized, msDataPath, '\\', StringComparison.OrdinalIgnoreCase))
+                {
+                    rejectionReason = $"OS システム重要ディレクトリまたはその配下 ('{msDataPath}') は安全ガードにより操作できません。";
+                    return false;
+                }
             }
         }
 
@@ -207,6 +330,13 @@ public static class RetentionPathSafetyGuard
                 }
             }
 
+            string msProgramData = driveRoot + @"ProgramData\Microsoft";
+            if (IsSameOrSubPath(normalized, msProgramData, '\\', StringComparison.OrdinalIgnoreCase))
+            {
+                rejectionReason = $"OS システム重要ディレクトリまたはその配下 ('{msProgramData}') は安全ガードにより操作できません。";
+                return false;
+            }
+
             foreach (string exactFolder in WindowsCanonicalExactBlockedTopFolders)
             {
                 string blocked = driveRoot + exactFolder;
@@ -218,7 +348,9 @@ public static class RetentionPathSafetyGuard
             }
         }
 
-        string? rawTemp = tempDirectoryOverride ?? (OperatingSystem.IsWindows() ? Path.GetTempPath() : null);
+        string? rawTemp = tempDirectoryOverride == "__SKIP_TEMP_CHECK__"
+            ? null
+            : tempDirectoryOverride ?? (OperatingSystem.IsWindows() ? Path.GetTempPath() : null);
         if (!string.IsNullOrWhiteSpace(rawTemp)
             && TryNormalizePhysicalPath(rawTemp, isWindows: true, useHostGetFullPath: useHostGetFullPath, out string tempNorm, out _)
             && string.Equals(normalized, tempNorm, StringComparison.OrdinalIgnoreCase))
@@ -264,7 +396,9 @@ public static class RetentionPathSafetyGuard
             }
         }
 
-        string? rawTemp = tempDirectoryOverride ?? (!OperatingSystem.IsWindows() ? Path.GetTempPath() : null);
+        string? rawTemp = tempDirectoryOverride == "__SKIP_TEMP_CHECK__"
+            ? null
+            : tempDirectoryOverride ?? (!OperatingSystem.IsWindows() ? Path.GetTempPath() : null);
         if (!string.IsNullOrWhiteSpace(rawTemp)
             && TryNormalizePhysicalPath(rawTemp, isWindows: false, useHostGetFullPath: useHostGetFullPath, out string tempNorm, out _)
             && string.Equals(normalized, tempNorm, StringComparison.Ordinal))

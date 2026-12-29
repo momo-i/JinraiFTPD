@@ -4061,6 +4061,71 @@ public sealed class DesktopViewModelTests
         vm.HasWizardError.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [MainWindowViewModel_AuditDetailStructuredItemsAndAutoBackupFolderBrowser]
+    /// 監査ログ詳細の日本語キー/値整形（空 {} / 未知キー / ネストオブジェクト含む）および、
+    /// 定期自動バックアップ保存先フォルダ参照の excludeSystemDirs=true 送信・システム領域拒否・単一置換を検証します。
+    /// </summary>
+    [Fact]
+    public async Task MainWindowViewModel_AuditDetailStructuredItemsAndAutoBackupFolderBrowser()
+    {
+        // 1) ParseAuditDetailItems 検証
+        IReadOnlyList<MainWindowViewModel.DesktopAuditDetailItem> emptyItems =
+            MainWindowViewModel.ParseAuditDetailItems("{}");
+        emptyItems.Should().BeEmpty();
+        MainWindowViewModel.ParseAuditDetailItems("   ").Should().BeEmpty();
+        MainWindowViewModel.ParseAuditDetailItems("null").Should().BeEmpty();
+
+        IReadOnlyList<MainWindowViewModel.DesktopAuditDetailItem> parsed =
+            MainWindowViewModel.ParseAuditDetailItems("""{"mode":"Passkey","deviceName":"YubiKey","kex":"X25519MLKEM768","customKey":"val","nested":{"a":1}}""");
+        parsed.Should().Contain(i => i.Label == "認証方式" && i.Value == "Passkey");
+        parsed.Should().Contain(i => i.Label == "デバイス名" && i.Value == "YubiKey");
+        parsed.Should().Contain(i => i.Label == "鍵交換アルゴリズム" && i.Value == "X25519MLKEM768");
+        parsed.Should().Contain(i => i.Label == "customKey" && i.Value == "val");
+        parsed.Should().Contain(i => i.Label == "nested" && i.IsMultiline);
+
+        // 2) AutoBackupDir フォルダ参照モード検証
+        string? capturedBrowseUrl = null;
+        var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/v1/system/filesystem/browse")
+            {
+                capturedBrowseUrl = req.RequestUri.PathAndQuery;
+                return JsonResponse(HttpStatusCode.OK, new DesktopFilesystemBrowseResponse(
+                    CurrentPath: null,
+                    ParentPath: null,
+                    Entries: [new DesktopFilesystemEntry("D:\\", "D:\\", "Drive", "Data (D:\\)")]));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+            AutoBackupDirectory = @"D:\old\backups",
+        };
+        vm.ApplyAuthenticatedSession("admin", "SuperAdmin");
+
+        await vm.OpenFolderBrowserCommand.ExecuteAsync("AutoBackupDir");
+        vm.IsAutoBackupFolderBrowserTarget.Should().BeTrue();
+        capturedBrowseUrl.Should().Contain("excludeSystemDirs=true");
+
+        // ドライブルート直下は確定不可
+        vm.FolderBrowserSelectedPath = @"D:\";
+        vm.CanConfirmFolderBrowser.Should().BeFalse();
+        vm.ConfirmFolderBrowserCommand.Execute(null);
+        vm.AutoBackupDirectory.Should().Be(@"D:\old\backups");
+
+        // 通常のサブフォルダは単一置換で確定可能
+        vm.FolderBrowserSelectedPath = @"D:\backups\auto";
+        vm.CanConfirmFolderBrowser.Should().BeTrue();
+        vm.ConfirmFolderBrowserCommand.Execute(null);
+        vm.AutoBackupDirectory.Should().Be(@"D:\backups\auto");
+        vm.IsFolderBrowserOpen.Should().BeFalse();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

@@ -21,6 +21,11 @@ namespace JinraiFTPD.Desktop.ViewModels;
 public sealed partial class MainWindowViewModel
 {
     /// <summary>
+    /// [DesktopAuditDetailItem] 選択レコード詳細に表示する日本語ラベル付きキー/値項目です。
+    /// </summary>
+    public sealed record DesktopAuditDetailItem(string Label, string Value, bool IsMultiline = false);
+
+    /// <summary>
     /// [DesktopAuditLogRow] SCR-043 監査ログ一覧・詳細表示用の整形済み行レコードです。
     /// </summary>
     public sealed record DesktopAuditLogRow(
@@ -42,7 +47,9 @@ public sealed partial class MainWindowViewModel
         string PrevHash,
         string DetailJsonPretty,
         DesktopAuditLog Raw,
-        string ActorDetailDisplay = "");
+        string ActorDetailDisplay = "",
+        IReadOnlyList<DesktopAuditDetailItem>? DetailItems = null,
+        bool HasDetailItems = false);
 
 
     [ObservableProperty]
@@ -126,10 +133,18 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedAuditLog))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedAuditDetailItems))]
+    [NotifyPropertyChangedFor(nameof(IsSelectedAuditDetailEmpty))]
     private DesktopAuditLogRow? _selectedAuditLogRow;
 
     /// <summary>監査ログ行が選択されているかどうかを返します。</summary>
     public bool HasSelectedAuditLog => SelectedAuditLogRow is not null;
+
+    /// <summary>選択中の監査ログに表示可能な構造化詳細項目があるかどうかを返します。</summary>
+    public bool HasSelectedAuditDetailItems => SelectedAuditLogRow is { HasDetailItems: true };
+
+    /// <summary>選択中の監査ログに構造化詳細項目が存在しないかどうかを返します。</summary>
+    public bool IsSelectedAuditDetailEmpty => SelectedAuditLogRow is { HasDetailItems: false };
 
     private IReadOnlyList<DesktopActiveAdminSession> _cachedActiveSessions = [];
     private DesktopAuditIntegrity? _lastAuditIntegrity;
@@ -538,6 +553,7 @@ public sealed partial class MainWindowViewModel
                 ? $"{item.EntryHash[..12]}..."
                 : (string.IsNullOrEmpty(item.EntryHash) ? "-" : item.EntryHash);
 
+            IReadOnlyList<DesktopAuditDetailItem> detailItems = ParseAuditDetailItems(item.DetailJson);
             AuditLogRows.Add(new DesktopAuditLogRow(
                 item.Id,
                 FormatUiDateTime(item.OccurredAtUtc, "yyyy/MM/dd HH:mm:ss"),
@@ -557,7 +573,9 @@ public sealed partial class MainWindowViewModel
                 item.PrevHash,
                 PrettyFormatAuditJson(item.DetailJson),
                 item,
-                actorDetail));
+                actorDetail,
+                detailItems,
+                detailItems.Count > 0));
         }
 
         IsAuditLogEmpty = AuditLogs.Count == 0;
@@ -683,6 +701,149 @@ public sealed partial class MainWindowViewModel
         catch
         {
             return raw;
+        }
+    }
+
+    private static readonly Dictionary<string, string> AuditDetailKeyLabels = new(StringComparer.Ordinal)
+    {
+        ["mode"] = "認証方式",
+        ["deviceName"] = "デバイス名",
+        ["kex"] = "鍵交換アルゴリズム",
+        ["kexAlgorithm"] = "鍵交換アルゴリズム",
+        ["reason"] = "理由",
+        ["username"] = "ユーザー名",
+        ["userName"] = "ユーザー名",
+        ["role"] = "ロール",
+        ["ip"] = "接続元 IP",
+        ["remoteIp"] = "接続元 IP",
+        ["sourceIp"] = "接続元 IP",
+        ["clientIp"] = "接続元 IP",
+        ["format"] = "出力形式",
+        ["from"] = "開始日時",
+        ["to"] = "終了日時",
+        ["count"] = "件数",
+        ["totalCount"] = "合計件数",
+        ["generation"] = "設定世代",
+        ["protocol"] = "プロトコル",
+        ["port"] = "ポート",
+        ["virtualPath"] = "仮想パス",
+        ["physicalPath"] = "物理パス",
+        ["mountId"] = "マウント ID",
+        ["providerType"] = "ストレージ種別",
+        ["isReadOnly"] = "読み取り専用",
+        ["isEnabled"] = "有効状態",
+        ["enabled"] = "有効状態",
+        ["status"] = "状態",
+        ["message"] = "メッセージ",
+        ["error"] = "エラー",
+        ["fileName"] = "ファイル名",
+        ["sizeBytes"] = "サイズ (バイト)",
+        ["direction"] = "方向",
+        ["peerName"] = "ピア名",
+        ["nodeId"] = "ノード ID",
+        ["shareId"] = "共有リンク ID",
+        ["moduleId"] = "モジュール ID",
+        ["fingerprint"] = "フィンガープリント",
+        ["subject"] = "サブジェクト",
+        ["issuer"] = "発行者",
+        ["category"] = "カテゴリ",
+        ["categories"] = "対象カテゴリ",
+        ["retentionDays"] = "保持日数",
+        ["backupDirectory"] = "保存先ディレクトリ",
+        ["scheduleFrequency"] = "実行スケジュール",
+        ["timeOfDay"] = "実行時刻",
+        ["config"] = "設定内容",
+    };
+
+    /// <summary>
+    /// [ParseAuditDetailItems] 詳細 JSON を日本語ラベル付きキー/値項目一覧へ変換します。
+    /// </summary>
+    /// <param name="raw">DB に保存された詳細 JSON 文字列。</param>
+    /// <returns>構造化されたキー/値項目一覧(空・<c>{}</c>・null の場合は空リスト)。</returns>
+    public static IReadOnlyList<DesktopAuditDetailItem> ParseAuditDetailItems(string? raw)
+    {
+        string trimmed = (raw ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed == "{}" || string.Equals(trimmed, "null", StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(trimmed);
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                string val = FormatJsonDetailValue(root, out bool isMulti);
+                return [new DesktopAuditDetailItem("詳細", val, isMulti)];
+            }
+
+            List<DesktopAuditDetailItem> items = [];
+            foreach (JsonProperty prop in root.EnumerateObject())
+            {
+                string label = AuditDetailKeyLabels.TryGetValue(prop.Name, out string? mapped) ? mapped : prop.Name;
+                string value = FormatJsonDetailValue(prop.Value, out bool isMulti);
+                items.Add(new DesktopAuditDetailItem(label, value, isMulti));
+            }
+
+            return items;
+        }
+        catch
+        {
+            return [new DesktopAuditDetailItem("詳細", trimmed, trimmed.Contains('\n'))];
+        }
+    }
+
+    /// <summary>
+    /// [FormatJsonDetailValue] <see cref="JsonElement"/> を読みやすい表示文字列へ変換します。
+    /// </summary>
+    private static string FormatJsonDetailValue(JsonElement element, out bool isMultiline)
+    {
+        isMultiline = false;
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Null:
+            case JsonValueKind.Undefined:
+                return "-";
+            case JsonValueKind.True:
+                return "はい (true)";
+            case JsonValueKind.False:
+                return "いいえ (false)";
+            case JsonValueKind.String:
+                string str = element.GetString() ?? string.Empty;
+                isMultiline = str.Contains('\n');
+                return str;
+            case JsonValueKind.Array:
+                if (element.GetArrayLength() == 0)
+                {
+                    return "(なし)";
+                }
+
+                bool allPrimitive = true;
+                List<string> parts = [];
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                    {
+                        allPrimitive = false;
+                        break;
+                    }
+
+                    parts.Add(item.ValueKind == JsonValueKind.Null ? "-" : item.ToString());
+                }
+
+                if (allPrimitive)
+                {
+                    return string.Join(", ", parts);
+                }
+
+                isMultiline = true;
+                return JsonSerializer.Serialize(element, PrettyJsonOptions);
+            case JsonValueKind.Object:
+                isMultiline = true;
+                return JsonSerializer.Serialize(element, PrettyJsonOptions);
+            default:
+                return element.ToString();
         }
     }
 

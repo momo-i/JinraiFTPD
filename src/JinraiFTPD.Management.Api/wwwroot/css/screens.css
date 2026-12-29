@@ -252,3 +252,28 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .log-viewer-pre.wrap-enabled { white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-viewer-footer { margin-top: 4px; }
 
+/* SCR-043 選択レコード詳細（日本語キー/値整形 + 原文 JSON 折りたたみ） */
+.audit-detail-section-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; color: #cbd5e1; }
+.audit-detail-structured { margin-bottom: 8px; }
+.audit-detail-kv-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: #0b1220; }
+.audit-detail-kv-row { display: grid; grid-template-columns: minmax(140px, 210px) 1fr; gap: 8px; align-items: start; padding: 4px 0; border-bottom: 1px solid rgba(51, 65, 85, 0.55); font-size: 12px; }
+.audit-detail-kv-row:last-child { border-bottom: none; padding-bottom: 0; }
+.audit-detail-kv-key { color: #7dd3fc; font-weight: 600; overflow-wrap: anywhere; margin: 0; }
+.audit-detail-kv-val { color: #e2e8f0; overflow-wrap: anywhere; word-break: break-word; margin: 0; }
+.audit-detail-kv-pre { margin: 0; padding: 6px 8px; background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border); border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.audit-detail-empty { padding: 8px 10px; border: 1px dashed var(--border); border-radius: 6px; background: #0b1220; color: var(--muted); font-size: 12px; }
+.audit-raw-json-details { border: 1px solid var(--border); border-radius: 6px; background: rgba(2, 6, 23, 0.55); padding: 6px 10px; }
+.audit-raw-json-summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #94a3b8; user-select: none; }
+.audit-detail-raw-pre { max-height: 200px; overflow: auto; margin: 8px 0 0 0; }
+
+/* SCR-044 定期自動バックアップ設定ラベル・※補足・フォルダ参照 */
+.bk-auto-field { display: flex; flex-direction: column; gap: 4px; }
+.bk-auto-field-label { font-size: 13px; color: #e2e8f0; }
+.bk-auto-field-note { font-size: 12px; line-height: 1.45; margin-top: 2px; }
+.bk-auto-dir-input { flex: 1 1 auto; min-width: 0; width: 100%; box-sizing: border-box; margin: 0; }
+.bk-auto-browse-btn { flex-shrink: 0; margin: 0; }
+.bk-auto-pass-block { display: flex; flex-direction: column; gap: 6px; }
+.bk-auto-pass-status { font-size: 12px; }
+.bk-auto-pass-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; align-items: start; }
+.bk-auto-input { width: 100%; box-sizing: border-box; margin: 0; }
+

@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 定期自動バックアップ設定・80% 容量チェック・世代削除・サーバー内一覧ページング・選択リストアサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Globalization;
@@ -292,6 +292,10 @@ public sealed partial class AutoBackupService(
         else if (!TryNormalizeDirectoryPath(targetDir, out string normalizedDir))
         {
             errors.Add("保存先ディレクトリのパス形式が正しくありません。");
+        }
+        else if (!RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(normalizedDir, out string? safetyError))
+        {
+            errors.Add(safetyError ?? "OS の重要システム領域は保存先ディレクトリとして指定できません。");
         }
         else
         {

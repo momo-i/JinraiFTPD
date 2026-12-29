@@ -3,7 +3,7 @@
 // 機能概要   : フォルダ参照・ストレージプロバイダ・仮想マウント・ACL・クォータ管理 API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net.Http.Json;
@@ -19,11 +19,24 @@ public sealed partial class ManagementApiClient
     /// <summary>
     /// [BrowseFilesystemAsync] サーバー側ドライブおよびサブディレクトリ一覧（GET /api/v1/system/filesystem/browse）を取得します。
     /// </summary>
-    public Task<DesktopFilesystemBrowseResponse?> BrowseFilesystemAsync(string? path = null, CancellationToken ct = default)
+    public Task<DesktopFilesystemBrowseResponse?> BrowseFilesystemAsync(
+        string? path = null,
+        CancellationToken ct = default,
+        bool excludeSystemDirs = false)
     {
-        string url = string.IsNullOrWhiteSpace(path)
+        List<string> qs = [];
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            qs.Add($"path={Uri.EscapeDataString(path)}");
+        }
+        if (excludeSystemDirs)
+        {
+            qs.Add("excludeSystemDirs=true");
+        }
+
+        string url = qs.Count == 0
             ? "/api/v1/system/filesystem/browse"
-            : $"/api/v1/system/filesystem/browse?path={Uri.EscapeDataString(path)}";
+            : $"/api/v1/system/filesystem/browse?{string.Join("&", qs)}";
         return SendJsonAsync<DesktopFilesystemBrowseResponse>(HttpMethod.Get, url, ct: ct);
     }
 

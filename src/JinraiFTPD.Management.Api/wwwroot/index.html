@@ -2750,8 +2750,12 @@
         <div id="audit-detail-panel" class="hidden" style="margin-top:12px;border:1px solid var(--border);border-radius:8px;padding:12px;background:rgba(15,23,42,0.55);">
           <h3 style="margin-top:0;margin-bottom:8px;">選択レコード詳細</h3>
           <div id="audit-detail-meta" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px;font-size:12px;margin-bottom:8px;"></div>
-          <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Detail JSON:</div>
-          <pre id="audit-detail-json" style="max-height:180px;overflow:auto;margin:0;"></pre>
+          <div class="audit-detail-section-title">詳細情報</div>
+          <div id="audit-detail-structured" class="audit-detail-structured"></div>
+          <details id="audit-raw-json-details" class="audit-raw-json-details">
+            <summary class="audit-raw-json-summary">元の詳細データ (JSON) を表示</summary>
+            <pre id="audit-detail-json" class="audit-detail-raw-pre"></pre>
+          </details>
         </div>
 
         <div id="scr043-log-export-card" class="card" style="background:#0f172a;margin-top:14px;margin-bottom:0;">
@@ -2911,9 +2915,14 @@
                 </label>
               </div>
 
-              <label>保存先ディレクトリ(未作成時は自動作成 / 使用率 80% 以上時は安全のため中断):<br />
-                <input id="bk-auto-dir" type="text" placeholder="未入力時はデータディレクトリの backups/auto" style="width:100%;" />
-              </label>
+              <div class="bk-auto-field">
+                <label class="bk-auto-field-label" for="bk-auto-dir">保存先ディレクトリ:</label>
+                <div class="path-input-row">
+                  <input id="bk-auto-dir" type="text" class="bk-auto-dir-input" placeholder="未入力時はデータディレクトリの backups/auto" />
+                  <button id="btn-bk-auto-dir-browse" type="button" class="primary bk-auto-browse-btn" title="サーバー上のフォルダを参照して選択">参照</button>
+                </div>
+                <div class="muted bk-auto-field-note">※ 未作成のフォルダは自動作成されます。保存先ドライブの使用率が 80% 以上の場合は安全のため中断されます。</div>
+              </div>
 
               <div style="padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(2,6,23,0.45);">
                 <div style="font-size:13px;font-weight:600;margin-bottom:6px;">バックアップ対象</div>
@@ -2930,15 +2939,18 @@
                 </div>
               </div>
 
-              <div>
-                <div id="bk-auto-pass-status" class="muted" style="font-size:12px;margin-bottom:6px;">暗号化パスフレーズ: 未設定</div>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
-                  <label>暗号化パスフレーズ(変更しない場合は空欄):<br />
-                    <input id="bk-auto-pass" type="password" autocomplete="new-password" placeholder="12 文字以上(設定済み時は空欄で維持)" style="width:100%;" />
-                  </label>
-                  <label>確認用パスフレーズ:<br />
-                    <input id="bk-auto-pass-confirm" type="password" autocomplete="new-password" placeholder="同じパスフレーズを再入力" style="width:100%;" />
-                  </label>
+              <div class="bk-auto-pass-block">
+                <div id="bk-auto-pass-status" class="muted bk-auto-pass-status">暗号化パスフレーズ: 未設定</div>
+                <div class="bk-auto-pass-grid">
+                  <div class="bk-auto-field">
+                    <label class="bk-auto-field-label" for="bk-auto-pass">暗号化パスフレーズ:</label>
+                    <input id="bk-auto-pass" type="password" autocomplete="new-password" class="bk-auto-input" placeholder="12 文字以上" />
+                    <div class="muted bk-auto-field-note">※ 変更しない場合は空欄のままにしてください。</div>
+                  </div>
+                  <div class="bk-auto-field">
+                    <label class="bk-auto-field-label" for="bk-auto-pass-confirm">確認用パスフレーズ:</label>
+                    <input id="bk-auto-pass-confirm" type="password" autocomplete="new-password" class="bk-auto-input" placeholder="同じパスフレーズを再入力" />
+                  </div>
                 </div>
               </div>
 

@@ -3,10 +3,11 @@
 // 機能概要   : 管理 UI の VFS フォルダ参照向けサーバー側ドライブ・サブディレクトリ列挙サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Security;
+using JinraiFTPD.Core;
 using JinraiFTPD.Management.Api.Models;
 
 namespace JinraiFTPD.Management.Api.Services;
@@ -31,12 +32,13 @@ public static class FilesystemBrowseService
     /// [Browse] 指定パスのドライブ一覧（未指定・空時）または直下のサブディレクトリ一覧を取得します。
     /// </summary>
     /// <param name="path">参照対象の物理ディレクトリパス（未指定または空文字の場合はルートドライブ一覧）。</param>
+    /// <param name="excludeSystemDirs">true の場合は OS の重要システム領域を一覧から除外し直接参照を拒否します。</param>
     /// <returns>列挙結果またはエラー内容を保持する <see cref="FilesystemBrowseResult"/>。</returns>
     /// <remarks>
     /// 注意点：セキュリティと視認性のためファイル一覧は返却せず、アクセス不能な個別サブフォルダやシステム隠しフォルダはスキップします。
     /// </remarks>
-    public static FilesystemBrowseResult Browse(string? path)
-        => BrowseCore(path, enumerateDirectories: null);
+    public static FilesystemBrowseResult Browse(string? path, bool excludeSystemDirs = false)
+        => BrowseCore(path, enumerateDirectories: null, excludeSystemDirs: excludeSystemDirs);
 
     /// <summary>
     /// [ToHttpResult] <see cref="FilesystemBrowseResult"/> を HTTP レスポンス（<see cref="IResult"/>）へ変換します。
@@ -64,13 +66,15 @@ public static class FilesystemBrowseService
     /// </summary>
     /// <param name="path">参照対象の物理ディレクトリパス。</param>
     /// <param name="enumerateDirectories">サブディレクトリ列挙を差し替える場合のテスト用デリゲート。</param>
+    /// <param name="excludeSystemDirs">true の場合は OS の重要システム領域を一覧から除外し直接参照を拒否します。</param>
     /// <returns>列挙結果またはエラー内容を保持する <see cref="FilesystemBrowseResult"/>。</returns>
     /// <remarks>
     /// 注意点：対象フォルダ自体のアクセス拒否は 403 Forbidden、存在しないパスやファイルパス指定は 404 Not Found を返却します。
     /// </remarks>
     public static FilesystemBrowseResult BrowseCore(
         string? path,
-        Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? enumerateDirectories)
+        Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? enumerateDirectories,
+        bool excludeSystemDirs = false)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -118,6 +122,14 @@ public static class FilesystemBrowseService
                 ErrorMessage: $"指定されたパス形式が不正です: {candidate}");
         }
 
+        if (excludeSystemDirs && RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(fullPath))
+        {
+            return new FilesystemBrowseResult(
+                StatusCodes.Status400BadRequest,
+                Response: null,
+                ErrorMessage: "OS の重要システム領域は参照・選択できません。");
+        }
+
         if (File.Exists(fullPath))
         {
             return new FilesystemBrowseResult(
@@ -156,6 +168,11 @@ public static class FilesystemBrowseService
                     bool isSystemHidden = (attrs & (FileAttributes.System | FileAttributes.Hidden)) ==
                                           (FileAttributes.System | FileAttributes.Hidden);
                     if (isSystemHidden)
+                    {
+                        continue;
+                    }
+
+                    if (excludeSystemDirs && RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(sub.FullName))
                     {
                         continue;
                     }

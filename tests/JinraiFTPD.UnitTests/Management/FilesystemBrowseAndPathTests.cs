@@ -3,7 +3,7 @@
 // 機能概要   : PhysicalPathHelper・FilesystemBrowseService・Desktop フォルダ参照モーダル機能を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -304,6 +304,30 @@ public sealed class FilesystemBrowseAndPathTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(handler(request));
+    }
+
+    /// <summary>
+    /// [UT_FS_005_ExcludeSystemDirsFiltersCriticalDirectories]
+    /// <c>excludeSystemDirs: true</c> 指定時に OS 重要システム領域の直接参照が HTTP 400 で拒否され、
+    /// サブツリー判定ヘルパーが Windows / Linux 両方の代表システム領域を正しく除外することを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_FS_005_ExcludeSystemDirsFiltersCriticalDirectories()
+    {
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(@"C:\Windows", isWindowsOverride: true).Should().BeTrue();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(@"C:\Windows\System32", isWindowsOverride: true).Should().BeTrue();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(@"C:\Program Files", isWindowsOverride: true).Should().BeTrue();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(@"C:\ProgramData\Microsoft", isWindowsOverride: true).Should().BeTrue();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(@"C:\ProgramData", isWindowsOverride: true).Should().BeFalse();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse(@"C:\ProgramData\JinraiFTPD", isWindowsOverride: true).Should().BeFalse();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse("/etc", isWindowsOverride: false).Should().BeTrue();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse("/usr/bin", isWindowsOverride: false).Should().BeTrue();
+        RetentionPathSafetyGuard.IsBlockedSystemSubdirectoryForBrowse("/var/lib/jinraiftpd", isWindowsOverride: false).Should().BeFalse();
+
+        string blockedPath = OperatingSystem.IsWindows() ? @"C:\Windows" : "/etc";
+        FilesystemBrowseResult blockedRes = FilesystemBrowseService.Browse(blockedPath, excludeSystemDirs: true);
+        blockedRes.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        blockedRes.ErrorMessage.Should().Contain("OS の重要システム領域");
     }
 }
 

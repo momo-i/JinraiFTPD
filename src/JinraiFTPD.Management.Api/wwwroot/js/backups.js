@@ -3,7 +3,7 @@
  * @description 設定バックアップ/リストア・定期自動バックアップ設定・サーバー内バックアップ一覧/削除/整理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-29
  */
 
 const BACKUP_CATEGORIES = [
@@ -988,3 +988,22 @@ async function confirmBackupRestore() {
     if (execBtn) execBtn.disabled = false;
   }
 }
+
+/**
+ * [initAutoBackupBrowseUi] 定期自動バックアップ保存先ディレクトリのフォルダ参照ボタンイベントを登録します。
+ * @returns {void} なし
+ */
+function initAutoBackupBrowseUi() {
+  const btn = document.getElementById('btn-bk-auto-dir-browse');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (typeof openFolderBrowser === 'function') {
+      void openFolderBrowser('bk-auto-dir', 'backup-auto-feedback', {
+        replaceMode: true,
+        excludeSystemDirs: true
+      });
+    }
+  });
+}
+
+initAutoBackupBrowseUi();

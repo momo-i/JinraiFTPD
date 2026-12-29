@@ -2564,6 +2564,70 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_AUDIT_BACKUP_001_StructuredAuditDetailAndSafeAutoBackupBrowse]
+    /// 監査ログ詳細の日本語キー/値整形表示・原文 JSON 折りたたみ、定期自動バックアップのラベル・※補足分離と
+    /// 安全なフォルダ参照 UI（Web / Desktop 両対応）およびゼロインライン／XSS 安全規約を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_AUDIT_BACKUP_001_StructuredAuditDetailAndSafeAutoBackupBrowse()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string securityLogsJs = File.ReadAllText(Path.Combine(webRoot, "js", "security-logs.js"), Encoding.UTF8);
+        string vfsJs = File.ReadAllText(Path.Combine(webRoot, "js", "vfs.js"), Encoding.UTF8);
+        string backupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "backups.js"), Encoding.UTF8);
+
+        foreach ((string name, string code) in new[] { ("security-logs.js", securityLogsJs), ("vfs.js", vfsJs), ("backups.js", backupsJs) })
+        {
+            if (TryRunNodeSyntaxCheck(code, out string? err))
+            {
+                err.Should().BeNullOrEmpty($"js/{name} に構文エラーがあってはいけません: {err}");
+            }
+        }
+
+        // Web UI: 監査詳細の整形表示 + 折りたたみ JSON
+        indexHtml.Should().Contain("id=\"audit-detail-structured\"");
+        indexHtml.Should().Contain("<details id=\"audit-raw-json-details\" class=\"audit-raw-json-details\">");
+        indexHtml.Should().Contain("元の詳細データ (JSON) を表示");
+        indexHtml.Should().NotContain(">Detail JSON:<");
+
+        int stStart = securityLogsJs.IndexOf("function renderAuditDetailStructured(", StringComparison.Ordinal);
+        int stEnd = securityLogsJs.IndexOf("let auditCurrentPage", stStart, StringComparison.Ordinal);
+        stStart.Should().BeGreaterThan(0);
+        stEnd.Should().BeGreaterThan(stStart);
+        string stBody = securityLogsJs[stStart..stEnd];
+        stBody.Should().NotContain(".innerHTML");
+        stBody.Should().Contain("textContent");
+        stBody.Should().Contain("追加の詳細情報はありません。");
+        securityLogsJs.Should().Contain("deviceName: 'デバイス名'");
+        securityLogsJs.Should().Contain("mode: '認証方式'");
+
+        // Web UI: 定期自動バックアップの※補足分離 & フォルダ参照ボタン（ゼロインライン）
+        indexHtml.Should().Contain("id=\"btn-bk-auto-dir-browse\"");
+        indexHtml.Should().Contain("※ 未作成のフォルダは自動作成されます。保存先ドライブの使用率が 80% 以上の場合は安全のため中断されます。");
+        indexHtml.Should().Contain("※ 変更しない場合は空欄のままにしてください。");
+        Regex.IsMatch(indexHtml, @"<button[^>]*id=""btn-bk-auto-dir-browse""[^>]*\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("btn-bk-auto-dir-browse にインライン onclick / style を付与してはいけません");
+        backupsJs.Should().Contain("btn-bk-auto-dir-browse");
+        backupsJs.Should().Contain("addEventListener('click'");
+        backupsJs.Should().Contain("excludeSystemDirs: true");
+        backupsJs.Should().Contain("replaceMode: true");
+        vfsJs.Should().Contain("qsParams.set('excludeSystemDirs', 'true')");
+        vfsJs.Should().Contain("isBlockedAutoBackupFolderSelection");
+
+        // Desktop AXAML バインディング検証
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("HasSelectedAuditDetailItems");
+        axaml.Should().Contain("IsSelectedAuditDetailEmpty");
+        axaml.Should().Contain("SelectedAuditLogRow.DetailItems");
+        axaml.Should().Contain("<Expander Header=\"元の詳細データ (JSON) を表示\" IsExpanded=\"False\">");
+        axaml.Should().Contain("CommandParameter=\"AutoBackupDir\"");
+        axaml.Should().Contain("※ 未作成のフォルダは自動作成されます。保存先ドライブの使用率が 80% 以上の場合は安全のため中断されます。");
+        axaml.Should().Contain("※ 変更しない場合は空欄のままにしてください。");
+    }
+
+    /// <summary>
     /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
     /// </summary>
     private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)

@@ -825,5 +825,18 @@
   .log-viewer-wrap-label {
     min-height: 44px;
   }
+
+  .audit-detail-kv-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .bk-auto-browse-btn {
+    min-height: 44px;
+  }
+
+  .bk-auto-pass-grid {
+    grid-template-columns: 1fr;
+  }
 }
 

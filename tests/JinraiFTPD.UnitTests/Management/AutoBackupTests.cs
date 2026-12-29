@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 定期自動バックアップ・80% 容量チェック・世代削除・ページ分割一覧・パストラバーサル拒否・保存済みパスフレーズ復元を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -453,6 +453,95 @@ public sealed class AutoBackupTests
             => Task.FromResult(new NotificationDispatchResult(true, "OK"));
         public Task<NotificationDispatchResult> SendTestEmailAsync(NotificationEmailTestSettings settings, string serverName, CancellationToken ct = default)
             => Task.FromResult(new NotificationDispatchResult(true, "OK"));
+    }
+
+    /// <summary>
+    /// [UT_AUTOBACKUP_006_RejectsSystemCriticalDirectoriesAndAllowsSafeDirectory]
+    /// 定期自動バックアップ保存先ディレクトリで Windows / Linux の重要システム領域およびドライブルートが 400 Bad Request で拒否され、
+    /// 通常の安全なディレクトリが許可されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_AUTOBACKUP_006_RejectsSystemCriticalDirectoriesAndAllowsSafeDirectory()
+    {
+        // 1) Windows 向けシステム重要領域ガード単体検証
+        string[] blockedWindows =
+        [
+            @"C:\",
+            @"C:\Windows",
+            @"C:\Windows\System32",
+            @"C:\Program Files",
+            @"C:\Program Files\JinraiFTPD",
+            @"C:\Program Files (x86)\Test",
+            @"C:\ProgramData",
+            @"C:\ProgramData\Microsoft",
+            @"C:\ProgramData\Microsoft\Windows",
+            @"C:\Users",
+            @"C:\System Volume Information",
+            @"C:\$Recycle.Bin",
+        ];
+        foreach (string p in blockedWindows)
+        {
+            JinraiFTPD.Core.RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(p, out string? reason, isWindowsOverride: true)
+                .Should().BeFalse($"Windows 重要領域 '{p}' は拒否される必要があります");
+            reason.Should().NotBeNullOrWhiteSpace();
+        }
+
+        JinraiFTPD.Core.RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(@"C:\ProgramData\JinraiFTPD\backups\auto", out _, isWindowsOverride: true)
+            .Should().BeTrue();
+        JinraiFTPD.Core.RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(@"D:\backups\jinraiftpd", out _, isWindowsOverride: true)
+            .Should().BeTrue();
+
+        // 2) Linux 向けシステム重要領域ガード単体検証
+        string[] blockedUnix = ["/", "/bin", "/sbin", "/usr", "/usr/local", "/etc", "/etc/ssh", "/proc", "/sys", "/dev", "/boot", "/lib", "/lib64", "/run"];
+        foreach (string p in blockedUnix)
+        {
+            JinraiFTPD.Core.RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory(p, out string? reason, isWindowsOverride: false)
+                .Should().BeFalse($"Linux 重要領域 '{p}' は拒否される必要があります");
+            reason.Should().NotBeNullOrWhiteSpace();
+        }
+
+        JinraiFTPD.Core.RetentionPathSafetyGuard.ValidateNonSystemCriticalDirectory("/var/lib/jinraiftpd/backups/auto", out _, isWindowsOverride: false)
+            .Should().BeTrue();
+
+        // 3) AutoBackupService.UpdateSettingsAsync 経由で HTTP 400 拒否・通常ディレクトリ許可
+        await using TestAutoBackupEnv env = await TestAutoBackupEnv.CreateAsync();
+        await SeedAdminAsync(env.Db, "super_guard");
+
+        string badDir = OperatingSystem.IsWindows() ? @"C:\Windows\System32" : "/etc/ssl";
+        AdminOperationResult<AutoBackupSettingsResponse> badRes = await env.AutoService.UpdateSettingsAsync(
+            new AutoBackupSettingsUpdateRequest(
+                Enabled: false,
+                ScheduleFrequency: "Daily",
+                DayOfWeek: 0,
+                TimeOfDay: "03:00",
+                BackupDirectory: badDir,
+                Mode: "all",
+                Categories: null,
+                Passphrase: null,
+                ConfirmPassphrase: null,
+                RetentionDays: 30,
+                KeepAtLeastOne: true),
+            actorId: "super_guard",
+            sourceIp: "127.0.0.1");
+        badRes.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        badRes.Errors.Should().NotBeEmpty();
+
+        AdminOperationResult<AutoBackupSettingsResponse> okRes = await env.AutoService.UpdateSettingsAsync(
+            new AutoBackupSettingsUpdateRequest(
+                Enabled: false,
+                ScheduleFrequency: "Daily",
+                DayOfWeek: 0,
+                TimeOfDay: "03:00",
+                BackupDirectory: env.AutoDir,
+                Mode: "all",
+                Categories: null,
+                Passphrase: null,
+                ConfirmPassphrase: null,
+                RetentionDays: 30,
+                KeepAtLeastOne: true),
+            actorId: "super_guard",
+            sourceIp: "127.0.0.1");
+        okRes.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 }
 

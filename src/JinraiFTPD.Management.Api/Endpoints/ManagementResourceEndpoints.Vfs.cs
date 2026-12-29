@@ -3,7 +3,7 @@
 // 機能概要   : フォルダ参照・ストレージプロバイダ・仮想マウント・ACL・クォータ管理エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
@@ -31,12 +31,12 @@ public static partial class ManagementResourceEndpoints
     /// <param name="group">/api/v1 ルートグループ。</param>
     private static void MapVfsEndpoints(RouteGroupBuilder group)
     {
-        group.MapGet("/system/filesystem/browse", (string? path, HttpContext http) =>
+        group.MapGet("/system/filesystem/browse", (string? path, bool? excludeSystemDirs, HttpContext http) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            FilesystemBrowseResult result = FilesystemBrowseService.Browse(path);
+            FilesystemBrowseResult result = FilesystemBrowseService.Browse(path, excludeSystemDirs == true);
             return FilesystemBrowseService.ToHttpResult(result);
         });
 
