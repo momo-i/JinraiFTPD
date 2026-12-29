@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -208,6 +208,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsHolidayCalendarReadOnly))]
     [NotifyPropertyChangedFor(nameof(CanEditHolidayCalendar))]
     [NotifyPropertyChangedFor(nameof(CanClearHolidayCsv))]
+    [NotifyPropertyChangedFor(nameof(CanEditSmbShares))]
+    [NotifyPropertyChangedFor(nameof(ShowSmbSharesReadOnlyNotice))]
+    [NotifyPropertyChangedFor(nameof(IsSmbPasswordInputEnabled))]
     private string _currentRole = "Guest";
 
     [ObservableProperty]
@@ -1191,6 +1194,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RebuildPasskeyRows();
         RebuildAuditLogRows();
         RebuildQuotaRows();
+        RebuildSmbShareRows();
         if (_lastAuditIntegrity is not null)
         {
             ApplyAuditIntegrityDisplay(_lastAuditIntegrity);

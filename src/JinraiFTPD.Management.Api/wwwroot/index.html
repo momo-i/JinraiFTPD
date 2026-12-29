@@ -846,9 +846,10 @@
               <div id="vfs-local-config-panel">
                 <label>物理的なパス(<code>;</code> 区切りで複数指定可):</label>
                 <div class="path-input-row">
-                  <input id="vfs-phys-paths" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
+                  <input id="vfs-phys-paths" placeholder="例: D:\document;\\192.168.1.10\share\ftp" />
                   <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('vfs-phys-paths', 'vfs-detail-feedback')">+</button>
                 </div>
+                <div class="muted vfs-unc-hint">UNC パス (\\server\share\folder) を直接指定できます。Windows サービス稼働時等でネットワークドライブが表示されない場合は、「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で共有と資格情報を登録してください。</div>
               </div>
               <div id="vfs-s3-config-panel" class="hidden" style="margin-bottom:8px;padding:10px;border:1px solid var(--border);border-radius:6px;background:rgba(15,23,42,0.45);">
                 <div style="font-weight:600;margin-bottom:6px;">S3 互換ストレージ設定</div>
@@ -1005,9 +1006,10 @@
               <div id="mwiz-local-panel">
                 <label>物理的なパス(<code>;</code> 区切りで複数パス統合可):</label>
                 <div class="path-input-row">
-                  <input id="mwiz-phys" placeholder="例: D:\document;E:\document;G:\wordfile\docs" />
+                  <input id="mwiz-phys" placeholder="例: D:\document;\\192.168.1.10\share\ftp" />
                   <button type="button" class="primary" title="サーバー上のフォルダを参照して追加" aria-label="サーバー上のフォルダを参照して追加" style="margin:0;padding:6px 12px;" onclick="openFolderBrowser('mwiz-phys', 'mwiz-path-msg')">+</button>
                 </div>
+                <div class="muted vfs-unc-hint">UNC パス (\\server\share\folder) も直接入力できます。Windows サービス稼働時は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で認証付き共有を事前登録してください。</div>
                 <div id="mwiz-path-msg" class="muted" style="margin-bottom:6px;"></div>
               </div>
               <div id="mwiz-s3-panel" class="hidden" style="margin-bottom:8px;">
@@ -1140,6 +1142,101 @@
               </thead>
               <tbody id="quotas-tbody">
                 <tr><td colspan="6" class="muted">設定されているクォータはありません。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" id="smb-shares-card">
+          <div class="smb-header-row">
+            <h2 class="smb-card-title">ネットワーク共有 (SMB / UNC)</h2>
+            <button id="btn-smb-refresh" type="button" class="small">一覧更新</button>
+          </div>
+          <div class="smb-guide-box">
+            Windows サービス (<code>SYSTEM</code> / Session 0) 稼働時は、ログオンユーザーがマウントしたネットワークドライブ (<code>Z:\</code> 等) を参照できません。ここで UNC パス (<code>\\server\share</code>) と資格情報を登録して接続しておくと、VFS マウントおよび TLS 証明書の自動更新ファイル監視の双方からそのまま参照できます。
+          </div>
+          <div id="smb-platform-note" class="smb-info-box hidden" role="status">
+            現在の OS 環境では SMB/UNC 資格情報接続機能は非対応です。Windows サーバー環境でご利用ください。
+          </div>
+          <div id="smb-readonly-notice" class="smb-readonly-box hidden" role="status">
+            現在のロールでは閲覧専用です。ネットワーク共有の登録・編集・削除・接続テスト・接続／切断は最高管理者のみ実行できます。
+          </div>
+          <div id="smb-feedback-box" class="smb-feedback-box hidden" role="status"></div>
+          <div id="smb-error-box" class="danger-box smb-error-box hidden" role="alert"></div>
+
+          <div class="smb-form-panel">
+            <h3 id="smb-form-title" class="smb-form-title">ネットワーク共有の新規登録</h3>
+            <div class="smb-form-grid">
+              <label class="smb-form-field">
+                <span>表示名 *</span>
+                <input id="smb-display-name" type="text" maxlength="128" class="smb-input" placeholder="例: ファイルサーバー共有" />
+              </label>
+              <label class="smb-form-field">
+                <span>UNC パス *</span>
+                <input id="smb-unc-path" type="text" maxlength="512" class="smb-input smb-mono" placeholder="例: \\192.168.1.10\share" />
+              </label>
+              <label class="smb-form-field">
+                <span>ユーザー名 (任意)</span>
+                <input id="smb-username" type="text" maxlength="256" class="smb-input" autocomplete="off" placeholder="例: DOMAIN\user または user" />
+              </label>
+              <label class="smb-form-field">
+                <span>パスワード (任意)</span>
+                <input id="smb-password" type="password" maxlength="512" class="smb-input" autocomplete="new-password" placeholder="認証が必要な場合のみ入力" />
+                <span id="smb-password-hint" class="muted smb-field-hint">任意。匿名共有またはマシンアカウントで接続する場合は空欄にしてください。</span>
+              </label>
+            </div>
+            <div id="smb-clear-password-wrap" class="smb-clear-wrap hidden">
+              <label class="smb-check-label">
+                <input id="smb-clear-password" type="checkbox" />
+                <span>保存済みパスワードを削除する</span>
+              </label>
+            </div>
+            <div class="smb-form-checks">
+              <label class="smb-check-label">
+                <input id="smb-enabled" type="checkbox" checked />
+                <span>有効にする</span>
+              </label>
+              <label class="smb-check-label">
+                <input id="smb-auto-connect" type="checkbox" checked />
+                <span>起動時に自動接続する</span>
+              </label>
+              <label class="smb-check-label">
+                <input id="smb-connect-now" type="checkbox" checked />
+                <span>保存と同時に接続を試行する</span>
+              </label>
+            </div>
+            <div id="smb-test-result" class="smb-test-result hidden" role="status"></div>
+            <div class="smb-form-actions">
+              <button id="btn-smb-test" type="button" class="small">接続テスト</button>
+              <button id="btn-smb-save" type="button" class="primary">ネットワーク共有を登録</button>
+              <button id="btn-smb-cancel-edit" type="button" class="small hidden">編集キャンセル</button>
+            </div>
+          </div>
+
+          <div id="smb-delete-confirm-box" class="danger-box smb-delete-confirm hidden" role="alert">
+            <p id="smb-delete-confirm-msg" class="smb-delete-confirm-msg"></p>
+            <div class="smb-form-actions">
+              <button id="btn-smb-confirm-delete" type="button" class="danger">削除を実行</button>
+              <button id="btn-smb-cancel-delete" type="button" class="small">キャンセル</button>
+            </div>
+          </div>
+
+          <h3 class="smb-list-title">登録済みネットワーク共有一覧</h3>
+          <div class="sticky-table-wrap compact">
+            <table class="mobile-card-table smb-shares-table">
+              <thead>
+                <tr>
+                  <th>表示名</th>
+                  <th>UNC パス</th>
+                  <th>ユーザー名 / 資格情報</th>
+                  <th>接続状態</th>
+                  <th>最終接続日時 / エラー</th>
+                  <th>設定</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="smb-shares-tbody">
+                <tr><td colspan="7" class="muted">登録されているネットワーク共有はありません。</td></tr>
               </tbody>
             </table>
           </div>
@@ -2708,7 +2805,7 @@
                       <label for="c-source-key-path">監視する秘密鍵ファイルパス (PEM)</label>
                       <input id="c-source-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem または /etc/letsencrypt/live/example.com/privkey.pem" />
                     </div>
-                    <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。</div>
+                    <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。</div>
                   </div>
                 </div>
                 <div style="margin-top:8px;">
@@ -3843,6 +3940,11 @@
         <span class="muted" style="margin-left:4px;">現在位置:</span>
         <code id="fb-current-path" style="color:#7dd3fc;">サーバーのドライブ一覧</code>
       </div>
+      <div class="fb-direct-path-row">
+        <input id="fb-direct-path-input" type="text" class="fb-direct-path-input" placeholder="パス / UNC パスを直接入力 (例: \\192.168.1.10\share\folder)" aria-label="フォルダパスまたは UNC パスを直接入力" />
+        <button id="fb-btn-go-path" type="button" class="small fb-btn-go-path">移動</button>
+      </div>
+      <div class="muted fb-unc-hint">※ Windows サービス稼働時等で期待するネットワークドライブが表示されない場合は、「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」から共有を登録して UNC パスを指定してください。</div>
       <div id="fb-breadcrumbs" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:8px;"></div>
       <div id="fb-error" class="danger-box hidden" style="margin-bottom:8px;padding:8px 10px;font-size:13px;"></div>
       <div id="fb-list" style="border:1px solid var(--border);border-radius:6px;background:var(--bg);max-height:44vh;min-height:220px;overflow-y:auto;"></div>
@@ -4206,7 +4308,7 @@
           <input id="cert-autoreload-edit-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem" />
         </div>
       </div>
-      <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。</div>
+      <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。</div>
       <div class="modal-footer">
         <button id="btn-cert-autoreload-cancel" type="button" class="small">キャンセル</button>
         <button id="btn-cert-autoreload-save" type="button" class="primary">設定を保存</button>
@@ -4220,5 +4322,6 @@
   <script defer src="/js/log-viewer.js"></script>
   <script defer src="/js/holiday-calendar.js"></script>
   <script defer src="/js/certificates-auto-reload.js"></script>
+  <script defer src="/js/smb-shares.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
  * @description VFS マウント管理・S3 互換ストレージ設定・マウント追加ウィザード・サーバーフォルダブラウザ
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-29
+ * @updated 2026-12-30
  */
 
 let cachedMounts = [];
@@ -421,6 +421,8 @@ async function openFolderBrowser(targetInputId, feedbackElementId, options = {})
   };
   document.getElementById('fb-error').classList.add('hidden');
   document.getElementById('fb-error').textContent = '';
+  const directInput = document.getElementById('fb-direct-path-input');
+  if (directInput) directInput.value = '';
   document.getElementById('folder-browser-modal').classList.remove('hidden');
   await browseServerFolder(null);
 }
@@ -447,7 +449,11 @@ async function browseServerFolder(path) {
   const listEl = document.getElementById('fb-list');
   errEl.classList.add('hidden');
   errEl.textContent = '';
-  listEl.innerHTML = '<div class="muted" style="padding:14px;">読み込み中...</div>';
+  listEl.replaceChildren();
+  const loadingDiv = document.createElement('div');
+  loadingDiv.className = 'muted fb-loading-note';
+  loadingDiv.textContent = '読み込み中...';
+  listEl.appendChild(loadingDiv);
 
   try {
     const qsParams = new URLSearchParams();
@@ -469,6 +475,8 @@ async function browseServerFolder(path) {
     folderBrowserState.selectedIndex = -1;
     folderBrowserState.selectedPath = folderBrowserState.currentPath || null;
     document.getElementById('fb-current-path').textContent = folderBrowserState.currentPath || 'サーバーのドライブ一覧';
+    const directInput = document.getElementById('fb-direct-path-input');
+    if (directInput) directInput.value = folderBrowserState.currentPath || '';
     document.getElementById('fb-btn-up').disabled = !folderBrowserState.currentPath;
     renderFolderBrowserBreadcrumbs(folderBrowserState.currentPath);
     renderFolderBrowserEntries();
@@ -476,6 +484,45 @@ async function browseServerFolder(path) {
   } finally {
     folderBrowserState.loading = false;
   }
+}
+
+/**
+ * [navigateFolderBrowserDirectPath] 直接入力欄のローカルパスまたは UNC パス（\\server\share\folder）へ移動します。
+ * @returns {Promise<void>} 完了時に解決する Promise
+ * @note 先頭のバックスラッシュ '\\' を損なわないよう trim() のみを行い API へ渡します。
+ */
+async function navigateFolderBrowserDirectPath() {
+  const inputEl = document.getElementById('fb-direct-path-input');
+  const raw = inputEl ? inputEl.value.trim() : '';
+  await browseServerFolder(raw || null);
+}
+
+/**
+ * [bindFolderBrowserDirectPathUi] フォルダブラウザーの直接パス移動ボタンと Enter キー操作を addEventListener で登録します。
+ * @returns {void} なし
+ */
+function bindFolderBrowserDirectPathUi() {
+  const goBtn = document.getElementById('fb-btn-go-path');
+  if (goBtn && goBtn.dataset.fbBound !== '1') {
+    goBtn.dataset.fbBound = '1';
+    goBtn.addEventListener('click', () => void navigateFolderBrowserDirectPath());
+  }
+  const inputEl = document.getElementById('fb-direct-path-input');
+  if (inputEl && inputEl.dataset.fbBound !== '1') {
+    inputEl.dataset.fbBound = '1';
+    inputEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        void navigateFolderBrowserDirectPath();
+      }
+    });
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bindFolderBrowserDirectPathUi);
+} else {
+  bindFolderBrowserDirectPathUi();
 }
 
 /**
@@ -534,40 +581,98 @@ function renderFolderBrowserBreadcrumbs(currentPath) {
       }
     }
   }
-  container.innerHTML = crumbs.map((c, idx) => {
-    const sep = idx > 0 ? '<span class="muted">/</span>' : '';
-    return `${sep}<button type="button" class="fb-crumb" onclick="browseServerFolder(${c.path === null ? 'null' : escJsAttr(c.path)})">${esc(c.label)}</button>`;
-  }).join('');
+  container.replaceChildren();
+  crumbs.forEach((c, idx) => {
+    if (idx > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'muted';
+      sep.textContent = '/';
+      container.appendChild(sep);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fb-crumb';
+    btn.textContent = c.label;
+    btn.addEventListener('click', () => void browseServerFolder(c.path));
+    container.appendChild(btn);
+  });
 }
 
 /**
- * [renderFolderBrowserEntries] 取得済みドライブ・サブディレクトリ一覧をリストへ描画します。
+ * [renderFolderBrowserEntries] 取得済みドライブ・登録済み SMB 共有・サブディレクトリ一覧を textContent のみで描画します。
  * @returns {void} なし
  * @note シングルクリックで選択状態更新、ダブルクリックまたは「開く」ボタンで下位階層へ移動します
  */
 function renderFolderBrowserEntries() {
   const listEl = document.getElementById('fb-list');
   const entries = folderBrowserState.entries || [];
+  listEl.replaceChildren();
   if (entries.length === 0) {
     const emptyMsg = folderBrowserState.currentPath
       ? 'サブフォルダがありません(現在のフォルダを追加する場合は「追加」を押してください)'
       : '利用可能なドライブが見つかりませんでした。';
-    listEl.innerHTML = `<div class="muted" style="padding:14px;">${esc(emptyMsg)}</div>`;
+    const emptyDiv = document.createElement('div');
+    emptyDiv.className = 'muted fb-loading-note';
+    emptyDiv.textContent = emptyMsg;
+    listEl.appendChild(emptyDiv);
     return;
   }
-  listEl.innerHTML = entries.map((e, idx) => {
-    const selClass = idx === folderBrowserState.selectedIndex ? ' selected' : '';
-    const icon = e.kind === 'Drive' ? '💾' : '📁';
-    const subText = e.kind === 'Drive' ? `<span class="muted" style="margin-left:8px;">${esc(e.fullPath)}</span>` : '';
-    return `<div class="fb-row${selClass}" onclick="selectFolderBrowserEntry(${idx})" ondblclick="openFolderBrowserEntry(${idx})">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;">
-        <span>${icon}</span>
-        <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.label || e.name)}</strong>
-        ${subText}
-      </div>
-      <button type="button" class="small" style="flex-shrink:0;" onclick="event.stopPropagation(); openFolderBrowserEntry(${idx})">開く ▸</button>
-    </div>`;
-  }).join('');
+  entries.forEach((e, idx) => {
+    const row = document.createElement('div');
+    row.className = idx === folderBrowserState.selectedIndex ? 'fb-row selected' : 'fb-row';
+    row.addEventListener('click', () => selectFolderBrowserEntry(idx));
+    row.addEventListener('dblclick', () => void openFolderBrowserEntry(idx));
+
+    const left = document.createElement('div');
+    left.className = 'fb-row-left';
+
+    const kind = String(e.kind || '');
+    const isNetworkShare = kind === 'NetworkShare';
+    const isDrive = kind === 'Drive';
+    const labelText = e.label || e.name || '';
+    const isNetworkDrive = isDrive && labelText.includes('\\\\');
+
+    const badge = document.createElement('span');
+    if (isNetworkShare) {
+      badge.className = 'fb-kind-badge fb-kind-smb';
+      badge.textContent = 'SMB共有';
+    } else if (isNetworkDrive) {
+      badge.className = 'fb-kind-badge fb-kind-net';
+      badge.textContent = 'ネットワーク';
+    } else if (isDrive) {
+      badge.className = 'fb-kind-badge fb-kind-drive';
+      badge.textContent = 'ドライブ';
+    } else {
+      badge.className = 'fb-kind-badge fb-kind-dir';
+      badge.textContent = 'フォルダ';
+    }
+    left.appendChild(badge);
+
+    const nameEl = document.createElement('strong');
+    nameEl.className = 'fb-row-name';
+    nameEl.textContent = labelText;
+    left.appendChild(nameEl);
+
+    if (isDrive || isNetworkShare) {
+      const subEl = document.createElement('span');
+      subEl.className = 'muted fb-row-subpath';
+      subEl.textContent = e.fullPath || '';
+      left.appendChild(subEl);
+    }
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'small fb-row-open-btn';
+    openBtn.textContent = '開く ▸';
+    openBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      void openFolderBrowserEntry(idx);
+    });
+
+    row.appendChild(left);
+    row.appendChild(openBtn);
+    listEl.appendChild(row);
+  });
 }
 
 /**

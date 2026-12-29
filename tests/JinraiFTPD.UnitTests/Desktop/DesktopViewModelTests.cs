@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI の各 ViewModel の状態遷移・検証ロジックを検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Net;
@@ -5109,6 +5109,210 @@ public sealed class DesktopViewModelTests
         axaml.Should().Contain("OpenAutoReloadModalCommand");
         axaml.Should().Contain("CheckCertificateAutoReloadNowRowCommand");
         axaml.Should().Contain("SaveAutoReloadModalCommand");
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_SMB_001_SmbSharesCrud_BlankPasswordPreserve_TestConnectDisconnect_InlineDelete_And_Rbac]
+    /// Desktop ViewModel の SMB/UNC ネットワーク共有一覧読込・新規登録・編集時パスワード空欄維持・
+    /// 接続テスト・接続／切断・インライン確認削除・RBAC 閲覧専用制御を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SMB_001_SmbSharesCrud_BlankPasswordPreserve_TestConnectDisconnect_InlineDelete_And_Rbac()
+    {
+        var shareId = Guid.NewGuid();
+        string? capturedPostBody = null;
+        string? capturedPutBody = null;
+        string? capturedTestBody = null;
+        bool connectCalled = false;
+        bool disconnectCalled = false;
+        bool deleteCalled = false;
+        var currentShare = new DesktopSmbShare(
+            Id: shareId,
+            DisplayName: "NAS Share",
+            UncPath: @"\\192.168.1.10\share",
+            Username: @"DOMAIN\ftpuser",
+            HasPassword: true,
+            Enabled: true,
+            AutoConnectOnStartup: true,
+            IsConnected: false,
+            LastConnectedAt: null,
+            LastError: null,
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            UpdatedAtUtc: DateTimeOffset.UtcNow,
+            IsPlatformSupported: true);
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/storage/smb-shares" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { currentShare });
+            }
+
+            if (path == "/api/v1/storage/smb-shares/test" && req.Method == HttpMethod.Post)
+            {
+                capturedTestBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopSmbShareActionResponse(true, "接続テストに成功しました。", null, null));
+            }
+
+            if (path == "/api/v1/storage/smb-shares" && req.Method == HttpMethod.Post)
+            {
+                capturedPostBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.Created, currentShare);
+            }
+
+            if (path == $"/api/v1/storage/smb-shares/{shareId:D}" && req.Method == HttpMethod.Put)
+            {
+                capturedPutBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, currentShare);
+            }
+
+            if (path == $"/api/v1/storage/smb-shares/{shareId:D}/connect" && req.Method == HttpMethod.Post)
+            {
+                connectCalled = true;
+                currentShare = currentShare with { IsConnected = true, LastConnectedAt = DateTimeOffset.UtcNow, LastError = null };
+                return JsonResponse(HttpStatusCode.OK, new DesktopSmbShareActionResponse(true, "接続しました。", null, currentShare));
+            }
+
+            if (path == $"/api/v1/storage/smb-shares/{shareId:D}/disconnect" && req.Method == HttpMethod.Post)
+            {
+                disconnectCalled = true;
+                currentShare = currentShare with { IsConnected = false };
+                return JsonResponse(HttpStatusCode.OK, new DesktopSmbShareActionResponse(true, "切断しました。", null, currentShare));
+            }
+
+            if (path == $"/api/v1/storage/smb-shares/{shareId:D}" && req.Method == HttpMethod.Delete)
+            {
+                deleteCalled = true;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+
+        // 1) 非 SuperAdmin は閲覧専用
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.CanEditSmbShares.Should().BeFalse();
+        vm.ShowSmbSharesReadOnlyNotice.Should().BeTrue();
+
+        // 2) SuperAdmin 切替 & 一覧読込
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+        vm.CanEditSmbShares.Should().BeTrue();
+        vm.ShowSmbSharesReadOnlyNotice.Should().BeFalse();
+        await vm.LoadSmbSharesCommand.ExecuteAsync(null);
+        vm.SmbShareRows.Should().ContainSingle();
+        vm.SmbShareRows[0].StatusBadgeText.Should().Be("未接続");
+        vm.SmbShareRows[0].CredentialBadgeText.Should().Be("パスワード登録済み");
+
+        // 3) 接続テスト
+        vm.SmbUncPathInput = @"\\192.168.1.10\share";
+        vm.SmbUsernameInput = @"DOMAIN\ftpuser";
+        vm.SmbPasswordInput = "secret123";
+        await vm.TestSmbShareConnectionCommand.ExecuteAsync(null);
+        capturedTestBody.Should().Contain(@"\\\\192.168.1.10\\share");
+        vm.HasSmbTestResult.Should().BeTrue();
+        vm.SmbTestResultMessage.Should().Contain("接続テストに成功しました");
+
+        // 4) 新規登録
+        vm.SmbDisplayNameInput = "NAS Share";
+        await vm.SaveSmbShareCommand.ExecuteAsync(null);
+        capturedPostBody.Should().Contain("NAS Share").And.Contain("secret123");
+
+        // 5) 編集時にパスワード空欄で既存維持 (password: null, clearPassword: false)
+        vm.EditSmbShareRowCommand.Execute(vm.SmbShareRows[0]);
+        vm.IsSmbEditingMode.Should().BeTrue();
+        vm.SmbPasswordHint.Should().Contain("空欄のまま保存すると既存パスワードを維持します");
+        vm.SmbPasswordInput.Should().BeEmpty();
+        vm.SmbDisplayNameInput = "NAS Share Updated";
+        await vm.SaveSmbShareCommand.ExecuteAsync(null);
+        capturedPutBody.Should().Contain("\"password\":null").And.Contain("\"clearPassword\":false");
+
+        // 6) 接続 / 切断
+        await vm.ConnectSmbShareRowCommand.ExecuteAsync(vm.SmbShareRows[0]);
+        connectCalled.Should().BeTrue();
+        vm.SmbShareRows[0].IsConnected.Should().BeTrue();
+        vm.SmbShareRows[0].StatusBadgeText.Should().Be("接続済み");
+        vm.SmbShareRows[0].ConnectButtonText.Should().Be("再接続");
+
+        await vm.DisconnectSmbShareRowCommand.ExecuteAsync(vm.SmbShareRows[0]);
+        disconnectCalled.Should().BeTrue();
+        vm.SmbShareRows[0].IsConnected.Should().BeFalse();
+
+        // 7) インライン確認付き削除
+        vm.RequestDeleteSmbShareRowCommand.Execute(vm.SmbShareRows[0]);
+        vm.HasPendingDeleteSmbShare.Should().BeTrue();
+        vm.CancelDeleteSmbShareRowCommand.Execute(null);
+        vm.HasPendingDeleteSmbShare.Should().BeFalse();
+
+        vm.RequestDeleteSmbShareRowCommand.Execute(vm.SmbShareRows[0]);
+        await vm.ConfirmDeleteSmbShareRowCommand.ExecuteAsync(null);
+        deleteCalled.Should().BeTrue();
+        vm.HasPendingDeleteSmbShare.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_SMB_002_FolderBrowser_NetworkDrive_SmbShareRoot_And_DirectUncNavigation]
+    /// VFS フォルダブラウザーでのネットワークドライブ（UNC ラベル付き）・登録済み SMB 共有ルート表示と
+    /// UNC パスの先頭 <c>\\</c> を保持した直接遷移を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SMB_002_FolderBrowser_NetworkDrive_SmbShareRoot_And_DirectUncNavigation()
+    {
+        string? lastRequestedPath = null;
+        using var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/v1/system/filesystem/browse" && req.Method == HttpMethod.Get)
+            {
+                var query = System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query);
+                lastRequestedPath = query["path"];
+                if (string.IsNullOrEmpty(lastRequestedPath))
+                {
+                    return JsonResponse(HttpStatusCode.OK, new DesktopFilesystemBrowseResponse(
+                        CurrentPath: null,
+                        ParentPath: null,
+                        Entries:
+                        [
+                            new DesktopFilesystemEntry("C:\\", @"C:\", "Drive", "C:\\ (System)"),
+                            new DesktopFilesystemEntry("Z:\\", @"Z:\", "Drive", @"Z:\ (\\nas01\data)"),
+                            new DesktopFilesystemEntry("NAS Share", @"\\192.168.1.10\share", "NetworkShare", @"NAS Share (\\192.168.1.10\share) [接続済み]"),
+                        ]));
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new DesktopFilesystemBrowseResponse(
+                    CurrentPath: lastRequestedPath,
+                    ParentPath: @"\\192.168.1.10\share",
+                    Entries:
+                    [
+                        new DesktopFilesystemEntry("ftp-root", lastRequestedPath + @"\ftp-root", "Directory", "ftp-root"),
+                    ]));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+
+        await vm.OpenFolderBrowserCommand.ExecuteAsync("VfsEditor");
+        vm.FolderBrowserEntries.Should().HaveCount(3);
+        vm.FolderBrowserEntries[0].IconText.Should().Be("[Drive]");
+        vm.FolderBrowserEntries[1].IconText.Should().Be("[Net]");
+        vm.FolderBrowserEntries[2].IconText.Should().Be("[SMB]");
+        vm.FolderBrowserEntries[2].SecondaryPathText.Should().Be(@"\\192.168.1.10\share");
+
+        // 直接 UNC パス移動（先頭の \\ が維持されること）
+        vm.FolderBrowserDirectPathInput = @"\\192.168.1.10\share\sub";
+        await vm.NavigateFolderBrowserDirectPathCommand.ExecuteAsync(null);
+        lastRequestedPath.Should().Be(@"\\192.168.1.10\share\sub");
+        vm.FolderBrowserCurrentPath.Should().Be(@"\\192.168.1.10\share\sub");
+        vm.FolderBrowserSelectedPath.Should().Be(@"\\192.168.1.10\share\sub");
+
+        // 確定すると先頭 \\ を保ったまま物理パスへ追加されること
+        vm.ConfirmFolderBrowserCommand.Execute(null);
+        vm.VfsPhysicalPathsText.Should().Be(@"\\192.168.1.10\share\sub");
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>

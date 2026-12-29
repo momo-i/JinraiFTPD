@@ -3,7 +3,7 @@
 // 機能概要   : サーバー側フォルダ参照モーダルの状態管理・階層移動・パンくず構築ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -45,6 +45,9 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     private bool _isFolderBrowserOpen;
+
+    [ObservableProperty]
+    private string _folderBrowserDirectPathInput = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAutoBackupFolderBrowserTarget))]
@@ -169,6 +172,7 @@ public sealed partial class MainWindowViewModel
         FolderBrowserTargetKey = string.IsNullOrWhiteSpace(targetKey) ? "VfsEditor" : targetKey.Trim();
         FolderBrowserCurrentPath = null;
         FolderBrowserParentPath = null;
+        FolderBrowserDirectPathInput = string.Empty;
         FolderBrowserSelectedEntry = null;
         FolderBrowserSelectedPath = null;
         FolderBrowserErrorMessage = null;
@@ -204,17 +208,30 @@ public sealed partial class MainWindowViewModel
 
             FolderBrowserCurrentPath = string.IsNullOrWhiteSpace(resp.CurrentPath) ? null : resp.CurrentPath;
             FolderBrowserParentPath = string.IsNullOrWhiteSpace(resp.ParentPath) ? null : resp.ParentPath;
+            FolderBrowserDirectPathInput = FolderBrowserCurrentPath ?? string.Empty;
             FolderBrowserEntries.Clear();
             foreach (DesktopFilesystemEntry entry in resp.Entries)
             {
+                string label = string.IsNullOrWhiteSpace(entry.Label) ? entry.Name : entry.Label;
+                bool isNetworkShare = string.Equals(entry.Kind, "NetworkShare", StringComparison.OrdinalIgnoreCase);
                 bool isDrive = string.Equals(entry.Kind, "Drive", StringComparison.OrdinalIgnoreCase);
+                bool isNetworkDrive = isDrive && label.Contains(@"\\", StringComparison.Ordinal);
+                string iconText = isNetworkShare
+                    ? "[SMB]"
+                    : isNetworkDrive
+                        ? "[Net]"
+                        : isDrive
+                            ? "[Drive]"
+                            : "[Dir]";
+                string secondaryPath = (isDrive || isNetworkShare) ? entry.FullPath : string.Empty;
+
                 FolderBrowserEntries.Add(new FolderBrowserEntryItem(
                     Name: entry.Name,
                     FullPath: entry.FullPath,
                     Kind: entry.Kind,
-                    Label: string.IsNullOrWhiteSpace(entry.Label) ? entry.Name : entry.Label,
-                    IconText: isDrive ? "[Drive]" : "[Dir]",
-                    SecondaryPathText: isDrive ? entry.FullPath : string.Empty));
+                    Label: label,
+                    IconText: iconText,
+                    SecondaryPathText: secondaryPath));
             }
 
             IsFolderBrowserEmpty = FolderBrowserEntries.Count == 0;
@@ -227,6 +244,21 @@ public sealed partial class MainWindowViewModel
             FolderBrowserIsLoading = false;
         }
     });
+
+    /// <summary>
+    /// [NavigateFolderBrowserDirectPathAsync] 直接入力欄のローカルパスまたは UNC パス（\\server\share\folder）へ移動します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：先頭のバックスラッシュ <c>\\</c> を保持するため <see cref="string.Trim()"/> のみを行い、空欄の場合はルート一覧へ戻ります。
+    /// </remarks>
+    [RelayCommand]
+    public Task NavigateFolderBrowserDirectPathAsync(CancellationToken ct = default)
+    {
+        string raw = (FolderBrowserDirectPathInput ?? string.Empty).Trim();
+        return LoadFolderBrowserPathAsync(string.IsNullOrEmpty(raw) ? null : raw, ct);
+    }
 
     /// <summary>
     /// [NavigateFolderBrowserUpAsync] 1 つ上の親フォルダ（ドライブ直下時はドライブ一覧）へ移動します。

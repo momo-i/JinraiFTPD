@@ -358,3 +358,61 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .cert-autoreload-modal-target { font-size: 13px; overflow-wrap: anywhere; }
 .cert-autoreload-modal-error { padding: 8px 12px; font-size: 12px; }
 
+/* SCR-032: ネットワーク共有 (SMB / UNC) */
+.smb-header-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.smb-card-title { margin: 0; }
+.smb-guide-box { margin-bottom: 10px; padding: 10px 12px; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 6px; background: rgba(14, 116, 144, 0.14); color: #bae6fd; font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.smb-info-box { margin-bottom: 10px; padding: 8px 12px; border: 1px solid #f59e0b; border-radius: 6px; background: rgba(120, 53, 15, 0.28); color: #fde68a; font-size: 12.5px; line-height: 1.5; }
+.smb-readonly-box { margin-bottom: 10px; padding: 8px 12px; border: 1px solid #64748b; border-radius: 6px; background: rgba(30, 41, 59, 0.65); color: #cbd5e1; font-size: 12.5px; }
+.smb-feedback-box { margin-bottom: 10px; padding: 8px 12px; border: 1px solid #22c55e; border-radius: 6px; background: rgba(6, 78, 59, 0.28); color: #86efac; font-size: 13px; overflow-wrap: anywhere; }
+.smb-error-box { margin-bottom: 10px; padding: 8px 12px; font-size: 12.5px; overflow-wrap: anywhere; }
+.smb-form-panel { padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: rgba(15, 23, 42, 0.45); margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.smb-form-title { margin: 0; font-size: 14px; color: #7dd3fc; }
+.smb-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.smb-form-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0; }
+.smb-input { width: 100%; box-sizing: border-box; margin: 0; }
+.smb-mono { font-family: ui-monospace, Consolas, monospace; }
+.smb-field-hint { font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.smb-clear-wrap { margin-top: 2px; }
+.smb-form-checks { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
+.smb-check-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.smb-test-result { padding: 8px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.smb-test-ok { border: 1px solid #22c55e; background: rgba(6, 78, 59, 0.28); color: #86efac; }
+.smb-test-ng { border: 1px solid #ef4444; background: rgba(127, 29, 29, 0.28); color: #fecaca; }
+.smb-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.smb-form-actions button { margin: 0; }
+.smb-delete-confirm { margin-bottom: 12px; padding: 10px 12px; }
+.smb-delete-confirm-msg { margin: 0 0 8px 0; font-size: 13px; color: #fecaca; overflow-wrap: anywhere; }
+.smb-list-title { margin: 4px 0 6px 0; font-size: 14px; color: #e2e8f0; }
+.smb-cell-wrap { overflow-wrap: anywhere; }
+.smb-unc-code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.smb-cred-badge { display: inline-block; margin-top: 3px; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; }
+.smb-cred-set { background: rgba(6, 78, 59, 0.55); border: 1px solid #10b981; color: #86efac; }
+.smb-cred-none { background: rgba(30, 41, 59, 0.8); border: 1px solid #475569; color: #94a3b8; }
+.smb-status-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid transparent; white-space: nowrap; }
+.smb-status-ok { background: rgba(6, 78, 59, 0.55); border-color: #10b981; color: #a7f3d0; }
+.smb-status-off { background: rgba(30, 41, 59, 0.8); border-color: #475569; color: #cbd5e1; }
+.smb-status-err { background: rgba(127, 29, 29, 0.55); border-color: #ef4444; color: #fecaca; }
+.smb-last-time { font-size: 11.5px; color: #cbd5e1; overflow-wrap: anywhere; }
+.smb-last-error { margin-top: 3px; font-size: 11px; color: #fecaca; overflow-wrap: anywhere; }
+.smb-flag-line { font-size: 11.5px; color: #cbd5e1; white-space: nowrap; }
+.smb-row-ops { display: flex; flex-wrap: wrap; gap: 4px; }
+.smb-op-btn { margin: 0; }
+
+/* SCR-030 & フォルダブラウザー: UNC / SMB 統合 */
+.vfs-unc-hint { margin-top: 4px; font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.fb-direct-path-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.fb-direct-path-input { flex: 1 1 auto; min-width: 0; margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.fb-btn-go-path { flex-shrink: 0; margin: 0; padding: 5px 12px; }
+.fb-unc-hint { font-size: 11.5px; line-height: 1.4; margin-bottom: 8px; overflow-wrap: anywhere; }
+.fb-loading-note { padding: 14px; }
+.fb-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; flex: 1 1 auto; }
+.fb-row-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-row-subpath { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-row-open-btn { flex-shrink: 0; margin: 0; }
+.fb-kind-badge { flex-shrink: 0; display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700; border: 1px solid transparent; }
+.fb-kind-smb { background: rgba(14, 116, 144, 0.35); border-color: #38bdf8; color: #bae6fd; }
+.fb-kind-net { background: rgba(30, 58, 138, 0.45); border-color: #60a5fa; color: #dbeafe; }
+.fb-kind-drive { background: rgba(51, 65, 85, 0.65); border-color: #64748b; color: #e2e8f0; }
+.fb-kind-dir { background: rgba(6, 78, 59, 0.45); border-color: #10b981; color: #a7f3d0; }
+

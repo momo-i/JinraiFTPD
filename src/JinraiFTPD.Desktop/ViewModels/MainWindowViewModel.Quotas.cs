@@ -3,7 +3,7 @@
 // 機能概要   : ストレージ Quota 管理および一時ファイルガベージコレクションロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -177,6 +177,7 @@ public sealed partial class MainWindowViewModel
         RebuildQuotaPrincipalOptions(prevPrincipalId);
         RebuildQuotaRows();
         _ = LoadRetentionDataAsync(ct);
+        _ = LoadSmbSharesAsync(ct);
         OperationFeedback = $"クォータ設定を {QuotaRows.Count} 件読み込みました。";
     });
 

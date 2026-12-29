@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Diagnostics;
@@ -495,7 +495,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/cluster.js",
                 "js/log-viewer.js",
                 "js/holiday-calendar.js",
-                "js/certificates-auto-reload.js");
+                "js/certificates-auto-reload.js",
+                "js/smb-shares.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -2991,6 +2992,119 @@ public sealed class WebUiScriptSyntaxTests
         int modalEnd = html.IndexOf("<script", modalIdx, StringComparison.Ordinal);
         string modalMarkup = html[modalIdx..modalEnd];
         modalMarkup.Should().NotContain("style=").And.NotContain("onclick=");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_SMB_001_SmbSharesAndUncFolderBrowserUiAndAxamlBindings]
+    /// ストレージ管理の SMB/UNC ネットワーク共有 UI（<c>js/smb-shares.js</c>）、VFS フォルダブラウザーの
+    /// ネットワークドライブ／SMB 共有ルート・直接 UNC 遷移、SCR-041 ヒント連携、ゼロインライン／XSS 安全規約、
+    /// および Desktop AXAML バインディング整合性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SMB_001_SmbSharesAndUncFolderBrowserUiAndAxamlBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string smbJs = File.ReadAllText(Path.Combine(webRoot, "js", "smb-shares.js"), Encoding.UTF8);
+        string vfsJs = File.ReadAllText(Path.Combine(webRoot, "js", "vfs.js"), Encoding.UTF8);
+        string quotasJs = File.ReadAllText(Path.Combine(webRoot, "js", "vfs-acl-quotas.js"), Encoding.UTF8);
+
+        ValidateJavaScript(smbJs, 1).Should().BeEmpty("js/smb-shares.js に JS 構文エラーが存在してはいけません");
+        if (TryRunNodeSyntaxCheck(smbJs, out string? nodeErr))
+        {
+            nodeErr.Should().BeNullOrWhiteSpace($"js/smb-shares.js の node --check で構文エラーが検出されてはいけません: {nodeErr}");
+        }
+
+        // ゼロインライン・XSS 安全規約
+        smbJs.Should().NotContain(".innerHTML");
+        smbJs.Should().NotContain("window.confirm");
+        smbJs.Should().Contain("document.createElement");
+        smbJs.Should().Contain("textContent");
+        smbJs.Should().Contain("addEventListener");
+        smbJs.Should().Contain("/api/v1/storage/smb-shares");
+        smbJs.Should().Contain("/api/v1/storage/smb-shares/test");
+        smbJs.Should().Contain("/connect");
+        smbJs.Should().Contain("/disconnect");
+        smbJs.Should().Contain("空欄のまま保存すると既存パスワードを維持します");
+        quotasJs.Should().Contain("loadSmbShares");
+
+        // 新規 SMB カードのマークアップにインライン style / onclick がないこと
+        int cardStart = indexHtml.IndexOf("id=\"smb-shares-card\"", StringComparison.Ordinal);
+        cardStart.Should().BeGreaterThan(0);
+        int cardEnd = indexHtml.IndexOf("<div class=\"card\">", cardStart, StringComparison.Ordinal);
+        cardEnd.Should().BeGreaterThan(cardStart);
+        string smbMarkup = indexHtml[cardStart..cardEnd];
+        Regex.IsMatch(smbMarkup, @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("smb-shares-card にはインライン onclick / style を記述してはいけません");
+
+        string[] requiredSmbIds =
+        [
+            "btn-smb-refresh",
+            "smb-readonly-notice",
+            "smb-feedback-box",
+            "smb-error-box",
+            "smb-display-name",
+            "smb-unc-path",
+            "smb-username",
+            "smb-password",
+            "smb-clear-password",
+            "smb-enabled",
+            "smb-auto-connect",
+            "smb-connect-now",
+            "smb-test-result",
+            "btn-smb-test",
+            "btn-smb-save",
+            "btn-smb-cancel-edit",
+            "smb-delete-confirm-box",
+            "btn-smb-confirm-delete",
+            "btn-smb-cancel-delete",
+            "smb-shares-tbody",
+        ];
+        foreach (string id in requiredSmbIds)
+        {
+            indexHtml.Should().Contain($"id=\"{id}\"");
+        }
+
+        // VFS フォルダブラウザーの UNC 直接入力 & SMB 共有ルート対応
+        indexHtml.Should().Contain("id=\"fb-direct-path-input\"");
+        indexHtml.Should().Contain("id=\"fb-btn-go-path\"");
+        indexHtml.Should().Contain("ネットワーク共有 (SMB / UNC)");
+        vfsJs.Should().Contain("NetworkShare");
+        vfsJs.Should().Contain("navigateFolderBrowserDirectPath");
+        vfsJs.Should().Contain("SMB共有");
+        vfsJs.Should().Contain("ネットワーク");
+        vfsJs.Should().NotContain("container.innerHTML");
+        vfsJs.Should().NotContain("listEl.innerHTML");
+
+        // SCR-041 ヒント連携
+        indexHtml.Should().Contain("認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。");
+
+        // Desktop AXAML バインディング & XML 整形式検証
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        string[] requiredAxamlTokens =
+        [
+            "ネットワーク共有 (SMB / UNC)",
+            "LoadSmbSharesCommand",
+            "TestSmbShareConnectionCommand",
+            "SaveSmbShareCommand",
+            "ConnectSmbShareRowCommand",
+            "DisconnectSmbShareRowCommand",
+            "EditSmbShareRowCommand",
+            "RequestDeleteSmbShareRowCommand",
+            "ConfirmDeleteSmbShareRowCommand",
+            "FolderBrowserDirectPathInput",
+            "NavigateFolderBrowserDirectPathCommand",
+            "ShowSmbSharesReadOnlyNotice",
+            "IsSmbPasswordInputEnabled",
+        ];
+        foreach (string token in requiredAxamlTokens)
+        {
+            axaml.Should().Contain(token);
+        }
+
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
     }
 
     private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);

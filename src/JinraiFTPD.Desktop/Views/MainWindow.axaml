@@ -1586,7 +1586,7 @@
                 <StackPanel Spacing="6" IsVisible="{Binding IsVfsProviderLocal}">
                   <TextBlock Text="物理的なパス(; 区切りで複数指定可):" />
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                    <TextBox Grid.Column="0" Watermark="例: D:\document;E:\document;G:\wordfile\docs" Text="{Binding VfsPhysicalPathsText}" />
+                    <TextBox Grid.Column="0" Watermark="例: D:\document;\\192.168.1.10\share\ftp" Text="{Binding VfsPhysicalPathsText}" />
                     <Button Grid.Column="1"
                             Content="＋"
                             Padding="10,4"
@@ -1596,6 +1596,10 @@
                             CommandParameter="VfsEditor"
                             IsEnabled="{Binding CanAdminister}" />
                   </Grid>
+                  <TextBlock Text="UNC パス (\\server\share\folder) を直接指定できます。Windows サービス稼働時等でネットワークドライブが表示されない場合は、「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で共有と資格情報を登録してください。"
+                             Foreground="#94A3B8"
+                             FontSize="11"
+                             TextWrapping="Wrap" />
                 </StackPanel>
                 <Border BorderBrush="#334155"
                         BorderThickness="1"
@@ -1728,16 +1732,22 @@
                              FontSize="12"
                              IsVisible="{Binding ShowMountWizardS3Hint}" />
                 </StackPanel>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding IsMountWizardProviderLocal}">
-                  <TextBox Grid.Column="0" Watermark="物理的なパス (例: D:\document;E:\document;G:\wordfile\docs)" Text="{Binding MountWizardPhysicalPaths}" />
-                  <Button Grid.Column="1"
-                          Content="＋"
-                          Padding="10,4"
-                          FontWeight="Bold"
-                          ToolTip.Tip="サーバー上のフォルダを参照して追加"
-                          Command="{Binding OpenFolderBrowserCommand}"
-                          CommandParameter="MountWizard" />
-                </Grid>
+                <StackPanel Spacing="4" IsVisible="{Binding IsMountWizardProviderLocal}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox Grid.Column="0" Watermark="物理的なパス (例: D:\document;\\192.168.1.10\share\ftp)" Text="{Binding MountWizardPhysicalPaths}" />
+                    <Button Grid.Column="1"
+                            Content="＋"
+                            Padding="10,4"
+                            FontWeight="Bold"
+                            ToolTip.Tip="サーバー上のフォルダを参照して追加"
+                            Command="{Binding OpenFolderBrowserCommand}"
+                            CommandParameter="MountWizard" />
+                  </Grid>
+                  <TextBlock Text="UNC パス (\\server\share\folder) も直接入力できます。Windows サービス稼働時は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で認証付き共有を事前登録してください。"
+                             Foreground="#94A3B8"
+                             FontSize="11"
+                             TextWrapping="Wrap" />
+                </StackPanel>
                 <StackPanel Spacing="6" IsVisible="{Binding IsMountWizardProviderS3}">
                   <TextBox Watermark="Bucket (必須・例: my-ftp-bucket)" Text="{Binding MountWizardS3Bucket}" />
                   <TextBox Watermark="Prefix (任意・例: ftp/team-a)" Text="{Binding MountWizardS3Prefix}" />
@@ -1993,6 +2003,161 @@
                     </ItemsControl>
                   </ScrollViewer>
                   <TextBlock Grid.Row="2" Text="設定されているクォータはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsQuotasEmpty}" />
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- 中段カード: ネットワーク共有 (SMB / UNC) -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="ネットワーク共有 (SMB / UNC)" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="一覧更新" Command="{Binding LoadSmbSharesCommand}" IsEnabled="{Binding !IsSmbShareBusy}" />
+              </Grid>
+
+              <Border Background="#0C2434" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <TextBlock Text="Windows サービス (SYSTEM / Session 0) 稼働時は、ログオンユーザーがマウントしたネットワークドライブ (Z:\ 等) を参照できません。ここで UNC パス (\\server\share) と資格情報を登録して接続しておくと、VFS マウントおよび TLS 証明書の自動更新ファイル監視の双方からそのまま参照できます。"
+                           Foreground="#BAE6FD" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#3B2506" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding IsSmbPlatformUnsupported}">
+                <TextBlock Text="現在の OS 環境では SMB/UNC 資格情報接続機能は非対応です。Windows サーバー環境でご利用ください。"
+                           Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#1E293B" BorderBrush="#64748B" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding ShowSmbSharesReadOnlyNotice}">
+                <TextBlock Text="現在のロールでは閲覧専用です。ネットワーク共有の登録・編集・削除・接続テスト・接続／切断は最高管理者のみ実行できます。"
+                           Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#062E24" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSmbFeedback}">
+                <TextBlock Text="{Binding SmbFeedbackMessage}" Foreground="#86EFAC" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#3B1114" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSmbError}">
+                <TextBlock Text="{Binding SmbErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <!-- 追加 / 編集フォーム -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding SmbFormTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="#7DD3FC" />
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                    <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="表示名 *" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Watermark="例: ファイルサーバー共有" Text="{Binding SmbDisplayNameInput}" IsEnabled="{Binding CanEditSmbShares}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="UNC パス *" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox FontFamily="Consolas" Watermark="例: \\192.168.1.10\share" Text="{Binding SmbUncPathInput}" IsEnabled="{Binding CanEditSmbShares}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="ユーザー名 (任意)" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Watermark="例: DOMAIN\user または user" Text="{Binding SmbUsernameInput}" IsEnabled="{Binding CanEditSmbShares}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="パスワード (任意)" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox PasswordChar="*" Watermark="認証が必要な場合のみ入力" Text="{Binding SmbPasswordInput}" IsEnabled="{Binding IsSmbPasswordInputEnabled}" />
+                      <TextBlock Text="{Binding SmbPasswordHint}" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                  <CheckBox Content="保存済みパスワードを削除する" IsChecked="{Binding SmbClearPassword}" IsVisible="{Binding ShowSmbClearPasswordOption}" IsEnabled="{Binding CanEditSmbShares}" />
+                  <WrapPanel Orientation="Horizontal">
+                    <CheckBox Content="有効にする" IsChecked="{Binding SmbEnabledInput}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
+                    <CheckBox Content="起動時に自動接続する" IsChecked="{Binding SmbAutoConnectInput}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
+                    <CheckBox Content="保存と同時に接続を試行する" IsChecked="{Binding SmbConnectNowInput}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
+                  </WrapPanel>
+                  <Border Background="{Binding SmbTestResultBackground}" BorderBrush="{Binding SmbTestResultBorder}" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSmbTestResult}">
+                    <TextBlock Text="{Binding SmbTestResultMessage}" Foreground="{Binding SmbTestResultForeground}" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="接続テスト" Command="{Binding TestSmbShareConnectionCommand}" IsEnabled="{Binding CanEditSmbShares}" />
+                    <Button Content="{Binding SmbSaveButtonText}" Classes="accent" Command="{Binding SaveSmbShareCommand}" IsEnabled="{Binding CanEditSmbShares}" />
+                    <Button Content="編集キャンセル" Command="{Binding CancelEditSmbShareCommand}" IsVisible="{Binding IsSmbEditingMode}" IsEnabled="{Binding CanEditSmbShares}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- インライン削除確認 -->
+              <Border Background="#3B1114" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding HasPendingDeleteSmbShare}">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding PendingDeleteSmbSharePrompt}" Foreground="#FECACA" FontSize="12.5" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="削除を実行" Background="#991B1B" Foreground="#FFFFFF" Command="{Binding ConfirmDeleteSmbShareRowCommand}" IsEnabled="{Binding CanEditSmbShares}" />
+                    <Button Content="キャンセル" Command="{Binding CancelDeleteSmbShareRowCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- 登録済み共有一覧 -->
+              <TextBlock Text="登録済みネットワーク共有一覧" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <Grid RowDefinitions="Auto,*,Auto">
+                  <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,8">
+                    <Grid ColumnDefinitions="1.1*,1.4*,1.1*,85,1.4*,1.1*,210" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="表示名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="UNC パス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="ユーザー名 / 資格情報" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="接続状態" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="4" Text="最終接続日時 / エラー" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="5" Text="設定" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="6" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                  </Border>
+                  <ScrollViewer Grid.Row="1" MaxHeight="260" VerticalScrollBarVisibility="Auto" Padding="4">
+                    <ItemsControl ItemsSource="{Binding SmbShareRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopSmbShareRow">
+                          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                            <Grid ColumnDefinitions="1.1*,1.4*,1.1*,85,1.4*,1.1*,210" ColumnSpacing="8">
+                              <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <TextBlock Grid.Column="1" Text="{Binding UncPath}" FontFamily="Consolas" FontSize="11.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding UsernameDisplay}" FontSize="11.5" TextWrapping="Wrap" />
+                                <Border Background="{Binding CredentialBadgeBackground}" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left">
+                                  <TextBlock Text="{Binding CredentialBadgeText}" Foreground="{Binding CredentialBadgeForeground}" FontSize="10" FontWeight="SemiBold" />
+                                </Border>
+                              </StackPanel>
+                              <Border Grid.Column="3" Background="{Binding StatusBadgeBackground}" BorderBrush="{Binding StatusBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding StatusBadgeText}" Foreground="{Binding StatusBadgeForeground}" FontSize="10.5" FontWeight="Bold" />
+                              </Border>
+                              <StackPanel Grid.Column="4" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding LastConnectedAtDisplay}" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding LastErrorDisplay}" FontSize="10.5" Foreground="#FECACA" TextWrapping="Wrap" IsVisible="{Binding HasLastError}" />
+                              </StackPanel>
+                              <TextBlock Grid.Column="5" Text="{Binding FlagsDisplay}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <WrapPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="{Binding ConnectButtonText}" Padding="6,2" Margin="0,0,4,4" FontSize="11"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ConnectSmbShareRowCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditSmbShares}" />
+                                <Button Content="切断" Padding="6,2" Margin="0,0,4,4" FontSize="11"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DisconnectSmbShareRowCommand}"
+                                        CommandParameter="{Binding}">
+                                  <Button.IsEnabled>
+                                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                      <Binding Path="IsConnected" />
+                                      <Binding Path="$parent[Window].((vm:MainWindowViewModel)DataContext).CanEditSmbShares" />
+                                    </MultiBinding>
+                                  </Button.IsEnabled>
+                                </Button>
+                                <Button Content="編集" Padding="6,2" Margin="0,0,4,4" FontSize="11"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).EditSmbShareRowCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditSmbShares}" />
+                                <Button Content="削除" Background="#991B1B" Foreground="#FFFFFF" Padding="6,2" Margin="0,0,4,4" FontSize="11"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteSmbShareRowCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditSmbShares}" />
+                              </WrapPanel>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                  <TextBlock Grid.Row="2" Text="登録されているネットワーク共有はありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsSmbSharesEmpty}" />
                 </Grid>
               </Border>
             </StackPanel>
@@ -4286,7 +4451,7 @@
                           <TextBox Watermark="\\server\share\fullchain.pem" Text="{Binding ManualCertSourceCertPath}" />
                           <TextBlock Text="監視する秘密鍵ファイルパス (PEM):" FontSize="11.5" Foreground="#CBD5E1" />
                           <TextBox Watermark="\\server\share\privkey.pem" Text="{Binding ManualCertSourceKeyPath}" />
-                          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+                          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
                         </StackPanel>
                       </StackPanel>
                     </Border>
@@ -7374,7 +7539,7 @@
             BorderThickness="1"
             CornerRadius="8"
             Padding="16">
-      <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="10">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="10">
         <!-- Header -->
         <DockPanel Grid.Row="0">
           <TextBlock DockPanel.Dock="Left" Text="フォルダの参照" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
@@ -7389,8 +7554,23 @@
           <TextBlock Text="{Binding FolderBrowserCurrentPathDisplay}" Foreground="#7DD3FC" FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
         </StackPanel>
 
+        <!-- Direct UNC / Path Input & Hint -->
+        <StackPanel Grid.Row="2" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox Grid.Column="0"
+                     FontFamily="Consolas"
+                     Watermark="パス / UNC パスを直接入力 (例: \\192.168.1.10\share\folder)"
+                     Text="{Binding FolderBrowserDirectPathInput}" />
+            <Button Grid.Column="1" Content="移動" Command="{Binding NavigateFolderBrowserDirectPathCommand}" />
+          </Grid>
+          <TextBlock Text="※ Windows サービス稼働時等で期待するネットワークドライブが表示されない場合は、「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」から共有を登録して UNC パスを指定してください。"
+                     Foreground="#94A3B8"
+                     FontSize="11"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+
         <!-- Breadcrumbs -->
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
           <ItemsControl ItemsSource="{Binding FolderBrowserBreadcrumbs}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -7410,7 +7590,7 @@
         </ScrollViewer>
 
         <!-- Error Banner -->
-        <Border Grid.Row="3"
+        <Border Grid.Row="4"
                 Background="#450A0A"
                 BorderBrush="#EF4444"
                 BorderThickness="1"
@@ -7421,7 +7601,7 @@
         </Border>
 
         <!-- Drive / Folder List -->
-        <Border Grid.Row="4" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
+        <Border Grid.Row="5" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0F172A">
           <Grid>
             <ListBox ItemsSource="{Binding FolderBrowserEntries}"
                      SelectedItem="{Binding FolderBrowserSelectedEntry}"
@@ -7458,7 +7638,7 @@
         </Border>
 
         <!-- Selected Path Display -->
-        <Border Grid.Row="5" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10,6">
+        <Border Grid.Row="6" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10,6">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <TextBlock Text="選択中のパス:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
             <TextBlock Text="{Binding FolderBrowserSelectedPathDisplay}" Foreground="#86EFAC" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520" />
@@ -7466,7 +7646,7 @@
         </Border>
 
         <!-- Footer -->
-        <StackPanel Grid.Row="6" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <StackPanel Grid.Row="7" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
           <Button Content="キャンセル" Command="{Binding CancelFolderBrowserCommand}" />
           <Button Content="追加" Command="{Binding ConfirmFolderBrowserCommand}" IsEnabled="{Binding CanConfirmFolderBrowser}" />
         </StackPanel>
@@ -7526,7 +7706,7 @@
           <TextBox Watermark="\\server\share\fullchain.pem" Text="{Binding AutoReloadEditCertPath}" />
           <TextBlock Text="監視する秘密鍵ファイルパス (PEM):" FontSize="12" Foreground="#CBD5E1" />
           <TextBox Watermark="\\server\share\privkey.pem" Text="{Binding AutoReloadEditKeyPath}" />
-          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
           <Button Content="キャンセル" Command="{Binding CancelAutoReloadModalCommand}" />
