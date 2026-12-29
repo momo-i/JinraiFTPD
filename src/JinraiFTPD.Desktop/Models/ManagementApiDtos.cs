@@ -157,7 +157,8 @@ public sealed record DesktopAccessTimeWindow(
 public sealed record DesktopAccessTimeSchedule(
     bool Enabled,
     string TimeZoneId,
-    IReadOnlyList<DesktopAccessTimeWindow> Rules);
+    IReadOnlyList<DesktopAccessTimeWindow> Rules,
+    string HolidayPolicy = "Normal");
 
 /// <summary>
 /// FTP グループ更新 API (PUT /api/v1/groups/{id}) のリクエストを表す Desktop 用 DTO です。

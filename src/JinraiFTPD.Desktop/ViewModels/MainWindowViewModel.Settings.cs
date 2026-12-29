@@ -620,6 +620,7 @@ public sealed partial class MainWindowViewModel
             ApplyAccessControlSettingsToUi(d);
             ApplyShareLinkSettingsToUi(d);
             await LoadSshHostKeysInternalAsync(ct);
+            await LoadHolidayCalendarInternalAsync(ct);
             _ = LoadIpBlocksAsync(ct);
 
             SessionTimeoutOption? matchedTimeout = SessionTimeoutOptions.FirstOrDefault(o => o.Seconds == d.AdminSessionTimeoutSeconds);

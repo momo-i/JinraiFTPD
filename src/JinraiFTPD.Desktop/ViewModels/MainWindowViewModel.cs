@@ -200,6 +200,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowShareLinksReadOnlyNotice))]
     [NotifyPropertyChangedFor(nameof(CanManageCluster))]
     [NotifyPropertyChangedFor(nameof(ShowClusterReadOnlyNotice))]
+    [NotifyPropertyChangedFor(nameof(IsHolidayCalendarReadOnly))]
+    [NotifyPropertyChangedFor(nameof(CanEditHolidayCalendar))]
+    [NotifyPropertyChangedFor(nameof(CanClearHolidayCsv))]
     private string _currentRole = "Guest";
 
     [ObservableProperty]

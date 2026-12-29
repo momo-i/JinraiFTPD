@@ -3,7 +3,7 @@
  * @description IPv4/IPv6 CIDR アクセスルール・接続許可時間帯の共通エディター、グループ詳細編集モーダル、有効期限アラート UI
  * @author momo-i
  * @created 2026-12-27
- * @updated 2026-12-27
+ * @updated 2026-12-29
  */
 
 const AC_MAX_IP_RULES = 256;
@@ -21,6 +21,23 @@ const AC_START_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const AC_END_TIME_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 const AC_IPV4_CIDR_RE = /^(\d{1,3}\.){3}\d{1,3}(\/([0-9]|[12]\d|3[0-2]))?$/;
 const AC_IPV6_CIDR_RE = /^[0-9a-fA-F:]+(\/([0-9]|[1-9]\d|1[01]\d|12[0-8]))?$/;
+const AC_HOLIDAY_POLICIES = [
+  { val: 'Normal', label: '通常曜日として扱う (既定)' },
+  { val: 'DenyAllDay', label: '祝日は終日接続を拒否する' },
+  { val: 'TreatAsSunday', label: '祝日を日曜日と同じ時間帯で扱う' },
+  { val: 'AllowAllDay', label: '祝日は終日接続を許可する' }
+];
+
+/**
+ * [acNormalizeHolidayPolicy] API 応答の HolidayPolicy 値を既知の列挙文字列へ正規化します。
+ * @param {string|null|undefined} raw - 入力文字列
+ * @returns {string} 正規化済み HolidayPolicy 値 (既定は 'Normal')
+ */
+function acNormalizeHolidayPolicy(raw) {
+  const s = String(raw || '').trim();
+  const matched = AC_HOLIDAY_POLICIES.find(p => p.val === s);
+  return matched ? matched.val : 'Normal';
+}
 
 const acEditors = {
   userIp: null,
@@ -106,7 +123,7 @@ function acNormalizeIpRules(rules) {
 /**
  * [acNormalizeSchedule] API 応答の接続許可時間帯オブジェクトを内部表現へ正規化します。
  * @param {object|null|undefined} schedule - 入力スケジュールオブジェクト
- * @returns {{enabled: boolean, timeZoneId: string, rules: Array<{daysOfWeek: number[], startTime: string, endTime: string}>}} 正規化済みオブジェクト
+ * @returns {{enabled: boolean, timeZoneId: string, rules: Array<{daysOfWeek: number[], startTime: string, endTime: string}>, holidayPolicy: string}} 正規化済みオブジェクト
  */
 function acNormalizeSchedule(schedule) {
   const s = schedule && typeof schedule === 'object' ? schedule : {};
@@ -124,7 +141,8 @@ function acNormalizeSchedule(schedule) {
   return {
     enabled: !!s.enabled,
     timeZoneId: String(s.timeZoneId || '').trim(),
-    rules
+    rules,
+    holidayPolicy: acNormalizeHolidayPolicy(s.holidayPolicy)
   };
 }
 
@@ -302,13 +320,13 @@ function createIpRuleEditor(containerId, options = {}) {
  */
 function createScheduleEditor(containerId, options = {}) {
   const container = document.getElementById(containerId);
-  let state = { enabled: false, timeZoneId: '', rules: [] };
+  let state = { enabled: false, timeZoneId: '', rules: [], holidayPolicy: 'Normal' };
   let readOnly = false;
 
   if (!container) {
     return {
       setSchedule(next) { state = acNormalizeSchedule(next); },
-      getSchedule() { return { enabled: state.enabled, timeZoneId: state.timeZoneId, rules: state.rules.map(r => ({ daysOfWeek: [...r.daysOfWeek], startTime: r.startTime, endTime: r.endTime })) }; },
+      getSchedule() { return { enabled: state.enabled, timeZoneId: state.timeZoneId, holidayPolicy: state.holidayPolicy, rules: state.rules.map(r => ({ daysOfWeek: [...r.daysOfWeek], startTime: r.startTime, endTime: r.endTime })) }; },
       setReadOnly(ro) { readOnly = !!ro; }
     };
   }
@@ -338,6 +356,20 @@ function createScheduleEditor(containerId, options = {}) {
   tzRow.appendChild(tzLabel);
   tzRow.appendChild(acEl('span', 'muted ac-editor-hint', '空欄時はサーバーのローカル時刻を使用します。'));
   body.appendChild(tzRow);
+
+  const holidayRow = acEl('div', 'ac-schedule-holiday-row');
+  const holidayLabel = acEl('label', 'ac-field-label', '祝日の扱い: ');
+  const holidaySelect = acEl('select', 'ac-holiday-policy-select');
+  holidaySelect.setAttribute('aria-label', '祝日の扱い');
+  AC_HOLIDAY_POLICIES.forEach(opt => {
+    const o = acEl('option', '', opt.label);
+    o.value = opt.val;
+    holidaySelect.appendChild(o);
+  });
+  holidayLabel.appendChild(holidaySelect);
+  holidayRow.appendChild(holidayLabel);
+  holidayRow.appendChild(acEl('span', 'muted ac-editor-hint', '祝日判定にはサーバー設定「12. 祝日カレンダー設定」の内容が使用されます。'));
+  body.appendChild(holidayRow);
 
   const daysRow = acEl('div', 'ac-schedule-days');
   const dayCheckboxes = new Map();
@@ -423,8 +455,10 @@ function createScheduleEditor(containerId, options = {}) {
     enableChk.disabled = readOnly;
     enableChk.checked = state.enabled;
     tzInput.value = state.timeZoneId;
+    holidaySelect.value = state.holidayPolicy;
     const controlsDisabled = readOnly || !state.enabled;
     tzInput.disabled = controlsDisabled;
+    holidaySelect.disabled = controlsDisabled;
     dayCheckboxes.forEach(chk => { chk.disabled = controlsDisabled; });
     btnWeekday.disabled = controlsDisabled;
     btnAllDays.disabled = controlsDisabled;
@@ -468,6 +502,10 @@ function createScheduleEditor(containerId, options = {}) {
 
   tzInput.addEventListener('input', () => {
     state.timeZoneId = tzInput.value.trim();
+  });
+
+  holidaySelect.addEventListener('change', () => {
+    state.holidayPolicy = acNormalizeHolidayPolicy(holidaySelect.value);
   });
 
   addWinBtn.addEventListener('click', () => {
@@ -514,6 +552,7 @@ function createScheduleEditor(containerId, options = {}) {
       return {
         enabled: !!state.enabled,
         timeZoneId: tzInput.value.trim(),
+        holidayPolicy: acNormalizeHolidayPolicy(holidaySelect.value),
         rules: state.rules.map(r => ({
           daysOfWeek: [...r.daysOfWeek],
           startTime: r.startTime,

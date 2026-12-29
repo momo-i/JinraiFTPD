@@ -1215,6 +1215,14 @@
                     <TextBox Width="180" Watermark="例: Asia/Tokyo" Text="{Binding GroupEditScheduleTimeZoneId}" />
                     <TextBlock Text="空欄時はサーバーのローカル時刻を使用します。" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
                   </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding GroupEditScheduleEnabled}">
+                    <TextBlock Text="祝日の扱い:" VerticalAlignment="Center" FontSize="12" />
+                    <ComboBox Width="260"
+                              ItemsSource="{Binding HolidayPolicyOptions}"
+                              SelectedItem="{Binding GroupEditScheduleHolidayPolicy}"
+                              DisplayMemberBinding="{Binding Label}" />
+                    <TextBlock Text="祝日判定にはサーバー設定「12. 祝日カレンダー設定」の内容が使用されます。" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </StackPanel>
                   <WrapPanel Orientation="Horizontal" IsEnabled="{Binding GroupEditScheduleEnabled}">
                     <CheckBox Content="日" IsChecked="{Binding GroupEditSchedSun}" Margin="0,0,8,4" />
                     <CheckBox Content="月" IsChecked="{Binding GroupEditSchedMon}" Margin="0,0,8,4" />
@@ -1362,6 +1370,14 @@
                         <TextBlock Text="タイムゾーン (任意):" VerticalAlignment="Center" FontSize="11" />
                         <TextBox Width="160" Watermark="例: Asia/Tokyo" Text="{Binding DetailScheduleTimeZoneId}" />
                       </StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding DetailScheduleEnabled}">
+                        <TextBlock Text="祝日の扱い:" VerticalAlignment="Center" FontSize="11" />
+                        <ComboBox Width="240"
+                                  ItemsSource="{Binding HolidayPolicyOptions}"
+                                  SelectedItem="{Binding DetailScheduleHolidayPolicy}"
+                                  DisplayMemberBinding="{Binding Label}" />
+                      </StackPanel>
+                      <TextBlock Text="祝日判定にはサーバー設定「12. 祝日カレンダー設定」の内容が使用されます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                       <WrapPanel Orientation="Horizontal" IsEnabled="{Binding DetailScheduleEnabled}">
                         <CheckBox Content="日" IsChecked="{Binding DetailSchedSun}" Margin="0,0,6,4" />
                         <CheckBox Content="月" IsChecked="{Binding DetailSchedMon}" Margin="0,0,6,4" />
@@ -3086,6 +3102,195 @@
               </StackPanel>
               <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasSec11Feedback}">
                 <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- セクション12: 祝日カレンダー設定 -->
+          <Border x:Name="Scr040Sec12" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="12. 祝日カレンダー設定" FontWeight="Bold" FontSize="15" />
+              <TextBlock Text="日本の祝日判定は「祝日除外日 &gt; カスタム休日 &gt; 内閣府 syukujitsu.csv &gt; オフライン自動計算」の 3 層ハイブリッド方式で動作します。閉域網環境でもオフライン自動計算により常時判定できます。"
+                         Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+              <Border Background="#0F172A" BorderBrush="#475569" BorderThickness="1" CornerRadius="6" Padding="8"
+                      IsVisible="{Binding IsHolidayCalendarReadOnly}">
+                <TextBlock Text="閲覧専用モードです。祝日カレンダーの変更は最高管理者 (SuperAdmin) のみ実行できます。"
+                           Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8"
+                      IsVisible="{Binding HasHolidayCalendarError}">
+                <TextBlock Text="{Binding HolidayCalendarErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+              <Border Background="#064E3B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8"
+                      IsVisible="{Binding HasHolidayCalendarFeedback}">
+                <TextBlock Text="{Binding HolidayCalendarFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <!-- 稼働状態サマリー -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="稼働状態サマリー" FontWeight="SemiBold" Foreground="#7DD3FC" FontSize="13" />
+                  <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="ベース方式" Foreground="#94A3B8" FontSize="11" />
+                      <TextBlock Text="オフライン自動計算 (閉域網対応)" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock Text="内閣府 syukujitsu.csv" Foreground="#94A3B8" FontSize="11" />
+                      <TextBlock Text="{Binding HolidayCalendarCsvStatusText}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="2">
+                      <TextBlock Text="収録年範囲 / 件数" Foreground="#94A3B8" FontSize="11" />
+                      <TextBlock Text="{Binding HolidayCalendarCsvRangeText}" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" Spacing="2">
+                      <TextBlock Text="CSV 最終更新日時" Foreground="#94A3B8" FontSize="11" />
+                      <TextBlock Text="{Binding HolidayCalendarCsvUpdatedText}" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock Text="{Binding HolidayCalendarCountsText}" Foreground="#CBD5E1" FontSize="12" />
+                </StackPanel>
+              </Border>
+
+              <!-- 内閣府 syukujitsu.csv 取り込み -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="内閣府 syukujitsu.csv 取り込み (上書き層)" FontWeight="SemiBold" Foreground="#7DD3FC" FontSize="13" />
+                  <WrapPanel Orientation="Horizontal">
+                    <Button Content="CSV をアップロード"
+                            Classes="accent"
+                            Command="{Binding UploadHolidayCsvCommand}"
+                            IsEnabled="{Binding CanEditHolidayCalendar}"
+                            Margin="0,0,8,4" />
+                    <Button Content="内閣府から最新 CSV を取得"
+                            Command="{Binding FetchCabinetOfficeHolidayCsvCommand}"
+                            IsEnabled="{Binding CanEditHolidayCalendar}"
+                            Margin="0,0,8,4" />
+                    <Button Content="取り込み済み CSV をクリア"
+                            Command="{Binding RequestClearHolidayCsvCommand}"
+                            IsEnabled="{Binding CanClearHolidayCsv}"
+                            Margin="0,0,0,4" />
+                  </WrapPanel>
+                  <TextBlock Text="自動通信は行いません。ボタンを押したときのみ内閣府公式サイトから最新 CSV を取得します。閉域網環境では CSV を手動でアップロードしてください。"
+                             Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" />
+                  <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10"
+                          IsVisible="{Binding IsClearHolidayCsvConfirmOpen}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="取り込み済みの内閣府 CSV をクリアし、オフライン自動計算ベースへ戻します。よろしいですか？"
+                                 Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="キャンセル" Command="{Binding CancelClearHolidayCsvCommand}" />
+                        <Button Content="クリアを実行" Command="{Binding ConfirmClearHolidayCsvCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <!-- カスタム休日 & 祝日除外日 -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="カスタム休日 &amp; 祝日除外日 (最優先層)" FontWeight="SemiBold" Foreground="#7DD3FC" FontSize="13" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="6">
+                      <TextBlock Text="カスタム休日" FontWeight="SemiBold" FontSize="12" />
+                      <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayCustomDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        <TextBox Grid.Column="1" Watermark="例: 年末年始休業" MaxLength="100" Text="{Binding HolidayCustomNameText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        <Button Grid.Column="2" Content="追加" Command="{Binding AddCustomHolidayCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                      </Grid>
+                      <TextBlock Text="カスタム休日は未登録です。" Foreground="#94A3B8" FontSize="11.5" IsVisible="{Binding HasNoHolidayCustomEntries}" />
+                      <ItemsControl ItemsSource="{Binding HolidayCustomEntries}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopCustomHolidayRow">
+                            <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <TextBlock Grid.Column="0" Text="{Binding Date}" FontFamily="Consolas" Foreground="#BAE6FD" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Grid.Column="2" Content="削除" Padding="8,2" FontSize="11"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditHolidayCalendar}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveCustomHolidayCommand}"
+                                        CommandParameter="{Binding}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                      <TextBlock Text="祝日除外日" FontWeight="SemiBold" FontSize="12" />
+                      <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayExcludedDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        <TextBox Grid.Column="1" Watermark="メモ (任意)" MaxLength="100" Text="{Binding HolidayExcludedNoteText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        <Button Grid.Column="2" Content="追加" Command="{Binding AddExcludedHolidayCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                      </Grid>
+                      <TextBlock Text="祝日除外日は未登録です。" Foreground="#94A3B8" FontSize="11.5" IsVisible="{Binding HasNoHolidayExcludedEntries}" />
+                      <ItemsControl ItemsSource="{Binding HolidayExcludedEntries}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopExcludedHolidayRow">
+                            <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="4,4">
+                              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <TextBlock Grid.Column="0" Text="{Binding Date}" FontFamily="Consolas" Foreground="#BAE6FD" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding NoteDisplay}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Grid.Column="2" Content="削除" Padding="8,2" FontSize="11"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditHolidayCalendar}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveExcludedHolidayCommand}"
+                                        CommandParameter="{Binding}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="カスタム休日・除外日を保存"
+                            Classes="accent"
+                            Command="{Binding SaveHolidayCalendarCommand}"
+                            IsEnabled="{Binding CanEditHolidayCalendar}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- 年間祝日プレビュー -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="年間祝日プレビュー" FontWeight="SemiBold" Foreground="#7DD3FC" FontSize="13" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="対象年:" VerticalAlignment="Center" FontSize="12" />
+                    <NumericUpDown Width="130" Minimum="1980" Maximum="2099" FormatString="0" Value="{Binding HolidayPreviewYear}" />
+                    <Button Content="プレビュー更新" Command="{Binding LoadHolidayPreviewCommand}" />
+                  </StackPanel>
+                  <TextBlock Text="該当する祝日データはありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding HasNoHolidayPreviewRows}" />
+                  <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="4" MaxHeight="320">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding HolidayPreviewRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopHolidayPreviewRow">
+                            <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="8,5">
+                              <Grid ColumnDefinitions="110,48,*,Auto" ColumnSpacing="8">
+                                <TextBlock Grid.Column="0" Text="{Binding Date}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding DayOfWeekText}" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Border Grid.Column="3"
+                                        Background="{Binding BadgeBackground}"
+                                        BorderBrush="{Binding BadgeBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding SourceLabel}" Foreground="{Binding BadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                </Border>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
+                </StackPanel>
               </Border>
             </StackPanel>
           </Border>

@@ -543,6 +543,7 @@ async function loadSettings(options = {}) {
     if (expInterval) expInterval.value = String(d.accountExpiryCheckIntervalMinutes ?? 60);
     loadIpBlocks();
     if (typeof loadSftpHostKeys === 'function') void loadSftpHostKeys();
+    if (typeof loadHolidayCalendarSection === 'function') void loadHolidayCalendarSection();
     updateConcurrentPolicyWarning();
     renderSettingsIpLists();
     togglePlainWarn();

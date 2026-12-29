@@ -3,7 +3,7 @@
 // 機能概要   : IPv4/IPv6 CIDR 統合ルール・接続許可時間帯・同時接続上限・グループ詳細編集・有効期限通知・期限アラート UI ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -31,6 +31,23 @@ public sealed partial class MainWindowViewModel
         new("deny", "拒否 (deny)"),
     ];
 
+    public IReadOnlyList<NotificationSelectChoice> HolidayPolicyOptions { get; } =
+    [
+        new("Normal", "通常曜日として扱う (既定)"),
+        new("DenyAllDay", "祝日は終日接続を拒否する"),
+        new("TreatAsSunday", "祝日を日曜日と同じ時間帯で扱う"),
+        new("AllowAllDay", "祝日は終日接続を許可する"),
+    ];
+
+    /// <summary>
+    /// [ResolveHolidayPolicyOption] API が返す <c>HolidayPolicy</c> 値に対応する選択肢を解決します。
+    /// </summary>
+    /// <param name="policy">HolidayPolicy 文字列。</param>
+    /// <returns>一致する選択肢（未一致時は既定の Normal）。</returns>
+    private NotificationSelectChoice ResolveHolidayPolicyOption(string? policy) =>
+        HolidayPolicyOptions.FirstOrDefault(o => string.Equals(o.Value, policy, StringComparison.OrdinalIgnoreCase))
+        ?? HolidayPolicyOptions[0];
+
     // --- FTP ユーザー詳細モーダル用アクセス制御 ---
     [ObservableProperty] private int _detailMaxConcurrentConnections;
     public ObservableCollection<DesktopIpAccessRuleRow> DetailIpAccessRules { get; } = [];
@@ -45,6 +62,7 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty] private bool _detailScheduleEnabled;
     [ObservableProperty] private string _detailScheduleTimeZoneId = string.Empty;
+    [ObservableProperty] private NotificationSelectChoice? _detailScheduleHolidayPolicy;
     public ObservableCollection<DesktopAccessTimeWindowRow> DetailScheduleWindows { get; } = [];
     [ObservableProperty] private bool _detailSchedSun;
     [ObservableProperty] private bool _detailSchedMon = true;
@@ -85,6 +103,7 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty] private bool _groupEditScheduleEnabled;
     [ObservableProperty] private string _groupEditScheduleTimeZoneId = string.Empty;
+    [ObservableProperty] private NotificationSelectChoice? _groupEditScheduleHolidayPolicy;
     public ObservableCollection<DesktopAccessTimeWindowRow> GroupEditScheduleWindows { get; } = [];
     [ObservableProperty] private bool _groupEditSchedSun;
     [ObservableProperty] private bool _groupEditSchedMon = true;
@@ -256,11 +275,13 @@ public sealed partial class MainWindowViewModel
     private static DesktopAccessTimeSchedule ToSchedulePayload(
         bool enabled,
         string timeZoneId,
-        IEnumerable<DesktopAccessTimeWindowRow> rows) =>
+        IEnumerable<DesktopAccessTimeWindowRow> rows,
+        NotificationSelectChoice? holidayPolicyChoice) =>
         new(
             enabled,
             (timeZoneId ?? string.Empty).Trim(),
-            rows.Select(r => new DesktopAccessTimeWindow(r.DaysOfWeek.ToArray(), r.StartTime, r.EndTime)).ToArray());
+            rows.Select(r => new DesktopAccessTimeWindow(r.DaysOfWeek.ToArray(), r.StartTime, r.EndTime)).ToArray(),
+            string.IsNullOrWhiteSpace(holidayPolicyChoice?.Value) ? "Normal" : holidayPolicyChoice.Value);
 
     // --- ユーザー詳細モーダル ---
     private void LoadDetailAccessControlFields(DesktopFtpUser u)
@@ -283,6 +304,7 @@ public sealed partial class MainWindowViewModel
         DetailScheduleErrorMessage = string.Empty;
         DetailScheduleEnabled = u.AccessSchedule?.Enabled ?? false;
         DetailScheduleTimeZoneId = u.AccessSchedule?.TimeZoneId ?? string.Empty;
+        DetailScheduleHolidayPolicy = ResolveHolidayPolicyOption(u.AccessSchedule?.HolidayPolicy);
         DetailScheduleWindows.Clear();
         if (u.AccessSchedule?.Rules is not null)
         {
@@ -297,7 +319,7 @@ public sealed partial class MainWindowViewModel
     private DesktopIpAccessRule[] BuildDetailIpAccessRulesPayload() => ToIpRulePayload(DetailIpAccessRules);
 
     private DesktopAccessTimeSchedule BuildDetailAccessSchedulePayload() =>
-        ToSchedulePayload(DetailScheduleEnabled, DetailScheduleTimeZoneId, DetailScheduleWindows);
+        ToSchedulePayload(DetailScheduleEnabled, DetailScheduleTimeZoneId, DetailScheduleWindows, DetailScheduleHolidayPolicy);
 
     [RelayCommand]
     public void AddDetailIpAccessRule() => TryAddIpRule(
@@ -369,6 +391,7 @@ public sealed partial class MainWindowViewModel
 
         GroupEditScheduleEnabled = g.AccessSchedule?.Enabled ?? false;
         GroupEditScheduleTimeZoneId = g.AccessSchedule?.TimeZoneId ?? string.Empty;
+        GroupEditScheduleHolidayPolicy = ResolveHolidayPolicyOption(g.AccessSchedule?.HolidayPolicy);
         GroupEditScheduleWindows.Clear();
         if (g.AccessSchedule?.Rules is not null)
         {
@@ -448,7 +471,7 @@ public sealed partial class MainWindowViewModel
             GroupEditIsEnabled,
             Math.Clamp(GroupEditMaxConcurrentConnections, 0, 10000),
             ToIpRulePayload(GroupEditIpAccessRules),
-            ToSchedulePayload(GroupEditScheduleEnabled, GroupEditScheduleTimeZoneId, GroupEditScheduleWindows));
+            ToSchedulePayload(GroupEditScheduleEnabled, GroupEditScheduleTimeZoneId, GroupEditScheduleWindows, GroupEditScheduleHolidayPolicy));
 
         DesktopFtpGroup? updated = await _apiClient.UpdateGroupAsync(groupId, req, ct);
         if (updated is null)

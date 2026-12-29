@@ -4127,6 +4127,213 @@ public sealed class DesktopViewModelTests
         vm.IsFolderBrowserOpen.Should().BeFalse();
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_HOLIDAY_001_HolidayCalendarCrudPreviewRbacAndScheduleHolidayPolicy]
+    /// Desktop 祝日カレンダー設定画面 (SCR-040 セクション 12) の読込・プレビュー・CSV 操作・カスタム休日/除外日保存・
+    /// RBAC 制御、およびユーザー/グループ詳細編集における接続許可時間帯 HolidayPolicy 双方向バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_HOLIDAY_001_HolidayCalendarCrudPreviewRbacAndScheduleHolidayPolicy()
+    {
+        bool hasCsv = true;
+        var customHolidays = new List<DesktopCustomHolidayEntry> { new("2026-12-30", "年末休業") };
+        var excludedDates = new List<DesktopExcludedHolidayEntry> { new("2026-01-01", "稼働日") };
+        string? lastGroupUpdateJson = null;
+
+        DesktopHolidayCalendarSummary BuildSummary() => new(
+            HasOfficialCsv: hasCsv,
+            OfficialCsvCount: hasCsv ? 1050 : 0,
+            OfficialCsvMinYear: hasCsv ? 1955 : null,
+            OfficialCsvMaxYear: hasCsv ? 2027 : null,
+            OfficialCsvImportedAtUtc: hasCsv ? new DateTimeOffset(2026, 12, 29, 3, 0, 0, TimeSpan.Zero) : null,
+            OfficialCsvSource: hasCsv ? "cao" : null,
+            CustomHolidays: customHolidays.ToArray(),
+            ExcludedDates: excludedDates.ToArray(),
+            UpdatedAtUtc: new DateTimeOffset(2026, 12, 29, 3, 5, 0, TimeSpan.Zero),
+            CabinetOfficeCsvUrl: "https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv");
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/settings/holiday-calendar" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildSummary());
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar" && req.Method == HttpMethod.Put)
+            {
+                var body = req.Content!.ReadFromJsonAsync<DesktopHolidayCalendarUpdateRequest>().GetAwaiter().GetResult()!;
+                customHolidays = body.CustomHolidays.ToList();
+                excludedDates = body.ExcludedDates.ToList();
+                return JsonResponse(HttpStatusCode.OK, BuildSummary());
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar/import-csv" && req.Method == HttpMethod.Post)
+            {
+                hasCsv = true;
+                return JsonResponse(HttpStatusCode.OK, new DesktopHolidayCalendarCsvImportResponse(
+                    BuildSummary(), "UTF-8", 1050, "CSV を取り込みました。"));
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar/fetch-cao" && req.Method == HttpMethod.Post)
+            {
+                hasCsv = true;
+                return JsonResponse(HttpStatusCode.OK, new DesktopHolidayCalendarCsvImportResponse(
+                    BuildSummary(), "Shift_JIS", 1050, "内閣府 CSV を取得しました。"));
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar/csv" && req.Method == HttpMethod.Delete)
+            {
+                hasCsv = false;
+                return JsonResponse(HttpStatusCode.OK, BuildSummary());
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar/preview" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopHolidayCalendarPreviewResponse(
+                    2026,
+                    [
+                        new DesktopHolidayCalendarPreviewItem("2026-01-01", "元日", "Excluded", false),
+                        new DesktopHolidayCalendarPreviewItem("2026-01-12", "成人の日", "OfficialCsv", true),
+                        new DesktopHolidayCalendarPreviewItem("2026-02-11", "建国記念の日", "Auto", true),
+                        new DesktopHolidayCalendarPreviewItem("2026-12-30", "年末休業", "Custom", true),
+                    ]));
+            }
+
+            if (path == "/api/v1/users" && req.Method == HttpMethod.Get)
+            {
+                var groupId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpUser(
+                        Guid.Parse("22222222-2222-2222-2222-222222222222"),
+                        "alice",
+                        true,
+                        "/",
+                        0,
+                        [groupId],
+                        AccessSchedule: new DesktopAccessTimeSchedule(
+                            true,
+                            "Asia/Tokyo",
+                            [new DesktopAccessTimeWindow([1, 2, 3, 4, 5], "09:00", "18:00")],
+                            "DenyAllDay")),
+                });
+            }
+
+            if ((path == "/api/v1/mounts" || path.EndsWith("/ssh-keys", StringComparison.Ordinal)) && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+            }
+
+            if (path == "/api/v1/groups" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[]
+                {
+                    new DesktopFtpGroup(
+                        Guid.Parse("11111111-1111-1111-1111-111111111111"),
+                        "staff",
+                        "Staff group",
+                        true,
+                        AccessSchedule: new DesktopAccessTimeSchedule(
+                            true,
+                            "Asia/Tokyo",
+                            [new DesktopAccessTimeWindow([0], "10:00", "16:00")],
+                            "TreatAsSunday")),
+                });
+            }
+
+            if (path == "/api/v1/groups/11111111-1111-1111-1111-111111111111" && req.Method == HttpMethod.Put)
+            {
+                lastGroupUpdateJson = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopFtpGroup(
+                    Guid.Parse("11111111-1111-1111-1111-111111111111"),
+                    "staff",
+                    "Staff group",
+                    true,
+                    AccessSchedule: new DesktopAccessTimeSchedule(
+                        true,
+                        "Asia/Tokyo",
+                        [new DesktopAccessTimeWindow([0], "10:00", "16:00")],
+                        "AllowAllDay")));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+
+        // セクション 12 ナビ項目
+        vm.SettingsSectionItems.Should().Contain(s => s.SectionId == "scr040-sec-12" && s.Title == "12. 祝日カレンダー設定");
+
+        // RBAC: Operator / Auditor は閲覧専用
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.IsHolidayCalendarReadOnly.Should().BeTrue();
+        vm.CanEditHolidayCalendar.Should().BeFalse();
+
+        vm.ApplyAuthenticatedSession("auditor", "Auditor");
+        vm.IsHolidayCalendarReadOnly.Should().BeTrue();
+        vm.CanEditHolidayCalendar.Should().BeFalse();
+
+        // SuperAdmin で読込 & プレビュー確認
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+        vm.IsHolidayCalendarReadOnly.Should().BeFalse();
+        vm.CanEditHolidayCalendar.Should().BeTrue();
+
+        vm.HolidayPreviewYear = 2026;
+        await vm.LoadHolidayCalendarCommand.ExecuteAsync(null);
+        vm.HasHolidayOfficialCsv.Should().BeTrue();
+        vm.HolidayCalendarCsvStatusText.Should().Be("取り込み済み");
+        vm.HolidayCalendarCsvRangeText.Should().Contain("1955").And.Contain("2027").And.Contain("1050");
+        vm.HolidayCustomEntries.Should().ContainSingle(x => x.Date == "2026-12-30" && x.Name == "年末休業");
+        vm.HolidayExcludedEntries.Should().ContainSingle(x => x.Date == "2026-01-01" && x.Note == "稼働日");
+        vm.HolidayPreviewRows.Should().HaveCount(4);
+        vm.HolidayPreviewRows.Select(r => r.SourceLabel).Should().Equal("除外", "内閣府CSV", "自動計算", "カスタム");
+
+        // カスタム休日追加・保存
+        vm.HolidayCustomDateText = "2026-05-01";
+        vm.HolidayCustomNameText = "創立記念日";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCustomEntries.Should().HaveCount(2);
+        await vm.SaveHolidayCalendarCommand.ExecuteAsync(null);
+        vm.HasHolidayCalendarFeedback.Should().BeTrue();
+        customHolidays.Should().Contain(x => x.Date == "2026-05-01" && x.Name == "創立記念日");
+
+        // CSV インライン確認クリア
+        vm.RequestClearHolidayCsvCommand.Execute(null);
+        vm.IsClearHolidayCsvConfirmOpen.Should().BeTrue();
+        await vm.ConfirmClearHolidayCsvCommand.ExecuteAsync(null);
+        vm.IsClearHolidayCsvConfirmOpen.Should().BeFalse();
+        vm.HasHolidayOfficialCsv.Should().BeFalse();
+
+        // 内閣府 CSV 手動取得・ファイルアップロード
+        await vm.FetchCabinetOfficeHolidayCsvCommand.ExecuteAsync(null);
+        vm.HasHolidayOfficialCsv.Should().BeTrue();
+
+        vm.PickHolidayCsvFileAsync = () => Task.FromResult<(string, byte[])?>(("syukujitsu.csv", "dummy"u8.ToArray()));
+        await vm.UploadHolidayCsvCommand.ExecuteAsync(null);
+        vm.HasHolidayOfficialCsv.Should().BeTrue();
+
+        // ユーザー詳細 & グループ編集の HolidayPolicy バインディング確認
+        await vm.LoadUsersCommand.ExecuteAsync(null);
+        vm.SelectedUserRow = vm.UserGridRows.Single();
+        await vm.OpenDetailModalCommand.ExecuteAsync(null);
+        vm.DetailScheduleHolidayPolicy.Should().NotBeNull();
+        vm.DetailScheduleHolidayPolicy!.Value.Should().Be("DenyAllDay");
+
+        vm.OpenGroupEditModalCommand.Execute(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        vm.GroupEditScheduleHolidayPolicy.Should().NotBeNull();
+        vm.GroupEditScheduleHolidayPolicy!.Value.Should().Be("TreatAsSunday");
+        vm.GroupEditScheduleHolidayPolicy = vm.HolidayPolicyOptions.Single(o => o.Value == "AllowAllDay");
+        await vm.SaveGroupEditModalCommand.ExecuteAsync(null);
+        lastGroupUpdateJson.Should().NotBeNull();
+        lastGroupUpdateJson.Should().Contain("\"holidayPolicy\":\"AllowAllDay\"");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

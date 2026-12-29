@@ -3,7 +3,7 @@
 // 機能概要   : メインウィンドウの初期化・クリップボード連携・ユーザー一覧操作イベント処理
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using Avalonia;
@@ -143,6 +143,38 @@ public sealed partial class MainWindow : Window
                     await stream.FlushAsync();
                     return true;
                 };
+                vm.PickHolidayCsvFileAsync = async () =>
+                {
+                    if (!StorageProvider.CanOpen) return null;
+                    IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(
+                        new FilePickerOpenOptions
+                        {
+                            Title = "内閣府 syukujitsu.csv を選択",
+                            AllowMultiple = false,
+                            FileTypeFilter =
+                            [
+                                new FilePickerFileType("CSV ファイル (*.csv)") { Patterns = ["*.csv"] },
+                            ],
+                        });
+                    if (files.Count == 0) return null;
+                    await using Stream stream = await files[0].OpenReadAsync();
+                    const int maxBytes = 512 * 1024;
+                    using var ms = new MemoryStream();
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = await stream.ReadAsync(buffer)) > 0)
+                    {
+                        if (ms.Length + read > maxBytes + 1)
+                        {
+                            ms.Write(buffer, 0, Math.Max(0, (maxBytes + 1) - (int)ms.Length));
+                            break;
+                        }
+
+                        ms.Write(buffer, 0, read);
+                    }
+
+                    return (files[0].Name, ms.ToArray());
+                };
                 vm.ScrollToSettingsSection = sectionId => Dispatcher.UIThread.Post(
                     () => SmoothScrollToSettingsSection(sectionId),
                     DispatcherPriority.Loaded);
@@ -163,6 +195,7 @@ public sealed partial class MainWindow : Window
         "scr040-sec-9" => Scr040Sec9,
         "scr040-sec-10" => Scr040Sec10,
         "scr040-sec-11" => Scr040Sec11,
+        "scr040-sec-12" => Scr040Sec12,
         _ => null,
     };
 
@@ -239,6 +272,7 @@ public sealed partial class MainWindow : Window
             ("scr040-sec-9", Scr040Sec9),
             ("scr040-sec-10", Scr040Sec10),
             ("scr040-sec-11", Scr040Sec11),
+            ("scr040-sec-12", Scr040Sec12),
         ];
 
         string currentId = "scr040-sec-1";

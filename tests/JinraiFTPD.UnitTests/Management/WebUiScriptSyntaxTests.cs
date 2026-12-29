@@ -493,7 +493,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/share-links.js",
                 "js/cluster-paths.js",
                 "js/cluster.js",
-                "js/log-viewer.js");
+                "js/log-viewer.js",
+                "js/holiday-calendar.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -2649,6 +2650,136 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("CommandParameter=\"AutoBackupDir\"");
         axaml.Should().Contain("※ 未作成のフォルダは自動作成されます。保存先ドライブの使用率が 80% 以上の場合は安全のため中断されます。");
         axaml.Should().Contain("※ 変更しない場合は空欄のままにしてください。");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_HOLIDAY_001_Section12HolidayCalendarAndScheduleHolidayPolicyUi]
+    /// SCR-040 セクション 12「祝日カレンダー設定」の DOM/JS 実装、ゼロインライン・XSS 安全規約、
+    /// 接続許可時間帯の HolidayPolicy 4 選択肢 UI、および Desktop AXAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_HOLIDAY_001_Section12HolidayCalendarAndScheduleHolidayPolicyUi()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string holidayJs = File.ReadAllText(Path.Combine(webRoot, "js", "holiday-calendar.js"), Encoding.UTF8);
+        string accessControlJs = File.ReadAllText(Path.Combine(webRoot, "js", "access-control.js"), Encoding.UTF8);
+        string settingsJs = File.ReadAllText(Path.Combine(webRoot, "js", "settings.js"), Encoding.UTF8);
+
+        // JS 構文チェック
+        foreach ((string name, string code) in new[]
+        {
+            ("holiday-calendar.js", holidayJs),
+            ("access-control.js", accessControlJs),
+        })
+        {
+            ValidateJavaScript(code, 1).Should().BeEmpty($"js/{name} に JS 構文エラーが存在してはいけません");
+            if (TryRunNodeSyntaxCheck(code, out string? nodeErr))
+            {
+                nodeErr.Should().BeNullOrWhiteSpace($"js/{name} の node --check で構文エラーが検出されてはいけません: {nodeErr}");
+            }
+        }
+
+        // Web UI: ナビ項目・セクション 12・主要コントロール ID・defer 読み込み
+        indexHtml.Should().Contain("id=\"nav-scr040-sec-12\"");
+        indexHtml.Should().Contain("data-scr040-section=\"scr040-sec-12\">12. 祝日カレンダー設定</button>");
+        indexHtml.Should().Contain("<script defer src=\"/js/holiday-calendar.js\"></script>");
+        settingsJs.Should().Contain("loadHolidayCalendarSection");
+
+        string[] requiredHolidayIds =
+        [
+            "scr040-sec-12",
+            "hc-readonly-notice",
+            "hc-error-box",
+            "hc-feedback-box",
+            "hc-summary-csv-status",
+            "hc-summary-csv-range",
+            "hc-summary-csv-updated",
+            "hc-summary-counts",
+            "hc-csv-file",
+            "btn-hc-upload-csv",
+            "btn-hc-fetch-cao",
+            "btn-hc-clear-csv",
+            "hc-clear-csv-confirm",
+            "btn-hc-clear-csv-confirm",
+            "btn-hc-clear-csv-cancel",
+            "hc-custom-date",
+            "hc-custom-name",
+            "btn-hc-add-custom",
+            "hc-custom-list",
+            "hc-excluded-date",
+            "hc-excluded-note",
+            "btn-hc-add-excluded",
+            "hc-excluded-list",
+            "btn-hc-save-custom",
+            "hc-preview-year",
+            "btn-hc-refresh-preview",
+            "hc-preview-tbody",
+        ];
+        foreach (string id in requiredHolidayIds)
+        {
+            indexHtml.Should().Contain($"id=\"{id}\"");
+        }
+
+        // インライン onclick / style 属性禁止
+        Regex.IsMatch(indexHtml, @"<button[^>]*id=""nav-scr040-sec-12""[^>]*\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("nav-scr040-sec-12 にインライン onclick / style を付与してはいけません");
+
+        int sec12Start = indexHtml.IndexOf("id=\"scr040-sec-12\"", StringComparison.Ordinal);
+        int footerStart = indexHtml.IndexOf("id=\"settings-error-box\"", StringComparison.Ordinal);
+        sec12Start.Should().BeGreaterThan(0);
+        footerStart.Should().BeGreaterThan(sec12Start);
+        string sec12Markup = indexHtml[sec12Start..footerStart];
+        Regex.IsMatch(sec12Markup, @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("セクション 12 にはインライン onclick / style を記述してはいけません");
+
+        // JS 安全性: .innerHTML / window.confirm 禁止、textContent & addEventListener 使用
+        holidayJs.Should().NotContain(".innerHTML");
+        holidayJs.Should().NotContain("window.confirm");
+        holidayJs.Should().Contain("textContent");
+        holidayJs.Should().Contain("addEventListener");
+        holidayJs.Should().Contain("自動計算");
+        holidayJs.Should().Contain("内閣府CSV");
+        holidayJs.Should().Contain("カスタム");
+        holidayJs.Should().Contain("除外");
+
+        // access-control.js: HolidayPolicy 4 選択肢 & 安全性
+        accessControlJs.Should().NotContain(".innerHTML");
+        accessControlJs.Should().NotContain("window.confirm");
+        accessControlJs.Should().Contain("Normal");
+        accessControlJs.Should().Contain("DenyAllDay");
+        accessControlJs.Should().Contain("TreatAsSunday");
+        accessControlJs.Should().Contain("AllowAllDay");
+        accessControlJs.Should().Contain("通常曜日として扱う (既定)");
+        accessControlJs.Should().Contain("祝日は終日接続を拒否する");
+        accessControlJs.Should().Contain("祝日を日曜日と同じ時間帯で扱う");
+        accessControlJs.Should().Contain("祝日は終日接続を許可する");
+        accessControlJs.Should().Contain("祝日判定にはサーバー設定「12. 祝日カレンダー設定」の内容が使用されます。");
+
+        // Desktop AXAML バインディング & XML 整形式検証
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        string[] requiredAxamlTokens =
+        [
+            "x:Name=\"Scr040Sec12\"",
+            "12. 祝日カレンダー設定",
+            "DetailScheduleHolidayPolicy",
+            "GroupEditScheduleHolidayPolicy",
+            "HolidayPolicyOptions",
+            "UploadHolidayCsvCommand",
+            "FetchCabinetOfficeHolidayCsvCommand",
+            "RequestClearHolidayCsvCommand",
+            "ConfirmClearHolidayCsvCommand",
+            "SaveHolidayCalendarCommand",
+            "LoadHolidayPreviewCommand",
+        ];
+        foreach (string token in requiredAxamlTokens)
+        {
+            axaml.Should().Contain(token);
+        }
+
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
     }
 
     /// <summary>

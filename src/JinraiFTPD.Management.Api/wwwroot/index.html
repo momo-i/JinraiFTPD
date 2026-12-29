@@ -99,6 +99,7 @@
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-9" onclick="jumpToSettingsSection('scr040-sec-9')">9. 自動 IP ブロック</button>
           <button type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-10" onclick="jumpToSettingsSection('scr040-sec-10')">10. ログローテーション設定</button>
           <button id="nav-scr040-sec-11" type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-11">11. セキュア共有リンク設定</button>
+          <button id="nav-scr040-sec-12" type="button" class="sidebar-submenu-item" data-scr040-section="scr040-sec-12">12. 祝日カレンダー設定</button>
         </div>
       </div>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">TLS証明書管理</button>
@@ -2048,6 +2049,106 @@
           </div>
           <div id="scr040-sec-11-error" class="danger-box section-feedback-error hidden" role="alert"></div>
           <div id="scr040-sec-11-feedback" class="section-feedback-ok hidden" role="status"></div>
+        </div>
+        <div id="scr040-sec-12" class="card scr040-section scr040-section-surface">
+          <h3 class="scr040-section-title">12. 祝日カレンダー設定</h3>
+          <p class="muted hc-intro">日本の祝日判定は「祝日除外日 &gt; カスタム休日 &gt; 内閣府 syukujitsu.csv &gt; オフライン自動計算」の 3 層ハイブリッド方式で動作します。閉域網環境でもオフライン自動計算により常時判定できます。</p>
+          <div id="hc-readonly-notice" class="hc-readonly-notice hidden" role="status">閲覧専用モードです。祝日カレンダーの変更は最高管理者 (SuperAdmin) のみ実行できます。</div>
+          <div id="hc-error-box" class="danger-box section-feedback-error hidden" role="alert"></div>
+          <div id="hc-feedback-box" class="section-feedback-ok hidden" role="status"></div>
+
+          <div class="hc-subcard">
+            <h4 class="hc-subcard-title">稼働状態サマリー</h4>
+            <div class="hc-summary-grid">
+              <div class="hc-summary-item">
+                <div class="hc-summary-label">ベース方式</div>
+                <div id="hc-summary-base" class="hc-summary-val">オフライン自動計算 (閉域網対応・常時有効)</div>
+              </div>
+              <div class="hc-summary-item">
+                <div class="hc-summary-label">内閣府 syukujitsu.csv</div>
+                <div id="hc-summary-csv-status" class="hc-summary-val hc-status-muted">未取り込み (オフライン自動計算を使用中)</div>
+              </div>
+              <div class="hc-summary-item">
+                <div class="hc-summary-label">収録年範囲 / 件数</div>
+                <div id="hc-summary-csv-range" class="hc-summary-val">-</div>
+              </div>
+              <div class="hc-summary-item">
+                <div class="hc-summary-label">CSV 最終更新日時</div>
+                <div id="hc-summary-csv-updated" class="hc-summary-val">-</div>
+              </div>
+              <div class="hc-summary-item">
+                <div class="hc-summary-label">カスタム / 除外登録</div>
+                <div id="hc-summary-counts" class="hc-summary-val">カスタム休日: 0 件 / 祝日除外日: 0 件</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hc-subcard">
+            <h4 class="hc-subcard-title">内閣府 syukujitsu.csv 取り込み (上書き層)</h4>
+            <div class="hc-csv-actions">
+              <input id="hc-csv-file" type="file" accept=".csv,text/csv" class="hc-file-input" aria-label="内閣府 syukujitsu.csv ファイル" />
+              <button id="btn-hc-upload-csv" type="button" class="primary">CSV をアップロード</button>
+              <button id="btn-hc-fetch-cao" type="button" class="small">内閣府から最新 CSV を取得</button>
+              <button id="btn-hc-clear-csv" type="button" class="danger small">取り込み済み CSV をクリア</button>
+            </div>
+            <p class="muted hc-hint">自動通信は行いません。ボタンを押したときのみ内閣府公式サイトから最新 CSV を取得します。閉域網環境では CSV を手動でアップロードしてください。</p>
+            <div id="hc-clear-csv-confirm" class="hc-confirm-box hidden" role="alertdialog" aria-labelledby="hc-clear-csv-confirm-msg">
+              <p id="hc-clear-csv-confirm-msg" class="hc-confirm-msg">取り込み済みの内閣府 CSV をクリアし、オフライン自動計算ベースへ戻します。よろしいですか？</p>
+              <div class="hc-confirm-actions">
+                <button id="btn-hc-clear-csv-cancel" type="button" class="small">キャンセル</button>
+                <button id="btn-hc-clear-csv-confirm" type="button" class="danger small">クリアを実行</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="hc-subcard">
+            <h4 class="hc-subcard-title">カスタム休日 &amp; 祝日除外日 (最優先層)</h4>
+            <div class="hc-two-col">
+              <div class="hc-col-box">
+                <div class="hc-col-title">カスタム休日</div>
+                <div class="hc-entry-toolbar">
+                  <input id="hc-custom-date" type="date" class="hc-date-input" aria-label="カスタム休日の日付" />
+                  <input id="hc-custom-name" type="text" maxlength="100" class="hc-text-input" placeholder="例: 年末年始休業" aria-label="カスタム休日の名称" />
+                  <button id="btn-hc-add-custom" type="button" class="small">追加</button>
+                </div>
+                <div id="hc-custom-list" class="hc-entry-list"></div>
+              </div>
+              <div class="hc-col-box">
+                <div class="hc-col-title">祝日除外日</div>
+                <div class="hc-entry-toolbar">
+                  <input id="hc-excluded-date" type="date" class="hc-date-input" aria-label="祝日除外日の日付" />
+                  <input id="hc-excluded-note" type="text" maxlength="100" class="hc-text-input" placeholder="メモ (任意)" aria-label="祝日除外日のメモ" />
+                  <button id="btn-hc-add-excluded" type="button" class="small">追加</button>
+                </div>
+                <div id="hc-excluded-list" class="hc-entry-list"></div>
+              </div>
+            </div>
+            <div class="hc-save-row">
+              <button id="btn-hc-save-custom" type="button" class="primary">カスタム休日・除外日を保存</button>
+            </div>
+          </div>
+
+          <div class="hc-subcard">
+            <h4 class="hc-subcard-title">年間祝日プレビュー</h4>
+            <div class="hc-preview-toolbar">
+              <label class="hc-year-label" for="hc-preview-year">対象年:</label>
+              <input id="hc-preview-year" type="number" min="1980" max="2099" class="hc-year-input" />
+              <button id="btn-hc-refresh-preview" type="button" class="small">プレビュー更新</button>
+            </div>
+            <div class="hc-preview-table-wrap">
+              <table class="mobile-card-table hc-preview-table">
+                <thead>
+                  <tr>
+                    <th>日付</th>
+                    <th>曜日</th>
+                    <th>名称</th>
+                    <th>適用元</th>
+                  </tr>
+                </thead>
+                <tbody id="hc-preview-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
         <div id="settings-error-box" class="danger-box hidden" role="alert"></div>
         <div id="settings-feedback-box" class="section-feedback-ok hidden" role="status"></div>
@@ -4029,5 +4130,6 @@
   <script defer src="/js/cluster-paths.js"></script>
   <script defer src="/js/cluster.js"></script>
   <script defer src="/js/log-viewer.js"></script>
+  <script defer src="/js/holiday-calendar.js"></script>
 </body>
 </html>

@@ -838,5 +838,38 @@
   .bk-auto-pass-grid {
     grid-template-columns: 1fr;
   }
+
+  .hc-two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .hc-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hc-csv-actions button,
+  .hc-entry-toolbar button,
+  .hc-confirm-actions button,
+  .hc-save-row button,
+  .hc-preview-toolbar button {
+    font-size: 16px;
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  .hc-file-input,
+  .hc-date-input,
+  .hc-text-input,
+  .hc-year-input,
+  .ac-holiday-policy-select {
+    font-size: 16px;
+    min-height: 44px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .hc-entry-del-btn {
+    min-height: 44px;
+  }
 }
 
