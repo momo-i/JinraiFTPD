@@ -3,6 +3,19 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.7.1] - 2026-12-29
+
+### セキュリティ強化（ユーザー名総当たり・アカウント列挙対策）
+- 同一接続元 IP から監視ウィンドウ内に異なる複数ユーザー名（存在しないユーザー名を含む）で認証失敗した際に自動 IP ブロックを発動するパスワードスプレー検知機能（監査ログ `PASSWORD_SPRAY_IP_BLOCKED` 記録・イベント通知対応）を追加
+- FTP / FTPS / SFTP および管理者ログインにおいて、存在しない・無効・ロック・期限切れユーザーに対しても Argon2id ダミーハッシュ検証を実行し、失敗メッセージを統一することでアカウント列挙（タイミング攻撃・応答差）を防止
+- 連続失敗時の段階的非同期バックオフ（Tarpit）および複数 IP にまたがる分散パスワードスプレー検知アラート（監査ログ `DISTRIBUTED_PASSWORD_SPRAY_DETECTED`・クールダウン付き通知）を追加
+- サーバー設定（`SCR-040` セクション 9）の Web UI / Desktop UI・`.jfbak` バックアップ／リストア・クラスタ同期（Primary → Replica）およびマニュアルへパスワードスプレー対策設定を統合
+
+### 改善・修正（Desktop UI）
+- ダッシュボード `SYSTEM LOG` の行間をコンパクトに改善し、「過去ログ・全ログを確認 →」ボタンの見切れ解消および既定ウィンドウサイズ（`1280×820`）の見直しを実施
+- ウィンドウサイズ・位置・最大化状態を `desktop-settings.json` へ自動保存し、次回起動時にマルチモニター構成変更時の画面内クランプ付きで安全に復元するよう対応
+- パスキー登録済みサーバーへ接続した際、ID/パスワード未入力のログイン初期画面からパスキーログインボタンが表示・実行できるよう Web UI と挙動を統一
+
 ## [1.7.0] - 2026-12-29
 
 ### 新機能（日本の祝日カレンダー ＆ 接続許可時間帯の祝日対応）
@@ -250,6 +263,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.7.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.0...v1.6.1
