@@ -39,6 +39,7 @@ public static partial class ManagementResourceEndpoints
         MapVfsEndpoints(group);
         MapRetentionEndpoints(group);
         MapSettingsEndpoints(group);
+        MapHolidayCalendarEndpoints(group);
         MapSftpEndpoints(group);
         MapSecurityAndLogsEndpoints(group);
         MapCertificateEndpoints(group);

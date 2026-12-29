@@ -3,10 +3,11 @@
 // 機能概要   : ユーザー/グループ単位の接続許可時間帯(曜日・時刻・日跨ぎ・タイムゾーン)検証・継承評価エンジン
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace JinraiFTPD.Core.Security;
 
@@ -27,10 +28,12 @@ public sealed record AccessTimeWindow(
 /// <param name="Enabled">時間帯制限を有効にする場合は <see langword="true"/>。</param>
 /// <param name="TimeZoneId">評価タイムゾーン ID(空文字または <c>Local</c> はサーバーローカルタイムゾーン)。</param>
 /// <param name="Rules">時間帯ルール一覧(最大 64 件)。</param>
+/// <param name="HolidayPolicy">日本の祝日当日の扱い方針(既定: <see cref="HolidayPolicy.Normal"/>)。</param>
 public sealed record AccessTimeSchedule(
     bool Enabled = false,
     string TimeZoneId = "",
-    IReadOnlyList<AccessTimeWindow>? Rules = null);
+    IReadOnlyList<AccessTimeWindow>? Rules = null,
+    HolidayPolicy HolidayPolicy = HolidayPolicy.Normal);
 
 /// <summary>
 /// [AccessScheduleEvaluationResult] 接続許可時間帯評価の結果を表します。
@@ -68,6 +71,7 @@ public static class AccessScheduleEvaluator
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = false,
+        Converters = { new JsonStringEnumConverter() },
     };
 
     /// <summary>
@@ -104,6 +108,11 @@ public static class AccessScheduleEvaluator
             {
                 normalizedTz = resolvedTz.Id;
             }
+        }
+
+        if (!Enum.IsDefined(schedule.HolidayPolicy))
+        {
+            errors.Add("祝日ポリシーの指定が不正です。");
         }
 
         IReadOnlyList<AccessTimeWindow> inputRules = schedule.Rules ?? [];
@@ -173,7 +182,7 @@ public static class AccessScheduleEvaluator
 
         return new AccessScheduleValidationResult(
             true,
-            new AccessTimeSchedule(schedule.Enabled, normalizedTz, normalizedRules),
+            new AccessTimeSchedule(schedule.Enabled, normalizedTz, normalizedRules, schedule.HolidayPolicy),
             []);
     }
 
@@ -182,8 +191,12 @@ public static class AccessScheduleEvaluator
     /// </summary>
     /// <param name="schedule">評価対象スケジュール。</param>
     /// <param name="utcNow">評価対象の UTC 時刻。</param>
+    /// <param name="holidayCalendar">祝日判定プロバイダー(省略時は <see cref="JapaneseHolidayEngine.Default"/> を使用)。</param>
     /// <returns>無効または許可範囲内の場合は <see langword="true"/>。</returns>
-    public static bool IsWithinSchedule(AccessTimeSchedule schedule, DateTimeOffset utcNow)
+    public static bool IsWithinSchedule(
+        AccessTimeSchedule schedule,
+        DateTimeOffset utcNow,
+        IHolidayCalendarProvider? holidayCalendar = null)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         if (!schedule.Enabled)
@@ -191,16 +204,42 @@ public static class AccessScheduleEvaluator
             return true;
         }
 
+        TimeZoneInfo tz = ResolveTimeZoneOrLocal(schedule.TimeZoneId);
+        DateTimeOffset localNow = TimeZoneInfo.ConvertTime(utcNow, tz);
+        DateOnly today = DateOnly.FromDateTime(localNow.Date);
+        DateOnly yesterday = today.AddDays(-1);
+        int currentDay = (int)localNow.DayOfWeek;
+        int prevDay = (currentDay + 6) % 7;
+        TimeSpan tod = localNow.TimeOfDay;
+
+        HolidayPolicy holidayPolicy = Enum.IsDefined(schedule.HolidayPolicy) ? schedule.HolidayPolicy : HolidayPolicy.Normal;
+        bool todayIsHoliday = false;
+        bool yesterdayIsHoliday = false;
+        if (holidayPolicy != HolidayPolicy.Normal)
+        {
+            IHolidayCalendarProvider provider = holidayCalendar ?? JapaneseHolidayEngine.Default;
+            todayIsHoliday = provider.CheckDate(today).IsHoliday;
+            yesterdayIsHoliday = provider.CheckDate(yesterday).IsHoliday;
+
+            if (holidayPolicy == HolidayPolicy.DenyAllDay && todayIsHoliday)
+            {
+                return false;
+            }
+
+            if (holidayPolicy == HolidayPolicy.AllowAllDay && todayIsHoliday)
+            {
+                return true;
+            }
+        }
+
         if (schedule.Rules is null || schedule.Rules.Count == 0)
         {
             return false;
         }
 
-        TimeZoneInfo tz = ResolveTimeZoneOrLocal(schedule.TimeZoneId);
-        DateTimeOffset localNow = TimeZoneInfo.ConvertTime(utcNow, tz);
-        int currentDay = (int)localNow.DayOfWeek;
-        int prevDay = (currentDay + 6) % 7;
-        TimeSpan tod = localNow.TimeOfDay;
+        int effectiveToday = holidayPolicy == HolidayPolicy.TreatAsSunday && todayIsHoliday ? 0 : currentDay;
+        int effectivePrev = holidayPolicy == HolidayPolicy.TreatAsSunday && yesterdayIsHoliday ? 0 : prevDay;
+        bool blockYesterdayTail = holidayPolicy == HolidayPolicy.DenyAllDay && yesterdayIsHoliday;
 
         foreach (AccessTimeWindow rule in schedule.Rules)
         {
@@ -222,7 +261,7 @@ public static class AccessScheduleEvaluator
             if (start < end)
             {
                 // 通常レンジ: 開始曜日で StartTime <= now < EndTime (24:00 終端時は 23:59:59.9999999 まで含む)
-                if (rule.DaysOfWeek.Contains(currentDay) && tod >= start && tod < end)
+                if (rule.DaysOfWeek.Contains(effectiveToday) && tod >= start && tod < end)
                 {
                     return true;
                 }
@@ -230,8 +269,8 @@ public static class AccessScheduleEvaluator
             else
             {
                 // 日跨ぎレンジ: 開始曜日の StartTime〜24:00、または翌曜日の 00:00〜EndTime
-                if ((rule.DaysOfWeek.Contains(currentDay) && tod >= start)
-                    || (rule.DaysOfWeek.Contains(prevDay) && tod < end))
+                if ((rule.DaysOfWeek.Contains(effectiveToday) && tod >= start)
+                    || (!blockYesterdayTail && rule.DaysOfWeek.Contains(effectivePrev) && tod < end))
                 {
                     return true;
                 }
@@ -247,16 +286,18 @@ public static class AccessScheduleEvaluator
     /// <param name="utcNow">評価対象の UTC 時刻。</param>
     /// <param name="userSchedule">ユーザー個別スケジュール(任意)。</param>
     /// <param name="groupSchedules">所属グループのスケジュール一覧(任意)。</param>
+    /// <param name="holidayCalendar">祝日判定プロバイダー(任意)。</param>
     /// <returns>評価結果。</returns>
     public static AccessScheduleEvaluationResult EvaluateHierarchy(
         DateTimeOffset utcNow,
         AccessTimeSchedule? userSchedule,
-        IReadOnlyList<AccessTimeSchedule>? groupSchedules)
+        IReadOnlyList<AccessTimeSchedule>? groupSchedules,
+        IHolidayCalendarProvider? holidayCalendar = null)
     {
         if (userSchedule is { Enabled: true })
         {
             TimeZoneInfo userTz = ResolveTimeZoneOrLocal(userSchedule.TimeZoneId);
-            bool allowed = IsWithinSchedule(userSchedule, utcNow);
+            bool allowed = IsWithinSchedule(userSchedule, utcNow, holidayCalendar);
             return new AccessScheduleEvaluationResult(
                 allowed,
                 "User",
@@ -275,7 +316,7 @@ public static class AccessScheduleEvaluator
 
         foreach (AccessTimeSchedule gs in enabledGroupSchedules)
         {
-            if (IsWithinSchedule(gs, utcNow))
+            if (IsWithinSchedule(gs, utcNow, holidayCalendar))
             {
                 return new AccessScheduleEvaluationResult(
                     true,

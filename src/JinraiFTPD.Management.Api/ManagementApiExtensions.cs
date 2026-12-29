@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using FluentValidation;
@@ -119,6 +119,9 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<AccountExpiryMonitorOptions>(_ => new AccountExpiryMonitorOptions());
         services.TryAddSingleton<AccountExpiryMonitorService>();
         services.AddHostedService<AccountExpiryMonitorHostedService>();
+        services.TryAddSingleton<HolidayCalendarFetchOptions>(_ => new HolidayCalendarFetchOptions());
+        services.TryAddSingleton<HolidayCalendarService>();
+        services.TryAddSingleton<IHolidayCalendarProvider>(sp => sp.GetRequiredService<HolidayCalendarService>());
         services.TryAddSingleton<ISystemServiceStatusProvider>(_ => new DefaultSystemServiceStatusProvider());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStorageProviderFactory, LocalStorageProviderFactory>());
         services.TryAddSingleton<IStorageProviderRegistry, StorageProviderRegistry>();

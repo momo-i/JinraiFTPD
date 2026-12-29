@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Reflection;
@@ -82,7 +82,8 @@ public sealed partial class BackupRestoreService(
     AcmeCertificateOrchestrator? certOrchestrator = null,
     INotificationService? notificationService = null,
     IIpBlockService? ipBlockService = null,
-    SshHostKeyService? sshHostKeyService = null)
+    SshHostKeyService? sshHostKeyService = null,
+    HolidayCalendarService? holidayCalendarService = null)
 {
     /// <summary>自動バックアップ設定の DB 設定キー。</summary>
     public const string AutoBackupSettingsKey = "backup.auto.settings";
@@ -440,6 +441,26 @@ public sealed partial class BackupRestoreService(
                     {
                         existingCluster.Value = payload.ServerSettings.ClusterConfigJson;
                         existingCluster.Generation++;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.ServerSettings.HolidayCalendarJson))
+                {
+                    SettingEntity? existingHoliday = await db.Settings.FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
+                    if (existingHoliday is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = HolidayCalendarSettingKeys.Config,
+                            Value = payload.ServerSettings.HolidayCalendarJson,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingHoliday.Value = payload.ServerSettings.HolidayCalendarJson;
+                        existingHoliday.Generation++;
                     }
                 }
             }
@@ -922,6 +943,10 @@ public sealed partial class BackupRestoreService(
             ManagementResourceEndpoints.ExtractNotificationConfiguration(restored.Value, secretProtector));
         ipBlockService?.UpdatePolicy(
             ManagementResourceEndpoints.ExtractIpBlockPolicy(restored.Value));
+        if (holidayCalendarService is not null)
+        {
+            await holidayCalendarService.InitializeFromDatabaseAsync(ct);
+        }
 
         return (endpointChanged, restored.Value);
     }
@@ -1000,11 +1025,15 @@ public sealed partial class BackupRestoreService(
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
             SettingEntity? autoSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == AutoBackupSettingsKey, ct);
             SettingEntity? clusterSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ClusterSettingKeys.Config, ct);
+            SettingEntity? holidaySetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
             string? autoBackupJson = autoSetting is not null && !string.IsNullOrWhiteSpace(autoSetting.Value)
                 ? UnprotectAutoBackupSettingsForBackup(autoSetting.Value)
                 : null;
             string? clusterConfigJson = clusterSetting is not null && !string.IsNullOrWhiteSpace(clusterSetting.Value)
                 ? clusterSetting.Value
+                : null;
+            string? holidayCalendarJson = holidaySetting is not null && !string.IsNullOrWhiteSpace(holidaySetting.Value)
+                ? holidaySetting.Value
                 : null;
 
             if (setting is not null)
@@ -1014,11 +1043,12 @@ public sealed partial class BackupRestoreService(
                     setting.Generation,
                     setting.RequiresRestart,
                     autoBackupJson,
-                    clusterConfigJson);
+                    clusterConfigJson,
+                    holidayCalendarJson);
             }
             else
             {
-                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson);
+                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson, holidayCalendarJson);
             }
         }
 
@@ -1465,7 +1495,8 @@ public sealed partial class BackupRestoreService(
         long Generation,
         bool RequiresRestart,
         string? AutoBackupSettingsJson = null,
-        string? ClusterConfigJson = null);
+        string? ClusterConfigJson = null,
+        string? HolidayCalendarJson = null);
 
     private sealed record BackupFtpUsersSection(
         IReadOnlyList<BackupFtpUserRecord> Users,

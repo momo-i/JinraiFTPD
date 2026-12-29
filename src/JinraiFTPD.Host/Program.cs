@@ -536,6 +536,16 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 
         try
         {
+            HolidayCalendarService holidayCalendarSvc = scope.ServiceProvider.GetRequiredService<HolidayCalendarService>();
+            await holidayCalendarSvc.InitializeFromDatabaseAsync();
+        }
+        catch (Exception ex)
+        {
+            telemetrySvc.AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", $"祝日カレンダー設定の初期化に失敗しました: {ex.Message}");
+        }
+
+        try
+        {
             SshHostKeyService sshHostKeys = scope.ServiceProvider.GetRequiredService<SshHostKeyService>();
             await sshHostKeys.EnsureActiveHostKeyAsync();
         }

@@ -3,7 +3,7 @@
 // 機能概要   : クラスタノード間同期用スナップショットの抽出 (ノード固有項目除外)・トランザクション適用・ランタイム再反映
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
@@ -31,7 +31,8 @@ public sealed partial class BackupRestoreService
 
     internal sealed record ClusterServerSettingsRecord(
         string ValueJson,
-        long Generation);
+        long Generation,
+        string? HolidayCalendarJson = null);
 
     internal sealed record ClusterUsersAndGroupsRecord(
         IReadOnlyList<ClusterFtpUserRecord> Users,
@@ -224,10 +225,19 @@ public sealed partial class BackupRestoreService
         if (scope.SyncServerSettings)
         {
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
-            if (setting is not null && !string.IsNullOrWhiteSpace(setting.Value))
+            SettingEntity? holidaySetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
+            string? holidayJson = holidaySetting is not null && !string.IsNullOrWhiteSpace(holidaySetting.Value)
+                ? holidaySetting.Value
+                : null;
+            if ((setting is not null && !string.IsNullOrWhiteSpace(setting.Value)) || holidayJson is not null)
             {
-                string unprotected = UnprotectSettingsSecretsForBackup(setting.Value);
-                serverSettings = new ClusterServerSettingsRecord(StripNodeSpecificSettings(unprotected), setting.Generation);
+                string unprotected = setting is not null && !string.IsNullOrWhiteSpace(setting.Value)
+                    ? UnprotectSettingsSecretsForBackup(setting.Value)
+                    : "{}";
+                serverSettings = new ClusterServerSettingsRecord(
+                    StripNodeSpecificSettings(unprotected),
+                    setting?.Generation ?? 1,
+                    holidayJson);
             }
         }
 
@@ -382,6 +392,26 @@ public sealed partial class BackupRestoreService
                 {
                     existing.Value = reprotectedJson;
                     existing.Generation = Math.Max(existing.Generation + 1, snapshot.ServerSettings.Generation);
+                }
+
+                if (snapshot.ServerSettings.HolidayCalendarJson is not null)
+                {
+                    SettingEntity? existingHoliday = await db.Settings.FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
+                    if (existingHoliday is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = HolidayCalendarSettingKeys.Config,
+                            Value = snapshot.ServerSettings.HolidayCalendarJson,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingHoliday.Value = snapshot.ServerSettings.HolidayCalendarJson;
+                        existingHoliday.Generation++;
+                    }
                 }
             }
 

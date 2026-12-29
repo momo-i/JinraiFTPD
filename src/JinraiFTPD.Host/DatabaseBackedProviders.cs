@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -69,7 +69,8 @@ internal sealed class DbUserAuthenticator(
     VfsPathNormalizer? pathNormalizer = null,
     IServerSettingsRuntimeNotifier? settingsNotifier = null,
     ActiveSessionStore? sessionStore = null,
-    IEnumerable<IObservabilityEventSink>? observabilitySinks = null) : IUserAuthenticator
+    IEnumerable<IObservabilityEventSink>? observabilitySinks = null,
+    IHolidayCalendarProvider? holidayCalendar = null) : IUserAuthenticator
 {
     private readonly VfsPathNormalizer _pathNormalizer = pathNormalizer ?? new VfsPathNormalizer();
     private readonly IObservabilityEventSink[] _observabilitySinks = observabilitySinks?.Where(static s => s is not null).ToArray() ?? [];
@@ -1336,7 +1337,7 @@ internal sealed class DbUserAuthenticator(
         IReadOnlyList<AccessTimeSchedule> enabledGroupSchedules,
         CancellationToken ct)
     {
-        AccessScheduleEvaluationResult eval = AccessScheduleEvaluator.EvaluateHierarchy(nowUtc, userSchedule, enabledGroupSchedules);
+        AccessScheduleEvaluationResult eval = AccessScheduleEvaluator.EvaluateHierarchy(nowUtc, userSchedule, enabledGroupSchedules, holidayCalendar);
         if (eval.IsAllowed)
         {
             return true;
