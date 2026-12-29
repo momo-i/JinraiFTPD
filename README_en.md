@@ -33,6 +33,7 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - Full integration with existing VFS, ACLs, Quotas, bandwidth limits, ClamAV scanning, IP blocking, account lockout, audit logs, SIEM, and monitoring metrics
 - **Virtual File System (VFS) & Storage**
   - 6-stage virtual path normalization and safe OS handle traversal (`openat O_NOFOLLOW` / `OPEN_REPARSE_POINT`)
+  - **SMB / UNC Network Share Management for Windows Service**: Pure P/Invoke Session 0 connections to authenticated Samba / Windows shares with encrypted credential storage, connection testing, and startup auto-connect, integrated with the VFS folder browser (network drives, registered share roots, direct UNC navigation) and Rust engine UNC path operations (FTP / FTPS / SFTP)
   - Hierarchical per-user and per-group ACLs (Explicit Deny takes highest priority) and Quota management
   - Upload temporary file management and automatic GC of orphaned temporary files
 - **Management Console & Multi-Factor Authentication**
@@ -50,10 +51,11 @@ The untrusted edge handling network input (Rust) and the trust boundary handling
   - **Audit Logs & Log Maintenance**: Tamper verification via SHA-256 hash chain, CSV (with UTF-8 BOM) / JSON export, retention period management for access/system logs, and `.gz` compressed rotation
   - **Update Notifications (GitHub Releases)**: Scheduled automatic checks with `ETag` caching, version inspection and manual check controls in Web / Desktop management consoles, ON/OFF toggle, and sidebar notification badges
   - **VFS File Retention Policies**: Scheduled/manual execution for move-to-archive and ZIP archive actions, hard-guarded manual-only deletion, Dry-Run previews, execution history with audit logging, and multi-layer dangerous-path protection (blocking drive roots, OS system directories, and JinraiFTPD's own directories)
+  - **TLS Certificate File-Watch Auto-Reload**: Links local or UNC PEM certificate/key files to manually imported certificates and performs zero-downtime hot reloads (on startup, every 6 hours normally, and every 10 minutes within 24 hours of expiry) after PEM, key-pair, thumbprint, and validity checks
 - **OS Service Integration**
   - Native Windows Service and Linux `systemd` (`Type=notify`) support
   - CLI service management commands (`service install / uninstall / start / stop / status`) and service registration directly from the Desktop GUI (UAC / `pkexec`)
-- **Extension Module Platform (Modular Monolith / v1.7.2)**
+- **Extension Module Platform (Modular Monolith / v1.8.0)**
   - Unified extension contracts (`IJinraiModule` / `IFtpEventHook` / `INotificationChannel` in `JinraiFTPD.Contracts`) with dependency-ordered topological loading and fault-isolating lifecycle management
   - Reference official module `JinraiFTPD.Module.Notifications` (Custom Webhook Notification: HMAC-SHA256 signed custom JSON Webhooks for FTP login, upload, delete, and malware detection events)
   - Security extension module `JinraiFTPD.Module.Security.ClamAv` (`clamd` `zINSTREAM` streaming virus scan, default `FailClose`, temporary staging file purge and alert notifications on malware detection, and health check from the management console)
@@ -76,7 +78,7 @@ Download the appropriate package for your environment from the [Releases](../../
   - `jinraiftpd_<version>_amd64.deb`: DEB package for Debian / Ubuntu
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`: Portable build (Rust engine statically linked with `musl`)
 - **Documentation (Offline)**
-  - `jinraiftpd-docs-v1.7.2.zip`: Fully offline manual with Japanese full-text search (extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
+  - `jinraiftpd-docs-v1.8.0.zip`: Fully offline manual with Japanese full-text search (extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
 
 ## Quick Start
 
@@ -123,34 +125,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # Generate standard ZIP package
-./scripts/publish.ps1 -Version "1.7.2" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.8.0" -Runtime win-x64
 
 # Generate single-file ZIP package (with embedded wwwroot)
-./scripts/publish.ps1 -Version "1.7.2" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.8.0" -Runtime win-x64 -SingleFile
 
 # Fast rebuild skipping tests
-./scripts/publish.ps1 -Version "1.7.2" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.8.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.7.2 --runtime linux-x64
+./scripts/publish.sh --version 1.8.0 --runtime linux-x64
 ```
 
 ### Automated Releases (GitHub Actions)
 Pushing a version tag (`v*`) triggers `.github/workflows/release.yml`, which runs quality checks, automated tests, Windows/Linux packaging, pre-release verification, and `SHA256SUMS.txt` generation before publishing to GitHub Releases with release notes automatically extracted from [`CHANGELOG.md`](CHANGELOG.md) (`v1.0.0` and later are published as General Availability / Stable releases).
 
 ```powershell
-git tag v1.7.2
-git push origin v1.7.2
+git tag v1.8.0
+git push origin v1.8.0
 ```
 
 ## Documentation
 
 - **Online Manual**: https://momo-i.github.io/JinraiFTPD/
 - **Glossary**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **Offline Manual ZIP**: `jinraiftpd-docs-v1.7.2.zip` (available on GitHub Releases; extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs`)
+- **Offline Manual ZIP**: `jinraiftpd-docs-v1.8.0.zip` (available on GitHub Releases; extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs`)
 
 ## Changelog
 

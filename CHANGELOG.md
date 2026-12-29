@@ -3,6 +3,18 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.8.0] - 2026-12-30
+
+### 新機能（手動インポート証明書のファイル監視・自動更新）
+- 手動インポートした TLS 証明書（FTPS / 管理 API）へ証明書ファイル・秘密鍵ファイルのパス（ローカルパス・UNC パス対応）を紐づけて自動更新するバックグラウンド監視機能を追加（ホスト起動時の即時チェック、通常時 6 時間おき、残り有効期限 24 時間以内／期限切れ時は 10 分おきにチェック）
+- `FileShare.ReadWrite` 読取・サイズ上限ガード・PEM パース検証・公開鍵ペア一致検証・SHA-256 サムプリント差分および有効期限更新検証をすべて満たした場合のみ差し替えて無停止ホットリロードを実行（書き込み途中や不一致時は現行証明書を維持してエラー記録・次回自動リトライ）
+- TLS 証明書管理画面（`SCR-041`）の Web UI / Desktop UI へファイル監視設定・最終確認日時／エラー表示・「今すぐファイルを確認」ボタンを追加し、監査ログ（`CERT_AUTO_RELOADED`）・イベント通知・`.jfbak` バックアップ／リストア・クラスタ同期に対応
+
+### 新機能（Windows サービス向け SMB / UNC ネットワーク共有管理 ＆ VFS／Rust エンジン UNC 対応）
+- Windows サービス（`SYSTEM` / Session 0）稼働環境のまま認証付き Samba / Windows 共有へドライブ文字なしの UNC セッションを接続管理できる SMB ネットワーク共有接続マネージャー（外部パッケージ非依存・`mpr.dll` 純 P/Invoke・パスワード暗号化保存・ホスト起動時自動接続）を追加
+- ストレージ管理画面（`SCR-032`）の Web UI / Desktop UI へ「ネットワーク共有 (SMB / UNC)」管理セクション（一覧・追加／編集・接続テスト・接続／再接続／切断・インライン確認削除・RBAC 制御）を新設し、`.jfbak` バックアップ／リストアおよびクラスタ同期に対応
+- VFS フォルダブラウザーでネットワークドライブ（`DriveType.Network`・接続先 UNC 併記）・登録済み SMB 共有ルート・UNC パスの直接入力／移動（先頭 `\\` 保持）に対応し、Rust エンジン（`jinraiftpd-engine`）で Windows UNC パス（`\\server\share\...` および `\\?\UNC\server\share\...`）の正規化・パストラバーサル検証・FTP / FTPS / SFTP 全操作に対応
+
 ## [1.7.2] - 2026-12-29
 
 ### 修正（重大不具合）
@@ -273,6 +285,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.8.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.2...v1.8.0
 [1.7.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.2...v1.7.0

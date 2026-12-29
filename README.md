@@ -33,6 +33,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - 既存の VFS・ACL・クォータ・帯域制限・ClamAV・IP ブロック・アカウントロック・監査ログ・SIEM・監視メトリクスと完全連動
 - **仮想ファイルシステム（VFS） & ストレージ**
   - 6 段階の仮想パス正規化と OS ハンドル安全走査（`openat O_NOFOLLOW` / `OPEN_REPARSE_POINT`）
+  - **Windows サービス向け SMB / UNC ネットワーク共有管理**：`SYSTEM`（Session 0）稼働環境から認証付き Samba / Windows 共有へ純 P/Invoke で接続・暗号化保存・起動時自動接続し、VFS フォルダブラウザー（ネットワークドライブ・登録済み共有ルート・UNC 直接入力）および Rust エンジンの UNC パス操作（FTP / FTPS / SFTP）に対応
   - ユーザー・グループ別の階層的 ACL（Explicit Deny 最優先）および Quota（容量制限）管理
   - アップロード一時ファイル管理と孤立一時ファイルの自動 GC
 - **管理コンソール & 多層認証**
@@ -50,10 +51,11 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - **監査ログ & ログ保守**：SHA-256 ハッシュチェーンによる改ざん検証、CSV（UTF-8 BOM 付）/ JSON エクスポート、アクセス・システムログの保持日数管理・`.gz` 圧縮ローテーション
   - **アップデート通知（GitHub Releases 連携）**：定期自動チェック・`ETag` キャッシュ、Web / Desktop 管理画面でのバージョン確認・手動チェック・ON/OFF 設定・サイドバー通知バッジ
   - **VFS ファイル保持ポリシー**：アーカイブ移動・ZIP 圧縮アーカイブの定期／手動実行、削除アクションの手動専用ハードガード、Dry-Run 事前プレビュー、実行履歴・監査ログ連携、ドライブルート／OS 重要領域／アプリ自身を保護する多層安全ガード
+  - **TLS 証明書のファイル監視・自動更新**：手動インポート証明書へローカル／UNC パスの証明書・秘密鍵ファイルを紐づけ、起動時／通常 6 時間／期限 24 時間以内 10 分間隔で安全検証（PEM・鍵ペア一致・サムプリント・有効期限）のうえ無停止ホットリロードを実行
 - **OS サービス統合**
   - Windows サービスおよび Linux `systemd`（`Type=notify`）ネイティブ対応
   - CLI サービス管理コマンド（`service install / uninstall / start / stop / status`）および Desktop GUI からのサービス登録（UAC / `pkexec`）
-- **拡張モジュール基盤（モジュラーモノリス / v1.7.2）**
+- **拡張モジュール基盤（モジュラーモノリス / v1.8.0）**
   - `IJinraiModule` / `IFtpEventHook` / `INotificationChannel` 共通契約（`JinraiFTPD.Contracts`）と依存順ロード・障害隔離ローダー
   - リファレンス公式モジュール `JinraiFTPD.Module.Notifications`（カスタム Webhook 通知：FTP ログイン・アップロード・削除・マルウェア検知イベントの HMAC-SHA256 署名付きカスタム JSON Webhook 通知）
   - セキュリティ拡張モジュール `JinraiFTPD.Module.Security.ClamAv`（`clamd` `zINSTREAM` ストリームスキャン・既定 `FailClose`・マルウェア検知時の一時ファイル破棄および通知連携・管理画面からの疎通確認）
@@ -76,7 +78,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - `jinraiftpd_<version>_amd64.deb`：Debian / Ubuntu 向け DEB パッケージ
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`：ポータブル版（Rust エンジンは `musl` 静的リンク）
 - **ドキュメント（オフライン閲覧用）**
-  - `jinraiftpd-docs-v1.7.2.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開すると、管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
+  - `jinraiftpd-docs-v1.8.0.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開すると、管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
 
 ## クイックスタート
 
@@ -123,34 +125,34 @@ cargo test --release --manifest-path rust/jinraiftpd-engine/Cargo.toml
 #### Windows (`scripts/publish.ps1`)
 ```powershell
 # 通常構成 ZIP 生成
-./scripts/publish.ps1 -Version "1.7.2" -Runtime win-x64
+./scripts/publish.ps1 -Version "1.8.0" -Runtime win-x64
 
 # シングルファイル構成 ZIP 生成（wwwroot 埋め込み）
-./scripts/publish.ps1 -Version "1.7.2" -Runtime win-x64 -SingleFile
+./scripts/publish.ps1 -Version "1.8.0" -Runtime win-x64 -SingleFile
 
 # テストをスキップして高速再ビルド
-./scripts/publish.ps1 -Version "1.7.2" -Runtime win-x64 -SkipTests -SingleFile
+./scripts/publish.ps1 -Version "1.8.0" -Runtime win-x64 -SkipTests -SingleFile
 ```
 
 #### Linux (`scripts/publish.sh`)
 ```bash
 chmod +x scripts/publish.sh
-./scripts/publish.sh --version 1.7.2 --runtime linux-x64
+./scripts/publish.sh --version 1.8.0 --runtime linux-x64
 ```
 
 ### 自動リリース（GitHub Actions）
 バージョンタグ（`v*`）をプッシュすると、`.github/workflows/release.yml` により品質チェック・自動テスト・Windows / Linux の全パッケージ生成・リリース前検証・`SHA256SUMS.txt` 生成が自動実行され、[`CHANGELOG.md`](CHANGELOG.md) から抽出したリリースノートとともに GitHub Releases へ公開されます（`v1.0.0` 以降は正式版／Stable リリースとして公開）。
 
 ```powershell
-git tag v1.7.2
-git push origin v1.7.2
+git tag v1.8.0
+git push origin v1.8.0
 ```
 
 ## ドキュメント
 
 - **オンラインマニュアル**: https://momo-i.github.io/JinraiFTPD/
 - **用語集**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.7.2.zip`（GitHub Releases より取得し、ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開）
+- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.8.0.zip`（GitHub Releases より取得し、ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開）
 
 ## 変更履歴
 
