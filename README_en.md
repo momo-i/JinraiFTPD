@@ -76,7 +76,7 @@ Download the appropriate package for your environment from the [Releases](../../
   - `jinraiftpd_<version>_amd64.deb`: DEB package for Debian / Ubuntu
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`: Portable build (Rust engine statically linked with `musl`)
 - **Documentation (Offline)**
-  - `jinraiftpd-docs-v1.6.2.zip`: Fully offline manual with Japanese full-text search (extract to `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
+  - `jinraiftpd-docs-v1.6.2.zip`: Fully offline manual with Japanese full-text search (extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs` to browse locally from the management UI's Help & Version Info screen)
 
 ## Quick Start
 
@@ -150,7 +150,7 @@ git push origin v1.6.2
 
 - **Online Manual**: https://momo-i.github.io/JinraiFTPD/
 - **Glossary**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **Offline Manual ZIP**: `jinraiftpd-docs-v1.6.2.zip` (available on GitHub Releases; extract to `<DataDirectory>/docs`)
+- **Offline Manual ZIP**: `jinraiftpd-docs-v1.6.2.zip` (available on GitHub Releases; extract all files and subfolders from the ZIP with their folder structure intact into `<DataDirectory>/docs`)
 
 ## Changelog
 

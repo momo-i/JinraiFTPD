@@ -31,7 +31,7 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 ## オンライン版とオフライン版について
 
 - **オンラインマニュアル**: GitHub Pages (`https://momo-i.github.io/JinraiFTPD/`) で公開されており、常に最新のマニュアルを参照できます。
-- **オフラインマニュアル**: インターネットに接続できない閉域環境では、GitHub Releases から `jinraiftpd-docs-vX.Y.Z.zip` をダウンロードし、データディレクトリの `docs` フォルダへ展開すると管理画面の「ヘルプ & バージョン情報」から直接閲覧できます。詳細は [ヘルプ・アップデート](screens/help-and-updates.md) を参照してください。
+- **オフラインマニュアル**: インターネットに接続できない閉域環境では、GitHub Releases から `jinraiftpd-docs-vX.Y.Z.zip` をダウンロードし、ZIP 内の全ファイルとサブフォルダ (`assets` / `screens` / `search` 等) をフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開すると、管理画面の「ヘルプ & バージョン情報」から直接閲覧できます。詳細は [ヘルプ・アップデート](screens/help-and-updates.md) を参照してください。
 
 !!! note "免責事項"
     本ソフトウェアおよびドキュメントは MIT License のもとで提供されます。本番環境への導入前には、テスト環境での動作確認と定期的なバックアップの実施を推奨します。

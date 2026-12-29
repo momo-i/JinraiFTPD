@@ -76,7 +76,7 @@ Windows / Linux ネイティブ対応の **C# (.NET 10) + Rust ハイブリッ�
   - `jinraiftpd_<version>_amd64.deb`：Debian / Ubuntu 向け DEB パッケージ
   - `jinraiftpd-server-linux-x64-v<version>.tar.gz`：ポータブル版（Rust エンジンは `musl` 静的リンク）
 - **ドキュメント（オフライン閲覧用）**
-  - `jinraiftpd-docs-v1.6.2.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（データディレクトリの `docs` フォルダへ展開すると管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
+  - `jinraiftpd-docs-v1.6.2.zip`：完全オフライン閲覧・日本語全文検索対応マニュアル（ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開すると、管理画面の「ヘルプ & バージョン情報」から直接閲覧可能）
 
 ## クイックスタート
 
@@ -150,7 +150,7 @@ git push origin v1.6.2
 
 - **オンラインマニュアル**: https://momo-i.github.io/JinraiFTPD/
 - **用語集**: https://momo-i.github.io/JinraiFTPD/glossary/
-- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.6.2.zip`（GitHub Releases より取得し、データディレクトリの `docs` フォルダへ展開）
+- **オフラインマニュアル ZIP**: `jinraiftpd-docs-v1.6.2.zip`（GitHub Releases より取得し、ZIP 内の全ファイルとサブフォルダをフォルダ構造を保ったままデータディレクトリの `docs` フォルダへ展開）
 
 ## 変更履歴
 
