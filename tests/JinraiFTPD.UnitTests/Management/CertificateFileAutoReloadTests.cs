@@ -20,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Core.Notifications;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -406,6 +407,110 @@ public sealed class CertificateFileAutoReloadTests
             {
                 // Ignore temp cleanup locks
             }
+        }
+    }
+
+    /// <summary>
+    /// [UT_CERT_RELOAD_006_ClusterSnapshotSync_PreservesAutoReloadFields]
+    /// クラスタ同期スナップショット（Primary → Replica）の往復および旧形式 JSON 互換でファイル監視自動更新の 5 フィールドが正しく保持・既定値補完されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CERT_RELOAD_006_ClusterSnapshotSync_PreservesAutoReloadFields()
+    {
+        using var primary = await TestEnv.CreateAsync();
+        using var replica = await TestEnv.CreateAsync();
+        DateTimeOffset now = new(2026, 12, 29, 15, 0, 0, TimeSpan.Zero);
+        DateTimeOffset lastCheck = now.AddMinutes(-30);
+        primary.Clock.Set(now);
+        replica.Clock.Set(now);
+
+        (string certPem, string keyPem, string thumb) = CreateSelfSignedPem("cluster.example.com", now.AddDays(-1), now.AddDays(60));
+        const string uncCertPath = @"\\fileserver\certs\fullchain.pem";
+        const string uncKeyPath = @"\\fileserver\certs\privkey.pem";
+        const string lastError = "一時エラー: 共有フォルダへ接続できませんでした";
+
+        Guid certId = await primary.SeedManualCertAsync(
+            "Cluster Watched Cert",
+            "Both",
+            certPem,
+            keyPem,
+            now.AddDays(60),
+            thumb,
+            autoReloadEnabled: true,
+            certPath: uncCertPath,
+            keyPath: uncKeyPath,
+            lastCheckAt: lastCheck);
+
+        await using (var pDb = new JinraiFtpdDbContext(primary.DbOptions))
+        {
+            CertificateEntity pEntity = await pDb.Certificates.SingleAsync(c => c.Id == certId);
+            pEntity.LastAutoReloadError = lastError;
+            await pDb.SaveChangesAsync();
+
+            var pBackup = new BackupRestoreService(
+                pDb,
+                primary.Protector,
+                new AuditLogService(pDb),
+                new ManagementAccessControlService(),
+                new AccountLockoutPolicyService(),
+                new ManagementSessionService(primary.Clock),
+                primary.Clock);
+
+            var scope = new ClusterSyncScope(
+                SyncServerSettings: false,
+                SyncUsersAndGroups: false,
+                SyncVfsAndAcl: false,
+                SyncCertificatesAndHostKeys: true,
+                SyncIpBlocks: false,
+                SyncShareLinks: false);
+
+            BackupRestoreService.ClusterSnapshotDocument exported = await pBackup.ExportClusterSnapshotAsync(scope);
+            string json = JsonSerializer.Serialize(exported);
+            BackupRestoreService.ClusterSnapshotDocument deserialized =
+                JsonSerializer.Deserialize<BackupRestoreService.ClusterSnapshotDocument>(json)!;
+
+            await using var rDb = new JinraiFtpdDbContext(replica.DbOptions);
+            var rBackup = new BackupRestoreService(
+                rDb,
+                replica.Protector,
+                new AuditLogService(rDb),
+                new ManagementAccessControlService(),
+                new AccountLockoutPolicyService(),
+                new ManagementSessionService(replica.Clock),
+                replica.Clock);
+
+            await rBackup.ApplyClusterSnapshotAsync(deserialized, scope, "cluster:test", "127.0.0.1");
+
+            CertificateEntity synced = await rDb.Certificates.AsNoTracking().SingleAsync(c => c.Id == certId);
+            synced.AutoReloadEnabled.Should().BeTrue();
+            synced.SourceCertFilePath.Should().Be(uncCertPath);
+            synced.SourceKeyFilePath.Should().Be(uncKeyPath);
+            synced.LastAutoReloadCheckAt.Should().Be(lastCheck);
+            synced.LastAutoReloadError.Should().Be(lastError);
+
+            // 旧形式互換：自動更新 5 フィールドが欠落した JSON でも既定値（false / null）で安全に復元されること
+            var rootObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
+            var tlsObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rootObj["TlsCertificates"].GetRawText())!;
+            var certsArr = JsonSerializer.Deserialize<List<Dictionary<string, JsonElement>>>(tlsObj["Certificates"].GetRawText())!;
+            certsArr[0].Remove("AutoReloadEnabled");
+            certsArr[0].Remove("SourceCertFilePath");
+            certsArr[0].Remove("SourceKeyFilePath");
+            certsArr[0].Remove("LastAutoReloadCheckAt");
+            certsArr[0].Remove("LastAutoReloadError");
+            tlsObj["Certificates"] = JsonSerializer.SerializeToElement(certsArr);
+            rootObj["TlsCertificates"] = JsonSerializer.SerializeToElement(tlsObj);
+            string legacyJson = JsonSerializer.Serialize(rootObj);
+
+            BackupRestoreService.ClusterSnapshotDocument legacySnapshot =
+                JsonSerializer.Deserialize<BackupRestoreService.ClusterSnapshotDocument>(legacyJson)!;
+            await rBackup.ApplyClusterSnapshotAsync(legacySnapshot, scope, "cluster:test", "127.0.0.1");
+
+            CertificateEntity legacySynced = await rDb.Certificates.AsNoTracking().SingleAsync(c => c.Id == certId);
+            legacySynced.AutoReloadEnabled.Should().BeFalse();
+            legacySynced.SourceCertFilePath.Should().BeNull();
+            legacySynced.SourceKeyFilePath.Should().BeNull();
+            legacySynced.LastAutoReloadCheckAt.Should().BeNull();
+            legacySynced.LastAutoReloadError.Should().BeNull();
         }
     }
 
