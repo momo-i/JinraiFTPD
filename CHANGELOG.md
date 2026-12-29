@@ -3,6 +3,26 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.6.1] - 2026-12-29
+
+### 追加・改善（ログ管理 & 監査・ログ閲覧）
+- `SCR-043` を「ログ管理 & 監査」へ改称し、「監査ログ & 検証」と「システム / アクセスログ」の 2 タブ構成へ再編
+- バックエンドへ `.log` / `.gz` 圧縮ログの透過プレビュー API（`GET /api/v1/logs/files/{fileName}/content`・最大 32 MB 展開上限ガード・末尾行数指定・キーワード検索）を追加し、Web UI / Desktop UI へログビューアモーダルを実装
+- ダッシュボード `SYSTEM LOG` に「過去ログ・全ログを確認 →」ショートカットボタンを追加し、「システム / アクセスログ」タブへ直接遷移可能に改善
+- 監査ログ「選択レコード詳細」を日本語ラベル付きのキー・値整形表示へ改善し、監査ログ詳細およびモジュール管理カード上の生 JSON 表示ブロックを削除
+- ダッシュボードのシステムログ（および同一ロガー経由のファイルログ）のメッセージを日本語へ統一し、システムログ・監査ログ・アクティブセッション等の生 UUID 表示を人間向けのユーザー名・表示名へ改善
+
+### 改善（UI / UX・バックアップ安全性）
+- Web UI (`index.html`) 初期描画時の認証・メニュー初期化ちらつきを解消し、`index.html` / `share.html` の両方へ JavaScript 無効時向け `<noscript>` オーバーレイ案内を追加
+- ダークテーマの `<select>` / `<option>` ドロップダウンで未選択項目が白飛びする不具合を解消
+- 新規 FTP ユーザー追加ウィザードの Step 1 でユーザー名（半角英数字および記号 `._-` のみ）・パスワード・新規グループ名のバリデーションを即時実行するよう改善
+- サーバー設定画面 (`SCR-040`) の最下部へスクロール連動ハイライト用の余白を追加し、不要な `ConfigGeneration` フッター表示を削除
+- 定期自動バックアップ (`SCR-044`) の長い注釈をラベルから入力欄下の `※` コメントへ分離し、ドライブルートおよび OS 重要領域を除外・拒否する安全なサーバーフォルダ参照機能を追加
+
+### 改善（ログ出力・テスト環境・ドキュメント）
+- テスト実行時および非 Windows サービス稼働時（コンソール起動・IDE デバッグ等）の Windows イベントログ出力を抑制し、テスト専用ファイルロガー（`TestResults/logs/`）を導入
+- MkDocs 公式マニュアルへ `v1.6.1` の「ログ管理 & 監査」2 タブ構成・ログビューア・バックアップフォルダ選択・システムログ日本語化・ユーザー追加 Step 1 検証を反映
+
 ## [1.6.0] - 2026-12-28
 
 ### 追加（耐量子ハイブリッド鍵交換 / PQC）
@@ -213,6 +233,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.6.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.5...v1.6.0
 [1.5.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.3...v1.5.4
