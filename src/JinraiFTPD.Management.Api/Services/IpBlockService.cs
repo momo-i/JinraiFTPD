@@ -1,9 +1,9 @@
 // ============================================================================
 // ファイル名 : IpBlockService.cs
-// 機能概要   : 自動・手動 IP ブロック判定、失敗回数追跡、DB 永続化、監査ログおよび通知連携を提供するサービス
+// 機能概要   : 自動・手動 IP ブロック判定、パスワードスプレー検知・分散攻撃アラート・非同期遅延、失敗回数追跡、DB 永続化、監査ログおよび通知連携を提供するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -33,10 +33,30 @@ public sealed class IpBlockService(
     INotificationService? notificationService = null,
     IDashboardTelemetryService? telemetry = null) : IIpBlockService
 {
+    private const int MaxTrackedSprayIps = 10_000;
+    private const int MaxTrackedUsersPerIp = 256;
+    private const int MaxTrackedDistributedUsers = 2_048;
+    private const int MaxIpsPerDistributedUser = 32;
+    private const int MaxSprayUsernameLength = 128;
+    private static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(1);
+
     private readonly ConcurrentDictionary<string, IpBlockEntry> _activeBlocks = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _failureBuckets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _sprayPerIp = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTimeOffset LastSeenUtc, HashSet<string> SourceIps)> _distributedSprayUsers = new(StringComparer.Ordinal);
     private readonly object _failureLock = new();
+    private DateTimeOffset _lastCleanupUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastDistributedAlertUtc = DateTimeOffset.MinValue;
     private volatile IpBlockPolicyConfiguration _policy = new(WhitelistEntries: [.. IpAddressCidrHelper.DefaultWhitelist]);
+
+    /// <summary>失敗時バックオフの最大遅延ミリ秒(テスト時は 0 にして無効化可能、既定 2000 ms)。</summary>
+    internal int MaxFailureBackoffMs { get; set; } = 2000;
+
+    /// <summary>テスト差し替え用の非同期遅延デリゲート。</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? DelayAsyncOverride { get; set; }
+
+    /// <summary>テスト差し替え用の分散攻撃アラートクールダウン時間(null 時はポリシー基準で自動算出)。</summary>
+    internal TimeSpan? DistributedAlertCooldownOverride { get; set; }
 
     /// <summary>
     /// [UpdatePolicy] 最新の自動 IP ブロックポリシーとホワイトリストを即時反映します。
@@ -55,7 +75,51 @@ public sealed class IpBlockService(
             WindowMinutes = Math.Clamp(policy.WindowMinutes, 1, 1440),
             BlockDurationMinutes = Math.Clamp(policy.BlockDurationMinutes, 0, 525_600),
             WhitelistEntries = whitelist,
+            PasswordSprayUniqueUsersThreshold = Math.Clamp(policy.PasswordSprayUniqueUsersThreshold, 2, 100),
+            PasswordSprayWindowMinutes = Math.Clamp(policy.PasswordSprayWindowMinutes, 1, 1440),
+            PasswordSprayDistributedThreshold = Math.Clamp(policy.PasswordSprayDistributedThreshold, 5, 1000),
         };
+    }
+
+    /// <summary>
+    /// [NormalizeSprayUsername] パスワードスプレー検知用にユーザー名を正規化(トリム・小文字化・長さ制限)します。
+    /// </summary>
+    /// <param name="username">試行ユーザー名。</param>
+    /// <returns>正規化済みユーザー名(空文字時は null)。</returns>
+    internal static string? NormalizeSprayUsername(string? username)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return null;
+        }
+
+        string normalized = username.Trim().ToLowerInvariant();
+        return normalized.Length > MaxSprayUsernameLength
+            ? normalized[..MaxSprayUsernameLength]
+            : normalized;
+    }
+
+    /// <summary>
+    /// [ComputeFailureBackoffDelay] 連続失敗数に応じた段階的な非同期バックオフ遅延時間を算出します。
+    /// </summary>
+    /// <param name="failureRank">直近の失敗数または異ユーザー数。</param>
+    /// <param name="maxBackoffMs">最大遅延ミリ秒。</param>
+    /// <returns>適用する遅延時間。</returns>
+    internal static TimeSpan ComputeFailureBackoffDelay(int failureRank, int maxBackoffMs)
+    {
+        if (failureRank <= 0 || maxBackoffMs <= 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        int ms = failureRank switch
+        {
+            1 => 250,
+            2 => 500,
+            3 => 1000,
+            _ => 2000,
+        };
+        return TimeSpan.FromMilliseconds(Math.Min(ms, maxBackoffMs));
     }
 
     /// <summary>
@@ -181,7 +245,7 @@ public sealed class IpBlockService(
         }
 
         IpBlockPolicyConfiguration policy = _policy;
-        if (!policy.Enabled)
+        if (!policy.Enabled && !policy.PasswordSprayProtectionEnabled)
         {
             return new IpBlockCheckResult(false);
         }
@@ -207,35 +271,209 @@ public sealed class IpBlockService(
         }
 
         DateTimeOffset now = timeProvider.GetUtcNow();
-        DateTimeOffset windowCutoff = now - TimeSpan.FromMinutes(policy.WindowMinutes);
-        int recentFailures;
+        DateTimeOffset failureCutoff = now - TimeSpan.FromMinutes(policy.WindowMinutes);
+        DateTimeOffset sprayCutoff = now - TimeSpan.FromMinutes(policy.PasswordSprayWindowMinutes);
+        string? normalizedUser = NormalizeSprayUsername(username);
+        TimeSpan distributedCooldown = DistributedAlertCooldownOverride
+            ?? TimeSpan.FromMinutes(Math.Max(5, policy.PasswordSprayWindowMinutes));
+
+        int recentFailures = 0;
+        int distinctUsersForIp = 0;
+        int globalDistinctUsers = 0;
+        int globalDistinctIps = 0;
+        bool shouldAlertDistributed = false;
+        bool sprayBlocked = false;
+        bool totalBlocked = false;
 
         lock (_failureLock)
         {
-            if (!_failureBuckets.TryGetValue(normalizedIp, out List<DateTimeOffset>? list))
+            CleanupExpiredTrackingLocked(now, failureCutoff, sprayCutoff);
+
+            if (policy.Enabled)
             {
-                list = [];
-                _failureBuckets[normalizedIp] = list;
+                if (!_failureBuckets.TryGetValue(normalizedIp, out List<DateTimeOffset>? list))
+                {
+                    list = [];
+                    _failureBuckets[normalizedIp] = list;
+                }
+
+                list.RemoveAll(ts => ts < failureCutoff);
+                list.Add(now);
+                recentFailures = list.Count;
+                totalBlocked = recentFailures >= policy.MaxFailedAttempts;
             }
 
-            list.RemoveAll(ts => ts < windowCutoff);
-            list.Add(now);
-            recentFailures = list.Count;
-            if (recentFailures >= policy.MaxFailedAttempts)
+            if (policy.PasswordSprayProtectionEnabled && normalizedUser is not null)
+            {
+                if (!_sprayPerIp.TryGetValue(normalizedIp, out Dictionary<string, DateTimeOffset>? ipUsers))
+                {
+                    if (_sprayPerIp.Count >= MaxTrackedSprayIps)
+                    {
+                        EvictOldestSprayIpLocked();
+                    }
+
+                    ipUsers = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+                    _sprayPerIp[normalizedIp] = ipUsers;
+                }
+
+                PruneExpiredDictionaryEntries(ipUsers, sprayCutoff);
+                if (!ipUsers.ContainsKey(normalizedUser) && ipUsers.Count >= MaxTrackedUsersPerIp)
+                {
+                    EvictOldestEntry(ipUsers);
+                }
+
+                ipUsers[normalizedUser] = now;
+                distinctUsersForIp = ipUsers.Count;
+                sprayBlocked = distinctUsersForIp >= policy.PasswordSprayUniqueUsersThreshold;
+
+                if (!_distributedSprayUsers.TryGetValue(normalizedUser, out (DateTimeOffset LastSeenUtc, HashSet<string> SourceIps) distEntry))
+                {
+                    if (_distributedSprayUsers.Count >= MaxTrackedDistributedUsers)
+                    {
+                        EvictOldestDistributedUserLocked();
+                    }
+
+                    distEntry = (now, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                }
+
+                if (distEntry.SourceIps.Count < MaxIpsPerDistributedUser)
+                {
+                    distEntry.SourceIps.Add(normalizedIp);
+                }
+
+                _distributedSprayUsers[normalizedUser] = (now, distEntry.SourceIps);
+
+                globalDistinctUsers = _distributedSprayUsers.Count;
+                var uniqueIps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach ((_, HashSet<string> ips) in _distributedSprayUsers.Values)
+                {
+                    foreach (string ip in ips)
+                    {
+                        uniqueIps.Add(ip);
+                    }
+                }
+
+                globalDistinctIps = uniqueIps.Count;
+                if (globalDistinctIps >= 2
+                    && globalDistinctUsers >= policy.PasswordSprayDistributedThreshold
+                    && (now - _lastDistributedAlertUtc) >= distributedCooldown)
+                {
+                    shouldAlertDistributed = true;
+                    _lastDistributedAlertUtc = now;
+                }
+            }
+
+            if (sprayBlocked || totalBlocked)
             {
                 _failureBuckets.TryRemove(normalizedIp, out _);
+                _sprayPerIp.Remove(normalizedIp);
             }
         }
 
-        if (recentFailures < policy.MaxFailedAttempts)
+        string sourceLabel = source == IpBlockLoginSource.Ftp ? "FTPS" : "管理画面";
+
+        if (shouldAlertDistributed)
         {
+            string distMsg = $"複数 IP にまたがる分散パスワードスプレー攻撃を検知しました(異ユーザー={globalDistinctUsers} 件, 接続元 IP={globalDistinctIps} 件, 監視時間={policy.PasswordSprayWindowMinutes} 分)";
+            logger.LogWarning("{Message}", distMsg);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", distMsg);
+
+            await RecordAuditAsync(
+                source == IpBlockLoginSource.Ftp ? "FtpGuard" : "AdminGuard",
+                "system:ip-block",
+                normalizedIp,
+                "DISTRIBUTED_PASSWORD_SPRAY_DETECTED",
+                "security:password-spray",
+                "Alert",
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    distinctUsers = globalDistinctUsers,
+                    distinctIps = globalDistinctIps,
+                    windowMinutes = policy.PasswordSprayWindowMinutes,
+                    source = source.ToString(),
+                }),
+                ct);
+
+            notificationService?.Publish(new NotificationEvent(
+                EventType: NotificationEventType.LoginBruteForceDetected,
+                Severity: NotificationSeverity.Critical,
+                Title: "分散パスワードスプレー攻撃を検知",
+                Message: $"複数 IP ({globalDistinctIps} 件) から監視ウィンドウ {policy.PasswordSprayWindowMinutes} 分内に異なる {globalDistinctUsers} ユーザーへの認証失敗を検知しました。",
+                TimestampUtc: now,
+                ServerName: notificationService.GetConfiguration().ServerName,
+                CooldownKey: "PasswordSpray:Distributed"));
+        }
+
+        if (sprayBlocked)
+        {
+            DateTimeOffset? sprayExpiresAtUtc = policy.BlockDurationMinutes > 0
+                ? now.AddMinutes(policy.BlockDurationMinutes)
+                : null;
+            string sprayReason = $"{sourceLabel} パスワードスプレー検知 (異ユーザー {distinctUsersForIp} 件 / {policy.PasswordSprayWindowMinutes} 分内)";
+
+            IpBlockEntry sprayEntry = await UpsertBlockAsync(
+                normalizedIp,
+                IpBlockTypes.Auto,
+                source.ToString(),
+                sprayReason,
+                distinctUsersForIp,
+                now,
+                sprayExpiresAtUtc,
+                "system:ip-block",
+                ct);
+
+            string sprayExpiresText = sprayExpiresAtUtc.HasValue
+                ? $"{sprayExpiresAtUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm:ss} UTC"
+                : "無期限(手動解除まで)";
+
+            string sprayLogMsg = $"パスワードスプレー検知により IP を自動ブロックしました(IP={normalizedIp}, 経路={sourceLabel}, 異ユーザー数={distinctUsersForIp}, 解除予定={sprayExpiresText})";
+            logger.LogWarning("{Message}", sprayLogMsg);
+            telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "SECURITY", sprayLogMsg);
+
+            await RecordAuditAsync(
+                source == IpBlockLoginSource.Ftp ? "FtpGuard" : "AdminGuard",
+                "system:ip-block",
+                normalizedIp,
+                "PASSWORD_SPRAY_IP_BLOCKED",
+                $"ip:{normalizedIp}",
+                "Blocked",
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    ip = normalizedIp,
+                    source = source.ToString(),
+                    distinctUsers = distinctUsersForIp,
+                    windowMinutes = policy.PasswordSprayWindowMinutes,
+                    expiresAtUtc = sprayExpiresAtUtc,
+                }),
+                ct);
+
+            notificationService?.Publish(new NotificationEvent(
+                EventType: NotificationEventType.LoginBruteForceDetected,
+                Severity: NotificationSeverity.Warning,
+                Title: "パスワードスプレー攻撃検知による自動 IP ブロック",
+                Message: $"IP アドレス '{normalizedIp}' ({sourceLabel}) で異なる {distinctUsersForIp} ユーザーへの認証失敗を検知し、アクセスを自動ブロックしました。解除予定: {sprayExpiresText}",
+                TimestampUtc: now,
+                ServerName: notificationService.GetConfiguration().ServerName,
+                CooldownKey: $"PasswordSpray:Ip:{normalizedIp}"));
+
+            return new IpBlockCheckResult(true, sprayEntry);
+        }
+
+        if (!totalBlocked)
+        {
+            TimeSpan delay = ComputeFailureBackoffDelay(Math.Max(recentFailures, distinctUsersForIp), MaxFailureBackoffMs);
+            if (delay > TimeSpan.Zero)
+            {
+                Func<TimeSpan, CancellationToken, Task> delayFn = DelayAsyncOverride ?? Task.Delay;
+                await delayFn(delay, ct);
+            }
+
             return new IpBlockCheckResult(false);
         }
 
         DateTimeOffset? expiresAtUtc = policy.BlockDurationMinutes > 0
             ? now.AddMinutes(policy.BlockDurationMinutes)
             : null;
-        string sourceLabel = source == IpBlockLoginSource.Ftp ? "FTPS" : "管理画面";
         string userSuffix = string.IsNullOrWhiteSpace(username) ? string.Empty : $" / 最終試行ユーザー: {username.Trim()}";
         string reason = $"{sourceLabel} ログイン連続失敗({recentFailures} 回 / {policy.WindowMinutes} 分内{userSuffix})";
 
@@ -300,6 +538,7 @@ public sealed class IpBlockService(
         lock (_failureLock)
         {
             _failureBuckets.TryRemove(normalizedIp, out _);
+            _sprayPerIp.Remove(normalizedIp);
         }
     }
 
@@ -479,6 +718,8 @@ public sealed class IpBlockService(
         lock (_failureLock)
         {
             _failureBuckets.Clear();
+            _sprayPerIp.Clear();
+            _distributedSprayUsers.Clear();
         }
 
         await RecordAuditAsync(
@@ -585,6 +826,141 @@ public sealed class IpBlockService(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Audit log recording failed for IP block action {Action}.", action);
+        }
+    }
+
+    /// <summary>
+    /// [CleanupExpiredTrackingLocked] 期限切れの失敗バケットおよびパスワードスプレー追跡エントリを定期掃除します。
+    /// </summary>
+    private void CleanupExpiredTrackingLocked(DateTimeOffset now, DateTimeOffset failureCutoff, DateTimeOffset sprayCutoff)
+    {
+        bool forceCleanup = _sprayPerIp.Count >= MaxTrackedSprayIps || _distributedSprayUsers.Count >= MaxTrackedDistributedUsers;
+        if (!forceCleanup && (now - _lastCleanupUtc) < CleanupInterval)
+        {
+            return;
+        }
+
+        _lastCleanupUtc = now;
+
+        foreach (KeyValuePair<string, List<DateTimeOffset>> kv in _failureBuckets)
+        {
+            kv.Value.RemoveAll(ts => ts < failureCutoff);
+            if (kv.Value.Count == 0)
+            {
+                _failureBuckets.TryRemove(kv.Key, out _);
+            }
+        }
+
+        List<string> emptySprayIps = [];
+        foreach ((string ip, Dictionary<string, DateTimeOffset> users) in _sprayPerIp)
+        {
+            PruneExpiredDictionaryEntries(users, sprayCutoff);
+            if (users.Count == 0)
+            {
+                emptySprayIps.Add(ip);
+            }
+        }
+
+        foreach (string ip in emptySprayIps)
+        {
+            _sprayPerIp.Remove(ip);
+        }
+
+        List<string> expiredDistUsers = [];
+        foreach ((string user, (DateTimeOffset lastSeen, _)) in _distributedSprayUsers)
+        {
+            if (lastSeen < sprayCutoff)
+            {
+                expiredDistUsers.Add(user);
+            }
+        }
+
+        foreach (string user in expiredDistUsers)
+        {
+            _distributedSprayUsers.Remove(user);
+        }
+    }
+
+    private static void PruneExpiredDictionaryEntries(Dictionary<string, DateTimeOffset> map, DateTimeOffset cutoff)
+    {
+        List<string> expired = [];
+        foreach ((string key, DateTimeOffset ts) in map)
+        {
+            if (ts < cutoff)
+            {
+                expired.Add(key);
+            }
+        }
+
+        foreach (string key in expired)
+        {
+            map.Remove(key);
+        }
+    }
+
+    private static void EvictOldestEntry(Dictionary<string, DateTimeOffset> map)
+    {
+        string? oldestKey = null;
+        DateTimeOffset oldestTs = DateTimeOffset.MaxValue;
+        foreach ((string key, DateTimeOffset ts) in map)
+        {
+            if (ts < oldestTs)
+            {
+                oldestTs = ts;
+                oldestKey = key;
+            }
+        }
+
+        if (oldestKey is not null)
+        {
+            map.Remove(oldestKey);
+        }
+    }
+
+    private void EvictOldestSprayIpLocked()
+    {
+        string? oldestIp = null;
+        DateTimeOffset oldestTs = DateTimeOffset.MaxValue;
+        foreach ((string ip, Dictionary<string, DateTimeOffset> users) in _sprayPerIp)
+        {
+            DateTimeOffset latestForIp = DateTimeOffset.MinValue;
+            foreach (DateTimeOffset ts in users.Values)
+            {
+                if (ts > latestForIp)
+                {
+                    latestForIp = ts;
+                }
+            }
+
+            if (latestForIp < oldestTs)
+            {
+                oldestTs = latestForIp;
+                oldestIp = ip;
+            }
+        }
+
+        if (oldestIp is not null)
+        {
+            _sprayPerIp.Remove(oldestIp);
+        }
+    }
+
+    private void EvictOldestDistributedUserLocked()
+    {
+        string? oldestUser = null;
+        DateTimeOffset oldestTs = DateTimeOffset.MaxValue;
+        foreach ((string user, (DateTimeOffset lastSeen, _)) in _distributedSprayUsers)
+        {
+            if (lastSeen < oldestTs)
+            {
+                oldestTs = lastSeen;
+                oldestUser = user;
+            }
+        }
+
+        if (oldestUser is not null)
+        {
+            _distributedSprayUsers.Remove(oldestUser);
         }
     }
 

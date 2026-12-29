@@ -3,7 +3,7 @@
 // 機能概要   : 自動・手動 IP ブロック機能(ブルートフォース対策)の契約・IP/CIDR 正規化・判定ヘルパー定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -39,6 +39,10 @@ public static class IpBlockTypes
 /// <param name="MonitorFtpLogin">FTP/FTPS ログイン失敗を監視対象に含めるか。</param>
 /// <param name="MonitorManagementLogin">管理画面ログイン失敗を監視対象に含めるか。</param>
 /// <param name="WhitelistEntries">ブロック対象外とする IP / CIDR ホワイトリスト。</param>
+/// <param name="PasswordSprayProtectionEnabled">異ユーザー名連続失敗(パスワードスプレー)対策を有効にするか(既定 <see langword="true"/>)。</param>
+/// <param name="PasswordSprayUniqueUsersThreshold">同一 IP からの異ユーザー名失敗しきい値(2〜100、既定 5)。</param>
+/// <param name="PasswordSprayWindowMinutes">パスワードスプレー監視ウィンドウ(1〜1440 分、既定 10)。</param>
+/// <param name="PasswordSprayDistributedThreshold">複数 IP にまたがる分散攻撃アラートの異ユーザー数しきい値(5〜1000、既定 20)。</param>
 public sealed record IpBlockPolicyConfiguration(
     bool Enabled = true,
     int MaxFailedAttempts = 5,
@@ -46,7 +50,11 @@ public sealed record IpBlockPolicyConfiguration(
     int BlockDurationMinutes = 30,
     bool MonitorFtpLogin = true,
     bool MonitorManagementLogin = true,
-    IReadOnlyList<string>? WhitelistEntries = null);
+    IReadOnlyList<string>? WhitelistEntries = null,
+    bool PasswordSprayProtectionEnabled = true,
+    int PasswordSprayUniqueUsersThreshold = 5,
+    int PasswordSprayWindowMinutes = 10,
+    int PasswordSprayDistributedThreshold = 20);
 
 /// <summary>
 /// [IpBlockEntry] 現在アクティブな IP ブロックエントリの状態を表します。

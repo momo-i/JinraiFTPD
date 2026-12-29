@@ -816,6 +816,14 @@ function applyIpBlockSettingsToUi(d) {
   document.getElementById('s-ipblock-mgmt').checked = d.autoIpBlockMonitorManagement ?? true;
   const wl = Array.isArray(d.autoIpBlockWhitelist) ? d.autoIpBlockWhitelist : ['127.0.0.1', '::1'];
   document.getElementById('s-ipblock-whitelist').value = wl.join(', ');
+  const sprayEn = document.getElementById('s-spray-en');
+  if (sprayEn) sprayEn.checked = d.passwordSprayProtectionEnabled ?? true;
+  const sprayIpUsers = document.getElementById('s-spray-ip-users');
+  if (sprayIpUsers) sprayIpUsers.value = d.passwordSprayUniqueUsersThreshold ?? 5;
+  const sprayWin = document.getElementById('s-spray-win');
+  if (sprayWin) sprayWin.value = d.passwordSprayWindowMinutes ?? 10;
+  const sprayDist = document.getElementById('s-spray-dist-users');
+  if (sprayDist) sprayDist.value = d.passwordSprayDistributedThreshold ?? 20;
 }
 
 /**
@@ -828,6 +836,10 @@ function readIpBlockSettingsFromUi() {
     .split(/[\r\n,;]+/)
     .map(s => s.trim())
     .filter(s => s.length > 0);
+  const sprayEnEl = document.getElementById('s-spray-en');
+  const sprayIpEl = document.getElementById('s-spray-ip-users');
+  const sprayWinEl = document.getElementById('s-spray-win');
+  const sprayDistEl = document.getElementById('s-spray-dist-users');
   return {
     autoIpBlockEnabled: document.getElementById('s-ipblock-en').checked,
     autoIpBlockMaxFailures: Number(v('s-ipblock-max') || 5),
@@ -835,7 +847,11 @@ function readIpBlockSettingsFromUi() {
     autoIpBlockDurationMinutes: Number(v('s-ipblock-dur') ?? 30),
     autoIpBlockMonitorFtp: document.getElementById('s-ipblock-ftp').checked,
     autoIpBlockMonitorManagement: document.getElementById('s-ipblock-mgmt').checked,
-    autoIpBlockWhitelist: whitelist
+    autoIpBlockWhitelist: whitelist,
+    passwordSprayProtectionEnabled: sprayEnEl ? sprayEnEl.checked : true,
+    passwordSprayUniqueUsersThreshold: Number(sprayIpEl ? sprayIpEl.value : 5) || 5,
+    passwordSprayWindowMinutes: Number(sprayWinEl ? sprayWinEl.value : 10) || 10,
+    passwordSprayDistributedThreshold: Number(sprayDistEl ? sprayDistEl.value : 20) || 20
   };
 }
 

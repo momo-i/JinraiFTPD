@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定 JSON の正規化・抽出・ランタイムスナップショット構築ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 using System.Net;
 using System.Text.Json;
@@ -242,6 +242,10 @@ public static partial class ManagementResourceEndpoints
         AutoIpBlockMonitorFtp: true,
         AutoIpBlockMonitorManagement: true,
         AutoIpBlockWhitelist: IpAddressCidrHelper.DefaultWhitelist,
+        PasswordSprayProtectionEnabled: true,
+        PasswordSprayUniqueUsersThreshold: 5,
+        PasswordSprayWindowMinutes: 10,
+        PasswordSprayDistributedThreshold: 20,
         LogCompressArchive: true,
         SftpEnabled: false,
         SftpPort: 2222,
@@ -374,6 +378,10 @@ public static partial class ManagementResourceEndpoints
             AutoIpBlockMonitorFtp = req.AutoIpBlockMonitorFtp ?? true,
             AutoIpBlockMonitorManagement = req.AutoIpBlockMonitorManagement ?? true,
             AutoIpBlockWhitelist = IpAddressCidrHelper.NormalizeWhitelistEntries(req.AutoIpBlockWhitelist),
+            PasswordSprayProtectionEnabled = req.PasswordSprayProtectionEnabled ?? true,
+            PasswordSprayUniqueUsersThreshold = Math.Clamp(req.PasswordSprayUniqueUsersThreshold ?? 5, 2, 100),
+            PasswordSprayWindowMinutes = Math.Clamp(req.PasswordSprayWindowMinutes ?? 10, 1, 1440),
+            PasswordSprayDistributedThreshold = Math.Clamp(req.PasswordSprayDistributedThreshold ?? 20, 5, 1000),
             SftpEnabled = req.SftpEnabled ?? false,
             SftpPort = req.SftpPort is >= 1 and <= 65_535 ? req.SftpPort.Value : 2222,
             SftpAllowPasswordAuth = req.SftpAllowPasswordAuth ?? true,
@@ -508,6 +516,10 @@ public static partial class ManagementResourceEndpoints
             AutoIpBlockMonitorFtp: req.AutoIpBlockMonitorFtp ?? true,
             AutoIpBlockMonitorManagement: req.AutoIpBlockMonitorManagement ?? true,
             AutoIpBlockWhitelist: req.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist,
+            PasswordSprayProtectionEnabled: req.PasswordSprayProtectionEnabled ?? true,
+            PasswordSprayUniqueUsersThreshold: req.PasswordSprayUniqueUsersThreshold ?? 5,
+            PasswordSprayWindowMinutes: req.PasswordSprayWindowMinutes ?? 10,
+            PasswordSprayDistributedThreshold: req.PasswordSprayDistributedThreshold ?? 20,
             LogCompressArchive: req.LogCompressArchive ?? true,
             SftpEnabled: req.SftpEnabled ?? false,
             SftpPort: req.SftpPort ?? 2222,
@@ -555,7 +567,11 @@ public static partial class ManagementResourceEndpoints
                 BlockDurationMinutes: norm.AutoIpBlockDurationMinutes ?? 30,
                 MonitorFtpLogin: norm.AutoIpBlockMonitorFtp ?? true,
                 MonitorManagementLogin: norm.AutoIpBlockMonitorManagement ?? true,
-                WhitelistEntries: norm.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist);
+                WhitelistEntries: norm.AutoIpBlockWhitelist ?? IpAddressCidrHelper.DefaultWhitelist,
+                PasswordSprayProtectionEnabled: norm.PasswordSprayProtectionEnabled ?? true,
+                PasswordSprayUniqueUsersThreshold: norm.PasswordSprayUniqueUsersThreshold ?? 5,
+                PasswordSprayWindowMinutes: norm.PasswordSprayWindowMinutes ?? 10,
+                PasswordSprayDistributedThreshold: norm.PasswordSprayDistributedThreshold ?? 20);
         }
         catch
         {

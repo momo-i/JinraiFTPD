@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・ローカル待受アドレス・Webhook/SMTP 通知テスト API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net.Http.Json;
@@ -169,6 +169,10 @@ public sealed partial class ManagementApiClient
                 autoIpBlockMonitorFtp = req.AutoIpBlockMonitorFtp,
                 autoIpBlockMonitorManagement = req.AutoIpBlockMonitorManagement,
                 autoIpBlockWhitelist = req.AutoIpBlockWhitelist ?? ["127.0.0.1", "::1"],
+                passwordSprayProtectionEnabled = req.PasswordSprayProtectionEnabled,
+                passwordSprayUniqueUsersThreshold = req.PasswordSprayUniqueUsersThreshold,
+                passwordSprayWindowMinutes = req.PasswordSprayWindowMinutes,
+                passwordSprayDistributedThreshold = req.PasswordSprayDistributedThreshold,
                 sftpEnabled = req.SftpEnabled,
                 sftpPort = req.SftpPort,
                 sftpAllowPasswordAuth = req.SftpAllowPasswordAuth,

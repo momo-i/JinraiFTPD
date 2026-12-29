@@ -3,7 +3,7 @@
 // 機能概要   : SCR-040 セクション 9 自動 IP ブロック設定・ブロック中 IP 一覧・手動追加/解除の状態およびコマンド管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -40,6 +40,10 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private bool _settingAutoIpBlockMonitorFtp = true;
     [ObservableProperty] private bool _settingAutoIpBlockMonitorManagement = true;
     [ObservableProperty] private string _settingAutoIpBlockWhitelistText = "127.0.0.1, ::1";
+    [ObservableProperty] private bool _settingPasswordSprayProtectionEnabled = true;
+    [ObservableProperty] private int _settingPasswordSprayUniqueUsersThreshold = 5;
+    [ObservableProperty] private int _settingPasswordSprayWindowMinutes = 10;
+    [ObservableProperty] private int _settingPasswordSprayDistributedThreshold = 20;
 
     [ObservableProperty] private string _manualBlockIpInput = string.Empty;
     [ObservableProperty] private string _manualBlockReasonInput = string.Empty;
@@ -211,6 +215,10 @@ public sealed partial class MainWindowViewModel
             ? d.AutoIpBlockWhitelist
             : IpAddressCidrHelper.DefaultWhitelist;
         SettingAutoIpBlockWhitelistText = string.Join(", ", whitelist);
+        SettingPasswordSprayProtectionEnabled = d.PasswordSprayProtectionEnabled;
+        SettingPasswordSprayUniqueUsersThreshold = Math.Clamp(d.PasswordSprayUniqueUsersThreshold, 2, 100);
+        SettingPasswordSprayWindowMinutes = Math.Clamp(d.PasswordSprayWindowMinutes, 1, 1440);
+        SettingPasswordSprayDistributedThreshold = Math.Clamp(d.PasswordSprayDistributedThreshold, 5, 1000);
     }
 
     private DesktopServerSettings AttachIpBlockSettings(DesktopServerSettings baseSettings) => baseSettings with
@@ -222,6 +230,10 @@ public sealed partial class MainWindowViewModel
         AutoIpBlockMonitorFtp = SettingAutoIpBlockMonitorFtp,
         AutoIpBlockMonitorManagement = SettingAutoIpBlockMonitorManagement,
         AutoIpBlockWhitelist = IpAddressCidrHelper.ParseWhitelistEntries(SettingAutoIpBlockWhitelistText),
+        PasswordSprayProtectionEnabled = SettingPasswordSprayProtectionEnabled,
+        PasswordSprayUniqueUsersThreshold = Math.Clamp(SettingPasswordSprayUniqueUsersThreshold, 2, 100),
+        PasswordSprayWindowMinutes = Math.Clamp(SettingPasswordSprayWindowMinutes, 1, 1440),
+        PasswordSprayDistributedThreshold = Math.Clamp(SettingPasswordSprayDistributedThreshold, 5, 1000),
     };
 
     private void RefreshIpBlockTimestamps() => RebuildIpBlockRows();

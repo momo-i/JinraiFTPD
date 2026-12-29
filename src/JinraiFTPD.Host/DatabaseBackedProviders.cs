@@ -193,6 +193,7 @@ internal sealed class DbUserAuthenticator(
                 .AnyAsync(u => u.Username.ToLower() == normalizedLower, ct);
             if (hasLocalCaseCollision)
             {
+                passwordHasher.VerifyDummyPassword(password);
                 if (audit is not null)
                 {
                     await audit.RecordAsync(new AuditLogEntryInput(
@@ -225,6 +226,7 @@ internal sealed class DbUserAuthenticator(
         // 2) ローカル DB ユーザーが存在する場合は外部プロバイダへ一切フォールバックしない
         if (!user.IsEnabled)
         {
+            passwordHasher.VerifyDummyPassword(password);
             if (audit is not null)
             {
                 await audit.RecordAsync(new AuditLogEntryInput(
@@ -252,6 +254,7 @@ internal sealed class DbUserAuthenticator(
         }
         else if (policy.FtpLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(user.IsLocked, user.LockedUntil, now))
         {
+            passwordHasher.VerifyDummyPassword(password);
             string warnMsg = $"FTPS アカウントロックによる拒否（ユーザー名={user.Username}, IP={sourceIp}）";
             logger?.LogWarning("{Message}", warnMsg);
             telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "FTPS", warnMsg);
@@ -268,6 +271,7 @@ internal sealed class DbUserAuthenticator(
 
         if (user.ExpiresAt is not null && user.ExpiresAt <= now)
         {
+            passwordHasher.VerifyDummyPassword(password);
             if (audit is not null)
             {
                 await audit.RecordAsync(new AuditLogEntryInput(
@@ -276,7 +280,12 @@ internal sealed class DbUserAuthenticator(
                     JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "account_expired" })), ct);
             }
 
-            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
+            if (await RecordIpFailureAndCheckBlockedAsync(clientIp, user.Username, ct))
+            {
+                return VfsResult<AuthenticatedUser>.Failure(ErrorCode.RateLimited, "IP address is temporarily blocked.");
+            }
+
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or password.");
         }
 
         if (!await EvaluateIpAccessAndAuditAsync(
@@ -598,7 +607,7 @@ internal sealed class DbUserAuthenticator(
                     JsonSerializer.Serialize(new { providerId = FtpAuthProviderRegistry.LocalProviderId, reason = "account_expired" })), ct);
             }
 
-            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Account has expired.");
+            return VfsResult<AuthenticatedUser>.Failure(ErrorCode.AuthInvalidCredentials, "Invalid username or public key.");
         }
 
         if (!await EvaluateIpAccessAndAuditAsync(
@@ -988,6 +997,11 @@ internal sealed class DbUserAuthenticator(
         }
 
     DoneEvaluating:
+        if (lastStatus == "UserNotFound")
+        {
+            passwordHasher.VerifyDummyPassword(password);
+        }
+
         if (audit is not null)
         {
             await audit.RecordAsync(new AuditLogEntryInput(

@@ -3,7 +3,7 @@
 // 機能概要   : 自動・手動 IP ブロック判定、正規化・CIDR ホワイトリスト・通知連携・一覧/追加/解除を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -349,7 +349,10 @@ public sealed class IpBlockTests
                 sp.GetRequiredService<IServiceScopeFactory>(),
                 clock,
                 NullLogger<IpBlockService>.Instance,
-                spyNotify);
+                spyNotify)
+            {
+                MaxFailureBackoffMs = 0,
+            };
 
             return new TestIpBlockEnv(tempDir, sp, svc, clock, spyNotify);
         }

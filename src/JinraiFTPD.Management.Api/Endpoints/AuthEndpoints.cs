@@ -170,6 +170,7 @@ public static class AuthEndpoints
 
             if (admin is null)
             {
+                hasher.VerifyDummyPassword(req.Password);
                 if (ipBlockService is not null)
                 {
                     IpBlockCheckResult blockRes = await ipBlockService.RecordLoginFailureAsync(
@@ -198,6 +199,7 @@ public static class AuthEndpoints
             }
             else if (policy.AdminLockoutEnabled && AccountLockoutPolicyService.IsCurrentlyLocked(admin.IsLocked, admin.LockedUntil, now))
             {
+                hasher.VerifyDummyPassword(req.Password);
                 RecordAdminLockWarnAndTelemetry(http, $"アカウントロックによる拒否(ユーザー名={admin.Username}, IP={clientIp})");
                 await audit.RecordAsync(new AuditLogEntryInput(
                     "Admin", admin.Id.ToString("D"), clientIp,
@@ -205,7 +207,17 @@ public static class AuthEndpoints
                 return Results.Json(new { error = genericFailedMsg }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            if (string.IsNullOrEmpty(admin.PasswordHash) || !hasher.VerifyPassword(req.Password, admin.PasswordHash))
+            bool passwordMatched = false;
+            if (string.IsNullOrEmpty(admin.PasswordHash))
+            {
+                hasher.VerifyDummyPassword(req.Password);
+            }
+            else
+            {
+                passwordMatched = hasher.VerifyPassword(req.Password, admin.PasswordHash);
+            }
+
+            if (!passwordMatched)
             {
                 if (policy.AdminLockoutEnabled)
                 {

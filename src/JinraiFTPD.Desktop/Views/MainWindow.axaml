@@ -2898,6 +2898,26 @@
                              Text="{Binding SettingAutoIpBlockWhitelistText}" />
                     <TextBlock Text="※ ループバックアドレス(127.0.0.1 / ::1)はロックアウト防止のため、ホワイトリスト編集に関わらず常にブロック対象外です。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
                   </StackPanel>
+                  <Separator Margin="0,4,0,2" />
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="ユーザー名総当たり (パスワードスプレー) &amp; アカウント列挙防御" Foreground="#7DD3FC" FontWeight="SemiBold" FontSize="13" />
+                    <CheckBox Content="ユーザー名総当たり (パスワードスプレー) 対策を有効にする" IsChecked="{Binding SettingPasswordSprayProtectionEnabled}" />
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                      <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="同一 IP 異ユーザー失敗しきい値 (ユーザー):" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+                        <NumericUpDown Minimum="2" Maximum="100" Value="{Binding SettingPasswordSprayUniqueUsersThreshold}" Width="120" HorizontalAlignment="Left" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="監視ウィンドウ (分):" Foreground="#CBD5E1" FontSize="12" />
+                        <NumericUpDown Minimum="1" Maximum="1440" Value="{Binding SettingPasswordSprayWindowMinutes}" Width="120" HorizontalAlignment="Left" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="2" Spacing="4">
+                        <TextBlock Text="分散攻撃アラートしきい値 (異ユーザー数):" Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+                        <NumericUpDown Minimum="5" Maximum="1000" Value="{Binding SettingPasswordSprayDistributedThreshold}" Width="120" HorizontalAlignment="Left" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Text="※ 存在しないユーザー名を含め、異なる複数ユーザー名での失敗を検知して自動 IP ブロック・段階的遅延・イベント通知を実行します。" Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" />
+                  </StackPanel>
                 </StackPanel>
               </Border>
 

@@ -1920,6 +1920,27 @@
               <textarea id="s-ipblock-whitelist" rows="3" placeholder="127.0.0.1, ::1, 192.168.1.0/24" style="width:97%;font-family:ui-monospace,Consolas,monospace;"></textarea>
               <div class="muted" style="margin-top:4px;">※ ループバックアドレス(127.0.0.1 / ::1)はロックアウト防止のため、ホワイトリスト編集に関わらず常にブロック対象外です。</div>
             </div>
+            <div class="ipblock-spray-box">
+              <div class="ipblock-spray-title">ユーザー名総当たり (パスワードスプレー) &amp; アカウント列挙防御</div>
+              <label class="ipblock-spray-check">
+                <input type="checkbox" id="s-spray-en" checked /> ユーザー名総当たり (パスワードスプレー) 対策を有効にする
+              </label>
+              <div class="ipblock-spray-grid">
+                <label class="ipblock-spray-field" for="s-spray-ip-users">
+                  <span class="ipblock-spray-label">同一 IP 異ユーザー失敗しきい値 (ユーザー)</span>
+                  <input id="s-spray-ip-users" type="number" min="2" max="100" value="5" class="ipblock-spray-input" />
+                </label>
+                <label class="ipblock-spray-field" for="s-spray-win">
+                  <span class="ipblock-spray-label">監視ウィンドウ (分)</span>
+                  <input id="s-spray-win" type="number" min="1" max="1440" value="10" class="ipblock-spray-input" />
+                </label>
+                <label class="ipblock-spray-field" for="s-spray-dist-users">
+                  <span class="ipblock-spray-label">分散攻撃アラートしきい値 (異ユーザー数)</span>
+                  <input id="s-spray-dist-users" type="number" min="5" max="1000" value="20" class="ipblock-spray-input" />
+                </label>
+              </div>
+              <div class="muted ipblock-spray-note">※ 存在しないユーザー名を含め、異なる複数ユーザー名での失敗を検知して自動 IP ブロック・段階的遅延・イベント通知を実行します。</div>
+            </div>
           </div>
 
           <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:#0b1220;">

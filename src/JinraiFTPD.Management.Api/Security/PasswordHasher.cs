@@ -3,7 +3,7 @@
 // 機能概要   : Argon2id アルゴリズムを用いた管理者パスワードのハッシュ化および定数時間検証サービス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Security.Cryptography;
@@ -27,6 +27,18 @@ public sealed class PasswordHasher
     private const int MemoryKb = 65536;
     private const int Parallelism = 1;
 
+    private readonly Lazy<string> _dummyHash = new(() =>
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
+        byte[] hash = DeriveKey("jinraiftpd-dummy-timing-probe", salt, Iterations, MemoryKb, Parallelism, HashSize);
+        return $"$argon2id$v=19$m={MemoryKb},t={Iterations},p={Parallelism}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private int _dummyVerifyInvocationCount;
+
+    /// <summary>テスト検証用: ダミーパスワード検証が実行された累積回数。</summary>
+    internal int DummyVerifyInvocationCount => Volatile.Read(ref _dummyVerifyInvocationCount);
+
     /// <summary>
     /// [HashPassword] 平文パスワードからランダムソルト付きの Argon2id エンコードハッシュ文字列を生成します。
     /// </summary>
@@ -46,6 +58,19 @@ public sealed class PasswordHasher
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] hash = DeriveKey(password, salt, Iterations, MemoryKb, Parallelism, HashSize);
         return $"$argon2id$v=19$m={MemoryKb},t={Iterations},p={Parallelism}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    /// <summary>
+    /// [VerifyDummyPassword] 存在しないユーザー名等の認証失敗時にダミーの Argon2id 検証を実行し、応答時間差によるアカウント列挙を防止します。
+    /// </summary>
+    /// <param name="password">入力された平文パスワード(null・空文字可)。</param>
+    public void VerifyDummyPassword(string? password)
+    {
+        Interlocked.Increment(ref _dummyVerifyInvocationCount);
+        string probe = string.IsNullOrEmpty(password)
+            ? "dummy-constant-time-probe"
+            : (password.Length > MaxPasswordLength ? password[..MaxPasswordLength] : password);
+        _ = VerifyPassword(probe, _dummyHash.Value);
     }
 
     /// <summary>

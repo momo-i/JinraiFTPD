@@ -880,5 +880,15 @@
   .hc-entry-del-btn {
     min-height: 44px;
   }
+
+  .ipblock-spray-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ipblock-spray-input {
+    font-size: 16px;
+    min-height: 44px;
+    width: 100%;
+  }
 }
 

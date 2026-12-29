@@ -327,3 +327,13 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .ac-schedule-holiday-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ac-holiday-policy-select { margin: 0; min-width: 240px; }
 
+/* SCR-040 セクション 9: パスワードスプレー対策設定 */
+.ipblock-spray-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.ipblock-spray-title { font-size: 13px; font-weight: 600; color: #7dd3fc; }
+.ipblock-spray-check { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.ipblock-spray-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; font-size: 13px; }
+.ipblock-spray-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ipblock-spray-label { font-size: 12.5px; color: #e2e8f0; }
+.ipblock-spray-input { width: 120px; margin: 0; }
+.ipblock-spray-note { font-size: 12px; line-height: 1.45; }
+

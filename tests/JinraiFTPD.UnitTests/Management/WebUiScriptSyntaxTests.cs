@@ -2783,6 +2783,51 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_SPRAY_001_PasswordSpraySettingsUiAndAxamlBindings]
+    /// SCR-040 セクション 9 のパスワードスプレー対策設定 UI、ゼロインライン／XSS 安全規約、
+    /// security-logs.js 読込/保存結線、および Desktop AXAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SPRAY_001_PasswordSpraySettingsUiAndAxamlBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string securityLogsJs = File.ReadAllText(Path.Combine(webRoot, "js", "security-logs.js"), Encoding.UTF8);
+
+        ValidateJavaScript(securityLogsJs, 1).Should().BeEmpty("js/security-logs.js に JS 構文エラーが存在してはいけません");
+        if (TryRunNodeSyntaxCheck(securityLogsJs, out string? nodeErr))
+        {
+            nodeErr.Should().BeNullOrWhiteSpace($"js/security-logs.js の node --check で構文エラーが検出されてはいけません: {nodeErr}");
+        }
+
+        int boxStart = indexHtml.IndexOf("class=\"ipblock-spray-box\"", StringComparison.Ordinal);
+        boxStart.Should().BeGreaterThan(0);
+        int boxEnd = indexHtml.IndexOf("</div>\r\n          </div>", boxStart, StringComparison.Ordinal);
+        boxEnd.Should().BeGreaterThan(boxStart);
+        string sprayMarkup = indexHtml[boxStart..boxEnd];
+        sprayMarkup.Should().Contain("id=\"s-spray-en\"");
+        sprayMarkup.Should().Contain("id=\"s-spray-ip-users\"");
+        sprayMarkup.Should().Contain("id=\"s-spray-win\"");
+        sprayMarkup.Should().Contain("id=\"s-spray-dist-users\"");
+        Regex.IsMatch(sprayMarkup, @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("パスワードスプレー設定ブロックにはインライン onclick / style を記述してはいけません");
+
+        securityLogsJs.Should().Contain("passwordSprayProtectionEnabled");
+        securityLogsJs.Should().Contain("passwordSprayUniqueUsersThreshold");
+        securityLogsJs.Should().Contain("passwordSprayWindowMinutes");
+        securityLogsJs.Should().Contain("passwordSprayDistributedThreshold");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("SettingPasswordSprayProtectionEnabled");
+        axaml.Should().Contain("SettingPasswordSprayUniqueUsersThreshold");
+        axaml.Should().Contain("SettingPasswordSprayWindowMinutes");
+        axaml.Should().Contain("SettingPasswordSprayDistributedThreshold");
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
+    /// <summary>
     /// [UT_WEBUI_HOLIDAY_002_DateRangeInputsAndValidation]
     /// カスタム休日・祝日除外日の「開始日〜終了日 (任意)」範囲指定 UI、範囲展開・過去日付・逆転・上限検証、
     /// ゼロインライン／XSS 安全規約、および Desktop AXAML バインディングを検証します。

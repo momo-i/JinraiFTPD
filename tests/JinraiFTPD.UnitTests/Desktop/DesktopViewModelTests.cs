@@ -4336,6 +4336,102 @@ public sealed class DesktopViewModelTests
     }
 
     /// <summary>
+    /// [UT_DESKTOP_SPRAY_001_PasswordSpraySettingsLoadAndSaveRoundTrip]
+    /// Desktop SCR-040 セクション 9 のパスワードスプレー対策 4 設定項目の読込・変更・保存リクエスト往復を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SPRAY_001_PasswordSpraySettingsLoadAndSaveRoundTrip()
+    {
+        string? savedJson = null;
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21,
+                    ImplicitFtpsPort: 990,
+                    ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000,
+                    PasvPortMax: 50100,
+                    AllowPlaintextFtp: false,
+                    RequireProtP: true,
+                    MaxConnections: 100,
+                    MaxConnectionsPerIp: 10,
+                    Generation: 1,
+                    PasswordSprayProtectionEnabled: true,
+                    PasswordSprayUniqueUsersThreshold: 6,
+                    PasswordSprayWindowMinutes: 12,
+                    PasswordSprayDistributedThreshold: 25));
+            }
+
+            if (path == "/api/v1/settings" && req.Method == HttpMethod.Put)
+            {
+                savedJson = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopServerSettings(
+                    FtpPort: 21,
+                    ImplicitFtpsPort: 990,
+                    ManagementHttpsPort: 8443,
+                    PasvPortMin: 50000,
+                    PasvPortMax: 50100,
+                    AllowPlaintextFtp: false,
+                    RequireProtP: true,
+                    MaxConnections: 100,
+                    MaxConnectionsPerIp: 10,
+                    Generation: 2,
+                    PasswordSprayProtectionEnabled: false,
+                    PasswordSprayUniqueUsersThreshold: 8,
+                    PasswordSprayWindowMinutes: 20,
+                    PasswordSprayDistributedThreshold: 40));
+            }
+
+            if (path == "/api/v1/network/local-addresses")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLocalNetworkAddresses(["127.0.0.1"], ["::1"]));
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopHolidayCalendarSummary(
+                    false, 0, null, null, null, null, [], [], null, "https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv"));
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar/preview")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopHolidayCalendarPreviewResponse(DateTime.Now.Year, []));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, Array.Empty<object>());
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+
+        await vm.LoadSettingsCommand.ExecuteAsync(null);
+        vm.SettingPasswordSprayProtectionEnabled.Should().BeTrue();
+        vm.SettingPasswordSprayUniqueUsersThreshold.Should().Be(6);
+        vm.SettingPasswordSprayWindowMinutes.Should().Be(12);
+        vm.SettingPasswordSprayDistributedThreshold.Should().Be(25);
+
+        vm.SettingPasswordSprayProtectionEnabled = false;
+        vm.SettingPasswordSprayUniqueUsersThreshold = 8;
+        vm.SettingPasswordSprayWindowMinutes = 20;
+        vm.SettingPasswordSprayDistributedThreshold = 40;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+
+        savedJson.Should().NotBeNull();
+        savedJson.Should().Contain("\"passwordSprayProtectionEnabled\":false");
+        savedJson.Should().Contain("\"passwordSprayUniqueUsersThreshold\":8");
+        savedJson.Should().Contain("\"passwordSprayWindowMinutes\":20");
+        savedJson.Should().Contain("\"passwordSprayDistributedThreshold\":40");
+    }
+
+    /// <summary>
     /// [UT_DESKTOP_HOLIDAY_002_CustomAndExcludedDateRangeExpansionAndValidation]
     /// カスタム休日・祝日除外日の単日追加、開始日〜終了日の連休展開 (重複スキップ含む)、全件重複・終了日のみ・逆転・
     /// 過去日付・90日上限超過の各バリデーション、および既存過去エントリを保持したまま保存・個別削除できることを検証します。

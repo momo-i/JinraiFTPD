@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リクエストモデルに対する FluentValidation バリデーションルール定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -572,6 +572,18 @@ public sealed class ServerSettingsValidator : AbstractValidator<ServerSettingsUp
         RuleFor(x => x.AutoIpBlockWhitelist)
             .Must(list => list is null || list.All(IpAddressCidrHelper.IsValidIpOrCidrEntry))
             .WithMessage("自動 IP ブロックのホワイトリストに無効な IP アドレスまたは CIDR 表記が含まれています。");
+
+        RuleFor(x => x.PasswordSprayUniqueUsersThreshold)
+            .Must(v => !v.HasValue || v.Value is >= 2 and <= 100)
+            .WithMessage("同一 IP 異ユーザー失敗しきい値は 2〜100 ユーザーの範囲で指定してください。");
+
+        RuleFor(x => x.PasswordSprayWindowMinutes)
+            .Must(v => !v.HasValue || v.Value is >= 1 and <= 1440)
+            .WithMessage("パスワードスプレー監視ウィンドウは 1〜1440 分の範囲で指定してください。");
+
+        RuleFor(x => x.PasswordSprayDistributedThreshold)
+            .Must(v => !v.HasValue || v.Value is >= 5 and <= 1000)
+            .WithMessage("分散攻撃アラートしきい値は 5〜1000 ユーザーの範囲で指定してください。");
 
         RuleFor(x => x.SftpPort)
             .Must(p => !p.HasValue || p.Value is >= 1 and <= 65_535)
