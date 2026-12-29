@@ -16,7 +16,7 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 | [ストレージ・保持ポリシー](screens/storage-and-retention.md) | S3 互換ストレージ連携、ファイルのアーカイブおよび手動削除ポリシー |
 | [サーバー設定・通知](screens/server-settings.md) | ポート、PASV、SFTP 設定、帯域制限、ログ出力、IP ブロック、イベント通知 |
 | [TLS 証明書・ACME](screens/tls-certificates.md) | FTPS / 管理画面の証明書管理、自己署名証明書、Let's Encrypt 自動更新 |
-| [管理者・セキュリティ](screens/admin-and-security.md) | 管理者アカウント、MFA / Passkey、監査ログ検証、バックアップ・リストア |
+| [管理者・セキュリティ](screens/admin-and-security.md) | 管理者アカウント、MFA / Passkey、ログ管理 & 監査、バックアップ・リストア |
 | [モジュール管理](screens/modules.md) | ClamAV スキャン、S3 ストレージ、LDAP 認証、カスタム Webhook 通知 |
 | [クラスタ・同期](screens/cluster-sync.md) | プライマリ・レプリカ設定同期、ピア管理、疎通確認、同期履歴 |
 | [ヘルプ・アップデート](screens/help-and-updates.md) | バージョン情報、CLI コマンド、アップデート確認、オフラインマニュアル配置 |
