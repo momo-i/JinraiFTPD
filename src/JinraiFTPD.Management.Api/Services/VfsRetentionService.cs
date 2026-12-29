@@ -3,7 +3,7 @@
 // 機能概要   : VFS ファイル保持ポリシーの永続化・Dry-Run・安全なアーカイブ/手動削除実行エンジン
 // 作成者     : momo-i
 // 作成日     : 2026-12-25
-// 更新日     : 2026-12-25
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.IO.Compression;
@@ -1283,7 +1283,13 @@ public sealed class VfsRetentionService(
             return (bestMount, null, $"マウント '{bestMount.VirtualPath}' に物理パスが設定されていません。");
         }
 
-        string mappedRoot = localPathResolver?.ResolvePhysicalPath(physPaths[0]) ?? physPaths[0];
+        string mappedRoot = physPaths[0];
+        if (localPathResolver is not null
+            && !localPathResolver.TryResolvePhysicalPath(physPaths[0], out mappedRoot, out string? resolveErr))
+        {
+            return (bestMount, null, resolveErr ?? $"マウント '{bestMount.VirtualPath}' の仮想ドライブパス '{physPaths[0]}' を解決できませんでした。");
+        }
+
         string rootPhys = Path.GetFullPath(mappedRoot);
         string relativePart = bestMountVirtual == "/"
             ? normalizedTarget.TrimStart('/')

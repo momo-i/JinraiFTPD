@@ -3,12 +3,13 @@
 // 機能概要   : フォルダ参照・ストレージプロバイダ・仮想マウント・ACL・クォータ管理エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;
@@ -36,7 +37,8 @@ public static partial class ManagementResourceEndpoints
             bool? excludeSystemDirs,
             HttpContext http,
             ISmbNetworkConnector? smbConnector,
-            SmbShareConnectionService? smbShares) =>
+            SmbShareConnectionService? smbShares,
+            ISmbVirtualDrivePathResolver? virtualDriveResolver) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
@@ -46,7 +48,8 @@ public static partial class ManagementResourceEndpoints
                 path,
                 excludeSystemDirs == true,
                 smbConnector,
-                registeredShares);
+                registeredShares,
+                virtualDriveResolver);
             return FilesystemBrowseService.ToHttpResult(result);
         });
 
@@ -120,7 +123,8 @@ public static partial class ManagementResourceEndpoints
             if (req.CreateDirectoryIfNotExists &&
                 string.Equals(canonicalProviderType, LocalStorageProviderFactory.LocalProviderType, StringComparison.OrdinalIgnoreCase))
             {
-                if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError))
+                ISmbVirtualDrivePathResolver? virtualDriveResolver = http.RequestServices.GetService<ISmbVirtualDrivePathResolver>();
+                if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError, virtualDriveResolver))
                 {
                     return Results.BadRequest(new { error = dirError });
                 }
@@ -255,7 +259,8 @@ public static partial class ManagementResourceEndpoints
             if (req.CreateDirectoryIfNotExists &&
                 string.Equals(canonicalProviderType, LocalStorageProviderFactory.LocalProviderType, StringComparison.OrdinalIgnoreCase))
             {
-                if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError))
+                ISmbVirtualDrivePathResolver? virtualDriveResolver = http.RequestServices.GetService<ISmbVirtualDrivePathResolver>();
+                if (!TryEnsurePhysicalDirectories(effectiveConfig, out string? dirError, virtualDriveResolver))
                 {
                     return Results.BadRequest(new { error = dirError });
                 }
@@ -573,7 +578,10 @@ public static partial class ManagementResourceEndpoints
     /// <remarks>
     /// 注意点：ディレクトリが存在しない場合にファイルシステム上へフォルダを作成する副作用があります。パストラバーサル（..）、制御文字、相対パス、存在しないルートドライブは拒否され、I/O 例外は捕捉してエラーメッセージとして返します。
     /// </remarks>
-    private static bool TryEnsurePhysicalDirectories(string config, out string? error)
+    private static bool TryEnsurePhysicalDirectories(
+        string config,
+        out string? error,
+        ISmbVirtualDrivePathResolver? virtualDriveResolver = null)
     {
         string[] paths = config.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (paths.Length == 0)
@@ -590,29 +598,48 @@ public static partial class ManagementResourceEndpoints
                 return false;
             }
 
-            string[] segments = rawPath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            string targetPath = rawPath;
+            bool isVirtualMapped = false;
+            if (virtualDriveResolver is not null)
+            {
+                SmbVirtualDriveResolutionResult vRes = virtualDriveResolver.ResolvePath(rawPath);
+                if (vRes.IsVirtualDrivePath)
+                {
+                    if (!vRes.Succeeded)
+                    {
+                        error = vRes.ErrorMessage ?? $"仮想ドライブパス '{rawPath}' を解決できませんでした。";
+                        return false;
+                    }
+
+                    targetPath = vRes.ResolvedPath;
+                    isVirtualMapped = true;
+                }
+            }
+
+            string[] segments = targetPath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (segments.Any(s => s == ".."))
             {
                 error = "物理パスにパストラバーサル (..) は指定できません。";
                 return false;
             }
 
-            if (!Path.IsPathRooted(rawPath))
+            bool isUnc = SmbSharePathHelper.IsUncPath(targetPath);
+            if (!isUnc && !Path.IsPathRooted(targetPath))
             {
                 error = $"物理パス '{rawPath}' は絶対パスで指定してください。";
                 return false;
             }
 
-            string? root = Path.GetPathRoot(rawPath);
+            string? root = isUnc ? SmbSharePathHelper.ExtractShareRoot(targetPath) : Path.GetPathRoot(targetPath);
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             {
-                error = $"ドライブまたはルートパス '{root}' が存在しません。";
+                error = $"ドライブまたはルートパス '{(isVirtualMapped ? rawPath : root)}' が存在しません。";
                 return false;
             }
 
             try
             {
-                string fullPath = Path.GetFullPath(rawPath);
+                string fullPath = isUnc ? targetPath : Path.GetFullPath(targetPath);
                 if (!Directory.Exists(fullPath))
                 {
                     Directory.CreateDirectory(fullPath);

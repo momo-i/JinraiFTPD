@@ -3,7 +3,7 @@
 // 機能概要   : 管理 UI の VFS フォルダ参照向けサーバー側ドライブ・サブディレクトリ列挙サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Security;
@@ -57,13 +57,15 @@ public static class FilesystemBrowseService
     /// <param name="excludeSystemDirs">true の場合は OS の重要システム領域を除外します。</param>
     /// <param name="smbConnector">マップドドライブの接続先 UNC 解決に用いるコネクタ（任意）。</param>
     /// <param name="registeredSmbShares">ルート一覧へ表示する登録済み SMB ネットワーク共有（任意）。</param>
+    /// <param name="virtualDriveResolver">仮想ドライブレターを UNC パスへ透過解決するリゾルバー（任意）。</param>
     /// <returns>列挙結果またはエラー内容。</returns>
     public static FilesystemBrowseResult Browse(
         string? path,
         bool excludeSystemDirs,
         ISmbNetworkConnector? smbConnector,
-        IReadOnlyList<SmbShareDto>? registeredSmbShares)
-        => BrowseCore(path, enumerateDirectories: null, excludeSystemDirs, smbConnector, registeredSmbShares);
+        IReadOnlyList<SmbShareDto>? registeredSmbShares,
+        ISmbVirtualDrivePathResolver? virtualDriveResolver = null)
+        => BrowseCore(path, enumerateDirectories: null, excludeSystemDirs, smbConnector, registeredSmbShares, virtualDriveResolver);
 
     /// <summary>
     /// [ToHttpResult] <see cref="FilesystemBrowseResult"/> を HTTP レスポンス（<see cref="IResult"/>）へ変換します。
@@ -101,7 +103,8 @@ public static class FilesystemBrowseService
         Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? enumerateDirectories,
         bool excludeSystemDirs = false,
         ISmbNetworkConnector? smbConnector = null,
-        IReadOnlyList<SmbShareDto>? registeredSmbShares = null)
+        IReadOnlyList<SmbShareDto>? registeredSmbShares = null,
+        ISmbVirtualDrivePathResolver? virtualDriveResolver = null)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -121,7 +124,27 @@ public static class FilesystemBrowseService
         }
 
         string candidate = path.Trim();
-        bool isUncInput = OperatingSystem.IsWindows() && SmbSharePathHelper.IsUncPath(candidate);
+        SmbVirtualDriveResolutionResult? virtualResolution = null;
+        if (virtualDriveResolver is not null)
+        {
+            SmbVirtualDriveResolutionResult vRes = virtualDriveResolver.ResolvePath(candidate);
+            if (vRes.IsVirtualDrivePath)
+            {
+                if (!vRes.Succeeded)
+                {
+                    return new FilesystemBrowseResult(
+                        StatusCodes.Status400BadRequest,
+                        Response: null,
+                        ErrorMessage: vRes.ErrorMessage ?? "仮想ドライブパスを解決できませんでした。");
+                }
+
+                virtualResolution = vRes;
+                candidate = vRes.ResolvedPath;
+            }
+        }
+
+        bool isVirtualMapped = virtualResolution is not null;
+        bool isUncInput = (OperatingSystem.IsWindows() || isVirtualMapped) && SmbSharePathHelper.IsUncPath(candidate);
         if (isUncInput)
         {
             if (!SmbSharePathHelper.TryNormalizeUncPath(candidate, out string normalizedUnc, out string? uncErr))
@@ -187,6 +210,10 @@ public static class FilesystemBrowseService
                 ErrorMessage: $"指定されたフォルダが見つかりません: {fullPath}");
         }
 
+        string displayCurrent = isVirtualMapped
+            ? virtualResolution!.DisplayPath!
+            : (isUncInput ? dirInfo.FullName.TrimEnd('\\') : dirInfo.FullName);
+
         var entries = new List<FilesystemBrowseEntry>();
         try
         {
@@ -217,9 +244,13 @@ public static class FilesystemBrowseService
                         continue;
                     }
 
+                    string entryFullPath = isVirtualMapped
+                        ? (displayCurrent.EndsWith('\\') ? $"{displayCurrent}{sub.Name}" : $@"{displayCurrent}\{sub.Name}")
+                        : sub.FullName;
+
                     entries.Add(new FilesystemBrowseEntry(
                         Name: sub.Name,
-                        FullPath: sub.FullName,
+                        FullPath: entryFullPath,
                         Kind: "Directory",
                         Label: sub.Name));
                 }
@@ -234,26 +265,40 @@ public static class FilesystemBrowseService
             return new FilesystemBrowseResult(
                 StatusCodes.Status403Forbidden,
                 Response: null,
-                ErrorMessage: $"フォルダへのアクセス権限がありません: {dirInfo.FullName}");
+                ErrorMessage: $"フォルダへのアクセス権限がありません: {displayCurrent}");
         }
         catch (DirectoryNotFoundException)
         {
             return new FilesystemBrowseResult(
                 StatusCodes.Status404NotFound,
                 Response: null,
-                ErrorMessage: $"指定されたフォルダが見つかりません: {dirInfo.FullName}");
+                ErrorMessage: $"指定されたフォルダが見つかりません: {displayCurrent}");
         }
         catch (IOException ex)
         {
             return new FilesystemBrowseResult(
                 StatusCodes.Status403Forbidden,
                 Response: null,
-                ErrorMessage: $"フォルダを読み取れません ({ex.Message}): {dirInfo.FullName}");
+                ErrorMessage: $"フォルダを読み取れません ({ex.Message}): {displayCurrent}");
         }
 
         entries.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
         string? parentPath;
-        if (isUncInput)
+        if (isVirtualMapped)
+        {
+            string baseRel = displayCurrent.Length <= 3 ? string.Empty : displayCurrent[3..].Trim('\\');
+            if (string.IsNullOrEmpty(baseRel))
+            {
+                parentPath = null;
+            }
+            else
+            {
+                int lastSep = baseRel.LastIndexOf('\\');
+                string parentRel = lastSep >= 0 ? baseRel[..lastSep] : string.Empty;
+                parentPath = SmbSharePathHelper.FormatVirtualDriveDisplayPath(virtualResolution!.VirtualDriveLetter!, parentRel);
+            }
+        }
+        else if (isUncInput)
         {
             string shareRoot = SmbSharePathHelper.ExtractShareRoot(dirInfo.FullName);
             string normalizedCurrent = dirInfo.FullName.TrimEnd('\\');
@@ -269,7 +314,7 @@ public static class FilesystemBrowseService
         return new FilesystemBrowseResult(
             StatusCodes.Status200OK,
             new FilesystemBrowseResponse(
-                CurrentPath: isUncInput ? dirInfo.FullName.TrimEnd('\\') : dirInfo.FullName,
+                CurrentPath: displayCurrent,
                 ParentPath: parentPath,
                 Entries: entries),
             ErrorMessage: null);
@@ -358,12 +403,25 @@ public static class FilesystemBrowseService
                 }
 
                 string stateLabel = share.IsConnected ? "接続済み" : "未接続";
-                string label = $"{share.DisplayName} ({share.UncPath}) [{stateLabel}]";
-                shareEntries.Add(new FilesystemBrowseEntry(
-                    Name: share.DisplayName,
-                    FullPath: share.UncPath,
-                    Kind: "NetworkShare",
-                    Label: label));
+                if (!string.IsNullOrWhiteSpace(share.VirtualDriveLetter))
+                {
+                    string driveRoot = SmbSharePathHelper.FormatVirtualDriveDisplayPath(share.VirtualDriveLetter, string.Empty);
+                    string vLabel = $"{driveRoot} ({share.UncPath}) - {share.DisplayName} [{stateLabel}]";
+                    shareEntries.Add(new FilesystemBrowseEntry(
+                        Name: driveRoot,
+                        FullPath: driveRoot,
+                        Kind: "NetworkShare",
+                        Label: vLabel));
+                }
+                else
+                {
+                    string label = $"{share.DisplayName} ({share.UncPath}) [{stateLabel}]";
+                    shareEntries.Add(new FilesystemBrowseEntry(
+                        Name: share.DisplayName,
+                        FullPath: share.UncPath,
+                        Kind: "NetworkShare",
+                        Label: label));
+                }
             }
 
             shareEntries.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));

@@ -3,7 +3,7 @@
 // 機能概要   : 手動インポート TLS 証明書のファイル監視・安全検証・2 段階間隔スケジューリング・無停止ホットリロードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-29
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -14,6 +14,7 @@ using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Notifications;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Models;
@@ -85,7 +86,8 @@ public sealed class CertificateFileAutoReloadService(
     ILogger<CertificateFileAutoReloadService> logger,
     CertificateFileAutoReloadOptions? options = null,
     IDashboardTelemetryService? telemetry = null,
-    INotificationService? notificationService = null)
+    INotificationService? notificationService = null,
+    ISmbVirtualDrivePathResolver? smbVirtualDriveResolver = null)
 {
     private const int MaxPathLength = 1024;
     private const int MaxErrorLength = 2000;
@@ -308,13 +310,40 @@ public sealed class CertificateFileAutoReloadService(
 
             entity.LastAutoReloadCheckAt = now;
 
-            (bool certOk, string? certPem, string? certErr) = await ReadPemFileSafelyAsync(certPath, _options.EffectiveMaxPemFileBytes, "証明書ファイル", ct);
+            string effectiveCertPath = certPath;
+            string effectiveKeyPath = keyPath;
+            if (smbVirtualDriveResolver is not null)
+            {
+                SmbVirtualDriveResolutionResult certRes = smbVirtualDriveResolver.ResolvePath(certPath);
+                if (certRes.IsVirtualDrivePath)
+                {
+                    if (!certRes.Succeeded)
+                    {
+                        return await RecordFailureAsync(entity, certRes.ErrorMessage ?? "証明書ファイルの仮想ドライブパスを解決できませんでした。", db, now, ct);
+                    }
+
+                    effectiveCertPath = certRes.ResolvedPath;
+                }
+
+                SmbVirtualDriveResolutionResult keyRes = smbVirtualDriveResolver.ResolvePath(keyPath);
+                if (keyRes.IsVirtualDrivePath)
+                {
+                    if (!keyRes.Succeeded)
+                    {
+                        return await RecordFailureAsync(entity, keyRes.ErrorMessage ?? "秘密鍵ファイルの仮想ドライブパスを解決できませんでした。", db, now, ct);
+                    }
+
+                    effectiveKeyPath = keyRes.ResolvedPath;
+                }
+            }
+
+            (bool certOk, string? certPem, string? certErr) = await ReadPemFileSafelyAsync(effectiveCertPath, _options.EffectiveMaxPemFileBytes, "証明書ファイル", ct);
             if (!certOk || certPem is null)
             {
                 return await RecordFailureAsync(entity, certErr ?? "証明書ファイルの読み込みに失敗しました。", db, now, ct);
             }
 
-            (bool keyOk, string? keyPem, string? keyErr) = await ReadPemFileSafelyAsync(keyPath, _options.EffectiveMaxPemFileBytes, "秘密鍵ファイル", ct);
+            (bool keyOk, string? keyPem, string? keyErr) = await ReadPemFileSafelyAsync(effectiveKeyPath, _options.EffectiveMaxPemFileBytes, "秘密鍵ファイル", ct);
             if (!keyOk || keyPem is null)
             {
                 return await RecordFailureAsync(entity, keyErr ?? "秘密鍵ファイルの読み込みに失敗しました。", db, now, ct);
@@ -588,9 +617,10 @@ public sealed class CertificateFileAutoReloadService(
         }
 
         bool isUnc = path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
-        if (!isUnc && !Path.IsPathRooted(path))
+        bool isDriveLetter = SmbSharePathHelper.IsDriveLetterPath(path);
+        if (!isUnc && !isDriveLetter && !Path.IsPathRooted(path))
         {
-            errors.Add($"{label}は絶対パスまたは UNC パス (例: \\\\server\\share\\fullchain.pem) で指定してください。");
+            errors.Add($"{label}は絶対パス、仮想ドライブパス、または UNC パス (例: \\\\server\\share\\fullchain.pem) で指定してください。");
             return;
         }
 

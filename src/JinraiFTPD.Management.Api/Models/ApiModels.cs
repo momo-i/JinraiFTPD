@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API で使用するリクエスト・レスポンス DTO および JSON カスタムコンバーターの定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Text.Json;
@@ -2255,7 +2255,10 @@ public sealed record SmbShareDto(
     string? LastError,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    bool IsPlatformSupported);
+    bool IsPlatformSupported,
+    string? CredentialProfileId = null,
+    string? CredentialProfileName = null,
+    string? VirtualDriveLetter = null);
 
 /// <summary>
 /// [SmbShareUpsertRequest] SMB/UNC ネットワーク共有の新規登録・更新リクエスト DTO です。
@@ -2268,7 +2271,9 @@ public sealed record SmbShareUpsertRequest(
     bool ClearPassword = false,
     bool Enabled = true,
     bool AutoConnectOnStartup = true,
-    bool ConnectNow = false);
+    bool ConnectNow = false,
+    string? CredentialProfileId = null,
+    string? VirtualDriveLetter = null);
 
 /// <summary>
 /// [SmbShareTestRequest] SMB/UNC ネットワーク共有の保存前接続テストリクエスト DTO です。
@@ -2277,7 +2282,8 @@ public sealed record SmbShareTestRequest(
     string UncPath,
     string? Username = null,
     string? Password = null,
-    Guid? ExistingShareId = null);
+    Guid? ExistingShareId = null,
+    string? CredentialProfileId = null);
 
 /// <summary>
 /// [SmbShareActionResponse] SMB/UNC ネットワーク共有の接続・切断・テスト結果応答 DTO です。
@@ -2287,6 +2293,50 @@ public sealed record SmbShareActionResponse(
     string Message,
     int? Win32ErrorCode = null,
     SmbShareDto? Share = null);
+
+/// <summary>
+/// [SmbCredentialProfileDto] 共通 SMB 資格情報プロファイルの応答 DTO です（パスワード平文は含めません）。
+/// </summary>
+public sealed record SmbCredentialProfileDto(
+    string Id,
+    string Name,
+    string Username,
+    bool HasPassword,
+    string? Memo,
+    int ReferencedShareCount,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// [SmbCredentialProfileUpsertRequest] 共通 SMB 資格情報プロファイルの新規作成・更新リクエスト DTO です。
+/// </summary>
+public sealed record SmbCredentialProfileUpsertRequest(
+    string Name,
+    string Username,
+    string? Password = null,
+    bool ClearPassword = false,
+    string? Memo = null);
+
+/// <summary>
+/// [CertificateFileBrowseEntry] 証明書ファイル監視用ブラウザーの 1 エントリ（ドライブ・共有・フォルダ・許可ファイル）です。
+/// </summary>
+public sealed record CertificateFileBrowseEntry(
+    string Name,
+    string FullPath,
+    string Kind,
+    string Label,
+    long? SizeBytes = null,
+    DateTimeOffset? LastWriteTimeUtc = null);
+
+/// <summary>
+/// [CertificateFileBrowseResponse] 証明書ファイル監視用サーバーファイルブラウザー API の応答 DTO です。
+/// </summary>
+public sealed record CertificateFileBrowseResponse(
+    string? CurrentPath,
+    string? ParentPath,
+    string FilterKind,
+    IReadOnlyList<string> AllowedExtensions,
+    IReadOnlyList<CertificateFileBrowseEntry> Entries);
 
 
 

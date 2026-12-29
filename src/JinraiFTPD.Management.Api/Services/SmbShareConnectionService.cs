@@ -3,17 +3,15 @@
 // 機能概要   : SMB/UNC ネットワーク共有の暗号化永続化・Session 0 資格情報接続・再接続・テスト・監査記録サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-29
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
-using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 
@@ -26,13 +24,13 @@ namespace JinraiFTPD.Management.Api.Services;
 /// 注意点：パスワードは <see cref="CertificateSecretProtector"/> により AES-256-GCM で暗号化保存し、
 /// API 応答・システムログ・監査ログへ平文を絶対に出力しません。
 /// </remarks>
-public sealed class SmbShareConnectionService(
+public sealed partial class SmbShareConnectionService(
     IServiceScopeFactory scopeFactory,
     CertificateSecretProtector secretProtector,
     ISmbNetworkConnector connector,
     TimeProvider timeProvider,
     ILogger<SmbShareConnectionService> logger,
-    IDashboardTelemetryService? telemetry = null)
+    IDashboardTelemetryService? telemetry = null) : ISmbVirtualDrivePathResolver
 {
     private static readonly JsonSerializerOptions StorageJsonOpts = new()
     {
@@ -138,7 +136,7 @@ public sealed class SmbShareConnectionService(
         string sourceIp,
         CancellationToken ct = default)
     {
-        if (!TryValidateUpsert(req, out string displayName, out string normalizedUnc, out string? username, out List<string> errors))
+        if (!TryValidateUpsert(req, out string displayName, out string normalizedUnc, out string? username, out string? credentialProfileId, out string? virtualDriveLetter, out List<string> errors))
         {
             return new AdminOperationResult<SmbShareDto>(StatusCodes.Status400BadRequest, null, errors);
         }
@@ -153,13 +151,31 @@ public sealed class SmbShareConnectionService(
             var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
             var audit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
 
-            List<SmbShareConnectionRecord> records = await LoadRecordsFromDbAsync(db, ct);
+            SmbShareStorageDocument doc = await LoadDocumentFromDbAsync(db, ct);
+            List<SmbShareConnectionRecord> records = [.. doc.Shares];
+            IReadOnlyList<SmbCredentialProfileRecord> profiles = doc.CredentialProfiles ?? [];
+
             if (records.Any(r => string.Equals(r.UncPath, normalizedUnc, StringComparison.OrdinalIgnoreCase)))
             {
                 return new AdminOperationResult<SmbShareDto>(
                     StatusCodes.Status409Conflict,
                     null,
                     [$"同じ UNC パス ({normalizedUnc}) は既に登録されています。"]);
+            }
+
+            if (credentialProfileId is not null
+                && !profiles.Any(p => string.Equals(p.Id, credentialProfileId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return new AdminOperationResult<SmbShareDto>(
+                    StatusCodes.Status400BadRequest,
+                    null,
+                    [$"指定された資格情報プロファイル (ID: {credentialProfileId}) が存在しません。"]);
+            }
+
+            (int driveStatus, string? driveErr) = ValidateVirtualDriveAssignment(virtualDriveLetter, records, excludeShareId: null);
+            if (driveErr is not null)
+            {
+                return new AdminOperationResult<SmbShareDto>(driveStatus, null, [driveErr]);
             }
 
             string? encryptedPassword = !string.IsNullOrEmpty(req.Password)
@@ -175,11 +191,19 @@ public sealed class SmbShareConnectionService(
                 Enabled: req.Enabled,
                 AutoConnectOnStartup: req.AutoConnectOnStartup,
                 CreatedAtUtc: now,
-                UpdatedAtUtc: now);
+                UpdatedAtUtc: now,
+                CredentialProfileId: credentialProfileId,
+                VirtualDriveLetter: virtualDriveLetter);
 
             records.Add(created);
-            await SaveRecordsToDbAsync(db, records, ct);
-            Volatile.Write(ref _cachedRecords, [.. records.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)]);
+            SmbShareConnectionRecord[] ordered = [.. records.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            await SaveDocumentToDbAsync(db, new SmbShareStorageDocument(ordered, profiles), ct);
+            Volatile.Write(ref _cachedRecords, ordered);
+            Volatile.Write(ref _cachedProfiles, [.. profiles.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)]);
+            if (!string.IsNullOrEmpty(created.VirtualDriveLetter))
+            {
+                _deletedVirtualDrives.TryRemove(created.VirtualDriveLetter, out _);
+            }
 
             await RecordAuditAsync(
                 audit,
@@ -194,6 +218,8 @@ public sealed class SmbShareConnectionService(
                     displayName = created.DisplayName,
                     uncPath = created.UncPath,
                     username = created.Username,
+                    credentialProfileId = created.CredentialProfileId,
+                    virtualDriveLetter = created.VirtualDriveLetter,
                     hasPassword = !string.IsNullOrEmpty(created.PasswordEncrypted),
                     enabled = created.Enabled,
                     autoConnectOnStartup = created.AutoConnectOnStartup,
@@ -223,7 +249,7 @@ public sealed class SmbShareConnectionService(
         string sourceIp,
         CancellationToken ct = default)
     {
-        if (!TryValidateUpsert(req, out string displayName, out string normalizedUnc, out string? username, out List<string> errors))
+        if (!TryValidateUpsert(req, out string displayName, out string normalizedUnc, out string? username, out string? credentialProfileId, out string? virtualDriveLetter, out List<string> errors))
         {
             return new AdminOperationResult<SmbShareDto>(StatusCodes.Status400BadRequest, null, errors);
         }
@@ -239,7 +265,10 @@ public sealed class SmbShareConnectionService(
             var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
             var audit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
 
-            List<SmbShareConnectionRecord> records = await LoadRecordsFromDbAsync(db, ct);
+            SmbShareStorageDocument doc = await LoadDocumentFromDbAsync(db, ct);
+            List<SmbShareConnectionRecord> records = [.. doc.Shares];
+            IReadOnlyList<SmbCredentialProfileRecord> profiles = doc.CredentialProfiles ?? [];
+
             int idx = records.FindIndex(r => r.Id == id);
             if (idx < 0)
             {
@@ -255,6 +284,21 @@ public sealed class SmbShareConnectionService(
                     StatusCodes.Status409Conflict,
                     null,
                     [$"同じ UNC パス ({normalizedUnc}) は既に別の定義として登録されています。"]);
+            }
+
+            if (credentialProfileId is not null
+                && !profiles.Any(p => string.Equals(p.Id, credentialProfileId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return new AdminOperationResult<SmbShareDto>(
+                    StatusCodes.Status400BadRequest,
+                    null,
+                    [$"指定された資格情報プロファイル (ID: {credentialProfileId}) が存在しません。"]);
+            }
+
+            (int driveStatus, string? driveErr) = ValidateVirtualDriveAssignment(virtualDriveLetter, records, excludeShareId: id);
+            if (driveErr is not null)
+            {
+                return new AdminOperationResult<SmbShareDto>(driveStatus, null, [driveErr]);
             }
 
             SmbShareConnectionRecord existing = records[idx];
@@ -273,6 +317,8 @@ public sealed class SmbShareConnectionService(
                 Enabled = req.Enabled,
                 AutoConnectOnStartup = req.AutoConnectOnStartup,
                 UpdatedAtUtc = now,
+                CredentialProfileId = credentialProfileId,
+                VirtualDriveLetter = virtualDriveLetter,
             };
 
             string oldRoot = SmbSharePathHelper.ExtractShareRoot(existing.UncPath);
@@ -282,9 +328,21 @@ public sealed class SmbShareConnectionService(
                 oldShareRootToDisconnect = oldRoot;
             }
 
+            if (!string.IsNullOrEmpty(existing.VirtualDriveLetter)
+                && !string.Equals(existing.VirtualDriveLetter, updated.VirtualDriveLetter, StringComparison.OrdinalIgnoreCase))
+            {
+                _deletedVirtualDrives[existing.VirtualDriveLetter] = 1;
+            }
+            if (!string.IsNullOrEmpty(updated.VirtualDriveLetter))
+            {
+                _deletedVirtualDrives.TryRemove(updated.VirtualDriveLetter, out _);
+            }
+
             records[idx] = updated;
-            await SaveRecordsToDbAsync(db, records, ct);
-            Volatile.Write(ref _cachedRecords, [.. records.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)]);
+            SmbShareConnectionRecord[] ordered = [.. records.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            await SaveDocumentToDbAsync(db, new SmbShareStorageDocument(ordered, profiles), ct);
+            Volatile.Write(ref _cachedRecords, ordered);
+            Volatile.Write(ref _cachedProfiles, [.. profiles.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)]);
 
             await RecordAuditAsync(
                 audit,
@@ -299,6 +357,8 @@ public sealed class SmbShareConnectionService(
                     displayName = updated.DisplayName,
                     uncPath = updated.UncPath,
                     username = updated.Username,
+                    credentialProfileId = updated.CredentialProfileId,
+                    virtualDriveLetter = updated.VirtualDriveLetter,
                     hasPassword = !string.IsNullOrEmpty(updated.PasswordEncrypted),
                     passwordCleared = req.ClearPassword,
                     enabled = updated.Enabled,
@@ -341,7 +401,8 @@ public sealed class SmbShareConnectionService(
             var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
             var audit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
 
-            List<SmbShareConnectionRecord> records = await LoadRecordsFromDbAsync(db, ct);
+            SmbShareStorageDocument doc = await LoadDocumentFromDbAsync(db, ct);
+            List<SmbShareConnectionRecord> records = [.. doc.Shares];
             int idx = records.FindIndex(r => r.Id == id);
             if (idx < 0)
             {
@@ -353,8 +414,13 @@ public sealed class SmbShareConnectionService(
 
             removed = records[idx];
             records.RemoveAt(idx);
-            await SaveRecordsToDbAsync(db, records, ct);
-            Volatile.Write(ref _cachedRecords, [.. records.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)]);
+            SmbShareConnectionRecord[] ordered = [.. records.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            await SaveDocumentToDbAsync(db, new SmbShareStorageDocument(ordered, doc.CredentialProfiles ?? []), ct);
+            Volatile.Write(ref _cachedRecords, ordered);
+            if (!string.IsNullOrEmpty(removed.VirtualDriveLetter))
+            {
+                _deletedVirtualDrives[removed.VirtualDriveLetter] = 1;
+            }
 
             await RecordAuditAsync(
                 audit,
@@ -368,6 +434,7 @@ public sealed class SmbShareConnectionService(
                     shareId = removed.Id,
                     displayName = removed.DisplayName,
                     uncPath = removed.UncPath,
+                    virtualDriveLetter = removed.VirtualDriveLetter,
                 },
                 ct);
         }
@@ -503,28 +570,55 @@ public sealed class SmbShareConnectionService(
 
         string? username = string.IsNullOrWhiteSpace(req.Username) ? null : req.Username.Trim();
         string? password = string.IsNullOrEmpty(req.Password) ? null : req.Password;
-        if (username is not null && username.Length > SmbSharePathHelper.MaxUsernameLength)
+        if (!string.IsNullOrWhiteSpace(req.CredentialProfileId))
         {
-            return new AdminOperationResult<SmbShareActionResponse>(
-                StatusCodes.Status400BadRequest,
-                null,
-                [$"ユーザー名は {SmbSharePathHelper.MaxUsernameLength} 文字以内で入力してください。"]);
-        }
-
-        if (password is not null && password.Length > SmbSharePathHelper.MaxPasswordLength)
-        {
-            return new AdminOperationResult<SmbShareActionResponse>(
-                StatusCodes.Status400BadRequest,
-                null,
-                [$"パスワードは {SmbSharePathHelper.MaxPasswordLength} 文字以内で入力してください。"]);
-        }
-
-        if (req.ExistingShareId is { } existingId && existingId != Guid.Empty && password is null)
-        {
-            SmbShareConnectionRecord? existing = FindCachedRecord(existingId);
-            if (existing is not null && !string.IsNullOrEmpty(existing.PasswordEncrypted))
+            string profileId = req.CredentialProfileId.Trim();
+            SmbCredentialProfileRecord? profile = Volatile.Read(ref _cachedProfiles)
+                .FirstOrDefault(p => string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase));
+            if (profile is null)
             {
-                password = SafeUnprotect(existing.PasswordEncrypted);
+                return new AdminOperationResult<SmbShareActionResponse>(
+                    StatusCodes.Status400BadRequest,
+                    null,
+                    [$"指定された資格情報プロファイル (ID: {profileId}) が存在しません。"]);
+            }
+
+            username = profile.Username;
+            password = string.IsNullOrEmpty(profile.PasswordEncrypted)
+                ? null
+                : SafeUnprotect(profile.PasswordEncrypted);
+        }
+        else
+        {
+            if (username is not null && username.Length > SmbSharePathHelper.MaxUsernameLength)
+            {
+                return new AdminOperationResult<SmbShareActionResponse>(
+                    StatusCodes.Status400BadRequest,
+                    null,
+                    [$"ユーザー名は {SmbSharePathHelper.MaxUsernameLength} 文字以内で入力してください。"]);
+            }
+
+            if (password is not null && password.Length > SmbSharePathHelper.MaxPasswordLength)
+            {
+                return new AdminOperationResult<SmbShareActionResponse>(
+                    StatusCodes.Status400BadRequest,
+                    null,
+                    [$"パスワードは {SmbSharePathHelper.MaxPasswordLength} 文字以内で入力してください。"]);
+            }
+
+            if (req.ExistingShareId is { } existingId && existingId != Guid.Empty && password is null)
+            {
+                SmbShareConnectionRecord? existing = FindCachedRecord(existingId);
+                if (existing is not null)
+                {
+                    (_, _, string? existingPw, _) = ResolveEffectiveCredentials(existing);
+                    password = existingPw;
+                    if (username is null && !string.IsNullOrWhiteSpace(existing.CredentialProfileId))
+                    {
+                        (_, string? existingUser, _, _) = ResolveEffectiveCredentials(existing);
+                        username = existingUser;
+                    }
+                }
             }
         }
 
@@ -653,7 +747,15 @@ public sealed class SmbShareConnectionService(
                         : SafeUnprotect(s.PasswordEncrypted),
                 })
                 .ToArray();
-            return JsonSerializer.Serialize(new SmbShareStorageDocument(exported), StorageJsonOpts);
+            SmbCredentialProfileRecord[]? exportedProfiles = doc.CredentialProfiles?
+                .Select(p => p with
+                {
+                    PasswordEncrypted = string.IsNullOrEmpty(p.PasswordEncrypted)
+                        ? null
+                        : SafeUnprotect(p.PasswordEncrypted),
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new SmbShareStorageDocument(exported, exportedProfiles), StorageJsonOpts);
         }
         catch
         {
@@ -687,7 +789,15 @@ public sealed class SmbShareConnectionService(
                         : secretProtector.Protect(s.PasswordEncrypted),
                 })
                 .ToArray();
-            return JsonSerializer.Serialize(new SmbShareStorageDocument(reprotected), StorageJsonOpts);
+            SmbCredentialProfileRecord[]? reprotectedProfiles = doc.CredentialProfiles?
+                .Select(p => p with
+                {
+                    PasswordEncrypted = string.IsNullOrEmpty(p.PasswordEncrypted)
+                        ? null
+                        : secretProtector.Protect(p.PasswordEncrypted),
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new SmbShareStorageDocument(reprotected, reprotectedProfiles), StorageJsonOpts);
         }
         catch
         {
@@ -703,9 +813,18 @@ public sealed class SmbShareConnectionService(
         {
             await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
-            List<SmbShareConnectionRecord> loaded = await LoadRecordsFromDbAsync(db, ct);
-            records = [.. loaded.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            SmbShareStorageDocument loadedDoc = await LoadDocumentFromDbAsync(db, ct);
+            records = [.. loadedDoc.Shares.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            SmbCredentialProfileRecord[] profiles = [.. (loadedDoc.CredentialProfiles ?? []).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];
             Volatile.Write(ref _cachedRecords, records);
+            Volatile.Write(ref _cachedProfiles, profiles);
+            foreach (SmbShareConnectionRecord rec in records)
+            {
+                if (!string.IsNullOrEmpty(rec.VirtualDriveLetter))
+                {
+                    _deletedVirtualDrives.TryRemove(rec.VirtualDriveLetter, out _);
+                }
+            }
 
             var validIds = records.Select(r => r.Id).ToHashSet();
             foreach (Guid oldId in _runtimeStates.Keys.ToArray())
@@ -771,11 +890,17 @@ public sealed class SmbShareConnectionService(
                 _ownedConnectedRoots.TryRemove(shareRoot, out _);
             }
 
-            string? plainPassword = string.IsNullOrEmpty(record.PasswordEncrypted)
-                ? null
-                : SafeUnprotect(record.PasswordEncrypted);
+            (bool profileOk, string? effectiveUser, string? plainPassword, string? credErr) = ResolveEffectiveCredentials(record);
+            if (!profileOk)
+            {
+                result = new SmbNativeOperationResult(false, null, credErr ?? "資格情報プロファイルの解決に失敗しました。");
+                UpdateRuntimeState(record.Id, isConnected: false, lastConnectedAt: null, lastError: result.Message, preserveLastConnectedAt: true);
+                logger.LogWarning("SMB 共有 '{DisplayName}' ({UncPath}) の資格情報解決に失敗しました: {Message}", record.DisplayName, record.UncPath, result.Message);
+                telemetry?.AppendLog(JinraiFtpdLogLevel.Warn, "STORAGE", result.Message);
+                return result;
+            }
 
-            SmbNativeOperationResult connectRes = connector.Connect(shareRoot, record.Username, plainPassword);
+            SmbNativeOperationResult connectRes = connector.Connect(shareRoot, effectiveUser, plainPassword);
             if (!connectRes.Succeeded)
             {
                 result = connectRes;
@@ -908,6 +1033,14 @@ public sealed class SmbShareConnectionService(
             }
         }
 
+        string? profileName = null;
+        if (!string.IsNullOrWhiteSpace(record.CredentialProfileId))
+        {
+            profileName = Volatile.Read(ref _cachedProfiles)
+                .FirstOrDefault(p => string.Equals(p.Id, record.CredentialProfileId, StringComparison.OrdinalIgnoreCase))
+                ?.Name;
+        }
+
         return new SmbShareDto(
             Id: record.Id,
             DisplayName: record.DisplayName,
@@ -921,7 +1054,10 @@ public sealed class SmbShareConnectionService(
             LastError: lastError,
             CreatedAtUtc: record.CreatedAtUtc,
             UpdatedAtUtc: record.UpdatedAtUtc,
-            IsPlatformSupported: connector.IsSupported);
+            IsPlatformSupported: connector.IsSupported,
+            CredentialProfileId: record.CredentialProfileId,
+            CredentialProfileName: profileName,
+            VirtualDriveLetter: record.VirtualDriveLetter);
     }
 
     private string? SafeUnprotect(string value)
@@ -942,12 +1078,16 @@ public sealed class SmbShareConnectionService(
         out string displayName,
         out string normalizedUnc,
         out string? username,
+        out string? credentialProfileId,
+        out string? virtualDriveLetter,
         out List<string> errors)
     {
         errors = [];
         displayName = (req.DisplayName ?? string.Empty).Trim();
         normalizedUnc = string.Empty;
         username = string.IsNullOrWhiteSpace(req.Username) ? null : req.Username.Trim();
+        credentialProfileId = string.IsNullOrWhiteSpace(req.CredentialProfileId) ? null : req.CredentialProfileId.Trim();
+        virtualDriveLetter = null;
 
         if (string.IsNullOrEmpty(displayName))
         {
@@ -963,6 +1103,11 @@ public sealed class SmbShareConnectionService(
             errors.Add(pathErr ?? "UNC パスが不正です。");
         }
 
+        if (!SmbSharePathHelper.TryNormalizeVirtualDriveLetter(req.VirtualDriveLetter, out virtualDriveLetter, out string? driveErr))
+        {
+            errors.Add(driveErr ?? "仮想ドライブレターが不正です。");
+        }
+
         if (username is not null && (username.Length > SmbSharePathHelper.MaxUsernameLength || username.Any(char.IsControl)))
         {
             errors.Add($"ユーザー名は制御文字なしで {SmbSharePathHelper.MaxUsernameLength} 文字以内にしてください。");
@@ -974,53 +1119,6 @@ public sealed class SmbShareConnectionService(
         }
 
         return errors.Count == 0;
-    }
-
-    private static async Task<List<SmbShareConnectionRecord>> LoadRecordsFromDbAsync(JinraiFtpdDbContext db, CancellationToken ct)
-    {
-        SettingEntity? row = await db.Settings
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
-        if (row is null || string.IsNullOrWhiteSpace(row.Value))
-        {
-            return [];
-        }
-
-        try
-        {
-            SmbShareStorageDocument? doc = JsonSerializer.Deserialize<SmbShareStorageDocument>(row.Value, StorageJsonOpts);
-            return doc?.Shares is not null ? [.. doc.Shares] : [];
-        }
-        catch
-        {
-            return [];
-        }
-    }
-
-    private static async Task SaveRecordsToDbAsync(
-        JinraiFtpdDbContext db,
-        IReadOnlyList<SmbShareConnectionRecord> records,
-        CancellationToken ct)
-    {
-        string json = JsonSerializer.Serialize(new SmbShareStorageDocument(records), StorageJsonOpts);
-        SettingEntity? row = await db.Settings.FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
-        if (row is null)
-        {
-            db.Settings.Add(new SettingEntity
-            {
-                Key = SmbShareSettingKeys.Config,
-                Value = json,
-                Generation = 1,
-                RequiresRestart = false,
-            });
-        }
-        else
-        {
-            row.Value = json;
-            row.Generation++;
-        }
-
-        await db.SaveChangesAsync(ct);
     }
 
     private async Task TryRecordStandaloneAuditAsync(

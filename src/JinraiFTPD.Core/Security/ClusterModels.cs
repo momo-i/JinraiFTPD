@@ -3,7 +3,7 @@
 // 機能概要   : サーバー間設定同期・暗号化分散通知の定数・設定モデル・状態モデル・変更通知契約
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-30
 // ============================================================================
 
 namespace JinraiFTPD.Core.Security;
@@ -150,6 +150,20 @@ public interface ILocalVfsPathResolver
     /// <param name="configuredPhysicalPath">DB に保存されている原本物理パス。</param>
     /// <returns>レプリカかつ一致ルールがある場合は置換後パス、それ以外は元のパス。</returns>
     string ResolvePhysicalPath(string configuredPhysicalPath);
+
+    /// <summary>
+    /// [TryResolvePhysicalPath] DB 上の物理パスをクラスタ置換マップおよび仮想ドライブ定義に従って安全に解決します。
+    /// </summary>
+    /// <param name="configuredPhysicalPath">DB に保存されている原本物理パス。</param>
+    /// <param name="resolvedPath">解決成功時の実効物理パス。</param>
+    /// <param name="errorMessage">解決失敗時の日本語エラーメッセージ。</param>
+    /// <returns>解決成功時は true、無効化・削除済み仮想ドライブやトラバーサル等で拒否された場合は false。</returns>
+    bool TryResolvePhysicalPath(string configuredPhysicalPath, out string resolvedPath, out string? errorMessage)
+    {
+        resolvedPath = ResolvePhysicalPath(configuredPhysicalPath);
+        errorMessage = null;
+        return true;
+    }
 }
 
 /// <summary>

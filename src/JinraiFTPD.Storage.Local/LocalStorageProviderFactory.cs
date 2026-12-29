@@ -3,7 +3,7 @@
 // 機能概要   : ローカルファイルシステムマウント用の IStorageProviderFactory 既定実装を提供します。
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using JinraiFTPD.Core;
@@ -15,7 +15,8 @@ namespace JinraiFTPD.Storage.Local;
 /// <summary>
 /// [LocalStorageProviderFactory] <c>Local</c> ストレージプロバイダの設定検証・インスタンス生成・接続テストを担うファクトリクラスです。
 /// </summary>
-public sealed class LocalStorageProviderFactory : IStorageProviderFactory
+/// <param name="virtualDriveResolver">JinraiFTPD 内部の仮想ドライブレターを UNC パスへ透過変換するリゾルバー（任意）。</param>
+public sealed class LocalStorageProviderFactory(ISmbVirtualDrivePathResolver? virtualDriveResolver = null) : IStorageProviderFactory
 {
     /// <summary>ローカルディスクプロバイダの種別識別子。</summary>
     public const string LocalProviderType = "Local";
@@ -48,6 +49,20 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
             {
                 errors.Add($"{rawPath}: 使用できない制御文字が含まれています");
                 continue;
+            }
+
+            if (virtualDriveResolver is not null)
+            {
+                SmbVirtualDriveResolutionResult vRes = virtualDriveResolver.ResolvePath(rawPath);
+                if (vRes.IsVirtualDrivePath)
+                {
+                    if (!vRes.Succeeded)
+                    {
+                        errors.Add($"{rawPath}: {vRes.ErrorMessage ?? "仮想ドライブパスを解決できませんでした"}");
+                    }
+
+                    continue;
+                }
             }
 
             if (SmbSharePathHelper.IsUncPath(rawPath)
@@ -100,10 +115,25 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
             throw new InvalidOperationException("物理的なパスが入力されていません。");
         }
 
-        VfsResult<LocalStorageProvider> created = LocalStorageProvider.Create(paths[0]);
+        string effectivePath = paths[0];
+        if (virtualDriveResolver is not null)
+        {
+            SmbVirtualDriveResolutionResult vRes = virtualDriveResolver.ResolvePath(effectivePath);
+            if (vRes.IsVirtualDrivePath)
+            {
+                if (!vRes.Succeeded)
+                {
+                    throw new InvalidOperationException(vRes.ErrorMessage ?? $"仮想ドライブパス '{effectivePath}' の解決に失敗しました。");
+                }
+
+                effectivePath = vRes.ResolvedPath;
+            }
+        }
+
+        VfsResult<LocalStorageProvider> created = LocalStorageProvider.Create(effectivePath);
         if (!created.IsSuccess || created.Value is null)
         {
-            throw new InvalidOperationException(created.DebugMessage ?? $"LocalStorageProvider の作成に失敗しました({paths[0]})。");
+            throw new InvalidOperationException(created.DebugMessage ?? $"LocalStorageProvider の作成に失敗しました({effectivePath})。");
         }
 
         return created.Value;
@@ -135,12 +165,28 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
                 continue;
             }
 
-            string fullPath;
-            if (SmbSharePathHelper.IsUncPath(rawPath)
-                || rawPath.StartsWith(@"\\?\", StringComparison.Ordinal)
-                || rawPath.StartsWith(@"\\.\", StringComparison.Ordinal))
+            string targetPath = rawPath;
+            if (virtualDriveResolver is not null)
             {
-                if (!SmbSharePathHelper.TryNormalizeUncPath(rawPath, out string normalizedUnc, out string? uncErr))
+                SmbVirtualDriveResolutionResult vRes = virtualDriveResolver.ResolvePath(rawPath);
+                if (vRes.IsVirtualDrivePath)
+                {
+                    if (!vRes.Succeeded)
+                    {
+                        failed.Add($"{rawPath}: {vRes.ErrorMessage ?? "仮想ドライブパスを解決できませんでした"}");
+                        continue;
+                    }
+
+                    targetPath = vRes.ResolvedPath;
+                }
+            }
+
+            string fullPath;
+            if (SmbSharePathHelper.IsUncPath(targetPath)
+                || targetPath.StartsWith(@"\\?\", StringComparison.Ordinal)
+                || targetPath.StartsWith(@"\\.\", StringComparison.Ordinal))
+            {
+                if (!SmbSharePathHelper.TryNormalizeUncPath(targetPath, out string normalizedUnc, out string? uncErr))
                 {
                     failed.Add($"{rawPath}: {uncErr ?? "UNC パス形式が不正です"}");
                     continue;
@@ -150,13 +196,13 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
             }
             else
             {
-                if (HasParentTraversal(rawPath))
+                if (HasParentTraversal(targetPath))
                 {
                     failed.Add($"{rawPath}: パストラバーサル (..) は指定できません");
                     continue;
                 }
 
-                if (!Path.IsPathRooted(rawPath))
+                if (!Path.IsPathRooted(targetPath))
                 {
                     failed.Add($"{rawPath}: 絶対パスを指定してください");
                     continue;
@@ -164,7 +210,7 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
 
                 try
                 {
-                    fullPath = Path.GetFullPath(rawPath);
+                    fullPath = Path.GetFullPath(targetPath);
                 }
                 catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
                 {

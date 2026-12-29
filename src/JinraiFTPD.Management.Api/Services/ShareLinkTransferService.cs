@@ -3,7 +3,7 @@
 // 機能概要   : セキュア共有リンクの VFS/ACL 検証・クォータ評価・ClamAV 検証連携・ストリーミング送受信サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Buffers;
@@ -1373,7 +1373,21 @@ public sealed class ShareLinkTransferService(
             var list = new List<IStorageProvider>(paths.Length);
             foreach (string rawPath in paths)
             {
-                string path = localPathResolver?.ResolvePhysicalPath(rawPath) ?? rawPath;
+                string path = rawPath;
+                if (localPathResolver is not null)
+                {
+                    if (!localPathResolver.TryResolvePhysicalPath(rawPath, out path, out string? resolveErr))
+                    {
+                        logger.LogWarning(
+                            "Mount '{VirtualPath}' ({MountId}) path '{RawPath}' could not be resolved: {Error}",
+                            mount.VirtualPath,
+                            mount.Id,
+                            rawPath,
+                            resolveErr);
+                        continue;
+                    }
+                }
+
                 string key = $"Local|{path}";
                 IStorageProvider provider = _providerCache.GetOrAdd(
                     key,

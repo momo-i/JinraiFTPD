@@ -3,13 +3,14 @@
 // 機能概要   : TLS 証明書の一覧・概要・整合確認・プレビュー・登録・適用エンドポイントと ACME エラー整形ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Infrastructure.Persistence.Entities;
 using JinraiFTPD.Management.Api.Auth;
@@ -446,6 +447,28 @@ public static partial class ManagementResourceEndpoints
                 ManagementCertSwitched: outcome.ManagementCertSwitched,
                 Message: outcome.Message,
                 Certificate: outcome.Certificate!));
+        });
+
+        // 証明書ファイル監視パス選択用サーバーファイルブラウザー (SuperAdmin 専用・拡張子ホワイトリスト付き)
+        group.MapGet("/certificates/browse-files", (
+            string? path,
+            string? kind,
+            HttpContext http,
+            ISmbNetworkConnector? smbConnector,
+            SmbShareConnectionService? smbShares,
+            ISmbVirtualDrivePathResolver? virtualDriveResolver) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            IReadOnlyList<SmbShareDto>? registeredShares = smbShares?.GetAllShares();
+            CertificateFileBrowseResult result = CertificateFileBrowseService.Browse(
+                path,
+                kind,
+                smbConnector,
+                registeredShares,
+                virtualDriveResolver);
+            return CertificateFileBrowseService.ToHttpResult(result);
         });
     }
 

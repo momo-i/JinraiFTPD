@@ -3,7 +3,7 @@
 // 機能概要   : レプリカ側ローカル VFS パス欠損検知・安全なサブフォルダ自動作成・自ノード管理証明書 SHA-256 解決
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Security.Cryptography;
@@ -141,6 +141,22 @@ public sealed partial class ClusterSyncService
             foreach (string rawPath in rawPaths)
             {
                 string resolvedPath = LocalVfsPathMapper.MapPath(rawPath, mappings, out ClusterLocalPathMapping? matched);
+                SmbVirtualDriveResolutionResult? vRes = virtualDriveResolver?.ResolvePath(resolvedPath);
+                if (vRes is { IsVirtualDrivePath: true })
+                {
+                    if (!vRes.Succeeded)
+                    {
+                        missing.Add(new ClusterMissingVfsPathInfo(
+                            mount.VirtualPath,
+                            rawPath,
+                            resolvedPath,
+                            vRes.ErrorMessage ?? "仮想ドライブパスを解決できませんでした。"));
+                        continue;
+                    }
+
+                    resolvedPath = vRes.ResolvedPath;
+                }
+
                 if (Directory.Exists(resolvedPath))
                 {
                     continue;

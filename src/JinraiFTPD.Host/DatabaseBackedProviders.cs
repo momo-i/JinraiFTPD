@@ -3,7 +3,7 @@
 // 機能概要   : データベースをバックエンドとする認証・転送統計・VFS コンテキスト・マウント取得プロバイダー群。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -1737,7 +1737,21 @@ internal sealed class DbVfsContextProvider(
                 var providers = new List<IStorageProvider>(physicalPaths.Length);
                 foreach (string rawPhysicalPath in physicalPaths)
                 {
-                    string physicalPath = localPathResolver?.ResolvePhysicalPath(rawPhysicalPath) ?? rawPhysicalPath;
+                    string physicalPath = rawPhysicalPath;
+                    if (localPathResolver is not null)
+                    {
+                        if (!localPathResolver.TryResolvePhysicalPath(rawPhysicalPath, out physicalPath, out string? resolveError))
+                        {
+                            logger?.LogWarning(
+                                "Mount '{VirtualPath}' ({MountId}) path '{RawPath}' could not be resolved: {Error}",
+                                m.VirtualPath,
+                                m.Id,
+                                rawPhysicalPath,
+                                resolveError);
+                            continue;
+                        }
+                    }
+
                     if (!_providerCache.TryGetValue(physicalPath, out LocalStorageProvider? provider))
                     {
                         VfsResult<LocalStorageProvider> created = LocalStorageProvider.Create(physicalPath);

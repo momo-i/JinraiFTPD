@@ -3,7 +3,7 @@
 // 機能概要   : Windows サービス向け SMB/UNC ネットワーク共有の資格情報接続・テスト管理 API エンドポイント
 // 作成者     : momo-i
 // 作成日     : 2026-12-29
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using JinraiFTPD.Management.Api.Auth;
@@ -126,6 +126,68 @@ public static partial class ManagementResourceEndpoints
 
             AdminOperationResult<SmbShareActionResponse> result = await smbShares.TestConnectionAsync(req, ct);
             return ToAdminOperationResult(result, Results.Ok);
+        });
+
+        // SMB 共通資格情報プロファイル管理
+        group.MapGet("/storage/smb-credentials", (HttpContext http, SmbShareConnectionService smbShares) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(smbShares.GetAllCredentialProfiles());
+        });
+
+        group.MapPost("/storage/smb-credentials", async (
+            SmbCredentialProfileUpsertRequest req,
+            SmbShareConnectionService smbShares,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<SmbCredentialProfileDto> result = await smbShares.CreateCredentialProfileAsync(
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(result, dto => Results.Created($"/api/v1/storage/smb-credentials/{dto.Id}", dto));
+        });
+
+        group.MapPut("/storage/smb-credentials/{id}", async (
+            string id,
+            SmbCredentialProfileUpsertRequest req,
+            SmbShareConnectionService smbShares,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<SmbCredentialProfileDto> result = await smbShares.UpdateCredentialProfileAsync(
+                id,
+                req,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(result, Results.Ok);
+        });
+
+        group.MapDelete("/storage/smb-credentials/{id}", async (
+            string id,
+            SmbShareConnectionService smbShares,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            AdminOperationResult<bool> result = await smbShares.DeleteCredentialProfileAsync(
+                id,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                ct);
+            return ToAdminOperationResult(result, _ => Results.NoContent());
         });
     }
 }

@@ -3,7 +3,7 @@
 // 機能概要   : ピア CRUD・暗号化スナップショット生成/検証/適用・署名付き Heartbeat / Push 通知 / Pull 同期サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Diagnostics;
@@ -39,7 +39,8 @@ public sealed partial class ClusterSyncService(
     INotificationService? notificationService = null,
     IEnumerable<IObservabilityEventSink>? observabilitySinks = null,
     ManagementHostRuntimeInfo? runtimeInfo = null,
-    ManagementCertificateHolder? managementCertificateHolder = null) : IDisposable
+    ManagementCertificateHolder? managementCertificateHolder = null,
+    ISmbVirtualDrivePathResolver? virtualDriveResolver = null) : IDisposable
 {
     public const string EnvelopeTypeHeartbeat = "heartbeat";
     public const string EnvelopeTypeNotify = "notify";

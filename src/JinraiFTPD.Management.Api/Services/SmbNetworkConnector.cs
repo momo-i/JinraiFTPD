@@ -3,7 +3,7 @@
 // 機能概要   : Windows API (mpr.dll) による Session 0 向け SMB/UNC 資格情報接続・切断・UNC 解決の純 C# P/Invoke ラッパー
 // 作成者     : momo-i
 // 作成日     : 2026-12-29
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Runtime.InteropServices;
@@ -61,6 +61,12 @@ public interface ISmbNetworkConnector
     /// <param name="path">確認対象のディレクトリパス。</param>
     /// <returns>存在する場合は true。</returns>
     bool DirectoryExists(string path);
+
+    /// <summary>
+    /// [GetLocalPhysicalDriveLetters] サーバー上に存在するローカル物理ドライブ文字（<c>Fixed</c>/<c>Removable</c>/<c>CDRom</c>/<c>Ram</c>）一覧を返します。
+    /// </summary>
+    /// <returns>大文字 <c>"C:"</c> 形式のドライブ文字一覧（<c>DriveType.Network</c> は除外）。</returns>
+    IReadOnlyCollection<string> GetLocalPhysicalDriveLetters() => [];
 }
 
 /// <summary>
@@ -137,6 +143,58 @@ public sealed class WindowsSmbNetworkConnector : ISmbNetworkConnector
         {
             return false;
         }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> GetLocalPhysicalDriveLetters()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return [];
+        }
+
+        return GetLocalPhysicalDriveLettersWindows();
+    }
+
+    /// <summary>
+    /// [GetLocalPhysicalDriveLettersWindows] Windows の物理ドライブ（ネットワークドライブ除く）の文字一覧を安全に収集します。
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static HashSet<string> GetLocalPhysicalDriveLettersWindows()
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        DriveInfo[] drives;
+        try
+        {
+            drives = DriveInfo.GetDrives();
+        }
+        catch
+        {
+            return result;
+        }
+
+        foreach (DriveInfo drive in drives)
+        {
+            try
+            {
+                if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram))
+                {
+                    continue;
+                }
+
+                string shortName = drive.Name.Trim().TrimEnd('\\');
+                if (shortName.Length == 2 && char.IsAsciiLetter(shortName[0]) && shortName[1] == ':')
+                {
+                    result.Add($"{char.ToUpperInvariant(shortName[0])}:");
+                }
+            }
+            catch
+            {
+                // 単一ドライブの照会例外は無視して継続
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Reflection;
@@ -1561,7 +1561,15 @@ public sealed partial class BackupRestoreService(
                         : SafeUnprotect(s.PasswordEncrypted),
                 })
                 .ToArray();
-            return JsonSerializer.Serialize(new SmbShareStorageDocument(plainShares), opts);
+            SmbCredentialProfileRecord[]? plainProfiles = doc.CredentialProfiles?
+                .Select(p => p with
+                {
+                    PasswordEncrypted = string.IsNullOrEmpty(p.PasswordEncrypted)
+                        ? null
+                        : SafeUnprotect(p.PasswordEncrypted),
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new SmbShareStorageDocument(plainShares, plainProfiles), opts);
         }
         catch
         {
@@ -1593,7 +1601,15 @@ public sealed partial class BackupRestoreService(
                         : secretProtector.Protect(s.PasswordEncrypted),
                 })
                 .ToArray();
-            return JsonSerializer.Serialize(new SmbShareStorageDocument(reprotectedShares), opts);
+            SmbCredentialProfileRecord[]? reprotectedProfiles = doc.CredentialProfiles?
+                .Select(p => p with
+                {
+                    PasswordEncrypted = string.IsNullOrEmpty(p.PasswordEncrypted)
+                        ? null
+                        : secretProtector.Protect(p.PasswordEncrypted),
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new SmbShareStorageDocument(reprotectedShares, reprotectedProfiles), opts);
         }
         catch
         {
