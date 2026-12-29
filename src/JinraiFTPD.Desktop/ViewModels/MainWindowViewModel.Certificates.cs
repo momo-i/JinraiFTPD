@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書一覧/詳細表示・手動アップロード・適用・失効/再発行・バッジ整形ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -49,8 +49,25 @@ public sealed partial class MainWindowViewModel
         bool CanSelectProgress = false,
         bool IsProgressSelected = false,
         bool IsActiveForFtps = false,
-        bool IsActiveForManagement = false)
+        bool IsActiveForManagement = false,
+        bool IsManualCert = false,
+        bool AutoReloadEnabled = false,
+        string AutoReloadBadgeText = "",
+        string AutoReloadPathsText = "",
+        string AutoReloadLastCheckText = "",
+        string AutoReloadLastErrorText = "",
+        bool CanEditAutoReload = false,
+        bool CanCheckAutoReloadNow = false)
     {
+        /// <summary>監視ファイルパス表示テキストが存在するかを返します。</summary>
+        public bool HasAutoReloadPaths => !string.IsNullOrWhiteSpace(AutoReloadPathsText);
+
+        /// <summary>最終ファイル確認日時表示テキストが存在するかを返します。</summary>
+        public bool HasAutoReloadLastCheck => !string.IsNullOrWhiteSpace(AutoReloadLastCheckText);
+
+        /// <summary>直近ファイル監視エラー表示テキストが存在するかを返します。</summary>
+        public bool HasAutoReloadError => !string.IsNullOrWhiteSpace(AutoReloadLastErrorText);
+
         /// <summary>この証明書を FTPS 用へ適用可能かどうか（無効状態でなく、かつ現在 FTPS 用として未適用）を返します。</summary>
         public bool CanApplyToFtps => CanApply && !IsActiveForFtps;
 
@@ -549,7 +566,8 @@ public sealed partial class MainWindowViewModel
     public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         ClearManualCertError();
-        IReadOnlyList<string> validationErrors = ValidateManualCertInputs();
+        var validationErrors = new List<string>(ValidateManualCertInputs());
+        validationErrors.AddRange(ValidateAutoReloadPathsInput(ManualCertAutoReloadEnabled, ManualCertSourceCertPath, ManualCertSourceKeyPath));
         if (validationErrors.Count > 0)
         {
             SetManualCertErrors(validationErrors);
@@ -562,13 +580,18 @@ public sealed partial class MainWindowViewModel
             MarkManagementTlsSwitchPending();
         }
 
+        string? srcCert = string.IsNullOrWhiteSpace(ManualCertSourceCertPath) ? null : ManualCertSourceCertPath.Trim();
+        string? srcKey = string.IsNullOrWhiteSpace(ManualCertSourceKeyPath) ? null : ManualCertSourceKeyPath.Trim();
         bool ok = await _apiClient.UploadCertificateAsync(
             CertName,
             ManualCertUsage,
             CertPem,
             CertPrivateKeyPem,
             ct,
-            isActive: ManualCertApplyImmediately);
+            isActive: ManualCertApplyImmediately,
+            autoReloadEnabled: ManualCertAutoReloadEnabled,
+            sourceCertFilePath: srcCert,
+            sourceKeyFilePath: srcKey);
         if (!ok)
         {
             if (affectsMgmt && !IsManagementTlsCertSwitched)
@@ -584,6 +607,9 @@ public sealed partial class MainWindowViewModel
         }
 
         ClearManualCertError();
+        ManualCertAutoReloadEnabled = false;
+        ManualCertSourceCertPath = string.Empty;
+        ManualCertSourceKeyPath = string.Empty;
         CertStatusFeedback = $"証明書 '{CertName}' をインポートしました。";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;
@@ -1006,8 +1032,23 @@ public sealed partial class MainWindowViewModel
             (string stLabel, string stFg, string stBg) = FormatCertStatusBadge(c.Status);
             bool canApply = c.Status is not ("Revoked" or "PendingChallenge");
             bool isAcme = string.Equals(c.SourceType, "Acme", StringComparison.OrdinalIgnoreCase);
+            bool isManual = !isAcme;
             bool canSelectProg = isAcme || c.HasVerificationProgress;
             bool isProgSelected = SelectedProgressCertificateId is { } sid && sid == c.Id;
+            string autoBadge = isManual
+                ? (c.AutoReloadEnabled ? "ファイル監視: 有効 (6時間 / 期限24時間以内10分)" : "ファイル監視: 無効")
+                : string.Empty;
+            string autoPaths = isManual && (!string.IsNullOrWhiteSpace(c.SourceCertFilePath) || !string.IsNullOrWhiteSpace(c.SourceKeyFilePath))
+                ? $"証明書: {c.SourceCertFilePath ?? "-"} / 秘密鍵: {c.SourceKeyFilePath ?? "-"}"
+                : string.Empty;
+            string autoLastCheck = isManual && c.LastAutoReloadCheckAtUtc is { } lastChk
+                ? $"最終確認: {FormatUiDateTime(lastChk, "yyyy/MM/dd HH:mm:ss")}"
+                : string.Empty;
+            string autoLastErr = isManual && !string.IsNullOrWhiteSpace(c.LastAutoReloadError)
+                ? $"直近エラー: {c.LastAutoReloadError}"
+                : string.Empty;
+            bool canEditAuto = isManual && c.Status != "Revoked";
+            bool canCheckAuto = canEditAuto && !string.IsNullOrWhiteSpace(c.SourceCertFilePath) && !string.IsNullOrWhiteSpace(c.SourceKeyFilePath);
 
             CertificateRows.Add(new CertificateRowItem(
                 Id: c.Id,
@@ -1034,7 +1075,15 @@ public sealed partial class MainWindowViewModel
                 CanSelectProgress: canSelectProg,
                 IsProgressSelected: isProgSelected,
                 IsActiveForFtps: isAppliedFtps,
-                IsActiveForManagement: isAppliedMgmt));
+                IsActiveForManagement: isAppliedMgmt,
+                IsManualCert: isManual,
+                AutoReloadEnabled: c.AutoReloadEnabled,
+                AutoReloadBadgeText: autoBadge,
+                AutoReloadPathsText: autoPaths,
+                AutoReloadLastCheckText: autoLastCheck,
+                AutoReloadLastErrorText: autoLastErr,
+                CanEditAutoReload: canEditAuto,
+                CanCheckAutoReloadNow: canCheckAuto));
         }
 
         DesktopCertificateDetail? pending = _lastCertOverview.Items.FirstOrDefault(i => i.Status == "PendingChallenge" && i.PendingDnsChallenges.Count > 0);

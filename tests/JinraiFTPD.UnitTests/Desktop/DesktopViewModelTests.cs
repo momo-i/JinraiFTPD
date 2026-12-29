@@ -4977,6 +4977,140 @@ public sealed class DesktopViewModelTests
         axaml.Should().Contain("PasswordlessPasskeyNoticeMessage");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_CERT_AUTORELOAD_001_DesktopManualImportModalAndCheckNow_AndAxamlBindings]
+    /// Desktop UI でのファイル監視自動更新設定付き手動インポート・設定モーダル編集・即時チェック（管理画面切替通知含む）および AXAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_CERT_AUTORELOAD_001_DesktopManualImportModalAndCheckNow_AndAxamlBindings()
+    {
+        Guid certId = Guid.CreateVersion7();
+        string? capturedPostBody = null;
+        string? capturedPutBody = null;
+        bool checkCalled = false;
+
+        var detail = new DesktopCertificateDetail(
+            Id: certId,
+            Name: "Watched Manual",
+            Usage: "ManagementHttps",
+            SourceType: "Manual",
+            AcmeProvider: null,
+            AcmeDirectoryUrl: null,
+            AcmeAccountEmail: null,
+            Domains: ["ftp.example.com"],
+            ChallengeType: null,
+            ChallengeConfigJson: null,
+            AutoRenewEnabled: false,
+            RenewBeforeDays: 30,
+            Status: "Active",
+            Issuer: "CN=Example",
+            Subject: "CN=ftp.example.com",
+            Thumbprint: "AABBCC",
+            NotBeforeUtc: DateTimeOffset.UtcNow.AddDays(-1),
+            NotAfterUtc: DateTimeOffset.UtcNow.AddDays(60),
+            RemainingDays: 60,
+            IsActive: true,
+            IsActiveForFtps: false,
+            IsActiveForManagement: true,
+            RevokedAtUtc: null,
+            RevokeReason: null,
+            HasEabCredentials: false,
+            PendingDnsChallenges: [],
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            UpdatedAtUtc: DateTimeOffset.UtcNow,
+            AutoReloadEnabled: true,
+            SourceCertFilePath: @"\\srv\share\fullchain.pem",
+            SourceKeyFilePath: @"\\srv\share\privkey.pem",
+            LastAutoReloadCheckAtUtc: DateTimeOffset.UtcNow,
+            LastAutoReloadError: null);
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/certificates/overview" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopCertificatesOverview(null, null, [detail]));
+            }
+
+            if (path == "/api/v1/certificates" && req.Method == HttpMethod.Post)
+            {
+                capturedPostBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.Created, detail);
+            }
+
+            if (path == $"/api/v1/certificates/{certId}/auto-reload" && req.Method == HttpMethod.Put)
+            {
+                capturedPutBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, detail);
+            }
+
+            if (path == $"/api/v1/certificates/{certId}/auto-reload/check" && req.Method == HttpMethod.Post)
+            {
+                checkCalled = true;
+                return JsonResponse(HttpStatusCode.OK, new DesktopCertificateAutoReloadCheckResult(
+                    Reloaded: true,
+                    Skipped: false,
+                    ManagementCertSwitched: true,
+                    Message: "更新しました。",
+                    Certificate: detail));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+
+        // 1) ファイル監視有効で手動インポート
+        vm.CertName = "Watched Manual";
+        vm.ManualCertUsage = "Ftps";
+        vm.ManualCertApplyImmediately = false;
+        vm.CertPem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+        vm.CertPrivateKeyPem = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----";
+        vm.ManualCertAutoReloadEnabled = true;
+        vm.ManualCertSourceCertPath = @"\\srv\share\fullchain.pem";
+        vm.ManualCertSourceKeyPath = @"\\srv\share\privkey.pem";
+
+        await vm.UploadCertificateCommand.ExecuteAsync(null);
+        capturedPostBody.Should().Contain("\"autoReloadEnabled\":true").And.Contain("fullchain.pem");
+        vm.CertificateRows.Should().ContainSingle();
+        MainWindowViewModel.CertificateRowItem row = vm.CertificateRows[0];
+        row.IsManualCert.Should().BeTrue();
+        row.AutoReloadEnabled.Should().BeTrue();
+        row.CanEditAutoReload.Should().BeTrue();
+        row.CanCheckAutoReloadNow.Should().BeTrue();
+
+        // 2) 自動更新設定モーダル編集
+        vm.OpenAutoReloadModalCommand.Execute(row);
+        vm.IsCertAutoReloadModalOpen.Should().BeTrue();
+        vm.AutoReloadEditCertPath = @"\\srv\share\new-fullchain.pem";
+        await vm.SaveAutoReloadModalCommand.ExecuteAsync(null);
+        vm.IsCertAutoReloadModalOpen.Should().BeFalse();
+        capturedPutBody.Should().Contain("new-fullchain.pem");
+
+        // 3) 今すぐファイルを確認（管理画面証明書切替バナー反応含む）
+        await vm.CheckCertificateAutoReloadNowRowCommand.ExecuteAsync(row);
+        checkCalled.Should().BeTrue();
+        vm.IsManagementTlsCertSwitched.Should().BeTrue();
+
+        // 4) AXAML 整合確認
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JinraiFTPD.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        string axamlPath = Path.Combine(dir?.FullName ?? Directory.GetCurrentDirectory(), "src", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml");
+        string axaml = File.ReadAllText(axamlPath);
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+        axaml.Should().Contain("ManualCertAutoReloadEnabled");
+        axaml.Should().Contain("IsCertAutoReloadModalOpen");
+        axaml.Should().Contain("OpenAutoReloadModalCommand");
+        axaml.Should().Contain("CheckCertificateAutoReloadNowRowCommand");
+        axaml.Should().Contain("SaveAutoReloadModalCommand");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

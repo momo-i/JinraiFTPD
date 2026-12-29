@@ -3,7 +3,7 @@
 // 機能概要   : FTPS 等で使用する TLS 証明書および暗号化秘密鍵を永続化するエンティティクラス
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 namespace JinraiFTPD.Infrastructure.Persistence.Entities;
@@ -76,5 +76,15 @@ public sealed class CertificateEntity
     public DateTimeOffset? CreatedAtUtc { get; set; }
 
     public DateTimeOffset? UpdatedAtUtc { get; set; }
+
+    public bool AutoReloadEnabled { get; set; }
+
+    public string? SourceCertFilePath { get; set; }
+
+    public string? SourceKeyFilePath { get; set; }
+
+    public DateTimeOffset? LastAutoReloadCheckAt { get; set; }
+
+    public string? LastAutoReloadError { get; set; }
 }
 

@@ -2693,6 +2693,24 @@
                   <button type="button" class="small" style="margin-left:8px;" onclick="document.getElementById('c-key-file').click()">ファイルから読み込み (.key / .pem)</button><br />
                   <textarea id="c-key" rows="5" style="width:95%;" placeholder="-----BEGIN PRIVATE KEY-----" onblur="previewManualCert()"></textarea>
                 </div>
+                <div class="cert-autoreload-box">
+                  <label class="cert-autoreload-check">
+                    <input id="c-auto-reload-enabled" type="checkbox" />
+                    <span>ファイル監視による自動更新を有効にする (任意)</span>
+                  </label>
+                  <div class="muted cert-autoreload-hint">起動時チェック、通常時は 6 時間おき、残り有効期限 24 時間以内または期限切れ時は 10 分おきに検証して無停止反映します。</div>
+                  <div id="c-auto-reload-fields" class="cert-autoreload-fields hidden">
+                    <div class="cert-autoreload-field">
+                      <label for="c-source-cert-path">監視する証明書ファイルパス (PEM)</label>
+                      <input id="c-source-cert-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\fullchain.pem または /etc/letsencrypt/live/example.com/fullchain.pem" />
+                    </div>
+                    <div class="cert-autoreload-field">
+                      <label for="c-source-key-path">監視する秘密鍵ファイルパス (PEM)</label>
+                      <input id="c-source-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem または /etc/letsencrypt/live/example.com/privkey.pem" />
+                    </div>
+                    <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。</div>
+                  </div>
+                </div>
                 <div style="margin-top:8px;">
                   <button type="button" class="small" style="padding:6px 12px;" onclick="previewManualCert()">証明書内容をプレビュー</button>
                   <button type="button" class="primary" onclick="uploadCert()">証明書インポート</button>
@@ -4168,10 +4186,39 @@
     </div>
   </div>
 
+  <!-- Certificate File-Watch Auto-Reload Edit Modal -->
+  <div id="cert-autoreload-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cert-autoreload-modal-title">
+    <div class="modal-box cert-autoreload-modal-box">
+      <h3 id="cert-autoreload-modal-title" class="cert-autoreload-modal-title">ファイル監視による自動更新設定</h3>
+      <div class="cert-autoreload-modal-target">対象証明書: <strong id="cert-autoreload-target-name"></strong></div>
+      <div id="cert-autoreload-modal-error" class="danger-box cert-autoreload-modal-error hidden" role="alert"></div>
+      <label class="cert-autoreload-check">
+        <input id="cert-autoreload-edit-enabled" type="checkbox" />
+        <span>ファイル監視による自動更新を有効にする</span>
+      </label>
+      <div class="cert-autoreload-fields">
+        <div class="cert-autoreload-field">
+          <label for="cert-autoreload-edit-cert-path">監視する証明書ファイルパス (PEM)</label>
+          <input id="cert-autoreload-edit-cert-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\fullchain.pem" />
+        </div>
+        <div class="cert-autoreload-field">
+          <label for="cert-autoreload-edit-key-path">監視する秘密鍵ファイルパス (PEM)</label>
+          <input id="cert-autoreload-edit-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem" />
+        </div>
+      </div>
+      <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。</div>
+      <div class="modal-footer">
+        <button id="btn-cert-autoreload-cancel" type="button" class="small">キャンセル</button>
+        <button id="btn-cert-autoreload-save" type="button" class="primary">設定を保存</button>
+      </div>
+    </div>
+  </div>
+
   <script defer src="/js/share-links.js"></script>
   <script defer src="/js/cluster-paths.js"></script>
   <script defer src="/js/cluster.js"></script>
   <script defer src="/js/log-viewer.js"></script>
   <script defer src="/js/holiday-calendar.js"></script>
+  <script defer src="/js/certificates-auto-reload.js"></script>
 </body>
 </html>

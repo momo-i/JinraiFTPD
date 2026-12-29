@@ -3,7 +3,7 @@
 // 機能概要   : イベント通知ドメインモデル・設定スナップショット・Webhook ペイロード整形・通知サービス契約定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net.Mail;
@@ -17,6 +17,7 @@ namespace JinraiFTPD.Core.Notifications;
 public enum NotificationEventType
 {
     TlsCertAutoRenewFailed,
+    TlsCertAutoReloaded,
     TlsCertExpiringWarning,
     LoginBruteForceDetected,
     ServerLifecycle,

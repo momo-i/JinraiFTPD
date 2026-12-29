@@ -3,7 +3,7 @@
  * @description TLS 証明書管理・概要表示・手動インポート・適用/失効/削除・管理 TLS 再読み込み通知・DNS 待機表示
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-29
  */
 
 /**
@@ -372,7 +372,7 @@ function renderCertificatesView() {
       actions.push(`<button type="button" class="small" onclick="deleteCertificate(${escJsAttr(c.id)})">削除</button>`);
     }
 
-    return `<tr>
+    return `<tr data-cert-id="${esc(c.id)}">
       ${radioCell}
       <td data-label="表示名"><strong>${esc(c.name)}</strong></td>
       <td data-label="用途">${esc(usageLabel)}</td>
@@ -388,6 +388,9 @@ function renderCertificatesView() {
   const pendingCert = items.find(i => i.status === 'PendingChallenge' && i.pendingDnsChallenges && i.pendingDnsChallenges.length > 0);
   if (pendingCert) {
     renderPendingDnsPanel(pendingCert.id, pendingCert.pendingDnsChallenges);
+  }
+  if (typeof enhanceCertTableWithAutoReloadUi === 'function') {
+    enhanceCertTableWithAutoReloadUi(items);
   }
 }
 
@@ -944,6 +947,9 @@ function validateManualCertInput() {
   } else if (!keyPem.includes('PRIVATE KEY-----')) {
     errors.push('PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。');
   }
+  if (typeof validateManualCertAutoReloadInputs === 'function') {
+    errors.push(...validateManualCertAutoReloadInputs());
+  }
   return errors;
 }
 
@@ -965,12 +971,18 @@ async function uploadCert() {
   if (affectsMgmt) {
     isManagementTlsSwitching = true;
   }
+  const autoReload = typeof getManualCertAutoReloadPayload === 'function'
+    ? getManualCertAutoReloadPayload()
+    : { autoReloadEnabled: false, sourceCertFilePath: null, sourceKeyFilePath: null };
   const r = await api('/api/v1/certificates', 'POST', {
     name: v('c-name'),
     usage,
     certPem: v('c-cert'),
     privateKeyPem: v('c-key'),
-    isActive: applyNow
+    isActive: applyNow,
+    autoReloadEnabled: autoReload.autoReloadEnabled,
+    sourceCertFilePath: autoReload.sourceCertFilePath,
+    sourceKeyFilePath: autoReload.sourceKeyFilePath
   });
   if (!r.ok) {
     if (affectsMgmt && (r.tlsChanged || r.networkError)) {
@@ -985,6 +997,9 @@ async function uploadCert() {
     return;
   }
   showManualCertError([]);
+  if (typeof resetManualCertAutoReloadInputs === 'function') {
+    resetManualCertAutoReloadInputs();
+  }
   showCertFeedback(`証明書 '${r.data?.name || ''}' をインポートしました。`, false);
   if (affectsMgmt) {
     showManagementTlsReloadNotice();

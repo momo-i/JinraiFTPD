@@ -742,6 +742,23 @@ public sealed class CertificateUploadValidator : AbstractValidator<CertificateUp
             .Must(v => v.Contains("PRIVATE KEY-----", StringComparison.Ordinal))
             .WithMessage("PEM 秘密鍵の形式が正しくありません。有効な PEM 形式の秘密鍵データを入力してください。")
             .When(x => string.IsNullOrWhiteSpace(x.PfxBase64));
+
+        RuleFor(x => x)
+            .Custom((req, context) =>
+            {
+                (bool isValid, IReadOnlyList<string> errors, _, _) =
+                    Services.CertificateFileAutoReloadService.ValidateAutoReloadPaths(
+                        req.AutoReloadEnabled,
+                        req.SourceCertFilePath,
+                        req.SourceKeyFilePath);
+                if (!isValid)
+                {
+                    foreach (string err in errors)
+                    {
+                        context.AddFailure("AutoReload", err);
+                    }
+                }
+            });
     }
 }
 

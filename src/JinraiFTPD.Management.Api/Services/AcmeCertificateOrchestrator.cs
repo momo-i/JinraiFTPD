@@ -3,7 +3,7 @@
 // 機能概要   : ACME v2 の 4 チャレンジ方式（内蔵HTTP-01 / Webroot / 手動DNS-01 / 外部フック）・適用・失効・再取得を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Diagnostics;
@@ -412,7 +412,12 @@ public sealed class AcmeCertificateOrchestrator
             CreatedAtUtc: entity.CreatedAtUtc,
             UpdatedAtUtc: entity.UpdatedAtUtc,
             HasVerificationProgress: hasVerificationProgress,
-            VerificationStatus: verificationStatus);
+            VerificationStatus: verificationStatus,
+            AutoReloadEnabled: entity.AutoReloadEnabled,
+            SourceCertFilePath: entity.SourceCertFilePath,
+            SourceKeyFilePath: entity.SourceKeyFilePath,
+            LastAutoReloadCheckAtUtc: entity.LastAutoReloadCheckAt,
+            LastAutoReloadError: entity.LastAutoReloadError);
     }
 
     /// <summary>

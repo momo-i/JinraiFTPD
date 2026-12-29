@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -202,6 +202,11 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
                 ("is_active_for_management", "INTEGER NOT NULL DEFAULT 0"),
                 ("created_at_utc", "TEXT NULL"),
                 ("updated_at_utc", "TEXT NULL"),
+                ("auto_reload_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("source_cert_file_path", "TEXT NULL"),
+                ("source_key_file_path", "TEXT NULL"),
+                ("last_auto_reload_check_at", "TEXT NULL"),
+                ("last_auto_reload_error", "TEXT NULL"),
             ],
             ct);
 
@@ -784,6 +789,11 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             b.Property(x => x.IsActiveForManagement).HasColumnName("is_active_for_management").HasDefaultValue(false);
             b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
             b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            b.Property(x => x.AutoReloadEnabled).HasColumnName("auto_reload_enabled").HasDefaultValue(false);
+            b.Property(x => x.SourceCertFilePath).HasColumnName("source_cert_file_path").HasMaxLength(1024);
+            b.Property(x => x.SourceKeyFilePath).HasColumnName("source_key_file_path").HasMaxLength(1024);
+            b.Property(x => x.LastAutoReloadCheckAt).HasColumnName("last_auto_reload_check_at");
+            b.Property(x => x.LastAutoReloadError).HasColumnName("last_auto_reload_error").HasMaxLength(2048);
         });
     }
 

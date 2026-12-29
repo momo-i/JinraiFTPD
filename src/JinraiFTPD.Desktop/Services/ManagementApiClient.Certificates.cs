@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書・ACME v2 オーダー・ZeroSSL EAB・ウィザードドラフト・失効/再発行 API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -33,7 +33,10 @@ public sealed partial class ManagementApiClient
         CancellationToken ct = default,
         string? pfxBase64 = null,
         string? pfxPassword = null,
-        bool isActive = true) =>
+        bool isActive = true,
+        bool autoReloadEnabled = false,
+        string? sourceCertFilePath = null,
+        string? sourceKeyFilePath = null) =>
         SendNoContentAsync(
             HttpMethod.Post,
             "/api/v1/certificates",
@@ -46,7 +49,42 @@ public sealed partial class ManagementApiClient
                 isActive,
                 pfxBase64,
                 pfxPassword,
+                autoReloadEnabled,
+                sourceCertFilePath,
+                sourceKeyFilePath,
             },
+            ct: ct);
+
+    /// <summary>
+    /// [UpdateCertificateAutoReloadAsync] 登録済み手動インポート証明書のファイル監視自動更新設定を更新します。
+    /// </summary>
+    public Task<DesktopCertificateDetail?> UpdateCertificateAutoReloadAsync(
+        Guid certificateId,
+        bool autoReloadEnabled,
+        string? sourceCertFilePath,
+        string? sourceKeyFilePath,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopCertificateDetail>(
+            HttpMethod.Put,
+            $"/api/v1/certificates/{certificateId}/auto-reload",
+            new
+            {
+                autoReloadEnabled,
+                sourceCertFilePath,
+                sourceKeyFilePath,
+            },
+            ct: ct);
+
+    /// <summary>
+    /// [CheckCertificateAutoReloadNowAsync] 指定した手動インポート証明書の監視ファイルを即時確認・検証して更新を試行します。
+    /// </summary>
+    public Task<DesktopCertificateAutoReloadCheckResult?> CheckCertificateAutoReloadNowAsync(
+        Guid certificateId,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopCertificateAutoReloadCheckResult>(
+            HttpMethod.Post,
+            $"/api/v1/certificates/{certificateId}/auto-reload/check",
+            new { },
             ct: ct);
 
     /// <summary>

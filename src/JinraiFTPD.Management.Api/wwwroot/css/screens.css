@@ -337,3 +337,24 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .ipblock-spray-input { width: 120px; margin: 0; }
 .ipblock-spray-note { font-size: 12px; line-height: 1.45; }
 
+/* SCR-041: 手動インポート証明書のファイル監視による自動更新 */
+.cert-autoreload-box { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+.cert-autoreload-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.cert-autoreload-hint { font-size: 12px; line-height: 1.45; }
+.cert-autoreload-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.cert-autoreload-field { display: flex; flex-direction: column; gap: 4px; }
+.cert-autoreload-field label { font-size: 12px; color: #cbd5e1; }
+.cert-autoreload-input { width: 100%; box-sizing: border-box; margin: 0; }
+.cert-autoreload-unc-note { font-size: 11.5px; line-height: 1.45; color: #fcd34d; overflow-wrap: anywhere; }
+.cert-autoreload-meta { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; overflow-wrap: anywhere; }
+.cert-autoreload-badge { display: inline-block; width: fit-content; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; }
+.cert-autoreload-badge-on { background: rgba(6, 78, 59, 0.55); color: #86efac; border: 1px solid #10b981; }
+.cert-autoreload-badge-off { background: rgba(30, 41, 59, 0.8); color: #94a3b8; border: 1px solid #334155; }
+.cert-autoreload-path { color: #94a3b8; font-family: Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.cert-autoreload-time { color: #cbd5e1; font-size: 11px; }
+.cert-autoreload-error-text { color: #fecaca; font-size: 11px; overflow-wrap: anywhere; }
+.cert-autoreload-modal-box { width: 560px; max-width: 95vw; display: flex; flex-direction: column; gap: 10px; }
+.cert-autoreload-modal-title { margin: 0; color: #38bdf8; }
+.cert-autoreload-modal-target { font-size: 13px; overflow-wrap: anywhere; }
+.cert-autoreload-modal-error { padding: 8px 12px; font-size: 12px; }
+

@@ -721,6 +721,11 @@ public sealed partial class BackupRestoreService(
                         IsActiveForManagement = c.IsActiveForManagement,
                         CreatedAtUtc = c.CreatedAtUtc,
                         UpdatedAtUtc = c.UpdatedAtUtc,
+                        AutoReloadEnabled = c.AutoReloadEnabled,
+                        SourceCertFilePath = c.SourceCertFilePath,
+                        SourceKeyFilePath = c.SourceKeyFilePath,
+                        LastAutoReloadCheckAt = c.LastAutoReloadCheckAt,
+                        LastAutoReloadError = c.LastAutoReloadError,
                     });
                 }
 
@@ -1122,7 +1127,8 @@ public sealed partial class BackupRestoreService(
                     c.AcmeAccountUrl, c.AcmeEabKid, SafeUnprotect(c.AcmeEabHmacKey), c.DomainsJson,
                     c.ChallengeType, c.ChallengeConfigJson, c.PendingOrderJson, c.AutoRenewEnabled, c.RenewBeforeDays,
                     c.Status, c.RevokedAtUtc, c.RevokeReason, c.Issuer, c.Subject, c.NotBeforeUtc, c.Thumbprint,
-                    c.IsActiveForFtps, c.IsActiveForManagement, c.CreatedAtUtc, c.UpdatedAtUtc)).ToArray(),
+                    c.IsActiveForFtps, c.IsActiveForManagement, c.CreatedAtUtc, c.UpdatedAtUtc,
+                    c.AutoReloadEnabled, c.SourceCertFilePath, c.SourceKeyFilePath, c.LastAutoReloadCheckAt, c.LastAutoReloadError)).ToArray(),
                 Drafts: drafts.Select(d => new BackupAcmeDraftRecord(
                     d.Id, d.CurrentStep, d.WizardPayloadJson, SafeUnprotect(d.ProtectedEabKid),
                     SafeUnprotect(d.ProtectedEabHmacKey), d.PendingCertificateId, SafeUnprotect(d.PendingChallengeJson), d.UpdatedAtUtc)).ToArray(),
@@ -1683,7 +1689,12 @@ public sealed partial class BackupRestoreService(
         bool IsActiveForFtps,
         bool IsActiveForManagement,
         DateTimeOffset? CreatedAtUtc,
-        DateTimeOffset? UpdatedAtUtc);
+        DateTimeOffset? UpdatedAtUtc,
+        bool AutoReloadEnabled = false,
+        string? SourceCertFilePath = null,
+        string? SourceKeyFilePath = null,
+        DateTimeOffset? LastAutoReloadCheckAt = null,
+        string? LastAutoReloadError = null);
 
     private sealed record BackupAcmeDraftRecord(
         string Id,

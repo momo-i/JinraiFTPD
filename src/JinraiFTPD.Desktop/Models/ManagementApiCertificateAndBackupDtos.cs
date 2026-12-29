@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する TLS 証明書・ACME・ZeroSSL・バックアップ DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 namespace JinraiFTPD.Desktop.Services;
@@ -68,7 +68,22 @@ public sealed record DesktopCertificateDetail(
     DateTimeOffset? CreatedAtUtc,
     DateTimeOffset? UpdatedAtUtc,
     bool HasVerificationProgress = false,
-    string? VerificationStatus = null);
+    string? VerificationStatus = null,
+    bool AutoReloadEnabled = false,
+    string? SourceCertFilePath = null,
+    string? SourceKeyFilePath = null,
+    DateTimeOffset? LastAutoReloadCheckAtUtc = null,
+    string? LastAutoReloadError = null);
+
+/// <summary>
+/// 手動即時ファイル監視チェック API（POST /api/v1/certificates/{id}/auto-reload/check）の応答レコードです。
+/// </summary>
+public sealed record DesktopCertificateAutoReloadCheckResult(
+    bool Reloaded,
+    bool Skipped,
+    bool ManagementCertSwitched,
+    string Message,
+    DesktopCertificateDetail Certificate);
 
 /// <summary>
 /// SCR-041 概要 API（GET /api/v1/certificates/overview および POST /api/v1/certificates/reconcile）の応答レコードです。

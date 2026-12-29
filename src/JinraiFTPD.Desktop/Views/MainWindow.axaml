@@ -3646,7 +3646,13 @@
                               <TextBlock Grid.Column="2" Text="{Binding UsageDisplay}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
                               <TextBlock Grid.Column="3" Text="{Binding DomainsDisplay}" FontFamily="Consolas" FontSize="11" Foreground="#7DD3FC" VerticalAlignment="Center" TextWrapping="Wrap" />
                               <TextBlock Grid.Column="4" Text="{Binding IssuerDisplay}" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" TextWrapping="Wrap" />
-                              <TextBlock Grid.Column="5" Text="{Binding MethodDisplay}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <StackPanel Grid.Column="5" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{Binding MethodDisplay}" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AutoReloadBadgeText}" FontSize="10" FontWeight="SemiBold" Foreground="#7DD3FC" IsVisible="{Binding IsManualCert}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AutoReloadPathsText}" FontSize="10" FontFamily="Consolas" Foreground="#94A3B8" IsVisible="{Binding HasAutoReloadPaths}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AutoReloadLastCheckText}" FontSize="10" Foreground="#CBD5E1" IsVisible="{Binding HasAutoReloadLastCheck}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AutoReloadLastErrorText}" FontSize="10" Foreground="#FECACA" IsVisible="{Binding HasAutoReloadError}" TextWrapping="Wrap" />
+                              </StackPanel>
                               <StackPanel Grid.Column="6" VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="{Binding ExpirationDisplay}" FontSize="11" Foreground="#F8FAFC" />
                                 <Border Background="{Binding RemainingBadgeBackground}" CornerRadius="4" Padding="4,1" HorizontalAlignment="Left">
@@ -3718,6 +3724,22 @@
                                         IsVisible="{Binding CanRevoke}"
                                         IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}"
                                         Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenRevokeCertModalCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Content="自動更新設定"
+                                        Padding="6,2"
+                                        Margin="0,0,4,4"
+                                        FontSize="11"
+                                        IsVisible="{Binding CanEditAutoReload}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenAutoReloadModalCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Content="今すぐファイルを確認"
+                                        Padding="6,2"
+                                        Margin="0,0,4,4"
+                                        FontSize="11"
+                                        IsVisible="{Binding CanCheckAutoReloadNow}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanAdminister}"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CheckCertificateAutoReloadNowRowCommand}"
                                         CommandParameter="{Binding}" />
                                 <Button Content="削除"
                                         Padding="6,2"
@@ -4255,6 +4277,19 @@
                       <Button Content="ファイルから読み込み (.key / .pem)" Command="{Binding LoadPrivateKeyPemFromFileCommand}" Padding="8,3" FontSize="11" />
                     </StackPanel>
                     <TextBox Watermark="-----BEGIN PRIVATE KEY-----" AcceptsReturn="True" Height="90" Text="{Binding CertPrivateKeyPem}" />
+                    <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                      <StackPanel Spacing="6">
+                        <CheckBox Content="ファイル監視による自動更新を有効にする (任意)" IsChecked="{Binding ManualCertAutoReloadEnabled}" />
+                        <TextBlock Text="起動時チェック、通常時は 6 時間おき、残り有効期限 24 時間以内または期限切れ時は 10 分おきに検証して無停止反映します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        <StackPanel Spacing="6" IsVisible="{Binding ManualCertAutoReloadEnabled}">
+                          <TextBlock Text="監視する証明書ファイルパス (PEM):" FontSize="11.5" Foreground="#CBD5E1" />
+                          <TextBox Watermark="\\server\share\fullchain.pem" Text="{Binding ManualCertSourceCertPath}" />
+                          <TextBlock Text="監視する秘密鍵ファイルパス (PEM):" FontSize="11.5" Foreground="#CBD5E1" />
+                          <TextBox Watermark="\\server\share\privkey.pem" Text="{Binding ManualCertSourceKeyPath}" />
+                          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <Button Content="証明書内容をプレビュー" Command="{Binding PreviewManualCertificateCommand}" />
                       <Button Content="証明書インポート" Command="{Binding UploadCertificateCommand}" IsEnabled="{Binding CanAdminister}" />
@@ -7462,6 +7497,40 @@
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
           <Button Content="キャンセル" Command="{Binding CancelRevokeCertModalCommand}" />
           <Button Content="失効 (Revoke) を実行" Command="{Binding ConfirmRevokeCertModalCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Border>
+  <!-- Certificate File-Watch Auto-Reload Edit Modal Overlay -->
+  <Border ZIndex="212"
+          Background="#CC0F172A"
+          IsVisible="{Binding IsCertAutoReloadModalOpen}"
+          Padding="24">
+    <Border HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Width="560"
+            Background="#1E293B"
+            BorderBrush="#38BDF8"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="16">
+      <StackPanel Spacing="10">
+        <TextBlock Text="ファイル監視による自動更新設定" FontSize="16" FontWeight="Bold" Foreground="#38BDF8" />
+        <TextBlock Text="{Binding AutoReloadTargetCertificateName}" Foreground="#F8FAFC" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasAutoReloadModalError}">
+          <TextBlock Text="{Binding AutoReloadModalErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+        <CheckBox Content="ファイル監視による自動更新を有効にする" IsChecked="{Binding AutoReloadEditEnabled}" />
+        <StackPanel Spacing="6">
+          <TextBlock Text="監視する証明書ファイルパス (PEM):" FontSize="12" Foreground="#CBD5E1" />
+          <TextBox Watermark="\\server\share\fullchain.pem" Text="{Binding AutoReloadEditCertPath}" />
+          <TextBlock Text="監視する秘密鍵ファイルパス (PEM):" FontSize="12" Foreground="#CBD5E1" />
+          <TextBox Watermark="\\server\share\privkey.pem" Text="{Binding AutoReloadEditKeyPath}" />
+          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <Button Content="キャンセル" Command="{Binding CancelAutoReloadModalCommand}" />
+          <Button Content="設定を保存" Classes="accent" Command="{Binding SaveAutoReloadModalCommand}" />
         </StackPanel>
       </StackPanel>
     </Border>

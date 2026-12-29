@@ -494,7 +494,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/cluster-paths.js",
                 "js/cluster.js",
                 "js/log-viewer.js",
-                "js/holiday-calendar.js");
+                "js/holiday-calendar.js",
+                "js/certificates-auto-reload.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -2954,6 +2955,42 @@ public sealed class WebUiScriptSyntaxTests
                 try { File.Delete(tempFile); } catch { /* ignore cleanup errors */ }
             }
         }
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_CERT_AUTORELOAD_001_AutoReloadUiHasNoInnerHtmlOrInlineHandlers]
+    /// 手動インポート証明書のファイル監視自動更新 UI（<c>certificates-auto-reload.js</c> および <c>index.html</c> 新規要素）に
+    /// <c>.innerHTML</c>・<c>window.confirm</c>・インライン <c>style=</c>/<c>onclick=</c> が含まれず、必要な ID・イベント登録が揃っていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_CERT_AUTORELOAD_001_AutoReloadUiHasNoInnerHtmlOrInlineHandlers()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string js = File.ReadAllText(Path.Combine(webRoot, "js", "certificates-auto-reload.js"), Encoding.UTF8);
+        string certsJs = File.ReadAllText(Path.Combine(webRoot, "js", "certificates.js"), Encoding.UTF8);
+
+        js.Should().NotContain(".innerHTML");
+        js.Should().NotContain("window.confirm");
+        js.Should().Contain("document.createElement");
+        js.Should().Contain("textContent");
+        js.Should().Contain("addEventListener");
+        js.Should().Contain("/auto-reload/check");
+        js.Should().Contain("/auto-reload");
+        certsJs.Should().Contain("enhanceCertTableWithAutoReloadUi");
+        certsJs.Should().Contain("getManualCertAutoReloadPayload");
+
+        html.Should().Contain("id=\"c-auto-reload-enabled\"");
+        html.Should().Contain("id=\"c-source-cert-path\"");
+        html.Should().Contain("id=\"c-source-key-path\"");
+        html.Should().Contain("id=\"cert-autoreload-modal\"");
+        html.Should().Contain("src=\"/js/certificates-auto-reload.js\"");
+
+        int modalIdx = html.IndexOf("id=\"cert-autoreload-modal\"", StringComparison.Ordinal);
+        modalIdx.Should().BeGreaterThan(0);
+        int modalEnd = html.IndexOf("<script", modalIdx, StringComparison.Ordinal);
+        string modalMarkup = html[modalIdx..modalEnd];
+        modalMarkup.Should().NotContain("style=").And.NotContain("onclick=");
     }
 
     private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);

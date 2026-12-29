@@ -890,5 +890,20 @@
     min-height: 44px;
     width: 100%;
   }
+
+  .cert-autoreload-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .cert-autoreload-action-btn,
+  .cert-autoreload-check {
+    min-height: 44px;
+  }
+
+  .cert-autoreload-modal-box {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+  }
 }
 

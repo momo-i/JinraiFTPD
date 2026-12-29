@@ -1159,7 +1159,12 @@ public sealed record CertificateDetailDto(
     DateTimeOffset? CreatedAtUtc,
     DateTimeOffset? UpdatedAtUtc,
     bool HasVerificationProgress = false,
-    string? VerificationStatus = null);
+    string? VerificationStatus = null,
+    bool AutoReloadEnabled = false,
+    string? SourceCertFilePath = null,
+    string? SourceKeyFilePath = null,
+    DateTimeOffset? LastAutoReloadCheckAtUtc = null,
+    string? LastAutoReloadError = null);
 
 /// <summary>
 /// [CertificatesOverviewResponse] SCR-041 画面用の現在適用中カード 2 件および証明書一覧（整合性チェック・自動フォールバック結果含む）応答 DTO です。
@@ -1275,7 +1280,28 @@ public sealed record CertificateUploadRequest(
     string PrivateKeyPem,
     bool IsActive,
     string? PfxBase64 = null,
-    string? PfxPassword = null);
+    string? PfxPassword = null,
+    bool AutoReloadEnabled = false,
+    string? SourceCertFilePath = null,
+    string? SourceKeyFilePath = null);
+
+/// <summary>
+/// [CertificateAutoReloadUpdateRequest] 登録済み手動インポート証明書のファイル監視による自動更新設定更新リクエストです。
+/// </summary>
+public sealed record CertificateAutoReloadUpdateRequest(
+    bool AutoReloadEnabled,
+    string? SourceCertFilePath,
+    string? SourceKeyFilePath);
+
+/// <summary>
+/// [CertificateAutoReloadCheckResponse] 手動即時ファイル監視チェックの実行結果レスポンスです。
+/// </summary>
+public sealed record CertificateAutoReloadCheckResponse(
+    bool Reloaded,
+    bool Skipped,
+    bool ManagementCertSwitched,
+    string Message,
+    CertificateDetailDto Certificate);
 
 /// <summary>
 /// [AdminUserDto] 管理者ユーザー情報を表す DTO レコードです。

@@ -3,10 +3,11 @@
 // 機能概要   : TLS 証明書の一覧・概要・整合確認・プレビュー・登録・適用エンドポイントと ACME エラー整形ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -232,6 +233,16 @@ public static partial class ManagementResourceEndpoints
 
             DateTimeOffset now = timeProvider.GetUtcNow();
             string usage = InputSanitizer.TrimText(req.Usage);
+            (bool autoPathsOk, IReadOnlyList<string> autoPathErrors, string? sourceCertPath, string? sourceKeyPath) =
+                CertificateFileAutoReloadService.ValidateAutoReloadPaths(
+                    req.AutoReloadEnabled,
+                    req.SourceCertFilePath,
+                    req.SourceKeyFilePath);
+            if (!autoPathsOk)
+            {
+                return Results.BadRequest(new { error = string.Join(" / ", autoPathErrors), errors = autoPathErrors });
+            }
+
             var entity = new CertificateEntity
             {
                 Id = Guid.CreateVersion7(),
@@ -248,6 +259,9 @@ public static partial class ManagementResourceEndpoints
                 SourceType = "Manual",
                 AutoRenewEnabled = false,
                 RenewBeforeDays = 30,
+                AutoReloadEnabled = req.AutoReloadEnabled,
+                SourceCertFilePath = sourceCertPath,
+                SourceKeyFilePath = sourceKeyPath,
                 IsActive = req.IsActive,
                 Status = req.IsActive ? "Active" : (meta.NotAfterUtc <= now ? "Expired" : "Inactive"),
                 CreatedAtUtc = now,
@@ -272,7 +286,14 @@ public static partial class ManagementResourceEndpoints
                     "CERT_IMPORT",
                     $"cert:{entity.Id}",
                     "Success",
-                    JsonSerializer.Serialize(new { entity.Name, usage, domains = meta.Domains, req.IsActive })),
+                    JsonSerializer.Serialize(new
+                    {
+                        entity.Name,
+                        usage,
+                        domains = meta.Domains,
+                        req.IsActive,
+                        autoReloadEnabled = entity.AutoReloadEnabled,
+                    })),
                 ct);
 
             CertificateDetailDto dto = AcmeCertificateOrchestrator.ToDetailDto(entity, now);
@@ -314,6 +335,117 @@ public static partial class ManagementResourceEndpoints
                     null,
                     ex);
             }
+        });
+
+        group.MapPut("/certificates/{id:guid}/auto-reload", async (
+            Guid id,
+            CertificateAutoReloadUpdateRequest req,
+            JinraiFtpdDbContext db,
+            IAuditLogService audit,
+            TimeProvider timeProvider,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            CertificateEntity? entity = await db.Certificates.FirstOrDefaultAsync(c => c.Id == id, ct);
+            if (entity is null)
+            {
+                return Results.NotFound(new { error = "指定された証明書が見つかりませんでした。" });
+            }
+
+            if (!string.Equals(entity.SourceType, "Manual", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.BadRequest(new { error = "ファイル監視による自動更新は手動インポート証明書のみ設定できます。" });
+            }
+
+            if (string.Equals(entity.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.BadRequest(new { error = "失効済みの証明書にはファイル監視による自動更新を設定できません。" });
+            }
+
+            (bool isValid, IReadOnlyList<string> errors, string? normCertPath, string? normKeyPath) =
+                CertificateFileAutoReloadService.ValidateAutoReloadPaths(
+                    req.AutoReloadEnabled,
+                    req.SourceCertFilePath,
+                    req.SourceKeyFilePath);
+            if (!isValid)
+            {
+                return Results.BadRequest(new { error = string.Join(" / ", errors), errors });
+            }
+
+            bool pathsChanged = !string.Equals(entity.SourceCertFilePath, normCertPath, StringComparison.Ordinal)
+                || !string.Equals(entity.SourceKeyFilePath, normKeyPath, StringComparison.Ordinal);
+
+            entity.AutoReloadEnabled = req.AutoReloadEnabled;
+            entity.SourceCertFilePath = normCertPath;
+            entity.SourceKeyFilePath = normKeyPath;
+            if (!req.AutoReloadEnabled || pathsChanged)
+            {
+                entity.LastAutoReloadError = null;
+            }
+
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            entity.UpdatedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    "Admin",
+                    GetActorId(http),
+                    AuthEndpoints.GetClientIp(http),
+                    "CERT_AUTO_RELOAD_CONFIG_UPDATED",
+                    $"cert:{entity.Id}",
+                    "Success",
+                    JsonSerializer.Serialize(new
+                    {
+                        name = entity.Name,
+                        autoReloadEnabled = entity.AutoReloadEnabled,
+                        hasCertPath = !string.IsNullOrWhiteSpace(entity.SourceCertFilePath),
+                        hasKeyPath = !string.IsNullOrWhiteSpace(entity.SourceKeyFilePath),
+                    })),
+                ct);
+
+            return Results.Ok(AcmeCertificateOrchestrator.ToDetailDto(entity, now));
+        });
+
+        group.MapPost("/certificates/{id:guid}/auto-reload/check", async (
+            Guid id,
+            JinraiFtpdDbContext db,
+            CertificateFileAutoReloadService autoReloadService,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            CertificateFileAutoReloadOutcome outcome = await autoReloadService.CheckAndReloadCertificateAsync(
+                id,
+                db,
+                audit,
+                GetActorId(http),
+                AuthEndpoints.GetClientIp(http),
+                "manual",
+                ct);
+
+            if (!outcome.Found)
+            {
+                return Results.NotFound(new { error = outcome.ErrorMessage ?? outcome.Message });
+            }
+
+            if (outcome.BadRequest)
+            {
+                return Results.BadRequest(new { error = outcome.ErrorMessage ?? outcome.Message });
+            }
+
+            return Results.Ok(new CertificateAutoReloadCheckResponse(
+                Reloaded: outcome.Reloaded,
+                Skipped: outcome.Skipped,
+                ManagementCertSwitched: outcome.ManagementCertSwitched,
+                Message: outcome.Message,
+                Certificate: outcome.Certificate!));
         });
     }
 

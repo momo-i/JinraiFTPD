@@ -80,6 +80,9 @@ public static class ManagementApiExtensions
             sp.GetRequiredService<IServerLifecycleCoordinator>()));
         services.TryAddSingleton<IMaintenanceCoordinator>(sp => sp.GetRequiredService<MaintenanceCoordinator>());
         services.AddHostedService<AcmeAutoRenewalHostedService>();
+        services.TryAddSingleton<CertificateFileAutoReloadOptions>(_ => new CertificateFileAutoReloadOptions());
+        services.TryAddSingleton<CertificateFileAutoReloadService>();
+        services.AddHostedService<CertificateFileAutoReloadHostedService>();
         services.AddHostedService<TrafficMetricsSamplerHostedService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<AdminUserManagementService>();
