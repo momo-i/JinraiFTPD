@@ -4329,9 +4329,6 @@
                 </ItemsControl>
               </Border>
               <TextBlock Text="追加の詳細情報はありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsSelectedAuditDetailEmpty}" />
-              <Expander Header="元の詳細データ (JSON) を表示" IsExpanded="False">
-                <TextBox IsReadOnly="True" AcceptsReturn="True" Height="130" FontFamily="Consolas" FontSize="11" Text="{Binding SelectedAuditLogRow.DetailJsonPretty}" Margin="0,6,0,0" />
-              </Expander>
             </StackPanel>
           </Border>
 
@@ -4872,7 +4869,7 @@
           <DockPanel>
             <StackPanel DockPanel.Dock="Left" Spacing="2">
               <TextBlock Text="モジュール管理" FontWeight="Bold" FontSize="16" />
-              <TextBlock Text="組み込み拡張モジュールの稼働状態・バージョン・依存関係・マスク済み設定を確認できます。"
+              <TextBlock Text="組み込み拡張モジュールの稼働状態・バージョン・依存関係および設定を管理できます。"
                          Foreground="#94A3B8"
                          FontSize="12"
                          TextWrapping="Wrap" />
@@ -6146,25 +6143,6 @@
                       </Border>
                     </StackPanel>
 
-                    <Expander Header="モジュール設定を表示(機密値はマスク済み)"
-                              IsExpanded="False"
-                              IsVisible="{Binding HasSettings}">
-                      <TextBox Text="{Binding SettingsJson}"
-                               IsReadOnly="True"
-                               AcceptsReturn="True"
-                               TextWrapping="Wrap"
-                               FontFamily="Consolas, Courier New, monospace"
-                               FontSize="12"
-                               Background="#020617"
-                               Foreground="#E2E8F0"
-                               BorderBrush="#334155"
-                               Margin="0,6,0,0" />
-                    </Expander>
-
-                    <TextBlock Text="設定項目なし"
-                               Foreground="#94A3B8"
-                               FontSize="12"
-                               IsVisible="{Binding HasNoSettings}" />
                   </StackPanel>
                 </Border>
               </DataTemplate>

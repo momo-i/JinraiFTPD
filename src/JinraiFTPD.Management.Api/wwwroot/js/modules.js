@@ -3,7 +3,7 @@
  * @description モジュール管理一覧描画・設定保存・共通疎通確認 (ClamAV / LDAP)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-29
  */
 
 let modulesLoading = false;
@@ -672,11 +672,6 @@ function renderModulesList(modules) {
         editToggleBtn.textContent = openLabel;
       }
     });
-
-    const settingsWrap = document.createElement('div');
-    settingsWrap.style.marginTop = '8px';
-    settingsWrap.appendChild(createModuleSettingsViewerElement(effectiveSettings));
-    card.appendChild(settingsWrap);
 
     container.appendChild(card);
   }

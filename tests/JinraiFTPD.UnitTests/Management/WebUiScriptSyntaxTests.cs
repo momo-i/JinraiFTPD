@@ -363,7 +363,8 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain("id=\"btn-modules-reload\"");
         html.Should().Contain("id=\"modules-list-container\"");
         html.Should().Contain("id=\"modules-error-box\"");
-        combined.Should().Contain("function createModuleSettingsViewerElement(");
+        combined.Should().NotContain("function createModuleSettingsViewerElement(");
+        combined.Should().NotContain("モジュール設定を表示(機密値はマスク済み)");
         combined.Should().Contain("function renderModulesList(");
         combined.Should().Contain("async function loadModules(");
         combined.Should().Contain("/api/v1/modules");
@@ -2565,8 +2566,8 @@ public sealed class WebUiScriptSyntaxTests
 
     /// <summary>
     /// [UT_WEBUI_AUDIT_BACKUP_001_StructuredAuditDetailAndSafeAutoBackupBrowse]
-    /// 監査ログ詳細の日本語キー/値整形表示・原文 JSON 折りたたみ、定期自動バックアップのラベル・※補足分離と
-    /// 安全なフォルダ参照 UI（Web / Desktop 両対応）およびゼロインライン／XSS 安全規約を検証します。
+    /// 監査ログ詳細の日本語キー/値整形表示・生 JSON ブロック削除、モジュール管理の生 JSON ブロック削除、
+    /// 定期自動バックアップのラベル・※補足分離と安全なフォルダ参照 UI（Web / Desktop 両対応）を検証します。
     /// </summary>
     [Fact]
     public void UT_WEBUI_AUDIT_BACKUP_001_StructuredAuditDetailAndSafeAutoBackupBrowse()
@@ -2576,8 +2577,17 @@ public sealed class WebUiScriptSyntaxTests
         string securityLogsJs = File.ReadAllText(Path.Combine(webRoot, "js", "security-logs.js"), Encoding.UTF8);
         string vfsJs = File.ReadAllText(Path.Combine(webRoot, "js", "vfs.js"), Encoding.UTF8);
         string backupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "backups.js"), Encoding.UTF8);
+        string modulesJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules.js"), Encoding.UTF8);
+        string modulesEditorsJs = File.ReadAllText(Path.Combine(webRoot, "js", "modules-editors.js"), Encoding.UTF8);
 
-        foreach ((string name, string code) in new[] { ("security-logs.js", securityLogsJs), ("vfs.js", vfsJs), ("backups.js", backupsJs) })
+        foreach ((string name, string code) in new[]
+        {
+            ("security-logs.js", securityLogsJs),
+            ("vfs.js", vfsJs),
+            ("backups.js", backupsJs),
+            ("modules.js", modulesJs),
+            ("modules-editors.js", modulesEditorsJs),
+        })
         {
             if (TryRunNodeSyntaxCheck(code, out string? err))
             {
@@ -2585,11 +2595,21 @@ public sealed class WebUiScriptSyntaxTests
             }
         }
 
-        // Web UI: 監査詳細の整形表示 + 折りたたみ JSON
+        // Web UI: 監査詳細の整形表示のみ（生 JSON ブロック完全削除）
         indexHtml.Should().Contain("id=\"audit-detail-structured\"");
-        indexHtml.Should().Contain("<details id=\"audit-raw-json-details\" class=\"audit-raw-json-details\">");
-        indexHtml.Should().Contain("元の詳細データ (JSON) を表示");
+        indexHtml.Should().NotContain("audit-detail-json");
+        indexHtml.Should().NotContain("audit-raw-json-details");
+        indexHtml.Should().NotContain("元の詳細データ (JSON) を表示");
         indexHtml.Should().NotContain(">Detail JSON:<");
+        securityLogsJs.Should().NotContain("audit-detail-json");
+        securityLogsJs.Should().NotContain("prettyFormatAuditDetailJson");
+
+        // Web UI: モジュール管理の生 JSON ブロック完全削除 & サブタイトル整合
+        indexHtml.Should().Contain("組み込み拡張モジュールの稼働状態・バージョン・依存関係および設定を管理できます。");
+        indexHtml.Should().NotContain("マスク済み設定を確認できます。");
+        modulesJs.Should().NotContain("createModuleSettingsViewerElement");
+        modulesEditorsJs.Should().NotContain("createModuleSettingsViewerElement");
+        modulesEditorsJs.Should().NotContain("モジュール設定を表示(機密値はマスク済み)");
 
         int stStart = securityLogsJs.IndexOf("function renderAuditDetailStructured(", StringComparison.Ordinal);
         int stEnd = securityLogsJs.IndexOf("let auditCurrentPage", stStart, StringComparison.Ordinal);
@@ -2621,7 +2641,11 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("HasSelectedAuditDetailItems");
         axaml.Should().Contain("IsSelectedAuditDetailEmpty");
         axaml.Should().Contain("SelectedAuditLogRow.DetailItems");
-        axaml.Should().Contain("<Expander Header=\"元の詳細データ (JSON) を表示\" IsExpanded=\"False\">");
+        axaml.Should().NotContain("元の詳細データ (JSON) を表示");
+        axaml.Should().NotContain("DetailJsonPretty");
+        axaml.Should().Contain("組み込み拡張モジュールの稼働状態・バージョン・依存関係および設定を管理できます。");
+        axaml.Should().NotContain("マスク済み設定を確認できます。");
+        axaml.Should().NotContain("モジュール設定を表示(機密値はマスク済み)");
         axaml.Should().Contain("CommandParameter=\"AutoBackupDir\"");
         axaml.Should().Contain("※ 未作成のフォルダは自動作成されます。保存先ドライブの使用率が 80% 以上の場合は安全のため中断されます。");
         axaml.Should().Contain("※ 変更しない場合は空欄のままにしてください。");

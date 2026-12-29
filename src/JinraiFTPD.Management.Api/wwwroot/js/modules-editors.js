@@ -1,9 +1,9 @@
 /**
  * @file modules-editors.js
- * @description モジュール設定ビューア・共通ヘルプツールチップ・拒否/許可トーン表示・Webhook / ClamAV / S3 / LDAP 専用編集フォーム構築
+ * @description 共通ヘルプツールチップ・拒否/許可トーン表示・Webhook / ClamAV / S3 / LDAP 専用編集フォーム構築
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2026-12-29
  */
 
 const MODULE_HELP_POPOVER_ID = 'module-help-tooltip-popover';
@@ -397,49 +397,6 @@ function formatModuleStateBadge(state) {
     return { label: '異常 (Error)', bg: 'rgba(127,29,29,0.55)', border: '#ef4444', color: '#fecaca' };
   }
   return { label: '無効 (Disabled)', bg: 'rgba(30,41,59,0.85)', border: '#64748b', color: '#cbd5e1' };
-}
-
-/**
- * [createModuleSettingsViewerElement] 汎用的な折りたたみ可能設定 JSON プレビュー DOM 要素を構築します。
- * @param {object|null|undefined} settings - マスク済みモジュール設定オブジェクト
- * @returns {HTMLElement} 生成されたプレビュー要素
- */
-function createModuleSettingsViewerElement(settings) {
-  const hasSettings = settings && typeof settings === 'object' && !Array.isArray(settings) && Object.keys(settings).length > 0;
-  if (!hasSettings) {
-    const emptyNote = document.createElement('div');
-    emptyNote.className = 'muted';
-    emptyNote.style.fontSize = '12px';
-    emptyNote.textContent = '設定項目なし';
-    return emptyNote;
-  }
-
-  const details = document.createElement('details');
-  details.style.marginTop = '8px';
-
-  const summary = document.createElement('summary');
-  summary.style.cursor = 'pointer';
-  summary.style.fontSize = '12px';
-  summary.style.fontWeight = '600';
-  summary.style.color = '#7dd3fc';
-  summary.textContent = 'モジュール設定を表示(機密値はマスク済み)';
-  details.appendChild(summary);
-
-  const pre = document.createElement('pre');
-  pre.style.margin = '8px 0 0 0';
-  pre.style.padding = '10px';
-  pre.style.borderRadius = '6px';
-  pre.style.border = '1px solid #334155';
-  pre.style.background = '#020617';
-  pre.style.color = '#e2e8f0';
-  pre.style.fontSize = '12px';
-  pre.style.overflowX = 'auto';
-  pre.style.whiteSpace = 'pre-wrap';
-  pre.style.wordBreak = 'break-word';
-  pre.textContent = JSON.stringify(settings, null, 2);
-  details.appendChild(pre);
-
-  return details;
 }
 
 /**

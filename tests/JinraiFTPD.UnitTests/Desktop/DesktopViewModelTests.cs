@@ -4069,7 +4069,8 @@ public sealed class DesktopViewModelTests
     [Fact]
     public async Task MainWindowViewModel_AuditDetailStructuredItemsAndAutoBackupFolderBrowser()
     {
-        // 1) ParseAuditDetailItems 検証
+        // 1) ParseAuditDetailItems 検証 + DetailJsonPretty プロパティ削除検証
+        typeof(MainWindowViewModel.DesktopAuditLogRow).GetProperty("DetailJsonPretty").Should().BeNull();
         IReadOnlyList<MainWindowViewModel.DesktopAuditDetailItem> emptyItems =
             MainWindowViewModel.ParseAuditDetailItems("{}");
         emptyItems.Should().BeEmpty();

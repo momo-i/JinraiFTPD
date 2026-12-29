@@ -45,7 +45,6 @@ public sealed partial class MainWindowViewModel
         string ShortEntryHash,
         string EntryHash,
         string PrevHash,
-        string DetailJsonPretty,
         DesktopAuditLog Raw,
         string ActorDetailDisplay = "",
         IReadOnlyList<DesktopAuditDetailItem>? DetailItems = null,
@@ -571,7 +570,6 @@ public sealed partial class MainWindowViewModel
                 shortHash,
                 item.EntryHash,
                 item.PrevHash,
-                PrettyFormatAuditJson(item.DetailJson),
                 item,
                 actorDetail,
                 detailItems,
@@ -683,25 +681,6 @@ public sealed partial class MainWindowViewModel
         return u.Contains("FAIL", StringComparison.Ordinal) || u.Contains("DENY", StringComparison.Ordinal)
             || u.Contains("DENIED", StringComparison.Ordinal) || u.Contains("ERROR", StringComparison.Ordinal)
             || u.Contains("BLOCK", StringComparison.Ordinal) || u.Contains("LOCK", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// [PrettyFormatAuditJson] 詳細 JSON 文字列をインデント整形して返します。
-    /// </summary>
-    /// <param name="raw">整形前の JSON 文字列。</param>
-    /// <returns>整形後の文字列。</returns>
-    private static string PrettyFormatAuditJson(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return "{}";
-        try
-        {
-            using JsonDocument doc = JsonDocument.Parse(raw);
-            return JsonSerializer.Serialize(doc.RootElement, PrettyJsonOptions);
-        }
-        catch
-        {
-            return raw;
-        }
     }
 
     private static readonly Dictionary<string, string> AuditDetailKeyLabels = new(StringComparer.Ordinal)

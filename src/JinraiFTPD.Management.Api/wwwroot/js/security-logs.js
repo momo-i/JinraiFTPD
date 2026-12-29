@@ -64,20 +64,6 @@ function formatAuditResultBadgeHtml(result) {
 }
 
 /**
- * [prettyFormatAuditDetailJson] DetailJson 文字列を整形して返します。
- * @param {string} raw - JSON 文字列
- * @returns {string} 整形済み JSON または元の文字列
- */
-function prettyFormatAuditDetailJson(raw) {
-  if (!raw) return '{}';
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return String(raw);
-  }
-}
-
-/**
  * [resolveAuditActorDisplay] 監査ログの解決済み操作者表示名を取得します。
  * @param {object} item - 監査ログレコード
  * @returns {string} 表示用操作者名（未解決時は actorId または '-'）
@@ -232,9 +218,6 @@ function selectAuditRecord(id) {
   appendAuditMetaRow(meta, 'エントリハッシュ', entryHashCode);
 
   renderAuditDetailStructured(item.detailJson);
-  const rawDetailsEl = document.getElementById('audit-raw-json-details');
-  if (rawDetailsEl) rawDetailsEl.open = false;
-  document.getElementById('audit-detail-json').textContent = prettyFormatAuditDetailJson(item.detailJson);
   document.querySelectorAll('#audit-tbody tr').forEach(tr => {
     tr.classList.toggle('selected', tr.dataset.id === String(id));
   });
