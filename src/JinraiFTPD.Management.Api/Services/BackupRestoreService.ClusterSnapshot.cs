@@ -32,7 +32,8 @@ public sealed partial class BackupRestoreService
     internal sealed record ClusterServerSettingsRecord(
         string ValueJson,
         long Generation,
-        string? HolidayCalendarJson = null);
+        string? HolidayCalendarJson = null,
+        string? SmbSharesJson = null);
 
     internal sealed record ClusterUsersAndGroupsRecord(
         IReadOnlyList<ClusterFtpUserRecord> Users,
@@ -231,10 +232,14 @@ public sealed partial class BackupRestoreService
         {
             SettingEntity? setting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ServerSettingsKey, ct);
             SettingEntity? holidaySetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
+            SettingEntity? smbSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
             string? holidayJson = holidaySetting is not null && !string.IsNullOrWhiteSpace(holidaySetting.Value)
                 ? holidaySetting.Value
                 : null;
-            if ((setting is not null && !string.IsNullOrWhiteSpace(setting.Value)) || holidayJson is not null)
+            string? smbSharesJson = smbSetting is not null && !string.IsNullOrWhiteSpace(smbSetting.Value)
+                ? UnprotectSmbSharesForBackup(smbSetting.Value)
+                : null;
+            if ((setting is not null && !string.IsNullOrWhiteSpace(setting.Value)) || holidayJson is not null || smbSharesJson is not null)
             {
                 string unprotected = setting is not null && !string.IsNullOrWhiteSpace(setting.Value)
                     ? UnprotectSettingsSecretsForBackup(setting.Value)
@@ -242,7 +247,8 @@ public sealed partial class BackupRestoreService
                 serverSettings = new ClusterServerSettingsRecord(
                     StripNodeSpecificSettings(unprotected),
                     setting?.Generation ?? 1,
-                    holidayJson);
+                    holidayJson,
+                    smbSharesJson);
             }
         }
 
@@ -417,6 +423,27 @@ public sealed partial class BackupRestoreService
                     {
                         existingHoliday.Value = snapshot.ServerSettings.HolidayCalendarJson;
                         existingHoliday.Generation++;
+                    }
+                }
+
+                if (snapshot.ServerSettings.SmbSharesJson is not null)
+                {
+                    string reprotectedSmbJson = ReprotectSmbSharesForRestore(snapshot.ServerSettings.SmbSharesJson);
+                    SettingEntity? existingSmb = await db.Settings.FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
+                    if (existingSmb is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = SmbShareSettingKeys.Config,
+                            Value = reprotectedSmbJson,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingSmb.Value = reprotectedSmbJson;
+                        existingSmb.Generation++;
                     }
                 }
             }

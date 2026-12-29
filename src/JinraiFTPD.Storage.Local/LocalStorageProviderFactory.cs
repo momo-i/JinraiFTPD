@@ -3,10 +3,11 @@
 // 機能概要   : ローカルファイルシステムマウント用の IStorageProviderFactory 既定実装を提供します。
 // 作成者     : momo-i
 // 作成日     : 2026-12-18
-// 更新日     : 2026-12-18
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Storage.Abstractions;
 
 namespace JinraiFTPD.Storage.Local;
@@ -46,6 +47,24 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
             if (ContainsControlCharacters(rawPath))
             {
                 errors.Add($"{rawPath}: 使用できない制御文字が含まれています");
+                continue;
+            }
+
+            if (SmbSharePathHelper.IsUncPath(rawPath)
+                || rawPath.StartsWith(@"\\?\", StringComparison.Ordinal)
+                || rawPath.StartsWith(@"\\.\", StringComparison.Ordinal))
+            {
+                if (!SmbSharePathHelper.TryNormalizeUncPath(rawPath, out _, out string? uncErr))
+                {
+                    errors.Add($"{rawPath}: {uncErr ?? "UNC パス形式が不正です"}");
+                }
+
+                continue;
+            }
+
+            if (HasParentTraversal(rawPath))
+            {
+                errors.Add($"{rawPath}: パストラバーサル (..) は指定できません");
                 continue;
             }
 
@@ -116,21 +135,42 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
                 continue;
             }
 
-            if (!Path.IsPathRooted(rawPath))
-            {
-                failed.Add($"{rawPath}: 絶対パスを指定してください");
-                continue;
-            }
-
             string fullPath;
-            try
+            if (SmbSharePathHelper.IsUncPath(rawPath)
+                || rawPath.StartsWith(@"\\?\", StringComparison.Ordinal)
+                || rawPath.StartsWith(@"\\.\", StringComparison.Ordinal))
             {
-                fullPath = Path.GetFullPath(rawPath);
+                if (!SmbSharePathHelper.TryNormalizeUncPath(rawPath, out string normalizedUnc, out string? uncErr))
+                {
+                    failed.Add($"{rawPath}: {uncErr ?? "UNC パス形式が不正です"}");
+                    continue;
+                }
+
+                fullPath = normalizedUnc;
             }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            else
             {
-                failed.Add($"{rawPath}: パス形式が不正です");
-                continue;
+                if (HasParentTraversal(rawPath))
+                {
+                    failed.Add($"{rawPath}: パストラバーサル (..) は指定できません");
+                    continue;
+                }
+
+                if (!Path.IsPathRooted(rawPath))
+                {
+                    failed.Add($"{rawPath}: 絶対パスを指定してください");
+                    continue;
+                }
+
+                try
+                {
+                    fullPath = Path.GetFullPath(rawPath);
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    failed.Add($"{rawPath}: パス形式が不正です");
+                    continue;
+                }
             }
 
             if (!Directory.Exists(fullPath))
@@ -165,5 +205,10 @@ public sealed class LocalStorageProviderFactory : IStorageProviderFactory
 
         return false;
     }
+
+    private static bool HasParentTraversal(string value) =>
+        value.Replace('\\', '/')
+            .Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Any(seg => seg == "..");
 }
 

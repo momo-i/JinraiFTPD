@@ -3,10 +3,11 @@
 //! 機能概要   : jinraiftpd-engine バイナリのエントリーポイントと設定読み込み・起動制御
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-14
+//! 更新日     : 2026-12-29
 //! ============================================================================
 
 use jinraiftpd_engine::ipc::IpcEndpoint;
+use jinraiftpd_engine::path_utils::{is_windows_unc_path, normalize_windows_path};
 use jinraiftpd_engine::server::{EngineConfig, FtpServer};
 use jinraiftpd_engine::session::SessionSecurityPolicy;
 use jinraiftpd_engine::tls::SharedTlsConfigSet;
@@ -107,8 +108,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("JINRAIFTPD_TLS_KEY_DER"),
     ) {
         (Ok(cert_path), Ok(key_path)) => {
-            let cert_bytes = tokio::fs::read(&cert_path).await?;
-            let key_bytes = tokio::fs::read(&key_path).await?;
+            let resolved_cert_path = if cfg!(windows) && is_windows_unc_path(&cert_path) {
+                normalize_windows_path(&cert_path)?
+            } else {
+                cert_path
+            };
+            let resolved_key_path = if cfg!(windows) && is_windows_unc_path(&key_path) {
+                normalize_windows_path(&key_path)?
+            } else {
+                key_path
+            };
+            let cert_bytes = tokio::fs::read(&resolved_cert_path).await?;
+            let key_bytes = tokio::fs::read(&resolved_key_path).await?;
             let cert = CertificateDer::from(cert_bytes);
             let key = PrivateKeyDer::Pkcs8(key_bytes.into());
             Some(SharedTlsConfigSet::from_cert_and_key(vec![cert], key)?)

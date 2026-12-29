@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="JinraiFTPD.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\JinraiFTPD.Core\JinraiFTPD.Core.csproj" />
     <ProjectReference Include="..\JinraiFTPD.Storage.Abstractions\JinraiFTPD.Storage.Abstractions.csproj" />
   </ItemGroup>

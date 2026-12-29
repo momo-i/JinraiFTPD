@@ -83,7 +83,8 @@ public sealed partial class BackupRestoreService(
     INotificationService? notificationService = null,
     IIpBlockService? ipBlockService = null,
     SshHostKeyService? sshHostKeyService = null,
-    HolidayCalendarService? holidayCalendarService = null)
+    HolidayCalendarService? holidayCalendarService = null,
+    SmbShareConnectionService? smbShareService = null)
 {
     /// <summary>自動バックアップ設定の DB 設定キー。</summary>
     public const string AutoBackupSettingsKey = "backup.auto.settings";
@@ -461,6 +462,27 @@ public sealed partial class BackupRestoreService(
                     {
                         existingHoliday.Value = payload.ServerSettings.HolidayCalendarJson;
                         existingHoliday.Generation++;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.ServerSettings.SmbSharesJson))
+                {
+                    string reprotectedSmbJson = ReprotectSmbSharesForRestore(payload.ServerSettings.SmbSharesJson);
+                    SettingEntity? existingSmb = await db.Settings.FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
+                    if (existingSmb is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = SmbShareSettingKeys.Config,
+                            Value = reprotectedSmbJson,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingSmb.Value = reprotectedSmbJson;
+                        existingSmb.Generation++;
                     }
                 }
             }
@@ -953,6 +975,11 @@ public sealed partial class BackupRestoreService(
             await holidayCalendarService.InitializeFromDatabaseAsync(ct);
         }
 
+        if (smbShareService is not null)
+        {
+            await smbShareService.ReloadFromDatabaseAndConnectAsync(ct);
+        }
+
         return (endpointChanged, restored.Value);
     }
 
@@ -1031,6 +1058,7 @@ public sealed partial class BackupRestoreService(
             SettingEntity? autoSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == AutoBackupSettingsKey, ct);
             SettingEntity? clusterSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ClusterSettingKeys.Config, ct);
             SettingEntity? holidaySetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
+            SettingEntity? smbSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
             string? autoBackupJson = autoSetting is not null && !string.IsNullOrWhiteSpace(autoSetting.Value)
                 ? UnprotectAutoBackupSettingsForBackup(autoSetting.Value)
                 : null;
@@ -1039,6 +1067,9 @@ public sealed partial class BackupRestoreService(
                 : null;
             string? holidayCalendarJson = holidaySetting is not null && !string.IsNullOrWhiteSpace(holidaySetting.Value)
                 ? holidaySetting.Value
+                : null;
+            string? smbSharesJson = smbSetting is not null && !string.IsNullOrWhiteSpace(smbSetting.Value)
+                ? UnprotectSmbSharesForBackup(smbSetting.Value)
                 : null;
 
             if (setting is not null)
@@ -1049,11 +1080,12 @@ public sealed partial class BackupRestoreService(
                     setting.RequiresRestart,
                     autoBackupJson,
                     clusterConfigJson,
-                    holidayCalendarJson);
+                    holidayCalendarJson,
+                    smbSharesJson);
             }
             else
             {
-                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson, holidayCalendarJson);
+                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson, holidayCalendarJson, smbSharesJson);
             }
         }
 
@@ -1502,7 +1534,72 @@ public sealed partial class BackupRestoreService(
         bool RequiresRestart,
         string? AutoBackupSettingsJson = null,
         string? ClusterConfigJson = null,
-        string? HolidayCalendarJson = null);
+        string? HolidayCalendarJson = null,
+        string? SmbSharesJson = null);
+
+    private string UnprotectSmbSharesForBackup(string rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return rawJson;
+        }
+
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true };
+            SmbShareStorageDocument? doc = JsonSerializer.Deserialize<SmbShareStorageDocument>(rawJson, opts);
+            if (doc?.Shares is null)
+            {
+                return rawJson;
+            }
+
+            SmbShareConnectionRecord[] plainShares = doc.Shares
+                .Select(s => s with
+                {
+                    PasswordEncrypted = string.IsNullOrEmpty(s.PasswordEncrypted)
+                        ? null
+                        : SafeUnprotect(s.PasswordEncrypted),
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new SmbShareStorageDocument(plainShares), opts);
+        }
+        catch
+        {
+            return rawJson;
+        }
+    }
+
+    private string ReprotectSmbSharesForRestore(string rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return rawJson;
+        }
+
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true };
+            SmbShareStorageDocument? doc = JsonSerializer.Deserialize<SmbShareStorageDocument>(rawJson, opts);
+            if (doc?.Shares is null)
+            {
+                return rawJson;
+            }
+
+            SmbShareConnectionRecord[] reprotectedShares = doc.Shares
+                .Select(s => s with
+                {
+                    PasswordEncrypted = string.IsNullOrEmpty(s.PasswordEncrypted)
+                        ? null
+                        : secretProtector.Protect(s.PasswordEncrypted),
+                })
+                .ToArray();
+            return JsonSerializer.Serialize(new SmbShareStorageDocument(reprotectedShares), opts);
+        }
+        catch
+        {
+            return rawJson;
+        }
+    }
 
     private sealed record BackupFtpUsersSection(
         IReadOnlyList<BackupFtpUserRecord> Users,

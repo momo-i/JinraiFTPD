@@ -54,6 +54,8 @@ public static class ManagementApiExtensions
         services.AddSingleton<AccountLockoutPolicyService>();
         services.AddSingleton<ManagementSessionService>();
         services.AddSingleton<CertificateSecretProtector>();
+        services.TryAddSingleton<ISmbNetworkConnector, WindowsSmbNetworkConnector>();
+        services.TryAddSingleton<SmbShareConnectionService>();
         services.TryAddSingleton<SshHostKeyService>();
         services.TryAddSingleton<ISshHostKeyRuntimeProvider>(sp => sp.GetRequiredService<SshHostKeyService>());
         services.AddSingleton<AcmeChallengeStore>();

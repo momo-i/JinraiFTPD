@@ -8,6 +8,7 @@
 
 using System.Security;
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Management.Api.Models;
 
 namespace JinraiFTPD.Management.Api.Services;
@@ -29,6 +30,15 @@ public sealed record FilesystemBrowseResult(
 public static class FilesystemBrowseService
 {
     /// <summary>
+    /// [DriveEntrySnapshot] テスト差し替え可能なドライブ情報スナップショットです。
+    /// </summary>
+    internal sealed record DriveEntrySnapshot(
+        string Name,
+        DriveType DriveType,
+        bool IsReady,
+        string? VolumeLabel);
+
+    /// <summary>
     /// [Browse] 指定パスのドライブ一覧（未指定・空時）または直下のサブディレクトリ一覧を取得します。
     /// </summary>
     /// <param name="path">参照対象の物理ディレクトリパス（未指定または空文字の場合はルートドライブ一覧）。</param>
@@ -39,6 +49,21 @@ public static class FilesystemBrowseService
     /// </remarks>
     public static FilesystemBrowseResult Browse(string? path, bool excludeSystemDirs = false)
         => BrowseCore(path, enumerateDirectories: null, excludeSystemDirs: excludeSystemDirs);
+
+    /// <summary>
+    /// [Browse] SMB 接続情報および登録済みネットワーク共有候補を含めてフォルダ参照を実行します。
+    /// </summary>
+    /// <param name="path">参照対象の物理ディレクトリパス（UNC パス対応）。</param>
+    /// <param name="excludeSystemDirs">true の場合は OS の重要システム領域を除外します。</param>
+    /// <param name="smbConnector">マップドドライブの接続先 UNC 解決に用いるコネクタ（任意）。</param>
+    /// <param name="registeredSmbShares">ルート一覧へ表示する登録済み SMB ネットワーク共有（任意）。</param>
+    /// <returns>列挙結果またはエラー内容。</returns>
+    public static FilesystemBrowseResult Browse(
+        string? path,
+        bool excludeSystemDirs,
+        ISmbNetworkConnector? smbConnector,
+        IReadOnlyList<SmbShareDto>? registeredSmbShares)
+        => BrowseCore(path, enumerateDirectories: null, excludeSystemDirs, smbConnector, registeredSmbShares);
 
     /// <summary>
     /// [ToHttpResult] <see cref="FilesystemBrowseResult"/> を HTTP レスポンス（<see cref="IResult"/>）へ変換します。
@@ -74,11 +99,13 @@ public static class FilesystemBrowseService
     public static FilesystemBrowseResult BrowseCore(
         string? path,
         Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? enumerateDirectories,
-        bool excludeSystemDirs = false)
+        bool excludeSystemDirs = false,
+        ISmbNetworkConnector? smbConnector = null,
+        IReadOnlyList<SmbShareDto>? registeredSmbShares = null)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            IReadOnlyList<FilesystemBrowseEntry> drives = ListRootDrives();
+            IReadOnlyList<FilesystemBrowseEntry> drives = ListRootDrives(smbConnector, registeredSmbShares);
             return new FilesystemBrowseResult(
                 StatusCodes.Status200OK,
                 new FilesystemBrowseResponse(CurrentPath: null, ParentPath: null, Entries: drives),
@@ -94,7 +121,20 @@ public static class FilesystemBrowseService
         }
 
         string candidate = path.Trim();
-        if (OperatingSystem.IsWindows() &&
+        bool isUncInput = OperatingSystem.IsWindows() && SmbSharePathHelper.IsUncPath(candidate);
+        if (isUncInput)
+        {
+            if (!SmbSharePathHelper.TryNormalizeUncPath(candidate, out string normalizedUnc, out string? uncErr))
+            {
+                return new FilesystemBrowseResult(
+                    StatusCodes.Status400BadRequest,
+                    Response: null,
+                    ErrorMessage: uncErr ?? $"指定された UNC パス形式が不正です: {candidate}");
+            }
+
+            candidate = normalizedUnc;
+        }
+        else if (OperatingSystem.IsWindows() &&
             candidate.Length == 2 &&
             char.IsAsciiLetter(candidate[0]) &&
             candidate[1] == ':')
@@ -105,7 +145,7 @@ public static class FilesystemBrowseService
         string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(candidate);
+            fullPath = isUncInput ? candidate : Path.GetFullPath(candidate);
         }
         catch (SecurityException)
         {
@@ -212,39 +252,146 @@ public static class FilesystemBrowseService
         }
 
         entries.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
-        string? parentPath = dirInfo.Parent?.FullName;
+        string? parentPath;
+        if (isUncInput)
+        {
+            string shareRoot = SmbSharePathHelper.ExtractShareRoot(dirInfo.FullName);
+            string normalizedCurrent = dirInfo.FullName.TrimEnd('\\');
+            parentPath = string.Equals(normalizedCurrent, shareRoot, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : dirInfo.Parent?.FullName;
+        }
+        else
+        {
+            parentPath = dirInfo.Parent?.FullName;
+        }
 
         return new FilesystemBrowseResult(
             StatusCodes.Status200OK,
             new FilesystemBrowseResponse(
-                CurrentPath: dirInfo.FullName,
+                CurrentPath: isUncInput ? dirInfo.FullName.TrimEnd('\\') : dirInfo.FullName,
                 ParentPath: parentPath,
                 Entries: entries),
             ErrorMessage: null);
     }
 
     /// <summary>
+    /// [ListRootDrivesCore] 差し替え可能なドライブ情報と登録済み SMB 共有からルートエントリ一覧を構築します。
+    /// </summary>
+    internal static IReadOnlyList<FilesystemBrowseEntry> ListRootDrivesCore(
+        IEnumerable<DriveEntrySnapshot> drives,
+        bool isWindows,
+        ISmbNetworkConnector? smbConnector = null,
+        IReadOnlyList<SmbShareDto>? registeredSmbShares = null)
+    {
+        var result = new List<FilesystemBrowseEntry>();
+        if (!isWindows)
+        {
+            result.Add(new FilesystemBrowseEntry(
+                Name: "/",
+                FullPath: "/",
+                Kind: "Drive",
+                Label: "ルートディレクトリ (/)"));
+        }
+        else
+        {
+            foreach (DriveEntrySnapshot drive in drives)
+            {
+                if (drive.DriveType is DriveType.NoRootDirectory or DriveType.Unknown)
+                {
+                    continue;
+                }
+
+                if (!drive.IsReady && drive.DriveType is DriveType.CDRom or DriveType.Removable)
+                {
+                    continue;
+                }
+
+                string shortName = drive.Name.TrimEnd('\\');
+                string typeDisplay = FormatDriveTypeLabel(drive.DriveType);
+                string? remoteUnc = drive.DriveType == DriveType.Network
+                    ? smbConnector?.TryGetMappedDriveUnc(shortName)
+                    : null;
+
+                string displayLabel;
+                if (drive.DriveType == DriveType.Network)
+                {
+                    string statusSuffix = drive.IsReady ? string.Empty : " [未接続]";
+                    if (!string.IsNullOrWhiteSpace(remoteUnc))
+                    {
+                        displayLabel = $"{typeDisplay} ({shortName}) - {remoteUnc}{statusSuffix}";
+                    }
+                    else if (!string.IsNullOrWhiteSpace(drive.VolumeLabel))
+                    {
+                        displayLabel = $"{drive.VolumeLabel.Trim()} ({shortName}) [{typeDisplay}]{statusSuffix}";
+                    }
+                    else
+                    {
+                        displayLabel = $"{typeDisplay} ({shortName}){statusSuffix}";
+                    }
+                }
+                else
+                {
+                    displayLabel = string.IsNullOrWhiteSpace(drive.VolumeLabel)
+                        ? $"{typeDisplay} ({shortName})"
+                        : $"{drive.VolumeLabel.Trim()} ({shortName}) [{typeDisplay}]";
+                }
+
+                result.Add(new FilesystemBrowseEntry(
+                    Name: drive.Name,
+                    FullPath: drive.Name,
+                    Kind: "Drive",
+                    Label: displayLabel));
+            }
+
+            result.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        }
+
+        if (registeredSmbShares is { Count: > 0 })
+        {
+            var shareEntries = new List<FilesystemBrowseEntry>();
+            foreach (SmbShareDto share in registeredSmbShares)
+            {
+                if (!share.Enabled || string.IsNullOrWhiteSpace(share.UncPath))
+                {
+                    continue;
+                }
+
+                string stateLabel = share.IsConnected ? "接続済み" : "未接続";
+                string label = $"{share.DisplayName} ({share.UncPath}) [{stateLabel}]";
+                shareEntries.Add(new FilesystemBrowseEntry(
+                    Name: share.DisplayName,
+                    FullPath: share.UncPath,
+                    Kind: "NetworkShare",
+                    Label: label));
+            }
+
+            shareEntries.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+            result.AddRange(shareEntries);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// [ListRootDrives] 実行環境（Windows ドライブまたは Linux 等ルート）に応じたルートエントリ一覧を取得します。
     /// </summary>
+    /// <param name="smbConnector">ネットワークドライブ UNC 解決コネクタ（任意）。</param>
+    /// <param name="registeredSmbShares">登録済み SMB 共有一覧（任意）。</param>
     /// <returns>ルートドライブまたはルートディレクトリを表す <see cref="FilesystemBrowseEntry"/> の読み取り専用リスト。</returns>
     /// <remarks>
     /// 注意点：切断済みネットワークドライブやメディア未挿入ドライブによる例外は個別捕捉し、他のドライブ一覧返却を継続します。
     /// </remarks>
-    private static IReadOnlyList<FilesystemBrowseEntry> ListRootDrives()
+    private static IReadOnlyList<FilesystemBrowseEntry> ListRootDrives(
+        ISmbNetworkConnector? smbConnector,
+        IReadOnlyList<SmbShareDto>? registeredSmbShares)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return
-            [
-                new FilesystemBrowseEntry(
-                    Name: "/",
-                    FullPath: "/",
-                    Kind: "Drive",
-                    Label: "ルートディレクトリ (/)"),
-            ];
+            return ListRootDrivesCore([], isWindows: false, smbConnector, registeredSmbShares);
         }
 
-        var result = new List<FilesystemBrowseEntry>();
+        var snapshots = new List<DriveEntrySnapshot>();
         DriveInfo[] drives;
         try
         {
@@ -252,7 +399,7 @@ public static class FilesystemBrowseService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
         {
-            return result;
+            return ListRootDrivesCore(snapshots, isWindows: true, smbConnector, registeredSmbShares);
         }
 
         foreach (DriveInfo drive in drives)
@@ -265,15 +412,14 @@ public static class FilesystemBrowseService
                     continue;
                 }
 
-                bool isReady = true;
+                bool isReady;
                 try
                 {
                     isReady = drive.IsReady;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
                 {
-                    // ネットワークドライブ等は IsReady 確認失敗時もドライブエントリ自体は保持する
-                    isReady = driveType == DriveType.Network;
+                    isReady = false;
                 }
 
                 if (!isReady && driveType is DriveType.CDRom or DriveType.Removable)
@@ -294,17 +440,7 @@ public static class FilesystemBrowseService
                     volumeLabel = null;
                 }
 
-                string shortName = drive.Name.TrimEnd('\\');
-                string typeDisplay = FormatDriveTypeLabel(driveType);
-                string displayLabel = string.IsNullOrWhiteSpace(volumeLabel)
-                    ? $"{typeDisplay} ({shortName})"
-                    : $"{volumeLabel.Trim()} ({shortName}) [{typeDisplay}]";
-
-                result.Add(new FilesystemBrowseEntry(
-                    Name: drive.Name,
-                    FullPath: drive.Name,
-                    Kind: "Drive",
-                    Label: displayLabel));
+                snapshots.Add(new DriveEntrySnapshot(drive.Name, driveType, isReady, volumeLabel));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
             {
@@ -312,8 +448,7 @@ public static class FilesystemBrowseService
             }
         }
 
-        result.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
-        return result;
+        return ListRootDrivesCore(snapshots, isWindows: true, smbConnector, registeredSmbShares);
     }
 
     /// <summary>

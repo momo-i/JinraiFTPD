@@ -2239,6 +2239,55 @@ public sealed record FtpUserSshKeyCreateRequest(
     string PublicKeyOpenSsh,
     string? Label = null);
 
+/// <summary>
+/// [SmbShareDto] 登録済み SMB/UNC ネットワーク共有定義と現在の接続状態を表す応答 DTO です（パスワード平文は含めません）。
+/// </summary>
+public sealed record SmbShareDto(
+    Guid Id,
+    string DisplayName,
+    string UncPath,
+    string? Username,
+    bool HasPassword,
+    bool Enabled,
+    bool AutoConnectOnStartup,
+    bool IsConnected,
+    DateTimeOffset? LastConnectedAt,
+    string? LastError,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc,
+    bool IsPlatformSupported);
+
+/// <summary>
+/// [SmbShareUpsertRequest] SMB/UNC ネットワーク共有の新規登録・更新リクエスト DTO です。
+/// </summary>
+public sealed record SmbShareUpsertRequest(
+    string DisplayName,
+    string UncPath,
+    string? Username = null,
+    string? Password = null,
+    bool ClearPassword = false,
+    bool Enabled = true,
+    bool AutoConnectOnStartup = true,
+    bool ConnectNow = false);
+
+/// <summary>
+/// [SmbShareTestRequest] SMB/UNC ネットワーク共有の保存前接続テストリクエスト DTO です。
+/// </summary>
+public sealed record SmbShareTestRequest(
+    string UncPath,
+    string? Username = null,
+    string? Password = null,
+    Guid? ExistingShareId = null);
+
+/// <summary>
+/// [SmbShareActionResponse] SMB/UNC ネットワーク共有の接続・切断・テスト結果応答 DTO です。
+/// </summary>
+public sealed record SmbShareActionResponse(
+    bool Succeeded,
+    string Message,
+    int? Win32ErrorCode = null,
+    SmbShareDto? Share = null);
+
 
 
 

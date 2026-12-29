@@ -31,12 +31,22 @@ public static partial class ManagementResourceEndpoints
     /// <param name="group">/api/v1 ルートグループ。</param>
     private static void MapVfsEndpoints(RouteGroupBuilder group)
     {
-        group.MapGet("/system/filesystem/browse", (string? path, bool? excludeSystemDirs, HttpContext http) =>
+        group.MapGet("/system/filesystem/browse", (
+            string? path,
+            bool? excludeSystemDirs,
+            HttpContext http,
+            ISmbNetworkConnector? smbConnector,
+            SmbShareConnectionService? smbShares) =>
         {
             if (CheckRbac(http, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            FilesystemBrowseResult result = FilesystemBrowseService.Browse(path, excludeSystemDirs == true);
+            IReadOnlyList<SmbShareDto>? registeredShares = smbShares?.GetAllShares();
+            FilesystemBrowseResult result = FilesystemBrowseService.Browse(
+                path,
+                excludeSystemDirs == true,
+                smbConnector,
+                registeredShares);
             return FilesystemBrowseService.ToHttpResult(result);
         });
 

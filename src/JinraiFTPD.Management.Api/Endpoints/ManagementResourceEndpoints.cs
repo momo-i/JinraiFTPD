@@ -37,6 +37,7 @@ public static partial class ManagementResourceEndpoints
         MapShareLinkEndpoints(group);
         MapClusterEndpoints(group);
         MapVfsEndpoints(group);
+        MapSmbShareEndpoints(group);
         MapRetentionEndpoints(group);
         MapSettingsEndpoints(group);
         MapHolidayCalendarEndpoints(group);
@@ -159,7 +160,11 @@ public static partial class ManagementResourceEndpoints
             return true;
         }
 
-        if (path.StartsWith("/api/v1/settings", StringComparison.OrdinalIgnoreCase))
+        if (path.StartsWith("/api/v1/settings", StringComparison.OrdinalIgnoreCase)
+            || (path.StartsWith("/api/v1/storage/smb-shares", StringComparison.OrdinalIgnoreCase)
+                && !path.EndsWith("/test", StringComparison.OrdinalIgnoreCase)
+                && !path.EndsWith("/connect", StringComparison.OrdinalIgnoreCase)
+                && !path.EndsWith("/disconnect", StringComparison.OrdinalIgnoreCase)))
         {
             reason = "server_settings_updated";
             return true;

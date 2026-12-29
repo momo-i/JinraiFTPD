@@ -3,7 +3,7 @@
 // 機能概要   : Windows/Linux ネイティブAPIを用いてリパースポイント・シンボリックリンク越境を防止する安全なパス走査ナビゲーター
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Runtime.InteropServices;
@@ -92,7 +92,7 @@ internal sealed class SafeHandleNavigator : IDisposable
                 return VfsResult<SafeHandleNavigator>.Failure(ErrorCode.StorageUnavailable, "Failed to resolve mount root final path.");
             }
 
-            return VfsResult<SafeHandleNavigator>.Success(new SafeHandleNavigator(handle, finalPath));
+            return VfsResult<SafeHandleNavigator>.Success(new SafeHandleNavigator(handle, NormalizeWindowsCanonicalPath(finalPath)));
         }
 
         if (OperatingSystem.IsLinux())
@@ -202,7 +202,7 @@ internal sealed class SafeHandleNavigator : IDisposable
                 return VfsResult<SafeFileHandle>.Failure(ErrorCode.AccessDenied, "Parent directory escaped mount boundary.");
             }
 
-            string targetPath = string.Concat(parentFinalPath, "\\", fileName);
+            string targetPath = JoinWindowsPath(parentFinalPath, fileName);
             SafeFileHandle fileHandle = NativeWin32.OpenFileNoReparse(targetPath, mode, access);
             if (fileHandle.IsInvalid)
             {
@@ -270,8 +270,132 @@ internal sealed class SafeHandleNavigator : IDisposable
     /// </remarks>
     public bool IsWithinRoot(string finalPath)
     {
-        return finalPath.Equals(_canonicalRootPath, StringComparison.OrdinalIgnoreCase)
-            || finalPath.StartsWith(_canonicalRootPath + "\\", StringComparison.OrdinalIgnoreCase);
+        return IsWindowsPathWithinRoot(_canonicalRootPath, finalPath);
+    }
+
+    /// <summary>
+    /// [NormalizeWindowsCanonicalPath] Windows の拡張パス（<c>\\?\UNC\server\share\</c> 等）を含む正規化済みパスの末尾区切りを整えます。
+    /// </summary>
+    /// <param name="path">正規化対象の Windows パス。</param>
+    /// <returns>末尾区切り（ドライブルート除く）を除去したパス。</returns>
+    internal static string NormalizeWindowsCanonicalPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        string p = path.Trim().Replace('/', '\\');
+        if (p.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            string rest = p[8..].TrimEnd('\\');
+            return @"\\?\UNC\" + CollapseBackslashes(rest);
+        }
+
+        if (p.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase))
+        {
+            string rest = p[4..];
+            if (rest.Length == 3 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && rest[2] == '\\')
+            {
+                return @"\\?\" + rest;
+            }
+
+            return @"\\?\" + CollapseBackslashes(rest).TrimEnd('\\');
+        }
+
+        if (p.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return @"\\" + CollapseBackslashes(p[2..]).TrimEnd('\\');
+        }
+
+        string collapsed = CollapseBackslashes(p);
+        if (collapsed.Length == 3 && char.IsAsciiLetter(collapsed[0]) && collapsed[1] == ':' && collapsed[2] == '\\')
+        {
+            return collapsed;
+        }
+
+        return collapsed.TrimEnd('\\');
+    }
+
+    /// <summary>
+    /// [JoinWindowsPath] 末尾区切りを重複させずに Windows パスと子エントリ名を結合します。
+    /// </summary>
+    internal static string JoinWindowsPath(string parentPath, string childName)
+    {
+        string normalizedParent = NormalizeWindowsCanonicalPath(parentPath);
+        if (normalizedParent.EndsWith('\\'))
+        {
+            return normalizedParent + childName;
+        }
+
+        return string.Concat(normalizedParent, "\\", childName);
+    }
+
+    /// <summary>
+    /// [IsWindowsPathWithinRoot] 通常 UNC パス（<c>\\server\share</c>）と <c>GetFinalPathNameByHandleW</c> の
+    /// <c>\\?\UNC\server\share</c> を同一形式へ揃えてセグメント境界で包含判定を行います。
+    /// </summary>
+    internal static bool IsWindowsPathWithinRoot(string canonicalRoot, string candidatePath)
+    {
+        string rootKey = ToWindowsComparisonKey(canonicalRoot);
+        string candidateKey = ToWindowsComparisonKey(candidatePath);
+        if (string.IsNullOrEmpty(rootKey) || string.IsNullOrEmpty(candidateKey))
+        {
+            return false;
+        }
+
+        if (candidateKey.Equals(rootKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string prefix = rootKey.EndsWith('\\') ? rootKey : rootKey + "\\";
+        return candidateKey.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ToWindowsComparisonKey(string path)
+    {
+        string norm = NormalizeWindowsCanonicalPath(path);
+        if (norm.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            return norm;
+        }
+
+        if (norm.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase))
+        {
+            return norm[4..];
+        }
+
+        if (norm.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return @"\\?\UNC\" + norm[2..];
+        }
+
+        return norm;
+    }
+
+    private static string CollapseBackslashes(string value)
+    {
+        var sb = new System.Text.StringBuilder(value.Length);
+        bool prevSlash = false;
+        foreach (char c in value)
+        {
+            if (c == '\\')
+            {
+                if (!prevSlash)
+                {
+                    sb.Append(c);
+                    prevSlash = true;
+                }
+            }
+            else
+            {
+                sb.Append(c);
+                prevSlash = false;
+            }
+        }
+
+        return sb.ToString();
     }
 
     /// <summary>
@@ -333,7 +457,7 @@ internal sealed class SafeHandleNavigator : IDisposable
                 return VfsResult.Failure(ErrorCode.AccessDenied, "Parent directory escaped mount boundary.");
             }
 
-            string targetPath = string.Concat(parentFinalPath, "\\", leafName);
+            string targetPath = JoinWindowsPath(parentFinalPath, leafName);
             SafeFileHandle entryHandle = NativeWin32.OpenEntryNoReparse(targetPath);
             if (entryHandle.IsInvalid)
             {
@@ -417,8 +541,8 @@ internal sealed class SafeHandleNavigator : IDisposable
                 return VfsResult.Failure(ErrorCode.AccessDenied, "Directory escaped mount boundary.");
             }
 
-            string srcPath = string.Concat(srcParentPath, "\\", sourceLeafName);
-            string dstPath = string.Concat(dstParentPath, "\\", destLeafName);
+            string srcPath = JoinWindowsPath(srcParentPath, sourceLeafName);
+            string dstPath = JoinWindowsPath(dstParentPath, destLeafName);
 
             SafeFileHandle srcHandle = NativeWin32.OpenEntryNoReparse(srcPath);
             if (srcHandle.IsInvalid)
@@ -482,7 +606,7 @@ internal sealed class SafeHandleNavigator : IDisposable
 
         foreach (string segment in segments)
         {
-            string nextPath = string.Concat(currentPath, "\\", segment);
+            string nextPath = JoinWindowsPath(currentPath, segment);
             SafeFileHandle nextHandle = NativeWin32.OpenDirectoryNoReparse(nextPath);
             if (nextHandle.IsInvalid)
             {
@@ -530,7 +654,7 @@ internal sealed class SafeHandleNavigator : IDisposable
             }
 
             currentHandle = nextHandle;
-            currentPath = verifiedPath;
+            currentPath = NormalizeWindowsCanonicalPath(verifiedPath);
         }
 
         return VfsResult<SafeFileHandle>.Success(currentHandle);

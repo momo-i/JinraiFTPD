@@ -643,6 +643,30 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
 
         try
         {
+            SmbShareConnectionService? smbShares = scope.ServiceProvider.GetService<SmbShareConnectionService>();
+            if (smbShares is not null)
+            {
+                await smbShares.InitializeAndAutoConnectAsync();
+                app.Lifetime.ApplicationStopping.Register(() =>
+                {
+                    try
+                    {
+                        smbShares.DisconnectAllOnShutdownAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    }
+                    catch
+                    {
+                        // Best-effort SMB disconnect during host shutdown
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            telemetrySvc.AppendLog(JinraiFtpdLogLevel.Warn, "STORAGE", $"SMB ネットワーク共有の起動時自動接続処理で例外が発生しました: {ex.Message}");
+        }
+
+        try
+        {
             var certOrchestrator = scope.ServiceProvider.GetRequiredService<AcmeCertificateOrchestrator>();
             var startupAudit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
             CertificateReconcileResult reconcileResult = await certOrchestrator.ReconcileActiveCertificatesAsync(
