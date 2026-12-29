@@ -17,7 +17,7 @@ A native Windows / Linux **C# (.NET 10) + Rust hybrid FTP / FTPS / SFTP server**
 
 The untrusted edge handling network input (Rust) and the trust boundary handling authentication, authorization, VFS, and persistence (C#) are isolated at the OS process level, communicating via local-only gRPC (Windows Named Pipe / Linux Unix Domain Socket).
 
-![JinraiFTPD System Architecture](docs/images/architecture.jpg)
+![JinraiFTPD System Architecture](docs/images/architecture_en.jpg)
 
 ## Key Features
 
