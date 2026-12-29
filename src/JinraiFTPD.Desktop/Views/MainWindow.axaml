@@ -559,7 +559,10 @@
           <!-- 上部ペイン: SYSTEM LOG -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
             <StackPanel Spacing="4">
-              <TextBlock Text="SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button Grid.Column="1" Content="過去ログ・全ログを確認 →" FontSize="11" Padding="10,3" Command="{Binding OpenSystemAccessLogsFromDashboardCommand}" />
+              </Grid>
               <ListBox ItemsSource="{Binding DashboardLogDisplayItems}" SelectedItem="{Binding SelectedDashboardLogItem}" Height="180" Background="#0B1220">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardLogDisplayItem">
@@ -4168,11 +4171,26 @@
 
         <!-- SCR-043 -->
         <StackPanel Spacing="10" IsVisible="{Binding IsScr043}">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <TextBlock Grid.Column="0" Text="監査ログ &amp; 検証" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Content="ログ再読み込み" Command="{Binding LoadAuditLogsCommand}" />
-            <Button Grid.Column="2" Content="ハッシュチェーン整合性検証を実行" Command="{Binding VerifyAuditLogsCommand}" />
-          </Grid>
+          <TextBlock Text="ログ管理 &amp; 監査" FontSize="16" FontWeight="Bold" />
+          <WrapPanel Orientation="Horizontal">
+            <Button Content="監査ログ &amp; 検証"
+                    Command="{Binding SelectScr043TabCommand}"
+                    CommandParameter="audit"
+                    Margin="0,0,8,4"
+                    FontWeight="SemiBold" />
+            <Button Content="システム / アクセスログ"
+                    Command="{Binding SelectScr043TabCommand}"
+                    CommandParameter="files"
+                    Margin="0,0,8,4"
+                    FontWeight="SemiBold" />
+          </WrapPanel>
+
+          <!-- タブ 1: 監査ログ & 検証 -->
+          <StackPanel Spacing="10" IsVisible="{Binding IsScr043AuditTab}">
+          <WrapPanel Orientation="Horizontal">
+            <Button Content="ログ再読み込み" Command="{Binding LoadAuditLogsCommand}" Margin="0,0,8,4" />
+            <Button Content="ハッシュチェーン整合性検証を実行" Command="{Binding VerifyAuditLogsCommand}" Margin="0,0,0,4" />
+          </WrapPanel>
 
           <!-- 整合性検証ステータスカード -->
           <Border Background="{Binding AuditIntegrityCardBackground}" BorderBrush="{Binding AuditIntegrityCardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
@@ -4343,64 +4361,81 @@
                   <TextBlock Text="CSV は Excel 文字化け防止のため UTF-8(BOM 付き)で出力し、日時は表示タイムゾーン基準で整形します。" Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
+            </StackPanel>
+          </Border>
+          </StackPanel>
 
-              <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
-                <StackPanel Spacing="8">
-                  <DockPanel>
-                    <StackPanel DockPanel.Dock="Left" Spacing="2">
-                      <TextBlock Text="2. アクセスログ・システムログファイル一覧" FontWeight="SemiBold" Foreground="#38BDF8" />
-                      <TextBlock Text="{Binding LogFilesDirectoryLabel}" Foreground="#94A3B8" FontSize="11.5" />
-                    </StackPanel>
-                    <Button DockPanel.Dock="Right"
-                            Content="{Binding LogFilesReloadButtonText}"
-                            Command="{Binding LoadLogFilesCommand}"
-                            IsEnabled="{Binding CanReloadLogFiles}"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center" />
-                  </DockPanel>
+          <!-- タブ 2: システム / アクセスログ -->
+          <StackPanel Spacing="10" IsVisible="{Binding IsScr043FilesTab}">
+            <Border Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasLogExportError}">
+              <TextBlock Text="{Binding LogExportErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+            <Border Background="#052E16" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasLogExportFeedback}">
+              <TextBlock Text="{Binding LogExportFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+            </Border>
 
-                  <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
-                    <Grid RowDefinitions="Auto,*,Auto" MaxHeight="260">
-                      <Border Grid.Row="0" Background="#020617" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">
-                        <Grid ColumnDefinitions="2*,100,160,110,110" ColumnSpacing="8">
-                          <TextBlock Grid.Column="0" Text="ファイル名" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
-                          <TextBlock Grid.Column="1" Text="種別" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
-                          <TextBlock Grid.Column="2" Text="最終更新日時" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
-                          <TextBlock Grid.Column="3" Text="サイズ" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
-                          <TextBlock Grid.Column="4" Text="操作" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
-                        </Grid>
-                      </Border>
-                      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding LogFileRows}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:LogFileRowItem">
-                              <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="10,6">
-                                <Grid ColumnDefinitions="2*,100,160,110,110" ColumnSpacing="8" VerticalAlignment="Center">
-                                  <TextBlock Grid.Column="0" Text="{Binding FileName}" FontFamily="Consolas" FontSize="12" Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                  <Border Grid.Column="1" Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding CategoryDisplay}" Foreground="{Binding BadgeForeground}" FontSize="11" FontWeight="SemiBold" />
-                                  </Border>
-                                  <TextBlock Grid.Column="2" Text="{Binding LastModifiedDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
-                                  <TextBlock Grid.Column="3" Text="{Binding SizeDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
-                                  <Button Grid.Column="4"
-                                          Content="ダウンロード"
+            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Left" Spacing="2">
+                    <TextBlock Text="アクセスログ・システムログファイル一覧" FontWeight="Bold" FontSize="15" Foreground="#38BDF8" />
+                    <TextBlock Text="{Binding LogFilesDirectoryLabel}" Foreground="#94A3B8" FontSize="11.5" />
+                  </StackPanel>
+                  <Button DockPanel.Dock="Right"
+                          Content="{Binding LogFilesReloadButtonText}"
+                          Command="{Binding LoadLogFilesCommand}"
+                          IsEnabled="{Binding CanReloadLogFiles}"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Center" />
+                </DockPanel>
+
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
+                  <Grid RowDefinitions="Auto,*,Auto" MaxHeight="440">
+                    <Border Grid.Row="0" Background="#020617" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,6">
+                      <Grid ColumnDefinitions="2*,100,160,110,175" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="ファイル名" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                        <TextBlock Grid.Column="1" Text="種別" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                        <TextBlock Grid.Column="2" Text="最終更新日時" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                        <TextBlock Grid.Column="3" Text="サイズ" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                        <TextBlock Grid.Column="4" Text="操作" FontWeight="Bold" FontSize="12" Foreground="#94A3B8" />
+                      </Grid>
+                    </Border>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding LogFileRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:LogFileRowItem">
+                            <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="10,6">
+                              <Grid ColumnDefinitions="2*,100,160,110,175" ColumnSpacing="8" VerticalAlignment="Center">
+                                <TextBlock Grid.Column="0" Text="{Binding FileName}" FontFamily="Consolas" FontSize="12" Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <Border Grid.Column="1" Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding CategoryDisplay}" Foreground="{Binding BadgeForeground}" FontSize="11" FontWeight="SemiBold" />
+                                </Border>
+                                <TextBlock Grid.Column="2" Text="{Binding LastModifiedDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="{Binding SizeDisplay}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                  <Button Content="表示"
+                                          FontSize="11"
+                                          Padding="10,3"
+                                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenLogFileViewerCommand}"
+                                          CommandParameter="{Binding}" />
+                                  <Button Content="ダウンロード"
                                           FontSize="11"
                                           Padding="8,3"
                                           Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DownloadLogFileCommand}"
                                           CommandParameter="{Binding}" />
-                                </Grid>
-                              </Border>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </ScrollViewer>
-                      <TextBlock Grid.Row="2" Text="ログファイルはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,10" IsVisible="{Binding HasEmptyLogFiles}" />
-                    </Grid>
-                  </Border>
-                </StackPanel>
-              </Border>
-            </StackPanel>
-          </Border>
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="2" Text="ログファイルはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,10" IsVisible="{Binding HasEmptyLogFiles}" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
         </StackPanel>
 
         <!-- SCR-044 -->
@@ -7138,6 +7173,77 @@
           <Button Content="失効 (Revoke) を実行" Command="{Binding ConfirmRevokeCertModalCommand}" />
         </StackPanel>
       </StackPanel>
+    </Border>
+  </Border>
+  <!-- Log File Content Viewer Modal Overlay -->
+  <Border ZIndex="215"
+          Background="#CC0F172A"
+          IsVisible="{Binding IsLogViewerOpen}"
+          Padding="20">
+    <Border HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            MaxWidth="1120"
+            MaxHeight="760"
+            Background="#1E293B"
+            BorderBrush="#38BDF8"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="{Binding LogViewerFileName}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="999" Padding="8,2" VerticalAlignment="Center" IsVisible="{Binding LogViewerIsCompressed}">
+              <TextBlock Text="GZip 圧縮ログを透過展開表示中" Foreground="#A7F3D0" FontSize="11" FontWeight="SemiBold" />
+            </Border>
+          </WrapPanel>
+          <Button Grid.Column="1" Content="閉じる" Command="{Binding CloseLogViewerCommand}" />
+        </Grid>
+
+        <TextBlock Grid.Row="1" Text="{Binding LogViewerMetaText}" Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+        <Border Grid.Row="2" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+              <TextBlock Text="末尾行数:" VerticalAlignment="Center" FontSize="12" />
+              <ComboBox Width="90" ItemsSource="{Binding LogViewerTailLineOptions}" SelectedItem="{Binding LogViewerTailLines}" />
+            </StackPanel>
+            <TextBox Width="260" Watermark="キーワードで絞り込み..." Text="{Binding LogViewerSearchQuery}" Margin="0,0,8,4" />
+            <Button Content="検索" Command="{Binding ReloadLogViewerContentCommand}" IsEnabled="{Binding CanReloadLogViewer}" Margin="0,0,8,4" />
+            <Button Content="再読み込み" Command="{Binding ReloadLogViewerContentCommand}" IsEnabled="{Binding CanReloadLogViewer}" Margin="0,0,12,4" />
+            <CheckBox Content="行を折り返す" IsChecked="{Binding LogViewerWrapText}" VerticalAlignment="Center" Margin="0,0,0,4" />
+          </WrapPanel>
+        </Border>
+
+        <Border Grid.Row="3" Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasLogViewerError}">
+          <TextBlock Text="{Binding LogViewerErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <Border Grid.Row="4" Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasLogViewerTruncatedNote}">
+          <TextBlock Text="{Binding LogViewerTruncatedNote}" Foreground="#FDE68A" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <Border Grid.Row="5" Background="#052E16" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasLogViewerFeedback}">
+          <TextBlock Text="{Binding LogViewerFeedbackMessage}" Foreground="#86EFAC" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <TextBox Grid.Row="6"
+                 IsReadOnly="True"
+                 AcceptsReturn="True"
+                 Text="{Binding LogViewerContentText}"
+                 TextWrapping="{Binding LogViewerTextWrapping}"
+                 FontFamily="Consolas"
+                 FontSize="12"
+                 Background="#0B1220"
+                 Foreground="#E2E8F0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
+
+        <StackPanel Grid.Row="7" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <Button Content="内容をコピー" Command="{Binding CopyLogViewerContentCommand}" />
+          <Button Content="閉じる" Command="{Binding CloseLogViewerCommand}" />
+        </StackPanel>
+      </Grid>
     </Border>
   </Border>
   </Grid>

@@ -3,7 +3,7 @@
 // 機能概要   : IP ブロック管理・監査ログ検索/改ざん検証/エクスポート・ログファイルダウンロード API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Globalization;
@@ -241,5 +241,32 @@ public sealed partial class ManagementApiClient
             $"/api/v1/logs/files/{Uri.EscapeDataString(fileName)}/download",
             fileName,
             ct: ct);
+
+    /// <summary>
+    /// [GetLogFileContentAsync] 指定したログファイル(.log / .gz)の透過プレビュー内容を取得します。
+    /// </summary>
+    /// <param name="fileName">プレビュー対象のファイル名。</param>
+    /// <param name="tailLines">取得する末尾行数(既定 500、サーバー側で 50〜2000 にクランプ)。</param>
+    /// <param name="query">行絞り込みキーワード(任意)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ログファイル内容プレビューレスポンス。失敗時は null。</returns>
+    public Task<DesktopLogFileContentResponse?> GetLogFileContentAsync(
+        string fileName,
+        int tailLines = 500,
+        string? query = null,
+        CancellationToken ct = default)
+    {
+        List<string> qs = [$"tailLines={tailLines}"];
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            qs.Add($"query={Uri.EscapeDataString(query.Trim())}");
+        }
+
+        string url = $"/api/v1/logs/files/{Uri.EscapeDataString(fileName)}/content?{string.Join("&", qs)}";
+        return SendJsonAsync<DesktopLogFileContentResponse>(
+            HttpMethod.Get,
+            url,
+            ct: ct);
+    }
 }
 

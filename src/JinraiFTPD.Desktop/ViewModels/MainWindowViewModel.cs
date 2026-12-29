@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -280,7 +280,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("SCR-040", "サーバー設定"),
         new("SCR-041", "TLS証明書管理"),
         new("SCR-042", "管理者 & 資格情報"),
-        new("SCR-043", "監査ログ & 検証"),
+        new("SCR-043", "ログ管理 & 監査"),
         new("SCR-044", "バックアップ & リストア"),
         new("SCR-045", "モジュール管理"),
         new("SCR-046", "共有リンク"),

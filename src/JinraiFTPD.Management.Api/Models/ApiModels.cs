@@ -1971,6 +1971,19 @@ public sealed record LogFileListResponse(
     IReadOnlyList<LogFileItemDto> Files);
 
 /// <summary>
+/// [LogFileContentResponse] ログファイル(.log / .gz)の透過プレビュー取得 API レスポンス DTO です。
+/// </summary>
+public sealed record LogFileContentResponse(
+    string FileName,
+    bool IsCompressed,
+    long FileSizeBytes,
+    DateTimeOffset LastModifiedAtUtc,
+    int ReturnedLineCount,
+    int TotalMatchedLineCount,
+    bool Truncated,
+    IReadOnlyList<string> Lines);
+
+/// <summary>
 /// [ModuleStatusItemResponse] 組み込み拡張モジュール 1 件のメタデータ・稼働状態・マスク済み設定を表す応答 DTO です。
 /// </summary>
 public sealed record ModuleStatusItemResponse(

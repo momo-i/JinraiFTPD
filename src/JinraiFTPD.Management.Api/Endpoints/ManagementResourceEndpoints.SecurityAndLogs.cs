@@ -3,7 +3,7 @@
 // 機能概要   : IP ブロック管理・監査ログ検索/改ざん検証/エクスポート・ログファイルダウンロードエンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 using System.Globalization;
 using System.Text.Json;
@@ -313,6 +313,31 @@ public static partial class ManagementResourceEndpoints
             return ToAdminOperationResult(
                 res,
                 file => Results.File(file.ContentBytes, file.ContentType, file.FileName));
+        });
+
+        group.MapGet("/logs/files/{fileName}/content", async (
+            string fileName,
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            LogExportService logExport,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            int? tailLines = null;
+            if (http.Request.Query.TryGetValue("tailLines", out Microsoft.Extensions.Primitives.StringValues rawTail)
+                && int.TryParse(rawTail.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedTail))
+            {
+                tailLines = parsedTail;
+            }
+
+            string? query = http.Request.Query.TryGetValue("query", out Microsoft.Extensions.Primitives.StringValues rawQuery)
+                ? rawQuery.ToString()
+                : null;
+
+            AdminOperationResult<LogFileContentResponse> res = await logExport.ReadLogFileContentAsync(db, fileName, tailLines, query, ct);
+            return ToAdminOperationResult(res, Results.Ok);
         });
     }
 }

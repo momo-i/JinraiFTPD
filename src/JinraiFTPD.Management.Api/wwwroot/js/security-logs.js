@@ -907,41 +907,111 @@ async function exportAuditLogs() {
 }
 
 /**
- * [renderLogFilesTable] 取得済みのアクセスログ・システムログファイル一覧をテーブルへ描画します。
+ * [resolveLogFilesFeedbackIds] タブ 2 内のメッセージ表示領域 ID を優先して返却します。
+ * @returns {{ errorId: string, feedbackId: string }} エラー欄および完了通知欄の DOM ID
+ */
+function resolveLogFilesFeedbackIds() {
+  const errEl = document.getElementById('log-files-error');
+  const fbEl = document.getElementById('log-files-feedback');
+  return {
+    errorId: errEl ? 'log-files-error' : 'log-export-error',
+    feedbackId: fbEl ? 'log-files-feedback' : 'log-export-feedback'
+  };
+}
+
+/**
+ * [renderLogFilesTable] 取得済みのアクセスログ・システムログファイル一覧を安全な DOM API でテーブルへ描画します。
  * @returns {void} なし
  */
 function renderLogFilesTable() {
   const tbody = document.getElementById('log-files-tbody');
   if (!tbody) return;
+  tbody.textContent = '';
+
   if (!Array.isArray(cachedLogFiles) || cachedLogFiles.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="muted">ログファイルはありません。</td></tr>';
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'muted';
+    td.textContent = 'ログファイルはありません。';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
     return;
   }
 
-  tbody.innerHTML = cachedLogFiles.map(f => {
-    const badgeStyle = f.category === 'Access'
-      ? 'background:rgba(14,165,233,0.18);border:1px solid #0284c7;color:#7dd3fc;'
-      : 'background:rgba(148,163,184,0.18);border:1px solid #64748b;color:#e2e8f0;';
-    const modifiedStr = f.lastModifiedUtc ? formatDisplayDateTime(f.lastModifiedUtc, 'datetime-sec') : '-';
-    return `<tr>
-      <td data-label="ファイル名"><code>${esc(f.fileName || '')}</code></td>
-      <td data-label="種別"><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${badgeStyle}">${esc(f.categoryDisplay || 'システム')}</span></td>
-      <td data-label="最終更新日時">${esc(modifiedStr)}</td>
-      <td data-label="サイズ">${esc(formatBytes(f.sizeBytes ?? 0))}</td>
-      <td data-label="操作"><button type="button" class="small" onclick="downloadLogFile(${escJsAttr(f.fileName || '')})">ダウンロード</button></td>
-    </tr>`;
-  }).join('');
+  for (const f of cachedLogFiles) {
+    const fileName = String(f.fileName || '');
+    const tr = document.createElement('tr');
+
+    const nameTd = document.createElement('td');
+    nameTd.setAttribute('data-label', 'ファイル名');
+    const codeEl = document.createElement('code');
+    codeEl.textContent = fileName;
+    nameTd.appendChild(codeEl);
+    tr.appendChild(nameTd);
+
+    const catTd = document.createElement('td');
+    catTd.setAttribute('data-label', '種別');
+    const badge = document.createElement('span');
+    badge.className = f.category === 'Access'
+      ? 'log-file-badge log-file-badge-access'
+      : 'log-file-badge log-file-badge-system';
+    badge.textContent = String(f.categoryDisplay || 'システム');
+    catTd.appendChild(badge);
+    tr.appendChild(catTd);
+
+    const modTd = document.createElement('td');
+    modTd.setAttribute('data-label', '最終更新日時');
+    modTd.textContent = f.lastModifiedUtc ? formatDisplayDateTime(f.lastModifiedUtc, 'datetime-sec') : '-';
+    tr.appendChild(modTd);
+
+    const sizeTd = document.createElement('td');
+    sizeTd.setAttribute('data-label', 'サイズ');
+    sizeTd.textContent = formatBytes(f.sizeBytes ?? 0);
+    tr.appendChild(sizeTd);
+
+    const actTd = document.createElement('td');
+    actTd.setAttribute('data-label', '操作');
+    const actions = document.createElement('div');
+    actions.className = 'log-file-row-actions';
+
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'small primary';
+    viewBtn.textContent = '表示';
+    viewBtn.addEventListener('click', () => {
+      if (typeof openLogFileViewer === 'function') {
+        void openLogFileViewer(fileName);
+      }
+    });
+    actions.appendChild(viewBtn);
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'small';
+    dlBtn.textContent = 'ダウンロード';
+    dlBtn.addEventListener('click', () => {
+      void downloadLogFile(fileName);
+    });
+    actions.appendChild(dlBtn);
+
+    actTd.appendChild(actions);
+    tr.appendChild(actTd);
+
+    tbody.appendChild(tr);
+  }
 }
 
 /**
  * [loadLogFiles] ログディレクトリ内のアクセスログ・システムログファイル一覧を取得します。
- * @param {{ manualRefresh?: boolean }} [options] - 手動再読込フィードバックオプション
+ * @param {{ manualRefresh?: boolean }} [options] - 手動再読み込みフィードバックオプション
  * @returns {Promise<void>} 完了時に解決する Promise
  */
 async function loadLogFiles(options = {}) {
-  renderInlineErrorBox('log-export-error', []);
+  const { errorId, feedbackId } = resolveLogFilesFeedbackIds();
+  renderInlineErrorBox(errorId, []);
   if (options.manualRefresh) {
-    renderInlineFeedbackBox('log-export-feedback', '');
+    renderInlineFeedbackBox(feedbackId, '');
   }
   const btn = document.getElementById('btn-log-files-reload');
   if (btn) {
@@ -953,7 +1023,7 @@ async function loadLogFiles(options = {}) {
     if (!r.ok || !r.data) {
       cachedLogFiles = [];
       renderLogFilesTable();
-      renderInlineErrorBox('log-export-error', extractApiErrorList(r));
+      renderInlineErrorBox(errorId, extractApiErrorList(r));
       return;
     }
     const dirLabel = document.getElementById('log-files-dir-label');
@@ -964,7 +1034,7 @@ async function loadLogFiles(options = {}) {
     renderLogFilesTable();
     if (options.manualRefresh) {
       const ts = formatDisplayDateTime(new Date().toISOString(), 'time');
-      renderInlineFeedbackBox('log-export-feedback', `ログファイル一覧を更新しました(${ts})`);
+      renderInlineFeedbackBox(feedbackId, `ログファイル一覧を更新しました。更新時刻: ${ts}`);
     }
   } finally {
     if (btn) {
@@ -980,8 +1050,9 @@ async function loadLogFiles(options = {}) {
  * @returns {Promise<void>} 完了時に解決する Promise
  */
 async function downloadLogFile(fileName) {
-  renderInlineErrorBox('log-export-error', []);
-  renderInlineFeedbackBox('log-export-feedback', '');
+  const { errorId, feedbackId } = resolveLogFilesFeedbackIds();
+  renderInlineErrorBox(errorId, []);
+  renderInlineFeedbackBox(feedbackId, '');
   try {
     const headers = { 'X-Requested-With': 'JinraiFTPD' };
     if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
@@ -998,7 +1069,7 @@ async function downloadLogFile(fileName) {
       const text = await resp.text();
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-      renderInlineErrorBox('log-export-error', extractApiErrorList({ status: resp.status, statusText: resp.statusText, data }));
+      renderInlineErrorBox(errorId, extractApiErrorList({ status: resp.status, statusText: resp.statusText, data }));
       return;
     }
 
@@ -1013,9 +1084,9 @@ async function downloadLogFile(fileName) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     const okMsg = `ログファイル '${fileName}' をダウンロードしました。`;
-    renderInlineFeedbackBox('log-export-feedback', okMsg);
+    renderInlineFeedbackBox(feedbackId, okMsg);
     if (typeof showToast === 'function') showToast(okMsg);
   } catch (err) {
-    renderInlineErrorBox('log-export-error', [err?.message || 'ログファイルのダウンロード中に通信エラーが発生しました。']);
+    renderInlineErrorBox(errorId, [err?.message || 'ログファイルのダウンロード中に通信エラーが発生しました。']);
   }
 }

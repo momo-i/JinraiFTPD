@@ -601,5 +601,151 @@ public sealed class LogRotationAndExportTests
             await app.StopAsync();
         }
     }
+
+    /// <summary>
+    /// [UT_LOG_006_LogFileContentPreview_PlainGzipTailQueryTraversalAndSizeLimit]
+    /// GET /api/v1/logs/files/{fileName}/content の .log / .gz 透過展開、tailLines クランプ、
+    /// query 大文字小文字非区別絞り込み、パストラバーサル/破損 .gz 拒否、および安全上限打ち切りを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_LOG_006_LogFileContentPreview_PlainGzipTailQueryTraversalAndSizeLimit()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-log-preview-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            // .log (80 行: 偶数行は WARN、奇数行は INFO)
+            string plainPath = Path.Combine(tempDir, "jinraiftpd-20261229.log");
+            var plainLines = Enumerable.Range(1, 80)
+                .Select(i => i % 2 == 0
+                    ? $"2026-12-29 10:00:{i % 60:00} [WARN] warn-entry-{i}"
+                    : $"2026-12-29 10:00:{i % 60:00} [INFO] info-entry-{i}")
+                .ToArray();
+            await File.WriteAllLinesAsync(plainPath, plainLines, new UTF8Encoding(false));
+
+            // .log.gz (GZip 圧縮 120 行)
+            string gzPath = Path.Combine(tempDir, "jinraiftpd-access-20261228.log.gz");
+            var gzLines = Enumerable.Range(1, 120)
+                .Select(i => $"2026-12-28 09:00:{i % 60:00} [INFO] user=alice seq={i}")
+                .ToArray();
+            await using (var gzOut = new FileStream(gzPath, FileMode.Create, FileAccess.Write))
+            await using (var gzip = new GZipStream(gzOut, CompressionLevel.Optimal))
+            await using (var writer = new StreamWriter(gzip, new UTF8Encoding(false)))
+            {
+                foreach (string line in gzLines)
+                {
+                    await writer.WriteLineAsync(line);
+                }
+            }
+
+            // 破損 .gz
+            string corruptGzPath = Path.Combine(tempDir, "jinraiftpd-corrupt-20261227.log.gz");
+            await File.WriteAllBytesAsync(corruptGzPath, [0x1F, 0x8B, 0x08, 0xFF, 0x00, 0x01, 0x02]);
+
+            await using var conn = new SqliteConnection("DataSource=:memory:");
+            await conn.OpenAsync();
+
+            WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(conn));
+            builder.Services.AddJinraiFtpdManagementApi();
+
+            await using WebApplication app = builder.Build();
+            await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
+            {
+                JinraiFtpdDbContext db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                await db.Database.EnsureCreatedAsync();
+                db.Settings.Add(new SettingEntity
+                {
+                    Key = "ftp.settings",
+                    Value = JsonSerializer.Serialize(new { logDirectory = tempDir }),
+                    Generation = 1,
+                    RequiresRestart = false,
+                });
+                await db.SaveChangesAsync();
+            }
+
+            app.UseJinraiFtpdManagementApi();
+            await app.StartAsync();
+
+            try
+            {
+                var sessions = app.Services.GetRequiredService<ManagementSessionService>();
+                string token = sessions.CreateSession(Guid.CreateVersion7(), "auditor1", ManagementRbac.RoleAuditor).Token;
+                using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+                // 1) .log + tailLines=10 (最小 50 にクランプ)
+                HttpResponseMessage plainResp = await http.GetAsync("/api/v1/logs/files/jinraiftpd-20261229.log/content?tailLines=10");
+                plainResp.StatusCode.Should().Be(HttpStatusCode.OK);
+                LogFileContentResponse? plainDto = await plainResp.Content.ReadFromJsonAsync<LogFileContentResponse>();
+                plainDto.Should().NotBeNull();
+                plainDto!.IsCompressed.Should().BeFalse();
+                plainDto.Truncated.Should().BeFalse();
+                plainDto.TotalMatchedLineCount.Should().Be(80);
+                plainDto.ReturnedLineCount.Should().Be(50);
+                plainDto.Lines.First().Should().Contain("info-entry-31");
+                plainDto.Lines.Last().Should().Contain("warn-entry-80");
+
+                // 2) .log + query 大文字小文字非区別絞り込み
+                HttpResponseMessage qResp = await http.GetAsync("/api/v1/logs/files/jinraiftpd-20261229.log/content?tailLines=500&query=warn");
+                qResp.StatusCode.Should().Be(HttpStatusCode.OK);
+                LogFileContentResponse? qDto = await qResp.Content.ReadFromJsonAsync<LogFileContentResponse>();
+                qDto.Should().NotBeNull();
+                qDto!.TotalMatchedLineCount.Should().Be(40);
+                qDto.ReturnedLineCount.Should().Be(40);
+                qDto.Lines.Should().AllSatisfy(l => l.Should().Contain("[WARN]"));
+
+                // 3) .gz 透過展開 + tailLines=99999 (最大 2000 にクランプ、全 120 行返却)
+                HttpResponseMessage gzResp = await http.GetAsync("/api/v1/logs/files/jinraiftpd-access-20261228.log.gz/content?tailLines=99999");
+                gzResp.StatusCode.Should().Be(HttpStatusCode.OK);
+                LogFileContentResponse? gzDto = await gzResp.Content.ReadFromJsonAsync<LogFileContentResponse>();
+                gzDto.Should().NotBeNull();
+                gzDto!.IsCompressed.Should().BeTrue();
+                gzDto.Truncated.Should().BeFalse();
+                gzDto.TotalMatchedLineCount.Should().Be(120);
+                gzDto.ReturnedLineCount.Should().Be(120);
+                gzDto.Lines.First().Should().Contain("seq=1");
+                gzDto.Lines.Last().Should().Contain("seq=120");
+
+                // 4) パストラバーサル・非許可拡張子・破損 .gz は HTTP 400、未存在は HTTP 404
+                (await http.GetAsync("/api/v1/logs/files/..%2Fsecret.log/content")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                (await http.GetAsync("/api/v1/logs/files/..%5Csecret.log/content")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                (await http.GetAsync("/api/v1/logs/files/notes.txt/content")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                (await http.GetAsync("/api/v1/logs/files/jinraiftpd-corrupt-20261227.log.gz/content")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                (await http.GetAsync("/api/v1/logs/files/jinraiftpd-20990101.log/content")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+                // 5) 展開読み取り上限ガード (Zip Bomb / 巨大ファイル対策)
+                await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
+                {
+                    JinraiFtpdDbContext db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+                    LogExportService svc = scope.ServiceProvider.GetRequiredService<LogExportService>();
+                    AdminOperationResult<LogFileContentResponse> truncRes = await svc.ReadLogFileContentAsync(
+                        db,
+                        "jinraiftpd-access-20261228.log.gz",
+                        tailLines: 200,
+                        query: null,
+                        ct: CancellationToken.None,
+                        maxReadBytesOverride: 256);
+                    truncRes.StatusCode.Should().Be(Microsoft.AspNetCore.Http.StatusCodes.Status200OK);
+                    truncRes.Value.Should().NotBeNull();
+                    truncRes.Value!.Truncated.Should().BeTrue();
+                    truncRes.Value.ReturnedLineCount.Should().BeLessThan(120);
+                }
+            }
+            finally
+            {
+                await app.StopAsync();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }
 

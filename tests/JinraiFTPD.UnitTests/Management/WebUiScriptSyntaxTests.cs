@@ -237,9 +237,9 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain(">管理者 &amp; 資格情報</button>");
         html.Should().NotContain(">SCR-042 管理者 &amp; 資格情報</button>");
         html.Should().Contain("<h2>管理者・認証資格情報・アクティブセッション管理</h2>");
-        html.Should().Contain(">監査ログ &amp; 検証</button>");
-        html.Should().Contain(">監査ログ &amp; 検証</h2>");
-        html.Should().NotContain("SCR-043 監査ログ &amp; 検証");
+        html.Should().Contain(">ログ管理 &amp; 監査</button>");
+        html.Should().Contain(">ログ管理 &amp; 監査</h2>");
+        html.Should().NotContain("SCR-043 ログ管理 &amp; 監査");
         html.Should().Contain("<span>ヘルプ &amp; バージョン情報</span><span id=\"nav-update-badge\"");
         html.Should().Contain("id=\"update-check-card\"");
         html.Should().Contain(">ヘルプ &amp; バージョン情報</h2>");
@@ -491,7 +491,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/access-control.js",
                 "js/share-links.js",
                 "js/cluster-paths.js",
-                "js/cluster.js");
+                "js/cluster.js",
+                "js/log-viewer.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -625,8 +626,8 @@ public sealed class WebUiScriptSyntaxTests
         securityLogsJs.Should().Contain("data-label=\"IP アドレス\"");
         securityLogsJs.Should().Contain("setAttribute('data-label', '日時')");
         securityLogsJs.Should().Contain("setAttribute('data-label', 'エントリハッシュ')");
-        securityLogsJs.Should().Contain("data-label=\"ファイル名\"");
-        securityLogsJs.Should().Contain("data-label=\"操作\"");
+        securityLogsJs.Should().Contain("setAttribute('data-label', 'ファイル名')");
+        securityLogsJs.Should().Contain("setAttribute('data-label', '操作')");
     }
 
     /// <summary>
@@ -2473,6 +2474,93 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("IsHitTestVisible=\"False\"");
         axaml.Should().NotContain("SettingGenerationText");
         axaml.Should().Contain("HasFooterSettingsFeedback");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_LOGS_001_TwoTabLayoutLogViewerModalAndDashboardShortcut]
+    /// SCR-043 の「ログ管理 &amp; 監査」2 タブ化、ログファイル透過ビューアモーダル、ダッシュボード導線、
+    /// ゼロインライン／XSS 安全 DOM 規約、および Desktop AXAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_LOGS_001_TwoTabLayoutLogViewerModalAndDashboardShortcut()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string authJs = File.ReadAllText(Path.Combine(webRoot, "js", "auth.js"), Encoding.UTF8);
+        string securityLogsJs = File.ReadAllText(Path.Combine(webRoot, "js", "security-logs.js"), Encoding.UTF8);
+        string logViewerJs = File.ReadAllText(Path.Combine(webRoot, "js", "log-viewer.js"), Encoding.UTF8);
+
+        if (TryRunNodeSyntaxCheck(logViewerJs, out string? lvErr))
+        {
+            lvErr.Should().BeNullOrEmpty($"js/log-viewer.js に構文エラーがあってはいけません: {lvErr}");
+        }
+
+        if (TryRunNodeSyntaxCheck(securityLogsJs, out string? slErr))
+        {
+            slErr.Should().BeNullOrEmpty($"js/security-logs.js に構文エラーがあってはいけません: {slErr}");
+        }
+
+        // 画面名・タブ・モーダル・ダッシュボード導線
+        authJs.Should().Contain("'SCR-043': 'ログ管理 & 監査'");
+        indexHtml.Should().Contain(">ログ管理 &amp; 監査</button>");
+        indexHtml.Should().Contain(">ログ管理 &amp; 監査</h2>");
+        indexHtml.Should().Contain("id=\"scr043-tab-btn-audit\"");
+        indexHtml.Should().Contain("id=\"scr043-tab-btn-files\"");
+        indexHtml.Should().Contain("id=\"scr043-tab-audit\"");
+        indexHtml.Should().Contain("id=\"scr043-tab-files\"");
+        indexHtml.Should().Contain("id=\"btn-dash-open-log-files\"");
+        indexHtml.Should().Contain("過去ログ・全ログを確認 →");
+        indexHtml.Should().Contain("id=\"log-viewer-modal\"");
+        indexHtml.Should().Contain("id=\"log-viewer-gz-badge\"");
+        indexHtml.Should().Contain("id=\"log-viewer-tail-select\"");
+        indexHtml.Should().Contain("id=\"log-viewer-query-input\"");
+        indexHtml.Should().Contain("id=\"log-viewer-wrap-check\"");
+        indexHtml.Should().Contain("id=\"btn-log-viewer-copy\"");
+        indexHtml.Should().Contain("id=\"btn-log-viewer-close\"");
+        indexHtml.Should().Contain("<script defer src=\"/js/log-viewer.js\"></script>");
+
+        // 新規追加領域はインライン onclick / style ゼロ
+        int dashBtnStart = indexHtml.IndexOf("id=\"btn-dash-open-log-files\"", StringComparison.Ordinal);
+        dashBtnStart.Should().BeGreaterThan(0);
+        string dashBtnTag = indexHtml[dashBtnStart..indexHtml.IndexOf("</button>", dashBtnStart, StringComparison.Ordinal)];
+        Regex.IsMatch(dashBtnTag, @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("btn-dash-open-log-files にインライン onclick / style を付与してはいけません");
+
+        int viewerStart = indexHtml.IndexOf("id=\"log-viewer-modal\"", StringComparison.Ordinal);
+        int viewerEnd = indexHtml.IndexOf("<script defer src=\"/js/share-links.js\"></script>", viewerStart, StringComparison.Ordinal);
+        viewerStart.Should().BeGreaterThan(0);
+        viewerEnd.Should().BeGreaterThan(viewerStart);
+        string viewerMarkup = indexHtml[viewerStart..viewerEnd];
+        Regex.IsMatch(viewerMarkup, @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("log-viewer-modal にはインライン onclick / style を記述してはいけません");
+
+        // JS 安全性: .innerHTML / window.confirm 禁止
+        logViewerJs.Should().NotContain(".innerHTML");
+        logViewerJs.Should().NotContain("window.confirm");
+        logViewerJs.Should().Contain("textContent");
+        logViewerJs.Should().Contain("addEventListener");
+
+        int renderFnStart = securityLogsJs.IndexOf("function renderLogFilesTable()", StringComparison.Ordinal);
+        int renderFnEnd = securityLogsJs.IndexOf("async function loadLogFiles(", renderFnStart, StringComparison.Ordinal);
+        renderFnStart.Should().BeGreaterThan(0);
+        renderFnEnd.Should().BeGreaterThan(renderFnStart);
+        string renderFnBody = securityLogsJs[renderFnStart..renderFnEnd];
+        renderFnBody.Should().NotContain(".innerHTML");
+        renderFnBody.Should().NotContain("onclick");
+        renderFnBody.Should().Contain("openLogFileViewer");
+        renderFnBody.Should().Contain("addEventListener");
+
+        // Desktop AXAML バインディング検証
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("ログ管理 &amp; 監査");
+        axaml.Should().Contain("SelectScr043TabCommand");
+        axaml.Should().Contain("IsScr043AuditTab");
+        axaml.Should().Contain("IsScr043FilesTab");
+        axaml.Should().Contain("OpenLogFileViewerCommand");
+        axaml.Should().Contain("IsLogViewerOpen");
+        axaml.Should().Contain("OpenSystemAccessLogsFromDashboardCommand");
+        axaml.Should().Contain("過去ログ・全ログを確認 →");
     }
 
     /// <summary>

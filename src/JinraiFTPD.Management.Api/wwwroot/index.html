@@ -103,7 +103,7 @@
       </div>
       <button data-scr="SCR-041" onclick="showScreen('SCR-041'); loadCerts();">TLS証明書管理</button>
       <button data-scr="SCR-042" onclick="showScreen('SCR-042'); loadAdmins(); loadPasskeys(); loadActiveSessions();">管理者 &amp; 資格情報</button>
-      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">監査ログ &amp; 検証</button>
+      <button data-scr="SCR-043" onclick="showScreen('SCR-043'); loadAudits(); loadLogFiles();">ログ管理 &amp; 監査</button>
       <button data-scr="SCR-044" onclick="showScreen('SCR-044'); initBackupRestoreScreen();">バックアップ &amp; リストア</button>
       <button data-scr="SCR-045" onclick="showScreen('SCR-045'); loadModules();">モジュール管理</button>
       <button id="nav-btn-scr046" type="button" data-scr="SCR-046">共有リンク</button>
@@ -393,7 +393,10 @@
 
         <!-- 上部ペイン: SYSTEM LOG -->
         <div style="margin-bottom:12px;">
-          <div style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)</div>
+          <div class="dash-syslog-header">
+            <div class="dash-syslog-title">SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)</div>
+            <button id="btn-dash-open-log-files" type="button" class="small dash-syslog-link-btn">過去ログ・全ログを確認 →</button>
+          </div>
           <div id="dash-live-log" style="height:220px; overflow-y:auto; background:#0b1220; border:1px solid var(--border); border-radius:6px; padding:8px; font-family:ui-monospace,Consolas,monospace; font-size:12px; line-height:1.5;"></div>
         </div>
 
@@ -2649,12 +2652,16 @@
       </section>
 
       <section id="SCR-043" class="card screen hidden">
-        <div class="audit-header-row" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-          <h2 style="margin:0;">監査ログ &amp; 検証</h2>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="primary" onclick="loadAudits()">ログ再読み込み</button>
-            <button type="button" class="primary" onclick="verifyAudit()">ハッシュチェーン整合性検証を実行</button>
-          </div>
+        <h2>ログ管理 &amp; 監査</h2>
+        <div class="cert-tab-bar" role="tablist" aria-label="ログ管理 &amp; 監査タブ">
+          <button id="scr043-tab-btn-audit" type="button" class="cert-tab-btn active" role="tab" aria-selected="true" aria-controls="scr043-tab-audit">監査ログ &amp; 検証</button>
+          <button id="scr043-tab-btn-files" type="button" class="cert-tab-btn" role="tab" aria-selected="false" aria-controls="scr043-tab-files">システム / アクセスログ</button>
+        </div>
+
+        <div id="scr043-tab-audit" role="tabpanel" aria-labelledby="scr043-tab-btn-audit">
+        <div class="scr043-audit-actions">
+          <button type="button" class="primary" onclick="loadAudits()">ログ再読み込み</button>
+          <button type="button" class="primary" onclick="verifyAudit()">ハッシュチェーン整合性検証を実行</button>
         </div>
 
         <div id="audit-verify-card" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;background:rgba(15,23,42,0.55);">
@@ -2773,14 +2780,19 @@
             </div>
             <div class="muted" style="margin-top:6px;font-size:12px;">CSV は Excel 文字化け防止のため UTF-8(BOM 付き)で出力し、日時は表示タイムゾーン基準で整形します。</div>
           </div>
+        </div>
+        </div>
 
-          <div style="border:1px solid var(--border);border-radius:6px;padding:12px;background:rgba(2,6,23,0.45);">
-            <div class="log-files-header" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <div id="scr043-tab-files" class="hidden" role="tabpanel" aria-labelledby="scr043-tab-btn-files">
+          <div id="log-files-error" class="danger-box log-files-error-box hidden" role="alert"></div>
+          <div id="log-files-feedback" class="log-files-feedback-wrap hidden" role="status"></div>
+          <div class="card log-files-card">
+            <div class="log-files-header">
               <div>
-                <h4 style="margin:0;color:#38bdf8;">2. アクセスログ・システムログファイル一覧</h4>
-                <div id="log-files-dir-label" class="muted" style="font-size:12px;margin-top:2px;">保存先: logs</div>
+                <h3 class="log-files-title">アクセスログ・システムログファイル一覧</h3>
+                <div id="log-files-dir-label" class="muted log-files-dir-label">保存先: logs</div>
               </div>
-              <button id="btn-log-files-reload" type="button" class="small" style="padding:6px 12px;" onclick="loadLogFiles({ manualRefresh: true })">再読み込み</button>
+              <button id="btn-log-files-reload" type="button" class="small log-files-reload-btn" onclick="loadLogFiles({ manualRefresh: true })">再読み込み</button>
             </div>
             <div class="sticky-table-wrap compact">
               <table class="mobile-card-table log-files-table">
@@ -3535,9 +3547,9 @@
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
-            <summary style="cursor:pointer;font-weight:600;">監査ログ &amp; 検証</summary>
+            <summary style="cursor:pointer;font-weight:600;">ログ管理 &amp; 監査</summary>
             <p class="muted" style="margin:6px 0 0 0;line-height:1.6;">
-              日付・カテゴリ・キーワードによる監査ログ検索と、SHA-256 ハッシュチェーン整合性検証を実行できます。
+              日付・カテゴリ・キーワードによる監査ログ検索、SHA-256 ハッシュチェーン整合性検証、およびシステム・アクセスログファイルの閲覧とダウンロードを行えます。
             </p>
           </details>
           <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:rgba(15,23,42,0.35);">
@@ -3965,8 +3977,49 @@
     </div>
   </div>
 
+  <!-- Log File Viewer Modal -->
+  <div id="log-viewer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="log-viewer-modal-title">
+    <div class="modal-box log-viewer-modal-box">
+      <div class="log-viewer-header">
+        <div class="log-viewer-title-wrap">
+          <h3 id="log-viewer-modal-title" class="log-viewer-title">ログファイル表示</h3>
+          <span id="log-viewer-gz-badge" class="log-viewer-gz-badge hidden">GZip 圧縮ログを透過展開表示中</span>
+        </div>
+        <button id="btn-log-viewer-close-top" type="button" class="small">閉じる</button>
+      </div>
+      <div id="log-viewer-meta" class="log-viewer-meta"></div>
+      <div class="log-viewer-toolbar">
+        <label class="log-viewer-control-label" for="log-viewer-tail-select">
+          <span>末尾行数:</span>
+          <select id="log-viewer-tail-select" class="log-viewer-select">
+            <option value="200">200 行</option>
+            <option value="500" selected>500 行</option>
+            <option value="1000">1000 行</option>
+            <option value="2000">2000 行</option>
+          </select>
+        </label>
+        <input id="log-viewer-query-input" type="text" class="log-viewer-query-input" placeholder="キーワードで絞り込み..." />
+        <button id="btn-log-viewer-search" type="button" class="primary">検索</button>
+        <button id="btn-log-viewer-reload" type="button" class="small">再読み込み</button>
+        <label class="log-viewer-wrap-label" for="log-viewer-wrap-check">
+          <input id="log-viewer-wrap-check" type="checkbox" />
+          <span>行を折り返す</span>
+        </label>
+      </div>
+      <div id="log-viewer-error" class="danger-box log-viewer-error hidden" role="alert"></div>
+      <div id="log-viewer-truncated-note" class="log-viewer-truncated-note hidden" role="status"></div>
+      <div id="log-viewer-feedback" class="log-viewer-feedback hidden" role="status"></div>
+      <pre id="log-viewer-content" class="log-viewer-pre"></pre>
+      <div class="modal-footer log-viewer-footer">
+        <button id="btn-log-viewer-copy" type="button" class="small">内容をコピー</button>
+        <button id="btn-log-viewer-close" type="button" class="primary">閉じる</button>
+      </div>
+    </div>
+  </div>
+
   <script defer src="/js/share-links.js"></script>
   <script defer src="/js/cluster-paths.js"></script>
   <script defer src="/js/cluster.js"></script>
+  <script defer src="/js/log-viewer.js"></script>
 </body>
 </html>

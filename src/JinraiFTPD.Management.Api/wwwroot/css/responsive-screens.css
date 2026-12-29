@@ -789,5 +789,41 @@
   #SCR-040 {
     padding-bottom: 45vh;
   }
+
+  .dash-syslog-link-btn {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .log-file-row-actions {
+    width: 100%;
+  }
+
+  .log-file-row-actions button {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  .log-viewer-modal-box {
+    width: 98vw;
+    max-width: 98vw;
+    max-height: 92vh;
+    padding: 12px;
+  }
+
+  .log-viewer-select,
+  .log-viewer-query-input,
+  .log-viewer-toolbar button {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .log-viewer-query-input {
+    flex: 1 1 100%;
+  }
+
+  .log-viewer-wrap-label {
+    min-height: 44px;
+  }
 }
 

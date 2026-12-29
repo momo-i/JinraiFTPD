@@ -1448,7 +1448,7 @@ public sealed class DesktopViewModelTests
         navMap["SCR-032"].Should().Be("ストレージ管理");
         navMap["SCR-040"].Should().Be("サーバー設定");
         navMap["SCR-042"].Should().Be("管理者 & 資格情報");
-        navMap["SCR-043"].Should().Be("監査ログ & 検証");
+        navMap["SCR-043"].Should().Be("ログ管理 & 監査");
         navMap["SCR-045"].Should().Be("モジュール管理");
         navMap["SCR-050"].Should().Be("ヘルプ & バージョン情報");
 
@@ -2479,6 +2479,97 @@ public sealed class DesktopViewModelTests
         vm.LogFileRows.Should().HaveCount(2);
         await vm.DownloadLogFileCommand.ExecuteAsync(vm.LogFileRows[0]);
         downloadedLogName.Should().Be("jinraiftpd-access-20261213.log.gz");
+    }
+
+    /// <summary>
+    /// [MainWindowViewModel_Scr043TwoTabsLogViewerPreviewAndDashboardShortcut]
+    /// SCR-043 の 2 タブ切替、.gz 透過ログプレビュー(絞り込み・末尾行数切替・コピー・Truncated 注記)、
+    /// およびダッシュボードからの直行コマンドを検証します。
+    /// </summary>
+    [Fact]
+    public async Task MainWindowViewModel_Scr043TwoTabsLogViewerPreviewAndDashboardShortcut()
+    {
+        string? lastContentQuery = null;
+        string? copiedText = null;
+        bool returnTruncated = false;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? string.Empty;
+            if (path == "/api/v1/logs/files")
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopLogFileList(
+                    LogDirectory: "logs",
+                    Files:
+                    [
+                        new DesktopLogFileItem("jinraiftpd-access-20261213.log.gz", "Access", "アクセス", DateTimeOffset.UtcNow.AddDays(-1), 2048, true),
+                        new DesktopLogFileItem("jinraiftpd-20261214.log", "System", "システム", DateTimeOffset.UtcNow, 4096, false),
+                    ]));
+            }
+
+            if (path == "/api/v1/logs/files/jinraiftpd-access-20261213.log.gz/content")
+            {
+                lastContentQuery = req.RequestUri?.Query ?? string.Empty;
+                return JsonResponse(HttpStatusCode.OK, new DesktopLogFileContentResponse(
+                    FileName: "jinraiftpd-access-20261213.log.gz",
+                    IsCompressed: true,
+                    FileSizeBytes: 2048,
+                    LastModifiedAtUtc: DateTimeOffset.UtcNow.AddDays(-1),
+                    ReturnedLineCount: 2,
+                    TotalMatchedLineCount: returnTruncated ? 2 : 12,
+                    Truncated: returnTruncated,
+                    Lines: ["2026-12-13 INFO login ok", "2026-12-13 WARN retry limit"]));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        var client = new ManagementApiClient(new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") });
+        var vm = new MainWindowViewModel(client)
+        {
+            EnableBackgroundHealthPolling = false,
+            CopyToClipboardAsync = text => { copiedText = text; return Task.CompletedTask; },
+        };
+        vm.ApplyAuthenticatedSession("auditor", "Auditor");
+
+        // 既定は監査ログ & 検証タブ
+        vm.IsScr043AuditTab.Should().BeTrue();
+        vm.IsScr043FilesTab.Should().BeFalse();
+
+        // ダッシュボード導線で SCR-043 タブ 2 へ直行＆自動読込
+        await vm.OpenSystemAccessLogsFromDashboardCommand.ExecuteAsync(null);
+        vm.IsScr043.Should().BeTrue();
+        vm.ActiveScreenTitle.Should().Be("ログ管理 & 監査");
+        vm.IsScr043FilesTab.Should().BeTrue();
+        vm.LogFileRows.Should().HaveCount(2);
+
+        // .gz 透過プレビューを開く
+        await vm.OpenLogFileViewerCommand.ExecuteAsync(vm.LogFileRows[0]);
+        vm.IsLogViewerOpen.Should().BeTrue();
+        vm.LogViewerIsCompressed.Should().BeTrue();
+        vm.LogViewerContentText.Should().Contain("login ok");
+        vm.HasLogViewerTruncatedNote.Should().BeTrue();
+        vm.LogViewerTruncatedNote.Should().Contain("一致した全 12 行のうち末尾 2 行");
+        lastContentQuery.Should().Contain("tailLines=500");
+
+        // キーワード絞り込み＋Truncated 上限到達注記
+        returnTruncated = true;
+        vm.LogViewerSearchQuery = "WARN";
+        vm.LogViewerTailLines = 200;
+        await vm.ReloadLogViewerContentCommand.ExecuteAsync(null);
+        lastContentQuery.Should().Contain("tailLines=200");
+        lastContentQuery.Should().Contain("query=WARN");
+        vm.LogViewerTruncatedNote.Should().Contain("プレビュー上限 (32 MB)");
+
+        // コピー・閉じる
+        await vm.CopyLogViewerContentCommand.ExecuteAsync(null);
+        copiedText.Should().Contain("retry limit");
+        vm.CloseLogViewerCommand.Execute(null);
+        vm.IsLogViewerOpen.Should().BeFalse();
+
+        // タブ 1 へ戻す
+        vm.SelectScr043TabCommand.Execute("audit");
+        vm.IsScr043AuditTab.Should().BeTrue();
     }
 
     /// <summary>

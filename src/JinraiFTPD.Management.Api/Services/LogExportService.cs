@@ -7,6 +7,7 @@
 // ============================================================================
 
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,11 @@ public sealed class LogExportService(
     {
         WriteIndented = true,
     };
+
+    public const int DefaultTailLines = 500;
+    public const int MinTailLines = 50;
+    public const int MaxTailLines = 2000;
+    public const long MaxDecompressedReadBytes = 32L * 1024L * 1024L;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -273,6 +279,105 @@ public sealed class LogExportService(
         return new AdminOperationResult<ExportFileResult>(
             StatusCodes.Status200OK,
             new ExportFileResult(ms.ToArray(), contentType, safeName, 1),
+            []);
+    }
+
+    /// <summary>
+    /// [ReadLogFileContentAsync] 指定されたログファイル(.log / .gz)を透過展開・ストリーム読み取りし、
+    /// 検索絞り込み後の末尾 N 行プレビューを返却します。
+    /// </summary>
+    /// <param name="db">データベースコンテキスト。</param>
+    /// <param name="fileName">プレビュー対象の単一ファイル名。</param>
+    /// <param name="tailLines">取得する末尾行数(既定 500、50〜2000 にクランプ)。</param>
+    /// <param name="query">行絞り込み用キーワード(任意・大文字小文字非区別)。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <param name="maxReadBytesOverride">単体テスト用の展開読み取り上限バイト数上書き(任意)。</param>
+    /// <returns>ログファイル内容プレビュー結果。</returns>
+    /// <remarks>
+    /// 注意点：Zip Bomb / 巨大ファイル対策として展開後の読み取りバイト数に安全上限(既定 32 MB)を設け、
+    /// 上限到達時は <see cref="LogFileContentResponse.Truncated"/> を true として安全に打ち切ります。
+    /// </remarks>
+    public async Task<AdminOperationResult<LogFileContentResponse>> ReadLogFileContentAsync(
+        JinraiFtpdDbContext db,
+        string? fileName,
+        int? tailLines = null,
+        string? query = null,
+        CancellationToken ct = default,
+        long? maxReadBytesOverride = null)
+    {
+        string logDir = await ResolveLogDirectoryAsync(db, ct);
+        if (!TryResolveLogFilePath(logDir, fileName, out string fullPath, out string? errorMessage, out bool notFound))
+        {
+            int status = notFound ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
+            return new AdminOperationResult<LogFileContentResponse>(status, null, [errorMessage!]);
+        }
+
+        int effectiveTailLines = Math.Clamp(tailLines ?? DefaultTailLines, MinTailLines, MaxTailLines);
+        string? filter = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
+        long maxReadBytes = maxReadBytesOverride is > 0 ? maxReadBytesOverride.Value : MaxDecompressedReadBytes;
+
+        var info = new FileInfo(fullPath);
+        string safeName = Path.GetFileName(fullPath);
+        bool isCompressed = safeName.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+        long fileSizeBytes = info.Length;
+        var lastModifiedAtUtc = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+
+        var ring = new Queue<string>(Math.Min(effectiveTailLines + 1, 2001));
+        int totalMatched = 0;
+        bool truncated = false;
+
+        try
+        {
+            await using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            await using Stream sourceStream = isCompressed
+                ? new GZipStream(fs, CompressionMode.Decompress, leaveOpen: true)
+                : fs;
+            await using var bounded = new BoundedReadStream(sourceStream, maxReadBytes);
+            using var reader = new StreamReader(bounded, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 16384, leaveOpen: true);
+
+            while (true)
+            {
+                string? line = await reader.ReadLineAsync(ct);
+                if (line is null)
+                {
+                    break;
+                }
+
+                if (filter is not null && !line.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                totalMatched++;
+                ring.Enqueue(line);
+                if (ring.Count > effectiveTailLines)
+                {
+                    ring.Dequeue();
+                }
+            }
+
+            truncated = bounded.LimitExceeded;
+        }
+        catch (InvalidDataException) when (isCompressed)
+        {
+            return new AdminOperationResult<LogFileContentResponse>(
+                StatusCodes.Status400BadRequest,
+                null,
+                ["圧縮ログファイルの展開に失敗しました。ファイルが破損している可能性があります。"]);
+        }
+
+        string[] lines = ring.ToArray();
+        return new AdminOperationResult<LogFileContentResponse>(
+            StatusCodes.Status200OK,
+            new LogFileContentResponse(
+                FileName: safeName,
+                IsCompressed: isCompressed,
+                FileSizeBytes: fileSizeBytes,
+                LastModifiedAtUtc: lastModifiedAtUtc,
+                ReturnedLineCount: lines.Length,
+                TotalMatchedLineCount: totalMatched,
+                Truncated: truncated,
+                Lines: lines),
             []);
     }
 
@@ -623,5 +728,85 @@ public sealed class LogExportService(
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// [BoundedReadStream] ストリームの最大読み取りバイト数を強制し、Zip Bomb や巨大ファイルの無制限展開を防止します。
+    /// </summary>
+    private sealed class BoundedReadStream(Stream inner, long maxBytes) : Stream
+    {
+        private long _bytesRead;
+
+        /// <summary>読み取り上限バイト数を超過し、未読データが残っていた場合に true を返します。</summary>
+        public bool LimitExceeded { get; private set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => _bytesRead;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <summary>
+        /// [Read] 上限バイト数の範囲内で基になるストリームからデータを読み込みます。
+        /// </summary>
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (count == 0 || LimitExceeded)
+            {
+                return 0;
+            }
+
+            long remaining = maxBytes - _bytesRead;
+            if (remaining <= 0)
+            {
+                byte[] probe = new byte[1];
+                if (inner.Read(probe, 0, 1) > 0)
+                {
+                    LimitExceeded = true;
+                }
+                return 0;
+            }
+
+            int allowed = (int)Math.Min(count, remaining);
+            int read = inner.Read(buffer, offset, allowed);
+            _bytesRead += read;
+            return read;
+        }
+
+        /// <summary>
+        /// [ReadAsync] 上限バイト数の範囲内で基になるストリームから非同期にデータを読み込みます。
+        /// </summary>
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0 || LimitExceeded)
+            {
+                return 0;
+            }
+
+            long remaining = maxBytes - _bytesRead;
+            if (remaining <= 0)
+            {
+                byte[] probe = new byte[1];
+                if (await inner.ReadAsync(probe.AsMemory(0, 1), cancellationToken) > 0)
+                {
+                    LimitExceeded = true;
+                }
+                return 0;
+            }
+
+            int allowed = (int)Math.Min(buffer.Length, remaining);
+            int read = await inner.ReadAsync(buffer[..allowed], cancellationToken);
+            _bytesRead += read;
+            return read;
+        }
     }
 }

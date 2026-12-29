@@ -211,3 +211,44 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .cluster-map-table-wrap { margin-bottom: 10px; }
 .cluster-auto-create-wrap { margin-top: 8px; }
 
+/* ダッシュボード SYSTEM LOG ヘッダー導線 */
+.dash-syslog-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.dash-syslog-title { font-size: 12px; color: var(--muted); font-weight: 600; }
+.dash-syslog-link-btn { margin: 0; padding: 3px 10px; font-size: 11px; color: #7dd3fc; background: rgba(14, 165, 233, 0.14); border: 1px solid #0284c7; border-radius: 5px; cursor: pointer; }
+.dash-syslog-link-btn:hover { background: rgba(14, 165, 233, 0.28); border-color: #38bdf8; color: #e0f2fe; }
+
+/* SCR-043 ログ管理 & 監査 2 タブ・ログファイル一覧 */
+.scr043-audit-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.scr043-audit-actions button { margin: 0; }
+.log-files-card { background: #0f172a; margin-bottom: 0; }
+.log-files-feedback-wrap { margin-bottom: 10px; padding: 8px 12px; border: 1px solid #22c55e; border-radius: 6px; background: rgba(6, 78, 59, 0.28); color: #86efac; font-size: 12px; }
+.log-files-error-box { margin-bottom: 10px; }
+.log-files-title { margin: 0; color: #38bdf8; }
+.log-files-dir-label { font-size: 12px; margin-top: 2px; }
+.log-files-reload-btn { padding: 6px 12px; margin: 0; }
+.log-file-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.log-file-badge-access { background: rgba(14, 165, 233, 0.18); border: 1px solid #0284c7; color: #7dd3fc; }
+.log-file-badge-system { background: rgba(148, 163, 184, 0.18); border: 1px solid #64748b; color: #e2e8f0; }
+.log-file-row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.log-file-row-actions button { margin: 0; }
+
+/* ログファイル透過ビューアモーダル */
+.log-viewer-modal-box { width: min(1040px, 95vw); max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.log-viewer-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.log-viewer-title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.log-viewer-title { margin: 0; font-size: 15px; color: #7dd3fc; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.log-viewer-gz-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(16, 185, 129, 0.18); border: 1px solid #10b981; color: #a7f3d0; }
+.log-viewer-meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.log-viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: rgba(2, 6, 23, 0.45); }
+.log-viewer-control-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; }
+.log-viewer-select { margin: 0; min-width: 96px; }
+.log-viewer-query-input { flex: 1 1 200px; min-width: 140px; margin: 0; }
+.log-viewer-toolbar button { margin: 0; }
+.log-viewer-wrap-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; cursor: pointer; }
+.log-viewer-truncated-note { padding: 8px 10px; border: 1px solid #f59e0b; border-radius: 6px; background: rgba(120, 53, 15, 0.35); color: #fde68a; font-size: 12px; line-height: 1.5; }
+.log-viewer-feedback { padding: 8px 10px; border: 1px solid #22c55e; border-radius: 6px; background: rgba(6, 78, 59, 0.28); color: #86efac; font-size: 12px; }
+.log-viewer-error { margin-bottom: 0; }
+.log-viewer-pre { flex: 1 1 auto; min-height: 260px; max-height: 58vh; overflow: auto; white-space: pre; margin: 0; padding: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.5; background: #0b1220; color: #e2e8f0; border: 1px solid var(--border); border-radius: 6px; }
+.log-viewer-pre.wrap-enabled { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-viewer-footer { margin-top: 4px; }
+

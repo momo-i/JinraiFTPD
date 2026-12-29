@@ -661,6 +661,19 @@ public sealed record DesktopLogFileList(
     IReadOnlyList<DesktopLogFileItem> Files);
 
 /// <summary>
+/// ログファイル(.log / .gz)の透過プレビュー取得 API レスポンスを表すレコードです。
+/// </summary>
+public sealed record DesktopLogFileContentResponse(
+    string FileName,
+    bool IsCompressed,
+    long FileSizeBytes,
+    DateTimeOffset LastModifiedAtUtc,
+    int ReturnedLineCount,
+    int TotalMatchedLineCount,
+    bool Truncated,
+    IReadOnlyList<string> Lines);
+
+/// <summary>
 /// 監査ログまたはログファイル等のバイナリダウンロード結果を表すレコードです。
 /// </summary>
 public sealed record DesktopBinaryDownloadResult(

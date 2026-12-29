@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "description": "JinraiFTPD の Web UI / Desktop UI / バックエンド共通 UI 用語集・表記ルール正本（Single Source of Truth）。",
   "terms": [
     {
@@ -386,6 +386,13 @@
       "canonical": "6. アカウントロック & 管理画面多重ログイン設定",
       "ngValues": ["6. アカウントロック ＆ 管理画面多重ログイン設定"],
       "note": "アンパサンドを半角 ` & ` へ統一。"
+    },
+    {
+      "screenId": "SCR-043",
+      "element": "画面見出し・ナビ",
+      "canonical": "ログ管理 & 監査",
+      "ngValues": ["監査ログ & 検証"],
+      "note": "「監査ログ & 検証」タブと「システム / アクセスログ」タブの 2 タブ構成へ再編した画面タイトル。ナビと画面見出しを統一します。"
     }
   ]
 }

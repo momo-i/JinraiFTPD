@@ -3,11 +3,12 @@
 // 機能概要   : SCR-040 ログローテーション設定および SCR-043 監査ログエクスポート・ログファイル一覧ダウンロード状態管理
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-26
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JinraiFTPD.Desktop.Services;
@@ -88,6 +89,233 @@ public sealed partial class MainWindowViewModel
     public bool HasLogExportFeedback => !string.IsNullOrWhiteSpace(LogExportFeedbackMessage);
 
     public ObservableCollection<LogFileRowItem> LogFileRows { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsScr043AuditTab))]
+    [NotifyPropertyChangedFor(nameof(IsScr043FilesTab))]
+    private string _activeScr043Tab = "audit";
+
+    public bool IsScr043AuditTab => !string.Equals(ActiveScr043Tab, "files", StringComparison.OrdinalIgnoreCase);
+    public bool IsScr043FilesTab => string.Equals(ActiveScr043Tab, "files", StringComparison.OrdinalIgnoreCase);
+
+    public IReadOnlyList<int> LogViewerTailLineOptions { get; } = [200, 500, 1000, 2000];
+
+    [ObservableProperty]
+    private bool _isLogViewerOpen;
+
+    [ObservableProperty]
+    private string _logViewerFileName = string.Empty;
+
+    [ObservableProperty]
+    private bool _logViewerIsCompressed;
+
+    [ObservableProperty]
+    private int _logViewerTailLines = 500;
+
+    [ObservableProperty]
+    private string _logViewerSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogViewerTextWrapping))]
+    private bool _logViewerWrapText;
+
+    public TextWrapping LogViewerTextWrapping => LogViewerWrapText ? TextWrapping.Wrap : TextWrapping.NoWrap;
+
+    [ObservableProperty]
+    private string _logViewerMetaText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLogViewerTruncatedNote))]
+    private string _logViewerTruncatedNote = string.Empty;
+
+    public bool HasLogViewerTruncatedNote => !string.IsNullOrWhiteSpace(LogViewerTruncatedNote);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLogViewerError))]
+    private string _logViewerErrorMessage = string.Empty;
+
+    public bool HasLogViewerError => !string.IsNullOrWhiteSpace(LogViewerErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLogViewerFeedback))]
+    private string _logViewerFeedbackMessage = string.Empty;
+
+    public bool HasLogViewerFeedback => !string.IsNullOrWhiteSpace(LogViewerFeedbackMessage);
+
+    [ObservableProperty]
+    private string _logViewerContentText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReloadLogViewer))]
+    private bool _isLoadingLogViewer;
+
+    public bool CanReloadLogViewer => !IsLoadingLogViewer;
+
+    /// <summary>
+    /// [OnLogViewerTailLinesChanged] ビューア表示中に末尾行数が変更された場合、自動で内容を再読み込みします。
+    /// </summary>
+    partial void OnLogViewerTailLinesChanged(int value)
+    {
+        if (IsLogViewerOpen && !IsLoadingLogViewer && !string.IsNullOrWhiteSpace(LogViewerFileName))
+        {
+            _ = ReloadLogViewerContentAsync();
+        }
+    }
+
+    /// <summary>
+    /// [SelectScr043Tab] SCR-043(ログ管理 &amp; 監査)の表示タブを切り替えます。
+    /// </summary>
+    /// <param name="tabName">タブ識別子(<c>audit</c> または <c>files</c>)。</param>
+    [RelayCommand]
+    public void SelectScr043Tab(string? tabName)
+    {
+        string normalized = string.Equals(tabName, "files", StringComparison.OrdinalIgnoreCase) ? "files" : "audit";
+        ActiveScr043Tab = normalized;
+        if (normalized == "files" && LogFileRows.Count == 0 && !IsLoadingLogFiles)
+        {
+            _ = LoadLogFilesAsync();
+        }
+    }
+
+    /// <summary>
+    /// [OpenSystemAccessLogsFromDashboardAsync] ダッシュボードから SCR-043 の「システム / アクセスログ」タブへ直接遷移し、一覧を再読み込みします。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public async Task OpenSystemAccessLogsFromDashboardAsync(CancellationToken ct = default)
+    {
+        ActiveScr043Tab = "files";
+        ScreenNavigationItem? target = NavigationItems.FirstOrDefault(n => n.ScreenId == "SCR-043");
+        string previousScreen = ActiveScreenId;
+        ActiveScreenId = "SCR-043";
+        ActiveScreenTitle = target?.Title ?? "ログ管理 & 監査";
+        OnNavigatedForSettingsSubmenu(previousScreen, "SCR-043");
+        await LoadLogFilesAsync(ct);
+    }
+
+    /// <summary>
+    /// [OpenLogFileViewerAsync] 選択したログファイル(.log / .gz)の透過プレビューオーバーレイを開いて内容を読み込みます。
+    /// </summary>
+    /// <param name="row">プレビュー対象のログファイル行。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public async Task OpenLogFileViewerAsync(LogFileRowItem? row, CancellationToken ct = default)
+    {
+        if (row is null || string.IsNullOrWhiteSpace(row.FileName))
+        {
+            return;
+        }
+
+        LogViewerFileName = row.FileName;
+        LogViewerIsCompressed = row.FileName.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+        LogViewerSearchQuery = string.Empty;
+        LogViewerMetaText = string.Empty;
+        LogViewerTruncatedNote = string.Empty;
+        LogViewerErrorMessage = string.Empty;
+        LogViewerFeedbackMessage = string.Empty;
+        LogViewerContentText = "読み込み中です...";
+        IsLogViewerOpen = true;
+
+        await ReloadLogViewerContentAsync(ct);
+    }
+
+    /// <summary>
+    /// [ReloadLogViewerContentAsync] 現在の末尾行数・検索条件でログファイル内容プレビュー API を再取得します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public Task ReloadLogViewerContentAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(LogViewerFileName) || IsLoadingLogViewer)
+        {
+            return;
+        }
+
+        IsLoadingLogViewer = true;
+        LogViewerErrorMessage = string.Empty;
+        LogViewerFeedbackMessage = string.Empty;
+        LogViewerTruncatedNote = string.Empty;
+        LogViewerContentText = "読み込み中です...";
+
+        try
+        {
+            int tailLines = LogViewerTailLines <= 0 ? 500 : LogViewerTailLines;
+            DesktopLogFileContentResponse? res = await _apiClient.GetLogFileContentAsync(
+                LogViewerFileName,
+                tailLines,
+                LogViewerSearchQuery,
+                ct);
+            if (res is null)
+            {
+                LogViewerContentText = string.Empty;
+                LogViewerMetaText = string.Empty;
+                IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
+                    ? _apiClient.LastErrorMessages
+                    : [_apiClient.LastErrorMessage ?? "ログファイル内容の読み込みに失敗しました。"];
+                LogViewerErrorMessage = FormatBulletLines(apiErrors);
+                return;
+            }
+
+            LogViewerIsCompressed = res.IsCompressed;
+            string modifiedStr = FormatUiDateTime(res.LastModifiedAtUtc, "yyyy/MM/dd HH:mm:ss");
+            LogViewerMetaText = $"サイズ: {FormatReadableBytes(res.FileSizeBytes)} / 最終更新: {modifiedStr} / 表示: {res.ReturnedLineCount} 行 (一致: {res.TotalMatchedLineCount} 行)";
+
+            if (res.Lines.Count == 0)
+            {
+                LogViewerContentText = string.IsNullOrWhiteSpace(LogViewerSearchQuery)
+                    ? "表示対象のログ行はありません。"
+                    : "検索条件に一致するログ行はありません。";
+            }
+            else
+            {
+                LogViewerContentText = string.Join(Environment.NewLine, res.Lines);
+            }
+
+            if (res.Truncated)
+            {
+                LogViewerTruncatedNote = "ファイルサイズがプレビュー上限 (32 MB) を超えたため途中で打ち切りました。全文はダウンロードして確認してください。";
+            }
+            else if (res.TotalMatchedLineCount > res.ReturnedLineCount)
+            {
+                LogViewerTruncatedNote = $"一致した全 {res.TotalMatchedLineCount} 行のうち末尾 {res.ReturnedLineCount} 行を表示しています。全文はダウンロードして確認できます。";
+            }
+        }
+        finally
+        {
+            IsLoadingLogViewer = false;
+        }
+    });
+
+    /// <summary>
+    /// [CopyLogViewerContentAsync] 表示中のログ内容をクリップボードへコピーします。
+    /// </summary>
+    /// <returns>非同期処理を表すタスク。</returns>
+    [RelayCommand]
+    public async Task CopyLogViewerContentAsync()
+    {
+        if (string.IsNullOrEmpty(LogViewerContentText) || CopyToClipboardAsync is null)
+        {
+            return;
+        }
+
+        await CopyToClipboardAsync(LogViewerContentText);
+        LogViewerFeedbackMessage = "表示中のログ内容をクリップボードへコピーしました。";
+    }
+
+    /// <summary>
+    /// [CloseLogViewer] ログファイル透過プレビューオーバーレイを閉じて一時メッセージをクリアします。
+    /// </summary>
+    [RelayCommand]
+    public void CloseLogViewer()
+    {
+        IsLogViewerOpen = false;
+        LogViewerErrorMessage = string.Empty;
+        LogViewerFeedbackMessage = string.Empty;
+        LogViewerTruncatedNote = string.Empty;
+    }
 
     /// <summary>
     /// [ClearAuditExportRange] 監査ログエクスポートの開始日・終了日入力およびメッセージをクリアします。
