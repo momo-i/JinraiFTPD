@@ -9,9 +9,11 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using JinraiFTPD.Core;
+using JinraiFTPD.Desktop.Services;
 using JinraiFTPD.Desktop.ViewModels;
 
 namespace JinraiFTPD.Desktop.Views;
@@ -23,6 +25,15 @@ public sealed partial class MainWindow : Window
 {
     private DispatcherTimer? _settingsScrollTimer;
     private bool _isAutoScrollingSettings;
+    private DispatcherTimer? _windowPlacementSaveTimer;
+    private DesktopSettingsStore? _fallbackSettingsStore;
+    private bool _isRestoringWindowPlacement;
+    private bool _hasRestoredWindowPlacement;
+    private double _lastNormalWidth = DesktopWindowPlacementHelper.DefaultWidth;
+    private double _lastNormalHeight = DesktopWindowPlacementHelper.DefaultHeight;
+    private int? _lastNormalX;
+    private int? _lastNormalY;
+    private WindowState _lastNonMinimizedState = WindowState.Normal;
 
     /// <summary>
     /// [MainWindow] コンポーネントを初期化し、DataContext 変更時に ViewModel へクリップボード・HWND・フォーカス制御処理を注入します。
@@ -33,6 +44,10 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Opened += OnWindowOpened;
+        Closing += OnWindowClosing;
+        PositionChanged += OnWindowPositionChanged;
+        PropertyChanged += OnWindowPropertyChanged;
         if (MainContentScrollViewer is not null)
         {
             MainContentScrollViewer.ScrollChanged += OnMainScrollViewerScrollChanged;
@@ -377,6 +392,224 @@ public sealed partial class MainWindow : Window
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// [ResolveSettingsStore] ViewModel 共有のローカル設定ストア（未設定時はフォールバック）を返します。
+    /// </summary>
+    /// <returns>ウィンドウ配置の保存・読込に使用する <see cref="DesktopSettingsStore"/>。</returns>
+    private DesktopSettingsStore ResolveSettingsStore() =>
+        (DataContext as MainWindowViewModel)?.SettingsStore
+        ?? (_fallbackSettingsStore ??= new DesktopSettingsStore());
+
+    /// <summary>
+    /// [OnWindowOpened] 初回ウィンドウ表示時に保存済みサイズ・位置・最大化状態をモニター作業領域内へ安全に復元します。
+    /// </summary>
+    /// <param name="sender">イベント送信元ウィンドウ。</param>
+    /// <param name="e">イベント引数。</param>
+    private void OnWindowOpened(object? sender, EventArgs e)
+    {
+        if (_hasRestoredWindowPlacement)
+        {
+            return;
+        }
+
+        _isRestoringWindowPlacement = true;
+        try
+        {
+            DesktopWindowPlacement? saved = ResolveSettingsStore().LoadWindowPlacement();
+            var areas = new List<ScreenWorkingArea>();
+            if (Screens?.All is { Count: > 0 } allScreens)
+            {
+                foreach (Screen s in allScreens)
+                {
+                    areas.Add(new ScreenWorkingArea(
+                        s.WorkingArea.X,
+                        s.WorkingArea.Y,
+                        s.WorkingArea.Width,
+                        s.WorkingArea.Height,
+                        s.Scaling,
+                        s.IsPrimary));
+                }
+            }
+
+            double minW = MinWidth > 0 ? MinWidth : DesktopWindowPlacementHelper.MinWidth;
+            double minH = MinHeight > 0 ? MinHeight : DesktopWindowPlacementHelper.MinHeight;
+            ResolvedWindowPlacement resolved = DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                saved,
+                areas,
+                DesktopWindowPlacementHelper.DefaultWidth,
+                DesktopWindowPlacementHelper.DefaultHeight,
+                minW,
+                minH);
+
+            Width = resolved.Width;
+            Height = resolved.Height;
+
+            if (resolved.X.HasValue && resolved.Y.HasValue)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Position = new PixelPoint(resolved.X.Value, resolved.Y.Value);
+            }
+
+            _lastNormalWidth = resolved.Width;
+            _lastNormalHeight = resolved.Height;
+            _lastNormalX = resolved.X;
+            _lastNormalY = resolved.Y;
+            _lastNonMinimizedState = resolved.IsMaximized ? WindowState.Maximized : WindowState.Normal;
+
+            if (resolved.IsMaximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
+        }
+        finally
+        {
+            _isRestoringWindowPlacement = false;
+            _hasRestoredWindowPlacement = true;
+        }
+    }
+
+    /// <summary>
+    /// [OnWindowPositionChanged] ウィンドウ移動時に通常状態の座標を更新し、遅延保存をスケジュールします。
+    /// </summary>
+    /// <param name="sender">イベント送信元ウィンドウ。</param>
+    /// <param name="e">位置変更イベント引数。</param>
+    private void OnWindowPositionChanged(object? sender, PixelPointEventArgs e)
+    {
+        if (_isRestoringWindowPlacement || !_hasRestoredWindowPlacement)
+        {
+            return;
+        }
+
+        if (WindowState == WindowState.Normal)
+        {
+            _lastNormalX = e.Point.X;
+            _lastNormalY = e.Point.Y;
+            ScheduleWindowPlacementSave();
+        }
+    }
+
+    /// <summary>
+    /// [OnWindowPropertyChanged] ウィンドウサイズ・状態変化を監視し、通常寸法および最大化状態の保存を予約します。
+    /// </summary>
+    /// <param name="sender">イベント送信元オブジェクト。</param>
+    /// <param name="e">プロパティ変更イベント引数。</param>
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (_isRestoringWindowPlacement || !_hasRestoredWindowPlacement)
+        {
+            return;
+        }
+
+        if (e.Property == ClientSizeProperty)
+        {
+            if (WindowState == WindowState.Normal)
+            {
+                CaptureNormalBounds();
+                ScheduleWindowPlacementSave();
+            }
+        }
+        else if (e.Property == WindowStateProperty)
+        {
+            if (WindowState is WindowState.Normal or WindowState.Maximized)
+            {
+                _lastNonMinimizedState = WindowState;
+                if (WindowState == WindowState.Normal)
+                {
+                    CaptureNormalBounds();
+                }
+
+                ScheduleWindowPlacementSave();
+            }
+        }
+    }
+
+    /// <summary>
+    /// [OnWindowClosing] ウィンドウ終了時に未実行の保存タイマーを停止し、現在の配置を即時永続化します。
+    /// </summary>
+    /// <param name="sender">イベント送信元ウィンドウ。</param>
+    /// <param name="e">クローズイベント引数。</param>
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        _windowPlacementSaveTimer?.Stop();
+        if (!_hasRestoredWindowPlacement)
+        {
+            return;
+        }
+
+        if (WindowState == WindowState.Normal)
+        {
+            CaptureNormalBounds();
+            _lastNonMinimizedState = WindowState.Normal;
+        }
+        else if (WindowState == WindowState.Maximized)
+        {
+            _lastNonMinimizedState = WindowState.Maximized;
+        }
+
+        SaveCurrentWindowPlacement();
+    }
+
+    /// <summary>
+    /// [CaptureNormalBounds] 通常状態（Normal）時の有効なウィンドウ幅・高さ・座標をキャッシュします。
+    /// </summary>
+    private void CaptureNormalBounds()
+    {
+        double minW = MinWidth > 0 ? MinWidth : DesktopWindowPlacementHelper.MinWidth;
+        double minH = MinHeight > 0 ? MinHeight : DesktopWindowPlacementHelper.MinHeight;
+        double currentW = ClientSize.Width;
+        double currentH = ClientSize.Height;
+
+        if (DesktopWindowPlacementHelper.IsValidDimension(currentW, minW))
+        {
+            _lastNormalWidth = currentW;
+        }
+
+        if (DesktopWindowPlacementHelper.IsValidDimension(currentH, minH))
+        {
+            _lastNormalHeight = currentH;
+        }
+
+        _lastNormalX = Position.X;
+        _lastNormalY = Position.Y;
+    }
+
+    /// <summary>
+    /// [ScheduleWindowPlacementSave] 連続リサイズ／移動時の書き込み負荷を抑えるため 400ms デバウンスで保存を実行します。
+    /// </summary>
+    private void ScheduleWindowPlacementSave()
+    {
+        if (_windowPlacementSaveTimer is null)
+        {
+            _windowPlacementSaveTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(400),
+            };
+            _windowPlacementSaveTimer.Tick += (_, _) =>
+            {
+                _windowPlacementSaveTimer.Stop();
+                SaveCurrentWindowPlacement();
+            };
+        }
+
+        _windowPlacementSaveTimer.Stop();
+        _windowPlacementSaveTimer.Start();
+    }
+
+    /// <summary>
+    /// [SaveCurrentWindowPlacement] キャッシュ済みの通常寸法・位置および表示状態をローカル設定ファイルへ保存します。
+    /// </summary>
+    private void SaveCurrentWindowPlacement()
+    {
+        string state = _lastNonMinimizedState == WindowState.Maximized ? "Maximized" : "Normal";
+        var placement = new DesktopWindowPlacement(
+            _lastNormalWidth,
+            _lastNormalHeight,
+            _lastNormalX,
+            _lastNormalY,
+            state);
+        ResolveSettingsStore().SaveWindowPlacement(placement);
     }
 }
 

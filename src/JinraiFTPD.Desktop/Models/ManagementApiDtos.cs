@@ -45,6 +45,13 @@ public sealed record DesktopPasskeyOptionsResult(
     string? ErrorMessage);
 
 /// <summary>
+/// サーバーの初期セットアップ完了状態およびパスキー登録有無を表すレコードです。
+/// </summary>
+public sealed record DesktopBootstrapStatus(
+    bool IsInitialized,
+    bool HasPasskeys);
+
+/// <summary>
 /// 初期管理者ブートストラップ API の実行結果および TOTP 登録情報を表すレコードです。
 /// </summary>
 public sealed record DesktopBootstrapResult(

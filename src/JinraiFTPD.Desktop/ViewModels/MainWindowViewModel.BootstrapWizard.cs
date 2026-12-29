@@ -3,7 +3,7 @@
 // 機能概要   : 初回ブートストラップ・6 ステップ初期セットアップウィザードロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Security.Cryptography;
@@ -139,10 +139,11 @@ public sealed partial class MainWindowViewModel
     {
         try
         {
-            bool? initialized = await _apiClient.GetBootstrapStatusAsync(ct);
-            if (initialized == false)
+            DesktopBootstrapStatus? status = await _apiClient.GetBootstrapStatusInfoAsync(ct);
+            if (status?.IsInitialized == false)
             {
                 RecordConnectedServerHistory(ConnectedServerUrl);
+                ResetServerPasskeyLoginState();
                 IsServerConnected = true;
                 IsConnectionLost = false;
                 IsInitialized = false;
@@ -154,12 +155,17 @@ public sealed partial class MainWindowViewModel
                 OperationFeedback = "未初期化のため初回セットアップへ遷移しました。";
                 UpdateHealthPollingLoop();
             }
-            else if (initialized == true)
+            else if (status?.IsInitialized == true)
             {
                 RecordConnectedServerHistory(ConnectedServerUrl);
                 IsServerConnected = true;
                 IsConnectionLost = false;
                 IsInitialized = true;
+                IsMfaRequired = false;
+                HasPasskeys = false;
+                PendingMfaToken = null;
+                ServerHasPasskeys = status.HasPasskeys;
+                UpdatePasskeyAvailability();
                 RefreshNavigationItems();
                 ApplyHealthDisplay(true, true);
                 if (!IsAuthenticated)
@@ -170,6 +176,7 @@ public sealed partial class MainWindowViewModel
             }
             else
             {
+                ResetServerPasskeyLoginState();
                 IsServerConnected = false;
                 IsConnectionLost = false;
                 IsAuthenticated = false;
@@ -183,6 +190,7 @@ public sealed partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
+            ResetServerPasskeyLoginState();
             IsServerConnected = false;
             IsConnectionLost = false;
             IsAuthenticated = false;

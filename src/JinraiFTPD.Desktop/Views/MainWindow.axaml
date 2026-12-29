@@ -8,11 +8,19 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}"
         Icon="avares://JinraiFTPD.Desktop/Assets/app-icon.ico"
-        Width="1240"
-        Height="780">
+        Width="1280"
+        Height="820"
+        MinWidth="960"
+        MinHeight="640">
   <Window.Styles>
     <Style Selector="Button:disabled">
       <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="ListBox.compact-log-list ListBoxItem">
+      <Setter Property="Padding" Value="6,1" />
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
   </Window.Styles>
   <Grid>
@@ -117,7 +125,7 @@
     </Border>
 
     <!-- Main Content Area -->
-    <ScrollViewer x:Name="MainContentScrollViewer" Padding="20">
+    <ScrollViewer x:Name="MainContentScrollViewer" HorizontalScrollBarVisibility="Disabled" Padding="20,16,24,20">
       <StackPanel Spacing="12">
         <Border Background="#082F49"
                 BorderBrush="#38BDF8"
@@ -455,6 +463,30 @@
           <Border BorderBrush="#EF4444" BorderThickness="1" Background="#2A1215" CornerRadius="6" Padding="10" IsVisible="{Binding LoginNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <TextBlock Text="{Binding LoginNoticeMessage}" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" />
           </Border>
+          <StackPanel Spacing="6" IsVisible="{Binding ShowPasswordlessPasskeySection}">
+            <Border BorderBrush="#38BDF8" BorderThickness="1" Background="#0F172A" CornerRadius="6" Padding="12">
+              <StackPanel Spacing="6">
+                <TextBlock Text="パスキーでログイン(Windows Hello / セキュリティキー)" FontWeight="SemiBold" Foreground="#38BDF8" />
+                <TextBlock Text="ID・パスワードを入力せずに認証できます。必要に応じてユーザー名欄へ入力すると候補を絞り込めます。" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding PasswordlessPasskeyNoticeMessage}" FontSize="11.5" Foreground="#FBBF24" TextWrapping="Wrap" IsVisible="{Binding PasswordlessPasskeyNoticeMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Button x:Name="PasswordlessPasskeyLoginButton"
+                        Classes="accent"
+                        Content="{Binding PasswordlessPasskeyButtonText}"
+                        Command="{Binding LoginWithPasskeyCommand}"
+                        IsEnabled="{Binding CanStartPasswordlessPasskeyLogin}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Padding="14,9"
+                        FontSize="13.5"
+                        FontWeight="SemiBold" />
+              </StackPanel>
+            </Border>
+            <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="10" Margin="0,4,0,2">
+              <Border Grid.Column="0" Height="1" Background="#334155" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="または ID・パスワードでログイン" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" />
+              <Border Grid.Column="2" Height="1" Background="#334155" VerticalAlignment="Center" />
+            </Grid>
+          </StackPanel>
           <TextBox x:Name="LoginUsernameBox" Watermark="ユーザー名" Text="{Binding LoginUsername}" KeyDown="OnLoginInputKeyDown" />
           <TextBox x:Name="LoginPasswordBox" Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" KeyDown="OnLoginInputKeyDown" />
           <Button Content="ログイン" Command="{Binding LoginCommand}" />
@@ -559,18 +591,24 @@
           <!-- 上部ペイン: SYSTEM LOG -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
             <StackPanel Spacing="4">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                <Button Grid.Column="1" Content="過去ログ・全ログを確認 →" FontSize="11" Padding="10,3" Command="{Binding OpenSystemAccessLogsFromDashboardCommand}" />
-              </Grid>
-              <ListBox ItemsSource="{Binding DashboardLogDisplayItems}" SelectedItem="{Binding SelectedDashboardLogItem}" Height="180" Background="#0B1220">
+              <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="過去ログ・全ログを確認 →" FontSize="11" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding OpenSystemAccessLogsFromDashboardCommand}" />
+                <TextBlock Text="SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)" FontWeight="SemiBold" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </DockPanel>
+              <ListBox x:Name="DashboardSystemLogListBox"
+                       Classes="compact-log-list"
+                       ItemsSource="{Binding DashboardLogDisplayItems}"
+                       SelectedItem="{Binding SelectedDashboardLogItem}"
+                       Height="200"
+                       Background="#0B1220"
+                       ScrollViewer.HorizontalScrollBarVisibility="Auto">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardLogDisplayItem">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <TextBlock Text="{Binding LevelText}" Foreground="{Binding LevelBrush}" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
-                      <TextBlock Text="{Binding TimestampText}" Foreground="#94A3B8" FontFamily="Consolas" FontSize="12" />
-                      <TextBlock Text="{Binding CategoryText}" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" />
-                      <TextBlock Text="{Binding Message}" FontFamily="Consolas" FontSize="12" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding LevelText}" Foreground="{Binding LevelBrush}" FontFamily="Consolas" FontWeight="Bold" FontSize="12" LineHeight="17" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding TimestampText}" Foreground="#94A3B8" FontFamily="Consolas" FontSize="12" LineHeight="17" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding CategoryText}" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" LineHeight="17" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Message}" FontFamily="Consolas" FontSize="12" LineHeight="17" VerticalAlignment="Center" />
                     </StackPanel>
                   </DataTemplate>
                 </ListBox.ItemTemplate>

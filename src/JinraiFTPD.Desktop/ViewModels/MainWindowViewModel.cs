@@ -26,6 +26,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _isSyncingServerHistorySelection;
 
     /// <summary>
+    /// この ViewModel が使用するローカル設定ストアを取得します（未指定時は null）。
+    /// </summary>
+    public DesktopSettingsStore? SettingsStore => _settingsStore;
+
+    /// <summary>
     /// 管理 API クライアント生成ファクトリ（既定は <see cref="ManagementApiClient.Create"/>、単体テスト差し替え用）。
     /// </summary>
     public Func<string, bool, ManagementApiClient>? ApiClientFactory { get; set; }
@@ -515,6 +520,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ResetSettingsSubmenuState();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
+        _ = RefreshServerPasskeyStatusAsync();
         OperationFeedback = LoginNoticeMessage;
     }
 
@@ -713,6 +719,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsServerConnected = false;
         IsAuthenticated = false;
         IsInitialized = false;
+        ResetServerPasskeyLoginState();
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";
         ResetMaintenanceUiOnLogout();
@@ -831,6 +838,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 IsInitialized = true;
                 RefreshNavigationItems();
                 NavigateToScreenId("SCR-003");
+                _ = RefreshServerPasskeyStatusAsync();
                 LoginNoticeMessage = "サーバーへ再接続しました。ログインしてください。";
                 OperationFeedback = LoginNoticeMessage;
                 UpdateHealthPollingLoop();
@@ -894,6 +902,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         HasPasskeys = false;
         CanUseDesktopPasskey = false;
         PasskeyNoticeMessage = string.Empty;
+        ResetServerPasskeyLoginState();
         PendingMfaToken = null;
         CurrentUsername = "未ログイン";
         CurrentRole = "Guest";

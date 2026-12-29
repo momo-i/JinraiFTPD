@@ -3,7 +3,7 @@
 // 機能概要   : Desktop 管理アプリの接続先サーバー URL 履歴およびローカル設定を JSON 永続化するストアサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Text.Json;
@@ -16,9 +16,11 @@ namespace JinraiFTPD.Desktop.Services;
 /// </summary>
 /// <param name="ServerUrlHistory">接続成功順に保持される管理サーバー URL 履歴一覧。</param>
 /// <param name="LastConnectedServerUrl">最後に接続成功した管理サーバー URL。</param>
+/// <param name="WindowPlacement">最後に保存されたメインウィンドウのサイズ・位置・最大化状態（未保存時は null）。</param>
 public sealed record DesktopSettingsData(
     IReadOnlyList<string> ServerUrlHistory,
-    string? LastConnectedServerUrl = null);
+    string? LastConnectedServerUrl = null,
+    DesktopWindowPlacement? WindowPlacement = null);
 
 /// <summary>
 /// [DesktopSettingsStore] Desktop アプリの接続先サーバー URL 履歴の正規化・最大件数制限・重複先頭移動・個別削除・JSON 永続化を担うクラスです。
@@ -39,6 +41,7 @@ public sealed class DesktopSettingsStore
 
     private readonly string _filePath;
     private readonly IReadOnlyList<string> _serverConfigCandidatePaths;
+    private readonly object _sync = new();
 
     /// <summary>
     /// [DesktopSettingsStore] 指定された保存先ファイルパス（省略時は既定の LocalApplicationData 配下）でストアを初期化します。
@@ -175,6 +178,58 @@ public sealed class DesktopSettingsStore
     }
 
     /// <summary>
+    /// [LoadDataCore] <c>desktop-settings.json</c> 全体を読み込みます。未存在・破損・I/O 失敗時は null を返します。
+    /// </summary>
+    /// <returns>読み込みに成功した設定データ、失敗または未存在時は null。</returns>
+    private DesktopSettingsData? LoadDataCore()
+    {
+        try
+        {
+            if (!File.Exists(_filePath))
+            {
+                return null;
+            }
+
+            string json = File.ReadAllText(_filePath);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            return JsonSerializer.Deserialize<DesktopSettingsData>(json, JsonOpts);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// [SaveDataCore] 指定された設定データ全体を JSON ファイルへ安全に書き込みます。
+    /// </summary>
+    /// <param name="data">保存対象の設定データ。</param>
+    /// <returns>書き込み成功時は true、I/O 失敗時は false。</returns>
+    private bool SaveDataCore(DesktopSettingsData data)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(_filePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            string json = JsonSerializer.Serialize(data, JsonOpts);
+            File.WriteAllText(_filePath, json);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// [Load] <c>desktop-settings.json</c> から接続先サーバー URL 履歴を安全に読み込みます。
     /// </summary>
     /// <returns>正規化・重複排除・件数制限済みの履歴一覧。未存在や破損・例外発生時は空リスト。</returns>
@@ -183,30 +238,15 @@ public sealed class DesktopSettingsStore
     /// </remarks>
     public IReadOnlyList<string> Load()
     {
-        try
+        lock (_sync)
         {
-            if (!File.Exists(_filePath))
-            {
-                return [];
-            }
-
-            string json = File.ReadAllText(_filePath);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                return [];
-            }
-
-            DesktopSettingsData? data = JsonSerializer.Deserialize<DesktopSettingsData>(json, JsonOpts);
+            DesktopSettingsData? data = LoadDataCore();
             if (data?.ServerUrlHistory is null)
             {
                 return [];
             }
 
             return NormalizeHistoryList(data.ServerUrlHistory);
-        }
-        catch
-        {
-            return [];
         }
     }
 
@@ -216,30 +256,82 @@ public sealed class DesktopSettingsStore
     /// <param name="history">保存対象のサーバー URL 履歴一覧。</param>
     /// <returns>書き込みに成功した場合は <see langword="true"/>、I/O 例外等で失敗した場合は <see langword="false"/>。</returns>
     /// <remarks>
-    /// 注意点：親ディレクトリが存在しない場合は自動作成し、書き込みエラー時はアプリをクラッシュさせず false を返します。
+    /// 注意点：既存のウィンドウ配置情報（WindowPlacement）を保持したまま履歴のみを更新します。
     /// </remarks>
     public bool Save(IEnumerable<string> history)
     {
         ArgumentNullException.ThrowIfNull(history);
         IReadOnlyList<string> normalized = NormalizeHistoryList(history);
-        try
+        lock (_sync)
         {
-            string? dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
+            DesktopSettingsData? existing = LoadDataCore();
             var data = new DesktopSettingsData(
                 ServerUrlHistory: normalized,
-                LastConnectedServerUrl: normalized.Count > 0 ? normalized[0] : null);
-            string json = JsonSerializer.Serialize(data, JsonOpts);
-            File.WriteAllText(_filePath, json);
-            return true;
+                LastConnectedServerUrl: normalized.Count > 0 ? normalized[0] : null,
+                WindowPlacement: existing?.WindowPlacement);
+            return SaveDataCore(data);
         }
-        catch
+    }
+
+    /// <summary>
+    /// [LoadWindowPlacement] <c>desktop-settings.json</c> から保存済みウィンドウ配置を安全に読み込みます。
+    /// </summary>
+    /// <returns>有効な配置情報が存在する場合は <see cref="DesktopWindowPlacement"/>、未保存・破損・異常値の場合は null。</returns>
+    /// <remarks>
+    /// 注意点：JSON 破損や I/O 失敗時は例外を送出せず null を返します。WindowState は Normal / Maximized へ正規化されます。
+    /// </remarks>
+    public DesktopWindowPlacement? LoadWindowPlacement()
+    {
+        lock (_sync)
+        {
+            DesktopWindowPlacement? wp = LoadDataCore()?.WindowPlacement;
+            if (wp is null
+                || double.IsNaN(wp.Width) || double.IsInfinity(wp.Width) || wp.Width <= 0
+                || double.IsNaN(wp.Height) || double.IsInfinity(wp.Height) || wp.Height <= 0)
+            {
+                return null;
+            }
+
+            return wp with
+            {
+                WindowState = DesktopWindowPlacementHelper.NormalizeWindowStateForSave(wp.WindowState),
+            };
+        }
+    }
+
+    /// <summary>
+    /// [SaveWindowPlacement] 既存の接続先 URL 履歴を保持しつつ、ウィンドウサイズ・位置・最大化状態を保存します。
+    /// </summary>
+    /// <param name="placement">保存するウィンドウ配置情報。</param>
+    /// <returns>書き込みに成功した場合は true、無効値や I/O 例外で失敗した場合は false。</returns>
+    /// <remarks>
+    /// 注意点：Minimized 状態は Normal に正規化して保存します。例外は外部へ送出しません。
+    /// </remarks>
+    public bool SaveWindowPlacement(DesktopWindowPlacement placement)
+    {
+        ArgumentNullException.ThrowIfNull(placement);
+        if (double.IsNaN(placement.Width) || double.IsInfinity(placement.Width) || placement.Width <= 0
+            || double.IsNaN(placement.Height) || double.IsInfinity(placement.Height) || placement.Height <= 0)
         {
             return false;
+        }
+
+        var normalizedPlacement = placement with
+        {
+            WindowState = DesktopWindowPlacementHelper.NormalizeWindowStateForSave(placement.WindowState),
+        };
+
+        lock (_sync)
+        {
+            DesktopSettingsData? existing = LoadDataCore();
+            IReadOnlyList<string> history = existing?.ServerUrlHistory is not null
+                ? NormalizeHistoryList(existing.ServerUrlHistory)
+                : [];
+            var data = new DesktopSettingsData(
+                ServerUrlHistory: history,
+                LastConnectedServerUrl: existing?.LastConnectedServerUrl ?? (history.Count > 0 ? history[0] : null),
+                WindowPlacement: normalizedPlacement);
+            return SaveDataCore(data);
         }
     }
 

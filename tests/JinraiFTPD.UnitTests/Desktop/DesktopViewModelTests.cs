@@ -4667,6 +4667,316 @@ public sealed class DesktopViewModelTests
         vm.GroupEditScheduleErrorMessage.Should().Contain("火").And.Contain("09:00 〜 18:00");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_WIN_001_WindowPlacement_SaveRestoreClampAndCorruptJsonFallback] ウィンドウ配置の永続化・履歴保持・異常値/最小サイズ補正・マルチモニター画面外クランプ・破損 JSON 耐性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DESKTOP_WIN_001_WindowPlacement_SaveRestoreClampAndCorruptJsonFallback()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-win-placement-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cfgPath = Path.Combine(tempDir, "desktop-settings.json");
+
+        try
+        {
+            var store = new DesktopSettingsStore(cfgPath);
+
+            // 1) 未存在・破損 JSON は null にフォールバックし、既定サイズ 1280x820 を返すこと
+            store.LoadWindowPlacement().Should().BeNull();
+            File.WriteAllText(cfgPath, "{ broken json ::: ");
+            store.LoadWindowPlacement().Should().BeNull();
+
+            var primary1080p = new ScreenWorkingArea(0, 0, 1920, 1040, Scaling: 1.0, IsPrimary: true);
+            ResolvedWindowPlacement fallbackDefault = DesktopWindowPlacementHelper.ResolveRestoredPlacement(null, [primary1080p]);
+            fallbackDefault.Width.Should().Be(DesktopWindowPlacementHelper.DefaultWidth);
+            fallbackDefault.Height.Should().Be(DesktopWindowPlacementHelper.DefaultHeight);
+            fallbackDefault.X.Should().BeNull();
+            fallbackDefault.Y.Should().BeNull();
+            fallbackDefault.IsMaximized.Should().BeFalse();
+
+            // 2) URL 履歴とウィンドウ配置の相互保持ラウンドトリップ + Minimized の Normal 正規化
+            store.Save(["https://alpha.example.com:8443"]);
+            store.SaveWindowPlacement(new DesktopWindowPlacement(1400, 900, 120, 80, "Maximized")).Should().BeTrue();
+            store.Load().Should().Equal("https://alpha.example.com:8443");
+
+            DesktopWindowPlacement? loadedMax = store.LoadWindowPlacement();
+            loadedMax.Should().NotBeNull();
+            loadedMax!.Width.Should().Be(1400);
+            loadedMax.Height.Should().Be(900);
+            loadedMax.X.Should().Be(120);
+            loadedMax.Y.Should().Be(80);
+            loadedMax.WindowState.Should().Be("Maximized");
+
+            // 履歴保存後もウィンドウ配置が維持されること
+            store.Save(["https://beta.example.com:8443", "https://alpha.example.com:8443"]).Should().BeTrue();
+            store.LoadWindowPlacement().Should().Be(loadedMax);
+
+            // Minimized は保存時・復元時ともに Normal 扱いになること
+            DesktopWindowPlacementHelper.NormalizeWindowStateForSave("Minimized").Should().Be("Normal");
+            store.SaveWindowPlacement(new DesktopWindowPlacement(1300, 860, 100, 60, "Minimized")).Should().BeTrue();
+            DesktopWindowPlacement? loadedMin = store.LoadWindowPlacement();
+            loadedMin!.WindowState.Should().Be("Normal");
+            DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                new DesktopWindowPlacement(1300, 860, 100, 60, "Minimized"),
+                [primary1080p]).IsMaximized.Should().BeFalse();
+
+            // 3) 最小サイズ未満・異常値 (NaN / Infinity / 負数 / 極大) は既定値へフォールバックすること
+            store.SaveWindowPlacement(new DesktopWindowPlacement(double.NaN, 800, 0, 0, "Normal")).Should().BeFalse();
+            ResolvedWindowPlacement abnormal = DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                new DesktopWindowPlacement(400, 300, 50, 50, "Normal"),
+                [primary1080p]);
+            abnormal.Width.Should().Be(DesktopWindowPlacementHelper.DefaultWidth);
+            abnormal.Height.Should().Be(DesktopWindowPlacementHelper.DefaultHeight);
+
+            ResolvedWindowPlacement extreme = DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                new DesktopWindowPlacement(double.PositiveInfinity, 99999, 10, 10, "Normal"),
+                [primary1080p]);
+            extreme.Width.Should().Be(DesktopWindowPlacementHelper.DefaultWidth);
+            extreme.Height.Should().Be(DesktopWindowPlacementHelper.DefaultHeight);
+
+            // 4) マルチモニター切断時（画面外座標）および負方向画面外はプライマリ内へクランプされること
+            ResolvedWindowPlacement disconnectedRight = DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                new DesktopWindowPlacement(1280, 820, 2800, 400, "Normal"),
+                [primary1080p]);
+            disconnectedRight.X.Should().BeInRange(0, 1920 - 1280);
+            disconnectedRight.Y.Should().BeInRange(0, 1040 - 820);
+
+            ResolvedWindowPlacement disconnectedLeft = DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                new DesktopWindowPlacement(1280, 820, -3000, -500, "Normal"),
+                [primary1080p]);
+            disconnectedLeft.X.Should().Be(0);
+            disconnectedLeft.Y.Should().Be(0);
+
+            // 5) 小解像度・高 DPI スケーリングモニターでは作業領域内へサイズ・位置とも安全に収まること
+            var smallHidpi = new ScreenWorkingArea(0, 0, 1620, 990, Scaling: 1.5, IsPrimary: true); // 1080 x 660 DIP
+            ResolvedWindowPlacement scaled = DesktopWindowPlacementHelper.ResolveRestoredPlacement(
+                new DesktopWindowPlacement(1500, 900, 500, 400, "Normal"),
+                [smallHidpi]);
+            scaled.Width.Should().BeLessThanOrEqualTo(1080);
+            scaled.Height.Should().BeLessThanOrEqualTo(660);
+            scaled.X.Should().BeInRange(0, Math.Max(0, 1620 - (int)Math.Round(scaled.Width * 1.5)));
+            scaled.Y.Should().BeInRange(0, Math.Max(0, 990 - (int)Math.Round(scaled.Height * 1.5)));
+
+            // 6) 最大化状態は通常サイズ・位置を保ったまま IsMaximized = true で復元されること
+            ResolvedWindowPlacement maxRestored = DesktopWindowPlacementHelper.ResolveRestoredPlacement(loadedMax, [primary1080p]);
+            maxRestored.IsMaximized.Should().BeTrue();
+            maxRestored.Width.Should().Be(1400);
+            maxRestored.Height.Should().Be(900);
+            maxRestored.X.Should().Be(120);
+            maxRestored.Y.Should().Be(80);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_PASSKEY_001_InitialLoginScreen_ShowsPasskeyOnRegisteredServer_ResetsOnSwitchAndLogout] 接続直後のログイン初期画面でパスキー登録済みサーバーのみパスキーログイン UI を表示し、認証・ログアウト・サーバー切替・IP 接続・非対応環境を正しく制御することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_PASSKEY_001_InitialLoginScreen_ShowsPasskeyOnRegisteredServer_ResetsOnSwitchAndLogout()
+    {
+        bool serverAHasPasskeys = true;
+        int serverABootstrapCalls = 0;
+        int passkeyOptionsCalls = 0;
+        int passkeyVerifyCalls = 0;
+
+        HttpMessageHandler BuildHandler(bool isServerA) => new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/system/bootstrap-status")
+            {
+                if (isServerA)
+                {
+                    serverABootstrapCalls++;
+                }
+
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    isInitialized = true,
+                    hasPasskeys = isServerA && serverAHasPasskeys,
+                });
+            }
+
+            if (path == "/api/v1/auth/passkey/options" && req.Method == HttpMethod.Post)
+            {
+                passkeyOptionsCalls++;
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    challengeId = "pwdless-chg-1",
+                    options = new
+                    {
+                        challenge = "AQID",
+                        rpId = "localhost",
+                        userVerification = "preferred",
+                    },
+                });
+            }
+
+            if (path == "/api/v1/auth/passkey/verify" && req.Method == HttpMethod.Post)
+            {
+                passkeyVerifyCalls++;
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    accessToken = "pwdless-jwt-token",
+                    username = "passkey-admin",
+                    role = "SuperAdmin",
+                });
+            }
+
+            if (path == "/api/v1/auth/logout")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        bool webAuthnSupported = true;
+        ManagementApiClient CreateClientForUrl(string url, bool _)
+        {
+            bool isServerA = url.Contains("localhost", StringComparison.OrdinalIgnoreCase)
+                || url.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase);
+            return new ManagementApiClient(new HttpClient(BuildHandler(isServerA)) { BaseAddress = new Uri(url) });
+        }
+
+        var vm = new MainWindowViewModel(CreateClientForUrl("https://localhost:8443", true))
+        {
+            ConnectedServerUrl = "https://localhost:8443",
+            NewProfileUrl = "https://localhost:8443",
+            EnableBackgroundHealthPolling = false,
+            ApiClientFactory = CreateClientForUrl,
+            IsDesktopWebAuthnSupportedProvider = () => webAuthnSupported,
+            WebAuthnGetAssertionOverride = (_, _, _, _) =>
+            {
+                System.Text.Json.JsonElement payload = System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    id = "cred-1",
+                    rawId = "cred-1",
+                    type = "public-key",
+                    response = new
+                    {
+                        authenticatorData = "AA",
+                        clientDataJSON = "AA",
+                        signature = "AA",
+                        userHandle = "AA",
+                    },
+                });
+                return Task.FromResult(new WindowsWebAuthnResult(true, payload, null));
+            },
+        };
+
+        // 1) パスキー登録済みサーバー接続直後（ID/PASS 未入力）で初期画面からパスキー UI が表示・実行可能
+        await vm.CheckBootstrapAndNavigateAsync();
+        vm.ActiveScreenId.Should().Be("SCR-003");
+        vm.ServerHasPasskeys.Should().BeTrue();
+        vm.ShowPasswordlessPasskeySection.Should().BeTrue();
+        vm.CanUsePasswordlessPasskey.Should().BeTrue();
+        vm.CanStartPasswordlessPasskeyLogin.Should().BeTrue();
+        vm.PasswordlessPasskeyButtonText.Should().Be("パスキーでログイン");
+        vm.PasswordlessPasskeyNoticeMessage.Should().BeEmpty();
+
+        // 2) ID/パスワードを入力せずにパスキーログイン完了
+        vm.LoginUsername.Should().BeEmpty();
+        vm.LoginPassword.Should().BeEmpty();
+        await vm.LoginWithPasskeyCommand.ExecuteAsync(null);
+        passkeyOptionsCalls.Should().Be(1);
+        passkeyVerifyCalls.Should().Be(1);
+        vm.IsAuthenticated.Should().BeTrue();
+        vm.CurrentUsername.Should().Be("passkey-admin");
+        vm.ActiveScreenId.Should().Be("SCR-010");
+        vm.IsPasswordlessPasskeyBusy.Should().BeFalse();
+
+        // 3) ログアウト時に bootstrap-status を再取得してパスキー UI 表示を維持
+        int callsBeforeLogout = serverABootstrapCalls;
+        await vm.LogoutAsync();
+        vm.ActiveScreenId.Should().Be("SCR-003");
+        serverABootstrapCalls.Should().BeGreaterThan(callsBeforeLogout);
+        vm.ShowPasswordlessPasskeySection.Should().BeTrue();
+        vm.CanUsePasswordlessPasskey.Should().BeTrue();
+
+        // 4) サーバー側パスキーが 0 件へ変化後のログアウトでは非表示になること
+        vm.ApplyAuthenticatedSession("passkey-admin", "SuperAdmin");
+        serverAHasPasskeys = false;
+        await vm.LogoutAsync();
+        vm.ServerHasPasskeys.Should().BeFalse();
+        vm.ShowPasswordlessPasskeySection.Should().BeFalse();
+
+        // 5) IP アドレス直接接続（hasPasskeys = true）では領域表示・ボタン無効・案内メッセージ表示
+        serverAHasPasskeys = true;
+        vm.NewProfileUrl = "https://127.0.0.1:8443";
+        await vm.ValidateProfileUrlCommand.ExecuteAsync(null);
+        vm.ServerHasPasskeys.Should().BeTrue();
+        vm.ShowPasswordlessPasskeySection.Should().BeTrue();
+        vm.CanUsePasswordlessPasskey.Should().BeFalse();
+        vm.CanStartPasswordlessPasskeyLogin.Should().BeFalse();
+        vm.PasswordlessPasskeyNoticeMessage.Should().Contain("IP アドレス");
+
+        // 6) パスキー未登録の別サーバーへ切り替えると確実にリセット・非表示になること
+        vm.NewProfileUrl = "https://nopasskey.example.com:8443";
+        await vm.ValidateProfileUrlCommand.ExecuteAsync(null);
+        vm.ActiveScreenId.Should().Be("SCR-003");
+        vm.ServerHasPasskeys.Should().BeFalse();
+        vm.ShowPasswordlessPasskeySection.Should().BeFalse();
+        vm.CanUsePasswordlessPasskey.Should().BeFalse();
+        vm.PasswordlessPasskeyNoticeMessage.Should().BeEmpty();
+
+        // 7) 非対応 OS では hasPasskeys = true でも非表示
+        webAuthnSupported = false;
+        vm.NewProfileUrl = "https://localhost:8443";
+        await vm.ValidateProfileUrlCommand.ExecuteAsync(null);
+        vm.ServerHasPasskeys.Should().BeTrue();
+        vm.ShowPasswordlessPasskeySection.Should().BeFalse();
+        vm.CanUsePasswordlessPasskey.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_AXAML_001_MainWindowAxaml_ValidXmlCompactLogDefaultSizeAndPasskeyBindings] MainWindow.axaml の XML 整形式・CRLF・既定/最小ウィンドウサイズ・コンパクトログ行スタイル・初期パスキーログインバインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DESKTOP_AXAML_001_MainWindowAxaml_ValidXmlCompactLogDefaultSizeAndPasskeyBindings()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JinraiFTPD.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        string repoRoot = dir?.FullName ?? Directory.GetCurrentDirectory();
+        string axamlPath = Path.Combine(repoRoot, "src", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml");
+        byte[] raw = File.ReadAllBytes(axamlPath);
+
+        raw.Should().NotBeEmpty();
+        raw.Take(3).ToArray().Should().NotEqual(new byte[] { 0xEF, 0xBB, 0xBF });
+        string withoutCrlf = System.Text.Encoding.UTF8.GetString(raw).Replace("\r\n", string.Empty, StringComparison.Ordinal);
+        withoutCrlf.Should().NotContain("\n").And.NotContain("\r");
+
+        string axaml = System.Text.Encoding.UTF8.GetString(raw);
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+
+        axaml.Should().Contain("Width=\"1280\"");
+        axaml.Should().Contain("Height=\"820\"");
+        axaml.Should().Contain("MinWidth=\"960\"");
+        axaml.Should().Contain("MinHeight=\"640\"");
+
+        axaml.Should().Contain("ListBox.compact-log-list ListBoxItem");
+        axaml.Should().Contain("x:Name=\"DashboardSystemLogListBox\"");
+        axaml.Should().Contain("Classes=\"compact-log-list\"");
+        axaml.Should().Contain("DockPanel.Dock=\"Right\" Content=\"過去ログ・全ログを確認 →\"");
+
+        axaml.Should().Contain("x:Name=\"PasswordlessPasskeyLoginButton\"");
+        axaml.Should().Contain("ShowPasswordlessPasskeySection");
+        axaml.Should().Contain("LoginWithPasskeyCommand");
+        axaml.Should().Contain("CanStartPasswordlessPasskeyLogin");
+        axaml.Should().Contain("PasswordlessPasskeyButtonText");
+        axaml.Should().Contain("PasswordlessPasskeyNoticeMessage");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API (REST/WebSocket) 共通 HTTP 通信基盤および認証・セッション・パスキー通信
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -619,18 +619,29 @@ public sealed partial class ManagementApiClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// [GetBootstrapStatusAsync] サーバーの初期セットアップ（ブートストラップ）完了状態を取得します。
+    /// [GetBootstrapStatusInfoAsync] サーバーの初期セットアップ完了状態およびパスキー登録有無を取得します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
-    /// <returns>初期化済みの場合は true、未初期化の場合は false、取得失敗時は null。</returns>
-    public async Task<bool?> GetBootstrapStatusAsync(CancellationToken ct = default)
+    /// <returns>初期化状態・パスキー登録有無を含むステータス情報。応答が空の場合は null。</returns>
+    public async Task<DesktopBootstrapStatus?> GetBootstrapStatusInfoAsync(CancellationToken ct = default)
     {
         BootstrapStatusPayload? payload = await SendJsonOrThrowAsync<BootstrapStatusPayload>(
             HttpMethod.Get,
             "/api/v1/system/bootstrap-status",
             notifyUnauthorized: false,
             ct);
-        return payload?.IsInitialized;
+        return payload is null ? null : new DesktopBootstrapStatus(payload.IsInitialized, payload.HasPasskeys);
+    }
+
+    /// <summary>
+    /// [GetBootstrapStatusAsync] サーバーの初期セットアップ（ブートストラップ）完了状態を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>初期化済みの場合は true、未初期化の場合は false、取得失敗時は null。</returns>
+    public async Task<bool?> GetBootstrapStatusAsync(CancellationToken ct = default)
+    {
+        DesktopBootstrapStatus? status = await GetBootstrapStatusInfoAsync(ct);
+        return status?.IsInitialized;
     }
 
     /// <summary>
@@ -855,6 +866,60 @@ public sealed partial class ManagementApiClient(HttpClient httpClient)
         if (payload is null)
         {
             return new AuthSessionResult(false, false, null, null, null, null, LastErrorMessage ?? "Empty response.");
+        }
+
+        SetBearerToken(payload.AccessToken);
+        return new AuthSessionResult(true, false, null, payload.AccessToken, payload.Username, payload.Role, null);
+    }
+
+    /// <summary>
+    /// [BeginPasswordlessPasskeyLoginAsync] ID/パスワード不要の Discoverable Credential パスキーログイン用オプションを取得します。
+    /// </summary>
+    /// <param name="username">任意の管理者ユーザー名（空または null の場合は全登録資格情報から選択）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>チャレンジ ID と W3C RequestOptions JSON を含む取得結果。</returns>
+    public async Task<DesktopPasskeyOptionsResult> BeginPasswordlessPasskeyLoginAsync(
+        string? username = null,
+        CancellationToken ct = default)
+    {
+        object body = string.IsNullOrWhiteSpace(username)
+            ? new { }
+            : new { username = username.Trim() };
+        PasskeyOptionsPayload? payload = await SendJsonAsync<PasskeyOptionsPayload>(
+            HttpMethod.Post,
+            "/api/v1/auth/passkey/options",
+            body,
+            notifyUnauthorized: false,
+            ct: ct);
+        if (payload is null)
+        {
+            return new DesktopPasskeyOptionsResult(false, null, null, LastErrorMessage ?? "パスキー認証オプションの応答が空です。");
+        }
+
+        return new DesktopPasskeyOptionsResult(true, payload.ChallengeId, payload.Options, null);
+    }
+
+    /// <summary>
+    /// [CompletePasswordlessPasskeyLoginAsync] パスワードレスパスキー認証の Assertion 応答を検証し、Bearer アクセストークンを確立します。
+    /// </summary>
+    /// <param name="challengeId">チャレンジ識別子。</param>
+    /// <param name="assertionResponse">WebAuthn Assertion JSON ペイロード。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>認証結果セッション情報。</returns>
+    public async Task<AuthSessionResult> CompletePasswordlessPasskeyLoginAsync(
+        string challengeId,
+        JsonElement assertionResponse,
+        CancellationToken ct = default)
+    {
+        TokenApiPayload? payload = await SendJsonAsync<TokenApiPayload>(
+            HttpMethod.Post,
+            "/api/v1/auth/passkey/verify",
+            new { challengeId, assertionResponse },
+            notifyUnauthorized: false,
+            ct: ct);
+        if (payload is null)
+        {
+            return new AuthSessionResult(false, false, null, null, null, null, LastErrorMessage ?? "パスキー認証に失敗しました。");
         }
 
         SetBearerToken(payload.AccessToken);

@@ -3,7 +3,7 @@
 // 機能概要   : 接続先サーバー履歴・ログイン/MFA・ログアウト・パスキー資格情報管理ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-21
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -64,17 +64,56 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty]
     private string? _pendingMfaToken;
 
+    /// <summary>
+    /// 現在の環境で Desktop ネイティブ WebAuthn (Windows Hello 等) が利用可能か判定するデリゲート（テスト差し替え可）。
+    /// </summary>
+    public Func<bool> IsDesktopWebAuthnSupportedProvider { get; set; } = () => WindowsWebAuthnService.IsSupported;
+
+    /// <summary>
+    /// WebAuthn Assertion 実行デリゲート（単体テスト差し替え用、null 時は <see cref="WindowsWebAuthnService.GetAssertionAsync"/>）。
+    /// </summary>
+    public Func<IntPtr, System.Text.Json.JsonElement, string, CancellationToken, Task<WindowsWebAuthnResult>>? WebAuthnGetAssertionOverride { get; set; }
+
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPasswordlessPasskeySection))]
     private bool _isMfaRequired;
 
     [ObservableProperty]
     private bool _hasPasskeys;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPasswordlessPasskeySection))]
+    private bool _serverHasPasskeys;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartPasswordlessPasskeyLogin))]
+    private bool _canUsePasswordlessPasskey;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartPasswordlessPasskeyLogin))]
+    [NotifyPropertyChangedFor(nameof(PasswordlessPasskeyButtonText))]
+    private bool _isPasswordlessPasskeyBusy;
+
+    [ObservableProperty]
+    private string _passwordlessPasskeyNoticeMessage = string.Empty;
+
+    [ObservableProperty]
     private bool _canUseDesktopPasskey;
 
     [ObservableProperty]
     private string _passkeyNoticeMessage = string.Empty;
+
+    /// <summary>ログイン初期画面でパスキーログイン領域を表示するかどうかを取得します。</summary>
+    public bool ShowPasswordlessPasskeySection =>
+        ServerHasPasskeys && !IsMfaRequired && IsDesktopWebAuthnSupportedProvider();
+
+    /// <summary>ログイン初期画面の「パスキーでログイン」ボタンが実行可能かどうかを取得します。</summary>
+    public bool CanStartPasswordlessPasskeyLogin =>
+        CanUsePasswordlessPasskey && !IsPasswordlessPasskeyBusy;
+
+    /// <summary>ログイン初期画面のパスキーログインボタンに表示するラベル文字列を取得します。</summary>
+    public string PasswordlessPasskeyButtonText =>
+        IsPasswordlessPasskeyBusy ? "認証中..." : "パスキーでログイン";
 
     [ObservableProperty]
     private string _loginNoticeMessage = string.Empty;
@@ -127,6 +166,7 @@ public sealed partial class MainWindowViewModel
         UpdateDashboardPollingLoop();
         RefreshNavigationItems();
         NavigateToScreenId("SCR-003");
+        await RefreshServerPasskeyStatusAsync();
         OperationFeedback = "ログアウトしました。";
     }
 
@@ -201,6 +241,12 @@ public sealed partial class MainWindowViewModel
 
         NewProfileUrl = normalizedUrl;
         ConnectedServerUrl = normalizedUrl;
+        IsMfaRequired = false;
+        HasPasskeys = false;
+        CanUseDesktopPasskey = false;
+        PendingMfaToken = null;
+        PasskeyNoticeMessage = string.Empty;
+        ResetServerPasskeyLoginState();
         _apiClient = (ApiClientFactory ?? ManagementApiClient.Create)(ConnectedServerUrl, AllowSelfSignedSsl);
         ConfigureApiClientCallbacks();
         ProfileValidationMessage = $"Connected endpoint set to {ConnectedServerUrl}";
@@ -460,7 +506,7 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        if (!WindowsWebAuthnService.IsSupported)
+        if (!IsDesktopWebAuthnSupportedProvider())
         {
             UpdatePasskeyAvailability();
             OperationFeedback = "現在の環境では Windows ネイティブ パスキー API を利用できません。";
@@ -475,7 +521,9 @@ public sealed partial class MainWindowViewModel
         }
 
         IntPtr hwnd = GetWindowHandle?.Invoke() ?? IntPtr.Zero;
-        WindowsWebAuthnResult authRes = await WindowsWebAuthnService.GetAssertionAsync(hwnd, optRes.Options.Value, origin, ct);
+        Func<IntPtr, System.Text.Json.JsonElement, string, CancellationToken, Task<WindowsWebAuthnResult>> getAssertion =
+            WebAuthnGetAssertionOverride ?? WindowsWebAuthnService.GetAssertionAsync;
+        WindowsWebAuthnResult authRes = await getAssertion(hwnd, optRes.Options.Value, origin, ct);
         if (!authRes.Success || !authRes.Payload.HasValue)
         {
             OperationFeedback = authRes.ErrorMessage ?? "パスキー認証に失敗しました。";
@@ -666,29 +714,155 @@ public sealed partial class MainWindowViewModel
     });
 
     /// <summary>
-    /// [UpdatePasskeyAvailability] 接続先 URL と OS 環境に基づいて Desktop パスキー利用可否・案内メッセージを更新します。
+    /// [LoginWithPasskeyAsync] ログイン初期画面から ID/パスワード入力なしでパスキー認証（Discoverable Credential）を実行します。
     /// </summary>
-    private void UpdatePasskeyAvailability()
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：ユーザー名が入力済みの場合はヒントとして送信し、未入力時は全登録資格情報から選択します。
+    /// </remarks>
+    [RelayCommand]
+    public Task LoginWithPasskeyAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
-        if (!WindowsWebAuthnService.IsSupported)
+        LoginNoticeMessage = string.Empty;
+        IsMfaRequired = false;
+        PendingMfaToken = null;
+        HasPasskeys = false;
+
+        if (!IsDesktopWebAuthnSupportedProvider())
         {
-            CanManageDesktopPasskey = false;
-            CanUseDesktopPasskey = false;
-            PasskeyNoticeMessage = "Windows 10/11 以外の環境ではネイティブパスキーを利用できません。TOTP または Web 管理 UI をご利用ください。";
+            UpdatePasskeyAvailability();
+            LoginNoticeMessage = "現在の環境では Windows ネイティブパスキーを利用できません。ID・パスワードでログインしてください。";
+            OperationFeedback = LoginNoticeMessage;
             return;
         }
 
         if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || string.IsNullOrEmpty(origin) || isIpHost)
         {
+            UpdatePasskeyAvailability();
+            LoginNoticeMessage = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます。ID・パスワードでログインしてください。";
+            OperationFeedback = LoginNoticeMessage;
+            return;
+        }
+
+        IsPasswordlessPasskeyBusy = true;
+        try
+        {
+            string? usernameHint = string.IsNullOrWhiteSpace(LoginUsername) ? null : LoginUsername.Trim();
+            DesktopPasskeyOptionsResult optRes = await _apiClient.BeginPasswordlessPasskeyLoginAsync(usernameHint, ct);
+            if (!optRes.Success || optRes.ChallengeId is null || !optRes.Options.HasValue)
+            {
+                LoginNoticeMessage = optRes.ErrorMessage ?? "パスキー認証オプションの取得に失敗しました。";
+                OperationFeedback = LoginNoticeMessage;
+                return;
+            }
+
+            IntPtr hwnd = GetWindowHandle?.Invoke() ?? IntPtr.Zero;
+            Func<IntPtr, System.Text.Json.JsonElement, string, CancellationToken, Task<WindowsWebAuthnResult>> getAssertion =
+                WebAuthnGetAssertionOverride ?? WindowsWebAuthnService.GetAssertionAsync;
+            WindowsWebAuthnResult authRes = await getAssertion(hwnd, optRes.Options.Value, origin, ct);
+            if (!authRes.Success || !authRes.Payload.HasValue)
+            {
+                LoginNoticeMessage = authRes.ErrorMessage ?? "パスキー認証に失敗しました。再度お試しいただくか、ID・パスワードでログインしてください。";
+                OperationFeedback = LoginNoticeMessage;
+                return;
+            }
+
+            AuthSessionResult verifyRes = await _apiClient.CompletePasswordlessPasskeyLoginAsync(
+                optRes.ChallengeId,
+                authRes.Payload.Value,
+                ct);
+            if (verifyRes.Success)
+            {
+                LoginPassword = string.Empty;
+                LoginTotpCode = string.Empty;
+                HasPasskeys = false;
+                CanUseDesktopPasskey = false;
+                PasskeyNoticeMessage = string.Empty;
+                ApplyAuthenticatedSession(verifyRes.Username ?? LoginUsername, verifyRes.Role ?? "Auditor");
+                OperationFeedback = "パスキーでログインしました。";
+            }
+            else
+            {
+                LoginNoticeMessage = verifyRes.ErrorMessage ?? "パスキー認証に失敗しました。再度お試しいただくか、ID・パスワードでログインしてください。";
+                OperationFeedback = LoginNoticeMessage;
+            }
+        }
+        finally
+        {
+            IsPasswordlessPasskeyBusy = false;
+        }
+    });
+
+    /// <summary>
+    /// [ResetServerPasskeyLoginState] 接続先変更・切断時にログイン初期画面のパスキー表示状態をリセットします。
+    /// </summary>
+    private void ResetServerPasskeyLoginState()
+    {
+        ServerHasPasskeys = false;
+        CanUsePasswordlessPasskey = false;
+        IsPasswordlessPasskeyBusy = false;
+        PasswordlessPasskeyNoticeMessage = string.Empty;
+        OnPropertyChanged(nameof(ShowPasswordlessPasskeySection));
+    }
+
+    /// <summary>
+    /// [RefreshServerPasskeyStatusAsync] bootstrap-status API からサーバー側のパスキー登録有無を再取得し、ログイン初期画面の表示状態を更新します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>非同期処理を表すタスク。</returns>
+    /// <remarks>
+    /// 注意点：一時的な通信失敗や 404 等では例外を外へ送出せず、安全に非表示または既存状態を維持します。
+    /// </remarks>
+    public async Task RefreshServerPasskeyStatusAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            DesktopBootstrapStatus? status = await _apiClient.GetBootstrapStatusInfoAsync(ct);
+            ServerHasPasskeys = status?.HasPasskeys == true;
+        }
+        catch
+        {
+            ServerHasPasskeys = false;
+        }
+
+        UpdatePasskeyAvailability();
+    }
+
+    /// <summary>
+    /// [UpdatePasskeyAvailability] 接続先 URL と OS 環境に基づいて Desktop パスキー利用可否・案内メッセージを更新します。
+    /// </summary>
+    private void UpdatePasskeyAvailability()
+    {
+        if (!IsDesktopWebAuthnSupportedProvider())
+        {
             CanManageDesktopPasskey = false;
             CanUseDesktopPasskey = false;
-            PasskeyNoticeMessage = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます。IP アドレス直接接続では利用できません。";
+            CanUsePasswordlessPasskey = false;
+            PasskeyNoticeMessage = "Windows 10/11 以外の環境ではネイティブパスキーを利用できません。TOTP または Web 管理 UI をご利用ください。";
+            PasswordlessPasskeyNoticeMessage = string.Empty;
+            OnPropertyChanged(nameof(ShowPasswordlessPasskeySection));
+            return;
+        }
+
+        if (!WindowsWebAuthnService.TryResolveOrigin(ConnectedServerUrl, out string origin, out bool isIpHost) || string.IsNullOrEmpty(origin) || isIpHost)
+        {
+            const string ipMsg = "パスキーは https://localhost:8443/ またはドメイン名で接続時に利用できます。IP アドレス直接接続では利用できません。";
+            CanManageDesktopPasskey = false;
+            CanUseDesktopPasskey = false;
+            CanUsePasswordlessPasskey = false;
+            PasskeyNoticeMessage = ipMsg;
+            PasswordlessPasskeyNoticeMessage = ServerHasPasskeys ? ipMsg : string.Empty;
+            OnPropertyChanged(nameof(ShowPasswordlessPasskeySection));
             return;
         }
 
         CanManageDesktopPasskey = true;
         CanUseDesktopPasskey = HasPasskeys;
+        CanUsePasswordlessPasskey = ServerHasPasskeys;
         PasskeyNoticeMessage = string.Empty;
+        PasswordlessPasskeyNoticeMessage = string.Empty;
+        OnPropertyChanged(nameof(ShowPasswordlessPasskeySection));
     }
 
 
