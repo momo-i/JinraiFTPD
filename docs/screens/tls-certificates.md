@@ -2,6 +2,8 @@
 
 FTPS データ通信および管理 API (HTTPS) を保護する TLS 証明書の管理と、ACME (Let's Encrypt 等) による自動更新手順を説明します。
 
+![TLS証明書管理画面](../assets/screenshots/certificates.png)
+
 ## 利用できる証明書方式
 
 - **自己署名証明書**: 検証環境や閉域網での迅速な立ち上げに利用できます。管理画面から新規発行できます。

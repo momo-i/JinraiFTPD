@@ -46,6 +46,8 @@ sudo journalctl -u jinraiftpd -n 50 --no-pager
    - **Step 6**: 設定内容の確認と初期セットアップの完了
 3. セットアップ完了後は、作成した管理者アカウントでログインします。
 
+![管理者ログイン画面 (パスキー対応)](assets/screenshots/login.png)
+
 !!! tip "セキュリティの推奨事項"
     初期セットアップ完了後は、できるだけ早く [管理者・セキュリティ](screens/admin-and-security.md) で MFA (TOTP) または Passkey を有効化してください。
 

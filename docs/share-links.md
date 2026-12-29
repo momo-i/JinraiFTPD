@@ -106,3 +106,7 @@ Web UI / Desktop UI の **サーバー設定 → 11. セキュア共有リンク
    - ドラッグ & ドロップ領域へファイルをドロップするか、ファイル選択ボタンから 1 件選択します。
    - 制限サイズ内であることを確認してアップロードを実行すると、進捗バーで送信状況を確認できます。
 
+![公開共有ページ (ダウンロード共有)](assets/screenshots/share-public-download.png)
+
+![公開共有ページ (アップロード共有)](assets/screenshots/share-public-upload.png)
+

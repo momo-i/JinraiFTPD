@@ -2,6 +2,8 @@
 
 ダッシュボード画面では、JinraiFTPD サーバーの稼働状態、通信量、接続中セッション、およびメンテナンス状態を一元的に確認できます。
 
+![ダッシュボード画面 (SYSTEM LOG・トラフィックグラフ・SERVER BROWSER・PQC バッジ)](../assets/screenshots/dashboard.png)
+
 ## 主な表示項目
 
 | 項目 | 内容 |
