@@ -3,6 +3,12 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.6.2] - 2026-12-29
+
+### ドキュメント・マニュアル改善
+- Web UI 全画面および外部向け共有リンク画面（`share.html`）のスクリーンショットを自動撮影するスクリプト（`scripts/capture-manual-screenshots.py`）を追加し、MkDocs マニュアル（オンライン／オフライン両対応）へ各画面のスクリーンショットを反映
+- `README.md`（日本語版）および `README_en.md`（英語版）のシステムアーキテクチャ図を v1.6 系（SFTP・耐量子ハイブリッド鍵交換・モジュール基盤・クラスタ同期・セキュア共有リンク対応）の日英専用画像へ更新
+
 ## [1.6.1] - 2026-12-29
 
 ### 追加・改善（ログ管理 & 監査・ログ閲覧）
@@ -233,6 +239,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.6.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.5...v1.6.0
 [1.5.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.5.4...v1.5.5

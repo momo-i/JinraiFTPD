@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "jinraiftpd-engine"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "bytes",
  "hyper-util",
