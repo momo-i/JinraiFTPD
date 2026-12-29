@@ -8,6 +8,7 @@
 
 const HC_MAX_CSV_BYTES = 512 * 1024;
 const HC_MAX_ENTRIES = 500;
+const HC_MAX_RANGE_DAYS = 90;
 const HC_MIN_YEAR = 1980;
 const HC_MAX_YEAR = 2099;
 const HC_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -115,9 +116,11 @@ function hcUpdateControlStates() {
     'btn-hc-upload-csv',
     'btn-hc-fetch-cao',
     'hc-custom-date',
+    'hc-custom-end-date',
     'hc-custom-name',
     'btn-hc-add-custom',
     'hc-excluded-date',
+    'hc-excluded-end-date',
     'hc-excluded-note',
     'btn-hc-add-excluded',
     'btn-hc-save-custom',
@@ -274,10 +277,121 @@ function hcRenderCustomList() {
       if (!hcIsSuperAdmin() || hcBusy) return;
       hcCustomHolidays.splice(idx, 1);
       hcRenderCustomList();
+      hcUpdateCountsSummary();
     });
     row.appendChild(delBtn);
     wrap.appendChild(row);
   });
+}
+
+/**
+ * [hcUpdateCountsSummary] カスタム休日・祝日除外日の件数サマリー表示を更新します。
+ * @returns {void} なし
+ */
+function hcUpdateCountsSummary() {
+  const countsEl = document.getElementById('hc-summary-counts');
+  if (countsEl) {
+    countsEl.textContent = `カスタム休日: ${hcCustomHolidays.length} 件 / 祝日除外日: ${hcExcludedDates.length} 件`;
+  }
+}
+
+/**
+ * [hcFormatIsoDate] Date オブジェクトをローカル基準の YYYY-MM-DD 文字列へ整形します。
+ * @param {Date} dt - 日付オブジェクト
+ * @returns {string} YYYY-MM-DD 形式文字列
+ */
+function hcFormatIsoDate(dt) {
+  const y = String(dt.getFullYear()).padStart(4, '0');
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * [hcGetLocalTodayIso] ローカルタイムゾーンにおける当日の YYYY-MM-DD 文字列を返します。
+ * @returns {string} 当日日付文字列
+ */
+function hcGetLocalTodayIso() {
+  return hcFormatIsoDate(new Date());
+}
+
+/**
+ * [hcParseIsoDate] YYYY-MM-DD 形式の文字列を実在日付として厳密解析します。
+ * @param {string} raw - 入力文字列
+ * @returns {Date|null} 有効な場合はローカル午前 0 時の Date、不正時は null
+ */
+function hcParseIsoDate(raw) {
+  const s = String(raw || '').trim();
+  if (!HC_DATE_RE.test(s)) return null;
+  const parts = s.split('-').map(Number);
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (Number.isNaN(dt.getTime())) return null;
+  if (dt.getFullYear() !== parts[0] || dt.getMonth() !== parts[1] - 1 || dt.getDate() !== parts[2]) {
+    return null;
+  }
+  return dt;
+}
+
+/**
+ * [hcApplyMinDateAttributes] 新規追加用の日付入力欄へ当日を min 属性として動的に設定します。
+ * @returns {void} なし
+ */
+function hcApplyMinDateAttributes() {
+  const todayIso = hcGetLocalTodayIso();
+  ['hc-custom-date', 'hc-custom-end-date', 'hc-excluded-date', 'hc-excluded-end-date'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.min = todayIso;
+  });
+}
+
+/**
+ * [hcExpandDateRange] 開始日・終了日 (任意) を検証し、対象期間の日付配列 (両端含む) へ展開します。
+ * @param {string} startRaw - 開始日文字列 (YYYY-MM-DD)
+ * @param {string} endRaw - 終了日文字列 (任意・YYYY-MM-DD)
+ * @returns {{dates: string[], error: string}} 展開結果またはエラーメッセージ
+ */
+function hcExpandDateRange(startRaw, endRaw) {
+  const startStr = String(startRaw || '').trim();
+  const endStr = String(endRaw || '').trim();
+  if (!startStr) {
+    return { dates: [], error: '開始日を指定してください。' };
+  }
+  const startDt = hcParseIsoDate(startStr);
+  if (!startDt) {
+    return { dates: [], error: '開始日は YYYY-MM-DD 形式で指定してください。' };
+  }
+
+  let endDt = startDt;
+  if (endStr) {
+    const parsedEnd = hcParseIsoDate(endStr);
+    if (!parsedEnd) {
+      return { dates: [], error: '終了日は YYYY-MM-DD 形式で指定してください。' };
+    }
+    endDt = parsedEnd;
+  }
+
+  if (endDt < startDt) {
+    return { dates: [], error: '終了日は開始日以降の日付を指定してください。' };
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (startDt < today || endDt < today) {
+    return { dates: [], error: '過去の日付は新規追加できません。当日以降の日付を指定してください。' };
+  }
+
+  const diffDays = Math.round((endDt.getTime() - startDt.getTime()) / 86400000) + 1;
+  if (diffDays > HC_MAX_RANGE_DAYS) {
+    return { dates: [], error: `1 回の範囲指定は最大 ${HC_MAX_RANGE_DAYS} 日間までです。` };
+  }
+
+  const dates = [];
+  const cur = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+  while (cur <= endDt) {
+    dates.push(hcFormatIsoDate(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return { dates, error: '' };
 }
 
 /**
@@ -304,6 +418,7 @@ function hcRenderExcludedList() {
       if (!hcIsSuperAdmin() || hcBusy) return;
       hcExcludedDates.splice(idx, 1);
       hcRenderExcludedList();
+      hcUpdateCountsSummary();
     });
     row.appendChild(delBtn);
     wrap.appendChild(row);
@@ -407,6 +522,7 @@ async function loadHolidayCalendarPreview(yearOverride) {
  * @returns {Promise<void>} 完了時に解決する Promise
  */
 async function loadHolidayCalendarSection() {
+  hcApplyMinDateAttributes();
   hcSetClearConfirmVisible(false);
   hcUpdateControlStates();
   const r = await api('/api/v1/settings/holiday-calendar');
@@ -534,67 +650,93 @@ async function hcConfirmClearCsv() {
 }
 
 /**
- * [hcAddCustomHoliday] カスタム休日エントリを入力検証のうえローカル一覧へ追加します。
+ * [hcAddCustomHoliday] カスタム休日エントリを範囲指定・過去日付・重複検証のうえローカル一覧へ追加します。
  * @returns {void} なし
  */
 function hcAddCustomHoliday() {
   if (!hcIsSuperAdmin() || hcBusy) return;
   const dateEl = document.getElementById('hc-custom-date');
+  const endDateEl = document.getElementById('hc-custom-end-date');
   const nameEl = document.getElementById('hc-custom-name');
-  const date = dateEl ? dateEl.value.trim() : '';
-  const name = nameEl ? nameEl.value.trim() : '';
-  if (!HC_DATE_RE.test(date)) {
-    hcShowMessage('カスタム休日の日付を選択してください。', true);
+  const range = hcExpandDateRange(dateEl ? dateEl.value : '', endDateEl ? endDateEl.value : '');
+  if (range.error) {
+    hcShowMessage(range.error, true);
     return;
   }
+  const name = nameEl ? nameEl.value.trim() : '';
   if (!name) {
     hcShowMessage('カスタム休日の名称を入力してください。', true);
     return;
   }
-  if (hcCustomHolidays.length >= HC_MAX_ENTRIES) {
+
+  const existingSet = new Set(hcCustomHolidays.map(x => x.date));
+  const newDates = range.dates.filter(d => !existingSet.has(d));
+  const skippedCount = range.dates.length - newDates.length;
+  if (newDates.length === 0) {
+    hcShowMessage('指定した日付はすべて既にカスタム休日へ登録されています。', true);
+    return;
+  }
+  if (hcCustomHolidays.length + newDates.length > HC_MAX_ENTRIES) {
     hcShowMessage(`カスタム休日は最大 ${HC_MAX_ENTRIES} 件まで登録できます。`, true);
     return;
   }
-  if (hcCustomHolidays.some(x => x.date === date)) {
-    hcShowMessage(`日付 ${date} は既にカスタム休日へ登録されています。`, true);
-    return;
-  }
+
   hcClearMessages();
-  hcCustomHolidays.push({ date, name });
+  newDates.forEach(date => hcCustomHolidays.push({ date, name }));
   hcCustomHolidays.sort((a, b) => a.date.localeCompare(b.date));
   if (dateEl) dateEl.value = '';
+  if (endDateEl) endDateEl.value = '';
   if (nameEl) nameEl.value = '';
   hcRenderCustomList();
+  hcUpdateCountsSummary();
+  if (skippedCount > 0) {
+    hcShowMessage(`${newDates.length} 件を追加しました。重複する ${skippedCount} 件はスキップしました。`, false);
+  } else if (newDates.length > 1) {
+    hcShowMessage(`${newDates.length} 件を追加しました。`, false);
+  }
 }
 
 /**
- * [hcAddExcludedDate] 祝日除外日エントリを入力検証のうえローカル一覧へ追加します。
+ * [hcAddExcludedDate] 祝日除外日エントリを範囲指定・過去日付・重複検証のうえローカル一覧へ追加します。
  * @returns {void} なし
  */
 function hcAddExcludedDate() {
   if (!hcIsSuperAdmin() || hcBusy) return;
   const dateEl = document.getElementById('hc-excluded-date');
+  const endDateEl = document.getElementById('hc-excluded-end-date');
   const noteEl = document.getElementById('hc-excluded-note');
-  const date = dateEl ? dateEl.value.trim() : '';
-  const note = noteEl ? noteEl.value.trim() : '';
-  if (!HC_DATE_RE.test(date)) {
-    hcShowMessage('祝日除外日の日付を選択してください。', true);
+  const range = hcExpandDateRange(dateEl ? dateEl.value : '', endDateEl ? endDateEl.value : '');
+  if (range.error) {
+    hcShowMessage(range.error, true);
     return;
   }
-  if (hcExcludedDates.length >= HC_MAX_ENTRIES) {
+  const note = noteEl ? noteEl.value.trim() : '';
+
+  const existingSet = new Set(hcExcludedDates.map(x => x.date));
+  const newDates = range.dates.filter(d => !existingSet.has(d));
+  const skippedCount = range.dates.length - newDates.length;
+  if (newDates.length === 0) {
+    hcShowMessage('指定した日付はすべて既に祝日除外日へ登録されています。', true);
+    return;
+  }
+  if (hcExcludedDates.length + newDates.length > HC_MAX_ENTRIES) {
     hcShowMessage(`祝日除外日は最大 ${HC_MAX_ENTRIES} 件まで登録できます。`, true);
     return;
   }
-  if (hcExcludedDates.some(x => x.date === date)) {
-    hcShowMessage(`日付 ${date} は既に祝日除外日へ登録されています。`, true);
-    return;
-  }
+
   hcClearMessages();
-  hcExcludedDates.push({ date, note });
+  newDates.forEach(date => hcExcludedDates.push({ date, note }));
   hcExcludedDates.sort((a, b) => a.date.localeCompare(b.date));
   if (dateEl) dateEl.value = '';
+  if (endDateEl) endDateEl.value = '';
   if (noteEl) noteEl.value = '';
   hcRenderExcludedList();
+  hcUpdateCountsSummary();
+  if (skippedCount > 0) {
+    hcShowMessage(`${newDates.length} 件を追加しました。重複する ${skippedCount} 件はスキップしました。`, false);
+  } else if (newDates.length > 1) {
+    hcShowMessage(`${newDates.length} 件を追加しました。`, false);
+  }
 }
 
 /**
@@ -635,6 +777,7 @@ function initHolidayCalendarUi() {
   if (yearEl && !yearEl.value) {
     yearEl.value = String(hcLastPreviewYear);
   }
+  hcApplyMinDateAttributes();
 
   const navSec12 = document.getElementById('nav-scr040-sec-12');
   if (navSec12) {

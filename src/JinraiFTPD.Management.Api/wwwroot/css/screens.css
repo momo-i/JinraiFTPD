@@ -298,6 +298,10 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .hc-col-title { font-size: 12.5px; font-weight: 600; color: #e2e8f0; }
 .hc-entry-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hc-entry-toolbar button { margin: 0; }
+.hc-date-range-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.hc-date-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hc-date-field-label { font-size: 11px; color: var(--muted); }
+.hc-range-sep { padding-bottom: 6px; font-size: 12px; }
 .hc-date-input { margin: 0; width: 150px; }
 .hc-text-input { margin: 0; flex: 1 1 140px; min-width: 120px; }
 .hc-entry-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }

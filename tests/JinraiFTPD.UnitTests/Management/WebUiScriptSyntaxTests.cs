@@ -2783,6 +2783,53 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_HOLIDAY_002_DateRangeInputsAndValidation]
+    /// カスタム休日・祝日除外日の「開始日〜終了日 (任意)」範囲指定 UI、範囲展開・過去日付・逆転・上限検証、
+    /// ゼロインライン／XSS 安全規約、および Desktop AXAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_HOLIDAY_002_DateRangeInputsAndValidation()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string holidayJs = File.ReadAllText(Path.Combine(webRoot, "js", "holiday-calendar.js"), Encoding.UTF8);
+
+        ValidateJavaScript(holidayJs, 1).Should().BeEmpty("js/holiday-calendar.js に JS 構文エラーが存在してはいけません");
+        if (TryRunNodeSyntaxCheck(holidayJs, out string? nodeErr))
+        {
+            nodeErr.Should().BeNullOrWhiteSpace($"js/holiday-calendar.js の node --check で構文エラーが検出されてはいけません: {nodeErr}");
+        }
+
+        indexHtml.Should().Contain("id=\"hc-custom-end-date\"");
+        indexHtml.Should().Contain("id=\"hc-excluded-end-date\"");
+        indexHtml.Should().Contain("終了日 (任意)");
+
+        int sec12Start = indexHtml.IndexOf("id=\"scr040-sec-12\"", StringComparison.Ordinal);
+        int footerStart = indexHtml.IndexOf("id=\"settings-error-box\"", StringComparison.Ordinal);
+        sec12Start.Should().BeGreaterThan(0);
+        footerStart.Should().BeGreaterThan(sec12Start);
+        Regex.IsMatch(indexHtml[sec12Start..footerStart], @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("セクション 12 にはインライン onclick / style を記述してはいけません");
+
+        holidayJs.Should().NotContain(".innerHTML");
+        holidayJs.Should().NotContain("window.confirm");
+        holidayJs.Should().Contain("HC_MAX_RANGE_DAYS");
+        holidayJs.Should().Contain("hcExpandDateRange");
+        holidayJs.Should().Contain("開始日を指定してください。");
+        holidayJs.Should().Contain("終了日は開始日以降の日付を指定してください。");
+        holidayJs.Should().Contain("過去の日付は新規追加できません。当日以降の日付を指定してください。");
+        holidayJs.Should().Contain("1 回の範囲指定は最大 ${HC_MAX_RANGE_DAYS} 日間までです。");
+        holidayJs.Should().Contain("hcApplyMinDateAttributes");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("HolidayCustomEndDateText");
+        axaml.Should().Contain("HolidayExcludedEndDateText");
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
+    /// <summary>
     /// [UT_WEBUI_SCHED_001_AllDayButtonAndDuplicateScheduleGuard]
     /// 接続許可時間帯エディターの「終日」ボタン (00:00 〜 24:00)、同一曜日・同一時間帯の重複防止メッセージ、
     /// ゼロインライン・XSS 安全規約、および Desktop AXAML バインディングを検証します。

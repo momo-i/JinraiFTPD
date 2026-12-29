@@ -2106,8 +2106,18 @@
             <div class="hc-two-col">
               <div class="hc-col-box">
                 <div class="hc-col-title">カスタム休日</div>
+                <div class="hc-date-range-row">
+                  <label class="hc-date-field" for="hc-custom-date">
+                    <span class="hc-date-field-label">開始日</span>
+                    <input id="hc-custom-date" type="date" class="hc-date-input" aria-label="カスタム休日の開始日" />
+                  </label>
+                  <span class="muted hc-range-sep">〜</span>
+                  <label class="hc-date-field" for="hc-custom-end-date">
+                    <span class="hc-date-field-label">終了日 (任意)</span>
+                    <input id="hc-custom-end-date" type="date" class="hc-date-input" aria-label="カスタム休日の終了日" />
+                  </label>
+                </div>
                 <div class="hc-entry-toolbar">
-                  <input id="hc-custom-date" type="date" class="hc-date-input" aria-label="カスタム休日の日付" />
                   <input id="hc-custom-name" type="text" maxlength="100" class="hc-text-input" placeholder="例: 年末年始休業" aria-label="カスタム休日の名称" />
                   <button id="btn-hc-add-custom" type="button" class="small">追加</button>
                 </div>
@@ -2115,14 +2125,25 @@
               </div>
               <div class="hc-col-box">
                 <div class="hc-col-title">祝日除外日</div>
+                <div class="hc-date-range-row">
+                  <label class="hc-date-field" for="hc-excluded-date">
+                    <span class="hc-date-field-label">開始日</span>
+                    <input id="hc-excluded-date" type="date" class="hc-date-input" aria-label="祝日除外日の開始日" />
+                  </label>
+                  <span class="muted hc-range-sep">〜</span>
+                  <label class="hc-date-field" for="hc-excluded-end-date">
+                    <span class="hc-date-field-label">終了日 (任意)</span>
+                    <input id="hc-excluded-end-date" type="date" class="hc-date-input" aria-label="祝日除外日の終了日" />
+                  </label>
+                </div>
                 <div class="hc-entry-toolbar">
-                  <input id="hc-excluded-date" type="date" class="hc-date-input" aria-label="祝日除外日の日付" />
                   <input id="hc-excluded-note" type="text" maxlength="100" class="hc-text-input" placeholder="メモ (任意)" aria-label="祝日除外日のメモ" />
                   <button id="btn-hc-add-excluded" type="button" class="small">追加</button>
                 </div>
                 <div id="hc-excluded-list" class="hc-entry-list"></div>
               </div>
             </div>
+            <p class="muted hc-hint">終了日を省略すると開始日の 1 日分を追加します。終了日を指定すると最大 90 日間まで一括追加できます。過去の日付は新規追加できません。</p>
             <div class="hc-save-row">
               <button id="btn-hc-save-custom" type="button" class="primary">カスタム休日・除外日を保存</button>
             </div>

@@ -4294,14 +4294,15 @@ public sealed class DesktopViewModelTests
         vm.HolidayPreviewRows.Should().HaveCount(4);
         vm.HolidayPreviewRows.Select(r => r.SourceLabel).Should().Equal("除外", "内閣府CSV", "自動計算", "カスタム");
 
-        // カスタム休日追加・保存
-        vm.HolidayCustomDateText = "2026-05-01";
+        // カスタム休日追加・保存 (当日以降の未来日を使用)
+        string futureCustomDate = DateOnly.FromDateTime(DateTime.Today).AddDays(10).ToString("yyyy-MM-dd");
+        vm.HolidayCustomDateText = futureCustomDate;
         vm.HolidayCustomNameText = "創立記念日";
         vm.AddCustomHolidayCommand.Execute(null);
         vm.HolidayCustomEntries.Should().HaveCount(2);
         await vm.SaveHolidayCalendarCommand.ExecuteAsync(null);
         vm.HasHolidayCalendarFeedback.Should().BeTrue();
-        customHolidays.Should().Contain(x => x.Date == "2026-05-01" && x.Name == "創立記念日");
+        customHolidays.Should().Contain(x => x.Date == futureCustomDate && x.Name == "創立記念日");
 
         // CSV インライン確認クリア
         vm.RequestClearHolidayCsvCommand.Execute(null);
@@ -4332,6 +4333,145 @@ public sealed class DesktopViewModelTests
         await vm.SaveGroupEditModalCommand.ExecuteAsync(null);
         lastGroupUpdateJson.Should().NotBeNull();
         lastGroupUpdateJson.Should().Contain("\"holidayPolicy\":\"AllowAllDay\"");
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_HOLIDAY_002_CustomAndExcludedDateRangeExpansionAndValidation]
+    /// カスタム休日・祝日除外日の単日追加、開始日〜終了日の連休展開 (重複スキップ含む)、全件重複・終了日のみ・逆転・
+    /// 過去日付・90日上限超過の各バリデーション、および既存過去エントリを保持したまま保存・個別削除できることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_HOLIDAY_002_CustomAndExcludedDateRangeExpansionAndValidation()
+    {
+        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        string d0 = today.ToString("yyyy-MM-dd");
+        string d1 = today.AddDays(1).ToString("yyyy-MM-dd");
+        string d2 = today.AddDays(2).ToString("yyyy-MM-dd");
+        string d3 = today.AddDays(3).ToString("yyyy-MM-dd");
+        string d5 = today.AddDays(5).ToString("yyyy-MM-dd");
+        string pastDate = today.AddDays(-1).ToString("yyyy-MM-dd");
+        string overLimitEnd = today.AddDays(90).ToString("yyyy-MM-dd"); // 91 日間
+        const string existingPast = "2025-01-02";
+
+        var savedCustom = new List<DesktopCustomHolidayEntry> { new(existingPast, "過去の休日") };
+        var savedExcluded = new List<DesktopExcludedHolidayEntry> { new(existingPast, "過去の除外") };
+
+        DesktopHolidayCalendarSummary BuildSummary() => new(
+            HasOfficialCsv: false,
+            OfficialCsvCount: 0,
+            OfficialCsvMinYear: null,
+            OfficialCsvMaxYear: null,
+            OfficialCsvImportedAtUtc: null,
+            OfficialCsvSource: null,
+            CustomHolidays: savedCustom.ToArray(),
+            ExcludedDates: savedExcluded.ToArray(),
+            UpdatedAtUtc: DateTimeOffset.UtcNow,
+            CabinetOfficeCsvUrl: "https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv");
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/settings/holiday-calendar" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildSummary());
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar" && req.Method == HttpMethod.Put)
+            {
+                var body = req.Content!.ReadFromJsonAsync<DesktopHolidayCalendarUpdateRequest>().GetAwaiter().GetResult()!;
+                savedCustom = body.CustomHolidays.ToList();
+                savedExcluded = body.ExcludedDates.ToList();
+                return JsonResponse(HttpStatusCode.OK, BuildSummary());
+            }
+
+            if (path == "/api/v1/settings/holiday-calendar/preview" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new DesktopHolidayCalendarPreviewResponse(today.Year, []));
+            }
+
+            return JsonResponse(HttpStatusCode.OK, new { });
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+        await vm.LoadHolidayCalendarCommand.ExecuteAsync(null);
+        vm.HolidayCustomEntries.Should().ContainSingle(x => x.Date == existingPast);
+        vm.HolidayExcludedEntries.Should().ContainSingle(x => x.Date == existingPast);
+
+        // 1) 単日追加 (開始日のみ)
+        vm.HolidayCustomDateText = d1;
+        vm.HolidayCustomEndDateText = string.Empty;
+        vm.HolidayCustomNameText = "特別休業";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCustomEntries.Select(x => x.Date).Should().Equal(existingPast, d1);
+
+        // 2) 連休範囲展開 + 一部重複スキップ (d0〜d3 の 4 日間のうち d1 は重複)
+        vm.HolidayCustomDateText = d0;
+        vm.HolidayCustomEndDateText = d3;
+        vm.HolidayCustomNameText = "年末年始休業";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCustomEntries.Select(x => x.Date).Should().Equal(existingPast, d0, d1, d2, d3);
+        vm.HolidayCalendarFeedbackMessage.Should().Contain("3 件を追加").And.Contain("重複する 1 件はスキップ");
+
+        // 3) 全件重複はエラー
+        vm.HolidayCustomDateText = d0;
+        vm.HolidayCustomEndDateText = d1;
+        vm.HolidayCustomNameText = "重複テスト";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HasHolidayCalendarError.Should().BeTrue();
+        vm.HolidayCalendarErrorMessage.Should().Contain("すべて既に");
+        vm.HolidayCustomEntries.Should().HaveCount(5);
+
+        // 4) 終了日のみ (開始日未入力)
+        vm.HolidayCustomDateText = string.Empty;
+        vm.HolidayCustomEndDateText = d5;
+        vm.HolidayCustomNameText = "不正";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCalendarErrorMessage.Should().Be("開始日を指定してください。");
+
+        // 5) 終了日 < 開始日
+        vm.HolidayCustomDateText = d3;
+        vm.HolidayCustomEndDateText = d1;
+        vm.HolidayCustomNameText = "逆転";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCalendarErrorMessage.Should().Be("終了日は開始日以降の日付を指定してください。");
+
+        // 6) 過去日付
+        vm.HolidayCustomDateText = pastDate;
+        vm.HolidayCustomEndDateText = d1;
+        vm.HolidayCustomNameText = "過去";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCalendarErrorMessage.Should().Be("過去の日付は新規追加できません。当日以降の日付を指定してください。");
+
+        // 7) 90 日上限超過 (91 日間)
+        vm.HolidayCustomDateText = d0;
+        vm.HolidayCustomEndDateText = overLimitEnd;
+        vm.HolidayCustomNameText = "超過";
+        vm.AddCustomHolidayCommand.Execute(null);
+        vm.HolidayCalendarErrorMessage.Should().Be("1 回の範囲指定は最大 90 日間までです。");
+
+        // 8) 祝日除外日の範囲展開
+        vm.HolidayExcludedDateText = d0;
+        vm.HolidayExcludedEndDateText = d2;
+        vm.HolidayExcludedNoteText = "稼働日";
+        vm.AddExcludedHolidayCommand.Execute(null);
+        vm.HolidayExcludedEntries.Select(x => x.Date).Should().Equal(existingPast, d0, d1, d2);
+
+        // 9) 既存の過去エントリを保持したまま保存でき、個別削除も可能
+        await vm.SaveHolidayCalendarCommand.ExecuteAsync(null);
+        savedCustom.Should().Contain(x => x.Date == existingPast);
+        savedCustom.Should().HaveCount(5);
+        savedExcluded.Should().Contain(x => x.Date == existingPast);
+        savedExcluded.Should().HaveCount(4);
+
+        var pastRow = vm.HolidayCustomEntries.Single(x => x.Date == existingPast);
+        vm.RemoveCustomHolidayCommand.Execute(pastRow);
+        vm.HolidayCustomEntries.Should().NotContain(x => x.Date == existingPast);
     }
 
     /// <summary>

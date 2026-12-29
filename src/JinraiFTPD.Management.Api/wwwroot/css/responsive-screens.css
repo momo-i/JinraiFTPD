@@ -868,6 +868,15 @@
     min-width: 0;
   }
 
+  .hc-date-range-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hc-range-sep {
+    display: none;
+  }
+
   .hc-entry-del-btn {
     min-height: 44px;
   }

@@ -3198,10 +3198,20 @@
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                     <StackPanel Grid.Column="0" Spacing="6">
                       <TextBlock Text="カスタム休日" FontWeight="SemiBold" FontSize="12" />
-                      <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="6">
-                        <TextBox Grid.Column="0" Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayCustomDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
-                        <TextBox Grid.Column="1" Watermark="例: 年末年始休業" MaxLength="100" Text="{Binding HolidayCustomNameText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
-                        <Button Grid.Column="2" Content="追加" Command="{Binding AddCustomHolidayCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                      <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                          <TextBlock Text="開始日" Foreground="#94A3B8" FontSize="11" />
+                          <TextBox Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayCustomDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="〜" VerticalAlignment="Bottom" Margin="0,0,0,7" Foreground="#94A3B8" />
+                        <StackPanel Grid.Column="2" Spacing="2">
+                          <TextBlock Text="終了日 (任意)" Foreground="#94A3B8" FontSize="11" />
+                          <TextBox Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayCustomEndDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Watermark="例: 年末年始休業" MaxLength="100" Text="{Binding HolidayCustomNameText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        <Button Grid.Column="1" Content="追加" Command="{Binding AddCustomHolidayCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
                       </Grid>
                       <TextBlock Text="カスタム休日は未登録です。" Foreground="#94A3B8" FontSize="11.5" IsVisible="{Binding HasNoHolidayCustomEntries}" />
                       <ItemsControl ItemsSource="{Binding HolidayCustomEntries}">
@@ -3223,10 +3233,20 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="6">
                       <TextBlock Text="祝日除外日" FontWeight="SemiBold" FontSize="12" />
-                      <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="6">
-                        <TextBox Grid.Column="0" Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayExcludedDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
-                        <TextBox Grid.Column="1" Watermark="メモ (任意)" MaxLength="100" Text="{Binding HolidayExcludedNoteText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
-                        <Button Grid.Column="2" Content="追加" Command="{Binding AddExcludedHolidayCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                      <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                          <TextBlock Text="開始日" Foreground="#94A3B8" FontSize="11" />
+                          <TextBox Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayExcludedDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="〜" VerticalAlignment="Bottom" Margin="0,0,0,7" Foreground="#94A3B8" />
+                        <StackPanel Grid.Column="2" Spacing="2">
+                          <TextBlock Text="終了日 (任意)" Foreground="#94A3B8" FontSize="11" />
+                          <TextBox Watermark="YYYY-MM-DD" MaxLength="10" Text="{Binding HolidayExcludedEndDateText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Watermark="メモ (任意)" MaxLength="100" Text="{Binding HolidayExcludedNoteText}" IsEnabled="{Binding CanEditHolidayCalendar}" />
+                        <Button Grid.Column="1" Content="追加" Command="{Binding AddExcludedHolidayCommand}" IsEnabled="{Binding CanEditHolidayCalendar}" />
                       </Grid>
                       <TextBlock Text="祝日除外日は未登録です。" Foreground="#94A3B8" FontSize="11.5" IsVisible="{Binding HasNoHolidayExcludedEntries}" />
                       <ItemsControl ItemsSource="{Binding HolidayExcludedEntries}">
@@ -3247,6 +3267,8 @@
                       </ItemsControl>
                     </StackPanel>
                   </Grid>
+                  <TextBlock Text="終了日を省略すると開始日の 1 日分を追加します。終了日を指定すると最大 90 日間まで一括追加できます。過去の日付は新規追加できません。"
+                             Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" />
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="カスタム休日・除外日を保存"
                             Classes="accent"

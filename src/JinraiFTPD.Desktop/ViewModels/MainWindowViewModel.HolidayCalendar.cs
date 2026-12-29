@@ -21,6 +21,7 @@ public sealed partial class MainWindowViewModel
 {
     private const int HolidayCsvMaxBytes = 512 * 1024;
     private const int HolidayEntryMaxCount = 500;
+    private const int HolidayRangeMaxDays = 90;
     private const int HolidayMinYear = 1980;
     private const int HolidayMaxYear = 2099;
 
@@ -86,11 +87,13 @@ public sealed partial class MainWindowViewModel
     public bool HasHolidayCalendarError => !string.IsNullOrWhiteSpace(HolidayCalendarErrorMessage);
 
     [ObservableProperty] private string _holidayCustomDateText = string.Empty;
+    [ObservableProperty] private string _holidayCustomEndDateText = string.Empty;
     [ObservableProperty] private string _holidayCustomNameText = string.Empty;
     public ObservableCollection<DesktopCustomHolidayRow> HolidayCustomEntries { get; } = [];
     public bool HasNoHolidayCustomEntries => HolidayCustomEntries.Count == 0;
 
     [ObservableProperty] private string _holidayExcludedDateText = string.Empty;
+    [ObservableProperty] private string _holidayExcludedEndDateText = string.Empty;
     [ObservableProperty] private string _holidayExcludedNoteText = string.Empty;
     public ObservableCollection<DesktopExcludedHolidayRow> HolidayExcludedEntries { get; } = [];
     public bool HasNoHolidayExcludedEntries => HolidayExcludedEntries.Count == 0;
@@ -419,7 +422,83 @@ public sealed partial class MainWindowViewModel
     });
 
     /// <summary>
-    /// [AddCustomHoliday] 入力されたカスタム休日を検証のうえ一覧へ追加します。
+    /// [UpdateHolidayCountsText] カスタム休日・祝日除外日の登録件数サマリー文字列を更新します。
+    /// </summary>
+    private void UpdateHolidayCountsText()
+    {
+        HolidayCalendarCountsText = $"カスタム休日: {HolidayCustomEntries.Count} 件 / 祝日除外日: {HolidayExcludedEntries.Count} 件";
+    }
+
+    /// <summary>
+    /// [TryExpandHolidayDateRange] 開始日・終了日(任意)を検証し、対象期間の日付文字列一覧(両端含む)へ展開します。
+    /// </summary>
+    /// <param name="startRaw">開始日文字列(YYYY-MM-DD)。</param>
+    /// <param name="endRaw">終了日文字列(任意・YYYY-MM-DD)。</param>
+    /// <param name="today">当日日付(ローカル日付)。</param>
+    /// <param name="dates">展開された日付一覧。</param>
+    /// <param name="error">検証エラー時の日本語メッセージ。</param>
+    /// <returns>検証成功時は true。</returns>
+    private static bool TryExpandHolidayDateRange(
+        string? startRaw,
+        string? endRaw,
+        DateOnly today,
+        out List<string> dates,
+        out string error)
+    {
+        dates = [];
+        error = string.Empty;
+        string startStr = (startRaw ?? string.Empty).Trim();
+        string endStr = (endRaw ?? string.Empty).Trim();
+
+        if (string.IsNullOrEmpty(startStr))
+        {
+            error = "開始日を指定してください。";
+            return false;
+        }
+
+        if (!DateOnly.TryParseExact(startStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly startDate))
+        {
+            error = "開始日は YYYY-MM-DD 形式で指定してください。";
+            return false;
+        }
+
+        DateOnly endDate = startDate;
+        if (!string.IsNullOrEmpty(endStr)
+            && !DateOnly.TryParseExact(endStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out endDate))
+        {
+            error = "終了日は YYYY-MM-DD 形式で指定してください。";
+            return false;
+        }
+
+        if (endDate < startDate)
+        {
+            error = "終了日は開始日以降の日付を指定してください。";
+            return false;
+        }
+
+        if (startDate < today || endDate < today)
+        {
+            error = "過去の日付は新規追加できません。当日以降の日付を指定してください。";
+            return false;
+        }
+
+        int dayCount = (endDate.DayNumber - startDate.DayNumber) + 1;
+        if (dayCount > HolidayRangeMaxDays)
+        {
+            error = $"1 回の範囲指定は最大 {HolidayRangeMaxDays} 日間までです。";
+            return false;
+        }
+
+        for (DateOnly cur = startDate; cur <= endDate; cur = cur.AddDays(1))
+        {
+            dates.Add(cur.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// [AddCustomHoliday] 入力されたカスタム休日(単日または開始日〜終了日)を検証のうえ一覧へ追加します。
     /// </summary>
     [RelayCommand]
     public void AddCustomHoliday()
@@ -429,35 +508,38 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        string date = (HolidayCustomDateText ?? string.Empty).Trim();
-        string name = (HolidayCustomNameText ?? string.Empty).Trim();
-        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        if (!TryExpandHolidayDateRange(HolidayCustomDateText, HolidayCustomEndDateText, today, out List<string> targetDates, out string rangeError))
         {
-            HolidayCalendarErrorMessage = "カスタム休日の日付は YYYY-MM-DD 形式で入力してください。";
+            HolidayCalendarErrorMessage = rangeError;
             return;
         }
 
+        string name = (HolidayCustomNameText ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(name))
         {
             HolidayCalendarErrorMessage = "カスタム休日の名称を入力してください。";
             return;
         }
 
-        if (HolidayCustomEntries.Count >= HolidayEntryMaxCount)
+        var existingDates = new HashSet<string>(HolidayCustomEntries.Select(x => x.Date), StringComparer.Ordinal);
+        List<string> newDates = targetDates.Where(d => !existingDates.Contains(d)).ToList();
+        int skippedCount = targetDates.Count - newDates.Count;
+        if (newDates.Count == 0)
+        {
+            HolidayCalendarErrorMessage = "指定した日付はすべて既にカスタム休日へ登録されています。";
+            return;
+        }
+
+        if (HolidayCustomEntries.Count + newDates.Count > HolidayEntryMaxCount)
         {
             HolidayCalendarErrorMessage = $"カスタム休日は最大 {HolidayEntryMaxCount} 件まで登録できます。";
             return;
         }
 
-        if (HolidayCustomEntries.Any(x => string.Equals(x.Date, date, StringComparison.Ordinal)))
-        {
-            HolidayCalendarErrorMessage = $"日付 {date} は既にカスタム休日へ登録されています。";
-            return;
-        }
-
         ClearHolidayCalendarMessages();
         var sorted = HolidayCustomEntries
-            .Append(new DesktopCustomHolidayRow(date, name))
+            .Concat(newDates.Select(d => new DesktopCustomHolidayRow(d, name)))
             .OrderBy(x => x.Date, StringComparer.Ordinal)
             .ToList();
         HolidayCustomEntries.Clear();
@@ -467,8 +549,18 @@ public sealed partial class MainWindowViewModel
         }
 
         HolidayCustomDateText = string.Empty;
+        HolidayCustomEndDateText = string.Empty;
         HolidayCustomNameText = string.Empty;
         OnPropertyChanged(nameof(HasNoHolidayCustomEntries));
+        UpdateHolidayCountsText();
+        if (skippedCount > 0)
+        {
+            HolidayCalendarFeedbackMessage = $"{newDates.Count} 件を追加しました。重複する {skippedCount} 件はスキップしました。";
+        }
+        else if (newDates.Count > 1)
+        {
+            HolidayCalendarFeedbackMessage = $"{newDates.Count} 件を追加しました。";
+        }
     }
 
     /// <summary>
@@ -485,10 +577,11 @@ public sealed partial class MainWindowViewModel
 
         HolidayCustomEntries.Remove(row);
         OnPropertyChanged(nameof(HasNoHolidayCustomEntries));
+        UpdateHolidayCountsText();
     }
 
     /// <summary>
-    /// [AddExcludedHoliday] 入力された祝日除外日を検証のうえ一覧へ追加します。
+    /// [AddExcludedHoliday] 入力された祝日除外日(単日または開始日〜終了日)を検証のうえ一覧へ追加します。
     /// </summary>
     [RelayCommand]
     public void AddExcludedHoliday()
@@ -498,29 +591,32 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        string date = (HolidayExcludedDateText ?? string.Empty).Trim();
-        string note = (HolidayExcludedNoteText ?? string.Empty).Trim();
-        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        if (!TryExpandHolidayDateRange(HolidayExcludedDateText, HolidayExcludedEndDateText, today, out List<string> targetDates, out string rangeError))
         {
-            HolidayCalendarErrorMessage = "祝日除外日の日付は YYYY-MM-DD 形式で入力してください。";
+            HolidayCalendarErrorMessage = rangeError;
             return;
         }
 
-        if (HolidayExcludedEntries.Count >= HolidayEntryMaxCount)
+        string note = (HolidayExcludedNoteText ?? string.Empty).Trim();
+        var existingDates = new HashSet<string>(HolidayExcludedEntries.Select(x => x.Date), StringComparer.Ordinal);
+        List<string> newDates = targetDates.Where(d => !existingDates.Contains(d)).ToList();
+        int skippedCount = targetDates.Count - newDates.Count;
+        if (newDates.Count == 0)
+        {
+            HolidayCalendarErrorMessage = "指定した日付はすべて既に祝日除外日へ登録されています。";
+            return;
+        }
+
+        if (HolidayExcludedEntries.Count + newDates.Count > HolidayEntryMaxCount)
         {
             HolidayCalendarErrorMessage = $"祝日除外日は最大 {HolidayEntryMaxCount} 件まで登録できます。";
             return;
         }
 
-        if (HolidayExcludedEntries.Any(x => string.Equals(x.Date, date, StringComparison.Ordinal)))
-        {
-            HolidayCalendarErrorMessage = $"日付 {date} は既に祝日除外日へ登録されています。";
-            return;
-        }
-
         ClearHolidayCalendarMessages();
         var sorted = HolidayExcludedEntries
-            .Append(new DesktopExcludedHolidayRow(date, note))
+            .Concat(newDates.Select(d => new DesktopExcludedHolidayRow(d, note)))
             .OrderBy(x => x.Date, StringComparer.Ordinal)
             .ToList();
         HolidayExcludedEntries.Clear();
@@ -530,8 +626,18 @@ public sealed partial class MainWindowViewModel
         }
 
         HolidayExcludedDateText = string.Empty;
+        HolidayExcludedEndDateText = string.Empty;
         HolidayExcludedNoteText = string.Empty;
         OnPropertyChanged(nameof(HasNoHolidayExcludedEntries));
+        UpdateHolidayCountsText();
+        if (skippedCount > 0)
+        {
+            HolidayCalendarFeedbackMessage = $"{newDates.Count} 件を追加しました。重複する {skippedCount} 件はスキップしました。";
+        }
+        else if (newDates.Count > 1)
+        {
+            HolidayCalendarFeedbackMessage = $"{newDates.Count} 件を追加しました。";
+        }
     }
 
     /// <summary>
@@ -548,6 +654,7 @@ public sealed partial class MainWindowViewModel
 
         HolidayExcludedEntries.Remove(row);
         OnPropertyChanged(nameof(HasNoHolidayExcludedEntries));
+        UpdateHolidayCountsText();
     }
 
     /// <summary>
