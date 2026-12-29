@@ -3,11 +3,17 @@
 //! 機能概要   : server モジュール（LIST/MLSD/MLST/FEAT 整形等）の単体テスト
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-29
 //! ============================================================================
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
 use super::listing::{build_feat_response, format_mlsx_entry, format_unix_list_entry_at};
-use crate::ipc::proto::v1::VfsEntry;
+use super::{
+    has_host_listener_settings, resolve_base_bind_ips, resolve_control_bind_addrs,
+    resolve_implicit_bind_addrs, EngineConfig,
+};
+use crate::ipc::proto::v1::{RuntimeLimits, VfsEntry};
 
 /// [make_ts] テスト用に秒数指定の Prost Timestamp を生成します。
 ///
@@ -216,4 +222,116 @@ fn test_feat_response_declares_mlst_facts() {
         feat.contains(" MLST type*;size*;modify*;perm*;UNIX.mode*;UNIX.owner*;UNIX.group*;\r\n")
     );
     assert!(feat.ends_with("211 End\r\n"));
+}
+
+/// [test_listener_resolution_does_not_bind_implicit_when_disabled_by_host] ホスト配信設定で Implicit FTPS が無効な場合、環境変数由来のフォールバックを行わないことを検証します。
+///
+/// # 注意点
+/// 特になし。
+#[test]
+fn test_listener_resolution_does_not_bind_implicit_when_disabled_by_host() {
+    let config = EngineConfig {
+        control_bind_addr: SocketAddr::from(([0, 0, 0, 0], 10021)),
+        control_bind_addrs: vec![
+            SocketAddr::from(([0, 0, 0, 0], 10021)),
+            SocketAddr::from(([0u16; 8], 10021)),
+        ],
+        implicit_tls_bind_addr: Some(SocketAddr::from(([0, 0, 0, 0], 990))),
+        implicit_tls_bind_addrs: vec![
+            SocketAddr::from(([0, 0, 0, 0], 990)),
+            SocketAddr::from(([0u16; 8], 990)),
+        ],
+        ..Default::default()
+    };
+    let limits = RuntimeLimits {
+        resolved_bind_ips: vec![String::from("0.0.0.0"), String::from("::")],
+        explicit_ftps_enabled: true,
+        explicit_ftps_port: 10023,
+        implicit_ftps_enabled: false,
+        implicit_ftps_port: 990,
+        plain_ftp_enabled: false,
+        plain_ftp_port: 2121,
+        ..Default::default()
+    };
+
+    assert!(has_host_listener_settings(&limits));
+    let base_ips = resolve_base_bind_ips(&config, &limits);
+    assert_eq!(
+        base_ips,
+        vec![
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+        ]
+    );
+    assert_eq!(
+        resolve_control_bind_addrs(&config, &limits),
+        vec![
+            SocketAddr::from(([0, 0, 0, 0], 10023)),
+            SocketAddr::from(([0u16; 8], 10023)),
+        ]
+    );
+    assert!(resolve_implicit_bind_addrs(&config, &limits, &base_ips).is_empty());
+}
+
+/// [test_listener_resolution_enables_implicit_and_supports_all_disabled_and_standalone_fallback] Implicit FTPS 有効時・全無効時・E2E スタンドアロン互換フォールバックの挙動を検証します。
+///
+/// # 注意点
+/// 特になし。
+#[test]
+fn test_listener_resolution_enables_implicit_and_supports_all_disabled_and_standalone_fallback() {
+    let config = EngineConfig {
+        control_bind_addr: SocketAddr::from(([127, 0, 0, 1], 10021)),
+        control_bind_addrs: vec![SocketAddr::from(([127, 0, 0, 1], 10021))],
+        implicit_tls_bind_addr: Some(SocketAddr::from(([127, 0, 0, 1], 10990))),
+        implicit_tls_bind_addrs: vec![SocketAddr::from(([127, 0, 0, 1], 10990))],
+        ..Default::default()
+    };
+
+    // 1. Implicit FTPS 有効時（ホスト配信設定）
+    let enabled_limits = RuntimeLimits {
+        resolved_bind_ips: vec![String::from("0.0.0.0"), String::from("::")],
+        explicit_ftps_enabled: false,
+        explicit_ftps_port: 10023,
+        implicit_ftps_enabled: true,
+        implicit_ftps_port: 10995,
+        plain_ftp_enabled: false,
+        plain_ftp_port: 2121,
+        ..Default::default()
+    };
+    let base_ips = resolve_base_bind_ips(&config, &enabled_limits);
+    assert!(resolve_control_bind_addrs(&config, &enabled_limits).is_empty());
+    assert_eq!(
+        resolve_implicit_bind_addrs(&config, &enabled_limits, &base_ips),
+        vec![
+            SocketAddr::from(([0, 0, 0, 0], 10995)),
+            SocketAddr::from(([0u16; 8], 10995)),
+        ]
+    );
+
+    // 2. 平文 FTP のみ有効時
+    let plain_limits = RuntimeLimits {
+        resolved_bind_ips: vec![String::from("127.0.0.1")],
+        explicit_ftps_enabled: false,
+        plain_ftp_enabled: true,
+        plain_ftp_port: 2125,
+        implicit_ftps_enabled: false,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_control_bind_addrs(&config, &plain_limits),
+        vec![SocketAddr::from(([127, 0, 0, 1], 2125))]
+    );
+
+    // 3. E2E フィクスチャ等のホスト設定未配信時（EngineConfig へフォールバック）
+    let empty_limits = RuntimeLimits::default();
+    assert!(!has_host_listener_settings(&empty_limits));
+    let fallback_ips = resolve_base_bind_ips(&config, &empty_limits);
+    assert_eq!(
+        resolve_control_bind_addrs(&config, &empty_limits),
+        vec![SocketAddr::from(([127, 0, 0, 1], 10021))]
+    );
+    assert_eq!(
+        resolve_implicit_bind_addrs(&config, &empty_limits, &fallback_ips),
+        vec![SocketAddr::from(([127, 0, 0, 1], 10990))]
+    );
 }

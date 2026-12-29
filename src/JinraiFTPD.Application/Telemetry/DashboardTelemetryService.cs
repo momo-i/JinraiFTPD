@@ -172,6 +172,16 @@ public interface IDashboardTelemetryService
     void RecordEngineDisconnected(string engineId);
 
     /// <summary>
+    /// [RecordEngineDisconnected] 切断理由を含めて FTP/FTPS エンジンが切断されたことを記録します。
+    /// </summary>
+    /// <param name="engineId">切断されたエンジンの識別子。</param>
+    /// <param name="reason">終了コードやエラー要約などの切断理由（省略可）。</param>
+    /// <remarks>
+    /// 注意点：既定実装は既存の <see cref="RecordEngineDisconnected(string)"/> へ委譲します。
+    /// </remarks>
+    void RecordEngineDisconnected(string engineId, string? reason) => RecordEngineDisconnected(engineId);
+
+    /// <summary>
     /// [RecordEngineStatus] エンジンから報告された接続数・転送数・累計通信量・メモリ使用量を記録します。
     /// </summary>
     /// <param name="activeConnections">現在のアクティブ接続数。</param>
@@ -541,7 +551,17 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// <remarks>
     /// 注意点：スレッドセーフ。
     /// </remarks>
-    public void RecordEngineDisconnected(string engineId)
+    public void RecordEngineDisconnected(string engineId) => RecordEngineDisconnected(engineId, reason: null);
+
+    /// <summary>
+    /// [RecordEngineDisconnected] 切断理由付きで FTP/FTPS エンジンの接続状態を切断済みに更新し、送受信速度をリセットします。
+    /// </summary>
+    /// <param name="engineId">切断されたエンジンの識別子。</param>
+    /// <param name="reason">終了コードやサニタイズ済み stderr 要約などの切断理由（省略可）。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。<paramref name="reason"/> が空の場合は従来形式のメッセージを記録します。
+    /// </remarks>
+    public void RecordEngineDisconnected(string engineId, string? reason)
     {
         lock (_engineLock)
         {
@@ -549,7 +569,11 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             _outSpeedKbps = 0;
             _inSpeedKbps = 0;
         }
-        AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", $"FTP/FTPS エンジン '{engineId}' が切断されました。");
+
+        string message = !string.IsNullOrWhiteSpace(reason)
+            ? $"FTP/FTPS エンジン '{engineId}' が切断されました ({reason.Trim()})"
+            : $"FTP/FTPS エンジン '{engineId}' が切断されました。";
+        AppendLog(JinraiFtpdLogLevel.Warn, "SYSTEM", message);
     }
 
     /// <summary>

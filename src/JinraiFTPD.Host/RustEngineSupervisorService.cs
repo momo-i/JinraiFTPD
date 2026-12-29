@@ -11,6 +11,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
 using JinraiFTPD.Application.Auth;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
@@ -78,9 +79,46 @@ public sealed class RustEngineSupervisorService(
     IMaintenanceCoordinator? maintenanceCoordinator = null,
     IHostEnvironment? hostEnvironment = null) : BackgroundService
 {
+    private const int MaxStderrTailLines = 20;
+    private const int MaxStdoutErrorTailLines = 5;
+    private static readonly TimeSpan StreamDrainTimeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
+    private static readonly Regex AnsiEscapeRegex = new(@"\x1B\[[0-?]*[ -/]*[@-~]", RegexOptions.Compiled, RegexTimeout);
+    private static readonly Regex PrivateKeyBlockRegex = new(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----", RegexOptions.Compiled | RegexOptions.IgnoreCase, RegexTimeout);
+    private static readonly Regex PrivateKeyHeaderRegex = new(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", RegexOptions.Compiled | RegexOptions.IgnoreCase, RegexTimeout);
+    private static readonly Regex FtpPassCommandRegex = new(@"\bPASS\s+\S+", RegexOptions.Compiled | RegexOptions.IgnoreCase, RegexTimeout);
+    private static readonly Regex AuthHeaderRegex = new(@"\b(Authorization\s*:\s*)(?:Bearer|Basic|Digest)\s+\S+|\b(Authorization\s*:\s*)\S+", RegexOptions.Compiled | RegexOptions.IgnoreCase, RegexTimeout);
+    private static readonly Regex SecretKeyValueRegex = new(@"\b(password|passwd|pwd|secret|token|api[_-]?key|signing[_-]?secret|client[_-]?secret)\s*([=:])\s*(""[^""]*""|'[^']*'|\S+)", RegexOptions.Compiled | RegexOptions.IgnoreCase, RegexTimeout);
+
     private readonly EngineSupervisorOptions _options = options ?? new EngineSupervisorOptions();
     private volatile bool _isShuttingDown;
     private Process? _currentProcess;
+
+    /// <summary>
+    /// 最新の DB サーバー設定および起動オプションから解決された Rust エンジン起動計画です。
+    /// </summary>
+    internal sealed record EngineLaunchPlan(
+        IReadOnlyList<IPAddress> BindIps,
+        string BindIpsCsv,
+        int? EffectiveControlPort,
+        bool ExplicitFtpsEnabled,
+        bool PlainFtpEnabled,
+        int? EffectiveImplicitFtpsPort,
+        int? EffectiveSftpPort,
+        int EffectivePasvMin,
+        int EffectivePasvMax,
+        bool AllowPlaintextFtp,
+        bool RequireProtP,
+        string StartupListenSummary);
+
+    /// <summary>
+    /// Rust エンジンプロセスの 1 回分の実行終了結果と診断要約です。
+    /// </summary>
+    internal sealed record EngineProcessExitResult(
+        bool CleanExit,
+        int? ExitCode,
+        string? StderrSummary,
+        string? ExceptionMessage);
 
     /// <summary>
     /// [StopAsync] ホスト停止時にエンジンへシャットダウンを通知し、必要に応じて子プロセスツリーを終了させた上でサービスを停止します。
@@ -255,7 +293,7 @@ public sealed class RustEngineSupervisorService(
 
         while (!stoppingToken.IsCancellationRequested && !_isShuttingDown)
         {
-            bool cleanExit = await RunSingleEngineProcessAsync(stoppingToken);
+            EngineProcessExitResult exitResult = await RunSingleEngineProcessAsync(stoppingToken);
             if (stoppingToken.IsCancellationRequested || _isShuttingDown)
             {
                 break;
@@ -271,15 +309,17 @@ public sealed class RustEngineSupervisorService(
             }
 
             sessionManager.RevokeEngineSessions(_options.EngineId);
-            telemetry?.RecordEngineDisconnected(_options.EngineId);
+            string disconnectReason = FormatDisconnectReason(exitResult);
+            telemetry?.RecordEngineDisconnected(_options.EngineId, disconnectReason);
 
-            if (cleanExit)
+            if (exitResult.CleanExit)
             {
                 backoff = _options.InitialBackoff ?? TimeSpan.FromSeconds(1);
             }
 
             logger.LogWarning(
-                "Rust engine process exited. Restarting in {BackoffSeconds}s...",
+                "Rust engine process exited ({DisconnectReason}). Restarting in {BackoffSeconds}s...",
+                disconnectReason,
                 backoff.TotalSeconds);
 
             try
@@ -296,33 +336,18 @@ public sealed class RustEngineSupervisorService(
     }
 
     /// <summary>
-    /// [RunSingleEngineProcessAsync] 環境変数と証明書を準備して Rust エンジンを 1 回起動し、終了まで待機します。
+    /// [BuildLaunchPlan] 起動オプションと最新の DB サーバー設定スナップショットから実効待受ポート・環境変数・起動ログ要約を構築します。
     /// </summary>
-    /// <param name="stoppingToken">ホスト停止時にプロセス終了をトリガーするキャンセルトークン。</param>
-    /// <returns>終了コード 0 またはキャンセルにより正常終了した場合は true、起動失敗または異常終了時は false。</returns>
+    /// <param name="options">スーパーバイザー起動オプション。</param>
+    /// <param name="snap">DB から読み込まれた最新のランタイム設定スナップショット（未初期化時は null）。</param>
+    /// <returns>解決済みの <see cref="EngineLaunchPlan"/>。</returns>
     /// <remarks>
-    /// 注意点：標準出力と標準エラー出力を非同期リダイレクトしてロガーへ転送します。
+    /// 注意点：スナップショットが存在する場合は Implicit FTPS や平文 FTP の有効/無効フラグを厳密に反映し、無効なポートを起動対象へ含めません。
     /// </remarks>
-    private async Task<bool> RunSingleEngineProcessAsync(CancellationToken stoppingToken)
+    internal static EngineLaunchPlan BuildLaunchPlan(
+        EngineSupervisorOptions options,
+        ServerSettingsRuntimeSnapshot? snap)
     {
-        bool isDevelopment = hostEnvironment?.IsDevelopment() == true;
-        string exePath = ResolveExecutablePath(
-            _options.ExecutablePath,
-            isDevelopment,
-            hostEnvironment?.ContentRootPath);
-        if (isDevelopment && !IsExecutableResolvable(exePath))
-        {
-            LogMissingDevelopmentEngine(exePath);
-            return false;
-        }
-
-        string ipcEndpoint = OperatingSystem.IsWindows()
-            ? $@"\\.\pipe\JinraiFTPD.Engine.{ipcOptions.InstanceId}"
-            : ipcOptions.UnixSocketPath;
-
-        (string certDerPath, string keyDerPath) = EnsureFtpsDerCertificates();
-
-        ServerSettingsRuntimeSnapshot? snap = settingsNotifier?.GetCurrentSnapshot();
         ServerBindConfiguration bindCfg = snap is not null
             ? ServerBindSettingsHelper.ResolveWithBackwardCompatibility(
                 snap.BindIpFamily,
@@ -334,7 +359,320 @@ public sealed class RustEngineSupervisorService(
             : ServerBindSettingsHelper.CreateDefault();
         IReadOnlyList<IPAddress> bindIps = ServerBindSettingsHelper.ResolveBindIpAddresses(bindCfg);
         string bindIpsCsv = string.Join(",", bindIps.Select(ServerBindSettingsHelper.StripIpv6ScopeId));
-        string bindEndpointsDisplay = ServerBindSettingsHelper.FormatEndpoints(bindIps, _options.FtpPort);
+
+        int fallbackFtpPort = options.FtpPort is >= 1 and <= 65_535 ? options.FtpPort : 21;
+        bool explicitFtpsEnabled = snap?.ExplicitFtpsEnabled ?? true;
+        bool plainFtpEnabled = snap?.PlainFtpEnabled ?? false;
+
+        int? effectiveControlPort;
+        if (snap is null)
+        {
+            effectiveControlPort = fallbackFtpPort;
+        }
+        else if (snap.ExplicitFtpsEnabled)
+        {
+            effectiveControlPort = snap.ExplicitFtpsPort is >= 1 and <= 65_535
+                ? snap.ExplicitFtpsPort
+                : fallbackFtpPort;
+        }
+        else if (snap.PlainFtpEnabled)
+        {
+            effectiveControlPort = snap.PlainFtpPort is >= 1 and <= 65_535
+                ? snap.PlainFtpPort
+                : fallbackFtpPort;
+        }
+        else
+        {
+            effectiveControlPort = null;
+        }
+
+        int? effectiveImplicitPort;
+        if (snap is null)
+        {
+            effectiveImplicitPort = options.ImplicitFtpsPort is >= 1 and <= 65_535
+                ? options.ImplicitFtpsPort
+                : null;
+        }
+        else if (snap.ImplicitFtpsEnabled && snap.ImplicitFtpsPort is >= 1 and <= 65_535)
+        {
+            effectiveImplicitPort = snap.ImplicitFtpsPort;
+        }
+        else
+        {
+            effectiveImplicitPort = null;
+        }
+
+        int? effectiveSftpPort = snap is not null && snap.SftpEnabled && snap.SftpPort is >= 1 and <= 65_535
+            ? snap.SftpPort
+            : null;
+
+        int effectivePasvMin = snap?.PasvPortMin is >= 1 and <= 65_535 ? snap.PasvPortMin : options.PasvMinPort;
+        int effectivePasvMax = snap?.PasvPortMax is >= 1 and <= 65_535 ? snap.PasvPortMax : options.PasvMaxPort;
+        bool allowPlaintextFtp = snap?.PlainFtpEnabled ?? false;
+        bool requireProtP = snap?.RequireProtP ?? true;
+
+        var listenParts = new List<string>(3);
+        if (effectiveControlPort.HasValue)
+        {
+            string controlLabel = explicitFtpsEnabled ? "FTPS Listen" : "FTP Listen";
+            listenParts.Add($"{controlLabel}=[{ServerBindSettingsHelper.FormatEndpoints(bindIps, effectiveControlPort.Value)}]");
+        }
+
+        if (effectiveImplicitPort.HasValue)
+        {
+            listenParts.Add($"Implicit FTPS=[{ServerBindSettingsHelper.FormatEndpoints(bindIps, effectiveImplicitPort.Value)}]");
+        }
+
+        if (effectiveSftpPort.HasValue)
+        {
+            listenParts.Add($"SFTP=[{ServerBindSettingsHelper.FormatEndpoints(bindIps, effectiveSftpPort.Value)}]");
+        }
+
+        string startupListenSummary = listenParts.Count > 0
+            ? string.Join(", ", listenParts)
+            : "Listen=[無効]";
+
+        return new EngineLaunchPlan(
+            BindIps: bindIps,
+            BindIpsCsv: bindIpsCsv,
+            EffectiveControlPort: effectiveControlPort,
+            ExplicitFtpsEnabled: explicitFtpsEnabled,
+            PlainFtpEnabled: plainFtpEnabled,
+            EffectiveImplicitFtpsPort: effectiveImplicitPort,
+            EffectiveSftpPort: effectiveSftpPort,
+            EffectivePasvMin: effectivePasvMin,
+            EffectivePasvMax: effectivePasvMax,
+            AllowPlaintextFtp: allowPlaintextFtp,
+            RequireProtP: requireProtP,
+            StartupListenSummary: startupListenSummary);
+    }
+
+    /// <summary>
+    /// [ApplyLaunchEnvironment] 解決済みの起動計画に基づき、子プロセス用の環境変数辞書を更新します。
+    /// </summary>
+    /// <param name="env">更新対象の環境変数辞書（<see cref="ProcessStartInfo.Environment"/> など）。</param>
+    /// <param name="options">スーパーバイザー起動オプション。</param>
+    /// <param name="plan">構築済みの <see cref="EngineLaunchPlan"/>。</param>
+    /// <param name="ipcEndpoint">IPC エンドポイント文字列。</param>
+    /// <param name="certDerPath">FTPS 証明書（DER）ファイルパス。</param>
+    /// <param name="keyDerPath">FTPS 秘密鍵（DER）ファイルパス。</param>
+    /// <remarks>
+    /// 注意点：無効化された制御ポート・Implicit FTPS ポートの環境変数は明示的に削除し、親プロセス環境からの継承を防ぎます。
+    /// </remarks>
+    internal static void ApplyLaunchEnvironment(
+        IDictionary<string, string?> env,
+        EngineSupervisorOptions options,
+        EngineLaunchPlan plan,
+        string ipcEndpoint,
+        string certDerPath,
+        string keyDerPath)
+    {
+        env["JINRAIFTPD_ENGINE_ID"] = options.EngineId;
+        env["JINRAIFTPD_IPC_ENDPOINT"] = ipcEndpoint;
+
+        if (plan.EffectiveControlPort.HasValue)
+        {
+            env["JINRAIFTPD_FTP_PORT"] = plan.EffectiveControlPort.Value.ToString();
+        }
+        else
+        {
+            env.Remove("JINRAIFTPD_FTP_PORT");
+        }
+
+        env["JINRAIFTPD_FTP_BIND_IPS"] = plan.BindIpsCsv;
+
+        if (plan.EffectiveImplicitFtpsPort.HasValue)
+        {
+            env["JINRAIFTPD_IMPLICIT_FTPS_PORT"] = plan.EffectiveImplicitFtpsPort.Value.ToString();
+        }
+        else
+        {
+            env.Remove("JINRAIFTPD_IMPLICIT_FTPS_PORT");
+        }
+
+        env["JINRAIFTPD_ALLOW_PLAINTEXT"] = plan.AllowPlaintextFtp ? "1" : "0";
+        env["JINRAIFTPD_REQUIRE_PROT_P"] = plan.RequireProtP ? "1" : "0";
+        env["JINRAIFTPD_PASV_START"] = plan.EffectivePasvMin.ToString();
+        env["JINRAIFTPD_PASV_END"] = plan.EffectivePasvMax.ToString();
+        env["JINRAIFTPD_TLS_CERT_DER"] = certDerPath;
+        env["JINRAIFTPD_TLS_KEY_DER"] = keyDerPath;
+        env["RUST_LOG"] = "info";
+    }
+
+    /// <summary>
+    /// [SanitizeDiagnosticText] 診断ログ文字列から ANSI エスケープ・制御文字を除去し、機密情報パターンをマスクしたうえで長さを制限します。
+    /// </summary>
+    /// <param name="raw">生エラーまたは stderr 出力文字列。</param>
+    /// <param name="maxLength">返却文字列の最大文字数（既定値 400）。</param>
+    /// <returns>安全にログ記録可能なサニタイズ済み文字列。</returns>
+    /// <remarks>
+    /// 注意点：パスワード・トークン・シークレット・Authorization ヘッダー・PEM 秘密鍵ブロックをマスクします。
+    /// </remarks>
+    internal static string SanitizeDiagnosticText(string? raw, int maxLength = 400)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string cleaned = raw;
+        try
+        {
+            cleaned = AnsiEscapeRegex.Replace(cleaned, string.Empty);
+            cleaned = PrivateKeyBlockRegex.Replace(cleaned, "[REDACTED_PRIVATE_KEY]");
+            cleaned = PrivateKeyHeaderRegex.Replace(cleaned, "[REDACTED_PRIVATE_KEY]");
+            cleaned = FtpPassCommandRegex.Replace(cleaned, "PASS ***");
+            cleaned = AuthHeaderRegex.Replace(cleaned, static m =>
+            {
+                if (m.Groups[1].Success)
+                {
+                    return m.Groups[1].Value + "***";
+                }
+
+                return m.Groups[2].Value + "***";
+            });
+            cleaned = SecretKeyValueRegex.Replace(cleaned, static m =>
+                $"{m.Groups[1].Value}{m.Groups[2].Value}***");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            cleaned = "diagnostic output omitted (sanitization timeout)";
+        }
+
+        var buffer = new char[cleaned.Length];
+        int len = 0;
+        bool prevSpace = false;
+        foreach (char ch in cleaned)
+        {
+            if (ch is '\r' or '\n' or '\t' || char.IsWhiteSpace(ch))
+            {
+                if (!prevSpace && len > 0)
+                {
+                    buffer[len++] = ' ';
+                    prevSpace = true;
+                }
+            }
+            else if (!char.IsControl(ch))
+            {
+                buffer[len++] = ch;
+                prevSpace = false;
+            }
+        }
+
+        string result = new string(buffer, 0, len).Trim();
+        if (maxLength > 3 && result.Length > maxLength)
+        {
+            return string.Concat(result.AsSpan(0, maxLength - 3), "...");
+        }
+
+        return result.Length > maxLength ? result[..maxLength] : result;
+    }
+
+    /// <summary>
+    /// [FormatDisconnectReason] エンジン終了結果から人間可読な 1 行の切断理由文字列を生成します。
+    /// </summary>
+    /// <param name="result">プロセス実行結果。</param>
+    /// <returns>終了コードおよびサニタイズ済み stderr 要約・例外情報を含む切断理由文字列。</returns>
+    /// <remarks>
+    /// 注意点：特になし。
+    /// </remarks>
+    internal static string FormatDisconnectReason(EngineProcessExitResult result)
+    {
+        var parts = new List<string>(3);
+        if (result.ExitCode.HasValue)
+        {
+            parts.Add($"終了コード={result.ExitCode.Value}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.StderrSummary))
+        {
+            parts.Add($"stderr: {SanitizeDiagnosticText(result.StderrSummary)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.ExceptionMessage))
+        {
+            parts.Add($"エラー: {SanitizeDiagnosticText(result.ExceptionMessage)}");
+        }
+
+        return parts.Count > 0 ? string.Join(", ", parts) : "詳細不明";
+    }
+
+    /// <summary>
+    /// [EnqueueBoundedLine] スレッドセーフに有界リングキューへ出力行を追加します。
+    /// </summary>
+    /// <param name="queue">保持先キュー。</param>
+    /// <param name="syncRoot">同期ロックオブジェクト。</param>
+    /// <param name="maxLines">最大保持行数。</param>
+    /// <param name="line">追加する出力行。</param>
+    private static void EnqueueBoundedLine(Queue<string> queue, object syncRoot, int maxLines, string line)
+    {
+        lock (syncRoot)
+        {
+            if (queue.Count >= maxLines)
+            {
+                queue.Dequeue();
+            }
+
+            queue.Enqueue(line);
+        }
+    }
+
+    /// <summary>
+    /// [JoinBoundedLines] キューに蓄積された出力行を結合し、サニタイズ済み要約文字列を返します。
+    /// </summary>
+    /// <param name="queue">対象キュー。</param>
+    /// <param name="syncRoot">同期ロックオブジェクト。</param>
+    /// <returns>結合・サニタイズ済みの診断文字列。空の場合は null。</returns>
+    private static string? JoinBoundedLines(Queue<string> queue, object syncRoot)
+    {
+        string[] snapshot;
+        lock (syncRoot)
+        {
+            if (queue.Count == 0)
+            {
+                return null;
+            }
+
+            snapshot = [.. queue];
+        }
+
+        string sanitized = SanitizeDiagnosticText(string.Join(" | ", snapshot));
+        return string.IsNullOrWhiteSpace(sanitized) ? null : sanitized;
+    }
+
+    /// <summary>
+    /// [RunSingleEngineProcessAsync] 環境変数と証明書を準備して Rust エンジンを 1 回起動し、終了まで待機します。
+    /// </summary>
+    /// <param name="stoppingToken">ホスト停止時にプロセス終了をトリガーするキャンセルトークン。</param>
+    /// <returns>終了コード・サニタイズ済み stderr 要約・例外情報を含む実行結果。</returns>
+    /// <remarks>
+    /// 注意点：標準出力と標準エラー出力を非同期リダイレクトしてロガーへ転送し、異常終了時の診断用に末尾行をリングバッファへ収集します。
+    /// </remarks>
+    private async Task<EngineProcessExitResult> RunSingleEngineProcessAsync(CancellationToken stoppingToken)
+    {
+        bool isDevelopment = hostEnvironment?.IsDevelopment() == true;
+        string exePath = ResolveExecutablePath(
+            _options.ExecutablePath,
+            isDevelopment,
+            hostEnvironment?.ContentRootPath);
+        if (isDevelopment && !IsExecutableResolvable(exePath))
+        {
+            LogMissingDevelopmentEngine(exePath);
+            return new EngineProcessExitResult(
+                CleanExit: false,
+                ExitCode: null,
+                StderrSummary: null,
+                ExceptionMessage: $"Rust エンジンバイナリ '{exePath}' が見つかりません");
+        }
+
+        string ipcEndpoint = OperatingSystem.IsWindows()
+            ? $@"\\.\pipe\JinraiFTPD.Engine.{ipcOptions.InstanceId}"
+            : ipcOptions.UnixSocketPath;
+
+        (string certDerPath, string keyDerPath) = EnsureFtpsDerCertificates();
+
+        ServerSettingsRuntimeSnapshot? snap = settingsNotifier?.GetCurrentSnapshot();
+        EngineLaunchPlan plan = BuildLaunchPlan(_options, snap);
 
         var startInfo = new ProcessStartInfo
         {
@@ -344,24 +682,13 @@ public sealed class RustEngineSupervisorService(
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        startInfo.Environment["JINRAIFTPD_ENGINE_ID"] = _options.EngineId;
-        startInfo.Environment["JINRAIFTPD_IPC_ENDPOINT"] = ipcEndpoint;
-        startInfo.Environment["JINRAIFTPD_FTP_PORT"] = (snap?.ExplicitFtpsPort > 0 ? snap.ExplicitFtpsPort : _options.FtpPort).ToString();
-        startInfo.Environment["JINRAIFTPD_FTP_BIND_IPS"] = bindIpsCsv;
-        int? effectiveImplicitPort = snap?.ImplicitFtpsPort > 0 ? snap.ImplicitFtpsPort : _options.ImplicitFtpsPort;
-        if (effectiveImplicitPort.HasValue)
-        {
-            startInfo.Environment["JINRAIFTPD_IMPLICIT_FTPS_PORT"] = effectiveImplicitPort.Value.ToString();
-        }
+        ApplyLaunchEnvironment(startInfo.Environment, _options, plan, ipcEndpoint, certDerPath, keyDerPath);
 
-        int effectivePasvMin = snap?.PasvPortMin > 0 ? snap.PasvPortMin : _options.PasvMinPort;
-        int effectivePasvMax = snap?.PasvPortMax > 0 ? snap.PasvPortMax : _options.PasvMaxPort;
-        startInfo.Environment["JINRAIFTPD_PASV_START"] = effectivePasvMin.ToString();
-        startInfo.Environment["JINRAIFTPD_PASV_END"] = effectivePasvMax.ToString();
-
-        startInfo.Environment["JINRAIFTPD_TLS_CERT_DER"] = certDerPath;
-        startInfo.Environment["JINRAIFTPD_TLS_KEY_DER"] = keyDerPath;
-        startInfo.Environment["RUST_LOG"] = "info";
+        var diagLock = new object();
+        var stderrLines = new Queue<string>(MaxStderrTailLines);
+        var stdoutErrorLines = new Queue<string>(MaxStdoutErrorTailLines);
+        var stderrEof = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stdoutEof = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         try
         {
@@ -369,32 +696,61 @@ public sealed class RustEngineSupervisorService(
             Volatile.Write(ref _currentProcess, process);
             process.OutputDataReceived += (_, e) =>
             {
-                if (!_isShuttingDown && !stoppingToken.IsCancellationRequested && !string.IsNullOrEmpty(e.Data))
+                if (e.Data is null)
                 {
-                    logger.LogInformation("[RustEngine] {Line}", e.Data);
+                    stdoutEof.TrySetResult();
+                    return;
+                }
+
+                if (e.Data.Length > 0)
+                {
+                    if (e.Data.Contains("ERROR", StringComparison.OrdinalIgnoreCase)
+                        || e.Data.Contains("FATAL", StringComparison.OrdinalIgnoreCase))
+                    {
+                        EnqueueBoundedLine(stdoutErrorLines, diagLock, MaxStdoutErrorTailLines, e.Data);
+                    }
+
+                    if (!_isShuttingDown && !stoppingToken.IsCancellationRequested)
+                    {
+                        logger.LogInformation("[RustEngine] {Line}", e.Data);
+                    }
                 }
             };
             process.ErrorDataReceived += (_, e) =>
             {
-                if (!_isShuttingDown && !stoppingToken.IsCancellationRequested && !string.IsNullOrEmpty(e.Data))
+                if (e.Data is null)
                 {
-                    logger.LogWarning("[RustEngine:ERR] {Line}", e.Data);
+                    stderrEof.TrySetResult();
+                    return;
+                }
+
+                if (e.Data.Length > 0)
+                {
+                    EnqueueBoundedLine(stderrLines, diagLock, MaxStderrTailLines, e.Data);
+                    if (!_isShuttingDown && !stoppingToken.IsCancellationRequested)
+                    {
+                        logger.LogWarning("[RustEngine:ERR] {Line}", e.Data);
+                    }
                 }
             };
 
             logger.LogInformation(
-                "Starting Rust engine '{ExecutablePath}' (EngineId={EngineId}, IPC={IpcEndpoint}, Listen=[{BindEndpoints}]).",
+                "Starting Rust engine '{ExecutablePath}' (EngineId={EngineId}, IPC={IpcEndpoint}, {ListenSummary}).",
                 exePath,
                 _options.EngineId,
                 ipcEndpoint,
-                bindEndpointsDisplay);
-            telemetry?.AppendLog("SYSTEM", $"Rust エンジン '{_options.EngineId}' を起動しています (FTPS Listen=[{bindEndpointsDisplay}])");
+                plan.StartupListenSummary);
+            telemetry?.AppendLog("SYSTEM", $"Rust エンジン '{_options.EngineId}' を起動しています ({plan.StartupListenSummary})");
 
             if (!process.Start())
             {
                 Volatile.Write(ref _currentProcess, null);
                 logger.LogError("Failed to start Rust engine process '{ExecutablePath}'.", exePath);
-                return false;
+                return new EngineProcessExitResult(
+                    CleanExit: false,
+                    ExitCode: null,
+                    StderrSummary: null,
+                    ExceptionMessage: $"プロセス '{exePath}' の起動に失敗しました");
             }
 
             process.BeginOutputReadLine();
@@ -417,22 +773,52 @@ public sealed class RustEngineSupervisorService(
             });
 
             await process.WaitForExitAsync(stoppingToken);
+            try
+            {
+                await Task.WhenAll(stderrEof.Task, stdoutEof.Task).WaitAsync(StreamDrainTimeout);
+            }
+            catch (TimeoutException)
+            {
+                // Best-effort bounded wait for redirected stream drain
+            }
+
             Volatile.Write(ref _currentProcess, null);
-            return process.ExitCode == 0;
+            int exitCode = process.ExitCode;
+            string? summary = JoinBoundedLines(stderrLines, diagLock)
+                ?? JoinBoundedLines(stdoutErrorLines, diagLock);
+
+            return new EngineProcessExitResult(
+                CleanExit: exitCode == 0,
+                ExitCode: exitCode,
+                StderrSummary: summary,
+                ExceptionMessage: null);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            return true;
+            return new EngineProcessExitResult(
+                CleanExit: true,
+                ExitCode: 0,
+                StderrSummary: null,
+                ExceptionMessage: null);
         }
         catch (Win32Exception ex) when (isDevelopment && ex.NativeErrorCode == 2)
         {
             LogMissingDevelopmentEngine(exePath);
-            return false;
+            return new EngineProcessExitResult(
+                CleanExit: false,
+                ExitCode: null,
+                StderrSummary: null,
+                ExceptionMessage: $"Win32Exception({ex.NativeErrorCode}): 実行ファイルが見つかりません");
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error running Rust engine process '{ExecutablePath}'.", exePath);
-            return false;
+            return new EngineProcessExitResult(
+                CleanExit: false,
+                ExitCode: null,
+                StderrSummary: JoinBoundedLines(stderrLines, diagLock)
+                    ?? JoinBoundedLines(stdoutErrorLines, diagLock),
+                ExceptionMessage: $"{ex.GetType().Name}: {ex.Message}");
         }
     }
 
