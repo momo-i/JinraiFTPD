@@ -4334,6 +4334,103 @@ public sealed class DesktopViewModelTests
         lastGroupUpdateJson.Should().Contain("\"holidayPolicy\":\"AllowAllDay\"");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_SCHED_001_AllDayCommandAndDuplicateScheduleWindowPrevention]
+    /// Desktop のユーザー詳細編集・グループ詳細編集における接続許可時間帯「終日」コマンド (00:00 〜 24:00) および
+    /// 同一曜日・同一時間帯 (完全重複・部分曜日重複) の追加拒否・非重複許可を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_DESKTOP_SCHED_001_AllDayCommandAndDuplicateScheduleWindowPrevention()
+    {
+        var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, new { }));
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+        };
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+
+        // 1) ユーザー詳細: 終日コマンド & エラークリア
+        vm.DetailScheduleErrorMessage = "stale";
+        vm.SetDetailScheduleAllDayCommand.Execute(null);
+        vm.DetailSchedStartTime.Should().Be("00:00");
+        vm.DetailSchedEndTime.Should().Be("24:00");
+        vm.DetailScheduleErrorMessage.Should().BeEmpty();
+
+        // 2) ユーザー詳細: 火・水 09:00〜18:00 の完全重複および部分曜日重複を拒否
+        vm.DetailSchedSun = false;
+        vm.DetailSchedMon = false;
+        vm.DetailSchedTue = true;
+        vm.DetailSchedWed = true;
+        vm.DetailSchedThu = false;
+        vm.DetailSchedFri = false;
+        vm.DetailSchedSat = false;
+        vm.DetailSchedStartTime = "09:00";
+        vm.DetailSchedEndTime = "18:00";
+        vm.AddDetailScheduleWindowCommand.Execute(null);
+        vm.DetailScheduleWindows.Should().HaveCount(1);
+        vm.HasDetailScheduleError.Should().BeFalse();
+
+        // 完全重複
+        vm.AddDetailScheduleWindowCommand.Execute(null);
+        vm.DetailScheduleWindows.Should().HaveCount(1);
+        vm.HasDetailScheduleError.Should().BeTrue();
+        vm.DetailScheduleErrorMessage.Should().Contain("火・水").And.Contain("09:00 〜 18:00");
+
+        // 入力変更でエラークリア
+        vm.DetailSchedStartTime = "10:00";
+        vm.HasDetailScheduleError.Should().BeFalse();
+        vm.DetailSchedStartTime = "09:00";
+
+        // 部分曜日重複 (水・木 09:00〜18:00 -> 水が重複)
+        vm.DetailSchedTue = false;
+        vm.DetailSchedWed = true;
+        vm.DetailSchedThu = true;
+        vm.AddDetailScheduleWindowCommand.Execute(null);
+        vm.DetailScheduleWindows.Should().HaveCount(1);
+        vm.DetailScheduleErrorMessage.Should().Contain("水").And.Contain("09:00 〜 18:00");
+
+        // 異なる曜日なら同一時間帯でも許可 (木 09:00〜18:00)
+        vm.DetailSchedWed = false;
+        vm.AddDetailScheduleWindowCommand.Execute(null);
+        vm.DetailScheduleWindows.Should().HaveCount(2);
+        vm.HasDetailScheduleError.Should().BeFalse();
+
+        // 同一曜日でも異なる時間帯なら許可 (木 20:00〜23:00)
+        vm.DetailSchedStartTime = "20:00";
+        vm.DetailSchedEndTime = "23:00";
+        vm.AddDetailScheduleWindowCommand.Execute(null);
+        vm.DetailScheduleWindows.Should().HaveCount(3);
+        vm.HasDetailScheduleError.Should().BeFalse();
+
+        // 3) グループ詳細: 終日コマンド & 重複拒否
+        vm.GroupEditScheduleErrorMessage = "stale";
+        vm.SetGroupEditScheduleAllDayCommand.Execute(null);
+        vm.GroupEditSchedStartTime.Should().Be("00:00");
+        vm.GroupEditSchedEndTime.Should().Be("24:00");
+        vm.GroupEditScheduleErrorMessage.Should().BeEmpty();
+
+        vm.GroupEditSchedSun = false;
+        vm.GroupEditSchedMon = false;
+        vm.GroupEditSchedTue = true;
+        vm.GroupEditSchedWed = false;
+        vm.GroupEditSchedThu = false;
+        vm.GroupEditSchedFri = false;
+        vm.GroupEditSchedSat = false;
+        vm.GroupEditSchedStartTime = "09:00";
+        vm.GroupEditSchedEndTime = "18:00";
+        vm.AddGroupEditScheduleWindowCommand.Execute(null);
+        vm.GroupEditScheduleWindows.Should().HaveCount(1);
+
+        // 部分曜日重複 (火・水 09:00〜18:00 -> 火が重複)
+        vm.GroupEditSchedWed = true;
+        vm.AddGroupEditScheduleWindowCommand.Execute(null);
+        vm.GroupEditScheduleWindows.Should().HaveCount(1);
+        vm.HasGroupEditScheduleError.Should().BeTrue();
+        vm.GroupEditScheduleErrorMessage.Should().Contain("火").And.Contain("09:00 〜 18:00");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

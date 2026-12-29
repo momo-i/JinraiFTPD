@@ -261,10 +261,43 @@ public sealed partial class MainWindowViewModel
             return false;
         }
 
+        var daySet = new HashSet<int>(days);
+        int[] overlapDays = target
+            .Where(r => string.Equals(r.StartTime, start, StringComparison.Ordinal)
+                && string.Equals(r.EndTime, end, StringComparison.Ordinal))
+            .SelectMany(r => r.DaysOfWeek)
+            .Where(daySet.Contains)
+            .Distinct()
+            .Order()
+            .ToArray();
+        if (overlapDays.Length > 0)
+        {
+            setError($"同一の曜日・時間帯 ({FormatJapaneseWeekdays(overlapDays)} {start} 〜 {end}) は既に登録されています。");
+            return false;
+        }
+
         target.Add(new DesktopAccessTimeWindowRow(days, start, end));
         notifyEmpty();
         return true;
     }
+
+    /// <summary>
+    /// [FormatJapaneseWeekdays] 曜日番号配列を「火・水」形式の日本語表記へ整形します。
+    /// </summary>
+    /// <param name="days">曜日番号一覧(0=日 〜 6=土)。</param>
+    /// <returns>「・」区切りの日本語曜日文字列。</returns>
+    private static string FormatJapaneseWeekdays(IEnumerable<int> days) =>
+        string.Join("・", days.Distinct().Order().Select(d => d switch
+        {
+            0 => "日",
+            1 => "月",
+            2 => "火",
+            3 => "水",
+            4 => "木",
+            5 => "金",
+            6 => "土",
+            _ => d.ToString(),
+        }));
 
     private static DesktopIpAccessRule[] ToIpRulePayload(IEnumerable<DesktopIpAccessRuleRow> rows) =>
         rows.Select(r => new DesktopIpAccessRule(
@@ -341,6 +374,33 @@ public sealed partial class MainWindowViewModel
         if (row is null) return;
         DetailIpAccessRules.Remove(row);
         OnPropertyChanged(nameof(HasNoDetailIpAccessRules));
+    }
+
+    partial void OnDetailSchedStartTimeChanged(string value) => DetailScheduleErrorMessage = string.Empty;
+    partial void OnDetailSchedEndTimeChanged(string value) => DetailScheduleErrorMessage = string.Empty;
+    partial void OnGroupEditSchedStartTimeChanged(string value) => GroupEditScheduleErrorMessage = string.Empty;
+    partial void OnGroupEditSchedEndTimeChanged(string value) => GroupEditScheduleErrorMessage = string.Empty;
+
+    /// <summary>
+    /// [SetDetailScheduleAllDay] ユーザー詳細編集の接続許可時間帯の開始・終了時刻を終日 (00:00 〜 24:00) に設定します。
+    /// </summary>
+    [RelayCommand]
+    public void SetDetailScheduleAllDay()
+    {
+        DetailSchedStartTime = "00:00";
+        DetailSchedEndTime = "24:00";
+        DetailScheduleErrorMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// [SetGroupEditScheduleAllDay] グループ詳細編集の接続許可時間帯の開始・終了時刻を終日 (00:00 〜 24:00) に設定します。
+    /// </summary>
+    [RelayCommand]
+    public void SetGroupEditScheduleAllDay()
+    {
+        GroupEditSchedStartTime = "00:00";
+        GroupEditSchedEndTime = "24:00";
+        GroupEditScheduleErrorMessage = string.Empty;
     }
 
     [RelayCommand]

@@ -1235,6 +1235,7 @@
                     <TextBox Width="70" MaxLength="5" Watermark="09:00" Text="{Binding GroupEditSchedStartTime}" Margin="0,0,8,4" />
                     <TextBlock Text="終了時刻:" VerticalAlignment="Center" Margin="0,0,4,4" FontSize="12" />
                     <TextBox Width="70" MaxLength="5" Watermark="18:00" Text="{Binding GroupEditSchedEndTime}" Margin="0,0,8,4" />
+                    <Button Content="終日" Command="{Binding SetGroupEditScheduleAllDayCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,6,4" />
                     <Button Content="時間帯を追加" Command="{Binding AddGroupEditScheduleWindowCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,0,4" />
                   </WrapPanel>
                   <TextBlock Text="{Binding GroupEditScheduleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasGroupEditScheduleError}" TextWrapping="Wrap" />
@@ -1389,6 +1390,7 @@
                         <TextBox Width="66" MaxLength="5" Watermark="09:00" Text="{Binding DetailSchedStartTime}" Margin="0,0,4,4" />
                         <TextBlock Text="〜" VerticalAlignment="Center" Margin="0,0,4,4" />
                         <TextBox Width="66" MaxLength="5" Watermark="18:00" Text="{Binding DetailSchedEndTime}" Margin="0,0,6,4" />
+                        <Button Content="終日" Command="{Binding SetDetailScheduleAllDayCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,6,4" />
                         <Button Content="時間帯を追加" Command="{Binding AddDetailScheduleWindowCommand}" IsEnabled="{Binding CanOperate}" Margin="0,0,0,4" />
                       </WrapPanel>
                       <TextBlock Text="{Binding DetailScheduleErrorMessage}" Foreground="#FCA5A5" FontSize="11" IsVisible="{Binding HasDetailScheduleError}" TextWrapping="Wrap" />

@@ -3,7 +3,7 @@
 // 機能概要   : IPv4/IPv6 CIDR 統合ルール・接続許可時間帯・同時接続上限・有効期限通知・DB 移行・.jfbak 復元の単体・結合テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Net;
@@ -831,6 +831,67 @@ public sealed class AdvancedAccessControlTests
             Task.FromResult(new NotificationDispatchResult(true, "OK"));
         public Task<NotificationDispatchResult> SendTestEmailAsync(NotificationEmailTestSettings settings, string serverName, CancellationToken ct = default) =>
             Task.FromResult(new NotificationDispatchResult(true, "OK"));
+    }
+
+    /// <summary>
+    /// [UT_AAC_009_AccessSchedule_RejectsDuplicateDayAndTimeWindow_AndAllowsNonDuplicate]
+    /// 同一曜日かつ同一時間帯の完全重複・部分曜日重複が検証エラーとなること、異なる曜日や時間帯・終日・日跨ぎが許可されること、
+    /// および既存重複データが評価時にクラッシュしないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_AAC_009_AccessSchedule_RejectsDuplicateDayAndTimeWindow_AndAllowsNonDuplicate()
+    {
+        // 1) 完全重複 (火・水 09:00 〜 18:00 を 2 件)
+        AccessScheduleValidationResult exactDup = AccessScheduleEvaluator.ValidateSchedule(new AccessTimeSchedule(
+            Enabled: true,
+            TimeZoneId: "UTC",
+            Rules:
+            [
+                new AccessTimeWindow([2, 3], "09:00", "18:00"),
+                new AccessTimeWindow([3, 2], "09:00", "18:00"),
+            ]));
+        exactDup.IsValid.Should().BeFalse();
+        exactDup.Errors.Should().Contain(e => e.Contains("重複") && e.Contains("火・水") && e.Contains("09:00 〜 18:00"));
+
+        // 2) 部分曜日重複 (火 09:00 〜 18:00 + 火・水 09:00 〜 18:00)
+        AccessScheduleValidationResult partialDup = AccessScheduleEvaluator.ValidateSchedule(new AccessTimeSchedule(
+            Enabled: true,
+            TimeZoneId: "UTC",
+            Rules:
+            [
+                new AccessTimeWindow([2], "09:00", "18:00"),
+                new AccessTimeWindow([2, 3], "09:00", "18:00"),
+            ]));
+        partialDup.IsValid.Should().BeFalse();
+        partialDup.Errors.Should().Contain(e => e.Contains("重複") && e.Contains("火") && e.Contains("09:00 〜 18:00"));
+
+        // 3) 正常系: 異なる時間帯・異なる曜日・終日・日跨ぎ
+        AccessScheduleValidationResult valid = AccessScheduleEvaluator.ValidateSchedule(new AccessTimeSchedule(
+            Enabled: true,
+            TimeZoneId: "UTC",
+            Rules:
+            [
+                new AccessTimeWindow([1, 2], "09:00", "12:00"),
+                new AccessTimeWindow([1, 2], "13:00", "18:00"),
+                new AccessTimeWindow([3, 4], "09:00", "18:00"),
+                new AccessTimeWindow([5], "00:00", "24:00"),
+                new AccessTimeWindow([6], "22:00", "06:00"),
+            ]));
+        valid.IsValid.Should().BeTrue();
+        valid.Errors.Should().BeEmpty();
+        valid.NormalizedSchedule!.Rules.Should().HaveCount(5);
+
+        // 4) 既存 DB 由来の重複データでも評価自体はクラッシュしないこと
+        var legacyDuplicate = new AccessTimeSchedule(
+            Enabled: true,
+            TimeZoneId: "UTC",
+            Rules:
+            [
+                new AccessTimeWindow([2], "09:00", "18:00"),
+                new AccessTimeWindow([2], "09:00", "18:00"),
+            ]);
+        var tuesdayMorning = new DateTimeOffset(2026, 12, 29, 10, 0, 0, TimeSpan.Zero); // Tuesday
+        AccessScheduleEvaluator.IsWithinSchedule(legacyDuplicate, tuesdayMorning).Should().BeTrue();
     }
 
     private sealed class StubExternalAuthProvider(

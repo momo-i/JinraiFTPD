@@ -2783,6 +2783,41 @@ public sealed class WebUiScriptSyntaxTests
     }
 
     /// <summary>
+    /// [UT_WEBUI_SCHED_001_AllDayButtonAndDuplicateScheduleGuard]
+    /// 接続許可時間帯エディターの「終日」ボタン (00:00 〜 24:00)、同一曜日・同一時間帯の重複防止メッセージ、
+    /// ゼロインライン・XSS 安全規約、および Desktop AXAML バインディングを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SCHED_001_AllDayButtonAndDuplicateScheduleGuard()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string accessControlJs = File.ReadAllText(Path.Combine(webRoot, "js", "access-control.js"), Encoding.UTF8);
+
+        ValidateJavaScript(accessControlJs, 1).Should().BeEmpty("js/access-control.js に JS 構文エラーが存在してはいけません");
+        if (TryRunNodeSyntaxCheck(accessControlJs, out string? nodeErr))
+        {
+            nodeErr.Should().BeNullOrWhiteSpace($"js/access-control.js の node --check で構文エラーが検出されてはいけません: {nodeErr}");
+        }
+
+        accessControlJs.Should().NotContain(".innerHTML");
+        accessControlJs.Should().NotContain("window.confirm");
+        accessControlJs.Should().Contain("'終日'");
+        accessControlJs.Should().Contain("'00:00'");
+        accessControlJs.Should().Contain("'24:00'");
+        accessControlJs.Should().Contain("同一の曜日・時間帯 (");
+        accessControlJs.Should().Contain("は既に登録されています。");
+        accessControlJs.Should().Contain("addEventListener");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("SetDetailScheduleAllDayCommand");
+        axaml.Should().Contain("SetGroupEditScheduleAllDayCommand");
+        axaml.Should().Contain("Content=\"終日\"");
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
+    /// <summary>
     /// [TryRunNodeSyntaxCheck] 環境に Node.js (<c>node</c>) が利用可能な場合のみ <c>node --check</c> による追加検証を実行します。
     /// </summary>
     private static bool TryRunNodeSyntaxCheck(string jsContent, out string? errorOutput)

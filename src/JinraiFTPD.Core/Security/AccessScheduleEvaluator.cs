@@ -128,6 +128,7 @@ public static class AccessScheduleEvaluator
         }
 
         var normalizedRules = new List<AccessTimeWindow>(inputRules.Count);
+        var seenDayWindows = new HashSet<(int Day, int StartMin, int EndMin)>();
         for (int i = 0; i < inputRules.Count; i++)
         {
             AccessTimeWindow? rule = inputRules[i];
@@ -169,6 +170,18 @@ public static class AccessScheduleEvaluator
             }
 
             int[] days = rule.DaysOfWeek.Distinct().Order().ToArray();
+            int[] overlapDays = days.Where(d => seenDayWindows.Contains((d, startMin, endMin))).ToArray();
+            if (overlapDays.Length > 0)
+            {
+                errors.Add($"同一の曜日・時間帯 ({FormatDaysJa(overlapDays)} {FormatMinutes(startMin)} 〜 {FormatMinutes(endMin)}) が重複しています。");
+                continue;
+            }
+
+            foreach (int d in days)
+            {
+                seenDayWindows.Add((d, startMin, endMin));
+            }
+
             normalizedRules.Add(new AccessTimeWindow(
                 days,
                 FormatMinutes(startMin),
@@ -279,6 +292,24 @@ public static class AccessScheduleEvaluator
 
         return false;
     }
+
+    /// <summary>
+    /// [FormatDaysJa] 曜日番号一覧を「火・水」形式の日本語表記へ整形します。
+    /// </summary>
+    /// <param name="days">曜日番号一覧(0=日 〜 6=土)。</param>
+    /// <returns>「・」区切りの日本語曜日文字列。</returns>
+    private static string FormatDaysJa(IEnumerable<int> days) =>
+        string.Join("・", days.Distinct().Order().Select(d => d switch
+        {
+            0 => "日",
+            1 => "月",
+            2 => "火",
+            3 => "水",
+            4 => "木",
+            5 => "金",
+            6 => "土",
+            _ => d.ToString(),
+        }));
 
     /// <summary>
     /// [EvaluateHierarchy] ユーザー優先および所属グループ和集合の継承規則で現在時刻の接続可否を評価します。

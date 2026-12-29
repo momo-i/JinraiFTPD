@@ -388,16 +388,19 @@ function createScheduleEditor(containerId, options = {}) {
   btnWeekday.type = 'button';
   btnWeekday.addEventListener('click', () => {
     AC_WEEKDAYS.forEach(w => { dayCheckboxes.get(w.val).checked = w.val >= 1 && w.val <= 5; });
+    showErr('');
   });
   const btnAllDays = acEl('button', 'small', '毎日');
   btnAllDays.type = 'button';
   btnAllDays.addEventListener('click', () => {
     AC_WEEKDAYS.forEach(w => { dayCheckboxes.get(w.val).checked = true; });
+    showErr('');
   });
   const btnClearDays = acEl('button', 'small', '解除');
   btnClearDays.type = 'button';
   btnClearDays.addEventListener('click', () => {
     AC_WEEKDAYS.forEach(w => { dayCheckboxes.get(w.val).checked = false; });
+    showErr('');
   });
   daysRow.appendChild(btnWeekday);
   daysRow.appendChild(btnAllDays);
@@ -421,11 +424,22 @@ function createScheduleEditor(containerId, options = {}) {
   endInput.value = '18:00';
   endLabel.appendChild(endInput);
 
+  const btnAllDay = acEl('button', 'small', '終日');
+  btnAllDay.type = 'button';
+  btnAllDay.setAttribute('aria-label', '開始時刻と終了時刻を終日に設定');
+  btnAllDay.addEventListener('click', () => {
+    if (readOnly || !state.enabled) return;
+    startInput.value = '00:00';
+    endInput.value = '24:00';
+    showErr('');
+  });
+
   const addWinBtn = acEl('button', 'small', '時間帯を追加');
   addWinBtn.type = 'button';
   timeRow.appendChild(startLabel);
   timeRow.appendChild(acEl('span', 'muted', '〜'));
   timeRow.appendChild(endLabel);
+  timeRow.appendChild(btnAllDay);
   timeRow.appendChild(addWinBtn);
   body.appendChild(timeRow);
 
@@ -465,6 +479,7 @@ function createScheduleEditor(containerId, options = {}) {
     btnClearDays.disabled = controlsDisabled;
     startInput.disabled = controlsDisabled;
     endInput.disabled = controlsDisabled;
+    btnAllDay.disabled = controlsDisabled;
     addWinBtn.disabled = controlsDisabled;
     body.classList.toggle('is-disabled', !state.enabled);
   }
@@ -508,6 +523,12 @@ function createScheduleEditor(containerId, options = {}) {
     state.holidayPolicy = acNormalizeHolidayPolicy(holidaySelect.value);
   });
 
+  dayCheckboxes.forEach(chk => {
+    chk.addEventListener('change', () => showErr(''));
+  });
+  startInput.addEventListener('input', () => showErr(''));
+  endInput.addEventListener('input', () => showErr(''));
+
   addWinBtn.addEventListener('click', () => {
     if (readOnly || !state.enabled) return;
     showErr('');
@@ -532,6 +553,17 @@ function createScheduleEditor(containerId, options = {}) {
     }
     if (startTime === endTime) {
       showErr('開始時刻と終了時刻には異なる時刻を指定してください。');
+      return;
+    }
+    const selectedDaySet = new Set(selectedDays);
+    const overlapDays = Array.from(new Set(
+      state.rules
+        .filter(r => r.startTime === startTime && r.endTime === endTime)
+        .flatMap(r => r.daysOfWeek)
+        .filter(d => selectedDaySet.has(d))
+    )).sort((a, b) => a - b);
+    if (overlapDays.length > 0) {
+      showErr(`同一の曜日・時間帯 (${acFormatWeekdays(overlapDays)} ${startTime} 〜 ${endTime}) は既に登録されています。`);
       return;
     }
     state.rules.push({ daysOfWeek: selectedDays, startTime, endTime });
