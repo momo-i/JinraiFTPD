@@ -258,7 +258,10 @@ pub(super) async fn handle_control_connection(tcp_stream: TcpStream, ctx: Connec
                     &ctx.ipc.engine_id,
                     "WARN",
                     "TLS",
-                    format!("Implicit TLS ハンドシェイクに失敗しました ({}): {e}", ctx.peer_addr),
+                    format!(
+                        "Implicit TLS ハンドシェイクに失敗しました ({}): {e}",
+                        ctx.peer_addr
+                    ),
                 );
                 ctx.metrics
                     .active_connections

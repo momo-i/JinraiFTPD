@@ -277,7 +277,9 @@ impl FtpServer {
                         &self.config.engine_id,
                         "FATAL",
                         "LISTENER",
-                        format!("FTP/FTPS 制御チャネルリスナーのバインドに失敗しました ({addr}): {e}"),
+                        format!(
+                            "FTP/FTPS 制御チャネルリスナーのバインドに失敗しました ({addr}): {e}"
+                        ),
                     );
                     return Err(ServerError::Bind(e.to_string()));
                 }
