@@ -790,6 +790,7 @@ public sealed class ClusterSyncTests
             string certSha256 = serverCert.GetCertHashString(HashAlgorithmName.SHA256).ToUpperInvariant();
 
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.Logging.ConfigureTestLogging("unit-tests");
             builder.WebHost.ConfigureKestrel(kestrel =>
             {
                 kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(serverCert));

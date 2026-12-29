@@ -321,6 +321,7 @@ public sealed class VfsRetentionTests
 
         string dbPath = Path.Combine(tempBase, "retention-api.db");
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite($"Data Source={dbPath}"));
         builder.Services.AddSingleton(new VfsRetentionOptions(InitialStartupDelay: TimeSpan.FromHours(1)));

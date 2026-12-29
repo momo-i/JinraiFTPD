@@ -93,6 +93,7 @@ public sealed class UserWizardApiIntegrationTests : IAsyncLifetime
         }
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("integration-tests");
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, _port));
         builder.Services.AddJinraiFtpdPersistence(new DatabaseOptions(DatabaseProvider.Sqlite, $"Data Source={_dbPath}"));
         builder.Services.AddJinraiFtpdManagementApi();

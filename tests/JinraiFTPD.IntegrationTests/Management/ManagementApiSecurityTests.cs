@@ -62,6 +62,7 @@ public sealed class ManagementApiSecurityTests : IAsyncLifetime
         await _sqliteConn.OpenAsync();
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("integration-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(_sqliteConn));
         builder.Services.AddJinraiFtpdManagementApi();

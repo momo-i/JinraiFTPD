@@ -79,6 +79,7 @@ public sealed class ModuleManagementApiAndDesktopTests
             "ConfigureServices failed: Missing BaseDn setting."));
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
         builder.Services.AddSingleton<IJinraiModuleRegistry>(registry);
@@ -174,6 +175,7 @@ public sealed class ModuleManagementApiAndDesktopTests
             ModuleState.Enabled));
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -268,6 +270,7 @@ public sealed class ModuleManagementApiAndDesktopTests
         await sqlite.OpenAsync();
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
         builder.Services.AddJinraiFtpdManagementApi();

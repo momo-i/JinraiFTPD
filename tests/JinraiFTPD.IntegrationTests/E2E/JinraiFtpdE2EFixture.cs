@@ -98,6 +98,7 @@ public sealed class JinraiFtpdE2EFixture : IAsyncDisposable
         GenerateSelfSignedCertDer(CertDerPath, KeyDerPath);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("integration-tests");
         var ipcOptions = new IpcTransportOptions(InstanceId, IpcEndpoint);
 
         builder.WebHost.ConfigureKestrel(serverOptions =>

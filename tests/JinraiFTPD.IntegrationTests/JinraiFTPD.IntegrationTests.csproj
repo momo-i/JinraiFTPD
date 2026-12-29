@@ -18,6 +18,11 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="JinraiFTPD.Tests.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Common\TestFileLoggerProvider.cs" Link="Logging\TestFileLoggerProvider.cs" />
   </ItemGroup>
 
   <ItemGroup>

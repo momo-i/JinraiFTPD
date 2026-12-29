@@ -190,6 +190,7 @@ public sealed class SharedContractsSecurityAndValidationTests : IDisposable
         string modulesJsonPath = Path.Combine(_tempRoot, "modules.json");
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -290,6 +291,7 @@ public sealed class SharedContractsSecurityAndValidationTests : IDisposable
     public async Task UT_MOD_AUTH_002_HealthEndpoints_Enforce401_403_And200ViaSharedHelper()
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {

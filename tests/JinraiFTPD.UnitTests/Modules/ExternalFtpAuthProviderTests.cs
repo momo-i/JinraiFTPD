@@ -90,6 +90,7 @@ public sealed class ExternalFtpAuthProviderTests : IDisposable
         await sqlite.OpenAsync();
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
         builder.Services.AddSingleton<IFtpAuthProvider>(p300);

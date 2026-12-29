@@ -218,6 +218,7 @@ public sealed class PostQuantumKeyExchangeTests
             Directory.CreateDirectory(logsDir);
 
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.Logging.ConfigureTestLogging("unit-tests");
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(new ManagementHostRuntimeInfo("JinraiFTPD", "1.6.0-test", dataDir, DateTimeOffset.UtcNow, null, logsDir));
             builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite($"Data Source={dbPath}"));

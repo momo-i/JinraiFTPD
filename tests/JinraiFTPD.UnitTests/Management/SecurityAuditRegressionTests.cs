@@ -285,6 +285,7 @@ public sealed class SecurityAuditRegressionTests
             password: (string?)null);
 
         WebApplicationBuilder httpsBuilder = WebApplication.CreateBuilder();
+        httpsBuilder.Logging.ConfigureTestLogging("unit-tests");
         httpsBuilder.WebHost.ConfigureKestrel(k =>
         {
             k.Listen(IPAddress.Loopback, 0, lo => lo.UseHttps(serverCert));
@@ -323,6 +324,7 @@ public sealed class SecurityAuditRegressionTests
     public async Task UT_SEC_005_GlobalExceptionHandlingMiddleware_HidesStackTraceAndInternalDetails()
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddLogging();
         await using WebApplication app = builder.Build();
@@ -504,6 +506,7 @@ public sealed class SecurityAuditRegressionTests
             {
                 WebRootPath = webRoot,
             });
+            builder.Logging.ConfigureTestLogging("unit-tests");
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
             builder.Services.AddJinraiFtpdManagementApi();

@@ -65,6 +65,7 @@ public sealed class EngineIpcIntegrationTests : IAsyncLifetime
         var vfsContext = new TestVfsContextProvider(mountId, userId, _storageProvider);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("integration-tests");
         builder.WebHost.ConfigureKestrel(serverOptions =>
         {
             serverOptions.Limits.Http2.InitialStreamWindowSize = 1024 * 1024;

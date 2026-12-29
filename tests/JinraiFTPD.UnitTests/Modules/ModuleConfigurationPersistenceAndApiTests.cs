@@ -210,6 +210,7 @@ public sealed class ModuleConfigurationPersistenceAndApiTests : IDisposable
         string modulesJsonPath = Path.Combine(_tempRoot, "modules.json");
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
 
@@ -323,6 +324,7 @@ public sealed class ModuleConfigurationPersistenceAndApiTests : IDisposable
         var missingDepModule = new StubModule(new JinraiModuleManifest("jinrai.test.orphan", "欠落依存", "1.0.0", "Core", "Orphan", DefaultEnabled: false, Dependencies: ["jinrai.test.missing"]));
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
 
@@ -428,6 +430,7 @@ public sealed class ModuleConfigurationPersistenceAndApiTests : IDisposable
         const string newSecret = "updated-super-secret-xyz-999";
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {

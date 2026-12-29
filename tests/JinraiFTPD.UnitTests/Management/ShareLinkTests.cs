@@ -908,6 +908,7 @@ public sealed class ShareLinkTests
 
             var hookDispatcher = new StubHookDispatcher();
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.Logging.ConfigureTestLogging("unit-tests");
             if (loggerProvider is not null)
             {
                 builder.Logging.AddProvider(loggerProvider);

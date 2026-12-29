@@ -72,6 +72,7 @@ public sealed class SftpFoundationTests
         try
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.Logging.ConfigureTestLogging("unit-tests");
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(new ManagementHostRuntimeInfo("JinraiFTPD", "1.4.5", tempDir, DateTimeOffset.UtcNow));
             builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite($"Data Source={dbPath}"));

@@ -180,6 +180,7 @@ public sealed class EmbeddedWebRootFileProviderTests
                 EnvironmentName = "Production",
                 WebRootPath = tempPoisonDir,
             });
+            builder.Logging.ConfigureTestLogging("unit-tests");
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
             builder.Services.AddJinraiFtpdManagementApi();

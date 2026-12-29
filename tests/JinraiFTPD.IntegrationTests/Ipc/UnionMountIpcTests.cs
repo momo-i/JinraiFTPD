@@ -66,6 +66,7 @@ public sealed class UnionMountIpcTests : IAsyncLifetime
         Guid mountId = Guid.NewGuid();
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("integration-tests");
         builder.WebHost.ConfigureKestrel(serverOptions =>
         {
             if (OperatingSystem.IsWindows())

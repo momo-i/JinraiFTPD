@@ -45,6 +45,7 @@ using JinraiFTPD.Infrastructure.BackgroundServices;
 using JinraiFTPD.Infrastructure.Persistence;
 using JinraiFTPD.Management.Api;
 using JinraiFTPD.Management.Api.Endpoints;
+using JinraiFTPD.Management.Api.Logging;
 using JinraiFTPD.Management.Api.Models;
 using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
@@ -277,6 +278,7 @@ if (isWindowsServiceHost || isSystemdServiceHost)
         Args = Array.Empty<string>(),
         ContentRootPath = effectiveContentRoot,
     });
+    outerBuilder.Logging.ConfigureWindowsEventLog(isWindowsServiceHost);
     if (isWindowsServiceHost)
     {
         outerBuilder.Services.AddWindowsService(o => o.ServiceName = OsServiceManager.WindowsServiceName);
@@ -424,6 +426,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         ContentRootPath = contentRoot,
         WebRootPath = resolvedWebRootPath,
     });
+    builder.Logging.ConfigureWindowsEventLog(string.Equals(hostingMode, "WindowsService", StringComparison.Ordinal));
     if (!string.IsNullOrWhiteSpace(resolvedPorts.ServerConfigFilePath))
     {
         builder.Configuration.AddJsonFile(resolvedPorts.ServerConfigFilePath, optional: true, reloadOnChange: false);

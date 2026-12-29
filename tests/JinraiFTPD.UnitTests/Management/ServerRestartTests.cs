@@ -60,6 +60,7 @@ public sealed class ServerRestartTests : IDisposable
             buildAndStartCycleAsync: async (cycle, ct) =>
             {
                 WebApplicationBuilder builder = WebApplication.CreateBuilder();
+                builder.Logging.ConfigureTestLogging("unit-tests");
                 builder.WebHost.UseUrls("http://127.0.0.1:0");
                 builder.Configuration.AddJsonFile(modulesJsonPath, optional: true, reloadOnChange: false);
 
@@ -143,6 +144,7 @@ public sealed class ServerRestartTests : IDisposable
         var maintenance = new MaintenanceCoordinator(lifecycleCoordinator: lifecycle);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
         builder.Services.AddSingleton<IServerLifecycleCoordinator>(lifecycle);

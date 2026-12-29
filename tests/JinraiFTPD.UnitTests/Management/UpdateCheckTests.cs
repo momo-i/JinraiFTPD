@@ -427,6 +427,7 @@ public sealed class UpdateCheckTests
 
         var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 25, 6, 0, 0, TimeSpan.Zero));
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
         builder.Services.AddSingleton<TimeProvider>(clock);
@@ -679,6 +680,7 @@ public sealed class UpdateCheckTests
 
         var clock = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ConfigureTestLogging("unit-tests");
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<JinraiFtpdDbContext>(opt => opt.UseSqlite(sqlite));
         builder.Services.AddSingleton<TimeProvider>(clock);
@@ -932,6 +934,7 @@ public sealed class UpdateCheckTests
             {
                 EnvironmentName = envName,
             });
+            builder.Logging.ConfigureTestLogging("unit-tests");
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [UpdateCheckOptions.DevelopmentSimulatedCurrentVersionConfigKey] = "1.2.0",
