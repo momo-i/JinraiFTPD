@@ -3,6 +3,16 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.7.2] - 2026-12-29
+
+### 修正（重大不具合）
+- Rust エンジン（`jinraiftpd-engine`）起動時に DB 設定の待受ポート（Explicit FTPS / 平文 FTP / SFTP 等）ではなく静的既定値（`10021` 等）が起動ログ・環境変数へ渡っていた不具合、および無効化された Implicit FTPS ポートの環境変数が誤って渡されていた不具合を修正
+- Implicit FTPS 無効時に環境変数由来の待受アドレスへフォールバックして制御チャネル待受開始直後にバインド失敗・異常終了し、60 秒間隔で再起動ループしていた不具合を修正（ホストから待受設定が配信された場合は無効化された Implicit FTPS のバインドを行わないよう変更）
+
+### 改善（診断性・ログ可視化）
+- Rust エンジンの制御チャネル／Implicit FTPS バインド失敗時に失敗種別・アドレスを含む `FATAL` / `LISTENER` ログと `ServerError::Bind` を記録し、イベント送信のフラッシュ猶予を設けるよう改善
+- Host 側でエンジン切断・異常終了時のプロセス終了コードおよびサニタイズ済み `stderr` 要旨（ANSI 除去・機密情報マスク）をシステムログ／テレメトリーへ記録し、`WatchEngineEvents` の gRPC 例外もログ出力するよう改善
+
 ## [1.7.1] - 2026-12-29
 
 ### セキュリティ強化（ユーザー名総当たり・アカウント列挙対策）
@@ -263,6 +273,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.7.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.6.1...v1.6.2
