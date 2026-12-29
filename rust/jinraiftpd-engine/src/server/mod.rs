@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -233,34 +234,8 @@ impl FtpServer {
             .clone()
             .spawn_reporter(ipc.clone(), 1, shutdown.clone());
 
-        let control_addrs: Vec<SocketAddr> = if !initial_limits.resolved_bind_ips.is_empty() {
-            let port = if initial_limits.explicit_ftps_port > 0
-                && initial_limits.explicit_ftps_port <= 65_535
-            {
-                initial_limits.explicit_ftps_port as u16
-            } else {
-                self.config.control_bind_addr.port()
-            };
-            let parsed: Vec<SocketAddr> = initial_limits
-                .resolved_bind_ips
-                .iter()
-                .filter_map(|s| s.trim().parse::<IpAddr>().ok())
-                .map(|ip| SocketAddr::new(ip, port))
-                .collect();
-            if parsed.is_empty() {
-                if self.config.control_bind_addrs.is_empty() {
-                    vec![self.config.control_bind_addr]
-                } else {
-                    self.config.control_bind_addrs.clone()
-                }
-            } else {
-                parsed
-            }
-        } else if !self.config.control_bind_addrs.is_empty() {
-            self.config.control_bind_addrs.clone()
-        } else {
-            vec![self.config.control_bind_addr]
-        };
+        let base_ips = resolve_base_bind_ips(&self.config, &initial_limits);
+        let control_addrs = resolve_control_bind_addrs(&self.config, &initial_limits);
 
         let mut bound_control_listeners: Vec<(SocketAddr, TcpListener)> =
             Vec::with_capacity(control_addrs.len());
@@ -281,39 +256,29 @@ impl FtpServer {
                             "FTP/FTPS 制御チャネルリスナーのバインドに失敗しました ({addr}): {e}"
                         ),
                     );
-                    return Err(ServerError::Bind(e.to_string()));
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    return Err(ServerError::Bind(format!("FTPS control ({addr}): {e}")));
                 }
             }
         }
 
-        let control_endpoints_display = bound_control_listeners
-            .iter()
-            .map(|(a, _)| a.to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        info!(endpoints = %control_endpoints_display, "FTP/FTPS control listeners bound successfully");
-        emit_engine_log(
-            &event_tx,
-            &self.config.engine_id,
-            "NOTICE",
-            "LISTENER",
-            format!("FTPS 制御チャネル待受を開始しました: {control_endpoints_display}"),
-        );
-
-        let implicit_addrs: Vec<SocketAddr> = if initial_limits.implicit_ftps_enabled
-            && initial_limits.implicit_ftps_port > 0
-            && initial_limits.implicit_ftps_port <= 65_535
-        {
-            let imp_port = initial_limits.implicit_ftps_port as u16;
-            control_addrs
+        if !bound_control_listeners.is_empty() {
+            let control_endpoints_display = bound_control_listeners
                 .iter()
-                .map(|a| SocketAddr::new(a.ip(), imp_port))
-                .collect()
-        } else if !self.config.implicit_tls_bind_addrs.is_empty() {
-            self.config.implicit_tls_bind_addrs.clone()
-        } else {
-            self.config.implicit_tls_bind_addr.into_iter().collect()
-        };
+                .map(|(a, _)| a.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            info!(endpoints = %control_endpoints_display, "FTP/FTPS control listeners bound successfully");
+            emit_engine_log(
+                &event_tx,
+                &self.config.engine_id,
+                "NOTICE",
+                "LISTENER",
+                format!("FTPS 制御チャネル待受を開始しました: {control_endpoints_display}"),
+            );
+        }
+
+        let implicit_addrs = resolve_implicit_bind_addrs(&self.config, &initial_limits, &base_ips);
 
         let mut bound_implicit_listeners: Vec<(SocketAddr, TcpListener)> =
             Vec::with_capacity(implicit_addrs.len());
@@ -325,7 +290,15 @@ impl FtpServer {
                 }
                 Err(e) => {
                     tracing::error!(addr = %addr, error = %e, "Failed to bind Implicit FTPS listener");
-                    return Err(ServerError::Bind(e.to_string()));
+                    emit_engine_log(
+                        &event_tx,
+                        &self.config.engine_id,
+                        "FATAL",
+                        "LISTENER",
+                        format!("Implicit FTPS リスナーのバインドに失敗しました ({addr}): {e}"),
+                    );
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    return Err(ServerError::Bind(format!("Implicit FTPS ({addr}): {e}")));
                 }
             }
         }
@@ -336,6 +309,13 @@ impl FtpServer {
                 .collect::<Vec<_>>()
                 .join(", ");
             info!(endpoints = %imp_display, "Implicit FTPS listeners bound successfully");
+            emit_engine_log(
+                &event_tx,
+                &self.config.engine_id,
+                "NOTICE",
+                "LISTENER",
+                format!("Implicit FTPS 待受を開始しました: {imp_display}"),
+            );
         }
 
         let max_conns = (initial_limits.max_connections as usize).max(1);
@@ -498,6 +478,11 @@ impl FtpServer {
             }));
         }
 
+        let sftp_fallback_addrs: Vec<SocketAddr> = if control_addrs.is_empty() {
+            base_ips.iter().map(|ip| SocketAddr::new(*ip, 0)).collect()
+        } else {
+            control_addrs.clone()
+        };
         let sftp_supervisor = crate::sftp::spawn_sftp_supervisor(
             crate::sftp::SftpSupervisorContext {
                 ipc: ipc.clone(),
@@ -508,7 +493,7 @@ impl FtpServer {
                 metrics: self.metrics.clone(),
                 conn_semaphore: conn_semaphore.clone(),
                 ip_tracker: ip_tracker.clone(),
-                fallback_bind_addrs: control_addrs.clone(),
+                fallback_bind_addrs: sftp_fallback_addrs,
             },
             shutdown.clone(),
         );
@@ -521,6 +506,135 @@ impl FtpServer {
         }
 
         Ok(())
+    }
+}
+
+/// [has_host_listener_settings] ホストの `register_engine` 応答にリスナー設定が含まれているかを判定します。
+///
+/// # 引数
+/// * `limits` - 受信した `RuntimeLimits`
+///
+/// # 戻り値
+/// ホストからリスナー設定が配信されている場合は `true`、未配信（スタンドアロン・E2E フィクスチャ等）の場合は `false`
+///
+/// # 注意点
+/// `true` の場合は `limits` の有効/無効フラグを権威ある設定として扱い、`EngineConfig` の環境変数フォールバックを抑止します。
+pub(crate) fn has_host_listener_settings(limits: &RuntimeLimits) -> bool {
+    !limits.resolved_bind_ips.is_empty()
+        || limits.explicit_ftps_port > 0
+        || limits.implicit_ftps_port > 0
+        || limits.plain_ftp_port > 0
+        || limits.explicit_ftps_enabled
+        || limits.implicit_ftps_enabled
+        || limits.plain_ftp_enabled
+}
+
+/// [resolve_base_bind_ips] リスナー待受に用いる基準 IP アドレス一覧を解決します。
+///
+/// # 引数
+/// * `config` - エンジン起動設定
+/// * `limits` - ホストから受信したランタイム制限設定
+///
+/// # 戻り値
+/// バインド対象の `IpAddr` 一覧
+///
+/// # 注意点
+/// `limits.resolved_bind_ips` が空または解析不能な場合は `config.control_bind_addrs`（空なら `config.control_bind_addr`）の IP へフォールバックします。
+pub(crate) fn resolve_base_bind_ips(config: &EngineConfig, limits: &RuntimeLimits) -> Vec<IpAddr> {
+    let parsed: Vec<IpAddr> = limits
+        .resolved_bind_ips
+        .iter()
+        .filter_map(|s| s.trim().parse::<IpAddr>().ok())
+        .collect();
+    if !parsed.is_empty() {
+        return parsed;
+    }
+    if !config.control_bind_addrs.is_empty() {
+        return config.control_bind_addrs.iter().map(|a| a.ip()).collect();
+    }
+    vec![config.control_bind_addr.ip()]
+}
+
+/// [resolve_control_bind_addrs] Explicit FTPS / 平文 FTP 制御チャネルの待受ソケットアドレス一覧を解決します。
+///
+/// # 引数
+/// * `config` - エンジン起動設定
+/// * `limits` - ホストから受信したランタイム制限設定
+///
+/// # 戻り値
+/// バインド対象の制御チャネル `SocketAddr` 一覧（無効時は空）
+///
+/// # 注意点
+/// ホスト配信設定が存在し、かつ Explicit FTPS と平文 FTP が両方無効な場合は空ベクタを返します。
+pub(crate) fn resolve_control_bind_addrs(
+    config: &EngineConfig,
+    limits: &RuntimeLimits,
+) -> Vec<SocketAddr> {
+    if has_host_listener_settings(limits) {
+        let base_ips = resolve_base_bind_ips(config, limits);
+        let port = if limits.explicit_ftps_enabled {
+            if limits.explicit_ftps_port > 0 && limits.explicit_ftps_port <= 65_535 {
+                limits.explicit_ftps_port as u16
+            } else {
+                config.control_bind_addr.port()
+            }
+        } else if limits.plain_ftp_enabled {
+            if limits.plain_ftp_port > 0 && limits.plain_ftp_port <= 65_535 {
+                limits.plain_ftp_port as u16
+            } else {
+                config.control_bind_addr.port()
+            }
+        } else {
+            return Vec::new();
+        };
+        return base_ips
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, port))
+            .collect();
+    }
+
+    if !config.control_bind_addrs.is_empty() {
+        config.control_bind_addrs.clone()
+    } else {
+        vec![config.control_bind_addr]
+    }
+}
+
+/// [resolve_implicit_bind_addrs] Implicit FTPS リスナーの待受ソケットアドレス一覧を解決します。
+///
+/// # 引数
+/// * `config` - エンジン起動設定
+/// * `limits` - ホストから受信したランタイム制限設定
+/// * `base_ips` - 解決済みの基準 IP アドレス一覧
+///
+/// # 戻り値
+/// バインド対象の Implicit FTPS `SocketAddr` 一覧（無効時は空）
+///
+/// # 注意点
+/// ホスト配信設定が存在して `limits.implicit_ftps_enabled` が `false` の場合、環境変数由来の `config.implicit_tls_bind_addrs` へはフォールバックせず空ベクタを返します。
+pub(crate) fn resolve_implicit_bind_addrs(
+    config: &EngineConfig,
+    limits: &RuntimeLimits,
+    base_ips: &[IpAddr],
+) -> Vec<SocketAddr> {
+    if has_host_listener_settings(limits) {
+        if limits.implicit_ftps_enabled
+            && limits.implicit_ftps_port > 0
+            && limits.implicit_ftps_port <= 65_535
+        {
+            let imp_port = limits.implicit_ftps_port as u16;
+            return base_ips
+                .iter()
+                .map(|ip| SocketAddr::new(*ip, imp_port))
+                .collect();
+        }
+        return Vec::new();
+    }
+
+    if !config.implicit_tls_bind_addrs.is_empty() {
+        config.implicit_tls_bind_addrs.clone()
+    } else {
+        config.implicit_tls_bind_addr.into_iter().collect()
     }
 }
 

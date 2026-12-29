@@ -267,9 +267,32 @@ public sealed partial class EngineIpcService(
                         }
                     }
                 }
+                catch (RpcException ex) when (!ct.IsCancellationRequested && appLifetime?.ApplicationStopping.IsCancellationRequested != true)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "WatchEngineEvents read stream failed with gRPC status {StatusCode} for EngineId={EngineId}.",
+                        ex.StatusCode,
+                        engineId);
+                    telemetry?.AppendLog(
+                        JinraiFtpdLogLevel.Warn,
+                        "IPC",
+                        $"エンジン '{engineId}' のイベントストリーム受信で gRPC エラーが発生しました (Status={ex.StatusCode})");
+                }
                 catch (Exception ex) when (ex is OperationCanceledException or IOException or ConnectionAbortedException)
                 {
                     // Stream closed cleanly on shutdown
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested && appLifetime?.ApplicationStopping.IsCancellationRequested != true)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "WatchEngineEvents read stream terminated unexpectedly for EngineId={EngineId}.",
+                        engineId);
+                    telemetry?.AppendLog(
+                        JinraiFtpdLogLevel.Warn,
+                        "IPC",
+                        $"エンジン '{engineId}' のイベントストリーム受信が予期せず切断されました ({ex.GetType().Name})");
                 }
             }, ct);
 
@@ -280,9 +303,32 @@ public sealed partial class EngineIpcService(
 
             await readLoop;
         }
+        catch (RpcException ex) when (!ct.IsCancellationRequested && appLifetime?.ApplicationStopping.IsCancellationRequested != true)
+        {
+            logger.LogWarning(
+                ex,
+                "WatchEngineEvents stream failed with gRPC status {StatusCode} for EngineId={EngineId}.",
+                ex.StatusCode,
+                engineId);
+            telemetry?.AppendLog(
+                JinraiFtpdLogLevel.Warn,
+                "IPC",
+                $"エンジン '{engineId}' のイベントストリームで gRPC エラーが発生しました (Status={ex.StatusCode})");
+        }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or ConnectionAbortedException)
         {
             // Stream closed by client or server shutdown
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && appLifetime?.ApplicationStopping.IsCancellationRequested != true)
+        {
+            logger.LogWarning(
+                ex,
+                "WatchEngineEvents stream terminated unexpectedly for EngineId={EngineId}.",
+                engineId);
+            telemetry?.AppendLog(
+                JinraiFtpdLogLevel.Warn,
+                "IPC",
+                $"エンジン '{engineId}' のイベントストリームが予期せず切断されました ({ex.GetType().Name})");
         }
         finally
         {
