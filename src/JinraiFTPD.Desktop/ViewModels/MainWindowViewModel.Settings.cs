@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・デュアルスタック待受制御・表示タイムゾーン・ログ保持設定ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-29
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -163,7 +163,6 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string? _selectedAdditionalIp;
     [ObservableProperty] private string _newExcludedIpInput = string.Empty;
     [ObservableProperty] private string? _selectedExcludedIp;
-    [ObservableProperty] private string _settingGenerationText = "ConfigGeneration: -";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanReloadServerSettings))]
@@ -638,7 +637,6 @@ public sealed partial class MainWindowViewModel
                 SelectedSessionTimeoutOption = SessionTimeoutOptions[0];
             }
 
-            SettingGenerationText = $"ConfigGeneration: {d.Generation}";
             string loadedMsg = $"Generation={d.Generation} のサーバー設定を読み込みました。";
             OperationFeedback = loadedMsg;
             if (isManualReload)
@@ -823,9 +821,6 @@ public sealed partial class MainWindowViewModel
             SettingRestartNoticeMessage = needsRestart
                 ? "管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
                 : string.Empty;
-            SettingGenerationText = needsRestart
-                ? $"ConfigGeneration: {saved.Generation} (要再起動)"
-                : $"ConfigGeneration: {saved.Generation} (即時適用済み)";
             string savedMsg = needsRestart
                 ? $"ConfigGeneration={saved.Generation} でサーバー設定を保存しました。管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。"
                 : $"ConfigGeneration={saved.Generation} でサーバー設定を保存・適用しました。";

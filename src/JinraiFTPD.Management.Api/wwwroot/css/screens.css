@@ -3,7 +3,7 @@
  * 機能概要   : Web 管理 UI の個別画面（ユーザー一覧・VFS フォルダ選択・設定・証明書・バックアップ・再起動等）固有スタイル
  * 作成者     : momo-i
  * 作成日     : 2026-12-21
- * 更新日     : 2026-12-22
+ * 更新日     : 2026-12-29
  * ============================================================================ */
 
 tr.user-row { cursor: pointer; }
@@ -15,6 +15,7 @@ tr.user-row.selected { background: rgba(56,189,248,0.25); }
 .fb-row.selected { background: rgba(56,189,248,0.24); }
 .fb-crumb { background: #0f172a; color: #7dd3fc; border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .fb-crumb:hover { border-color: var(--accent); }
+#SCR-040 { padding-bottom: max(50vh, calc(100vh - 300px)); }
 .scr040-section { scroll-margin-top: 12px; }
 .cert-tab-bar { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 12px; padding-bottom: 0; }
 .cert-tab-btn { background: #0f172a; color: var(--muted); border: 1px solid var(--border); border-bottom: none; padding: 8px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600; font-size: 13px; }

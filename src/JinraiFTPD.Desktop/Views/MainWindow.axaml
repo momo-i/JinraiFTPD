@@ -3088,12 +3088,11 @@
           </Border>
 
           <!-- フッター -->
-          <StackPanel Spacing="6">
-            <TextBlock Text="{Binding SettingGenerationText}" Foreground="#94A3B8" VerticalAlignment="Center" />
-            <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasFooterSettingsFeedback}">
-              <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
-            </Border>
-          </StackPanel>
+          <Border Background="{Binding SettingsFeedbackBackground}" BorderBrush="{Binding SettingsFeedbackBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding HasFooterSettingsFeedback}">
+            <TextBlock Text="{Binding SettingsFeedbackMessage}" Foreground="{Binding SettingsFeedbackForeground}" FontSize="12" TextWrapping="Wrap" />
+          </Border>
+          <!-- スクロール連動用下部余白（10・11 セクションまで左メニューのハイライトを追従させる） -->
+          <Border x:Name="Scr040BottomSpacer" Height="720" IsHitTestVisible="False" />
         </StackPanel>
 
         <!-- SCR-041 (Redesigned: Status Cards + Sticky Table + ACME v2 & Manual Import Tabs) -->

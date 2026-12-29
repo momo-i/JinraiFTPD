@@ -2805,14 +2805,13 @@ public sealed class DesktopViewModelTests
         vm.HasSec2Feedback.Should().BeFalse();
         vm.HasFooterSettingsFeedback.Should().BeFalse();
         vm.SettingsFeedbackMessage.Should().Contain("Generation=5");
-        vm.SettingGenerationText.Should().Be("ConfigGeneration: 5");
 
         // sec2 から保存成功 → sec3 がクリアされ sec2 に表示
         await vm.SaveServerSettingsCommand.ExecuteAsync("sec2");
         vm.HasSec2Feedback.Should().BeTrue();
         vm.HasSec3Feedback.Should().BeFalse();
         vm.IsSettingsFeedbackError.Should().BeFalse();
-        vm.SettingGenerationText.Should().Be("ConfigGeneration: 6 (即時適用済み)");
+        vm.SettingsFeedbackMessage.Should().Contain("ConfigGeneration=6");
 
         // sec8 から保存失敗 → sec2 がクリアされ sec8 にエラー表示
         failNextSave = true;

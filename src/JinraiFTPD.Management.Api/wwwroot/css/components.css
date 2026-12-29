@@ -205,7 +205,6 @@ select.policy-select option,
 .section-actions button { margin: 0; }
 .section-feedback-ok { margin-top: 8px; padding: 8px 12px; border: 1px solid #22c55e; border-radius: 6px; background: rgba(6,78,59,0.28); color: #86efac; font-size: 13px; overflow-wrap: anywhere; }
 .section-feedback-error { margin-top: 8px; margin-bottom: 0; padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
-.scr040-footer-bar { justify-content: flex-start; align-items: center; }
 
 /* アクセス制御高度化 (CIDR ルール・接続許可時間帯・グループ要約・有効期限アラート) */
 .dash-expiring-alert { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; padding: 10px 14px; border: 1px solid #f59e0b; border-radius: 6px; background: rgba(120,53,15,0.4); color: #fde68a; font-size: 13px; }

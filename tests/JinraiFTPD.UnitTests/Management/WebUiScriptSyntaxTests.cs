@@ -1981,7 +1981,7 @@ public sealed class WebUiScriptSyntaxTests
         sec9Start.Should().BeGreaterThan(sec8Start);
         indexHtml[sec8Start..sec9Start].Should().NotContain("s-share-enabled", "セクション 8 からセキュア共有リンク設定が分離されている必要があります");
         int sec11Start = indexHtml.IndexOf("id=\"scr040-sec-11\"", StringComparison.Ordinal);
-        int footerStart = indexHtml.IndexOf("class=\"action-bar scr040-footer-bar\"", StringComparison.Ordinal);
+        int footerStart = indexHtml.IndexOf("id=\"settings-error-box\"", StringComparison.Ordinal);
         sec11Start.Should().BeGreaterThan(0);
         footerStart.Should().BeGreaterThan(sec11Start);
         string sec11Markup = indexHtml[sec11Start..footerStart];
@@ -2439,6 +2439,40 @@ public sealed class WebUiScriptSyntaxTests
         string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
         axaml.Should().Contain("WizardErrorMessage");
         axaml.Should().Contain("HasWizardError");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_SCR040_002_ScrollSpyBottomPaddingAndNoConfigGenerationDisplay]
+    /// SCR-040 のスクロール連動用下部余白（Web / Desktop）と不要な ConfigGeneration フッター表示削除を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SCR040_002_ScrollSpyBottomPaddingAndNoConfigGenerationDisplay()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+
+        string screensCss = File.ReadAllText(Path.Combine(webRoot, "css", "screens.css"), Encoding.UTF8);
+        screensCss.Should().MatchRegex(@"#SCR-040\s*\{[^}]*padding-bottom\s*:");
+
+        string responsiveScreensCss = File.ReadAllText(Path.Combine(webRoot, "css", "responsive-screens.css"), Encoding.UTF8);
+        responsiveScreensCss.Should().MatchRegex(@"#SCR-040\s*\{[^}]*padding-bottom\s*:");
+
+        string indexHtml = File.ReadAllText(Path.Combine(webRoot, "index.html"), Encoding.UTF8);
+        string settingsJs = File.ReadAllText(Path.Combine(webRoot, "js", "settings.js"), Encoding.UTF8);
+        string componentsCss = File.ReadAllText(Path.Combine(webRoot, "css", "components.css"), Encoding.UTF8);
+
+        indexHtml.Should().NotContain("settings-gen-badge");
+        indexHtml.Should().NotContain("scr040-footer-bar");
+        settingsJs.Should().NotContain("settings-gen-badge");
+        settingsJs.Should().NotContain("scr040-footer-bar");
+        componentsCss.Should().NotContain("settings-gen-badge");
+        componentsCss.Should().NotContain("scr040-footer-bar");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        axaml.Should().Contain("x:Name=\"Scr040BottomSpacer\"");
+        axaml.Should().Contain("IsHitTestVisible=\"False\"");
+        axaml.Should().NotContain("SettingGenerationText");
+        axaml.Should().Contain("HasFooterSettingsFeedback");
     }
 
     /// <summary>

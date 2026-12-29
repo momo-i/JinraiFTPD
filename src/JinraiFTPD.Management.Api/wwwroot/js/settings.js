@@ -3,7 +3,7 @@
  * @description サーバー設定・デュアルスタック待受設定・管理画面接続制限・イベント通知設定 (Webhook / メール)
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-28
+ * @updated 2026-12-29
  */
 
 let settingsAddIps = [];
@@ -545,7 +545,6 @@ async function loadSettings(options = {}) {
     if (typeof loadSftpHostKeys === 'function') void loadSftpHostKeys();
     updateConcurrentPolicyWarning();
     renderSettingsIpLists();
-    document.getElementById('settings-gen-badge').textContent = `ConfigGeneration: ${d.generation ?? '-'}`;
     togglePlainWarn();
     if (manualReload) {
       showSettingsSectionFeedback(sectionId, 'サーバー設定を再読み込みしました。', false);
@@ -723,9 +722,6 @@ async function saveSettings(options = {}) {
     if (restartNotice) {
       restartNotice.classList.toggle('hidden', !needsRestart);
     }
-    document.getElementById('settings-gen-badge').textContent = needsRestart
-      ? `ConfigGeneration: ${r.data.generation} (管理待受設定変更: サーバー再起動後に反映)`
-      : `ConfigGeneration: ${r.data.generation} (適用済み)`;
     if (needsRestart) {
       savedMessage = 'サーバー設定を保存しました。管理画面の待受アドレス/ポート変更はサーバー再起動後に反映されます。';
     }
