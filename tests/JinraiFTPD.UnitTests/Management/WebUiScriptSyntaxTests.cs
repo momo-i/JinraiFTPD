@@ -3274,7 +3274,8 @@ public sealed class WebUiScriptSyntaxTests
 
     /// <summary>
     /// [UT_WEBUI_CSP_001_StrictContentSecurityPolicyAndZeroInlineHtmlJs]
-    /// DefaultContentSecurityPolicy から 'unsafe-inline' が除去されていること、および
+    /// DefaultContentSecurityPolicy から 'unsafe-inline' および ws:/wss: スキームワイルドカードが除去されていること、
+    /// 各 CSP ポリシーが connect-src 'self' へ引き締められていること、ならびに
     /// index.html / share.html / wwwroot/js/*.js にインライン style・イベントハンドラ・eval が存在しないことを検証します。
     /// </summary>
     [Fact]
@@ -3292,7 +3293,24 @@ public sealed class WebUiScriptSyntaxTests
         string defaultCsp = cspMatch.Groups[1].Value;
         defaultCsp.Should().Contain("script-src 'self'");
         defaultCsp.Should().Contain("style-src 'self'");
+        defaultCsp.Should().Contain("img-src 'self' data: blob:;");
+        defaultCsp.Should().Contain("connect-src 'self';");
         defaultCsp.Should().NotContain("'unsafe-inline'");
+        defaultCsp.Should().NotContain("ws:");
+        defaultCsp.Should().NotContain("wss:");
+
+        foreach (string policyName in new[] { "DocsContentSecurityPolicy", "PublicShareContentSecurityPolicy" })
+        {
+            Match otherMatch = Regex.Match(
+                middlewareSource,
+                $@"{policyName}\s*=\s*""([^""]+)""",
+                RegexOptions.CultureInvariant);
+            otherMatch.Success.Should().BeTrue($"SecurityHeadersMiddleware must define {policyName}");
+            string otherCsp = otherMatch.Groups[1].Value;
+            otherCsp.Should().Contain("connect-src 'self';", $"{policyName} must restrict connect-src to 'self'");
+            otherCsp.Should().NotContain("ws:", $"{policyName} must not allow ws: wildcard scheme");
+            otherCsp.Should().NotContain("wss:", $"{policyName} must not allow wss: wildcard scheme");
+        }
 
         var inlineEventRegex = new Regex(@"\bon(?:click|change|submit|input|keydown|keyup|mouseover|mouseout|focus|blur|load|error)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var inlineStyleRegex = new Regex(@"\bstyle\s*=\s*[""']", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
