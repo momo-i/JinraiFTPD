@@ -13,7 +13,7 @@
 
 === "Windows (PowerShell)"
     ```powershell
-    Get-FileHash .\JinraiFTPD-Setup-v1.9.0.exe -Algorithm SHA256
+    Get-FileHash .\JinraiFTPD-Setup-v1.9.1.exe -Algorithm SHA256
     # SHA256SUMS.txt 内の同一ファイル行とハッシュが一致することを確認
     ```
 
@@ -24,14 +24,14 @@
 
 ## Step 2: インストール & サービス起動
 
-### Windows インストーラー (`JinraiFTPD-Setup-v1.9.0.exe`) — 推奨
+### Windows インストーラー (`JinraiFTPD-Setup-v1.9.1.exe`) — 推奨
 
 1. インストーラーを起動し、表示言語・インストール先・データフォルダ (`DataDirectory`、既定 `C:\ProgramData\JinraiFTPD\data`) を指定します。
 2. FTP / Implicit FTPS / 管理 Web UI / PASV ポートを設定します。次へ進む際に待受ポート競合チェックが自動実行されます。
 3. **「Windows サービスとして登録する」** および **「Windows 起動時に自動起動し、インストール直後に開始する」** を有効にしてインストールを完了します。
 4. 完了画面で **「Web UI を起動する」** をチェックしたまま終了すると、既定ブラウザで管理画面が開きます。
 
-### Windows ポータブル ZIP (`jinraiftpd-server-win-x64-singlefile-v1.9.0.zip`)
+### Windows ポータブル ZIP (`jinraiftpd-server-win-x64-singlefile-v1.9.1.zip`)
 
 展開後、管理者権限の PowerShell で初回ポート設定と Windows サービス登録を行います。コンソールで直接起動する場合は `.\JinraiFTPD.Host.exe` を実行してください。
 
@@ -47,10 +47,10 @@ DEB / RPM パッケージ導入後、対話型セットアップを実行して 
 
 ```bash
 # DEB (Debian / Ubuntu)
-sudo dpkg -i jinraiftpd_1.9.0_amd64.deb
+sudo dpkg -i jinraiftpd_1.9.1_amd64.deb
 
 # RPM (RHEL / Fedora)
-sudo rpm -Uvh jinraiftpd-1.9.0-1.x86_64.rpm
+sudo rpm -Uvh jinraiftpd-1.9.1-1.x86_64.rpm
 
 # 初回ポート設定と systemd サービス起動
 sudo /opt/jinraiftpd/JinraiFTPD.Host setup
