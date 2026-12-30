@@ -876,7 +876,7 @@ function renderIpBlocksTable() {
   const tbody = document.getElementById('ipblock-tbody');
   if (!tbody) return;
   if (!Array.isArray(cachedIpBlocks) || cachedIpBlocks.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">現在ブロック中の IP アドレスはありません。</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="muted u-st-424">現在ブロック中の IP アドレスはありません。</td></tr>';
     return;
   }
 
@@ -893,7 +893,7 @@ function renderIpBlocksTable() {
       <td data-label="理由">${esc(item.reason || '-')}</td>
       <td data-label="ブロック開始">${esc(blockedAt)}</td>
       <td data-label="解除予定">${esc(expiresAt)}</td>
-      <td data-label="操作"><button type="button" class="small" onclick="unblockIpAddress(${escJsAttr(item.ipAddress || '')})">解除</button></td>
+      <td data-label="操作"><button type="button" class="small" data-ui-click="unblockIpAddress" data-ui-arg0="${esc(item.ipAddress || '')}">解除</button></td>
     </tr>`;
   }).join('');
 }

@@ -432,14 +432,14 @@ function renderBackupFilesTable() {
       const kindCls = item.kind === 'PreRestore' ? 'u-bk-kind-prerestore' : 'u-bk-kind-default';
       const dt = formatDisplayDateTime(item.createdAtUtc, 'datetime-sec');
       return `<tr>
-        <td data-label="選択" style="text-align:center;"><input type="radio" name="bk-server-file-radio" value="${esc(item.fileName)}" ${checked} onchange="selectServerBackupFile(this.value)" /></td>
+        <td data-label="選択" class="u-st-407"><input type="radio" name="bk-server-file-radio" value="${esc(item.fileName)}" ${checked} data-ui-change="selectServerBackupFile" /></td>
         <td data-label="ファイル名"><code>${esc(item.fileName)}</code></td>
         <td data-label="作成日時">${esc(dt)}</td>
         <td data-label="サイズ">${esc(formatBytes(item.sizeBytes))}</td>
         <td data-label="種別"><span class="u-bk-kind-badge ${kindCls}">${esc(item.kindDisplay)}</span></td>
-        <td data-label="操作" style="white-space:nowrap;">
-          <button type="button" class="small" onclick="downloadServerBackupFile(${escJsAttr(item.fileName)})">ダウンロード</button>
-          <button type="button" class="small danger" onclick="requestDeleteServerBackupFile(${escJsAttr(item.fileName)})">削除</button>
+        <td data-label="操作" class="u-st-404">
+          <button type="button" class="small" data-ui-click="downloadServerBackupFile" data-ui-arg0="${esc(item.fileName)}">ダウンロード</button>
+          <button type="button" class="small danger" data-ui-click="requestDeleteServerBackupFile" data-ui-arg0="${esc(item.fileName)}">削除</button>
         </td>
       </tr>`;
     }).join('');
@@ -464,22 +464,22 @@ function renderBackupFilesTable() {
       pageNavEl.innerHTML = '';
     } else {
       const btns = [];
-      btns.push(`<button type="button" class="small" onclick="loadBackupFiles(${current - 1})" ${current <= 1 ? 'disabled' : ''}>前へ</button>`);
+      btns.push(`<button type="button" class="small" data-ui-click="loadBackupFiles" data-ui-arg0="${esc(current - 1)}" ${current <= 1 ? 'disabled' : ''}>前へ</button>`);
       const startP = Math.max(1, current - 2);
       const endP = Math.min(totalPages, current + 2);
       if (startP > 1) {
-        btns.push(`<button type="button" class="small" onclick="loadBackupFiles(1)">1</button>`);
+        btns.push(`<button type="button" class="small" data-ui-click="act_278_loadBackupFiles_1">1</button>`);
         if (startP > 2) btns.push('<span class="muted">...</span>');
       }
       for (let p = startP; p <= endP; p++) {
         const cls = p === current ? 'small primary' : 'small';
-        btns.push(`<button type="button" class="${cls}" onclick="loadBackupFiles(${p})">${p}</button>`);
+        btns.push(`<button type="button" class="${cls}" data-ui-click="loadBackupFiles" data-ui-arg0="${esc(p)}">${p}</button>`);
       }
       if (endP < totalPages) {
         if (endP < totalPages - 1) btns.push('<span class="muted">...</span>');
-        btns.push(`<button type="button" class="small" onclick="loadBackupFiles(${totalPages})">${totalPages}</button>`);
+        btns.push(`<button type="button" class="small" data-ui-click="loadBackupFiles" data-ui-arg0="${esc(totalPages)}">${totalPages}</button>`);
       }
-      btns.push(`<button type="button" class="small" onclick="loadBackupFiles(${current + 1})" ${current >= totalPages ? 'disabled' : ''}>次へ</button>`);
+      btns.push(`<button type="button" class="small" data-ui-click="loadBackupFiles" data-ui-arg0="${esc(current + 1)}" ${current >= totalPages ? 'disabled' : ''}>次へ</button>`);
       pageNavEl.innerHTML = btns.join('');
     }
   }

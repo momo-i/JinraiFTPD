@@ -417,7 +417,7 @@ function renderTrafficChart() {
     const tip = document.getElementById('traffic-chart-tooltip');
     if (tip) {
       const timeText = formatDisplayDateTime(pt.timestampUtc, 'time-sec');
-      tip.innerHTML = `<div>${esc(timeText)}</div><div style="color:#38bdf8;">送信(Out): ${esc(formatTrafficRate(pt.outBytesPerSec))}</div><div style="color:#10b981;">受信(In): ${esc(formatTrafficRate(pt.inBytesPerSec))}</div>`;
+      tip.innerHTML = `<div>${esc(timeText)}</div><div class="u-st-422">送信(Out): ${esc(formatTrafficRate(pt.outBytesPerSec))}</div><div class="u-st-423">受信(In): ${esc(formatTrafficRate(pt.inBytesPerSec))}</div>`;
       tip.classList.remove('hidden');
       const tipW = tip.offsetWidth || 160;
       const leftPos = Math.min(Math.max(8, hx + 12), Math.max(8, width - tipW - 8));

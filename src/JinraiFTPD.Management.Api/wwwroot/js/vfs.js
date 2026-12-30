@@ -266,7 +266,7 @@ function renderMountList() {
     const pType = String(m.providerType || 'Local');
     const isS3 = pType.toLowerCase() === 's3';
     const badgeCls = isS3 ? 'u-vfs-badge-s3' : 'u-vfs-badge-local';
-    return `<div onclick="selectMountRow(${escJsAttr(m.id)})" class="u-vfs-mount-row${selCls}"><strong>${esc(m.virtualPath)}</strong><span class="u-vfs-badge ${badgeCls}">${esc(pType)}</span></div>`;
+    return `<div data-ui-click="selectMountRow" data-ui-arg0="${esc(m.id)}" class="u-vfs-mount-row${selCls}"><strong>${esc(m.virtualPath)}</strong><span class="u-vfs-badge ${badgeCls}">${esc(pType)}</span></div>`;
   }).join('');
 }
 /**
