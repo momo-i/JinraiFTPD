@@ -3,6 +3,20 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.9.0] - 2026-12-30
+
+### 新機能（SMB 資格情報プロファイルの再利用管理）
+- 同一ファイルサーバー配下の複数 SMB 共有で認証情報を共通利用できる「資格情報プロファイル (SMB / CIFS)」管理（CRUD API、パスワード暗号化保存・平文非露出・空欄更新時維持、参照中プロファイル削除拒否ガード）を追加
+- ネットワーク共有 (SMB / UNC) の認証設定を 3 モード（`資格情報プロファイルを使用` / `この共有で個別に指定` / `匿名 / マシンアカウント`）へ拡張し、既存個別設定との後方互換を維持しつつ接続テスト・Web UI / Desktop UI・`.jfbak` バックアップ／リストア・クラスタ同期へ統合
+
+### 新機能（仮想ドライブレター割り当て ＆ 内部 UNC 透過変換）
+- ネットワーク共有へ任意の仮想ドライブレター（`A:`〜`Z:`、物理ドライブおよび他共有との重複検証付き）を割り当て、OS ドライブマップなしで内部的に UNC パスへ透過変換する仕組みを追加
+- VFS フォルダブラウザー・VFS マウント管理（Rust エンジンへの実物理パス配信含む）および TLS 証明書ファイル監視の双方で `E:\...` 形式の指定・表示維持・パストラバーサル検証に対応
+
+### 新機能（TLS 証明書ファイル監視用サーバーファイル選択モーダル）
+- 最高管理者専用のサーバーファイルブラウザー API（`GET /api/v1/certificates/browse-files`、証明書 `.pem`/`.crt`/`.cer`・秘密鍵 `.key`/`.pem` の拡張子ホワイトリストフィルター付き）を追加
+- Web UI / Desktop UI の手動インポートおよび自動更新編集画面の証明書／秘密鍵ファイルパス入力欄（計 4 箇所）へ「参照」ボタンと拡張子フィルター付きサーバーファイル選択モーダルを追加
+
 ## [1.8.0] - 2026-12-30
 
 ### 新機能（手動インポート証明書のファイル監視・自動更新）
@@ -285,6 +299,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.9.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.2...v1.8.0
 [1.7.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.0...v1.7.1
