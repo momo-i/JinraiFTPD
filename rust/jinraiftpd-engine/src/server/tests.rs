@@ -3,7 +3,7 @@
 //! 機能概要   : server モジュール（LIST/MLSD/MLST/FEAT 整形等）の単体テスト
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-29
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -11,7 +11,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use super::listing::{build_feat_response, format_mlsx_entry, format_unix_list_entry_at};
 use super::{
     has_host_listener_settings, resolve_base_bind_ips, resolve_control_bind_addrs,
-    resolve_implicit_bind_addrs, EngineConfig,
+    resolve_implicit_bind_addrs, DynamicConnectionLimiter, EngineConfig,
 };
 use crate::ipc::proto::v1::{RuntimeLimits, VfsEntry};
 
@@ -334,4 +334,60 @@ fn test_listener_resolution_enables_implicit_and_supports_all_disabled_and_stand
         resolve_implicit_bind_addrs(&config, &empty_limits, &fallback_ips),
         vec![SocketAddr::from(([127, 0, 0, 1], 10990))]
     );
+}
+
+/// [test_dynamic_connection_limiter_reflects_limit_increases_and_decreases] 実行中の同時接続上限の増加・減少および 0 の安全クランプが即時反映されることを検証します。
+#[test]
+fn test_dynamic_connection_limiter_reflects_limit_increases_and_decreases() {
+    let limiter = DynamicConnectionLimiter::new();
+    assert_eq!(limiter.active_count(), 0);
+
+    // limit = 2: 2 件取得可、3 件目拒否
+    let p1 = limiter.try_acquire(2);
+    let p2 = limiter.try_acquire(2);
+    assert!(p1.is_some());
+    assert!(p2.is_some());
+    assert!(limiter.try_acquire(2).is_none());
+    assert_eq!(limiter.active_count(), 2);
+
+    // limit = 5 へ動的引き上げ: 追加 3 件取得可、6 件目拒否
+    let p3 = limiter.try_acquire(5);
+    let p4 = limiter.try_acquire(5);
+    let p5 = limiter.try_acquire(5);
+    assert!(p3.is_some());
+    assert!(p4.is_some());
+    assert!(p5.is_some());
+    assert!(limiter.try_acquire(5).is_none());
+    assert_eq!(limiter.active_count(), 5);
+
+    // 4 件解放後に limit = 1 へ引き下げ: 現在 1 件保持中のため追加拒否
+    drop(p2);
+    drop(p3);
+    drop(p4);
+    drop(p5);
+    assert_eq!(limiter.active_count(), 1);
+    assert!(limiter.try_acquire(1).is_none());
+
+    // 最後の 1 件を解放すると limit = 1 で再取得可、limit = 0 は 1 として扱う
+    drop(p1);
+    assert_eq!(limiter.active_count(), 0);
+    let p_zero = limiter.try_acquire(0);
+    assert!(p_zero.is_some());
+    assert!(limiter.try_acquire(0).is_none());
+    drop(p_zero);
+    assert_eq!(limiter.active_count(), 0);
+}
+
+/// [test_dynamic_connection_limiter_releases_permit_on_panic_unwind] パニック巻き戻し時にも RAII Drop により許可枠が必ず解放されることを検証します。
+#[test]
+#[allow(clippy::panic)]
+fn test_dynamic_connection_limiter_releases_permit_on_panic_unwind() {
+    let limiter = DynamicConnectionLimiter::new();
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _permit = limiter.try_acquire(1);
+        assert_eq!(limiter.active_count(), 1);
+        panic!("simulated task panic");
+    }));
+    assert!(res.is_err());
+    assert_eq!(limiter.active_count(), 0);
 }

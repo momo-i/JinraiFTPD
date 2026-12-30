@@ -3,7 +3,7 @@
 //! 機能概要   : PWD/CWD/CDUP/LIST/NLST/MLSD/MLST/SIZE/MDTM 処理および一覧フォーマット整形を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use std::time::Duration;
@@ -208,6 +208,8 @@ impl ControlSession {
             self.machine.is_prot_p,
             &self.ctx.session_cancel,
             Duration::from_secs(30),
+            &self.ctx.event_tx,
+            &self.ctx.ipc.engine_id,
         )
         .await
         {

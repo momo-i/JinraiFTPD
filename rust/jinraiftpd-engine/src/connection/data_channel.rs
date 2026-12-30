@@ -3,10 +3,10 @@
 //! 機能概要   : FTP/FTPS データチャネルの確立・PORT/EPRT/PASV 解析およびピア IP 検証
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-07
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
-use rustls::ServerConfig;
+use rustls::{HandshakeKind, ServerConfig};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
@@ -16,8 +16,41 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::server::TlsStream;
+use tracing::warn;
 
 use crate::tls::create_tls_acceptor;
+
+/// TLS セッション再利用を伴わないデータ接続を拒否する際に返す FTP 応答コードとメッセージ。
+pub const SESSION_REUSE_REQUIRED_REPLY: (u16, &str) =
+    (522, "SSL connection failed: session reuse required.");
+
+/// [verify_data_tls_resumption] データチャネル TLS ハンドシェイクが制御チャネルのセッションを再利用したかを検証します。
+///
+/// # 引数
+/// * `tls_stream` - ハンドシェイク完了直後のサーバー側 TLS ストリーム
+/// * `peer_ip` - 接続元クライアントの IP アドレス
+///
+/// # 戻り値
+/// セッションが再利用された場合は `Ok(())`、新規フルハンドシェイク等の場合はストリームを切断して `Err((522, ...))` を返します。
+///
+/// # 注意点
+/// TLS 1.2 の Session ID / Ticket 再開および TLS 1.3 の PSK Ticket 再開のいずれも `HandshakeKind::Resumed` で判定されます。
+pub async fn verify_data_tls_resumption(
+    tls_stream: &mut TlsStream<TcpStream>,
+    peer_ip: IpAddr,
+) -> Result<(), (u16, &'static str)> {
+    let handshake_kind = tls_stream.get_ref().1.handshake_kind();
+    if handshake_kind != Some(HandshakeKind::Resumed) {
+        let _ = tls_stream.shutdown().await;
+        warn!(
+            peer = %peer_ip,
+            handshake_kind = ?handshake_kind,
+            "Rejected FTPS data connection without TLS session resumption"
+        );
+        return Err(SESSION_REUSE_REQUIRED_REPLY);
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataChannelMode {
@@ -334,6 +367,7 @@ impl PassiveDataListener {
                     .accept(stream)
                     .await
                     .map_err(|_| (425, "TLS handshake failed on data connection."))?;
+                verify_data_tls_resumption(&mut tls_stream, peer_addr.ip()).await?;
                 let _ = tls_stream.flush().await;
                 return Ok(DataStream::Tls(Box::new(tls_stream)));
             }

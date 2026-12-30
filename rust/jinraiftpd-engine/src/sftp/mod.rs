@@ -24,7 +24,7 @@ use russh::keys::{decode_secret_key, PrivateKey};
 use russh::server::Config as SshConfig;
 use russh::{Disconnect, MethodKind, MethodSet, SshId};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch, Mutex as AsyncMutex, Semaphore};
+use tokio::sync::{mpsc, watch, Mutex as AsyncMutex};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
@@ -32,7 +32,9 @@ use crate::connection::bind_tcp_listener_v6only;
 use crate::ipc::proto::v1::{EngineEvent, RuntimeLimits, SshHostKeyData};
 use crate::ipc::IpcClient;
 use crate::metrics::EngineMetrics;
-use crate::server::{check_client_ip_policy, emit_engine_log, release_client_ip};
+use crate::server::{
+    check_client_ip_policy, emit_engine_log, release_client_ip, DynamicConnectionLimiter,
+};
 use crate::session::SessionRegistry;
 
 use self::kex_observer::{build_preferred_kex, KexObservingStream, SharedNegotiatedKex};
@@ -69,7 +71,7 @@ pub struct SftpSupervisorContext {
     pub event_tx: mpsc::Sender<EngineEvent>,
     pub registry: SessionRegistry,
     pub metrics: Arc<EngineMetrics>,
-    pub conn_semaphore: Arc<Semaphore>,
+    pub conn_limiter: Arc<DynamicConnectionLimiter>,
     pub ip_tracker: Arc<Mutex<HashMap<IpAddr, usize>>>,
     pub rate_limiter: Arc<SftpConnectionRateLimiter>,
     pub fallback_bind_addrs: Vec<SocketAddr>,
@@ -366,7 +368,7 @@ fn spawn_accept_loop(
     let event_tx = ctx.event_tx.clone();
     let registry = ctx.registry.clone();
     let metrics = ctx.metrics.clone();
-    let conn_semaphore = ctx.conn_semaphore.clone();
+    let conn_limiter = ctx.conn_limiter.clone();
     let ip_tracker = ctx.ip_tracker.clone();
     let rate_limiter = ctx.rate_limiter.clone();
 
@@ -410,7 +412,7 @@ fn spawn_accept_loop(
                                 drop(stream);
                                 continue;
                             }
-                            let Ok(permit) = conn_semaphore.clone().try_acquire_owned() else {
+                            let Some(permit) = conn_limiter.try_acquire(cur_limits.max_connections) else {
                                 release_client_ip(&ip_tracker, peer_addr.ip());
                                 drop(handshake_permit);
                                 drop(stream);
@@ -609,7 +611,7 @@ pub async fn start_sftp_listener_for_test(
     let ssh_config = build_ssh_server_config(&cur_limits, vec![host_key]);
     let (event_tx, _event_rx) = mpsc::channel(64);
     let ip_tracker = Arc::new(Mutex::new(HashMap::new()));
-    let conn_semaphore = Arc::new(Semaphore::new(64));
+    let conn_limiter = Arc::new(DynamicConnectionLimiter::new());
 
     let ctx = SftpSupervisorContext {
         ipc,
@@ -618,7 +620,7 @@ pub async fn start_sftp_listener_for_test(
         event_tx,
         registry,
         metrics,
-        conn_semaphore,
+        conn_limiter,
         ip_tracker,
         rate_limiter: SftpConnectionRateLimiter::with_config(rate_limiter::RateLimiterConfig {
             burst_capacity: 64.0,
