@@ -3,6 +3,16 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.9.2] - 2026-12-30
+
+### 不具合修正（TLS 証明書管理・FTPS フルチェーン自動移行）
+- 証明書一覧の並び順を安定化し、同一サムプリント重複レコードやレガシーアクティブフラグ存在時に「FTPSへ適用」で管理画面ボタンがグレーアウト・再押下で適用解除される不具合を修正
+- `v1.9.0` 以前の単一リーフ出力が残っている環境へアップグレードした際、起動時／整合性チェックおよびファイル監視チェックで `ftps-cert-chain.pem` とチェーン枚数を検証し、フルチェーンへ自動マイグレーションするよう修正（PFX 手動インポート時の中間証明書保持も修正）
+
+### 機能改善（証明書上書き更新確認 ＆ 既定の自己署名証明書への切替）
+- 手動インポートで同一 SHA-256 サムプリントの証明書がすでに登録されている場合、HTTP `409 Conflict` とインライン警告確認パネルを表示し、重複作成を防ぎつつ既存レコードの上書き更新（適用中スロットへの即時再反映＋監査ログ `CERT_MANUAL_OVERWRITE`）を選択可能に（Web UI / Desktop UI 両対応）
+- FTPS サーバー用・管理画面用それぞれを独立してシステム既定の自己署名証明書へ戻せる API（`POST /api/v1/certificates/fallback-self-signed`・`SuperAdmin` 限定・監査ログ `CERT_FALLBACK_SELF_SIGNED`）および上段ステータスカードのインライン確認付き切替ボタンを追加（Web UI / Desktop UI 両対応）
+
 ## [1.9.1] - 2026-12-30
 
 ### セキュリティ強化・修正
@@ -310,6 +320,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.9.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.2...v1.8.0

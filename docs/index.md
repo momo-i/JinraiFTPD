@@ -11,16 +11,16 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 - **最新版リリースページ**: [GitHub Releases 最新版を開く](https://github.com/momo-i/JinraiFTPD/releases/latest)
 - **初めて導入する方**: [インストールから初回起動まで](getting-started/install-and-first-run.md)
 
-| 用途・環境 | 配布ファイル名 (`v1.9.1` の例) | 備考 |
+| 用途・環境 | 配布ファイル名 (`v1.9.2` の例) | 備考 |
 | :--- | :--- | :--- |
-| Windows インストーラー (推奨) | `JinraiFTPD-Setup-v1.9.1.exe` | ウィザード形式・Windows サービス登録・上書き更新対応 |
-| Windows サーバー (ポータブル) | `jinraiftpd-server-win-x64-v1.9.1.zip` / `jinraiftpd-server-win-x64-singlefile-v1.9.1.zip` | 展開して利用可能 (`singlefile` 版は `wwwroot` 埋め込み) |
-| Windows デスクトップ管理アプリ | `jinraiftpd-desktop-win-x64-v1.9.1.zip` / `jinraiftpd-desktop-win-x64-singlefile-v1.9.1.zip` | Avalonia GUI 管理クライアント |
-| Linux パッケージ (Debian / Ubuntu) | `jinraiftpd_1.9.1_amd64.deb` | `systemd` 登録・セットアップウィザード対応 |
-| Linux パッケージ (RHEL / Fedora) | `jinraiftpd-1.9.1-1.x86_64.rpm` | `systemd` 登録・`setcap` 自動設定 |
-| Linux ポータブル | `jinraiftpd-server-linux-x64-v1.9.1.tar.gz` | Rust エンジン `musl` 静的リンク版 |
-| オフラインマニュアル | `jinraiftpd-docs-v1.9.1.zip` | 閉域網閲覧・日本語全文検索対応 |
-| 改ざん検証・SBOM | `SHA256SUMS.txt` / `JinraiFTPD-v1.9.1-sbom.cdx.json` | 配布物 SHA-256 ハッシュおよび CycloneDX SBOM |
+| Windows インストーラー (推奨) | `JinraiFTPD-Setup-v1.9.2.exe` | ウィザード形式・Windows サービス登録・上書き更新対応 |
+| Windows サーバー (ポータブル) | `jinraiftpd-server-win-x64-v1.9.2.zip` / `jinraiftpd-server-win-x64-singlefile-v1.9.2.zip` | 展開して利用可能 (`singlefile` 版は `wwwroot` 埋め込み) |
+| Windows デスクトップ管理アプリ | `jinraiftpd-desktop-win-x64-v1.9.2.zip` / `jinraiftpd-desktop-win-x64-singlefile-v1.9.2.zip` | Avalonia GUI 管理クライアント |
+| Linux パッケージ (Debian / Ubuntu) | `jinraiftpd_1.9.2_amd64.deb` | `systemd` 登録・セットアップウィザード対応 |
+| Linux パッケージ (RHEL / Fedora) | `jinraiftpd-1.9.2-1.x86_64.rpm` | `systemd` 登録・`setcap` 自動設定 |
+| Linux ポータブル | `jinraiftpd-server-linux-x64-v1.9.2.tar.gz` | Rust エンジン `musl` 静的リンク版 |
+| オフラインマニュアル | `jinraiftpd-docs-v1.9.2.zip` | 閉域網閲覧・日本語全文検索対応 |
+| 改ざん検証・SBOM | `SHA256SUMS.txt` / `JinraiFTPD-v1.9.2-sbom.cdx.json` | 配布物 SHA-256 ハッシュおよび CycloneDX SBOM |
 
 !!! note "ダウンロードリンクについて"
     ダウンロードリンクはインターネット接続時のみ利用できます。オフライン環境で本マニュアルを参照する場合は、事前に接続端末から取得してください。
