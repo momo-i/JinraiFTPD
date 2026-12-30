@@ -300,6 +300,151 @@ async fn tls13_resumes_session_across_ten_consecutive_data_connections(
     verify_resumption_cycle(&[&rustls::version::TLS13], 51000, 51050).await
 }
 
+/// [verify_non_resumed_data_connection_rejected] セッション再利用なしのデータ接続が 522 で拒否されることを検証します。
+///
+/// # 引数
+/// * `versions` - 検証対象の TLS プロトコルバージョン
+/// * `pasv_start` - PASV 待機ポート範囲の開始番号
+/// * `pasv_end` - PASV 待機ポート範囲の終了番号
+///
+/// # 戻り値
+/// 非再利用データ接続が `522 SSL connection failed: session reuse required.` で拒否された場合は `Ok(())`
+///
+/// # 注意点
+/// 別個の `ClientConfig`（`Resumption::disabled()`）を用いてフルハンドシェイクを強制します。
+async fn verify_non_resumed_data_connection_rejected(
+    versions: &[&'static rustls::SupportedProtocolVersion],
+    pasv_start: u16,
+    pasv_end: u16,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cert = CertificateDer::from(TEST_CERT_DER.to_vec());
+    let key = PrivateKeyDer::Pkcs8(TEST_KEY_DER.to_vec().into());
+    let server_config = build_shared_server_config(vec![cert.clone()], key)?;
+    let ctrl_client_config = build_test_client_config(cert.clone(), versions)?;
+
+    let mut roots = RootCertStore::empty();
+    roots.add(cert)?;
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut no_resume_cfg = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    no_resume_cfg.resumption = Resumption::disabled();
+    let no_resume_client_config = Arc::new(no_resume_cfg);
+
+    let ctrl_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ctrl_addr = ctrl_listener.local_addr()?;
+
+    let srv_cfg_ctrl = server_config.clone();
+    let srv_task = tokio::spawn(async move {
+        let Ok((tcp, _)) = ctrl_listener.accept().await else {
+            return Err(String::from("control accept failed"));
+        };
+        let acceptor = create_tls_acceptor(srv_cfg_ctrl);
+        let Ok(mut ctrl_tls) = acceptor.accept(tcp).await else {
+            return Err(String::from("control tls accept failed"));
+        };
+        let _ = ctrl_tls.flush().await;
+        let _ = ctrl_tls.write_all(b"200 AUTH TLS ok\r\n").await;
+        let _ = ctrl_tls.flush().await;
+
+        let mut cmd_buf = [0u8; 64];
+        let _ = ctrl_tls.read(&mut cmd_buf).await;
+
+        let pasv = PassiveDataListener::bind_in_range(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            pasv_start,
+            pasv_end,
+        )
+        .await
+        .map_err(|e| format!("pasv bind failed: {e}"))?;
+        let reply = format!("227 PASV ({})\r\n", pasv.port);
+        ctrl_tls
+            .write_all(reply.as_bytes())
+            .await
+            .map_err(|e| format!("write pasv reply failed: {e}"))?;
+        let _ = ctrl_tls.flush().await;
+
+        let result = pasv
+            .accept_verified(
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                true,
+                Some(server_config),
+                true,
+            )
+            .await;
+        let outcome = match result {
+            Err((code, msg)) => Ok((code, msg)),
+            Ok(data) => {
+                drop(data);
+                Err(String::from(
+                    "non-resumed data connection was unexpectedly accepted",
+                ))
+            }
+        };
+        let _ = ctrl_tls.shutdown().await;
+        outcome
+    });
+
+    let tcp = TcpStream::connect(ctrl_addr).await?;
+    let ctrl_connector = TlsConnector::from(ctrl_client_config);
+    let server_name = ServerName::try_from("localhost")?;
+    let mut ctrl_tls = ctrl_connector.connect(server_name.clone(), tcp).await?;
+
+    let mut banner = [0u8; 64];
+    let n = ctrl_tls.read(&mut banner).await?;
+    assert!(std::str::from_utf8(&banner[..n])?.contains("200 AUTH TLS ok"));
+
+    ctrl_tls.write_all(b"PASV\r\n").await?;
+    ctrl_tls.flush().await?;
+
+    let mut resp_buf = [0u8; 64];
+    let rn = ctrl_tls.read(&mut resp_buf).await?;
+    let resp_str = std::str::from_utf8(&resp_buf[..rn])?;
+    let port: u16 = resp_str
+        .trim()
+        .strip_prefix("227 PASV (")
+        .and_then(|s| s.strip_suffix(')'))
+        .ok_or("Missing PASV port")?
+        .parse()?;
+
+    let data_tcp = TcpStream::connect(("127.0.0.1", port)).await?;
+    let data_connector = TlsConnector::from(no_resume_client_config);
+    if let Ok(mut data_tls) = data_connector.connect(server_name, data_tcp).await {
+        assert_ne!(
+            data_tls.get_ref().1.handshake_kind(),
+            Some(HandshakeKind::Resumed)
+        );
+        let mut sink = Vec::new();
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            data_tls.read_to_end(&mut sink),
+        )
+        .await;
+    }
+
+    let srv_res = srv_task.await?;
+    assert_eq!(
+        srv_res,
+        Ok((522, "SSL connection failed: session reuse required."))
+    );
+    Ok(())
+}
+
+/// [tls13_rejects_non_resumed_data_connection_with_522] TLS 1.3 でセッション再利用なしのデータ接続が 522 で拒否されることをテストします。
+#[tokio::test]
+async fn tls13_rejects_non_resumed_data_connection_with_522(
+) -> Result<(), Box<dyn std::error::Error>> {
+    verify_non_resumed_data_connection_rejected(&[&rustls::version::TLS13], 51200, 51250).await
+}
+
+/// [tls12_rejects_non_resumed_data_connection_with_522] TLS 1.2 でセッション再利用なしのデータ接続が 522 で拒否されることをテストします。
+#[tokio::test]
+async fn tls12_rejects_non_resumed_data_connection_with_522(
+) -> Result<(), Box<dyn std::error::Error>> {
+    verify_non_resumed_data_connection_rejected(&[&rustls::version::TLS12], 51300, 51350).await
+}
+
 /// [tls12_resumes_session_across_ten_consecutive_data_connections] TLS 1.2 で 10 回連続のデータ接続がすべてセッション再開されることをテストします。
 ///
 /// # 戻り値

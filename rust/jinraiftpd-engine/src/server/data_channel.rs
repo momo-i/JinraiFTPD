@@ -3,7 +3,7 @@
 //! 機能概要   : PASV/EPSV/PORT/EPRT/ABOR コマンド処理およびデータチャネル確立を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use rustls::ServerConfig;
@@ -13,16 +13,18 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, WriteHalf};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::connection::{
-    format_pasv_reply, parse_eprt_arg, parse_port_arg, validate_peer_ip, DataStream,
-    PassiveDataListener,
+    format_pasv_reply, parse_eprt_arg, parse_port_arg, validate_peer_ip,
+    verify_data_tls_resumption, DataStream, PassiveDataListener, SESSION_REUSE_REQUIRED_REPLY,
 };
-use crate::ipc::proto::v1::RuntimeLimits;
+use crate::ipc::proto::v1::{EngineEvent, RuntimeLimits};
 use crate::session::SessionState;
 use crate::tls::create_tls_acceptor;
 
+use super::emit_engine_log;
 use super::session::{send_reply, CommandFlow, ControlSession, ControlStream};
 use super::TRANSFER_SEQ;
 
@@ -207,13 +209,16 @@ fn resolve_pasv_advertised_ipv4(local_ip: IpAddr, limits: &RuntimeLimits) -> Ipv
 /// * `use_tls` - データチャネルに TLS 暗号化を適用するかどうか
 /// * `cancel` - 待機・接続中に中断するためのセッションキャンセルトークン
 /// * `connect_timeout` - 接続受理・TCP 接続・TLS ハンドシェイクのタイムアウト時間
+/// * `event_tx` - セキュリティ警告ログ送信用のイベントチャネル
+/// * `engine_id` - ログイベントに付与するエンジン識別子
 ///
 /// # 戻り値
 /// * `Ok(DataStream)` - 確立されたデータ転送用ストリーム
-/// * `Err((u16, &'static str))` - チャネル未準備、IP検証失敗、キャンセル、タイムアウト、TCP接続失敗、またはTLSハンドシェイク失敗時のFTP応答コードとメッセージ
+/// * `Err((u16, &'static str))` - チャネル未準備、IP検証失敗、キャンセル、タイムアウト、TCP接続失敗、TLSハンドシェイク失敗、またはセッション再利用違反時のFTP応答コードとメッセージ
 ///
 /// # 注意点
-/// 特になし。
+/// `use_tls` が `true` の場合は、パッシブ・アクティブいずれのデータ接続でも TLS セッション再利用を強制します。
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn open_data_stream(
     channel: PendingDataChannel,
     expected_client_ip: IpAddr,
@@ -222,8 +227,10 @@ pub(super) async fn open_data_stream(
     use_tls: bool,
     cancel: &CancellationToken,
     connect_timeout: Duration,
+    event_tx: &mpsc::Sender<EngineEvent>,
+    engine_id: &str,
 ) -> Result<DataStream, (u16, &'static str)> {
-    match channel {
+    let result = match channel {
         PendingDataChannel::Passive(listener) => {
             tokio::select! {
                 _ = cancel.cancelled() => Err((426, "Connection closed; transfer aborted.")),
@@ -259,6 +266,18 @@ pub(super) async fn open_data_stream(
                         Err(_) => return Err((425, "Data connection timed out.")),
                     },
                 };
+                if let Err(err) = verify_data_tls_resumption(&mut tls, addr.ip()).await {
+                    emit_engine_log(
+                        event_tx,
+                        engine_id,
+                        "WARN",
+                        "TLS",
+                        format!(
+                            "TLS セッション再利用のない FTPS データ接続を拒否しました (Peer={expected_client_ip})"
+                        ),
+                    );
+                    return Err(err);
+                }
                 let _ = tls.flush().await;
                 Ok(DataStream::Tls(Box::new(tls)))
             } else {
@@ -266,5 +285,19 @@ pub(super) async fn open_data_stream(
             }
         }
         PendingDataChannel::None => Err((425, "Use PORT or PASV first.")),
+    };
+
+    if matches!(result, Err(err) if err == SESSION_REUSE_REQUIRED_REPLY) {
+        emit_engine_log(
+            event_tx,
+            engine_id,
+            "WARN",
+            "TLS",
+            format!(
+                "TLS セッション再利用のない FTPS データ接続を拒否しました (Peer={expected_client_ip})"
+            ),
+        );
     }
+
+    result
 }

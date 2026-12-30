@@ -3,7 +3,7 @@
 //! 機能概要   : TYPE/MODE/STRU/REST/RETR/STOR/APPE/STOU コマンド処理および帯域制限制御を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-21
-//! 更新日     : 2026-12-21
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use std::sync::atomic::Ordering;
@@ -179,6 +179,8 @@ impl ControlSession {
             self.machine.is_prot_p,
             &self.ctx.session_cancel,
             DATA_CONNECT_TIMEOUT,
+            &self.ctx.event_tx,
+            &self.ctx.ipc.engine_id,
         )
         .await
         {
@@ -303,6 +305,8 @@ impl ControlSession {
             self.machine.is_prot_p,
             &self.ctx.session_cancel,
             DATA_CONNECT_TIMEOUT,
+            &self.ctx.event_tx,
+            &self.ctx.ipc.engine_id,
         )
         .await
         {

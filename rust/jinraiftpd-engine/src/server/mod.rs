@@ -20,13 +20,13 @@ pub use session::ControlStream;
 use rustls::ServerConfig;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch, Semaphore};
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
@@ -318,8 +318,7 @@ impl FtpServer {
             );
         }
 
-        let max_conns = (initial_limits.max_connections as usize).max(1);
-        let conn_semaphore = Arc::new(Semaphore::new(max_conns));
+        let conn_limiter = Arc::new(DynamicConnectionLimiter::new());
         let ip_tracker = Arc::new(Mutex::new(HashMap::<IpAddr, usize>::new()));
         let shared_config = Arc::new(self.config);
         let mut accept_handles = Vec::new();
@@ -332,7 +331,7 @@ impl FtpServer {
             let imp_tls = self.shared_tls_configs.clone();
             let imp_reg = self.registry.clone();
             let imp_metrics = self.metrics.clone();
-            let imp_sem = conn_semaphore.clone();
+            let imp_limiter = conn_limiter.clone();
             let imp_ips = ip_tracker.clone();
             let imp_shutdown = shutdown.clone();
             accept_handles.push(tokio::spawn(async move {
@@ -359,7 +358,7 @@ impl FtpServer {
                                         .await;
                                         continue;
                                     }
-                                    let Ok(permit) = imp_sem.clone().try_acquire_owned() else {
+                                    let Some(permit) = imp_limiter.try_acquire(cur_limits.max_connections) else {
                                         release_client_ip(&imp_ips, peer_addr.ip());
                                         drop(stream);
                                         continue;
@@ -400,7 +399,7 @@ impl FtpServer {
             let l_tls = self.shared_tls_configs.clone();
             let l_reg = self.registry.clone();
             let l_metrics = self.metrics.clone();
-            let l_sem = conn_semaphore.clone();
+            let l_limiter = conn_limiter.clone();
             let l_ips = ip_tracker.clone();
             let l_shutdown = shutdown.clone();
             accept_handles.push(tokio::spawn(async move {
@@ -428,17 +427,14 @@ impl FtpServer {
                                         continue;
                                     }
 
-                                    let permit = match l_sem.clone().try_acquire_owned() {
-                                        Ok(p) => p,
-                                        Err(_) => {
-                                            release_client_ip(&l_ips, peer_addr.ip());
-                                            reject_with_421(
-                                                stream,
-                                                b"421 Too many connections, try again later.\r\n",
-                                            )
-                                            .await;
-                                            continue;
-                                        }
+                                    let Some(permit) = l_limiter.try_acquire(cur_limits.max_connections) else {
+                                        release_client_ip(&l_ips, peer_addr.ip());
+                                        reject_with_421(
+                                            stream,
+                                            b"421 Too many connections, try again later.\r\n",
+                                        )
+                                        .await;
+                                        continue;
                                     };
 
                                     if !l_ipc.is_healthy() {
@@ -491,7 +487,7 @@ impl FtpServer {
                 event_tx: event_tx.clone(),
                 registry: self.registry.clone(),
                 metrics: self.metrics.clone(),
-                conn_semaphore: conn_semaphore.clone(),
+                conn_limiter: conn_limiter.clone(),
                 ip_tracker: ip_tracker.clone(),
                 rate_limiter: crate::sftp::rate_limiter::SftpConnectionRateLimiter::new(),
                 fallback_bind_addrs: sftp_fallback_addrs,
@@ -759,6 +755,68 @@ pub(crate) fn check_client_ip_policy(
     }
     map.insert(ip, count.saturating_add(1));
     true
+}
+
+/// 実行時に更新される最大同時接続数を無停止・ロックフリーで反映する接続枠リミッターです。
+#[derive(Clone, Default)]
+pub struct DynamicConnectionLimiter {
+    active: Arc<AtomicUsize>,
+}
+
+/// 接続枠の保持を表す RAII ガードです。ドロップ時にアクティブ接続数を必ず 1 減算します。
+pub struct ConnectionPermit {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for ConnectionPermit {
+    /// [drop] 接続終了・キャンセル・パニック巻き戻し時にアクティブ接続数を安全に減算します。
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl DynamicConnectionLimiter {
+    /// [new] 初期アクティブ接続数 0 の `DynamicConnectionLimiter` を生成します。
+    pub fn new() -> Self {
+        Self {
+            active: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    /// [active_count] 現在保持されているアクティブ接続枠の件数を返します。
+    pub fn active_count(&self) -> usize {
+        self.active.load(Ordering::Acquire)
+    }
+
+    /// [try_acquire] 最新の `max_connections` 上限を評価し、空きがあれば接続枠をアトミックに確保します。
+    ///
+    /// # 引数
+    /// * `max_connections` - 現在の実行時最大同時接続数（0 以下の場合は 1 にクランプ）
+    ///
+    /// # 戻り値
+    /// 枠を確保できた場合は `Some(ConnectionPermit)`、上限到達時は `None`
+    pub fn try_acquire(&self, max_connections: u32) -> Option<ConnectionPermit> {
+        let limit = (max_connections as usize).max(1);
+        let mut current = self.active.load(Ordering::Acquire);
+        loop {
+            if current >= limit {
+                return None;
+            }
+            match self.active.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(ConnectionPermit {
+                        active: self.active.clone(),
+                    });
+                }
+                Err(actual) => current = actual,
+            }
+        }
+    }
 }
 
 /// [release_client_ip] クライアント切断時に IP 接続数トラッカーから該当 IP のカウントを減算・削除します。
