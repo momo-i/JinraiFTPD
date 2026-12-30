@@ -40,16 +40,16 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 | C# ⇔ Rust 間の gRPC 通信・`.proto` 定義・エラーコードマッピング | `references/02_ipc_and_proto_contract.md` | 基本設計 第7章 / 詳細設計 第3章 |
 | VFS正規化・Union Mount・親ディレクトリ合成・統合ACL・HandleTable・GC・OS走査 | `references/03_vfs_acl_and_temp_gc.md` | 基本設計 第5章 / 詳細設計 第4章 |
 | FTPコマンド一覧・状態遷移マトリクス・FTPS TLSセッション再利用 | `references/04_ftp_protocol_and_tls.md` | 基本設計 第6章 / 詳細設計 第5章 |
-| データベース論理・物理スキーマ（全11テーブル・SQLite起動時自動補完/PostgreSQL） | `references/05_database_schema.md` | 詳細設計 第2章 / パラメーター定義 v0.3 |
-| 管理API多層認証・6ステップ初回ウィザード・統合画面(`SCR-001〜043`)・入力制約 | `references/06_management_ui_and_params.md` | 詳細設計 第6章 / 画面設計 v0.2 / パラメーター v0.3 |
+| データベース論理・物理スキーマ（全14テーブル・SQLite起動時自動補完/PostgreSQL） | `references/05_database_schema.md` | 詳細設計 第2章 / パラメーター定義 v0.3 |
+| 管理API多層認証・6ステップ初回ウィザード・統合画面(`SCR-001〜050`)・入力制約 | `references/06_management_ui_and_params.md` | 詳細設計 第6章 / 画面設計 v0.2 / パラメーター v0.3 |
 | 共通ドキュメントコメント規約（ファイルヘッダ・関数/メソッドヘッダ：C#/Rust/JS） | [`references/07_coding_standards.md`](references/07_coding_standards.md) | コーディング標準 v1.0 |
 | C# (.NET 10 / EF Core / ASP.NET Core / Avalonia) コーディング規約 | `references/07_coding_standards_csharp.md` | 詳細設計 第7.1節 |
 | Rust (tokio / tonic / rustls) コーディング規約 | `references/08_coding_standards_rust.md` | 詳細設計 第7.2節 |
 | OSS ライセンス管理・依存ライブラリ審査・第三者コード流用禁止・SBOM/NOTICE 基準 | [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) | OSS ライセンス管理規約 v1.0 |
-| 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`） | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
+| 自動テスト・セキュリティ検証・CI品質ゲート（`UT/IT/ST/CT/UI/PT`）・テスト失敗時統制・スポットミューテーション検証 | `references/09_testing_and_quality_gates.md` | テスト設計書 v0.1 |
 | モジュール拡張（`IJinraiModule` / `IFtpEventHook`）・プロセス外プラグイン基盤（v1.1 以降） | `references/10_module_plugin_design.md` | モジュール・プラグイン拡張設計書 v1.0 (Draft) |
 | UI 用語集・表記統一・句読点・ライティング規約（Web / Desktop / バックエンド表示文言） | [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) | UI 用語集・ライティング規約 v1.0 |
-| 脆弱性対応・複数系列バックポート・Dependabot PR マージ後の衛生チェック | [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) | 脆弱性対応・バックポート運用規約 v1.0 |
+| 脆弱性対応・複数系列バックポート・Dependabot PR マージ後の衛生チェック・`SECURITY.md` 3 行集約ルール | [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) | 脆弱性対応・バックポート運用規約 v1.0 |
 | 耐量子暗号 (PQC) 適用範囲・ハイブリッド鍵交換の設計方針 | [`references/13_post_quantum_cryptography_policy.md`](references/13_post_quantum_cryptography_policy.md) | 耐量子暗号設計方針 v1.0 |
 
 ---
@@ -80,5 +80,6 @@ description: JinraiFTPD（Windows / Linux ネイティブ対応 C# .NET 10 + Rus
 - [ ] **第三者コードの無断流用禁止・権利表示保持**：外部 OSS からの無断流用を禁止し、著作権／ライセンス表示および `NOTICE` を保持する（AI 実装時に参考移植した場合は出典とライセンスを明示する）。
 - [ ] **UI 用語・句読点・文体チェックの違反ゼロ確認**：Web UI / Desktop UI / バックエンド表示文言を追加・変更した場合は、`docs/terminology/glossary.json` および [`references/11_ui_terminology_and_copywriting.md`](references/11_ui_terminology_and_copywriting.md) に従い、`scripts/terminology-check.ps1 -Mode check` が違反 0 件（終了コード 0）であることを確認する（`).` / `）。` / `)。` 禁止）。
 - [ ] **コピーレフト・独自条文の事前承認徹底**：弱コピーレフト系・独自条文（`LicenseFile` / `LicenseUrl` のみ含む）は導入前にユーザー承認を得て、強コピーレフト（`GPL` / `AGPL` / `SSPL` 等）は導入しない（詳細は [`references/08_oss_license_compliance.md`](references/08_oss_license_compliance.md) を参照）。
-- [ ] **脆弱性バックポートおよび Dependabot 衛生チェックの遵守**：同一マイナー系列内の旧パッチタグへ遡及修正せず、`release/X.Y` 単位で `git cherry-pick -x` バックポートを行う。Dependabot PR マージ後は `git pull --ff-only origin master`・改行コード/BOM 検査（必要時 `git add --renormalize`）・`THIRD-PARTY-NOTICES` 整合・`oss-license-check.ps1` を実施する（詳細は [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) を参照）。
+- [ ] **脆弱性バックポート・Dependabot 衛生チェック・`SECURITY.md` 3 行維持の遵守**：同一マイナー系列内の旧パッチタグへ遡及修正せず、`release/X.Y` 単位で `git cherry-pick -x` バックポートを行う。`SECURITY.md` のサポート対象表は常に 3 行構成で維持する。Dependabot PR マージ後は `git pull --ff-only origin master`・改行コード/BOM 検査（必要時 `git add --renormalize`）・`THIRD-PARTY-NOTICES` 整合・`oss-license-check.ps1` を実施する（詳細は [`references/12_security_and_backport_policy.md`](references/12_security_and_backport_policy.md) を参照）。
+- [ ] **テスト改ざん禁止・失敗時統制および Red → Green 確認**：テストを通すためだけの期待値変更・アサーション緩和・`Skip` 化を行わず、同一テスト 3 回失敗時やスコープ外の破壊時は停止して報告する。不具合修正時は修正前失敗（Red）→ 修正後合格（Green）を確認する（詳細は [`references/09_testing_and_quality_gates.md`](references/09_testing_and_quality_gates.md) 第 6・7 章を参照）。
 - [ ] **Windows インストーラー（`.iss`）変更時の実コンパイル検証**：ローカル環境の **`C:\Program Files\Inno Setup 7\ISCC.exe`** を優先確認し、リポジトリ外の一時フォルダ（`%TEMP%\jinraiftpd-iss-check` 等）へダミー入力・出力先を指定して実コンパイル検証（終了コード 0）を実施し、検証後に一時フォルダを必ず削除する（詳細は [`references/09_testing_and_quality_gates.md`](references/09_testing_and_quality_gates.md) 第 5 章を参照）。

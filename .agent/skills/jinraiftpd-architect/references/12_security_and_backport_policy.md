@@ -59,3 +59,13 @@ GitHub 上で Dependabot 等の自動更新 PR をマージした直後は、次
    - 新規依存追加や主要ライセンス変更がないことを確認し、固定バージョン記載がある場合は `THIRD-PARTY-NOTICES.md` / `packaging/THIRD-PARTY-DOCS-NOTICES.txt` を整合させる。
    - `dotnet restore JinraiFTPD.slnx` 後に `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/oss-license-check.ps1 -Mode check` を実行して `PASSED` を確認する。
 
+---
+
+## 4. `SECURITY.md` サポート対象バージョン表の表記ルール
+
+- `SECURITY.md`（日本語・英語の両セクション）のサポート対象バージョン表は、マイナーリリース時に表が肥大化しないよう **常に 3 行構成** を維持すること：
+  1. 最新安定版マイナー系列（例：`1.9.x`）— `✅ サポート対象`
+  2. 直前の保守対象マイナー系列（例：`1.8.x`）— `✅ 保守対象 (セキュリティ修正のみバックポート)`
+  3. それ以前の全サポート終了系列（例：`< 1.8.0`）— `❌ サポート終了 (1.9.x への移行を推奨)`
+- 新しいマイナーバージョンをリリースする際は、1 つ古い保守対象を 3 行目の `< X.Y.0` へ統合し、過去のサポート終了系列を個別行で残さないこと。
+
