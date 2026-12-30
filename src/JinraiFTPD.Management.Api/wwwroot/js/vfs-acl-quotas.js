@@ -407,10 +407,8 @@ function renderQuotasTable() {
   const canEdit = currentRole === 'Operator' || currentRole === 'SuperAdmin';
   tbody.innerHTML = cachedQuotas.map(q => {
     const isGroup = String(q.principalType).toLowerCase() === 'group';
-    const badgeStyle = isGroup
-      ? 'background:#3b0764;border:1px solid #a855f7;color:#e9d5ff;'
-      : 'background:#0f766e;border:1px solid #14b8a6;color:#ccfbf1;';
-    const badge = `<span style="display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;${badgeStyle}">${esc(isGroup ? 'Group' : 'User')}</span>`;
+    const badgeCls = isGroup ? 'u-quota-group' : 'u-quota-user';
+    const badge = `<span class="u-audit-badge ${badgeCls}">${esc(isGroup ? 'Group' : 'User')}</span>`;
     const name = resolveQuotaPrincipalName(q.principalType, q.principalId);
     const maxLabel = formatStorageBytes(q.maxBytes, true);
     const usedBytes = Number(q.usedBytesCached || 0);
@@ -418,14 +416,12 @@ function renderQuotasTable() {
     let usageHtml = `<span>${esc(usedLabel)}</span>`;
     if (Number(q.maxBytes || 0) > 0) {
       const pct = Math.min(100, Math.max(0, (usedBytes * 100) / Number(q.maxBytes)));
-      const barColor = pct >= 90 ? '#ef4444' : (pct >= 75 ? '#f59e0b' : '#38bdf8');
-      usageHtml = `<div style="min-width:140px;">
-        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px;">
+      const barCls = pct >= 90 ? 'u-quota-prog-danger' : (pct >= 75 ? 'u-quota-prog-warn' : 'u-quota-prog-ok');
+      usageHtml = `<div class="u-quota-usage-wrap">
+        <div class="u-quota-usage-head">
           <span>${esc(usedLabel)}</span><span>${pct.toFixed(1)}%</span>
         </div>
-        <div style="height:6px;background:#1e293b;border-radius:3px;overflow:hidden;">
-          <div style="width:${pct.toFixed(1)}%;height:100%;background:${barColor};"></div>
-        </div>
+        <progress class="u-quota-progress ${barCls}" max="100" value="${pct.toFixed(1)}"></progress>
       </div>`;
     }
     const updatedStr = q.updatedAtUtc ? formatDisplayDateTime(q.updatedAtUtc, 'datetime-sec') : '-';

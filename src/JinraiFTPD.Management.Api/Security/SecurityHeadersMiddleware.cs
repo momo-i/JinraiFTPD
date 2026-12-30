@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API および Web UI レスポンスへ必須 HTTP セキュリティヘッダを付与するミドルウェア
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-28
+// 更新日     : 2026-12-30
 // ============================================================================
 
 namespace JinraiFTPD.Management.Api.Security;
@@ -14,7 +14,7 @@ namespace JinraiFTPD.Management.Api.Security;
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
     private const string DefaultContentSecurityPolicy =
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
     private const string DocsContentSecurityPolicy =
         "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";

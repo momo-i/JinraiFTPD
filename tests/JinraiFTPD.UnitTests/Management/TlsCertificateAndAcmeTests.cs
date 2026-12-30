@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書解析・ACME バリデーション・失効理由コード・自動更新対象抽出・Desktop SCR-041 を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Net;
@@ -389,6 +389,109 @@ public sealed class TlsCertificateAndAcmeTests
         vm.ManualCertPreviewSummary.Should().Contain("preview.example.com");
         vm.ManualCertPreviewSummary.Should().Contain("一致 (OK)");
         vm.ManualCertPreviewColor.Should().Be("#86EFAC");
+    }
+
+    /// <summary>
+    /// [UT_CERT_CHAIN_001_ApplyToRuntime_ExportsFullChainPemAndPfxWithIntermediates] fullchain PEM 適用時に ftps-cert-chain.pem および管理 PFX へ中間証明書が含まれ、フォールバック時に古いチェーンが上書きされることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CERT_CHAIN_001_ApplyToRuntime_ExportsFullChainPemAndPfxWithIntermediates()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"vftp-cert-chain-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            (string leafPem, string intermediatePem, string leafKeyPem, string leafSha256, string interSha256) =
+                CreateTestLeafAndIntermediatePem("ftps.example.com");
+
+            string fullChainPem = leafPem + "\n" + intermediatePem;
+            var entity = new CertificateEntity
+            {
+                Id = Guid.NewGuid(),
+                Name = "chain-test",
+                Usage = "Both",
+                SourceType = "Manual",
+                CertPem = fullChainPem,
+                PrivateKeyEnc = "unused",
+                Subject = "CN=ftps.example.com",
+                Issuer = "CN=Test Intermediate CA",
+                DomainsJson = "[\"ftps.example.com\"]",
+                NotBeforeUtc = DateTimeOffset.UtcNow.AddDays(-1),
+                NotAfter = DateTimeOffset.UtcNow.AddDays(90),
+                Thumbprint = leafSha256,
+                Status = "Active",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+
+            var runtimeInfo = new ManagementHostRuntimeInfo("JinraiFTPD", "1.9.0", tempDir, DateTimeOffset.UtcNow);
+            var mgmtHolder = new ManagementCertificateHolder();
+            var service = new TlsCertificateRuntimeService(runtimeInfo, mgmtHolder);
+
+            await service.ApplyToRuntimeAsync(entity, "Both", leafKeyPem);
+
+            string chainPemPath = Path.Combine(tempDir, "ftps-cert-chain.pem");
+            File.Exists(chainPemPath).Should().BeTrue("ftps-cert-chain.pem must be written when applying FTPS certificate");
+            var exportedChain = new X509Certificate2Collection();
+            exportedChain.ImportFromPem(await File.ReadAllTextAsync(chainPemPath));
+            exportedChain.Should().HaveCount(2);
+            exportedChain[0].GetCertHashString(HashAlgorithmName.SHA256).Should().Be(leafSha256);
+            exportedChain[1].GetCertHashString(HashAlgorithmName.SHA256).Should().Be(interSha256);
+
+            string leafDerPath = Path.Combine(tempDir, "ftps-cert.der");
+            File.Exists(leafDerPath).Should().BeTrue();
+            using X509Certificate2 leafFromDer = X509CertificateLoader.LoadCertificateFromFile(leafDerPath);
+            leafFromDer.GetCertHashString(HashAlgorithmName.SHA256).Should().Be(leafSha256);
+
+            string pfxPath = Path.Combine(tempDir, "management-https.pfx");
+            File.Exists(pfxPath).Should().BeTrue();
+            X509Certificate2Collection pfxCollection = X509CertificateLoader.LoadPkcs12CollectionFromFile(pfxPath, password: null);
+            pfxCollection.Should().HaveCount(2, "management-https.pfx must include intermediate certificates");
+            pfxCollection.Cast<X509Certificate2>().Select(c => c.GetCertHashString(HashAlgorithmName.SHA256))
+                .Should().Contain([leafSha256, interSha256]);
+            pfxCollection.Cast<X509Certificate2>().Single(c => c.GetCertHashString(HashAlgorithmName.SHA256) == leafSha256)
+                .HasPrivateKey.Should().BeTrue();
+
+            // 既定自己署名フォールバック時に古い中間証明書チェーンが残らないことを検証
+            await service.ApplyDefaultSelfSignedFallbackAsync("Ftps");
+            var fallbackChain = new X509Certificate2Collection();
+            fallbackChain.ImportFromPem(await File.ReadAllTextAsync(chainPemPath));
+            fallbackChain.Should().HaveCount(1);
+            fallbackChain[0].Subject.Should().Contain("CN=JinraiFTPD");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static (string LeafPem, string IntermediatePem, string LeafKeyPem, string LeafSha256, string InterSha256)
+        CreateTestLeafAndIntermediatePem(string dnsName)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using var caKey = RSA.Create(2048);
+        var caReq = new CertificateRequest("CN=Test Intermediate CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        caReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using X509Certificate2 caCert = caReq.CreateSelfSigned(now.AddDays(-2), now.AddYears(2));
+
+        using var leafKey = RSA.Create(2048);
+        var leafReq = new CertificateRequest($"CN={dnsName}", leafKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        leafReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName(dnsName);
+        leafReq.CertificateExtensions.Add(san.Build());
+        using X509Certificate2 leafNoKey = leafReq.Create(caCert, now.AddDays(-1), now.AddDays(90), new byte[] { 1, 2, 3, 4 });
+
+        return (
+            leafNoKey.ExportCertificatePem(),
+            caCert.ExportCertificatePem(),
+            leafKey.ExportPkcs8PrivateKeyPem(),
+            leafNoKey.GetCertHashString(HashAlgorithmName.SHA256),
+            caCert.GetCertHashString(HashAlgorithmName.SHA256));
     }
 
     private static (string CertPem, string PrivateKeyPem) CreateTestSelfSignedPem(

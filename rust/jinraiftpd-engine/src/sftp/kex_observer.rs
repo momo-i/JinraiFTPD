@@ -3,7 +3,7 @@
 //! 機能概要   : SFTP (russh) の耐量子ハイブリッド KEX 優先リスト構築および安全な受動的 KEXINIT 観測ストリーム
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-28
-//! 更新日     : 2026-12-28
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use std::borrow::Cow;
@@ -27,27 +27,19 @@ const MAX_BANNER_LINES: usize = 32;
 /// `russh` サーバーで選択された SSH KEX アルゴリズム名を接続単位で共有するホルダ。
 pub type SharedNegotiatedKex = Arc<Mutex<Option<String>>>;
 
-/// 耐量子ハイブリッド最優先時の SFTP KEX 提示順。
+/// 耐量子ハイブリッド最優先時の SFTP KEX 提示順（ハードニング済み：NIST 曲線・DH-GEX・DH-G14 を除外）。
 const PQC_PREFERRED_KEX: &[kex::Name] = &[
     kex::MLKEM768X25519_SHA256,
     kex::CURVE25519,
     kex::CURVE25519_PRE_RFC_8731,
-    kex::ECDH_SHA2_NISTP256,
-    kex::ECDH_SHA2_NISTP384,
-    kex::DH_GEX_SHA256,
-    kex::DH_G14_SHA256,
     kex::EXTENSION_SUPPORT_AS_SERVER,
     kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
 ];
 
-/// 従来鍵交換のみ提示時の SFTP KEX 提示順。
+/// 従来鍵交換のみ提示時の SFTP KEX 提示順（ハードニング済み：NIST 曲線・DH-GEX・DH-G14 を除外）。
 const CLASSICAL_ONLY_KEX: &[kex::Name] = &[
     kex::CURVE25519,
     kex::CURVE25519_PRE_RFC_8731,
-    kex::ECDH_SHA2_NISTP256,
-    kex::ECDH_SHA2_NISTP384,
-    kex::DH_GEX_SHA256,
-    kex::DH_G14_SHA256,
     kex::EXTENSION_SUPPORT_AS_SERVER,
     kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
 ];

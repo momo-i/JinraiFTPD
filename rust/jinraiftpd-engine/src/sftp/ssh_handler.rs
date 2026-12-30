@@ -3,7 +3,7 @@
 //! 機能概要   : SFTP 専用にハードニングされた russh サーバー接続ハンドラ実装
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-27
-//! 更新日     : 2026-12-29
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use std::collections::HashMap;
@@ -28,6 +28,7 @@ use crate::session::SessionRegistry;
 
 use super::handles::SftpSessionInfo;
 use super::kex_observer::{is_post_quantum_ssh_kex, SharedNegotiatedKex};
+use super::rate_limiter::SharedHandshakePermit;
 use super::sftp_handler::SftpSubsystemHandler;
 
 /// 1 SSH 接続あたりの最大認証試行回数。
@@ -59,6 +60,7 @@ pub struct SshConnectionHandler {
     auth_attempts: usize,
     authenticated: SharedSftpSession,
     negotiated_kex: SharedNegotiatedKex,
+    handshake_permit: Option<SharedHandshakePermit>,
     channels: HashMap<ChannelId, Channel<Msg>>,
 }
 
@@ -106,8 +108,14 @@ impl SshConnectionHandler {
             auth_attempts: 0,
             authenticated,
             negotiated_kex,
+            handshake_permit: None,
             channels: HashMap::new(),
         }
+    }
+
+    /// [set_handshake_permit] 認証成功時に未認証同時ハンドシェイク枠を即時解放するためのハンドルを設定します。
+    pub fn set_handshake_permit(&mut self, permit: SharedHandshakePermit) {
+        self.handshake_permit = Some(permit);
     }
 
     fn current_kex_info(&self) -> (String, bool) {
@@ -167,6 +175,11 @@ impl SshConnectionHandler {
             is_post_quantum_kex,
         };
         *self.authenticated.lock().await = Some(info);
+        if let Some(permit) = self.handshake_permit.take() {
+            if let Ok(mut g) = permit.lock() {
+                let _ = g.take();
+            }
+        }
         Auth::Accept
     }
 

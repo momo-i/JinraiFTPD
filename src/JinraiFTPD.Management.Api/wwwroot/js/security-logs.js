@@ -37,15 +37,9 @@ function classifyAuditCategory(action) {
  * @returns {string} バッジ HTML 文字列
  */
 function formatAuditCategoryBadgeHtml(category) {
-  const palette = {
-    AUTH: 'background:#1e3a8a;border:1px solid #3b82f6;color:#bfdbfe;',
-    SETTINGS: 'background:#3b0764;border:1px solid #a855f7;color:#e9d5ff;',
-    USER: 'background:#0f766e;border:1px solid #14b8a6;color:#ccfbf1;',
-    VFS: 'background:#78350f;border:1px solid #f59e0b;color:#fef3c7;',
-    OTHER: 'background:#1e293b;border:1px solid #475569;color:#cbd5e1;'
-  };
-  const st = palette[category] || palette.OTHER;
-  return `<span style="display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;${st}">${esc(category)}</span>`;
+  const validCats = { AUTH: 'u-audit-cat-auth', SETTINGS: 'u-audit-cat-settings', USER: 'u-audit-cat-user', VFS: 'u-audit-cat-vfs', OTHER: 'u-audit-cat-other' };
+  const cls = validCats[category] || validCats.OTHER;
+  return `<span class="u-audit-badge ${cls}">${esc(category)}</span>`;
 }
 
 /**
@@ -57,10 +51,8 @@ function formatAuditResultBadgeHtml(result) {
   const r = String(result || '');
   const upper = r.toUpperCase();
   const isFail = upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
-  const st = isFail
-    ? 'background:#7f1d1d;border:1px solid #ef4444;color:#fecaca;'
-    : 'background:#064e3b;border:1px solid #10b981;color:#a7f3d0;';
-  return `<span style="display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;${st}">${esc(r || 'Unknown')}</span>`;
+  const cls = isFail ? 'u-audit-res-fail' : 'u-audit-res-ok';
+  return `<span class="u-audit-badge ${cls}">${esc(r || 'Unknown')}</span>`;
 }
 
 /**
@@ -891,15 +883,13 @@ function renderIpBlocksTable() {
   tbody.innerHTML = cachedIpBlocks.map(item => {
     const isManual = String(item.blockType || '').toLowerCase() === 'manual';
     const typeLabel = isManual ? '手動' : '自動';
-    const badgeStyle = isManual
-      ? 'background:rgba(245,158,11,0.18);border:1px solid #f59e0b;color:#fde68a;'
-      : 'background:rgba(239,68,68,0.22);border:1px solid #ef4444;color:#fecaca;';
+    const badgeCls = isManual ? 'u-ipblock-manual' : 'u-ipblock-auto';
     const blockedAt = formatDisplayDateTime(item.blockedAtUtc);
     const expiresAt = item.expiresAtUtc ? formatDisplayDateTime(item.expiresAtUtc) : '無期限';
     const safeIp = esc(item.ipAddress);
     return `<tr>
       <td data-label="IP アドレス"><code>${safeIp}</code></td>
-      <td data-label="種別"><span class="health-badge" style="${badgeStyle}">${typeLabel}</span></td>
+      <td data-label="種別"><span class="health-badge ${badgeCls}">${typeLabel}</span></td>
       <td data-label="理由">${esc(item.reason || '-')}</td>
       <td data-label="ブロック開始">${esc(blockedAt)}</td>
       <td data-label="解除予定">${esc(expiresAt)}</td>

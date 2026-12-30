@@ -3,7 +3,7 @@
  * @description SCR-040 SSH ホスト鍵管理および SCR-020 FTP ユーザー別 SSH 公開鍵管理 UI ロジック
  * @author momo-i
  * @created 2026-12-27
- * @updated 2026-12-27
+ * @updated 2026-12-30
  */
 
 const SFTP_MAX_USER_SSH_KEYS = 32;
@@ -61,10 +61,14 @@ function formatSftpDateTime(iso) {
  */
 function updateSftpHostKeyRoleUi() {
   const rotateBtn = document.getElementById('btn-sftp-host-keys-rotate');
+  const algSel = document.getElementById('sftp-hostkey-rotate-alg');
   const noteEl = document.getElementById('sftp-host-keys-role-note');
   const isSuper = typeof currentRole !== 'undefined' && currentRole === 'SuperAdmin';
   if (rotateBtn) {
     rotateBtn.disabled = !isSuper;
+  }
+  if (algSel) {
+    algSel.disabled = !isSuper;
   }
   if (noteEl) {
     noteEl.classList.toggle('hidden', isSuper);
@@ -217,14 +221,16 @@ async function executeSftpHostKeyRotate() {
   setSftpBoxMessage('sftp-host-keys-feedback', '');
   if (execBtn) execBtn.disabled = true;
   try {
-    const r = await api('/api/v1/sftp/host-keys/rotate', 'POST');
+    const algEl = document.getElementById('sftp-hostkey-rotate-alg');
+    const algorithm = (algEl && algEl.value) ? String(algEl.value).trim() : 'ssh-ed25519';
+    const r = await api('/api/v1/sftp/host-keys/rotate', 'POST', { algorithm });
     if (!r.ok) {
       const errs = extractApiErrorList(r);
       setSftpBoxMessage('sftp-host-keys-error', errs.length > 0 ? errs : 'SSH ホスト鍵のローテーションに失敗しました。');
       return;
     }
     await loadSftpHostKeys({ preserveFeedback: true });
-    setSftpBoxMessage('sftp-host-keys-feedback', 'SSH ホスト鍵をローテーションしました。');
+    setSftpBoxMessage('sftp-host-keys-feedback', `アルゴリズム ${algorithm} で SSH ホスト鍵をローテーションしました。`);
   } finally {
     if (execBtn) execBtn.disabled = false;
   }

@@ -3,15 +3,17 @@
 //! 機能概要   : jinraiftpd-engine バイナリのエントリーポイントと設定読み込み・起動制御
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-29
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use jinraiftpd_engine::ipc::IpcEndpoint;
 use jinraiftpd_engine::path_utils::{is_windows_unc_path, normalize_windows_path};
 use jinraiftpd_engine::server::{EngineConfig, FtpServer};
 use jinraiftpd_engine::session::SessionSecurityPolicy;
-use jinraiftpd_engine::tls::SharedTlsConfigSet;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use jinraiftpd_engine::tls::{
+    parse_certificate_chain, resolve_sibling_chain_pem_path, SharedTlsConfigSet,
+};
+use rustls::pki_types::PrivateKeyDer;
 use std::net::{IpAddr, SocketAddr};
 #[cfg(not(windows))]
 use std::path::PathBuf;
@@ -120,9 +122,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let cert_bytes = tokio::fs::read(&resolved_cert_path).await?;
             let key_bytes = tokio::fs::read(&resolved_key_path).await?;
-            let cert = CertificateDer::from(cert_bytes);
+            let chain_pem_path = match std::env::var("JINRAIFTPD_TLS_CERT_CHAIN_PEM") {
+                Ok(p) if !p.trim().is_empty() => {
+                    if cfg!(windows) && is_windows_unc_path(&p) {
+                        normalize_windows_path(&p)?
+                    } else {
+                        p
+                    }
+                }
+                _ => resolve_sibling_chain_pem_path(&resolved_cert_path)
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            let chain_pem_bytes = if std::path::Path::new(&chain_pem_path).exists() {
+                Some(tokio::fs::read(&chain_pem_path).await?)
+            } else {
+                None
+            };
+            let cert_chain = parse_certificate_chain(chain_pem_bytes.as_deref(), &cert_bytes)?;
+            info!(
+                cert_count = cert_chain.len(),
+                used_chain_pem = chain_pem_bytes.is_some(),
+                "Loaded FTPS TLS certificate chain"
+            );
             let key = PrivateKeyDer::Pkcs8(key_bytes.into());
-            Some(SharedTlsConfigSet::from_cert_and_key(vec![cert], key)?)
+            Some(SharedTlsConfigSet::from_cert_and_key(cert_chain, key)?)
         }
         _ => None,
     };

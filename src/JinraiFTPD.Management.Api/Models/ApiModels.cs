@@ -2218,6 +2218,12 @@ public sealed record SshHostKeyDto(
     DateTimeOffset UpdatedAtUtc);
 
 /// <summary>
+/// [SshHostKeyRotateRequest] SSH ホスト鍵ローテーション API の任意リクエストボディを表します。
+/// </summary>
+/// <param name="Algorithm">再生成する鍵アルゴリズム（<c>ssh-ed25519</c> または <c>ecdsa-sha2-nistp256</c>。省略時は <c>ssh-ed25519</c>）。</param>
+public sealed record SshHostKeyRotateRequest(string? Algorithm = null);
+
+/// <summary>
 /// [FtpUserSshKeyDto] FTP/SFTP ユーザーに登録された SSH 公開鍵情報を表す DTO です。
 /// </summary>
 public sealed record FtpUserSshKeyDto(

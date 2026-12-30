@@ -158,10 +158,10 @@ async function loadAdmins() {
       <td data-label="TOTP">${a.totpEnabled ? '有効' : '無効'}</td>
       <td data-label="失敗回数">${esc(String(a.failedLoginCount ?? 0))}</td>
       <td data-label="ロック状態">${formatLockBadgeHtml(!!a.isLocked, a.lockedUntilUtc)}</td>
-      <td data-label="操作" class="admin-row-actions" style="white-space:nowrap;">
-        <button type="button" class="small" ${unlockAttr} onclick="unlockAdminUser(${escJsAttr(a.id)}, ${escJsAttr(username)})">ロック解除</button>
-        <button type="button" class="small" style="margin-left:4px;" onclick="openAdminPasswordModal(${escJsAttr(a.id)}, ${escJsAttr(username)})">パスワード変更</button>
-        <button type="button" class="small danger" style="margin-left:4px;" ${deleteAttr} onclick="deleteAdminUser(${escJsAttr(a.id)}, ${escJsAttr(username)})">削除</button>
+      <td data-label="操作" class="admin-row-actions u-st-404">
+        <button type="button" class="small" ${unlockAttr} data-ui-click="unlockAdminUser" data-ui-arg0="${esc(a.id)}" data-ui-arg1="${esc(username)}">ロック解除</button>
+        <button type="button" class="small u-st-383" data-ui-click="openAdminPasswordModal" data-ui-arg0="${esc(a.id)}" data-ui-arg1="${esc(username)}">パスワード変更</button>
+        <button type="button" class="small danger u-st-383" ${deleteAttr} data-ui-click="deleteAdminUser" data-ui-arg0="${esc(a.id)}" data-ui-arg1="${esc(username)}">削除</button>
       </td>
     </tr>`;
   }).join('');
@@ -174,9 +174,9 @@ async function loadAdmins() {
  */
 function formatSessionClientBadgeHtml(clientType) {
   if (String(clientType).toLowerCase() === 'desktop') {
-    return '<span style="display:inline-block;padding:2px 6px;border-radius:4px;background:#1e3a8a;border:1px solid #3b82f6;color:#bfdbfe;font-size:12px;">Desktop</span>';
+    return '<span class="u-st-405">Desktop</span>';
   }
-  return '<span style="display:inline-block;padding:2px 6px;border-radius:4px;background:#064e3b;border:1px solid #10b981;color:#a7f3d0;font-size:12px;">Web UI</span>';
+  return '<span class="u-st-406">Web UI</span>';
 }
 
 /**
@@ -560,7 +560,7 @@ async function loadPasskeys() {
       <td data-label="署名回数">${esc(String(p.signCount ?? 0))}</td>
       <td data-label="登録日時 (UTC)">${esc(p.createdAtUtc ? formatDisplayDateTime(p.createdAtUtc, 'datetime-sec') : '-')}</td>
       <td data-label="最終使用日時 (UTC)">${esc(p.lastUsedAtUtc ? formatDisplayDateTime(p.lastUsedAtUtc, 'datetime-sec') : '-')}</td>
-      <td data-label="操作"><button class="danger" onclick="deletePasskey(${escJsAttr(p.id)})">削除</button></td>
+      <td data-label="操作"><button class="danger" data-ui-click="deletePasskey" data-ui-arg0="${esc(p.id)}">削除</button></td>
     </tr>`).join('');
   }
 }

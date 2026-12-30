@@ -3,11 +3,16 @@
 // 機能概要   : SFTP サーバー用 SSH ホスト鍵の自動生成・AES-256-GCM 暗号化永続化・ローテーション・インメモリキャッシュ供給サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Generators;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Pkcs;
+using Org.BouncyCastle.Security;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -18,7 +23,7 @@ using JinraiFTPD.Management.Api.Security;
 namespace JinraiFTPD.Management.Api.Services;
 
 /// <summary>
-/// [SshHostKeyService] SFTP サーバーの SSH ホスト鍵（既定: ECDSA P-256 自動生成、将来的に Ed25519 等の外部登録対応）を管理するシングルトンサービスです。
+/// [SshHostKeyService] SFTP サーバーの SSH ホスト鍵（既定: <c>ssh-ed25519</c> 自動生成、既存 <c>ecdsa-sha2-nistp256</c> 保持・再生成選択対応）を管理するシングルトンサービスです。
 /// </summary>
 /// <param name="scopeFactory">DbContext を解決するためのサービススコープファクトリー。</param>
 /// <param name="secretProtector">秘密鍵 PEM の AES-256-GCM 暗号化・復号サービス。</param>
@@ -31,6 +36,15 @@ public sealed class SshHostKeyService(
     CertificateSecretProtector secretProtector,
     TimeProvider? timeProvider = null) : ISshHostKeyRuntimeProvider
 {
+    /// <summary>Ed25519 SSH ホスト鍵アルゴリズム識別子。</summary>
+    public const string AlgorithmEd25519 = "ssh-ed25519";
+
+    /// <summary>ECDSA P-256 SSH ホスト鍵アルゴリズム識別子。</summary>
+    public const string AlgorithmEcdsaP256 = "ecdsa-sha2-nistp256";
+
+    /// <summary>新規自動生成時の既定 SSH ホスト鍵アルゴリズム。</summary>
+    public const string DefaultAlgorithm = AlgorithmEd25519;
+
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<SshHostKeyRuntimeEntry> _cachedKeys = [];
@@ -53,7 +67,8 @@ public sealed class SshHostKeyService(
     }
 
     /// <summary>
-    /// [EnsureActiveHostKeyAsync] アクティブな SSH ホスト鍵が存在しなければ ECDSA P-256 鍵を自動生成・暗号化保存し、キャッシュを最新化します。
+    /// [EnsureActiveHostKeyAsync] アクティブな SSH ホスト鍵が存在しなければ <c>ssh-ed25519</c> 鍵を自動生成・暗号化保存し、キャッシュを最新化します。
+    /// 既存のアクティブ鍵（例: <c>ecdsa-sha2-nistp256</c>）は上書き・削除せずそのまま保持します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>存在する（または新規生成した）アクティブ SSH ホスト鍵 DTO。</returns>
@@ -77,7 +92,7 @@ public sealed class SshHostKeyService(
                 return ToDto(active[0]);
             }
 
-            SshHostKeyEntity generated = CreateGeneratedEcdsaP256Entity();
+            SshHostKeyEntity generated = CreateGeneratedHostKeyEntity(DefaultAlgorithm);
             db.SshHostKeys.Add(generated);
             await db.SaveChangesAsync(ct);
             UpdateRuntimeCache([generated]);
@@ -115,12 +130,24 @@ public sealed class SshHostKeyService(
     }
 
     /// <summary>
-    /// [RotateHostKeyAsync] 既存のアクティブ SSH ホスト鍵をすべて無効化し、新しい ECDSA P-256 ホスト鍵を生成・暗号化保存します。
+    /// [RotateHostKeyAsync] 既存のアクティブ SSH ホスト鍵をすべて無効化し、既定アルゴリズム（<c>ssh-ed25519</c>）で新しいホスト鍵を生成・暗号化保存します。
     /// </summary>
     /// <param name="ct">キャンセルトークン。</param>
     /// <returns>新しくアクティブ化された SSH ホスト鍵 DTO（秘密鍵は含みません）。</returns>
-    public async Task<SshHostKeyDto> RotateHostKeyAsync(CancellationToken ct = default)
+    public Task<SshHostKeyDto> RotateHostKeyAsync(CancellationToken ct = default)
+        => RotateHostKeyAsync(null, ct);
+
+    /// <summary>
+    /// [RotateHostKeyAsync] 既存のアクティブ SSH ホスト鍵をすべて無効化し、指定アルゴリズム（省略時は <c>ssh-ed25519</c>）で新しいホスト鍵を生成・暗号化保存します。
+    /// </summary>
+    /// <param name="algorithm">生成するアルゴリズム（<c>ssh-ed25519</c> または <c>ecdsa-sha2-nistp256</c>）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>新しくアクティブ化された SSH ホスト鍵 DTO（秘密鍵は含みません）。</returns>
+    /// <exception cref="ArgumentException">未対応のアルゴリズムが指定された場合。</exception>
+    public async Task<SshHostKeyDto> RotateHostKeyAsync(string? algorithm, CancellationToken ct = default)
     {
+        string normalizedAlgorithm = NormalizeSupportedAlgorithm(algorithm);
+
         await _gate.WaitAsync(ct);
         try
         {
@@ -137,7 +164,7 @@ public sealed class SshHostKeyService(
                 key.UpdatedAtUtc = now;
             }
 
-            SshHostKeyEntity next = CreateGeneratedEcdsaP256Entity(now);
+            SshHostKeyEntity next = CreateGeneratedHostKeyEntity(normalizedAlgorithm, now);
             db.SshHostKeys.Add(next);
             await db.SaveChangesAsync(ct);
             UpdateRuntimeCache([next]);
@@ -147,6 +174,34 @@ public sealed class SshHostKeyService(
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// [NormalizeSupportedAlgorithm] 指定されたアルゴリズム名を正規化し、未対応値の場合は <see cref="ArgumentException"/> を送出します。
+    /// </summary>
+    /// <param name="algorithm">指定されたアルゴリズム文字列（null/空白時は <see cref="DefaultAlgorithm"/>）。</param>
+    /// <returns>正規化済みアルゴリズム文字列。</returns>
+    public static string NormalizeSupportedAlgorithm(string? algorithm)
+    {
+        if (string.IsNullOrWhiteSpace(algorithm))
+        {
+            return DefaultAlgorithm;
+        }
+
+        string trimmed = algorithm.Trim();
+        if (string.Equals(trimmed, AlgorithmEd25519, StringComparison.OrdinalIgnoreCase))
+        {
+            return AlgorithmEd25519;
+        }
+
+        if (string.Equals(trimmed, AlgorithmEcdsaP256, StringComparison.OrdinalIgnoreCase))
+        {
+            return AlgorithmEcdsaP256;
+        }
+
+        throw new ArgumentException(
+            $"未対応の SSH ホスト鍵アルゴリズムです: '{trimmed}'。指定可能な値: {AlgorithmEd25519}, {AlgorithmEcdsaP256}",
+            nameof(algorithm));
     }
 
     /// <summary>
@@ -227,6 +282,46 @@ public sealed class SshHostKeyService(
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// [CreateGeneratedHostKeyEntity] 指定アルゴリズムの新しい SSH ホスト鍵エンティティを生成します。
+    /// </summary>
+    private SshHostKeyEntity CreateGeneratedHostKeyEntity(string algorithm, DateTimeOffset? nowOverride = null) =>
+        algorithm switch
+        {
+            AlgorithmEd25519 => CreateGeneratedEd25519Entity(nowOverride),
+            AlgorithmEcdsaP256 => CreateGeneratedEcdsaP256Entity(nowOverride),
+            _ => throw new ArgumentException($"未対応の SSH ホスト鍵アルゴリズムです: '{algorithm}'", nameof(algorithm)),
+        };
+
+    /// <summary>
+    /// [CreateGeneratedEd25519Entity] BouncyCastle を用いて新しい Ed25519 ホスト鍵（RFC 8410 PKCS#8 PEM）を生成し、暗号化済み DB エンティティを構築します。
+    /// </summary>
+    private SshHostKeyEntity CreateGeneratedEd25519Entity(DateTimeOffset? nowOverride = null)
+    {
+        DateTimeOffset now = nowOverride ?? _time.GetUtcNow();
+        var keyGen = new Ed25519KeyPairGenerator();
+        keyGen.Init(new Ed25519KeyGenerationParameters(new SecureRandom()));
+        AsymmetricCipherKeyPair keyPair = keyGen.GenerateKeyPair();
+
+        var privParams = (Ed25519PrivateKeyParameters)keyPair.Private;
+        var pubParams = (Ed25519PublicKeyParameters)keyPair.Public;
+        byte[] pkcs8Der = PrivateKeyInfoFactory.CreatePrivateKeyInfo(privParams).GetDerEncoded();
+        string privateKeyPem = PemEncoding.WriteString("PRIVATE KEY", pkcs8Der);
+        ParsedSshPublicKey pub = SshPublicKeyHelper.FormatEd25519PublicKey(pubParams.GetEncoded(), "jinraiftpd-host");
+
+        return new SshHostKeyEntity
+        {
+            Id = Guid.CreateVersion7(now),
+            Algorithm = pub.Algorithm,
+            PublicKeyOpenSsh = pub.NormalizedOpenSsh,
+            FingerprintSha256 = pub.FingerprintSha256,
+            EncryptedPrivateKeyPem = secretProtector.Protect(privateKeyPem),
+            IsActive = true,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
     }
 
     /// <summary>

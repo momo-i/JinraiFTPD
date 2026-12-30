@@ -3,12 +3,13 @@
 //! 機能概要   : SFTP v3 リスナーの動的起動・停止・再ロード管理および接続ライフサイクル統合
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-27
-//! 更新日     : 2026-12-27
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 pub mod handles;
 pub mod kex_observer;
 pub mod path;
+pub mod rate_limiter;
 pub mod sftp_handler;
 pub mod ssh_handler;
 
@@ -35,7 +36,24 @@ use crate::server::{check_client_ip_policy, emit_engine_log, release_client_ip};
 use crate::session::SessionRegistry;
 
 use self::kex_observer::{build_preferred_kex, KexObservingStream, SharedNegotiatedKex};
+use self::rate_limiter::{RateLimitRejection, SftpConnectionRateLimiter, SharedHandshakePermit};
 use self::ssh_handler::{SharedSftpSession, SshConnectionHandler, MAX_AUTH_ATTEMPTS};
+
+/// ハードニング済み SFTP 暗号アルゴリズム一覧（AEAD および CTR のみ。CBC を除外）。
+const HARDENED_CIPHERS: &[russh::cipher::Name] = &[
+    russh::cipher::CHACHA20_POLY1305,
+    russh::cipher::AES_256_GCM,
+    russh::cipher::AES_256_CTR,
+    russh::cipher::AES_192_CTR,
+    russh::cipher::AES_128_CTR,
+];
+
+/// ハードニング済み SFTP MAC アルゴリズム一覧（EtM 方式のみ）。
+const HARDENED_MACS: &[russh::mac::Name] =
+    &[russh::mac::HMAC_SHA512_ETM, russh::mac::HMAC_SHA256_ETM];
+
+/// ハードニング済み SFTP 圧縮アルゴリズム一覧（CRIME/BREACH 対策のため圧縮無効のみ）。
+const HARDENED_COMPRESSION: &[russh::compression::Name] = &[russh::compression::NONE];
 
 /// SSH 識別バナー文字列。
 const SFTP_SERVER_ID: &str = "SSH-2.0-JinraiFTPD";
@@ -53,6 +71,7 @@ pub struct SftpSupervisorContext {
     pub metrics: Arc<EngineMetrics>,
     pub conn_semaphore: Arc<Semaphore>,
     pub ip_tracker: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    pub rate_limiter: Arc<SftpConnectionRateLimiter>,
     pub fallback_bind_addrs: Vec<SocketAddr>,
 }
 
@@ -127,6 +146,9 @@ pub fn build_ssh_server_config(
     let idle_secs = u64::from(limits.idle_timeout_seconds.max(10));
     let preferred = russh::Preferred {
         kex: build_preferred_kex(limits.prefer_post_quantum_key_exchange),
+        cipher: Cow::Borrowed(HARDENED_CIPHERS),
+        mac: Cow::Borrowed(HARDENED_MACS),
+        compression: Cow::Borrowed(HARDENED_COMPRESSION),
         ..russh::Preferred::default()
     };
     Arc::new(SshConfig {
@@ -346,6 +368,7 @@ fn spawn_accept_loop(
     let metrics = ctx.metrics.clone();
     let conn_semaphore = ctx.conn_semaphore.clone();
     let ip_tracker = ctx.ip_tracker.clone();
+    let rate_limiter = ctx.rate_limiter.clone();
 
     tokio::spawn(async move {
         loop {
@@ -360,18 +383,36 @@ fn spawn_accept_loop(
                                 drop(stream);
                                 continue;
                             }
+                            // DHEat DoS (CVE-2002-20001) 緩和: KEX 開始前に IP 単位レート制限および未認証同時ハンドシェイク制限を適用
+                            let handshake_permit = match rate_limiter.try_acquire(peer_addr.ip()) {
+                                Ok(permit) => permit,
+                                Err(decision) => {
+                                    if decision.should_log {
+                                        let reason_label = match decision.reason {
+                                            RateLimitRejection::RateExceeded => "rate_exceeded",
+                                            RateLimitRejection::TooManyConcurrentHandshakes => "too_many_concurrent_handshakes",
+                                        };
+                                        warn!(peer = %peer_addr.ip(), reason = reason_label, "SFTP connection throttled before KEX");
+                                    }
+                                    drop(stream);
+                                    continue;
+                                }
+                            };
                             if cur_limits.max_normal_users > 0
                                 && metrics.snapshot_active_connections() >= u64::from(cur_limits.max_normal_users)
                             {
+                                drop(handshake_permit);
                                 drop(stream);
                                 continue;
                             }
                             if !check_client_ip_policy(&ip_tracker, peer_addr.ip(), &cur_limits) {
+                                drop(handshake_permit);
                                 drop(stream);
                                 continue;
                             }
                             let Ok(permit) = conn_semaphore.clone().try_acquire_owned() else {
                                 release_client_ip(&ip_tracker, peer_addr.ip());
+                                drop(handshake_permit);
                                 drop(stream);
                                 continue;
                             };
@@ -387,7 +428,7 @@ fn spawn_accept_loop(
 
                             tokio::spawn(async move {
                                 let _permit = permit;
-                                handle_sftp_connection(
+                                handle_sftp_connection_with_permit(
                                     stream,
                                     peer_addr,
                                     c_ssh_cfg,
@@ -398,6 +439,7 @@ fn spawn_accept_loop(
                                     c_metrics,
                                     c_ip_tracker,
                                     c_session_cancel,
+                                    Some(Arc::new(Mutex::new(Some(handshake_permit)))),
                                 )
                                 .await;
                             });
@@ -441,6 +483,37 @@ pub async fn handle_sftp_connection(
     ip_tracker: Arc<Mutex<HashMap<IpAddr, usize>>>,
     session_cancel: CancellationToken,
 ) {
+    handle_sftp_connection_with_permit(
+        stream,
+        peer_addr,
+        ssh_config,
+        ipc,
+        limits_rx,
+        event_tx,
+        registry,
+        metrics,
+        ip_tracker,
+        session_cancel,
+        None,
+    )
+    .await;
+}
+
+/// [handle_sftp_connection_with_permit] 未認証ハンドシェイク枠ガード付きで単一 SFTP 接続を処理します。
+#[allow(clippy::too_many_arguments)]
+async fn handle_sftp_connection_with_permit(
+    stream: TcpStream,
+    peer_addr: SocketAddr,
+    ssh_config: Arc<SshConfig>,
+    ipc: IpcClient,
+    limits_rx: watch::Receiver<RuntimeLimits>,
+    event_tx: mpsc::Sender<EngineEvent>,
+    registry: SessionRegistry,
+    metrics: Arc<EngineMetrics>,
+    ip_tracker: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    session_cancel: CancellationToken,
+    handshake_permit: Option<SharedHandshakePermit>,
+) {
     metrics.active_connections.fetch_add(1, Ordering::Relaxed);
     let conn_seq = SFTP_CONN_SEQ.fetch_add(1, Ordering::Relaxed);
     let conn_id = format!("sftp-conn-{conn_seq}");
@@ -452,7 +525,7 @@ pub async fn handle_sftp_connection(
         negotiated_kex.clone(),
     );
 
-    let handler = SshConnectionHandler::new(
+    let mut handler = SshConnectionHandler::new(
         ipc.clone(),
         limits_rx,
         event_tx,
@@ -464,6 +537,9 @@ pub async fn handle_sftp_connection(
         authenticated.clone(),
         negotiated_kex,
     );
+    if let Some(permit) = handshake_permit.clone() {
+        handler.set_handshake_permit(permit);
+    }
 
     let mut close_reason = "DISCONNECT";
     match russh::server::run_stream(ssh_config, observing_stream, handler).await {
@@ -544,6 +620,12 @@ pub async fn start_sftp_listener_for_test(
         metrics,
         conn_semaphore,
         ip_tracker,
+        rate_limiter: SftpConnectionRateLimiter::with_config(rate_limiter::RateLimiterConfig {
+            burst_capacity: 64.0,
+            refill_rate_per_sec: 100.0,
+            max_unauth_handshakes_per_ip: 64,
+            ..Default::default()
+        }),
         fallback_bind_addrs: vec![addr],
     };
 

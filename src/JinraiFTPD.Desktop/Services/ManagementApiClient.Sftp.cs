@@ -3,7 +3,7 @@
 // 機能概要   : SFTP SSH ホスト鍵管理および FTP ユーザー別 SSH 公開鍵 CRUD API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-30
 // ============================================================================
 
 namespace JinraiFTPD.Desktop.Services;
@@ -27,12 +27,14 @@ public sealed partial class ManagementApiClient
     /// <summary>
     /// [RotateSshHostKeyAsync] SSH ホスト鍵をローテーションし、新しく有効化された鍵情報を返します（SuperAdmin 専用）。
     /// </summary>
+    /// <param name="algorithm">再生成するアルゴリズム（省略時は <c>ssh-ed25519</c>）。</param>
     /// <param name="ct">キャンセル通知用トークン。</param>
     /// <returns>ローテーション後の SSH ホスト鍵情報。失敗時は <see langword="null"/>。</returns>
-    public Task<DesktopSshHostKey?> RotateSshHostKeyAsync(CancellationToken ct = default) =>
+    public Task<DesktopSshHostKey?> RotateSshHostKeyAsync(string? algorithm = null, CancellationToken ct = default) =>
         SendJsonAsync<DesktopSshHostKey>(
             HttpMethod.Post,
             "/api/v1/sftp/host-keys/rotate",
+            new { algorithm = string.IsNullOrWhiteSpace(algorithm) ? "ssh-ed25519" : algorithm.Trim() },
             ct: ct);
 
     /// <summary>

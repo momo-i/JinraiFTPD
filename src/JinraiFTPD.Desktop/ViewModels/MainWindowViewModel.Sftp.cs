@@ -3,7 +3,7 @@
 // 機能概要   : SFTP サーバー設定・SSH ホスト鍵管理・FTP ユーザー別 SSH 公開鍵管理ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -51,6 +51,32 @@ public sealed partial class MainWindowViewModel
 
     // SCR-040: SSH ホスト鍵管理
     public ObservableCollection<DesktopSshHostKeyRow> SshHostKeys { get; } = [];
+
+    /// <summary>
+    /// [SshHostKeyAlgorithmOption] SSH ホスト鍵再生成時に選択可能なアルゴリズム選択肢レコードです。
+    /// </summary>
+    public sealed record SshHostKeyAlgorithmOption(string Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    /// <summary>
+    /// SSH ホスト鍵再生成時に選択可能なアルゴリズム選択肢です。
+    /// </summary>
+    public IReadOnlyList<SshHostKeyAlgorithmOption> SshHostKeyAlgorithmOptions { get; } =
+    [
+        new("ssh-ed25519", "ssh-ed25519 (推奨)"),
+        new("ecdsa-sha2-nistp256", "ecdsa-sha2-nistp256"),
+    ];
+
+    [ObservableProperty]
+    private SshHostKeyAlgorithmOption? _selectedSshHostKeyAlgorithmOption = new("ssh-ed25519", "ssh-ed25519 (推奨)");
+
+    /// <summary>
+    /// [GetSelectedSshHostKeyAlgorithm] 選択中の SSH ホスト鍵再生成アルゴリズム文字列を返します（未選択時は <c>ssh-ed25519</c>）。
+    /// </summary>
+    private string GetSelectedSshHostKeyAlgorithm() =>
+        SelectedSshHostKeyAlgorithmOption?.Value ?? "ssh-ed25519";
 
     [ObservableProperty]
     private bool _hasNoSshHostKeys = true;
@@ -231,7 +257,8 @@ public sealed partial class MainWindowViewModel
         SshHostKeyErrorMessage = string.Empty;
         SshHostKeyFeedbackMessage = string.Empty;
 
-        DesktopSshHostKey? rotated = await _apiClient.RotateSshHostKeyAsync(ct);
+        string selectedAlg = GetSelectedSshHostKeyAlgorithm();
+        DesktopSshHostKey? rotated = await _apiClient.RotateSshHostKeyAsync(selectedAlg, ct);
         if (rotated is null)
         {
             SshHostKeyErrorMessage = _apiClient.LastErrorMessage ?? "SSH ホスト鍵のローテーションに失敗しました。";
@@ -239,7 +266,7 @@ public sealed partial class MainWindowViewModel
         }
 
         await LoadSshHostKeysInternalAsync(ct, showFeedback: false, preserveFeedback: true);
-        SshHostKeyFeedbackMessage = "SSH ホスト鍵をローテーションしました。";
+        SshHostKeyFeedbackMessage = $"アルゴリズム {selectedAlg} で SSH ホスト鍵をローテーションしました。";
     });
 
     /// <summary>

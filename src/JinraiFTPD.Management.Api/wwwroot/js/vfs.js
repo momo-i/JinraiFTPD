@@ -262,13 +262,11 @@ async function loadMounts() {
  */
 function renderMountList() {
   document.getElementById('vfs-mount-list').innerHTML = cachedMounts.map(m => {
-    const bg = m.id === selectedMountId ? 'background:rgba(56,189,248,0.25);' : '';
+    const selCls = m.id === selectedMountId ? ' is-selected' : '';
     const pType = String(m.providerType || 'Local');
     const isS3 = pType.toLowerCase() === 's3';
-    const badgeStyle = isS3
-      ? 'background:rgba(14,165,233,0.2);border:1px solid #38bdf8;color:#bae6fd;'
-      : 'background:rgba(148,163,184,0.18);border:1px solid #64748b;color:#cbd5e1;';
-    return `<div onclick="selectMountRow(${escJsAttr(m.id)})" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:6px;${bg}"><strong>${esc(m.virtualPath)}</strong><span style="padding:1px 6px;border-radius:999px;font-size:11px;${badgeStyle}">${esc(pType)}</span></div>`;
+    const badgeCls = isS3 ? 'u-vfs-badge-s3' : 'u-vfs-badge-local';
+    return `<div onclick="selectMountRow(${escJsAttr(m.id)})" class="u-vfs-mount-row${selCls}"><strong>${esc(m.virtualPath)}</strong><span class="u-vfs-badge ${badgeCls}">${esc(pType)}</span></div>`;
   }).join('');
 }
 /**
