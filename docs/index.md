@@ -4,11 +4,33 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 
 本マニュアルでは、初回セットアップから各管理画面の設定手順、運用時のセキュリティ対策、拡張モジュールの活用方法までを画面別に解説します。
 
+## ダウンロード・入手方法
+
+最新版パッケージおよび検証用ファイルは、GitHub Releases から取得できます。
+
+- **最新版リリースページ**: [GitHub Releases 最新版を開く](https://github.com/momo-i/JinraiFTPD/releases/latest)
+- **初めて導入する方**: [インストールから初回起動まで](getting-started/install-and-first-run.md)
+
+| 用途・環境 | 配布ファイル名 (`v1.9.0` の例) | 備考 |
+| :--- | :--- | :--- |
+| Windows インストーラー (推奨) | `JinraiFTPD-Setup-v1.9.0.exe` | ウィザード形式・Windows サービス登録・上書き更新対応 |
+| Windows サーバー (ポータブル) | `jinraiftpd-server-win-x64-v1.9.0.zip` / `jinraiftpd-server-win-x64-singlefile-v1.9.0.zip` | 展開して利用可能 (`singlefile` 版は `wwwroot` 埋め込み) |
+| Windows デスクトップ管理アプリ | `jinraiftpd-desktop-win-x64-v1.9.0.zip` / `jinraiftpd-desktop-win-x64-singlefile-v1.9.0.zip` | Avalonia GUI 管理クライアント |
+| Linux パッケージ (Debian / Ubuntu) | `jinraiftpd_1.9.0_amd64.deb` | `systemd` 登録・セットアップウィザード対応 |
+| Linux パッケージ (RHEL / Fedora) | `jinraiftpd-1.9.0-1.x86_64.rpm` | `systemd` 登録・`setcap` 自動設定 |
+| Linux ポータブル | `jinraiftpd-server-linux-x64-v1.9.0.tar.gz` | Rust エンジン `musl` 静的リンク版 |
+| オフラインマニュアル | `jinraiftpd-docs-v1.9.0.zip` | 閉域網閲覧・日本語全文検索対応 |
+| 改ざん検証・SBOM | `SHA256SUMS.txt` / `JinraiFTPD-v1.9.0-sbom.cdx.json` | 配布物 SHA-256 ハッシュおよび CycloneDX SBOM |
+
+!!! note "ダウンロードリンクについて"
+    ダウンロードリンクはインターネット接続時のみ利用できます。オフライン環境で本マニュアルを参照する場合は、事前に接続端末から取得してください。
+
 ## クイックナビゲーション
 
 | 項目 | 概要 |
 | :--- | :--- |
-| [はじめに](getting-started.md) | インストール、初回セットアップウィザード、管理画面へのログイン手順 |
+| [インストールから初回起動まで](getting-started/install-and-first-run.md) | ダウンロード、サービス起動、初回セットアップウィザード、ログインまでの手順 |
+| [はじめに](getting-started.md) | 動作構成の概要、サービス状態確認、CLI 管理操作 |
 | [ダッシュボード・監視](screens/dashboard.md) | サーバー稼働状態、トラフィック、接続中セッションの確認・切断 |
 | [ユーザー・グループ管理](screens/users-and-groups.md) | FTP ユーザー、グループ、権限レベル、クォータ、認証方式の設定 |
 | [共有リンク管理](screens/share-links.md) | 外部利用者向け時限共有リンクの作成、アクセス履歴確認、失効・削除 |

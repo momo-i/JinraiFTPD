@@ -5,7 +5,7 @@ Overview   : Serve wwwroot locally, intercept API calls with RFC-reserved/fictio
              and capture all Web UI & public share page screenshots for the MkDocs manual.
 Author     : momo-i
 Created    : 2026-12-29
-Updated    : 2026-12-29
+Updated    : 2026-12-30
 """
 
 from __future__ import annotations
@@ -63,7 +63,17 @@ AUDIT_ID_3 = "66666666-6666-4666-8666-666666666603"
 AUDIT_ID_4 = "66666666-6666-4666-8666-666666666604"
 AUDIT_ID_5 = "66666666-6666-4666-8666-666666666605"
 
-BASE_TIME = datetime(2026, 12, 29, 4, 0, 0, tzinfo=timezone.utc)
+BASE_TIME = datetime(2026, 12, 30, 4, 0, 0, tzinfo=timezone.utc)
+
+SMB_PROFILE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01"
+SMB_SHARE_DATA_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01"
+SMB_SHARE_CERT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02"
+CERT_WATCH_ID = "44444444-4444-4444-8444-444444444403"
+
+
+def read_app_version() -> str:
+    """Read the current release version from the repository root VERSION file."""
+    return (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def iso(dt: datetime) -> str:
@@ -117,7 +127,7 @@ class ReusableThreadingTCPServer(socketserver.ThreadingMixIn, http.server.HTTPSe
     allow_reuse_address = True
 
 
-def build_mock_data() -> dict[str, Any]:
+def build_mock_data(app_version: str) -> dict[str, Any]:
     """Build RFC-reserved / fictional mock API payloads matching Web UI schemas."""
     traffic_points = []
     for i in range(30):
@@ -241,8 +251,8 @@ def build_mock_data() -> dict[str, Any]:
             "id": MOUNT_SHARED_ID,
             "virtualPath": "/shared",
             "providerType": "Local",
-            "rootPathOrConfig": r"D:\ftproot\shared",
-            "physicalPaths": [r"D:\ftproot\shared"],
+            "rootPathOrConfig": r"E:\shared",
+            "physicalPaths": [r"E:\shared"],
             "isReadOnly": False,
             "isEnabled": True,
             "ownerUserId": USER_ALICE_ID,
@@ -430,23 +440,23 @@ def build_mock_data() -> dict[str, Any]:
         },
         "system_info": {
             "productName": "JinraiFTPD",
-            "hostVersion": "1.6.1",
-            "engineVersion": "1.6.1",
+            "hostVersion": app_version,
+            "engineVersion": app_version,
             "dotnetRuntime": ".NET 10.0.0",
             "osDescription": "Windows Server 2025 (x64)",
             "dataDirectory": r"C:\JinraiData\data",
             "serverStartedAtUtc": iso(BASE_TIME - timedelta(hours=4)),
             "localDocsAvailable": True,
             "localDocsPath": r"C:\JinraiData\data\docs\index.html",
-            "localDocsArchiveFileName": "jinraiftpd-docs-v1.6.1.zip",
+            "localDocsArchiveFileName": f"jinraiftpd-docs-v{app_version}.zip",
             "localDocsInstallDirectory": r"C:\JinraiData\data\docs",
-            "releasePageUrl": "https://github.com/momo-i/JinraiFTPD/releases/tag/v1.6.1",
+            "releasePageUrl": f"https://github.com/momo-i/JinraiFTPD/releases/tag/v{app_version}",
         },
         "update_status": {
             "enabled": True,
             "status": "UpToDate",
-            "currentVersion": "1.6.1",
-            "latestVersion": "1.6.1",
+            "currentVersion": app_version,
+            "latestVersion": app_version,
             "updateAvailable": False,
             "shouldShowBanner": False,
             "checkIntervalHours": 24,
@@ -761,6 +771,10 @@ def build_mock_data() -> dict[str, Any]:
             "autoIpBlockMonitorFtp": True,
             "autoIpBlockMonitorManagement": True,
             "autoIpBlockWhitelist": ["127.0.0.1", "::1", "192.0.2.0/24"],
+            "passwordSprayProtectionEnabled": True,
+            "passwordSprayUniqueUsersThreshold": 5,
+            "passwordSprayWindowMinutes": 10,
+            "passwordSprayDistributedThreshold": 20,
             "sftpEnabled": True,
             "sftpPort": 2222,
             "sftpBanner": "JinraiFTPD SFTP Service",
@@ -834,6 +848,27 @@ def build_mock_data() -> dict[str, Any]:
                     "autoRenew": True,
                     "hasVerificationProgress": True,
                     "verificationStatus": "Succeeded",
+                },
+                {
+                    "id": CERT_WATCH_ID,
+                    "name": "ftp-manual.example.com (ファイル監視)",
+                    "domains": ["ftp-manual.example.com"],
+                    "subject": "CN=ftp-manual.example.com",
+                    "issuer": "CN=Example Internal CA",
+                    "sourceType": "Manual",
+                    "notAfterUtc": iso(BASE_TIME + timedelta(days=60)),
+                    "remainingDays": 60,
+                    "status": "Idle",
+                    "isActiveForFtps": False,
+                    "isActiveForManagement": False,
+                    "autoRenew": False,
+                    "autoReloadEnabled": True,
+                    "sourceCertFilePath": r"F:\live\fullchain.pem",
+                    "sourceKeyFilePath": r"F:\live\privkey.pem",
+                    "lastAutoReloadCheckAtUtc": iso(BASE_TIME - timedelta(minutes=18)),
+                    "lastAutoReloadError": None,
+                    "hasVerificationProgress": False,
+                    "verificationStatus": None,
                 },
                 {
                     "id": CERT_SELF_ID,
@@ -1016,11 +1051,71 @@ def build_mock_data() -> dict[str, Any]:
                 },
             ],
         },
+        "smb_credentials": [
+            {
+                "id": SMB_PROFILE_ID,
+                "name": "B-SAMBA",
+                "username": r"WORKGROUP\smb-service",
+                "hasPassword": True,
+                "memo": "社内ファイルサーバー共通アカウント",
+                "referencedShareCount": 2,
+                "createdAtUtc": iso(BASE_TIME - timedelta(days=10)),
+                "updatedAtUtc": iso(BASE_TIME - timedelta(days=1)),
+            }
+        ],
+        "smb_shares": [
+            {
+                "id": SMB_SHARE_DATA_ID,
+                "displayName": "社内共有",
+                "uncPath": r"\\fileserver.example.local\shared",
+                "username": None,
+                "hasPassword": False,
+                "credentialProfileId": SMB_PROFILE_ID,
+                "credentialProfileName": "B-SAMBA",
+                "virtualDriveLetter": "E:",
+                "enabled": True,
+                "autoConnectOnStartup": True,
+                "isConnected": True,
+                "lastConnectedAt": iso(BASE_TIME - timedelta(minutes=5)),
+                "lastError": None,
+                "isPlatformSupported": True,
+            },
+            {
+                "id": SMB_SHARE_CERT_ID,
+                "displayName": "証明書配布共有",
+                "uncPath": r"\\fileserver.example.local\certs",
+                "username": None,
+                "hasPassword": False,
+                "credentialProfileId": SMB_PROFILE_ID,
+                "credentialProfileName": "B-SAMBA",
+                "virtualDriveLetter": "F:",
+                "enabled": True,
+                "autoConnectOnStartup": True,
+                "isConnected": True,
+                "lastConnectedAt": iso(BASE_TIME - timedelta(minutes=5)),
+                "lastError": None,
+                "isPlatformSupported": True,
+            },
+        ],
+        "holiday_calendar": {
+            "hasOfficialCsv": True,
+            "officialCsvMinYear": 1955,
+            "officialCsvMaxYear": 2027,
+            "officialCsvCount": 1120,
+            "officialCsvImportedAtUtc": iso(BASE_TIME - timedelta(days=3)),
+            "customHolidays": [
+                {"date": "2026-12-31", "name": "大晦日休業"},
+                {"date": "2027-01-02", "name": "年始休業"},
+            ],
+            "excludedDates": [
+                {"date": "2027-02-11", "note": "特別稼働日"},
+            ],
+        },
         "modules": [
             {
                 "id": "jinrai.notifications.webhook",
                 "name": "カスタム Webhook 通知",
-                "version": "1.6.1",
+                "version": app_version,
                 "category": "Notifications",
                 "state": "Enabled",
                 "configuredEnabled": True,
@@ -1032,7 +1127,7 @@ def build_mock_data() -> dict[str, Any]:
             {
                 "id": "jinrai.security.clamav",
                 "name": "ClamAV ウイルススキャン",
-                "version": "1.6.1",
+                "version": app_version,
                 "category": "Security",
                 "state": "Enabled",
                 "configuredEnabled": True,
@@ -1044,7 +1139,7 @@ def build_mock_data() -> dict[str, Any]:
             {
                 "id": "jinrai.storage.s3",
                 "name": "S3 互換ストレージ",
-                "version": "1.6.1",
+                "version": app_version,
                 "category": "Storage",
                 "state": "Enabled",
                 "configuredEnabled": True,
@@ -1056,7 +1151,7 @@ def build_mock_data() -> dict[str, Any]:
             {
                 "id": "jinrai.auth.ldap",
                 "name": "LDAP 認証",
-                "version": "1.6.1",
+                "version": app_version,
                 "category": "Auth",
                 "state": "Disabled",
                 "configuredEnabled": False,
@@ -1068,7 +1163,7 @@ def build_mock_data() -> dict[str, Any]:
             {
                 "id": "jinrai.observability.logforwarder",
                 "name": "SIEM & ログ転送",
-                "version": "1.6.1",
+                "version": app_version,
                 "category": "Observability",
                 "state": "Enabled",
                 "configuredEnabled": True,
@@ -1080,7 +1175,7 @@ def build_mock_data() -> dict[str, Any]:
             {
                 "id": "jinrai.observability.metrics",
                 "name": "監視メトリクス連携",
-                "version": "1.6.1",
+                "version": app_version,
                 "category": "Observability",
                 "state": "Disabled",
                 "configuredEnabled": False,
@@ -1297,6 +1392,9 @@ def create_api_router(mock: dict[str, Any], auth_state: dict[str, bool]):
             "/api/v1/mounts": mock["mounts"],
             "/api/v1/acls": mock["acls"],
             "/api/v1/storage/providers": mock["storage_providers"],
+            "/api/v1/storage/smb-credentials": mock["smb_credentials"],
+            "/api/v1/storage/smb-shares": mock["smb_shares"],
+            "/api/v1/settings/holiday-calendar": mock["holiday_calendar"],
             "/api/v1/quotas": mock["quotas"],
             "/api/v1/retention/settings": mock["retention_settings"],
             "/api/v1/retention/policies": mock["retention_policies"],
@@ -1330,6 +1428,121 @@ def create_api_router(mock: dict[str, Any], auth_state: dict[str, bool]):
                 fulfill_json(route, {"authenticated": True, "username": "superadmin", "role": "SuperAdmin"})
             else:
                 fulfill_json(route, {"authenticated": False})
+            return
+
+        if path == "/api/v1/settings/holiday-calendar/preview":
+            qs = urllib.parse.parse_qs(parsed.query)
+            year = int((qs.get("year") or ["2026"])[0])
+            items = [
+                {"date": f"{year}-01-01", "name": "元日", "source": "OfficialCsv"},
+                {"date": f"{year}-01-02", "name": "年始休業", "source": "Custom"},
+                {"date": f"{year}-02-11", "name": "建国記念の日", "source": "Excluded" if year == 2027 else "OfficialCsv"},
+                {"date": f"{year}-02-23", "name": "天皇誕生日", "source": "OfficialCsv"},
+                {"date": f"{year}-04-29", "name": "昭和の日", "source": "AutoCalculated"},
+                {"date": f"{year}-05-03", "name": "憲法記念日", "source": "AutoCalculated"},
+                {"date": f"{year}-05-04", "name": "みどりの日", "source": "AutoCalculated"},
+                {"date": f"{year}-05-05", "name": "こどもの日", "source": "AutoCalculated"},
+                {"date": f"{year}-12-31", "name": "大晦日休業", "source": "Custom"},
+            ]
+            fulfill_json(route, {"year": year, "items": items})
+            return
+
+        if path == "/api/v1/system/filesystem/browse":
+            qs = urllib.parse.parse_qs(parsed.query)
+            req_path = (qs.get("path") or [""])[0]
+            if not req_path:
+                fulfill_json(
+                    route,
+                    {
+                        "currentPath": None,
+                        "parentPath": None,
+                        "entries": [
+                            {"name": "C:\\", "fullPath": "C:\\", "kind": "Drive", "label": "C:\\ (System)"},
+                            {"name": "D:\\", "fullPath": "D:\\", "kind": "Drive", "label": "D:\\ (Data)"},
+                            {
+                                "name": "E:\\",
+                                "fullPath": "E:\\",
+                                "kind": "NetworkShare",
+                                "label": r"E:\ (\\fileserver.example.local\shared) - 社内共有 [接続済み]",
+                            },
+                        ],
+                    },
+                )
+            else:
+                fulfill_json(
+                    route,
+                    {
+                        "currentPath": req_path,
+                        "parentPath": None if req_path.endswith(":\\") else "E:\\",
+                        "entries": [
+                            {"name": "shared", "fullPath": r"E:\shared", "kind": "Directory", "label": "shared"},
+                        ],
+                    },
+                )
+            return
+
+        if path == "/api/v1/certificates/browse-files":
+            qs = urllib.parse.parse_qs(parsed.query)
+            req_path = (qs.get("path") or [""])[0]
+            kind = ((qs.get("kind") or ["cert"])[0]).lower()
+            allowed = [".key", ".pem"] if kind == "key" else [".pem", ".crt", ".cer"]
+            if not req_path:
+                fulfill_json(
+                    route,
+                    {
+                        "currentPath": None,
+                        "parentPath": None,
+                        "filterKind": kind,
+                        "allowedExtensions": allowed,
+                        "entries": [
+                            {"name": "C:\\", "fullPath": "C:\\", "kind": "Drive", "label": "C:\\ (System)", "sizeBytes": None, "lastWriteTimeUtc": None},
+                            {
+                                "name": "F:\\",
+                                "fullPath": "F:\\",
+                                "kind": "NetworkShare",
+                                "label": r"F:\ (\\fileserver.example.local\certs) - 証明書配布共有 [接続済み]",
+                                "sizeBytes": None,
+                                "lastWriteTimeUtc": None,
+                            },
+                        ],
+                    },
+                )
+            elif req_path.rstrip("\\").upper() == "F:":
+                fulfill_json(
+                    route,
+                    {
+                        "currentPath": "F:\\",
+                        "parentPath": None,
+                        "filterKind": kind,
+                        "allowedExtensions": allowed,
+                        "entries": [
+                            {"name": "live", "fullPath": r"F:\live", "kind": "Directory", "label": "live", "sizeBytes": None, "lastWriteTimeUtc": None},
+                            {"name": "archive", "fullPath": r"F:\archive", "kind": "Directory", "label": "archive", "sizeBytes": None, "lastWriteTimeUtc": None},
+                        ],
+                    },
+                )
+            else:
+                files = (
+                    [
+                        {"name": "privkey.pem", "fullPath": r"F:\live\privkey.pem", "kind": "File", "label": "privkey.pem", "sizeBytes": 1704, "lastWriteTimeUtc": iso(BASE_TIME - timedelta(hours=3))},
+                        {"name": "server.key", "fullPath": r"F:\live\server.key", "kind": "File", "label": "server.key", "sizeBytes": 1679, "lastWriteTimeUtc": iso(BASE_TIME - timedelta(days=5))},
+                    ]
+                    if kind == "key"
+                    else [
+                        {"name": "fullchain.pem", "fullPath": r"F:\live\fullchain.pem", "kind": "File", "label": "fullchain.pem", "sizeBytes": 3912, "lastWriteTimeUtc": iso(BASE_TIME - timedelta(hours=3))},
+                        {"name": "cert.crt", "fullPath": r"F:\live\cert.crt", "kind": "File", "label": "cert.crt", "sizeBytes": 1940, "lastWriteTimeUtc": iso(BASE_TIME - timedelta(days=5))},
+                    ]
+                )
+                fulfill_json(
+                    route,
+                    {
+                        "currentPath": req_path,
+                        "parentPath": "F:\\",
+                        "filterKind": kind,
+                        "allowedExtensions": allowed,
+                        "entries": files,
+                    },
+                )
             return
 
         if path == "/api/v1/audit-logs/verify-integrity" and method == "POST":
@@ -1395,9 +1608,10 @@ def click_sidebar(page: Page, scr_id: str) -> None:
 
 
 def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | None) -> None:
-    """Serve wwwroot, mock APIs, and capture all 17 manual screenshots."""
+    """Serve wwwroot, mock APIs, and capture all 21 manual screenshots."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    mock = build_mock_data()
+    app_version = read_app_version()
+    mock = build_mock_data(app_version)
     auth_state = {"authenticated": False}
 
     handler = make_wwwroot_handler(wwwroot)
@@ -1422,7 +1636,18 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
             console_errors: list[str] = []
             page.on("pageerror", lambda err: console_errors.append(str(err)))
 
+            # 0. Bootstrap Wizard (SCR-002)
+            mock["bootstrap_status"]["isInitialized"] = False
+            mock["health"]["isInitialized"] = False
+            auth_state["authenticated"] = False
+            page.goto(f"{base_url}/", wait_until="networkidle")
+            page.wait_for_function("() => !document.body.classList.contains('auth-initializing')")
+            page.locator("#SCR-002").wait_for(state="visible")
+            save_shot(page, out_dir, "bootstrap-wizard.png")
+
             # 1. Login screen (Passkey visible)
+            mock["bootstrap_status"]["isInitialized"] = True
+            mock["health"]["isInitialized"] = True
             auth_state["authenticated"] = False
             page.goto(f"{base_url}/", wait_until="networkidle")
             page.wait_for_function("() => !document.body.classList.contains('auth-initializing')")
@@ -1456,19 +1681,47 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
             # 5. Storage & Retention (SCR-032)
             click_sidebar(page, "SCR-032")
             page.locator("#ret-policies-tbody tr").first.wait_for(state="visible")
+            page.locator("#smb-credentials-tbody tr").first.wait_for(state="visible")
+            page.locator("#smb-shares-tbody tr").first.wait_for(state="visible")
+            page.evaluate("() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
             save_shot(page, out_dir, "storage.png")
 
-            # 6. Server Settings (SCR-040) - Section 1 with PQC toggle visible
+            # 5b. Storage SMB Credential Profiles & Network Shares (SCR-032)
+            page.evaluate("() => { const el = document.getElementById('smb-credentials-card'); if (el) el.scrollIntoView({block: 'start'}); }")
+            save_shot(page, out_dir, "storage-smb.png")
+
+            # 6. Server Settings (SCR-040) - Section 1 with submenu expanded through 12. 祝日カレンダー設定
             click_sidebar(page, "SCR-040")
             page.locator("#s-prefer-pqc-kex").wait_for(state="visible")
-            page.evaluate("() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
+            page.evaluate("() => { if (typeof setSettingsSubmenuExpanded === 'function') setSettingsSubmenuExpanded(true); const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
+            page.locator("#nav-scr040-sec-12").wait_for(state="visible")
+            page.evaluate("() => { const sb = document.getElementById('sidebar'); if (sb) sb.scrollTop = 0; }")
             save_shot(page, out_dir, "server-settings.png")
+
+            # 6b. Server Settings - Section 12 Holiday Calendar (SCR-040)
+            page.locator("#nav-scr040-sec-12").click()
+            page.locator("#hc-preview-tbody tr").first.wait_for(state="visible")
+            page.evaluate("() => { const el = document.getElementById('scr040-sec-12'); if (el) el.scrollIntoView({block: 'start'}); }")
+            save_shot(page, out_dir, "server-settings-holidays.png")
 
             # 7. TLS Certificates (SCR-041)
             click_sidebar(page, "SCR-041")
             page.locator("#cert-tbody tr").first.wait_for(state="visible")
             page.wait_for_function("() => !(document.getElementById('cert-card-ftps')?.textContent || '').includes('読み込み中')")
             save_shot(page, out_dir, "certificates.png")
+
+            # 7b. TLS Certificates - File Browser Modal (SCR-041 Manual import tab)
+            page.locator("#cert-tab-btn-manual").click()
+            page.locator("#c-auto-reload-enabled").check()
+            page.locator("#btn-browse-manual-cert-path").wait_for(state="visible")
+            page.locator("#btn-browse-manual-cert-path").click()
+            page.locator("#cert-file-browser-modal").wait_for(state="visible")
+            page.locator("#cfb-list .cfb-row").nth(1).locator("button").click()
+            page.wait_for_function("() => (document.getElementById('cfb-current-path')?.textContent || '').includes('F:\\\\')")
+            page.locator("#cfb-list .cfb-row").first.locator("button").click()
+            page.wait_for_function("() => (document.getElementById('cfb-current-path')?.textContent || '').includes('live')")
+            save_shot(page, out_dir, "certificates-file-browser.png")
+            page.locator("#btn-cfb-close").click()
 
             # 8. Admins & Credentials (SCR-042)
             click_sidebar(page, "SCR-042")
@@ -1517,7 +1770,7 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
 
             # 15. Help & Updates (SCR-050)
             click_sidebar(page, "SCR-050")
-            page.wait_for_function("() => (document.getElementById('sysinfo-host-ver')?.textContent || '').trim() === '1.6.1'")
+            page.wait_for_function(f"() => (document.getElementById('sysinfo-host-ver')?.textContent || '').trim() === '{app_version}'")
             page.wait_for_function("() => (document.getElementById('update-status-badge')?.textContent || '').trim() === '最新です'")
             save_shot(page, out_dir, "help-updates.png")
 

@@ -51,6 +51,7 @@ markdown_extensions:
 
 nav:
   - ホーム: index.md
+  - インストールから初回起動まで: getting-started/install-and-first-run.md
   - はじめに: getting-started.md
   - 画面別ガイド:
       - ダッシュボード・監視: screens/dashboard.md
