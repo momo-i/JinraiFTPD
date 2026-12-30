@@ -3,6 +3,16 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.9.4] - 2026-12-30
+
+### セキュリティ強化（CSP `connect-src` 引き締め）
+- 管理 Web UI / API レスポンスの `Content-Security-Policy` において、`connect-src 'self' ws: wss:;` からスキームワイルドカード（`ws:` / `wss:`）を撤廃し `connect-src 'self';` へ引き締め（`img-src 'self' data: blob:` は維持）
+
+### ドキュメント・CI/CD 改善
+- `docs/index.md` へ Windows インストーラー（`.exe`）/ ポータブル版（`.zip`）の選び方および初回起動・セットアップまでの導入手順を追加し、`docs/screens/server-settings.md` の SSH ホスト鍵既定表記（`Ed25519` 既定 / `ECDSA P-256` 切替可）を実態に合わせて整合
+- リリース前定型チェック（`testssl.sh` / `ssh-audit` / 統合セキュリティ・負荷・回復ハーネス / OWASP ZAP 安全モード / バックポート先行・最新系列後行の公開順序）を設計規約へ明文化
+- `.github/workflows/release.yml` へ SemVer 最上位タグ比較による `--latest` / `--latest=false` 制御を追加し、`.github/workflows/docs.yml` の GitHub Pages デプロイを `refs/heads/master` のみへ限定
+
 ## [1.9.3] - 2026-12-30
 
 ### セキュリティ強化（Argon2id OOM DoS 対策 ＆ FTPS セッション再利用強制）
@@ -329,6 +339,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.9.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.3...v1.9.4
 [1.9.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.0...v1.9.1
