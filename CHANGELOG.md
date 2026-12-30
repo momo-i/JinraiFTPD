@@ -3,6 +3,15 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.9.3] - 2026-12-30
+
+### セキュリティ強化（Argon2id OOM DoS 対策 ＆ FTPS セッション再利用強制）
+- `PasswordHasher` の Argon2id 導出へ同時実行数制限（`SemaphoreSlim`）および異常パラメーター境界検証・一時バイト消去を追加し、新規生成ハッシュおよびダミー検証パラメーターを OWASP 推奨値（`19 MiB / t=2 / p=1`、既存 `64 MiB` ハッシュと完全後方互換）へ最適化して同時ログイン連打時の OOM DoS リスクを解消
+- Rust エンジンの FTPS データチャネル（PASV / PORT / EPRT）で TLS セッション再利用（`HandshakeKind::Resumed`）を必須強制し、非再利用データ接続を `522 SSL connection failed: session reuse required.` で即時拒否するよう強化
+
+### 不具合修正（最大同時接続数の動的反映）
+- Rust エンジンの固定 `Semaphore` を `DynamicConnectionLimiter`（`AtomicUsize` CAS + RAII ガード）へ置換し、Explicit / Implicit FTPS / SFTP の全リスナーで設定変更後の最大同時接続数（`max_connections`）が再起動なしで即時反映されるよう修正
+
 ## [1.9.2] - 2026-12-30
 
 ### 不具合修正（TLS 証明書管理・FTPS フルチェーン自動移行）
@@ -320,6 +329,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.9.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.0...v1.9.0
