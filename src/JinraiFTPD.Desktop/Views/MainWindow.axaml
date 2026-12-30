@@ -3744,6 +3744,29 @@
                   <TextBlock Text="{Binding FtpsActiveCertExpiry, StringFormat='有効期限: {0}'}" Foreground="#F8FAFC" FontSize="12" />
                   <TextBlock Text="{Binding FtpsActiveCertRemainingText}" Foreground="{Binding FtpsActiveCertRemainingColor}" FontWeight="Bold" FontSize="12" />
                 </StackPanel>
+                <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding CanFallbackFtpsToDefaultSelfSigned}">
+                  <Button Content="既定の自己署名証明書に戻す"
+                          Command="{Binding OpenFtpsFallbackConfirmCommand}"
+                          IsEnabled="{Binding CanAdminister}"
+                          HorizontalAlignment="Left"
+                          Padding="8,3"
+                          FontSize="11" />
+                  <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8"
+                          IsVisible="{Binding IsFtpsFallbackConfirmOpen}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="FTPS サーバー用証明書をシステム既定の自己署名証明書へ戻します。接続元 FTP クライアントで自己署名証明書の警告が表示される場合があります。"
+                                 Foreground="#FDE68A" FontSize="11" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Content="自己署名証明書に戻す"
+                                Command="{Binding ConfirmFtpsFallbackToSelfSignedCommand}"
+                                Background="#B91C1C" Foreground="#FFFFFF" Padding="8,3" FontSize="11" />
+                        <Button Content="キャンセル"
+                                Command="{Binding CancelFtpsFallbackConfirmCommand}"
+                                Padding="8,3" FontSize="11" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -3759,6 +3782,29 @@
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBlock Text="{Binding MgmtActiveCertExpiry, StringFormat='有効期限: {0}'}" Foreground="#F8FAFC" FontSize="12" />
                   <TextBlock Text="{Binding MgmtActiveCertRemainingText}" Foreground="{Binding MgmtActiveCertRemainingColor}" FontWeight="Bold" FontSize="12" />
+                </StackPanel>
+                <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding CanFallbackMgmtToDefaultSelfSigned}">
+                  <Button Content="既定の自己署名証明書に戻す"
+                          Command="{Binding OpenMgmtFallbackConfirmCommand}"
+                          IsEnabled="{Binding CanAdminister}"
+                          HorizontalAlignment="Left"
+                          Padding="8,3"
+                          FontSize="11" />
+                  <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8"
+                          IsVisible="{Binding IsMgmtFallbackConfirmOpen}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="管理画面 (Web UI / API) 用証明書をシステム既定の自己署名証明書へ戻します。切替後はブラウザの再読み込みまたは再接続が必要になります。"
+                                 Foreground="#FDE68A" FontSize="11" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Content="自己署名証明書に戻す"
+                                Command="{Binding ConfirmMgmtFallbackToSelfSignedCommand}"
+                                Background="#B91C1C" Foreground="#FFFFFF" Padding="8,3" FontSize="11" />
+                        <Button Content="キャンセル"
+                                Command="{Binding CancelMgmtFallbackConfirmCommand}"
+                                Padding="8,3" FontSize="11" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -4433,6 +4479,24 @@
                 <!-- 手動インポート内インライン検証エラー -->
                 <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding HasManualCertError}">
                   <TextBlock Text="{Binding ManualCertErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+                <!-- 同一証明書 (サムプリント一致) 上書き確認インラインパネル -->
+                <Border Background="#451A03" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding IsManualCertDuplicateConfirmOpen}">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding ManualCertDuplicateTitle}" Foreground="#FDE68A" FontWeight="Bold" FontSize="12.5" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ManualCertDuplicateConfirmMessage}" Foreground="#FEF3C7" FontSize="12" TextWrapping="Wrap" />
+                    <Border Background="#0F172A" BorderBrush="#B45309" BorderThickness="1" CornerRadius="4" Padding="8,5">
+                      <TextBlock Text="{Binding ManualCertDuplicateDetails}" Foreground="#E2E8F0" FontSize="11.5" TextWrapping="Wrap" />
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="既存の証明書を上書き更新する"
+                              Command="{Binding ConfirmOverwriteDuplicateCertificateCommand}"
+                              Background="#0284C7" Foreground="#FFFFFF" Padding="10,4" FontSize="12" />
+                      <Button Content="キャンセル"
+                              Command="{Binding CancelOverwriteDuplicateCertificateCommand}"
+                              Padding="10,4" FontSize="12" />
+                    </StackPanel>
+                  </StackPanel>
                 </Border>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
                   <StackPanel Grid.Column="0" Spacing="6">

@@ -86,6 +86,44 @@ public sealed record DesktopCertificateAutoReloadCheckResult(
     DesktopCertificateDetail Certificate);
 
 /// <summary>
+/// 同一 SHA-256 サムプリント証明書重複時（HTTP 409）の応答レコードです。
+/// </summary>
+public sealed record DesktopCertificateDuplicateConflict(
+    string Code,
+    string Message,
+    string Error,
+    Guid ExistingCertificateId,
+    string ExistingCertificateName,
+    string ExistingUsage,
+    bool IsActiveForFtps,
+    bool IsActiveForManagement,
+    int ExistingChainCount,
+    int IncomingChainCount);
+
+/// <summary>
+/// 手動証明書アップロード API（POST /api/v1/certificates）の結果レコードです。
+/// </summary>
+public sealed record DesktopCertificateUploadResult(
+    bool Succeeded,
+    bool IsDuplicateConflict,
+    DesktopCertificateDuplicateConflict? DuplicateConflict = null,
+    bool Overwritten = false,
+    bool ReappliedFtps = false,
+    bool ReappliedManagement = false,
+    bool ManagementCertSwitched = false,
+    string? Message = null);
+
+/// <summary>
+/// 既定のシステム自己署名証明書切替 API（POST /api/v1/certificates/fallback-self-signed）の応答レコードです。
+/// </summary>
+public sealed record DesktopCertificateFallbackResult(
+    string Target,
+    bool AppliedFtps,
+    bool AppliedManagement,
+    bool ManagementCertSwitched,
+    string Message);
+
+/// <summary>
 /// SCR-041 概要 API（GET /api/v1/certificates/overview および POST /api/v1/certificates/reconcile）の応答レコードです。
 /// </summary>
 public sealed record DesktopCertificatesOverview(

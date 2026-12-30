@@ -514,6 +514,72 @@ public sealed class CertificateFileAutoReloadTests
         }
     }
 
+    /// <summary>
+    /// [UT_CERT_RELOAD_009_SameLeafThumbprintWithExpandedChain_UpdatesDbAndRuntime]
+    /// リーフ証明書の SHA-256 サムプリントが同一でも、監視ファイル側の証明書チェーンが 1 枚から 2 枚へ拡張された場合に
+    /// スキップされず DB と FTPS ランタイムのフルチェーン PEM が更新されることを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_CERT_RELOAD_009_SameLeafThumbprintWithExpandedChain_UpdatesDbAndRuntime()
+    {
+        using var env = await TestEnv.CreateAsync();
+        DateTimeOffset now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        env.Clock.Set(now);
+
+        using var rootKey = RSA.Create(2048);
+        var rootReq = new CertificateRequest("CN=Reload Root CA", rootKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        rootReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using X509Certificate2 rootCert = rootReq.CreateSelfSigned(now.AddDays(-60), now.AddYears(10));
+
+        using var interKey = RSA.Create(2048);
+        var interReq = new CertificateRequest("CN=Reload Intermediate CA", interKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        interReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        byte[] interRaw = interReq.Create(rootCert, now.AddDays(-30), now.AddYears(5), [10, 20, 30, 40]).RawData;
+        using X509Certificate2 interWithKey = X509CertificateLoader.LoadCertificate(interRaw).CopyWithPrivateKey(interKey);
+        using X509Certificate2 interPub = X509CertificateLoader.LoadCertificate(interRaw);
+
+        using var leafKey = RSA.Create(2048);
+        var leafReq = new CertificateRequest("CN=chain-reload.example.com", leafKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName("chain-reload.example.com");
+        leafReq.CertificateExtensions.Add(san.Build());
+        using X509Certificate2 leaf = leafReq.Create(interWithKey, now.AddDays(-1), now.AddDays(60), [50, 60, 70, 80]);
+
+        string leafPem = leaf.ExportCertificatePem();
+        string fullChainPem = $"{leafPem.TrimEnd()}\n{interPub.ExportCertificatePem().TrimEnd()}\n";
+        string keyPem = leafKey.ExportPkcs8PrivateKeyPem();
+        string thumb = leaf.GetCertHashString(HashAlgorithmName.SHA256);
+
+        string certFile = Path.Combine(env.TempDir, "fullchain-expand.pem");
+        string keyFile = Path.Combine(env.TempDir, "privkey-expand.pem");
+        await File.WriteAllTextAsync(certFile, fullChainPem);
+        await File.WriteAllTextAsync(keyFile, keyPem);
+
+        Guid certId = await env.SeedManualCertAsync("Expand Chain Cert", "Ftps", leafPem, keyPem, now.AddDays(60), thumb, true, certFile, keyFile, isActiveFtps: true, isActiveMgmt: false);
+
+        await using var db = new JinraiFtpdDbContext(env.DbOptions);
+        var audit = new AuditLogService(db);
+
+        CertificateFileAutoReloadOutcome outcome = await env.AutoReloadService.CheckAndReloadCertificateAsync(
+            certId, db, audit, "superadmin", "127.0.0.1", "manual");
+
+        outcome.Reloaded.Should().BeTrue("リーフサムプリントが同一でもチェーン枚数増加時は更新されること");
+        outcome.Skipped.Should().BeFalse();
+
+        CertificateEntity updated = await db.Certificates.AsNoTracking().SingleAsync(c => c.Id == certId);
+        var dbChain = new X509Certificate2Collection();
+        dbChain.ImportFromPem(updated.CertPem);
+        dbChain.Count.Should().Be(2);
+        foreach (X509Certificate2 c in dbChain) c.Dispose();
+
+        string runtimeChainPath = Path.Combine(env.TempDir, "ftps-cert-chain.pem");
+        File.Exists(runtimeChainPath).Should().BeTrue();
+        var runtimeChain = new X509Certificate2Collection();
+        runtimeChain.ImportFromPem(await File.ReadAllTextAsync(runtimeChainPath, Encoding.UTF8));
+        runtimeChain.Count.Should().Be(2);
+        foreach (X509Certificate2 c in runtimeChain) c.Dispose();
+    }
+
     private static StringContent ContentJson(object body) =>
         new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
 

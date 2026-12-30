@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書一覧/詳細表示・手動アップロード・適用・失効/再発行・バッジ整形ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -566,6 +566,7 @@ public sealed partial class MainWindowViewModel
     public Task UploadCertificateAsync(CancellationToken ct = default) => RunSafeAsync(async () =>
     {
         ClearManualCertError();
+        ClearManualCertDuplicateConfirm();
         var validationErrors = new List<string>(ValidateManualCertInputs());
         validationErrors.AddRange(ValidateAutoReloadPathsInput(ManualCertAutoReloadEnabled, ManualCertSourceCertPath, ManualCertSourceKeyPath));
         if (validationErrors.Count > 0)
@@ -582,7 +583,7 @@ public sealed partial class MainWindowViewModel
 
         string? srcCert = string.IsNullOrWhiteSpace(ManualCertSourceCertPath) ? null : ManualCertSourceCertPath.Trim();
         string? srcKey = string.IsNullOrWhiteSpace(ManualCertSourceKeyPath) ? null : ManualCertSourceKeyPath.Trim();
-        bool ok = await _apiClient.UploadCertificateAsync(
+        DesktopCertificateUploadResult res = await _apiClient.UploadCertificateWithResultAsync(
             CertName,
             ManualCertUsage,
             CertPem,
@@ -592,16 +593,32 @@ public sealed partial class MainWindowViewModel
             autoReloadEnabled: ManualCertAutoReloadEnabled,
             sourceCertFilePath: srcCert,
             sourceKeyFilePath: srcKey);
-        if (!ok)
+        if (!res.Succeeded)
         {
             if (affectsMgmt && !IsManagementTlsCertSwitched)
             {
                 _isManagementTlsSwitchPending = false;
                 _managementTlsSwitchStartedUtc = null;
             }
+
+            if (res.IsDuplicateConflict && res.DuplicateConflict is not null)
+            {
+                ShowManualCertDuplicateConfirm(new PendingManualCertUploadRequest(
+                    CertName,
+                    ManualCertUsage,
+                    CertPem,
+                    CertPrivateKeyPem,
+                    ManualCertApplyImmediately,
+                    ManualCertAutoReloadEnabled,
+                    srcCert,
+                    srcKey,
+                    res.DuplicateConflict));
+                return;
+            }
+
             IReadOnlyList<string> apiErrors = _apiClient.LastErrorMessages.Count > 0
                 ? _apiClient.LastErrorMessages
-                : [_apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。"];
+                : [res.Message ?? _apiClient.LastErrorMessage ?? "証明書のインポートに失敗しました。"];
             SetManualCertErrors(apiErrors);
             return;
         }
@@ -610,10 +627,15 @@ public sealed partial class MainWindowViewModel
         ManualCertAutoReloadEnabled = false;
         ManualCertSourceCertPath = string.Empty;
         ManualCertSourceKeyPath = string.Empty;
-        CertStatusFeedback = $"証明書 '{CertName}' をインポートしました。";
+        CertStatusFeedback = res.Message ?? $"証明書 '{CertName}' をインポートしました。";
         IsCertFeedbackError = false;
         OperationFeedback = CertStatusFeedback;
-        await LoadCertificatesCoreAsync(loadDraft: false, ct);
+        if (res.ManagementCertSwitched)
+        {
+            HandleManagementTlsCertificateSwitched("管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続してください。");
+        }
+
+        await LoadCertificatesCoreAsync(loadDraft: false, ct, preserveManagementSwitchBanner: res.ManagementCertSwitched);
     });
 
 
@@ -1124,6 +1146,8 @@ public sealed partial class MainWindowViewModel
             FtpsActiveCertRemainingText = remText;
             FtpsActiveCertRemainingColor = remColor;
             FtpsActiveCertSourceLabel = sourceLabel;
+            CanFallbackFtpsToDefaultSelfSigned = card is not null && !card.IsFallbackSelfSigned;
+            if (!CanFallbackFtpsToDefaultSelfSigned) IsFtpsFallbackConfirmOpen = false;
         }
         else
         {
@@ -1134,6 +1158,8 @@ public sealed partial class MainWindowViewModel
             MgmtActiveCertRemainingText = remText;
             MgmtActiveCertRemainingColor = remColor;
             MgmtActiveCertSourceLabel = sourceLabel;
+            CanFallbackMgmtToDefaultSelfSigned = card is not null && !card.IsFallbackSelfSigned;
+            if (!CanFallbackMgmtToDefaultSelfSigned) IsMgmtFallbackConfirmOpen = false;
         }
     }
 

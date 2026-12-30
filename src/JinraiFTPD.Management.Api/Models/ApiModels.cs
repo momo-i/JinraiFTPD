@@ -1283,7 +1283,53 @@ public sealed record CertificateUploadRequest(
     string? PfxPassword = null,
     bool AutoReloadEnabled = false,
     string? SourceCertFilePath = null,
-    string? SourceKeyFilePath = null);
+    string? SourceKeyFilePath = null,
+    bool OverwriteExisting = false,
+    Guid? OverwriteCertificateId = null);
+
+/// <summary>
+/// [DuplicateCertificateConflictResponse] 同一 SHA-256 サムプリントの証明書がすでに登録されている際の HTTP 409 応答 DTO です。
+/// </summary>
+public sealed record DuplicateCertificateConflictResponse(
+    string Code,
+    string Message,
+    string Error,
+    Guid ExistingCertificateId,
+    string ExistingCertificateName,
+    string ExistingUsage,
+    bool IsActiveForFtps,
+    bool IsActiveForManagement,
+    int ExistingChainCount,
+    int IncomingChainCount);
+
+/// <summary>
+/// [CertificateOverwriteResponse] 既存証明書を上書き更新した際の応答 DTO です。
+/// </summary>
+public sealed record CertificateOverwriteResponse(
+    Guid Id,
+    string Name,
+    bool Overwritten,
+    bool ReappliedFtps,
+    bool ReappliedManagement,
+    bool ManagementCertSwitched,
+    string Message,
+    CertificateDetailDto Certificate);
+
+/// <summary>
+/// [CertificateFallbackSelfSignedRequest] 既定のシステム自己署名証明書へ戻す要求 DTO です。
+/// </summary>
+public sealed record CertificateFallbackSelfSignedRequest(
+    string Target);
+
+/// <summary>
+/// [CertificateFallbackSelfSignedResponse] 既定のシステム自己署名証明書への切替結果 DTO です。
+/// </summary>
+public sealed record CertificateFallbackSelfSignedResponse(
+    string Target,
+    bool AppliedFtps,
+    bool AppliedManagement,
+    bool ManagementCertSwitched,
+    string Message);
 
 /// <summary>
 /// [CertificateAutoReloadUpdateRequest] 登録済み手動インポート証明書のファイル監視による自動更新設定更新リクエストです。
