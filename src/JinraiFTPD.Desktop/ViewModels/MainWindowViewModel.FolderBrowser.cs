@@ -10,6 +10,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JinraiFTPD.Core;
+using JinraiFTPD.Core.Security;
 using JinraiFTPD.Desktop.Services;
 
 namespace JinraiFTPD.Desktop.ViewModels;
@@ -214,15 +215,18 @@ public sealed partial class MainWindowViewModel
             {
                 string label = string.IsNullOrWhiteSpace(entry.Label) ? entry.Name : entry.Label;
                 bool isNetworkShare = string.Equals(entry.Kind, "NetworkShare", StringComparison.OrdinalIgnoreCase);
+                bool isVirtualDrive = isNetworkShare && SmbSharePathHelper.IsDriveLetterPath(entry.FullPath);
                 bool isDrive = string.Equals(entry.Kind, "Drive", StringComparison.OrdinalIgnoreCase);
                 bool isNetworkDrive = isDrive && label.Contains(@"\\", StringComparison.Ordinal);
-                string iconText = isNetworkShare
-                    ? "[SMB]"
-                    : isNetworkDrive
-                        ? "[Net]"
-                        : isDrive
-                            ? "[Drive]"
-                            : "[Dir]";
+                string iconText = isVirtualDrive
+                    ? "[仮想]"
+                    : isNetworkShare
+                        ? "[SMB]"
+                        : isNetworkDrive
+                            ? "[Net]"
+                            : isDrive
+                                ? "[Drive]"
+                                : "[Dir]";
                 string secondaryPath = (isDrive || isNetworkShare) ? entry.FullPath : string.Empty;
 
                 FolderBrowserEntries.Add(new FolderBrowserEntryItem(

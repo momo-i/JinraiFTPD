@@ -97,6 +97,9 @@ function createTextElement(tag, className, text) {
  * @note XSS 防止のため DOM 生成は createElement と textContent のみを使用し、イベントは addEventListener で登録します。
  */
 function enhanceCertTableWithAutoReloadUi(items) {
+  if (typeof applyCertFileBrowserRbacState === 'function') {
+    applyCertFileBrowserRbacState();
+  }
   const tbody = document.getElementById('cert-tbody');
   if (!tbody || !Array.isArray(items)) return;
 

@@ -211,6 +211,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanEditSmbShares))]
     [NotifyPropertyChangedFor(nameof(ShowSmbSharesReadOnlyNotice))]
     [NotifyPropertyChangedFor(nameof(IsSmbPasswordInputEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanEditSmbCredentials))]
+    [NotifyPropertyChangedFor(nameof(ShowSmbCredentialsReadOnlyNotice))]
+    [NotifyPropertyChangedFor(nameof(IsSmbCredPasswordInputEnabled))]
     private string _currentRole = "Guest";
 
     [ObservableProperty]

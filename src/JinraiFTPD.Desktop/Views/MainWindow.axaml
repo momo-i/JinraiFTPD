@@ -2008,12 +2008,129 @@
             </StackPanel>
           </Border>
 
+          <!-- 中段カード: 資格情報プロファイル (SMB / CIFS) -->
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="資格情報プロファイル (SMB / CIFS)" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="再読み込み" Command="{Binding LoadSmbCredentialProfilesCommand}" IsEnabled="{Binding !IsSmbCredBusy}" />
+              </Grid>
+
+              <Border Background="#0C2434" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <TextBlock Text="同一ファイルサーバー配下の複数共有で SMB / CIFS 資格情報(ユーザー名・パスワード)を共通利用できます。パスワード変更時もプロファイルを 1 箇所更新するだけで、参照しているすべてのネットワーク共有へ反映されます。"
+                           Foreground="#BAE6FD" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#1E293B" BorderBrush="#64748B" BorderThickness="1" CornerRadius="6" Padding="10,6" IsVisible="{Binding ShowSmbCredentialsReadOnlyNotice}">
+                <TextBlock Text="現在のロールでは閲覧専用です。資格情報プロファイルの登録・編集・削除は最高管理者のみ実行できます。"
+                           Foreground="#CBD5E1" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#062E24" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSmbCredFeedback}">
+                <TextBlock Text="{Binding SmbCredFeedbackMessage}" Foreground="#86EFAC" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <Border Background="#3B1114" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasSmbCredError}">
+                <TextBlock Text="{Binding SmbCredErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <!-- 追加 / 編集フォーム -->
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding SmbCredFormTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="#7DD3FC" />
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                    <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="プロファイル名 *" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Watermark="例: B-SAMBA" Text="{Binding SmbCredNameInput}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="ユーザー名 *" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Watermark="例: DOMAIN\user または user" Text="{Binding SmbCredUsernameInput}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="0" Spacing="3">
+                      <TextBlock Text="パスワード" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox PasswordChar="*" Watermark="認証パスワードを入力" Text="{Binding SmbCredPasswordInput}" IsEnabled="{Binding IsSmbCredPasswordInputEnabled}" />
+                      <TextBlock Text="{Binding SmbCredPasswordHint}" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
+                      <TextBlock Text="メモ (任意)" FontSize="12" Foreground="#CBD5E1" />
+                      <TextBox Watermark="例: 本社ファイルサーバー B-SAMBA 共通アカウント" Text="{Binding SmbCredMemoInput}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                    </StackPanel>
+                  </Grid>
+                  <CheckBox Content="保存済みパスワードを削除する" IsChecked="{Binding SmbCredClearPassword}" IsVisible="{Binding ShowSmbCredClearPasswordOption}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="{Binding SmbCredSaveButtonText}" Classes="accent" Command="{Binding SaveSmbCredentialProfileCommand}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                    <Button Content="編集キャンセル" Command="{Binding CancelEditSmbCredentialProfileCommand}" IsVisible="{Binding IsSmbCredEditingMode}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- インライン削除確認 -->
+              <Border Background="#3B1114" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="10,8" IsVisible="{Binding HasPendingDeleteSmbCred}">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding PendingDeleteSmbCredPrompt}" Foreground="#FECACA" FontSize="12.5" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="削除を実行" Background="#991B1B" Foreground="#FFFFFF" Command="{Binding ConfirmDeleteSmbCredentialProfileRowCommand}" IsEnabled="{Binding CanEditSmbCredentials}" />
+                    <Button Content="キャンセル" Command="{Binding CancelDeleteSmbCredentialProfileRowCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- 登録済み資格情報プロファイル一覧 -->
+              <TextBlock Text="登録済み資格情報プロファイル一覧" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <Grid RowDefinitions="Auto,*,Auto">
+                  <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,8">
+                    <Grid ColumnDefinitions="1.1*,1.2*,90,80,1.5*,140" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="プロファイル名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="ユーザー名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="パスワード" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="参照共有数" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="4" Text="メモ" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="5" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                    </Grid>
+                  </Border>
+                  <ScrollViewer Grid.Row="1" MaxHeight="220" VerticalScrollBarVisibility="Auto" Padding="4">
+                    <ItemsControl ItemsSource="{Binding SmbCredentialProfileRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopSmbCredentialProfileRow">
+                          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                            <Grid ColumnDefinitions="1.1*,1.2*,90,80,1.5*,140" ColumnSpacing="8">
+                              <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <TextBlock Grid.Column="1" Text="{Binding Username}" FontSize="11.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <Border Grid.Column="2" Background="{Binding PasswordBadgeBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding PasswordBadgeText}" Foreground="{Binding PasswordBadgeForeground}" FontSize="10.5" FontWeight="SemiBold" />
+                              </Border>
+                              <TextBlock Grid.Column="3" Text="{Binding ReferencedCountDisplay}" FontSize="11.5" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="4" Text="{Binding MemoDisplay}" FontSize="11.5" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <WrapPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="編集" Padding="6,2" Margin="0,0,4,4" FontSize="11"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).EditSmbCredentialProfileRowCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditSmbCredentials}" />
+                                <Button Content="削除" Background="#991B1B" Foreground="#FFFFFF" Padding="6,2" Margin="0,0,4,4" FontSize="11"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RequestDeleteSmbCredentialProfileRowCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanEditSmbCredentials}" />
+                              </WrapPanel>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                  <TextBlock Grid.Row="2" Text="登録されている資格情報プロファイルはありません。" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsSmbCredentialProfilesEmpty}" />
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- 中段カード: ネットワーク共有 (SMB / UNC) -->
           <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="ネットワーク共有 (SMB / UNC)" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Content="一覧更新" Command="{Binding LoadSmbSharesCommand}" IsEnabled="{Binding !IsSmbShareBusy}" />
+                <Button Grid.Column="1" Content="再読み込み" Command="{Binding LoadSmbSharesCommand}" IsEnabled="{Binding !IsSmbShareBusy}" />
               </Grid>
 
               <Border Background="#0C2434" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10,8">
@@ -2052,17 +2169,47 @@
                       <TextBlock Text="UNC パス *" FontSize="12" Foreground="#CBD5E1" />
                       <TextBox FontFamily="Consolas" Watermark="例: \\192.168.1.10\share" Text="{Binding SmbUncPathInput}" IsEnabled="{Binding CanEditSmbShares}" />
                     </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="0" Spacing="3">
-                      <TextBlock Text="ユーザー名 (任意)" FontSize="12" Foreground="#CBD5E1" />
-                      <TextBox Watermark="例: DOMAIN\user または user" Text="{Binding SmbUsernameInput}" IsEnabled="{Binding CanEditSmbShares}" />
-                    </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
-                      <TextBlock Text="パスワード (任意)" FontSize="12" Foreground="#CBD5E1" />
-                      <TextBox PasswordChar="*" Watermark="認証が必要な場合のみ入力" Text="{Binding SmbPasswordInput}" IsEnabled="{Binding IsSmbPasswordInputEnabled}" />
-                      <TextBlock Text="{Binding SmbPasswordHint}" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                    <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="3">
+                      <TextBlock Text="仮想ドライブレター (任意)" FontSize="12" Foreground="#CBD5E1" />
+                      <ComboBox Width="180" HorizontalAlignment="Left" ItemsSource="{Binding SmbVirtualDriveLetterOptions}" SelectedItem="{Binding SelectedSmbVirtualDriveLetter}" IsEnabled="{Binding CanEditSmbShares}" />
+                      <TextBlock Text="OS のネットワークドライブ割り当ては行わず、JinraiFTPD 内部で UNC パスへ透過変換します。VFS や TLS 証明書監視で E:\... のように指定できます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                     </StackPanel>
                   </Grid>
-                  <CheckBox Content="保存済みパスワードを削除する" IsChecked="{Binding SmbClearPassword}" IsVisible="{Binding ShowSmbClearPasswordOption}" IsEnabled="{Binding CanEditSmbShares}" />
+                  <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="認証方式" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                      <WrapPanel Orientation="Horizontal">
+                        <RadioButton GroupName="SmbAuthModeGroup" Content="資格情報プロファイルを使用" IsChecked="{Binding IsSmbAuthModeProfile}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
+                        <RadioButton GroupName="SmbAuthModeGroup" Content="この共有で個別に指定" IsChecked="{Binding IsSmbAuthModeCustom}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
+                        <RadioButton GroupName="SmbAuthModeGroup" Content="匿名 / マシンアカウント" IsChecked="{Binding IsSmbAuthModeAnonymous}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
+                      </WrapPanel>
+                      <StackPanel Spacing="4" IsVisible="{Binding IsSmbAuthModeProfile}">
+                        <TextBlock Text="使用する資格情報プロファイル *" FontSize="12" Foreground="#CBD5E1" />
+                        <ComboBox ItemsSource="{Binding SmbCredentialProfileOptions}" SelectedItem="{Binding SelectedSmbCredentialProfileOption}" IsEnabled="{Binding CanEditSmbShares}" HorizontalAlignment="Stretch">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopSmbCredentialProfileOption">
+                              <TextBlock Text="{Binding DisplayLabel}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Text="登録済みの資格情報プロファイルがありません。上の「資格情報プロファイル (SMB / CIFS)」から先に登録してください。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" IsVisible="{Binding HasNoSmbCredentialProfiles}" />
+                      </StackPanel>
+                      <StackPanel Spacing="6" IsVisible="{Binding IsSmbAuthModeCustom}">
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                          <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock Text="ユーザー名 (任意)" FontSize="12" Foreground="#CBD5E1" />
+                            <TextBox Watermark="例: DOMAIN\user または user" Text="{Binding SmbUsernameInput}" IsEnabled="{Binding CanEditSmbShares}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Spacing="3">
+                            <TextBlock Text="パスワード (任意)" FontSize="12" Foreground="#CBD5E1" />
+                            <TextBox PasswordChar="*" Watermark="認証が必要な場合のみ入力" Text="{Binding SmbPasswordInput}" IsEnabled="{Binding IsSmbPasswordInputEnabled}" />
+                            <TextBlock Text="{Binding SmbPasswordHint}" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Grid>
+                        <CheckBox Content="保存済みパスワードを削除する" IsChecked="{Binding SmbClearPassword}" IsVisible="{Binding ShowSmbClearPasswordOption}" IsEnabled="{Binding CanEditSmbShares}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
                   <WrapPanel Orientation="Horizontal">
                     <CheckBox Content="有効にする" IsChecked="{Binding SmbEnabledInput}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
                     <CheckBox Content="起動時に自動接続する" IsChecked="{Binding SmbAutoConnectInput}" IsEnabled="{Binding CanEditSmbShares}" Margin="0,0,16,4" />
@@ -2095,14 +2242,15 @@
               <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
                 <Grid RowDefinitions="Auto,*,Auto">
                   <Border Grid.Row="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="10,8">
-                    <Grid ColumnDefinitions="1.1*,1.4*,1.1*,85,1.4*,1.1*,210" ColumnSpacing="8">
+                    <Grid ColumnDefinitions="1.0*,68,1.3*,1.1*,82,1.3*,1.0*,200" ColumnSpacing="8">
                       <TextBlock Grid.Column="0" Text="表示名" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
-                      <TextBlock Grid.Column="1" Text="UNC パス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
-                      <TextBlock Grid.Column="2" Text="ユーザー名 / 資格情報" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
-                      <TextBlock Grid.Column="3" Text="接続状態" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
-                      <TextBlock Grid.Column="4" Text="最終接続日時 / エラー" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
-                      <TextBlock Grid.Column="5" Text="設定" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
-                      <TextBlock Grid.Column="6" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="1" Text="仮想ドライブ" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="2" Text="UNC パス" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="3" Text="認証" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="4" Text="接続状態" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="5" Text="最終接続日時 / エラー" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="6" Text="設定" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
+                      <TextBlock Grid.Column="7" Text="操作" FontWeight="SemiBold" FontSize="12" Foreground="#94A3B8" />
                     </Grid>
                   </Border>
                   <ScrollViewer Grid.Row="1" MaxHeight="260" VerticalScrollBarVisibility="Auto" Padding="4">
@@ -2110,24 +2258,25 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopSmbShareRow">
                           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
-                            <Grid ColumnDefinitions="1.1*,1.4*,1.1*,85,1.4*,1.1*,210" ColumnSpacing="8">
+                            <Grid ColumnDefinitions="1.0*,68,1.3*,1.1*,82,1.3*,1.0*,200" ColumnSpacing="8">
                               <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-                              <TextBlock Grid.Column="1" Text="{Binding UncPath}" FontFamily="Consolas" FontSize="11.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                              <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding UsernameDisplay}" FontSize="11.5" TextWrapping="Wrap" />
+                              <TextBlock Grid.Column="1" Text="{Binding VirtualDriveDisplay}" FontFamily="Consolas" FontWeight="Bold" FontSize="11.5" Foreground="#E9D5FF" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2" Text="{Binding UncPath}" FontFamily="Consolas" FontSize="11.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <StackPanel Grid.Column="3" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding AuthSummaryDisplay}" FontSize="11.5" TextWrapping="Wrap" />
                                 <Border Background="{Binding CredentialBadgeBackground}" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left">
                                   <TextBlock Text="{Binding CredentialBadgeText}" Foreground="{Binding CredentialBadgeForeground}" FontSize="10" FontWeight="SemiBold" />
                                 </Border>
                               </StackPanel>
-                              <Border Grid.Column="3" Background="{Binding StatusBadgeBackground}" BorderBrush="{Binding StatusBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                              <Border Grid.Column="4" Background="{Binding StatusBadgeBackground}" BorderBrush="{Binding StatusBadgeBorder}" BorderThickness="1" CornerRadius="999" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding StatusBadgeText}" Foreground="{Binding StatusBadgeForeground}" FontSize="10.5" FontWeight="Bold" />
                               </Border>
-                              <StackPanel Grid.Column="4" Spacing="2" VerticalAlignment="Center">
+                              <StackPanel Grid.Column="5" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding LastConnectedAtDisplay}" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding LastErrorDisplay}" FontSize="10.5" Foreground="#FECACA" TextWrapping="Wrap" IsVisible="{Binding HasLastError}" />
                               </StackPanel>
-                              <TextBlock Grid.Column="5" Text="{Binding FlagsDisplay}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
-                              <WrapPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+                              <TextBlock Grid.Column="6" Text="{Binding FlagsDisplay}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                              <WrapPanel Grid.Column="7" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Content="{Binding ConnectButtonText}" Padding="6,2" Margin="0,0,4,4" FontSize="11"
                                         Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ConnectSmbShareRowCommand}"
                                         CommandParameter="{Binding}"
@@ -4448,10 +4597,16 @@
                         <TextBlock Text="起動時チェック、通常時は 6 時間おき、残り有効期限 24 時間以内または期限切れ時は 10 分おきに検証して無停止反映します。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
                         <StackPanel Spacing="6" IsVisible="{Binding ManualCertAutoReloadEnabled}">
                           <TextBlock Text="監視する証明書ファイルパス (PEM):" FontSize="11.5" Foreground="#CBD5E1" />
-                          <TextBox Watermark="\\server\share\fullchain.pem" Text="{Binding ManualCertSourceCertPath}" />
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBox Grid.Column="0" Watermark="\\server\share\fullchain.pem または E:\certs\fullchain.pem" Text="{Binding ManualCertSourceCertPath}" />
+                            <Button Grid.Column="1" Content="参照" Command="{Binding OpenCertFileBrowserCommand}" CommandParameter="ManualCert" IsEnabled="{Binding CanAdminister}" Padding="10,4" />
+                          </Grid>
                           <TextBlock Text="監視する秘密鍵ファイルパス (PEM):" FontSize="11.5" Foreground="#CBD5E1" />
-                          <TextBox Watermark="\\server\share\privkey.pem" Text="{Binding ManualCertSourceKeyPath}" />
-                          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBox Grid.Column="0" Watermark="\\server\share\privkey.pem または E:\certs\privkey.pem" Text="{Binding ManualCertSourceKeyPath}" />
+                            <Button Grid.Column="1" Content="参照" Command="{Binding OpenCertFileBrowserCommand}" CommandParameter="ManualKey" IsEnabled="{Binding CanAdminister}" Padding="10,4" />
+                          </Grid>
+                          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) または仮想ドライブ表記 (E:\certs\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
                         </StackPanel>
                       </StackPanel>
                     </Border>
@@ -7703,16 +7858,108 @@
         <CheckBox Content="ファイル監視による自動更新を有効にする" IsChecked="{Binding AutoReloadEditEnabled}" />
         <StackPanel Spacing="6">
           <TextBlock Text="監視する証明書ファイルパス (PEM):" FontSize="12" Foreground="#CBD5E1" />
-          <TextBox Watermark="\\server\share\fullchain.pem" Text="{Binding AutoReloadEditCertPath}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox Grid.Column="0" Watermark="\\server\share\fullchain.pem または E:\certs\fullchain.pem" Text="{Binding AutoReloadEditCertPath}" />
+            <Button Grid.Column="1" Content="参照" Command="{Binding OpenCertFileBrowserCommand}" CommandParameter="AutoReloadCert" IsEnabled="{Binding CanAdminister}" Padding="10,4" />
+          </Grid>
           <TextBlock Text="監視する秘密鍵ファイルパス (PEM):" FontSize="12" Foreground="#CBD5E1" />
-          <TextBox Watermark="\\server\share\privkey.pem" Text="{Binding AutoReloadEditKeyPath}" />
-          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox Grid.Column="0" Watermark="\\server\share\privkey.pem または E:\certs\privkey.pem" Text="{Binding AutoReloadEditKeyPath}" />
+            <Button Grid.Column="1" Content="参照" Command="{Binding OpenCertFileBrowserCommand}" CommandParameter="AutoReloadKey" IsEnabled="{Binding CanAdminister}" Padding="10,4" />
+          </Grid>
+          <TextBlock Text="※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) または仮想ドライブ表記 (E:\certs\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
           <Button Content="キャンセル" Command="{Binding CancelAutoReloadModalCommand}" />
           <Button Content="設定を保存" Classes="accent" Command="{Binding SaveAutoReloadModalCommand}" />
         </StackPanel>
       </StackPanel>
+    </Border>
+  </Border>
+  <!-- Certificate Server File Browser Modal Overlay -->
+  <Border ZIndex="218"
+          Background="#CC0F172A"
+          IsVisible="{Binding IsCertFileBrowserOpen}"
+          Padding="24">
+    <Border HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Width="760"
+            MaxHeight="680"
+            Background="#1E293B"
+            BorderBrush="#38BDF8"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="16">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="サーバー上のファイルを選択" FontSize="16" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,10,0" VerticalAlignment="Center" />
+            <Border Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="999" Padding="8,2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding CertFileBrowserFilterText}" Foreground="#BAE6FD" FontSize="11" FontWeight="SemiBold" />
+            </Border>
+          </WrapPanel>
+          <Button Grid.Column="1" Content="閉じる" Command="{Binding CancelCertFileBrowserCommand}" />
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+          <Button Grid.Column="0" Content="上の階層へ" Command="{Binding NavigateCertFileBrowserUpCommand}" IsEnabled="{Binding CanNavigateCertFileBrowserUp}" />
+          <Button Grid.Column="1" Content="再読み込み" Command="{Binding RefreshCertFileBrowserCommand}" />
+          <Border Grid.Column="2" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="4" Padding="8,5">
+            <TextBlock Text="{Binding CertFileBrowserCurrentPathDisplay}" FontFamily="Consolas" FontSize="12" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </Border>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox Grid.Column="0" FontFamily="Consolas" Watermark="例: E:\certs または \\server\share\certs" Text="{Binding CertFileBrowserDirectPathInput}" />
+            <Button Grid.Column="1" Content="移動" Command="{Binding NavigateCertFileBrowserDirectPathCommand}" />
+          </Grid>
+          <TextBlock Text="※ 仮想ドライブ割り当て済みの共有は E:\... 形式で選択・直接入力できます。対象拡張子に合致するファイルのみ一覧へ表示されます。" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Grid.Row="3" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8,6" IsVisible="{Binding HasCertFileBrowserError}">
+          <TextBlock Text="{Binding CertFileBrowserErrorMessage}" Foreground="#FECACA" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <TextBlock Grid.Row="4" Text="読み込み中..." Foreground="#94A3B8" FontSize="12" IsVisible="{Binding CertFileBrowserIsLoading}" />
+
+        <Border Grid.Row="5" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220" MinHeight="260">
+          <Grid RowDefinitions="*,Auto">
+            <ListBox Grid.Row="0"
+                     ItemsSource="{Binding CertFileBrowserEntries}"
+                     SelectedItem="{Binding CertFileBrowserSelectedEntry}"
+                     Background="Transparent"
+                     DoubleTapped="OnCertFileBrowserDoubleTapped">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:MainWindowViewModel+DesktopCertFileBrowserEntryItem">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2">
+                    <TextBlock Grid.Column="0" Text="{Binding IconText}" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#7DD3FC" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" Foreground="#F8FAFC" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding SecondaryPathText}" Foreground="#94A3B8" FontSize="11" FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="開く" Padding="8,2" FontSize="11" IsVisible="{Binding IsNavigable}"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenCertFileBrowserEntryCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Grid.Row="1" Text="{Binding CertFileBrowserEmptyHint}" Foreground="#94A3B8" FontSize="12" HorizontalAlignment="Center" Margin="0,8" IsVisible="{Binding IsCertFileBrowserEmpty}" />
+          </Grid>
+        </Border>
+
+        <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="選択中:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding CertFileBrowserSelectedPathDisplay}" FontFamily="Consolas" FontSize="12" Foreground="#7DD3FC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Content="キャンセル" Command="{Binding CancelCertFileBrowserCommand}" />
+            <Button Content="このファイルを選択" Classes="accent" Command="{Binding ConfirmCertFileBrowserCommand}" IsEnabled="{Binding CanConfirmCertFileBrowser}" />
+          </StackPanel>
+        </Grid>
+      </Grid>
     </Border>
   </Border>
   <!-- Log File Content Viewer Modal Overlay -->

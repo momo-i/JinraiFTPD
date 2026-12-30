@@ -919,10 +919,45 @@
   .smb-form-actions button,
   .smb-op-btn,
   .smb-check-label,
+  .smb-auth-mode-option,
   .fb-btn-go-path,
   .fb-row-open-btn,
-  #btn-smb-refresh {
+  .cert-browse-btn,
+  .cfb-toolbar button,
+  .cfb-footer-actions button,
+  #btn-smb-refresh,
+  #btn-smb-cred-refresh {
     min-height: 44px;
+  }
+
+  .smb-auth-mode-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .cert-path-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cfb-modal-box {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: 92vh;
+    padding: 12px;
+  }
+
+  .cfb-footer-actions {
+    width: 100%;
+  }
+
+  .cfb-footer-actions button {
+    flex: 1 1 auto;
+  }
+
+  .cfb-file-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .smb-form-actions button {

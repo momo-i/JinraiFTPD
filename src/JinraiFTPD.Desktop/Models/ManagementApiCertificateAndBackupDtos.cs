@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API 通信で使用する TLS 証明書・ACME・ZeroSSL・バックアップ DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 namespace JinraiFTPD.Desktop.Services;
@@ -382,3 +382,24 @@ public sealed record DesktopBackupFilesPruneResult(
 public sealed record DesktopBackupFileDeleteResult(
     string DeletedFileName,
     string Message);
+
+/// <summary>
+/// TLS 証明書用サーバーファイルブラウザー API が返す 1 エントリの DTO です。
+/// </summary>
+public sealed record DesktopCertificateFileBrowseEntry(
+    string Name,
+    string FullPath,
+    string Kind,
+    string Label,
+    long? SizeBytes,
+    DateTimeOffset? LastWriteTimeUtc);
+
+/// <summary>
+/// TLS 証明書用サーバーファイルブラウザー API（GET /api/v1/certificates/browse-files）の応答 DTO です。
+/// </summary>
+public sealed record DesktopCertificateFileBrowseResponse(
+    string? CurrentPath,
+    string? ParentPath,
+    string FilterKind,
+    IReadOnlyList<string> AllowedExtensions,
+    IReadOnlyList<DesktopCertificateFileBrowseEntry> Entries);

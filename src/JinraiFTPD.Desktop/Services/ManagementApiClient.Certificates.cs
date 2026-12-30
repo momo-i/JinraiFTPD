@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書・ACME v2 オーダー・ZeroSSL EAB・ウィザードドラフト・失効/再発行 API 通信
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Net;
@@ -86,6 +86,30 @@ public sealed partial class ManagementApiClient
             $"/api/v1/certificates/{certificateId}/auto-reload/check",
             new { },
             ct: ct);
+
+    /// <summary>
+    /// [BrowseCertificateFilesAsync] 証明書監視パス選択用の拡張子フィルター付きサーバーファイルブラウザー API を呼び出します。
+    /// </summary>
+    /// <param name="path">参照対象のサーバー側パス（null または空文字でルート一覧）。</param>
+    /// <param name="kind">拡張子フィルター種別（"cert" または "key"）。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>ファイルブラウザー応答 DTO（失敗時は null）。</returns>
+    public Task<DesktopCertificateFileBrowseResponse?> BrowseCertificateFilesAsync(
+        string? path,
+        string kind = "cert",
+        CancellationToken ct = default)
+    {
+        string normKind = string.Equals(kind, "key", StringComparison.OrdinalIgnoreCase) ? "key" : "cert";
+        string url = string.IsNullOrWhiteSpace(path)
+            ? $"/api/v1/certificates/browse-files?kind={Uri.EscapeDataString(normKind)}"
+            : $"/api/v1/certificates/browse-files?kind={Uri.EscapeDataString(normKind)}&path={Uri.EscapeDataString(path)}";
+        return SendJsonAsync<DesktopCertificateFileBrowseResponse>(
+            HttpMethod.Get,
+            url,
+            fallbackError: "サーバー上のファイル一覧の取得に失敗しました。",
+            notifyUnauthorized: false,
+            ct: ct);
+    }
 
     /// <summary>
     /// [GetCertificatesOverviewAsync] SCR-041 向けの現在適用中ステータスカードおよび登録済み証明書一覧を取得します。

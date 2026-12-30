@@ -513,6 +513,7 @@ async function loadQuotas() {
   cachedQuotas = Array.isArray(qRes.data) ? qRes.data : [];
   renderQuotasTable();
   if (typeof loadRetentionData === 'function') void loadRetentionData();
+  if (typeof loadSmbCredentialProfiles === 'function') void loadSmbCredentialProfiles();
   if (typeof loadSmbShares === 'function') void loadSmbShares();
 }
 

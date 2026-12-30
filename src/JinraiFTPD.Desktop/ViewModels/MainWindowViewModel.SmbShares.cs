@@ -25,8 +25,10 @@ public sealed partial class MainWindowViewModel
         DesktopSmbShare Raw,
         Guid Id,
         string DisplayName,
+        string VirtualDriveDisplay,
+        bool HasVirtualDrive,
         string UncPath,
-        string UsernameDisplay,
+        string AuthSummaryDisplay,
         string CredentialBadgeText,
         string CredentialBadgeBackground,
         string CredentialBadgeForeground,
@@ -42,6 +44,15 @@ public sealed partial class MainWindowViewModel
         bool IsConnected);
 
     private readonly List<DesktopSmbShare> _smbSharesCache = [];
+    private const string NoVirtualDriveLabel = "割り当てなし";
+
+    /// <summary>仮想ドライブレター選択ドロップダウンの固定候補一覧です。</summary>
+    public IReadOnlyList<string> SmbVirtualDriveLetterOptions { get; } =
+    [
+        NoVirtualDriveLabel,
+        "A:", "B:", "C:", "D:", "E:", "F:", "G:", "H:", "I:", "J:", "K:", "L:", "M:",
+        "N:", "O:", "P:", "Q:", "R:", "S:", "T:", "U:", "V:", "W:", "X:", "Y:", "Z:",
+    ];
 
     /// <summary>画面表示用の登録済み SMB/UNC 共有一覧です。</summary>
     public ObservableCollection<DesktopSmbShareRow> SmbShareRows { get; } = [];
@@ -78,6 +89,20 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     private string _smbUncPathInput = string.Empty;
+
+    [ObservableProperty]
+    private string _selectedSmbVirtualDriveLetter = NoVirtualDriveLabel;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSmbAuthModeProfile))]
+    [NotifyPropertyChangedFor(nameof(IsSmbAuthModeCustom))]
+    [NotifyPropertyChangedFor(nameof(IsSmbAuthModeAnonymous))]
+    [NotifyPropertyChangedFor(nameof(ShowSmbClearPasswordOption))]
+    [NotifyPropertyChangedFor(nameof(IsSmbPasswordInputEnabled))]
+    private string _smbAuthMode = "custom";
+
+    [ObservableProperty]
+    private DesktopSmbCredentialProfileOption? _selectedSmbCredentialProfileOption;
 
     [ObservableProperty]
     private string _smbUsernameInput = string.Empty;
@@ -136,11 +161,50 @@ public sealed partial class MainWindowViewModel
     /// <summary>編集モード中かどうかを返します。</summary>
     public bool IsSmbEditingMode => EditingSmbShareId is not null;
 
+    /// <summary>認証方式が「資格情報プロファイルを使用」かどうかを返します。</summary>
+    public bool IsSmbAuthModeProfile
+    {
+        get => string.Equals(SmbAuthMode, "profile", StringComparison.OrdinalIgnoreCase);
+        set
+        {
+            if (value)
+            {
+                SmbAuthMode = "profile";
+            }
+        }
+    }
+
+    /// <summary>認証方式が「この共有で個別に指定」かどうかを返します。</summary>
+    public bool IsSmbAuthModeCustom
+    {
+        get => string.Equals(SmbAuthMode, "custom", StringComparison.OrdinalIgnoreCase);
+        set
+        {
+            if (value)
+            {
+                SmbAuthMode = "custom";
+            }
+        }
+    }
+
+    /// <summary>認証方式が「匿名 / マシンアカウント」かどうかを返します。</summary>
+    public bool IsSmbAuthModeAnonymous
+    {
+        get => string.Equals(SmbAuthMode, "anonymous", StringComparison.OrdinalIgnoreCase);
+        set
+        {
+            if (value)
+            {
+                SmbAuthMode = "anonymous";
+            }
+        }
+    }
+
     /// <summary>編集対象に保存済みパスワードがある場合のみ削除チェックボックスを表示します。</summary>
-    public bool ShowSmbClearPasswordOption => EditingSmbShareId is not null && SmbEditingHasPassword;
+    public bool ShowSmbClearPasswordOption => IsSmbAuthModeCustom && EditingSmbShareId is not null && SmbEditingHasPassword;
 
     /// <summary>パスワード入力欄が編集可能かどうかを返します。</summary>
-    public bool IsSmbPasswordInputEnabled => CanEditSmbShares && !(EditingSmbShareId is not null && SmbClearPassword);
+    public bool IsSmbPasswordInputEnabled => CanEditSmbShares && IsSmbAuthModeCustom && !(EditingSmbShareId is not null && SmbClearPassword);
 
     /// <summary>成功通知メッセージが存在するかどうかを返します。</summary>
     public bool HasSmbFeedback => !string.IsNullOrWhiteSpace(SmbFeedbackMessage);
@@ -206,9 +270,25 @@ public sealed partial class MainWindowViewModel
         SmbSaveButtonText = "変更を保存";
         SmbDisplayNameInput = item.DisplayName;
         SmbUncPathInput = item.UncPath;
+        SelectedSmbVirtualDriveLetter = string.IsNullOrWhiteSpace(item.VirtualDriveLetter)
+            ? NoVirtualDriveLabel
+            : item.VirtualDriveLetter;
+        SyncSelectedSmbCredentialProfileOption(item.CredentialProfileId);
         SmbUsernameInput = item.Username ?? string.Empty;
         SmbPasswordInput = string.Empty;
         SmbClearPassword = false;
+        if (item.CredentialProfileId is not null)
+        {
+            SmbAuthMode = "profile";
+        }
+        else if (!string.IsNullOrWhiteSpace(item.Username) || item.HasPassword)
+        {
+            SmbAuthMode = "custom";
+        }
+        else
+        {
+            SmbAuthMode = "anonymous";
+        }
         SmbEnabledInput = item.Enabled;
         SmbAutoConnectInput = item.AutoConnectOnStartup;
         SmbConnectNowInput = false;
@@ -254,10 +334,28 @@ public sealed partial class MainWindowViewModel
         SmbTestResultMessage = string.Empty;
         try
         {
-            string username = (SmbUsernameInput ?? string.Empty).Trim();
-            string? password = !string.IsNullOrEmpty(SmbPasswordInput) ? SmbPasswordInput : null;
+            Guid? profileId = null;
+            string? username = null;
+            string? password = null;
+
+            if (IsSmbAuthModeProfile)
+            {
+                if (SelectedSmbCredentialProfileOption?.Id is not { } selectedId)
+                {
+                    SetSmbTestResult(false, "使用する資格情報プロファイルを選択してください。", null);
+                    return;
+                }
+                profileId = selectedId;
+            }
+            else if (IsSmbAuthModeCustom)
+            {
+                string usernameTrimmed = (SmbUsernameInput ?? string.Empty).Trim();
+                username = string.IsNullOrEmpty(usernameTrimmed) ? null : usernameTrimmed;
+                password = !string.IsNullOrEmpty(SmbPasswordInput) ? SmbPasswordInput : null;
+            }
+
             DesktopSmbShareActionResponse? res = await _apiClient.TestSmbShareConnectionAsync(
-                new DesktopSmbShareTestRequest(uncPath, string.IsNullOrEmpty(username) ? null : username, password, EditingSmbShareId),
+                new DesktopSmbShareTestRequest(uncPath, username, password, EditingSmbShareId, profileId),
                 ct);
             if (res is null)
             {
@@ -300,6 +398,10 @@ public sealed partial class MainWindowViewModel
         {
             validationErrors.Add("UNC パスを入力してください。");
         }
+        if (IsSmbAuthModeProfile && SelectedSmbCredentialProfileOption?.Id is null)
+        {
+            validationErrors.Add("使用する資格情報プロファイルを選択してください。");
+        }
         if (validationErrors.Count > 0)
         {
             SmbFeedbackMessage = string.Empty;
@@ -307,19 +409,43 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        string username = (SmbUsernameInput ?? string.Empty).Trim();
-        bool clearPassword = EditingSmbShareId is not null && SmbClearPassword;
-        string? password = (!clearPassword && !string.IsNullOrEmpty(SmbPasswordInput)) ? SmbPasswordInput : null;
+        string? virtualDrive = string.IsNullOrWhiteSpace(SelectedSmbVirtualDriveLetter)
+            || string.Equals(SelectedSmbVirtualDriveLetter, NoVirtualDriveLabel, StringComparison.Ordinal)
+            ? null
+            : SelectedSmbVirtualDriveLetter.Trim();
+
+        Guid? profileId = null;
+        string? username = null;
+        string? password = null;
+        bool clearPassword = false;
+
+        if (IsSmbAuthModeProfile)
+        {
+            profileId = SelectedSmbCredentialProfileOption?.Id;
+        }
+        else if (IsSmbAuthModeAnonymous)
+        {
+            clearPassword = EditingSmbShareId is not null && SmbEditingHasPassword;
+        }
+        else
+        {
+            string usernameTrimmed = (SmbUsernameInput ?? string.Empty).Trim();
+            username = string.IsNullOrEmpty(usernameTrimmed) ? null : usernameTrimmed;
+            clearPassword = EditingSmbShareId is not null && SmbClearPassword;
+            password = (!clearPassword && !string.IsNullOrEmpty(SmbPasswordInput)) ? SmbPasswordInput : null;
+        }
 
         var req = new DesktopSmbShareUpsertRequest(
             DisplayName: displayName,
             UncPath: uncPath,
-            Username: string.IsNullOrEmpty(username) ? null : username,
+            Username: username,
             Password: password,
             ClearPassword: clearPassword,
             Enabled: SmbEnabledInput,
             AutoConnectOnStartup: SmbAutoConnectInput,
-            ConnectNow: SmbConnectNowInput);
+            ConnectNow: SmbConnectNowInput,
+            CredentialProfileId: profileId,
+            VirtualDriveLetter: virtualDrive);
 
         IsSmbShareBusy = true;
         SmbFeedbackMessage = string.Empty;
@@ -345,6 +471,7 @@ public sealed partial class MainWindowViewModel
             SmbFeedbackMessage = $"{(isEdit ? "ネットワーク共有を更新しました。" : "ネットワーク共有を登録しました。")}{statusNote}";
             ResetSmbShareForm();
             await LoadSmbSharesAsync(ct);
+            await LoadSmbCredentialProfilesAsync(ct);
         }
         finally
         {
@@ -497,6 +624,7 @@ public sealed partial class MainWindowViewModel
 
             SmbFeedbackMessage = $"ネットワーク共有「{target.DisplayName}」を削除しました。";
             await LoadSmbSharesAsync(ct);
+            await LoadSmbCredentialProfilesAsync(ct);
         }
         finally
         {
@@ -515,6 +643,9 @@ public sealed partial class MainWindowViewModel
         SmbSaveButtonText = "ネットワーク共有を登録";
         SmbDisplayNameInput = string.Empty;
         SmbUncPathInput = string.Empty;
+        SelectedSmbVirtualDriveLetter = NoVirtualDriveLabel;
+        SyncSelectedSmbCredentialProfileOption(null);
+        SmbAuthMode = _smbCredentialProfilesCache.Count > 0 ? "profile" : "custom";
         SmbUsernameInput = string.Empty;
         SmbPasswordInput = string.Empty;
         SmbClearPassword = false;
@@ -590,15 +721,45 @@ public sealed partial class MainWindowViewModel
                 : "-";
             string lastError = s.LastError ?? string.Empty;
 
+            bool hasVirtualDrive = !string.IsNullOrWhiteSpace(s.VirtualDriveLetter);
+            string virtualDriveDisplay = hasVirtualDrive ? s.VirtualDriveLetter! : "-";
+            string authSummary;
+            string badgeText;
+            string badgeBg;
+            string badgeFg;
+            if (s.CredentialProfileId is not null)
+            {
+                authSummary = $"プロファイル: {s.CredentialProfileName ?? "(プロファイル)"}";
+                badgeText = "プロファイル";
+                badgeBg = "#0C4A6E";
+                badgeFg = "#BAE6FD";
+            }
+            else if (!string.IsNullOrWhiteSpace(s.Username) || s.HasPassword)
+            {
+                authSummary = string.IsNullOrWhiteSpace(s.Username) ? "個別指定: (ユーザー名なし)" : $"個別指定: {s.Username}";
+                badgeText = s.HasPassword ? "パスワード登録済み" : "パスワード未登録";
+                badgeBg = s.HasPassword ? "#064E3B" : "#1E293B";
+                badgeFg = s.HasPassword ? "#86EFAC" : "#94A3B8";
+            }
+            else
+            {
+                authSummary = "匿名 / マシンアカウント";
+                badgeText = "匿名";
+                badgeBg = "#1E293B";
+                badgeFg = "#CBD5E1";
+            }
+
             SmbShareRows.Add(new DesktopSmbShareRow(
                 Raw: s,
                 Id: s.Id,
                 DisplayName: s.DisplayName,
+                VirtualDriveDisplay: virtualDriveDisplay,
+                HasVirtualDrive: hasVirtualDrive,
                 UncPath: s.UncPath,
-                UsernameDisplay: string.IsNullOrWhiteSpace(s.Username) ? "(未指定)" : s.Username,
-                CredentialBadgeText: s.HasPassword ? "パスワード登録済み" : "パスワード未登録",
-                CredentialBadgeBackground: s.HasPassword ? "#064E3B" : "#1E293B",
-                CredentialBadgeForeground: s.HasPassword ? "#86EFAC" : "#94A3B8",
+                AuthSummaryDisplay: authSummary,
+                CredentialBadgeText: badgeText,
+                CredentialBadgeBackground: badgeBg,
+                CredentialBadgeForeground: badgeFg,
                 StatusBadgeText: statusText,
                 StatusBadgeBackground: statusBg,
                 StatusBadgeBorder: statusBorder,

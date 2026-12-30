@@ -630,10 +630,14 @@ function renderFolderBrowserEntries() {
     const isNetworkShare = kind === 'NetworkShare';
     const isDrive = kind === 'Drive';
     const labelText = e.label || e.name || '';
+    const isVirtualDrive = isNetworkShare && /^[A-Za-z]:\\/.test(String(e.fullPath || ''));
     const isNetworkDrive = isDrive && labelText.includes('\\\\');
 
     const badge = document.createElement('span');
-    if (isNetworkShare) {
+    if (isVirtualDrive) {
+      badge.className = 'fb-kind-badge fb-kind-vdrive';
+      badge.textContent = '仮想ドライブ';
+    } else if (isNetworkShare) {
       badge.className = 'fb-kind-badge fb-kind-smb';
       badge.textContent = 'SMB共有';
     } else if (isNetworkDrive) {

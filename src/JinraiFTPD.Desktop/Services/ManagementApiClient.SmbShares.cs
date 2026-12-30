@@ -1,6 +1,6 @@
 // ============================================================================
 // ファイル名 : ManagementApiClient.SmbShares.cs
-// 機能概要   : Windows サービス向け SMB/UNC ネットワーク共有管理 API 全 7 エンドポイントの通信処理
+// 機能概要   : Windows サービス向け SMB/UNC ネットワーク共有管理および資格情報プロファイル API 通信処理
 // 作成者     : momo-i
 // 作成日     : 2026-12-30
 // 更新日     : 2026-12-30
@@ -111,6 +111,67 @@ public sealed partial class ManagementApiClient
             "/api/v1/storage/smb-shares/test",
             req,
             fallbackError: "接続テストに失敗しました。",
+            notifyUnauthorized: false,
+            ct: ct);
+
+    /// <summary>
+    /// [GetSmbCredentialProfilesAsync] 登録済み SMB 資格情報プロファイル一覧（GET /api/v1/storage/smb-credentials）を取得します。
+    /// </summary>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>登録済み資格情報プロファイルの読み取り専用一覧。</returns>
+    public async Task<IReadOnlyList<DesktopSmbCredentialProfile>> GetSmbCredentialProfilesAsync(CancellationToken ct = default) =>
+        await SendJsonOrThrowAsync<List<DesktopSmbCredentialProfile>>(
+            HttpMethod.Get,
+            "/api/v1/storage/smb-credentials",
+            notifyUnauthorized: false,
+            ct: ct) ?? [];
+
+    /// <summary>
+    /// [CreateSmbCredentialProfileAsync] SMB 資格情報プロファイルを新規登録（POST /api/v1/storage/smb-credentials）します。
+    /// </summary>
+    /// <param name="req">登録リクエスト DTO。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>登録後のプロファイル DTO（失敗時は null）。</returns>
+    public Task<DesktopSmbCredentialProfile?> CreateSmbCredentialProfileAsync(
+        DesktopSmbCredentialProfileUpsertRequest req,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopSmbCredentialProfile>(
+            HttpMethod.Post,
+            "/api/v1/storage/smb-credentials",
+            req,
+            fallbackError: "資格情報プロファイルの登録に失敗しました。",
+            notifyUnauthorized: false,
+            ct: ct);
+
+    /// <summary>
+    /// [UpdateSmbCredentialProfileAsync] 既存の SMB 資格情報プロファイルを更新（PUT /api/v1/storage/smb-credentials/{id}）します。
+    /// </summary>
+    /// <param name="profileId">更新対象のプロファイル ID。</param>
+    /// <param name="req">更新リクエスト DTO。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>更新後のプロファイル DTO（失敗時は null）。</returns>
+    public Task<DesktopSmbCredentialProfile?> UpdateSmbCredentialProfileAsync(
+        Guid profileId,
+        DesktopSmbCredentialProfileUpsertRequest req,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopSmbCredentialProfile>(
+            HttpMethod.Put,
+            $"/api/v1/storage/smb-credentials/{profileId:D}",
+            req,
+            fallbackError: "資格情報プロファイルの更新に失敗しました。",
+            notifyUnauthorized: false,
+            ct: ct);
+
+    /// <summary>
+    /// [DeleteSmbCredentialProfileAsync] 指定 ID の SMB 資格情報プロファイルを削除（DELETE /api/v1/storage/smb-credentials/{id}）します。
+    /// </summary>
+    /// <param name="profileId">削除対象のプロファイル ID。</param>
+    /// <param name="ct">キャンセル通知用トークン。</param>
+    /// <returns>削除成功時は true。</returns>
+    public Task<bool> DeleteSmbCredentialProfileAsync(Guid profileId, CancellationToken ct = default) =>
+        SendNoContentAsync(
+            HttpMethod.Delete,
+            $"/api/v1/storage/smb-credentials/{profileId:D}",
             notifyUnauthorized: false,
             ct: ct);
 }

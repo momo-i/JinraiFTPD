@@ -412,7 +412,40 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .fb-row-open-btn { flex-shrink: 0; margin: 0; }
 .fb-kind-badge { flex-shrink: 0; display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700; border: 1px solid transparent; }
 .fb-kind-smb { background: rgba(14, 116, 144, 0.35); border-color: #38bdf8; color: #bae6fd; }
+.fb-kind-vdrive { background: rgba(88, 28, 135, 0.45); border-color: #c084fc; color: #f3e8ff; }
 .fb-kind-net { background: rgba(30, 58, 138, 0.45); border-color: #60a5fa; color: #dbeafe; }
 .fb-kind-drive { background: rgba(51, 65, 85, 0.65); border-color: #64748b; color: #e2e8f0; }
 .fb-kind-dir { background: rgba(6, 78, 59, 0.45); border-color: #10b981; color: #a7f3d0; }
+
+/* SCR-032: SMB 資格情報プロファイル・認証 3 モード・仮想ドライブ */
+.smb-auth-mode-group { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 0; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; background: rgba(2, 6, 23, 0.3); }
+.smb-auth-mode-legend { font-size: 12px; font-weight: 600; color: #cbd5e1; padding: 0 4px; }
+.smb-auth-mode-option { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.smb-auth-subpanel { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+.smb-vdrive-badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; font-weight: 700; background: rgba(88, 28, 135, 0.45); border: 1px solid #c084fc; color: #f3e8ff; }
+.smb-cred-profile-badge { background: rgba(14, 116, 144, 0.35); border: 1px solid #38bdf8; color: #bae6fd; }
+.smb-cred-anon-badge { background: rgba(51, 65, 85, 0.65); border: 1px solid #64748b; color: #cbd5e1; }
+
+/* SCR-041: 証明書ファイル選択モーダル & 参照ボタン */
+.cert-path-input-row { display: flex; align-items: center; gap: 6px; }
+.cert-path-input-row .cert-autoreload-input { flex: 1 1 auto; min-width: 0; }
+.cert-browse-btn { flex-shrink: 0; margin: 0; white-space: nowrap; }
+.cfb-modal-box { width: min(780px, 95vw); max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.cfb-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cfb-title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.cfb-title { margin: 0; color: #38bdf8; }
+.cfb-filter-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(14, 116, 144, 0.3); border: 1px solid #38bdf8; color: #bae6fd; }
+.cfb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cfb-toolbar button { margin: 0; }
+.cfb-current-path { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #e2e8f0; overflow-wrap: anywhere; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: rgba(2, 6, 23, 0.45); }
+.cfb-error-box { padding: 8px 12px; font-size: 12.5px; overflow-wrap: anywhere; }
+.cfb-list { flex: 1 1 auto; min-height: 240px; max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: #0b1220; }
+.cfb-row { cursor: pointer; }
+.cfb-file-meta { font-size: 11.5px; white-space: nowrap; }
+.cfb-kind-file { background: rgba(120, 53, 15, 0.45); border-color: #f59e0b; color: #fde68a; }
+.cfb-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--border); }
+.cfb-selected-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 1 1 240px; font-size: 12.5px; }
+.cfb-selected-path { font-family: ui-monospace, Consolas, monospace; color: #7dd3fc; overflow-wrap: anywhere; }
+.cfb-footer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cfb-footer-actions button { margin: 0; }
 

@@ -24,7 +24,10 @@ public sealed record DesktopSmbShare(
     string? LastError,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    bool IsPlatformSupported = true);
+    bool IsPlatformSupported = true,
+    Guid? CredentialProfileId = null,
+    string? CredentialProfileName = null,
+    string? VirtualDriveLetter = null);
 
 /// <summary>
 /// SMB/UNC ネットワーク共有の新規登録・更新リクエスト用 DTO レコードです。
@@ -37,7 +40,9 @@ public sealed record DesktopSmbShareUpsertRequest(
     bool ClearPassword = false,
     bool Enabled = true,
     bool AutoConnectOnStartup = true,
-    bool ConnectNow = false);
+    bool ConnectNow = false,
+    Guid? CredentialProfileId = null,
+    string? VirtualDriveLetter = null);
 
 /// <summary>
 /// SMB/UNC ネットワーク共有の保存前接続テストリクエスト用 DTO レコードです。
@@ -46,7 +51,8 @@ public sealed record DesktopSmbShareTestRequest(
     string UncPath,
     string? Username = null,
     string? Password = null,
-    Guid? ExistingShareId = null);
+    Guid? ExistingShareId = null,
+    Guid? CredentialProfileId = null);
 
 /// <summary>
 /// SMB/UNC ネットワーク共有の接続・切断・テスト結果応答用 DTO レコードです。
@@ -56,4 +62,27 @@ public sealed record DesktopSmbShareActionResponse(
     string Message,
     int? Win32ErrorCode = null,
     DesktopSmbShare? Share = null);
+
+/// <summary>
+/// SMB/CIFS 共通資格情報プロファイルを表すデスクトップ用 DTO レコードです。
+/// </summary>
+public sealed record DesktopSmbCredentialProfile(
+    Guid Id,
+    string Name,
+    string Username,
+    bool HasPassword,
+    string? Memo,
+    int ReferencedShareCount,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+/// <summary>
+/// SMB/CIFS 共通資格情報プロファイルの新規登録・更新リクエスト用 DTO レコードです。
+/// </summary>
+public sealed record DesktopSmbCredentialProfileUpsertRequest(
+    string Name,
+    string Username,
+    string? Password = null,
+    bool ClearPassword = false,
+    string? Memo = null);
 

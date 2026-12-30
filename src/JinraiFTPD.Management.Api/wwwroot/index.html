@@ -1147,10 +1147,85 @@
           </div>
         </div>
 
+        <div class="card" id="smb-credentials-card">
+          <div class="smb-header-row">
+            <h3 class="smb-card-title">資格情報プロファイル (SMB / CIFS)</h3>
+            <button id="btn-smb-cred-refresh" type="button" class="small">再読み込み</button>
+          </div>
+          <div class="smb-guide-box">
+            同一ファイルサーバー配下の複数共有で SMB / CIFS 資格情報（ユーザー名・パスワード）を共通利用できます。パスワード変更時もプロファイルを 1 箇所更新するだけで、参照しているすべてのネットワーク共有へ反映されます。
+          </div>
+          <div id="smb-cred-readonly-notice" class="smb-readonly-box hidden" role="status">
+            現在のロールでは閲覧専用です。資格情報プロファイルの登録・編集・削除は最高管理者のみ実行できます。
+          </div>
+          <div id="smb-cred-feedback-box" class="smb-feedback-box hidden" role="status"></div>
+          <div id="smb-cred-error-box" class="danger-box smb-error-box hidden" role="alert"></div>
+
+          <div class="smb-form-panel">
+            <h4 id="smb-cred-form-title" class="smb-form-title">資格情報プロファイルの新規登録</h4>
+            <div class="smb-form-grid">
+              <label class="smb-form-field">
+                <span>プロファイル名 *</span>
+                <input id="smb-cred-name" type="text" maxlength="128" class="smb-input" placeholder="例: B-SAMBA" />
+              </label>
+              <label class="smb-form-field">
+                <span>ユーザー名 *</span>
+                <input id="smb-cred-username" type="text" maxlength="256" class="smb-input" autocomplete="off" placeholder="例: DOMAIN\user または user" />
+              </label>
+              <label class="smb-form-field">
+                <span>パスワード</span>
+                <input id="smb-cred-password" type="password" maxlength="512" class="smb-input" autocomplete="new-password" placeholder="認証パスワードを入力" />
+                <span id="smb-cred-password-hint" class="muted smb-field-hint">暗号化保存されます。空パスワード共有の場合は空欄のまま登録できます。</span>
+              </label>
+              <label class="smb-form-field">
+                <span>メモ (任意)</span>
+                <input id="smb-cred-memo" type="text" maxlength="512" class="smb-input" placeholder="例: 本社ファイルサーバー B-SAMBA 共通アカウント" />
+              </label>
+            </div>
+            <div id="smb-cred-clear-password-wrap" class="smb-clear-wrap hidden">
+              <label class="smb-check-label">
+                <input id="smb-cred-clear-password" type="checkbox" />
+                <span>保存済みパスワードを削除する</span>
+              </label>
+            </div>
+            <div class="smb-form-actions">
+              <button id="btn-smb-cred-save" type="button" class="primary">プロファイルを登録</button>
+              <button id="btn-smb-cred-cancel-edit" type="button" class="small hidden">編集キャンセル</button>
+            </div>
+          </div>
+
+          <div id="smb-cred-delete-confirm-box" class="danger-box smb-delete-confirm hidden" role="alert">
+            <p id="smb-cred-delete-confirm-msg" class="smb-delete-confirm-msg"></p>
+            <div class="smb-form-actions">
+              <button id="btn-smb-cred-confirm-delete" type="button" class="danger">削除を実行</button>
+              <button id="btn-smb-cred-cancel-delete" type="button" class="small">キャンセル</button>
+            </div>
+          </div>
+
+          <h4 class="smb-list-title">登録済み資格情報プロファイル一覧</h4>
+          <div class="sticky-table-wrap compact">
+            <table id="smb-credentials-table" class="mobile-card-table smb-credentials-table">
+              <thead>
+                <tr>
+                  <th>プロファイル名</th>
+                  <th>ユーザー名</th>
+                  <th>パスワード</th>
+                  <th>参照共有数</th>
+                  <th>メモ</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="smb-credentials-tbody">
+                <tr><td colspan="6" class="muted">登録されている資格情報プロファイルはありません。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card" id="smb-shares-card">
           <div class="smb-header-row">
             <h2 class="smb-card-title">ネットワーク共有 (SMB / UNC)</h2>
-            <button id="btn-smb-refresh" type="button" class="small">一覧更新</button>
+            <button id="btn-smb-refresh" type="button" class="small">再読み込み</button>
           </div>
           <div class="smb-guide-box">
             Windows サービス (<code>SYSTEM</code> / Session 0) 稼働時は、ログオンユーザーがマウントしたネットワークドライブ (<code>Z:\</code> 等) を参照できません。ここで UNC パス (<code>\\server\share</code>) と資格情報を登録して接続しておくと、VFS マウントおよび TLS 証明書の自動更新ファイル監視の双方からそのまま参照できます。
@@ -1176,20 +1251,81 @@
                 <input id="smb-unc-path" type="text" maxlength="512" class="smb-input smb-mono" placeholder="例: \\192.168.1.10\share" />
               </label>
               <label class="smb-form-field">
-                <span>ユーザー名 (任意)</span>
-                <input id="smb-username" type="text" maxlength="256" class="smb-input" autocomplete="off" placeholder="例: DOMAIN\user または user" />
-              </label>
-              <label class="smb-form-field">
-                <span>パスワード (任意)</span>
-                <input id="smb-password" type="password" maxlength="512" class="smb-input" autocomplete="new-password" placeholder="認証が必要な場合のみ入力" />
-                <span id="smb-password-hint" class="muted smb-field-hint">任意。匿名共有またはマシンアカウントで接続する場合は空欄にしてください。</span>
+                <span>仮想ドライブレター (任意)</span>
+                <select id="smb-virtual-drive-letter" class="smb-input">
+                  <option value="">割り当てなし</option>
+                  <option value="A:">A:</option>
+                  <option value="B:">B:</option>
+                  <option value="C:">C:</option>
+                  <option value="D:">D:</option>
+                  <option value="E:">E:</option>
+                  <option value="F:">F:</option>
+                  <option value="G:">G:</option>
+                  <option value="H:">H:</option>
+                  <option value="I:">I:</option>
+                  <option value="J:">J:</option>
+                  <option value="K:">K:</option>
+                  <option value="L:">L:</option>
+                  <option value="M:">M:</option>
+                  <option value="N:">N:</option>
+                  <option value="O:">O:</option>
+                  <option value="P:">P:</option>
+                  <option value="Q:">Q:</option>
+                  <option value="R:">R:</option>
+                  <option value="S:">S:</option>
+                  <option value="T:">T:</option>
+                  <option value="U:">U:</option>
+                  <option value="V:">V:</option>
+                  <option value="W:">W:</option>
+                  <option value="X:">X:</option>
+                  <option value="Y:">Y:</option>
+                  <option value="Z:">Z:</option>
+                </select>
+                <span class="muted smb-field-hint">OS のネットワークドライブ割り当ては行わず、JinraiFTPD 内部で UNC パスへ透過変換します。VFS や TLS 証明書監視で E:\... のように指定できます。</span>
               </label>
             </div>
-            <div id="smb-clear-password-wrap" class="smb-clear-wrap hidden">
-              <label class="smb-check-label">
-                <input id="smb-clear-password" type="checkbox" />
-                <span>保存済みパスワードを削除する</span>
+            <fieldset class="smb-auth-mode-group">
+              <legend class="smb-auth-mode-legend">認証方式</legend>
+              <label class="smb-auth-mode-option">
+                <input id="smb-auth-mode-profile" type="radio" name="smb-auth-mode" value="profile" />
+                <span>資格情報プロファイルを使用</span>
               </label>
+              <label class="smb-auth-mode-option">
+                <input id="smb-auth-mode-custom" type="radio" name="smb-auth-mode" value="custom" checked />
+                <span>この共有で個別に指定</span>
+              </label>
+              <label class="smb-auth-mode-option">
+                <input id="smb-auth-mode-anonymous" type="radio" name="smb-auth-mode" value="anonymous" />
+                <span>匿名 / マシンアカウント</span>
+              </label>
+            </fieldset>
+            <div id="smb-auth-profile-panel" class="smb-auth-subpanel hidden">
+              <label class="smb-form-field">
+                <span>使用する資格情報プロファイル *</span>
+                <select id="smb-credential-profile-id" class="smb-input">
+                  <option value="">-- 資格情報プロファイルを選択 --</option>
+                </select>
+                <span id="smb-credential-profile-empty-hint" class="muted smb-field-hint hidden">登録済みの資格情報プロファイルがありません。上の「資格情報プロファイル (SMB / CIFS)」から先に登録してください。</span>
+              </label>
+            </div>
+            <div id="smb-auth-custom-panel" class="smb-auth-subpanel">
+              <div class="smb-form-grid">
+                <label class="smb-form-field">
+                  <span>ユーザー名 (任意)</span>
+                  <input id="smb-username" type="text" maxlength="256" class="smb-input" autocomplete="off" placeholder="例: DOMAIN\user または user" />
+                </label>
+                <label class="smb-form-field">
+                  <span>パスワード (任意)</span>
+                  <input id="smb-password" type="password" maxlength="512" class="smb-input" autocomplete="new-password" placeholder="認証が必要な場合のみ入力" />
+                  <span id="smb-password-hint" class="muted smb-field-hint">任意。匿名共有またはマシンアカウントで接続する場合は空欄にしてください。</span>
+                </label>
+              </div>
+              <div id="smb-clear-password-wrap" class="smb-clear-wrap hidden">
+                <label class="smb-check-label">
+                  <input id="smb-clear-password" type="checkbox" />
+                  <span>保存済みパスワードを削除する</span>
+                </label>
+              </div>
             </div>
             <div class="smb-form-checks">
               <label class="smb-check-label">
@@ -1223,12 +1359,13 @@
 
           <h3 class="smb-list-title">登録済みネットワーク共有一覧</h3>
           <div class="sticky-table-wrap compact">
-            <table class="mobile-card-table smb-shares-table">
+            <table id="smb-shares-table" class="mobile-card-table smb-shares-table">
               <thead>
                 <tr>
                   <th>表示名</th>
+                  <th>仮想ドライブ</th>
                   <th>UNC パス</th>
-                  <th>ユーザー名 / 資格情報</th>
+                  <th>認証</th>
                   <th>接続状態</th>
                   <th>最終接続日時 / エラー</th>
                   <th>設定</th>
@@ -1236,7 +1373,7 @@
                 </tr>
               </thead>
               <tbody id="smb-shares-tbody">
-                <tr><td colspan="7" class="muted">登録されているネットワーク共有はありません。</td></tr>
+                <tr><td colspan="8" class="muted">登録されているネットワーク共有はありません。</td></tr>
               </tbody>
             </table>
           </div>
@@ -2799,13 +2936,19 @@
                   <div id="c-auto-reload-fields" class="cert-autoreload-fields hidden">
                     <div class="cert-autoreload-field">
                       <label for="c-source-cert-path">監視する証明書ファイルパス (PEM)</label>
-                      <input id="c-source-cert-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\fullchain.pem または /etc/letsencrypt/live/example.com/fullchain.pem" />
+                      <div class="cert-path-input-row">
+                        <input id="c-source-cert-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\fullchain.pem または E:\certs\fullchain.pem" />
+                        <button id="btn-browse-manual-cert-path" type="button" class="small cert-browse-btn" data-cert-browse-target="c-source-cert-path" data-cert-browse-kind="cert">参照</button>
+                      </div>
                     </div>
                     <div class="cert-autoreload-field">
                       <label for="c-source-key-path">監視する秘密鍵ファイルパス (PEM)</label>
-                      <input id="c-source-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem または /etc/letsencrypt/live/example.com/privkey.pem" />
+                      <div class="cert-path-input-row">
+                        <input id="c-source-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem または E:\certs\privkey.pem" />
+                        <button id="btn-browse-manual-key-path" type="button" class="small cert-browse-btn" data-cert-browse-target="c-source-key-path" data-cert-browse-kind="key">参照</button>
+                      </div>
                     </div>
-                    <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。</div>
+                    <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) または仮想ドライブ表記 (E:\certs\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。</div>
                   </div>
                 </div>
                 <div style="margin-top:8px;">
@@ -4301,17 +4444,58 @@
       <div class="cert-autoreload-fields">
         <div class="cert-autoreload-field">
           <label for="cert-autoreload-edit-cert-path">監視する証明書ファイルパス (PEM)</label>
-          <input id="cert-autoreload-edit-cert-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\fullchain.pem" />
+          <div class="cert-path-input-row">
+            <input id="cert-autoreload-edit-cert-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\fullchain.pem または E:\certs\fullchain.pem" />
+            <button id="btn-browse-ar-cert-path" type="button" class="small cert-browse-btn" data-cert-browse-target="cert-autoreload-edit-cert-path" data-cert-browse-kind="cert">参照</button>
+          </div>
         </div>
         <div class="cert-autoreload-field">
           <label for="cert-autoreload-edit-key-path">監視する秘密鍵ファイルパス (PEM)</label>
-          <input id="cert-autoreload-edit-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem" />
+          <div class="cert-path-input-row">
+            <input id="cert-autoreload-edit-key-path" type="text" class="cert-autoreload-input" placeholder="\\server\share\privkey.pem または E:\certs\privkey.pem" />
+            <button id="btn-browse-ar-key-path" type="button" class="small cert-browse-btn" data-cert-browse-target="cert-autoreload-edit-key-path" data-cert-browse-kind="key">参照</button>
+          </div>
         </div>
       </div>
-      <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。</div>
+      <div class="muted cert-autoreload-unc-note">※ Windows サービス稼働時は Z:\ 等のユーザーマウントドライブを参照できない場合があります。UNC パス (\\server\share\fullchain.pem 等) または仮想ドライブ表記 (E:\certs\fullchain.pem 等) を指定し、サービスアカウントへ読み取り権限を付与してください。認証が必要な Samba / Windows 共有の場合は「ストレージ管理」の「ネットワーク共有 (SMB / UNC)」で事前に資格情報を登録して接続できます。</div>
       <div class="modal-footer">
         <button id="btn-cert-autoreload-cancel" type="button" class="small">キャンセル</button>
         <button id="btn-cert-autoreload-save" type="button" class="primary">設定を保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Certificate File Browser Modal -->
+  <div id="cert-file-browser-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cfb-title">
+    <div class="modal-box cfb-modal-box">
+      <div class="cfb-header">
+        <div class="cfb-title-group">
+          <h3 id="cfb-title" class="cfb-title">サーバー上のファイルを選択</h3>
+          <span id="cfb-filter-badge" class="cfb-filter-badge">表示対象: .pem / .crt / .cer のみ</span>
+        </div>
+        <button id="btn-cfb-close" type="button" class="small">閉じる</button>
+      </div>
+      <div class="cfb-toolbar">
+        <button id="btn-cfb-up" type="button" class="small">上の階層へ</button>
+        <button id="btn-cfb-refresh" type="button" class="small">再読み込み</button>
+        <div id="cfb-current-path" class="cfb-current-path">サーバーのドライブ一覧</div>
+      </div>
+      <div class="fb-direct-path-row">
+        <input id="cfb-direct-path-input" type="text" class="fb-direct-path-input" placeholder="例: E:\certs または \\server\share\certs" />
+        <button id="btn-cfb-go-path" type="button" class="small fb-btn-go-path">移動</button>
+      </div>
+      <div class="muted fb-unc-hint">※ 仮想ドライブ割り当て済みの共有は E:\... 形式で選択・直接入力できます。対象拡張子に合致するファイルのみ一覧へ表示されます。</div>
+      <div id="cfb-error-box" class="danger-box cfb-error-box hidden" role="alert"></div>
+      <div id="cfb-list" class="cfb-list"></div>
+      <div class="cfb-footer">
+        <div class="cfb-selected-wrap">
+          <span class="muted">選択中:</span>
+          <span id="cfb-selected-path" class="cfb-selected-path">(未選択)</span>
+        </div>
+        <div class="cfb-footer-actions">
+          <button id="btn-cfb-cancel" type="button" class="small">キャンセル</button>
+          <button id="btn-cfb-select" type="button" class="primary" disabled>このファイルを選択</button>
+        </div>
       </div>
     </div>
   </div>
@@ -4323,5 +4507,7 @@
   <script defer src="/js/holiday-calendar.js"></script>
   <script defer src="/js/certificates-auto-reload.js"></script>
   <script defer src="/js/smb-shares.js"></script>
+  <script defer src="/js/smb-credentials.js"></script>
+  <script defer src="/js/certificates-file-browser.js"></script>
 </body>
 </html>

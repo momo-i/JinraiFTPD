@@ -5315,6 +5315,316 @@ public sealed class DesktopViewModelTests
         vm.VfsPhysicalPathsText.Should().Be(@"\\192.168.1.10\share\sub");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_SMB_CRED_001_CredentialProfileCrudBlankPasswordReferencedDeleteAndRbac]
+    /// Desktop ViewModel の SMB 資格情報プロファイル CRUD、編集時パスワード空欄維持、
+    /// インライン確認削除、409 参照中削除拒否メッセージ表示、および非最高管理者の閲覧専用制御を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SMB_CRED_001_CredentialProfileCrudBlankPasswordReferencedDeleteAndRbac()
+    {
+        var profileId = Guid.NewGuid();
+        string? capturedPostBody = null;
+        string? capturedPutBody = null;
+        bool rejectDeleteWith409 = true;
+        bool deleteSucceeded = false;
+
+        var profile = new DesktopSmbCredentialProfile(
+            Id: profileId,
+            Name: "B-SAMBA",
+            Username: @"WORKGROUP\smbuser",
+            HasPassword: true,
+            Memo: "本社ファイルサーバー",
+            ReferencedShareCount: 1,
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            UpdatedAtUtc: DateTimeOffset.UtcNow);
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/storage/smb-credentials" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { profile });
+            }
+
+            if (path == "/api/v1/storage/smb-shares" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, Array.Empty<DesktopSmbShare>());
+            }
+
+            if (path == "/api/v1/storage/smb-credentials" && req.Method == HttpMethod.Post)
+            {
+                capturedPostBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.Created, profile);
+            }
+
+            if (path == $"/api/v1/storage/smb-credentials/{profileId:D}" && req.Method == HttpMethod.Put)
+            {
+                capturedPutBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, profile);
+            }
+
+            if (path == $"/api/v1/storage/smb-credentials/{profileId:D}" && req.Method == HttpMethod.Delete)
+            {
+                if (rejectDeleteWith409)
+                {
+                    return JsonResponse(HttpStatusCode.Conflict, new { error = "ネットワーク共有「DATA共有」から参照されているため削除できません。" });
+                }
+
+                deleteSucceeded = true;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+
+        // 1) Operator は閲覧専用
+        vm.ApplyAuthenticatedSession("op", "Operator");
+        vm.CanEditSmbCredentials.Should().BeFalse();
+        vm.ShowSmbCredentialsReadOnlyNotice.Should().BeTrue();
+
+        // 2) SuperAdmin 切替 & 一覧読込
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+        vm.CanEditSmbCredentials.Should().BeTrue();
+        vm.ShowSmbCredentialsReadOnlyNotice.Should().BeFalse();
+        await vm.LoadSmbCredentialProfilesCommand.ExecuteAsync(null);
+        vm.SmbCredentialProfileRows.Should().ContainSingle();
+        vm.SmbCredentialProfileRows[0].PasswordBadgeText.Should().Be("登録済み");
+        vm.SmbCredentialProfileRows[0].ReferencedCountDisplay.Should().Be("1 件");
+        vm.SmbCredentialProfileOptions.Should().HaveCount(2);
+
+        // 3) 新規登録
+        vm.SmbCredNameInput = "B-SAMBA";
+        vm.SmbCredUsernameInput = @"WORKGROUP\smbuser";
+        vm.SmbCredPasswordInput = "p@ssword!";
+        vm.SmbCredMemoInput = "本社ファイルサーバー";
+        await vm.SaveSmbCredentialProfileCommand.ExecuteAsync(null);
+        capturedPostBody.Should().Contain("B-SAMBA").And.Contain("p@ssword!");
+
+        // 4) 編集時パスワード空欄維持
+        vm.EditSmbCredentialProfileRowCommand.Execute(vm.SmbCredentialProfileRows[0]);
+        vm.IsSmbCredEditingMode.Should().BeTrue();
+        vm.SmbCredPasswordInput.Should().BeEmpty();
+        vm.SmbCredMemoInput = "更新後メモ";
+        await vm.SaveSmbCredentialProfileCommand.ExecuteAsync(null);
+        capturedPutBody.Should().Contain("\"password\":null").And.Contain("\"clearPassword\":false");
+
+        // 5) 参照中 409 エラー表示
+        vm.RequestDeleteSmbCredentialProfileRowCommand.Execute(vm.SmbCredentialProfileRows[0]);
+        vm.HasPendingDeleteSmbCred.Should().BeTrue();
+        await vm.ConfirmDeleteSmbCredentialProfileRowCommand.ExecuteAsync(null);
+        vm.HasSmbCredError.Should().BeTrue();
+        vm.SmbCredErrorMessage.Should().Contain("DATA共有");
+
+        // 6) 参照解除後に削除成功
+        rejectDeleteWith409 = false;
+        vm.RequestDeleteSmbCredentialProfileRowCommand.Execute(vm.SmbCredentialProfileRows[0]);
+        await vm.ConfirmDeleteSmbCredentialProfileRowCommand.ExecuteAsync(null);
+        deleteSucceeded.Should().BeTrue();
+        vm.HasPendingDeleteSmbCred.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_SMB_SHARE_002_ThreeModeAuthVirtualDriveLetterAndProfileConnectionTest]
+    /// ネットワーク共有の 3 モード認証切替、仮想ドライブレター（E:）保存・編集復元、
+    /// および資格情報プロファイル指定での接続テストを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_SMB_SHARE_002_ThreeModeAuthVirtualDriveLetterAndProfileConnectionTest()
+    {
+        var profileId = Guid.NewGuid();
+        var shareId = Guid.NewGuid();
+        string? capturedTestBody = null;
+        string? capturedPostBody = null;
+
+        var profile = new DesktopSmbCredentialProfile(
+            profileId, "B-SAMBA", @"WORKGROUP\smbuser", true, null, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var share = new DesktopSmbShare(
+            Id: shareId,
+            DisplayName: "DATA共有",
+            UncPath: @"\\b-samba\data",
+            Username: null,
+            HasPassword: false,
+            Enabled: true,
+            AutoConnectOnStartup: true,
+            IsConnected: true,
+            LastConnectedAt: DateTimeOffset.UtcNow,
+            LastError: null,
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            UpdatedAtUtc: DateTimeOffset.UtcNow,
+            IsPlatformSupported: true,
+            CredentialProfileId: profileId,
+            CredentialProfileName: "B-SAMBA",
+            VirtualDriveLetter: "E:");
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/storage/smb-credentials" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { profile });
+            }
+
+            if (path == "/api/v1/storage/smb-shares" && req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { share });
+            }
+
+            if (path == "/api/v1/storage/smb-shares/test" && req.Method == HttpMethod.Post)
+            {
+                capturedTestBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.OK, new DesktopSmbShareActionResponse(true, "接続テストに成功しました。", null, null));
+            }
+
+            if (path == "/api/v1/storage/smb-shares" && req.Method == HttpMethod.Post)
+            {
+                capturedPostBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(HttpStatusCode.Created, share);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+
+        await vm.LoadSmbCredentialProfilesCommand.ExecuteAsync(null);
+        await vm.LoadSmbSharesCommand.ExecuteAsync(null);
+        vm.SmbShareRows.Should().ContainSingle();
+        vm.SmbShareRows[0].VirtualDriveDisplay.Should().Be("E:");
+        vm.SmbShareRows[0].AuthSummaryDisplay.Should().Contain("B-SAMBA");
+
+        // プロファイル選択 & 仮想ドライブ E: で接続テスト & 登録
+        vm.IsSmbAuthModeProfile = true;
+        vm.SelectedSmbCredentialProfileOption = vm.SmbCredentialProfileOptions.First(x => x.Id == profileId);
+        vm.SelectedSmbVirtualDriveLetter = "E:";
+        vm.SmbDisplayNameInput = "DATA共有";
+        vm.SmbUncPathInput = @"\\b-samba\data";
+
+        await vm.TestSmbShareConnectionCommand.ExecuteAsync(null);
+        capturedTestBody.Should().Contain(profileId.ToString("D"));
+
+        await vm.SaveSmbShareCommand.ExecuteAsync(null);
+        capturedPostBody.Should().Contain(profileId.ToString("D")).And.Contain("\"virtualDriveLetter\":\"E:\"");
+
+        // 既存プロファイル共有の編集復元
+        vm.EditSmbShareRowCommand.Execute(vm.SmbShareRows[0]);
+        vm.IsSmbAuthModeProfile.Should().BeTrue();
+        vm.SelectedSmbVirtualDriveLetter.Should().Be("E:");
+        vm.SelectedSmbCredentialProfileOption!.Id.Should().Be(profileId);
+    }
+
+    /// <summary>
+    /// [UT_DESKTOP_CERT_FILE_BROWSER_001_BrowseCertAndKeyPreserveVirtualDriveCancelAndError]
+    /// TLS 証明書用サーバーファイル選択モーダルが <c>kind=cert</c>/<c>kind=key</c> を正しく送り、
+    /// 仮想ドライブ表記（<c>E:\certs\fullchain.pem</c>）を保持反映すること、キャンセル時に既存値を維持すること、
+    /// および 403 等のエラー時にモーダル内エラー表示を行うことを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_CERT_FILE_BROWSER_001_BrowseCertAndKeyPreserveVirtualDriveCancelAndError()
+    {
+        var requestedUrls = new List<string>();
+        bool returnForbidden = false;
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/v1/certificates/browse-files" && req.Method == HttpMethod.Get)
+            {
+                requestedUrls.Add(req.RequestUri.Query);
+                if (returnForbidden)
+                {
+                    return JsonResponse(HttpStatusCode.Forbidden, new { error = "最高管理者権限が必要です。" });
+                }
+
+                var query = System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query);
+                string? p = query["path"];
+                string kind = query["kind"] ?? "cert";
+                if (string.IsNullOrEmpty(p))
+                {
+                    return JsonResponse(HttpStatusCode.OK, new DesktopCertificateFileBrowseResponse(
+                        CurrentPath: null,
+                        ParentPath: null,
+                        FilterKind: kind,
+                        AllowedExtensions: kind == "key" ? [".key", ".pem"] : [".pem", ".crt", ".cer"],
+                        Entries:
+                        [
+                            new DesktopCertificateFileBrowseEntry("E:\\", @"E:\", "NetworkShare", @"E:\ (\\b-samba\certs) [接続済み]", null, null),
+                        ]));
+                }
+
+                if (string.Equals(p, @"E:\", StringComparison.OrdinalIgnoreCase))
+                {
+                    return JsonResponse(HttpStatusCode.OK, new DesktopCertificateFileBrowseResponse(
+                        CurrentPath: @"E:\",
+                        ParentPath: null,
+                        FilterKind: kind,
+                        AllowedExtensions: kind == "key" ? [".key", ".pem"] : [".pem", ".crt", ".cer"],
+                        Entries:
+                        [
+                            new DesktopCertificateFileBrowseEntry("certs", @"E:\certs", "Directory", "certs", null, null),
+                        ]));
+                }
+
+                string fileName = kind == "key" ? "privkey.pem" : "fullchain.pem";
+                return JsonResponse(HttpStatusCode.OK, new DesktopCertificateFileBrowseResponse(
+                    CurrentPath: p,
+                    ParentPath: @"E:\",
+                    FilterKind: kind,
+                    AllowedExtensions: kind == "key" ? [".key", ".pem"] : [".pem", ".crt", ".cer"],
+                    Entries:
+                    [
+                        new DesktopCertificateFileBrowseEntry(fileName, $@"{p}\{fileName}", "File", fileName, 2048, DateTimeOffset.UtcNow),
+                    ]));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http));
+        vm.ApplyAuthenticatedSession("super", "SuperAdmin");
+
+        // 1) ManualCert: kind=cert で仮想ドライブ -> certs -> fullchain.pem 選択
+        await vm.OpenCertFileBrowserCommand.ExecuteAsync("ManualCert");
+        vm.IsCertFileBrowserOpen.Should().BeTrue();
+        vm.CertFileBrowserKind.Should().Be("cert");
+        vm.CertFileBrowserEntries.Should().ContainSingle();
+        vm.CertFileBrowserEntries[0].IconText.Should().Be("[仮想]");
+
+        await vm.OpenCertFileBrowserEntryCommand.ExecuteAsync(vm.CertFileBrowserEntries[0]);
+        vm.CertFileBrowserCurrentPath.Should().Be(@"E:\");
+
+        await vm.OpenCertFileBrowserEntryCommand.ExecuteAsync(vm.CertFileBrowserEntries[0]);
+        vm.CertFileBrowserCurrentPath.Should().Be(@"E:\certs");
+        vm.CertFileBrowserEntries.Should().ContainSingle();
+        vm.CertFileBrowserEntries[0].IsFile.Should().BeTrue();
+
+        vm.CertFileBrowserSelectedEntry = vm.CertFileBrowserEntries[0];
+        vm.CanConfirmCertFileBrowser.Should().BeTrue();
+        vm.ConfirmCertFileBrowserCommand.Execute(null);
+        vm.IsCertFileBrowserOpen.Should().BeFalse();
+        vm.ManualCertSourceCertPath.Should().Be(@"E:\certs\fullchain.pem");
+
+        // 2) AutoReloadKey: kind=key 要求＆キャンセル時に既存値維持
+        vm.AutoReloadEditKeyPath = @"E:\existing\privkey.pem";
+        await vm.OpenCertFileBrowserCommand.ExecuteAsync("AutoReloadKey");
+        vm.CertFileBrowserKind.Should().Be("key");
+        requestedUrls.Should().Contain(q => q.Contains("kind=key", StringComparison.Ordinal));
+        vm.CancelCertFileBrowserCommand.Execute(null);
+        vm.IsCertFileBrowserOpen.Should().BeFalse();
+        vm.AutoReloadEditKeyPath.Should().Be(@"E:\existing\privkey.pem");
+
+        // 3) 403 エラー時にモーダル内エラー表示
+        returnForbidden = true;
+        await vm.OpenCertFileBrowserCommand.ExecuteAsync("ManualKey");
+        vm.HasCertFileBrowserError.Should().BeTrue();
+        vm.CertFileBrowserErrorMessage.Should().Contain("最高管理者権限");
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

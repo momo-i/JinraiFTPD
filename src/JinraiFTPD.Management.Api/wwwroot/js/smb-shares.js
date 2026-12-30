@@ -12,6 +12,76 @@ let pendingDeleteSmbShare = null;
 let smbSharesBusy = false;
 let smbPlatformSupported = true;
 let smbEditingHasPassword = false;
+let smbCredentialProfileOptions = [];
+
+/**
+ * [getSelectedSmbAuthMode] 現在選択中の認証方式（'profile' | 'custom' | 'anonymous'）を返します。
+ * @returns {string} 選択中の認証方式文字列
+ */
+function getSelectedSmbAuthMode() {
+  const checked = document.querySelector('input[name="smb-auth-mode"]:checked');
+  const val = checked ? String(checked.value || '') : 'custom';
+  return (val === 'profile' || val === 'anonymous') ? val : 'custom';
+}
+
+/**
+ * [setSelectedSmbAuthMode] 指定された認証方式ラジオボタンを選択し、入力パネル表示を切り替えます。
+ * @param {string} mode - 'profile' | 'custom' | 'anonymous'
+ * @returns {void} なし
+ */
+function setSelectedSmbAuthMode(mode) {
+  const targetMode = (mode === 'profile' || mode === 'anonymous') ? mode : 'custom';
+  const radioId = targetMode === 'profile'
+    ? 'smb-auth-mode-profile'
+    : (targetMode === 'anonymous' ? 'smb-auth-mode-anonymous' : 'smb-auth-mode-custom');
+  const radio = document.getElementById(radioId);
+  if (radio) radio.checked = true;
+  updateSmbAuthModeUi();
+}
+
+/**
+ * [updateSmbAuthModeUi] 選択中の認証方式に応じてプロファイル選択欄・個別指定欄の表示を切り替えます。
+ * @returns {void} なし
+ */
+function updateSmbAuthModeUi() {
+  const mode = getSelectedSmbAuthMode();
+  document.getElementById('smb-auth-profile-panel')?.classList.toggle('hidden', mode !== 'profile');
+  document.getElementById('smb-auth-custom-panel')?.classList.toggle('hidden', mode !== 'custom');
+  const emptyHint = document.getElementById('smb-credential-profile-empty-hint');
+  if (emptyHint) {
+    emptyHint.classList.toggle('hidden', mode !== 'profile' || smbCredentialProfileOptions.length > 0);
+  }
+}
+
+/**
+ * [refreshSmbCredentialProfileOptions] 共有フォームの資格情報プロファイル選択肢を再構築します。
+ * @param {Array<object>} profiles - SmbCredentialProfileDto 配列
+ * @returns {void} なし
+ */
+function refreshSmbCredentialProfileOptions(profiles) {
+  smbCredentialProfileOptions = Array.isArray(profiles) ? profiles : [];
+  const sel = document.getElementById('smb-credential-profile-id');
+  if (!sel) return;
+  const prevValue = sel.value || '';
+  sel.replaceChildren();
+
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = '-- 資格情報プロファイルを選択 --';
+  sel.appendChild(placeholder);
+
+  for (const p of smbCredentialProfileOptions) {
+    const opt = document.createElement('option');
+    opt.value = p.id || '';
+    opt.textContent = p.username ? `${p.name} (${p.username})` : (p.name || p.id || '');
+    sel.appendChild(opt);
+  }
+
+  if (prevValue && smbCredentialProfileOptions.some(p => p.id === prevValue)) {
+    sel.value = prevValue;
+  }
+  updateSmbAuthModeUi();
+}
 
 /**
  * [smbCreateEl] タグ名・クラス名・textContent から XSS 安全な DOM 要素を生成します。
@@ -104,6 +174,11 @@ function applySmbRbacState() {
   const disableIds = [
     'smb-display-name',
     'smb-unc-path',
+    'smb-virtual-drive-letter',
+    'smb-auth-mode-profile',
+    'smb-auth-mode-custom',
+    'smb-auth-mode-anonymous',
+    'smb-credential-profile-id',
     'smb-username',
     'smb-clear-password',
     'smb-enabled',
@@ -145,6 +220,8 @@ function resetSmbShareForm() {
 
   setVal('smb-display-name', '');
   setVal('smb-unc-path', '');
+  setVal('smb-virtual-drive-letter', '');
+  setVal('smb-credential-profile-id', '');
   setVal('smb-username', '');
   setVal('smb-password', '');
   setChk('smb-clear-password', false);
@@ -152,6 +229,7 @@ function resetSmbShareForm() {
   setChk('smb-auto-connect', true);
   setChk('smb-connect-now', true);
 
+  setSelectedSmbAuthMode(smbCredentialProfileOptions.length > 0 ? 'profile' : 'custom');
   document.getElementById('smb-clear-password-wrap')?.classList.add('hidden');
   const pwHint = document.getElementById('smb-password-hint');
   if (pwHint) pwHint.textContent = '任意。匿名共有またはマシンアカウントで接続する場合は空欄にしてください。';
@@ -182,12 +260,22 @@ function editSmbShare(shareId) {
 
   setVal('smb-display-name', item.displayName);
   setVal('smb-unc-path', item.uncPath);
+  setVal('smb-virtual-drive-letter', item.virtualDriveLetter || '');
+  setVal('smb-credential-profile-id', item.credentialProfileId || '');
   setVal('smb-username', item.username || '');
   setVal('smb-password', '');
   setChk('smb-clear-password', false);
   setChk('smb-enabled', item.enabled);
   setChk('smb-auto-connect', item.autoConnectOnStartup);
   setChk('smb-connect-now', false);
+
+  if (item.credentialProfileId) {
+    setSelectedSmbAuthMode('profile');
+  } else if (item.username || item.hasPassword) {
+    setSelectedSmbAuthMode('custom');
+  } else {
+    setSelectedSmbAuthMode('anonymous');
+  }
 
   document.getElementById('smb-clear-password-wrap')?.classList.toggle('hidden', !item.hasPassword);
   const pwHint = document.getElementById('smb-password-hint');
@@ -214,7 +302,7 @@ function renderSmbSharesTable() {
   if (!Array.isArray(cachedSmbShares) || cachedSmbShares.length === 0) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 7;
+    td.colSpan = 8;
     td.className = 'muted';
     td.textContent = '登録されているネットワーク共有はありません。';
     tr.appendChild(td);
@@ -231,21 +319,37 @@ function renderSmbSharesTable() {
     tdName.appendChild(smbCreateEl('strong', 'smb-cell-wrap', s.displayName || '-'));
     tr.appendChild(tdName);
 
+    const tdVdrive = smbCreateEl('td', '', '');
+    tdVdrive.dataset.label = '仮想ドライブ';
+    if (s.virtualDriveLetter) {
+      tdVdrive.appendChild(smbCreateEl('span', 'smb-vdrive-badge', s.virtualDriveLetter));
+    } else {
+      tdVdrive.appendChild(smbCreateEl('span', 'muted', '-'));
+    }
+    tr.appendChild(tdVdrive);
+
     const tdUnc = smbCreateEl('td', '', '');
     tdUnc.dataset.label = 'UNC パス';
     tdUnc.appendChild(smbCreateEl('code', 'smb-unc-code', s.uncPath || '-'));
     tr.appendChild(tdUnc);
 
     const tdCred = smbCreateEl('td', '', '');
-    tdCred.dataset.label = 'ユーザー名 / 資格情報';
-    const userText = s.username ? s.username : '(未指定)';
-    tdCred.appendChild(smbCreateEl('div', 'smb-cell-wrap', userText));
-    const pwBadge = smbCreateEl(
-      'span',
-      s.hasPassword ? 'smb-cred-badge smb-cred-set' : 'smb-cred-badge smb-cred-none',
-      s.hasPassword ? 'パスワード登録済み' : 'パスワード未登録'
-    );
-    tdCred.appendChild(pwBadge);
+    tdCred.dataset.label = '認証';
+    if (s.credentialProfileId) {
+      const profName = s.credentialProfileName || '(プロファイル)';
+      tdCred.appendChild(smbCreateEl('span', 'smb-cred-badge smb-cred-profile-badge', `プロファイル: ${profName}`));
+    } else if (s.username || s.hasPassword) {
+      const userText = s.username ? `個別指定: ${s.username}` : '個別指定: (ユーザー名なし)';
+      tdCred.appendChild(smbCreateEl('div', 'smb-cell-wrap', userText));
+      const pwBadge = smbCreateEl(
+        'span',
+        s.hasPassword ? 'smb-cred-badge smb-cred-set' : 'smb-cred-badge smb-cred-none',
+        s.hasPassword ? 'パスワード登録済み' : 'パスワード未登録'
+      );
+      tdCred.appendChild(pwBadge);
+    } else {
+      tdCred.appendChild(smbCreateEl('span', 'smb-cred-badge smb-cred-anon-badge', '匿名 / マシンアカウント'));
+    }
     tr.appendChild(tdCred);
 
     const tdStatus = smbCreateEl('td', '', '');
@@ -345,30 +449,62 @@ async function loadSmbShares() {
 
 /**
  * [collectSmbShareFormPayload] フォーム入力値から SMB 共有保存 API 用ペイロードを生成します。
- * @returns {{ displayName: string, uncPath: string, username: string|null, password: string|null, clearPassword: boolean, enabled: boolean, autoConnectOnStartup: boolean, connectNow: boolean }} リクエストペイロード
+ * @returns {object} リクエストペイロード
  * @note 先頭のバックスラッシュ '\\' を保持するため trim() のみ実行します。
  */
 function collectSmbShareFormPayload() {
   const displayName = (document.getElementById('smb-display-name')?.value || '').trim();
   const uncPath = (document.getElementById('smb-unc-path')?.value || '').trim();
-  const usernameRaw = (document.getElementById('smb-username')?.value || '').trim();
-  const passwordRaw = document.getElementById('smb-password')?.value || '';
-  const clearPassword = Boolean(editingSmbShareId && document.getElementById('smb-clear-password')?.checked);
+  const virtualDriveLetter = (document.getElementById('smb-virtual-drive-letter')?.value || '').trim() || null;
+  const authMode = getSelectedSmbAuthMode();
   const enabled = Boolean(document.getElementById('smb-enabled')?.checked);
   const autoConnectOnStartup = Boolean(document.getElementById('smb-auto-connect')?.checked);
   const connectNow = Boolean(document.getElementById('smb-connect-now')?.checked);
 
-  let passwordPayload = null;
-  if (!clearPassword && passwordRaw.length > 0) {
-    passwordPayload = passwordRaw;
+  if (authMode === 'profile') {
+    const profileId = (document.getElementById('smb-credential-profile-id')?.value || '').trim();
+    return {
+      displayName,
+      uncPath,
+      credentialProfileId: profileId || null,
+      username: null,
+      password: null,
+      clearPassword: false,
+      virtualDriveLetter,
+      enabled,
+      autoConnectOnStartup,
+      connectNow,
+    };
   }
+
+  if (authMode === 'anonymous') {
+    return {
+      displayName,
+      uncPath,
+      credentialProfileId: null,
+      username: null,
+      password: null,
+      clearPassword: Boolean(editingSmbShareId && smbEditingHasPassword),
+      virtualDriveLetter,
+      enabled,
+      autoConnectOnStartup,
+      connectNow,
+    };
+  }
+
+  const usernameRaw = (document.getElementById('smb-username')?.value || '').trim();
+  const passwordRaw = document.getElementById('smb-password')?.value || '';
+  const clearPassword = Boolean(editingSmbShareId && document.getElementById('smb-clear-password')?.checked);
+  const passwordPayload = (!clearPassword && passwordRaw.length > 0) ? passwordRaw : null;
 
   return {
     displayName,
     uncPath,
+    credentialProfileId: null,
     username: usernameRaw || null,
     password: passwordPayload,
     clearPassword,
+    virtualDriveLetter,
     enabled,
     autoConnectOnStartup,
     connectNow,
@@ -382,12 +518,33 @@ function collectSmbShareFormPayload() {
 async function testSmbShareConnection() {
   if (smbSharesBusy || currentRole !== 'SuperAdmin') return;
   const uncPath = (document.getElementById('smb-unc-path')?.value || '').trim();
-  const usernameRaw = (document.getElementById('smb-username')?.value || '').trim();
-  const passwordRaw = document.getElementById('smb-password')?.value || '';
+  const authMode = getSelectedSmbAuthMode();
 
   if (!uncPath) {
     showSmbTestResult(false, 'UNC パスを入力してから接続テストを実行してください。', null);
     return;
+  }
+
+  const body = {
+    uncPath,
+    credentialProfileId: null,
+    username: null,
+    password: null,
+    existingShareId: editingSmbShareId || null,
+  };
+
+  if (authMode === 'profile') {
+    const profileId = (document.getElementById('smb-credential-profile-id')?.value || '').trim();
+    if (!profileId) {
+      showSmbTestResult(false, '使用する資格情報プロファイルを選択してください。', null);
+      return;
+    }
+    body.credentialProfileId = profileId;
+  } else if (authMode === 'custom') {
+    const usernameRaw = (document.getElementById('smb-username')?.value || '').trim();
+    const passwordRaw = document.getElementById('smb-password')?.value || '';
+    body.username = usernameRaw || null;
+    body.password = passwordRaw.length > 0 ? passwordRaw : null;
   }
 
   smbSharesBusy = true;
@@ -395,12 +552,7 @@ async function testSmbShareConnection() {
   showSmbError([]);
   showSmbTestResult(null);
   try {
-    const r = await api('/api/v1/storage/smb-shares/test', 'POST', {
-      uncPath,
-      username: usernameRaw || null,
-      password: passwordRaw.length > 0 ? passwordRaw : null,
-      existingShareId: editingSmbShareId || null,
-    });
+    const r = await api('/api/v1/storage/smb-shares/test', 'POST', body);
     if (!r.ok) {
       showSmbTestResult(false, extractApiError(r) || '接続テストに失敗しました。', null);
       return;
@@ -420,10 +572,14 @@ async function testSmbShareConnection() {
  */
 async function saveSmbShare() {
   if (smbSharesBusy || currentRole !== 'SuperAdmin') return;
+  const authMode = getSelectedSmbAuthMode();
   const payload = collectSmbShareFormPayload();
   const clientErrors = [];
   if (!payload.displayName) clientErrors.push('表示名を入力してください。');
   if (!payload.uncPath) clientErrors.push('UNC パスを入力してください。');
+  if (authMode === 'profile' && !payload.credentialProfileId) {
+    clientErrors.push('使用する資格情報プロファイルを選択してください。');
+  }
   if (clientErrors.length > 0) {
     showSmbFeedback('');
     showSmbError(clientErrors);
@@ -451,6 +607,9 @@ async function saveSmbShare() {
     showSmbFeedback(`${isEdit ? 'ネットワーク共有を更新しました。' : 'ネットワーク共有を登録しました。'}${statusNote}`);
     resetSmbShareForm();
     await loadSmbShares();
+    if (typeof loadSmbCredentialProfiles === 'function') {
+      await loadSmbCredentialProfiles();
+    }
   } finally {
     smbSharesBusy = false;
     applySmbRbacState();
@@ -569,6 +728,9 @@ async function confirmDeleteSmbShare() {
     if (editingSmbShareId === target.id) resetSmbShareForm();
     showSmbFeedback(`ネットワーク共有「${target.displayName}」を削除しました。`);
     await loadSmbShares();
+    if (typeof loadSmbCredentialProfiles === 'function') {
+      await loadSmbCredentialProfiles();
+    }
   } finally {
     smbSharesBusy = false;
     applySmbRbacState();
@@ -594,6 +756,9 @@ function bindSmbSharesUi() {
   bind('btn-smb-cancel-edit', 'click', () => resetSmbShareForm());
   bind('btn-smb-confirm-delete', 'click', () => void confirmDeleteSmbShare());
   bind('btn-smb-cancel-delete', 'click', () => cancelDeleteSmbShare());
+  bind('smb-auth-mode-profile', 'change', updateSmbAuthModeUi);
+  bind('smb-auth-mode-custom', 'change', updateSmbAuthModeUi);
+  bind('smb-auth-mode-anonymous', 'change', updateSmbAuthModeUi);
   bind('smb-clear-password', 'change', () => {
     const chk = document.getElementById('smb-clear-password');
     const pwEl = document.getElementById('smb-password');
@@ -601,6 +766,7 @@ function bindSmbSharesUi() {
     applySmbRbacState();
   });
 
+  updateSmbAuthModeUi();
   applySmbRbacState();
 }
 

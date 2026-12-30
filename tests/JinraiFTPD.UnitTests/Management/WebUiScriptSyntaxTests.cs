@@ -496,7 +496,9 @@ public sealed class WebUiScriptSyntaxTests
                 "js/log-viewer.js",
                 "js/holiday-calendar.js",
                 "js/certificates-auto-reload.js",
-                "js/smb-shares.js");
+                "js/smb-shares.js",
+                "js/smb-credentials.js",
+                "js/certificates-file-browser.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })
         {
@@ -3099,6 +3101,117 @@ public sealed class WebUiScriptSyntaxTests
             "IsSmbPasswordInputEnabled",
         ];
         foreach (string token in requiredAxamlTokens)
+        {
+            axaml.Should().Contain(token);
+        }
+
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_SMB_CRED_AND_CERT_BROWSER_001_UiSafetySyntaxAndAxamlBindings]
+    /// SMB 資格情報プロファイル UI・3 モード認証・仮想ドライブレター選択・証明書用サーバーファイル選択モーダル UI の
+    /// JS 構文、XSS 安全規約（<c>.innerHTML</c>/<c>window.confirm</c>/インライン <c>style=</c>/<c>onclick=</c> ゼロ）、
+    /// 必須 DOM ID、および Desktop AXAML バインディング整合性を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_SMB_CRED_AND_CERT_BROWSER_001_UiSafetySyntaxAndAxamlBindings()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string credJs = File.ReadAllText(Path.Combine(webRoot, "js", "smb-credentials.js"), Encoding.UTF8);
+        string smbJs = File.ReadAllText(Path.Combine(webRoot, "js", "smb-shares.js"), Encoding.UTF8);
+        string cfbJs = File.ReadAllText(Path.Combine(webRoot, "js", "certificates-file-browser.js"), Encoding.UTF8);
+        string vfsJs = File.ReadAllText(Path.Combine(webRoot, "js", "vfs.js"), Encoding.UTF8);
+
+        foreach ((string name, string content) in new[]
+        {
+            ("js/smb-credentials.js", credJs),
+            ("js/smb-shares.js", smbJs),
+            ("js/certificates-file-browser.js", cfbJs),
+        })
+        {
+            ValidateJavaScript(content, 1).Should().BeEmpty($"{name} に JS 構文エラーが存在してはいけません");
+            if (TryRunNodeSyntaxCheck(content, out string? nodeErr))
+            {
+                nodeErr.Should().BeNullOrWhiteSpace($"{name} の node --check で構文エラーが検出されてはいけません: {nodeErr}");
+            }
+
+            content.Should().NotContain(".innerHTML", $"{name} は XSS 防止のため .innerHTML を使用してはいけません");
+            content.Should().NotContain("window.confirm", $"{name} は window.confirm を使用してはいけません");
+            content.Should().Contain("document.createElement");
+            content.Should().Contain("textContent");
+            content.Should().Contain("addEventListener");
+        }
+
+        // 資格情報プロファイルカード・共有カード・ファイル選択モーダルにインライン style / onclick がないこと
+        int credStart = indexHtml.IndexOf("id=\"smb-credentials-card\"", StringComparison.Ordinal);
+        credStart.Should().BeGreaterThan(0);
+        int credEnd = indexHtml.IndexOf("id=\"smb-shares-card\"", credStart, StringComparison.Ordinal);
+        credEnd.Should().BeGreaterThan(credStart);
+        Regex.IsMatch(indexHtml[credStart..credEnd], @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("smb-credentials-card にインライン onclick / style を含めてはいけません");
+
+        int cfbStart = indexHtml.IndexOf("id=\"cert-file-browser-modal\"", StringComparison.Ordinal);
+        cfbStart.Should().BeGreaterThan(0);
+        int cfbEnd = indexHtml.IndexOf("<script", cfbStart, StringComparison.Ordinal);
+        cfbEnd.Should().BeGreaterThan(cfbStart);
+        Regex.IsMatch(indexHtml[cfbStart..cfbEnd], @"\b(onclick|style)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Should().BeFalse("cert-file-browser-modal にインライン onclick / style を含めてはいけません");
+
+        foreach (string id in new[]
+        {
+            "btn-smb-cred-refresh",
+            "smb-cred-name",
+            "smb-cred-username",
+            "smb-cred-password",
+            "smb-cred-memo",
+            "btn-smb-cred-save",
+            "smb-cred-delete-confirm-box",
+            "smb-credentials-tbody",
+            "smb-virtual-drive-letter",
+            "smb-auth-mode-profile",
+            "smb-auth-mode-custom",
+            "smb-auth-mode-anonymous",
+            "smb-credential-profile-id",
+            "btn-browse-manual-cert-path",
+            "btn-browse-manual-key-path",
+            "btn-browse-ar-cert-path",
+            "btn-browse-ar-key-path",
+            "cfb-filter-badge",
+            "cfb-direct-path-input",
+            "btn-cfb-go-path",
+            "cfb-list",
+            "btn-cfb-select",
+        })
+        {
+            indexHtml.Should().Contain($"id=\"{id}\"");
+        }
+
+        indexHtml.Should().Contain("<option value=\"E:\">E:</option>");
+        indexHtml.Should().Contain("<option value=\"Z:\">Z:</option>");
+        vfsJs.Should().Contain("fb-kind-vdrive");
+        vfsJs.Should().Contain("仮想ドライブ");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        foreach (string token in new[]
+        {
+            "資格情報プロファイル (SMB / CIFS)",
+            "LoadSmbCredentialProfilesCommand",
+            "SaveSmbCredentialProfileCommand",
+            "ConfirmDeleteSmbCredentialProfileRowCommand",
+            "IsSmbAuthModeProfile",
+            "IsSmbAuthModeCustom",
+            "IsSmbAuthModeAnonymous",
+            "SelectedSmbVirtualDriveLetter",
+            "OpenCertFileBrowserCommand",
+            "IsCertFileBrowserOpen",
+            "ConfirmCertFileBrowserCommand",
+            "CancelCertFileBrowserCommand",
+            "OnCertFileBrowserDoubleTapped",
+        })
         {
             axaml.Should().Contain(token);
         }

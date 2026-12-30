@@ -3,7 +3,7 @@
 // 機能概要   : メインウィンドウの初期化・クリップボード連携・ユーザー一覧操作イベント処理
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using Avalonia;
@@ -367,6 +367,25 @@ public sealed partial class MainWindow : Window
             vm.OpenFolderBrowserEntryCommand.CanExecute(vm.FolderBrowserSelectedEntry))
         {
             vm.OpenFolderBrowserEntryCommand.Execute(vm.FolderBrowserSelectedEntry);
+        }
+    }
+
+    /// <summary>
+    /// [OnCertFileBrowserDoubleTapped] 証明書ファイル選択モーダル一覧のダブルタップ時にフォルダ遷移またはファイル確定を実行します。
+    /// </summary>
+    /// <param name="sender">イベント送信元オブジェクト。</param>
+    /// <param name="e">タップイベント引数。</param>
+    private void OnCertFileBrowserDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (IsEventFromButton(e.Source))
+        {
+            return;
+        }
+
+        if (DataContext is MainWindowViewModel vm &&
+            vm.OpenCertFileBrowserEntryCommand.CanExecute(vm.CertFileBrowserSelectedEntry))
+        {
+            vm.OpenCertFileBrowserEntryCommand.Execute(vm.CertFileBrowserSelectedEntry);
         }
     }
 
