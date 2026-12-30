@@ -3,6 +3,17 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.8.1] - 2026-12-30
+
+### セキュリティ強化・修正（`v1.9.1` からのバックポート）
+- **FTPS 中間証明書チェーン配信**: `fullchain.pem` 適用時にリーフ先頭・重複除外済みのフルチェーンを `ftps-cert-chain.pem` へ出力しつつ互換用 `ftps-cert.der` を維持し、Rust エンジン (`rustls`) で PEM フルチェーン配信（未配置時は単一 DER フォールバック）に対応。あわせて既定自己署名フォールバック時に古いチェーンファイルを上書きするよう修正
+- **管理用 PFX への中間証明書同梱**: `management-https.pfx` 出力時に中間証明書を保持し、Kestrel 側の `SslStreamCertificateContext` へ引き渡すよう改善
+- **Kestrel 管理 HTTPS の TLS 強化・`Server` ヘッダー非表示**: `AddServerHeader = false` で `Server: Kestrel` ヘッダーを抑止し、`TlsHandshakeCallbackOptions` と `ManagementTlsPolicyHolder` を用いて TLS 1.2 / 1.3 のみ（`Tls13Only` 指定時は TLS 1.3 のみ）を動的強制するよう変更。Windows Schannel の TLS 1.3 要件に従い `EphemeralKeySet` を回避した永続キーセット読込へ修正
+- **Web UI CSP `'unsafe-inline'` 撤廃**: `DefaultContentSecurityPolicy` を `script-src 'self'; style-src 'self'` へ厳格化し、`wwwroot/index.html` および `wwwroot/js/*.js` のインライン `style=` を `wwwroot/css/extracted-styles.css` およびセマンティック CSS クラス / HTML5 `<progress>` へ抽出。インラインイベントハンドラ（計 372 箇所）を `eval` / `new Function` 不使用の許可リスト方式ディスパッチャー `wwwroot/js/ui-events.js` へ移行
+- **SFTP アルゴリズムハードニング**: `russh` のネゴシエーション候補から NIST ECDH・DH-GEX・DH-G14・CBC 暗号・非 EtM MAC・圧縮（`zlib`）を除外し、耐量子ハイブリッド鍵交換（`mlkem768x25519-sha256`、有効時）・`curve25519`・AEAD/CTR 暗号・EtM MAC・圧縮なし・`kex-strict-s-v00@openssh.com` に限定
+- **SFTP 接続レート制限（DHEat DoS 緩和 / CVE-2002-20001）**: KEX 開始前に `IpAddr::to_canonical()` 正規化付き IP 単位トークンバケット（バースト 6・補充 5.0 接続/秒）・未認証同時ハンドシェイク上限 4（RAII 解放＋認証成功時早期解放）・アイドル TTL 60 秒・最大追跡 4096 IP・警告ログ抑制 10 秒を適用
+- **SFTP ホスト鍵 `ssh-ed25519` 対応・新規既定化**: 新規自動生成既定アルゴリズムを `ssh-ed25519`（RFC 8410 PKCS#8 PEM）へ変更しつつ、既存の `ecdsa-sha2-nistp256` アクティブ鍵はそのまま保持。`POST /api/v1/sftp/host-keys/rotate` および Web UI / Desktop UI へ再生成アルゴリズム選択（`ssh-ed25519 (推奨)` / `ecdsa-sha2-nistp256`）を追加
+
 ## [1.8.0] - 2026-12-30
 
 ### 新機能（手動インポート証明書のファイル監視・自動更新）
@@ -285,6 +296,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.8.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.2...v1.8.0
 [1.7.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.7.0...v1.7.1
