@@ -16,7 +16,7 @@
 
 インターネットに接続できない閉域環境では、以下の手順でローカルマニュアルを利用できます。
 
-1. GitHub Releases の該当バージョンページ (未配置時は案内内のリンクから移動可能) から、同一バージョンの `jinraiftpd-docs-vX.Y.Z.zip` (例: `jinraiftpd-docs-v1.8.3.zip`) をダウンロードします。
+1. GitHub Releases の該当バージョンページ (未配置時は案内内のリンクから移動可能) から、同一バージョンの `jinraiftpd-docs-vX.Y.Z.zip` (例: `jinraiftpd-docs-v1.8.4.zip`) をダウンロードします。
 2. サーバーのデータディレクトリ内にある `docs` フォルダへ、ZIP 内の **`index.html` だけでなく、すべてのファイルとサブフォルダ (`assets` の CSS / JS / 画像、`screens`、`search` 等) をフォルダ構造を保ったまま** 展開します。
    - **配置例 (Windows)**: `C:\ProgramData\JinraiFTPD\docs\index.html`
    - **配置例 (Linux)**: `/var/lib/jinraiftpd/docs/index.html`
@@ -26,7 +26,7 @@
 !!! tip "展開時の注意"
     - `docs` フォルダの直下に `index.html`、`THIRD-PARTY-DOCS-NOTICES.txt`、`assets` フォルダ、`screens` フォルダ等の全ファイル一式が配置されていることを確認してください。
     - `index.html` 等だけを抜き出して配置すると、スタイル (CSS)・スクリプト (JS)・スクリーンショット画像・各画面ページが正しく表示されません。
-    - `docs\jinraiftpd-docs-v1.8.3\index.html` のように 1 階層余分に作成すると検出されません。
+    - `docs\jinraiftpd-docs-v1.8.4\index.html` のように 1 階層余分に作成すると検出されません。
 
 ## アップデート確認
 

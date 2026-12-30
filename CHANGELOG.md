@@ -3,6 +3,11 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.8.4] - 2026-12-30
+
+### セキュリティ強化（`v1.9.4` からのバックポート）
+- 管理 Web UI / API レスポンスの `Content-Security-Policy` において、`connect-src 'self' ws: wss:;` からスキームワイルドカード（`ws:` / `wss:`）を撤廃し `connect-src 'self';` へ引き締め（`img-src 'self' data: blob:` は維持）
+
 ## [1.8.3] - 2026-12-30
 
 ### セキュリティ強化（`v1.9.3` からのバックポート）
@@ -315,6 +320,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.8.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.8.0...v1.8.1
