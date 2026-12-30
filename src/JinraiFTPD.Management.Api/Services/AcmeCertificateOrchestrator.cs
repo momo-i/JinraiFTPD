@@ -3,7 +3,7 @@
 // 機能概要   : ACME v2 の 4 チャレンジ方式（内蔵HTTP-01 / Webroot / 手動DNS-01 / 外部フック）・適用・失効・再取得を統括するサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Diagnostics;
@@ -86,7 +86,7 @@ internal sealed record ActiveCertificateTrackingState(
 /// <summary>
 /// [AcmeCertificateOrchestrator] 証明書の ACME 取得（4方式）・再取得・失効・適用・一覧整形を担う統合オーケストレーターです。
 /// </summary>
-public sealed class AcmeCertificateOrchestrator
+public sealed partial class AcmeCertificateOrchestrator
 {
     /// <summary>DB 上のアクティブ証明書 ID を追跡するための設定キーです。</summary>
     public const string ActiveCertificateTrackingSettingsKey = "tls.active_certificates";
@@ -160,8 +160,8 @@ public sealed class AcmeCertificateOrchestrator
             .ToListAsync(ct);
 
         List<CertificateDetailDto> items = entities
-            .OrderByDescending(e => e.IsActiveForFtps || e.IsActiveForManagement || e.IsActive)
-            .ThenByDescending(e => e.UpdatedAtUtc ?? e.CreatedAtUtc ?? e.NotAfter)
+            .OrderByDescending(e => e.CreatedAtUtc ?? e.NotAfter)
+            .ThenBy(e => e.Id)
             .Select(e =>
             {
                 bool hasProg = progressMap is not null && progressMap.TryGetValue(e.Id, out string? progStatus);
@@ -1685,6 +1685,7 @@ public sealed class AcmeCertificateOrchestrator
             db.Certificates.Add(target);
         }
 
+        NormalizeLegacyActiveFlags(target);
         List<CertificateEntity> all = await db.Certificates.ToListAsync(ct);
         foreach (CertificateEntity row in all)
         {
@@ -1692,6 +1693,9 @@ public sealed class AcmeCertificateOrchestrator
             {
                 continue;
             }
+
+            // レガシー IsActive のみの行を明示フラグへ正規化し、片側適用時に他方用途が失われないようにする
+            NormalizeLegacyActiveFlags(row);
 
             if (applyFtps && row.IsActiveForFtps)
             {
@@ -1773,8 +1777,10 @@ public sealed class AcmeCertificateOrchestrator
         if (trackedId is not null || activeRows.Count > 0)
         {
             var inspectedSet = new List<CertificateEntity>(activeRows);
-            if (trackedId is { } tid2 && allCerts.FirstOrDefault(c => c.Id == tid2) is { } trackedRow && !inspectedSet.Contains(trackedRow))
+            if (trackedId is { } tid2 && allCerts.FirstOrDefault(c => c.Id == tid2) is { } trackedRow)
             {
+                // トラッキング対象 ID を常に最優先評価する（同一サムプリント重複行で別 ID が優先され解除されるのを防ぐ）
+                inspectedSet.Remove(trackedRow);
                 inspectedSet.Insert(0, trackedRow);
             }
 
@@ -1784,6 +1790,11 @@ public sealed class AcmeCertificateOrchestrator
 
             foreach (CertificateEntity candidate in inspectedSet)
             {
+                if (NormalizeLegacyActiveFlags(candidate))
+                {
+                    dbModified = true;
+                }
+
                 string? invalidReason = null;
                 if (validEntity is null && ValidateActiveEntity(candidate, out string? keyPem, out invalidReason))
                 {
@@ -1805,16 +1816,36 @@ public sealed class AcmeCertificateOrchestrator
                 return (true, false, $"{slotUsage}:{firstInvalidReason ?? "MissingActiveRecord"}", dbModified);
             }
 
-            // 有効なアクティブ証明書が存在するが、ランタイム実ファイルが不整合・欠損・破損している場合は再適用で復旧
+            if (trackedId != validEntity.Id)
+            {
+                ActiveCertificateTrackingState? curTracking = await LoadActiveTrackingStateAsync(db, ct);
+                Guid? nextFtps = isFtps ? validEntity.Id : curTracking?.FtpsCertificateId;
+                Guid? nextMgmt = isFtps ? curTracking?.ManagementCertificateId : validEntity.Id;
+                await SaveActiveTrackingStateAsync(db, nextFtps, nextMgmt, ct);
+                dbModified = true;
+            }
+
+            // 有効なアクティブ証明書が存在するが、ランタイム実ファイルが不整合・欠損・破損・チェーン不足している場合は再適用で復旧・自動移行
             string? expectedThumbprint = !string.IsNullOrWhiteSpace(validEntity.Thumbprint)
                 ? validEntity.Thumbprint
                 : TlsCertificateHelper.ParseCertificatePem(validEntity.CertPem)?.Thumbprint;
+            int expectedChainCount = Math.Max(1, TlsCertificateHelper.CountUniquePemCertificates(validEntity.CertPem));
             bool thumbprintMismatch = !string.IsNullOrWhiteSpace(expectedThumbprint) &&
                 (!runtime.Exists || runtime.IsCorrupted || !runtime.MatchesThumbprint(expectedThumbprint));
-            if (thumbprintMismatch)
+            bool chainIncomplete = runtime.Exists && !runtime.IsCorrupted &&
+                ((isFtps && !runtime.HasChainFile) || runtime.ChainCount < expectedChainCount);
+            if (thumbprintMismatch || chainIncomplete)
             {
                 await _runtimeService.ApplyToRuntimeAsync(validEntity, slotUsage, validKeyPem, ct);
-                bool mgmtSwitched = !isFtps && runtime.Exists;
+                if (chainIncomplete && !thumbprintMismatch)
+                {
+                    _telemetry?.AppendLog(
+                        JinraiFtpdLogLevel.Notice,
+                        "TLS",
+                        $"{slotUsage} 用ランタイム証明書チェーンが不足または未生成だったため、フルチェーン ({runtime.ChainCount} 枚 -> {expectedChainCount} 枚) へ自動移行しました。証明書: '{validEntity.Name}'");
+                }
+
+                bool mgmtSwitched = !isFtps && runtime.Exists && thumbprintMismatch;
                 return (false, mgmtSwitched, null, dbModified);
             }
 
@@ -2012,7 +2043,7 @@ public sealed class AcmeCertificateOrchestrator
     /// </summary>
     private static bool ClearSlotFlagOnEntity(CertificateEntity row, bool isFtps, DateTimeOffset now)
     {
-        bool changed = false;
+        bool changed = NormalizeLegacyActiveFlags(row);
         if (isFtps && row.IsActiveForFtps)
         {
             row.IsActiveForFtps = false;

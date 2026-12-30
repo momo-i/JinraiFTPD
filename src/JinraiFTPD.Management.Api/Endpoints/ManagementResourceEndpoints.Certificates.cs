@@ -199,16 +199,31 @@ public static partial class ManagementResourceEndpoints
 
             if (!string.IsNullOrWhiteSpace(req.PfxBase64))
             {
+                System.Security.Cryptography.X509Certificates.X509Certificate2Collection? pfxCollection = null;
                 try
                 {
                     byte[] pfxBytes = Convert.FromBase64String(req.PfxBase64.Trim());
-                    using System.Security.Cryptography.X509Certificates.X509Certificate2 cert =
-                        System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(
-                            pfxBytes,
-                            req.PfxPassword,
-                            System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
+                    pfxCollection = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12Collection(
+                        pfxBytes,
+                        req.PfxPassword,
+                        System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
 
-                    certPem = cert.ExportCertificatePem();
+                    System.Security.Cryptography.X509Certificates.X509Certificate2? cert = null;
+                    foreach (System.Security.Cryptography.X509Certificates.X509Certificate2 candidate in pfxCollection)
+                    {
+                        if (candidate.HasPrivateKey)
+                        {
+                            cert = candidate;
+                            break;
+                        }
+                    }
+
+                    if (cert is null)
+                    {
+                        return Results.BadRequest(new { error = "PFX に秘密鍵が含まれていません。" });
+                    }
+
+                    certPem = TlsCertificateRuntimeService.BuildFullChainPem(cert, pfxCollection);
                     using System.Security.Cryptography.AsymmetricAlgorithm? asym =
                         (System.Security.Cryptography.AsymmetricAlgorithm?)
                         System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPrivateKey(cert)
@@ -222,6 +237,16 @@ public static partial class ManagementResourceEndpoints
                 catch (Exception)
                 {
                     return Results.BadRequest(new { error = "PFX 証明書の読み込みに失敗しました。パスワードまたは形式を確認してください。" });
+                }
+                finally
+                {
+                    if (pfxCollection is not null)
+                    {
+                        foreach (System.Security.Cryptography.X509Certificates.X509Certificate2 c in pfxCollection)
+                        {
+                            c.Dispose();
+                        }
+                    }
                 }
             }
 
@@ -242,6 +267,142 @@ public static partial class ManagementResourceEndpoints
             if (!autoPathsOk)
             {
                 return Results.BadRequest(new { error = string.Join(" / ", autoPathErrors), errors = autoPathErrors });
+            }
+
+            string incomingThumb = TlsCertificateHelper.NormalizeThumbprint(meta.Thumbprint);
+            int incomingChainCount = Math.Max(1, TlsCertificateHelper.CountUniquePemCertificates(certPem));
+            List<CertificateEntity> existingRows = await db.Certificates
+                .Where(c => c.Status != "Revoked")
+                .ToListAsync(ct);
+
+            bool MatchesThumb(CertificateEntity c)
+            {
+                string storedNorm = TlsCertificateHelper.NormalizeThumbprint(c.Thumbprint);
+                if (string.Equals(storedNorm, incomingThumb, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (storedNorm.Length == 40 && !string.IsNullOrWhiteSpace(c.CertPem))
+                {
+                    string parsedNorm = TlsCertificateHelper.NormalizeThumbprint(
+                        TlsCertificateHelper.ParseCertificatePem(c.CertPem)?.Thumbprint);
+                    return string.Equals(parsedNorm, incomingThumb, StringComparison.Ordinal);
+                }
+
+                return false;
+            }
+
+            List<CertificateEntity> duplicates = existingRows.Where(MatchesThumb).ToList();
+            CertificateEntity? duplicate = req.OverwriteCertificateId is { } targetDupId
+                ? (duplicates.FirstOrDefault(c => c.Id == targetDupId) ?? duplicates.FirstOrDefault())
+                : duplicates.FirstOrDefault();
+
+            if (duplicate is not null)
+            {
+                AcmeCertificateOrchestrator.NormalizeLegacyActiveFlags(duplicate);
+                int existingChainCount = Math.Max(1, TlsCertificateHelper.CountUniquePemCertificates(duplicate.CertPem));
+                if (!req.OverwriteExisting)
+                {
+                    const string conflictMsg = "同じ証明書 (サムプリント一致) がすでに登録されています。既存の証明書を上書き更新しますか？";
+                    return Results.Json(
+                        new DuplicateCertificateConflictResponse(
+                            Code: "DUPLICATE_CERTIFICATE",
+                            Message: conflictMsg,
+                            Error: conflictMsg,
+                            ExistingCertificateId: duplicate.Id,
+                            ExistingCertificateName: duplicate.Name,
+                            ExistingUsage: duplicate.Usage,
+                            IsActiveForFtps: duplicate.IsActiveForFtps,
+                            IsActiveForManagement: duplicate.IsActiveForManagement,
+                            ExistingChainCount: existingChainCount,
+                            IncomingChainCount: incomingChainCount),
+                        statusCode: StatusCodes.Status409Conflict);
+                }
+
+                bool wasActiveFtps = duplicate.IsActiveForFtps;
+                bool wasActiveMgmt = duplicate.IsActiveForManagement;
+                string trimmedName = InputSanitizer.TrimText(req.Name);
+                if (!string.IsNullOrWhiteSpace(trimmedName))
+                {
+                    duplicate.Name = trimmedName;
+                }
+
+                duplicate.Usage = usage;
+                duplicate.CertPem = certPem;
+                duplicate.PrivateKeyEnc = protector.Protect(keyPem);
+                duplicate.NotBeforeUtc = meta.NotBeforeUtc;
+                duplicate.NotAfter = meta.NotAfterUtc;
+                duplicate.Issuer = meta.Issuer;
+                duplicate.Subject = meta.Subject;
+                duplicate.Thumbprint = meta.Thumbprint;
+                duplicate.DomainsJson = JsonSerializer.Serialize(meta.Domains);
+                duplicate.UpdatedAtUtc = now;
+
+                bool hasAutoReloadUpdate = req.AutoReloadEnabled
+                    || !string.IsNullOrWhiteSpace(sourceCertPath)
+                    || !string.IsNullOrWhiteSpace(sourceKeyPath);
+                if (hasAutoReloadUpdate)
+                {
+                    duplicate.AutoReloadEnabled = req.AutoReloadEnabled;
+                    duplicate.SourceCertFilePath = sourceCertPath;
+                    duplicate.SourceKeyFilePath = sourceKeyPath;
+                    duplicate.LastAutoReloadError = null;
+                }
+
+                bool applyFtps = wasActiveFtps || (req.IsActive && usage is "Ftps" or "Both");
+                bool applyMgmt = wasActiveMgmt || (req.IsActive && usage is "ManagementHttps" or "Both");
+                if (applyFtps || applyMgmt)
+                {
+                    string reapplyTarget = (applyFtps, applyMgmt) switch
+                    {
+                        (true, true) => "Both",
+                        (true, false) => "Ftps",
+                        _ => "ManagementHttps",
+                    };
+                    await orchestrator.SetActiveFlagsExclusiveAsync(db, duplicate, reapplyTarget, keyPem, ct);
+                }
+                else
+                {
+                    duplicate.IsActive = false;
+                    duplicate.Status = meta.NotAfterUtc <= now ? "Expired" : "Inactive";
+                    await db.SaveChangesAsync(ct);
+                }
+
+                await audit.RecordAsync(
+                    new AuditLogEntryInput(
+                        "Admin",
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        "CERT_MANUAL_OVERWRITE",
+                        $"cert:{duplicate.Id}",
+                        "Success",
+                        JsonSerializer.Serialize(new
+                        {
+                            duplicate.Name,
+                            usage,
+                            domains = meta.Domains,
+                            previousChainCount = existingChainCount,
+                            incomingChainCount,
+                            reappliedFtps = applyFtps,
+                            reappliedManagement = applyMgmt,
+                            autoReloadEnabled = duplicate.AutoReloadEnabled,
+                        })),
+                    ct);
+
+                CertificateDetailDto updatedDto = AcmeCertificateOrchestrator.ToDetailDto(duplicate, now);
+                string overwriteMsg = (applyFtps || applyMgmt)
+                    ? $"既存の証明書 '{duplicate.Name}' を上書き更新し、適用先へ即時再反映しました。"
+                    : $"既存の証明書 '{duplicate.Name}' を上書き更新しました。";
+                return Results.Ok(new CertificateOverwriteResponse(
+                    Id: duplicate.Id,
+                    Name: duplicate.Name,
+                    Overwritten: true,
+                    ReappliedFtps: applyFtps,
+                    ReappliedManagement: applyMgmt,
+                    ManagementCertSwitched: applyMgmt,
+                    Message: overwriteMsg,
+                    Certificate: updatedDto));
             }
 
             var entity = new CertificateEntity
@@ -299,6 +460,42 @@ public static partial class ManagementResourceEndpoints
 
             CertificateDetailDto dto = AcmeCertificateOrchestrator.ToDetailDto(entity, now);
             return Results.Created($"/api/v1/certificates/{entity.Id}", dto);
+        });
+
+        group.MapPost("/certificates/fallback-self-signed", async (
+            CertificateFallbackSelfSignedRequest req,
+            JinraiFtpdDbContext db,
+            AcmeCertificateOrchestrator orchestrator,
+            IAuditLogService audit,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            try
+            {
+                AcmeOperationOutcome<CertificateFallbackSelfSignedResponse> outcome =
+                    await orchestrator.FallbackToDefaultSelfSignedAsync(
+                        req?.Target,
+                        db,
+                        audit,
+                        GetActorId(http),
+                        AuthEndpoints.GetClientIp(http),
+                        ct);
+
+                return outcome.IsSuccess
+                    ? Results.Ok(outcome.Data)
+                    : ToAcmeErrorResult(outcome.StatusCode, outcome.ErrorMessage, outcome.ErrorDetails);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return ToAcmeErrorResult(
+                    StatusCodes.Status500InternalServerError,
+                    "既定の自己署名証明書への切替処理中に内部エラーが発生しました。",
+                    null,
+                    ex);
+            }
         });
 
         group.MapPost("/certificates/{id:guid}/apply", async (

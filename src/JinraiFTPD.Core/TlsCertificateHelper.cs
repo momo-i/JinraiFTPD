@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書の PEM 解析・有効期限/状態算出・ACME 設定検証・失効理由コード変換・自動更新判定ユーティリティ
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Globalization;
@@ -218,6 +218,75 @@ public static partial class TlsCertificateHelper
             return (false, $"証明書と秘密鍵の検証に失敗しました: {ex.Message}", null);
         }
     }
+
+    /// <summary>
+    /// [NormalizeThumbprint] 証明書サムプリント文字列を大文字・コロン/ハイフン/空白なしへ正規化します。
+    /// </summary>
+    /// <param name="thumbprint">正規化対象のサムプリント文字列。</param>
+    /// <returns>正規化済みのサムプリント文字列（未入力時は空文字）。</returns>
+    public static string NormalizeThumbprint(string? thumbprint)
+    {
+        if (string.IsNullOrWhiteSpace(thumbprint))
+        {
+            return string.Empty;
+        }
+
+        return thumbprint.Trim()
+            .Replace(":", string.Empty, StringComparison.Ordinal)
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace(" ", string.Empty, StringComparison.Ordinal)
+            .ToUpperInvariant();
+    }
+
+    /// <summary>
+    /// [NormalizeChainPemThumbprints] PEM 文字列内の各証明書から重複を除いた SHA-256 サムプリント順序配列を返します。
+    /// </summary>
+    /// <param name="certPem">PEM 形式の証明書またはフルチェーン文字列。</param>
+    /// <returns>重複除去済みの SHA-256 サムプリント一覧（解析不可時は空配列）。</returns>
+    public static IReadOnlyList<string> NormalizeChainPemThumbprints(string? certPem)
+    {
+        if (string.IsNullOrWhiteSpace(certPem))
+        {
+            return [];
+        }
+
+        var collection = new X509Certificate2Collection();
+        try
+        {
+            collection.ImportFromPem(certPem.Trim());
+            var result = new List<string>(collection.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (X509Certificate2 c in collection)
+            {
+                string hash = c.GetCertHashString(HashAlgorithmName.SHA256);
+                if (seen.Add(hash))
+                {
+                    result.Add(hash);
+                }
+            }
+
+            return result;
+        }
+        catch
+        {
+            return [];
+        }
+        finally
+        {
+            foreach (X509Certificate2 c in collection)
+            {
+                c.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// [CountUniquePemCertificates] PEM 文字列に含まれる一意な X.509 証明書枚数（チェーン長）を返します。
+    /// </summary>
+    /// <param name="certPem">PEM 形式の証明書またはフルチェーン文字列。</param>
+    /// <returns>一意な証明書の総枚数（解析不可時は 0）。</returns>
+    public static int CountUniquePemCertificates(string? certPem)
+        => NormalizeChainPemThumbprints(certPem).Count;
 
     /// <summary>
     /// [CalculateRemainingDays] 現在時刻から証明書の有効期限までの残日数を算出します。

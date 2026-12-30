@@ -5625,6 +5625,169 @@ public sealed class DesktopViewModelTests
         vm.CertFileBrowserErrorMessage.Should().Contain("最高管理者権限");
     }
 
+    /// <summary>
+    /// [UT_DESKTOP_CERT_ACTIONS_001_DuplicateOverwriteAndFallbackSelfSigned_InlineConfirmFlow]
+    /// 手動インポート 409 重複検知時のインライン確認→キャンセル／上書き更新（管理画面切替バナー含む）および
+    /// FTPS / 管理画面カードそれぞれの「既定の自己署名証明書に戻す」インライン確認→実行・ボタン表示切替を検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_DESKTOP_CERT_ACTIONS_001_DuplicateOverwriteAndFallbackSelfSigned_InlineConfirmFlow()
+    {
+        Guid existingId = Guid.NewGuid();
+        bool ftpsIsFallback = false;
+        bool mgmtIsFallback = false;
+        bool overwriteSeen = false;
+        var fallbackTargets = new List<string>();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        DesktopCertificatesOverview BuildOverview() => new(
+            ActiveFtps: new DesktopActiveCertificateCard(
+                ftpsIsFallback ? null : existingId,
+                ftpsIsFallback ? "システム既定自己署名証明書" : "Custom FTPS",
+                "Ftps",
+                ftpsIsFallback ? "SelfSignedDefault" : "Manual",
+                "CN=ftps.example.com",
+                "CN=Test CA",
+                ["ftps.example.com"],
+                now.AddDays(-1),
+                now.AddDays(90),
+                90,
+                "Active",
+                "AA",
+                ftpsIsFallback),
+            ActiveManagement: new DesktopActiveCertificateCard(
+                mgmtIsFallback ? null : existingId,
+                mgmtIsFallback ? "システム既定自己署名証明書" : "Custom Mgmt",
+                "ManagementHttps",
+                mgmtIsFallback ? "SelfSignedDefault" : "Manual",
+                "CN=mgmt.example.com",
+                "CN=Test CA",
+                ["mgmt.example.com"],
+                now.AddDays(-1),
+                now.AddDays(90),
+                90,
+                "Active",
+                "BB",
+                mgmtIsFallback),
+            Items: []);
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/overview")
+            {
+                return JsonResponse(HttpStatusCode.OK, BuildOverview());
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/v1/certificates/acme/wizard-draft")
+            {
+                return JsonResponse(HttpStatusCode.OK, new { hasDraft = false, currentStep = 1 });
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/certificates")
+            {
+                string body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (!body.Contains("\"overwriteExisting\":true", StringComparison.Ordinal))
+                {
+                    return JsonResponse(HttpStatusCode.Conflict, new DesktopCertificateDuplicateConflict(
+                        Code: "DUPLICATE_CERTIFICATE",
+                        Message: "同じ証明書 (サムプリント一致) がすでに登録されています。既存の証明書を上書き更新しますか？",
+                        Error: "同じ証明書 (サムプリント一致) がすでに登録されています。既存の証明書を上書き更新しますか？",
+                        ExistingCertificateId: existingId,
+                        ExistingCertificateName: "Existing Both Cert",
+                        ExistingUsage: "Both",
+                        IsActiveForFtps: true,
+                        IsActiveForManagement: true,
+                        ExistingChainCount: 1,
+                        IncomingChainCount: 3));
+                }
+
+                overwriteSeen = true;
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    id = existingId,
+                    name = "Expanded Cert",
+                    overwritten = true,
+                    reappliedFtps = true,
+                    reappliedManagement = true,
+                    managementCertSwitched = true,
+                    message = "既存の証明書 'Expanded Cert' を上書き更新し、適用先へ即時再反映しました。",
+                });
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/v1/certificates/fallback-self-signed")
+            {
+                string body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                string target = doc.RootElement.GetProperty("target").GetString()!;
+                fallbackTargets.Add(target);
+                if (target == "Ftps") ftpsIsFallback = true;
+                if (target == "ManagementHttps") mgmtIsFallback = true;
+                return JsonResponse(HttpStatusCode.OK, new DesktopCertificateFallbackResult(
+                    Target: target,
+                    AppliedFtps: target == "Ftps",
+                    AppliedManagement: target == "ManagementHttps",
+                    ManagementCertSwitched: target == "ManagementHttps",
+                    Message: $"{target} をシステム既定自己署名証明書へ戻しました。"));
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost:8443") };
+        var vm = new MainWindowViewModel(new ManagementApiClient(http))
+        {
+            EnableBackgroundHealthPolling = false,
+            DashboardAutoRefresh = false,
+            CurrentRole = "SuperAdmin",
+            IsAuthenticated = true,
+            IsServerConnected = true,
+            CertReloadFeedbackDuration = TimeSpan.Zero,
+        };
+
+        await vm.LoadCertificatesAsync();
+        vm.CanFallbackFtpsToDefaultSelfSigned.Should().BeTrue();
+        vm.CanFallbackMgmtToDefaultSelfSigned.Should().BeTrue();
+
+        // 1) 重複 409 -> インライン確認パネル表示 -> キャンセル
+        vm.CertName = "Expanded Cert";
+        vm.ManualCertUsage = "Both";
+        vm.CertPem = "-----BEGIN CERTIFICATE-----\nDUMMY\n-----END CERTIFICATE-----";
+        vm.CertPrivateKeyPem = "-----BEGIN PRIVATE KEY-----\nDUMMY\n-----END PRIVATE KEY-----";
+        await vm.UploadCertificateCommand.ExecuteAsync(null);
+        vm.IsManualCertDuplicateConfirmOpen.Should().BeTrue();
+        vm.ManualCertDuplicateDetails.Should().Contain("1 枚 → 3 枚");
+        vm.ManualCertDuplicateDetails.Should().Contain("Existing Both Cert");
+        vm.CancelOverwriteDuplicateCertificateCommand.Execute(null);
+        vm.IsManualCertDuplicateConfirmOpen.Should().BeFalse();
+        overwriteSeen.Should().BeFalse();
+
+        // 2) 重複 409 -> 上書き更新実行 -> 管理画面切替バナー表示
+        await vm.UploadCertificateCommand.ExecuteAsync(null);
+        vm.IsManualCertDuplicateConfirmOpen.Should().BeTrue();
+        await vm.ConfirmOverwriteDuplicateCertificateCommand.ExecuteAsync(null);
+        overwriteSeen.Should().BeTrue();
+        vm.IsManualCertDuplicateConfirmOpen.Should().BeFalse();
+        vm.IsManagementTlsCertSwitched.Should().BeTrue();
+
+        // 3) FTPS 既定自己署名証明書に戻す -> 確認 -> 実行 -> FTPS ボタンのみ非表示化
+        vm.OpenFtpsFallbackConfirmCommand.Execute(null);
+        vm.IsFtpsFallbackConfirmOpen.Should().BeTrue();
+        vm.CancelFtpsFallbackConfirmCommand.Execute(null);
+        vm.IsFtpsFallbackConfirmOpen.Should().BeFalse();
+        fallbackTargets.Should().BeEmpty();
+
+        vm.OpenFtpsFallbackConfirmCommand.Execute(null);
+        await vm.ConfirmFtpsFallbackToSelfSignedCommand.ExecuteAsync(null);
+        fallbackTargets.Should().Equal("Ftps");
+        vm.CanFallbackFtpsToDefaultSelfSigned.Should().BeFalse();
+        vm.CanFallbackMgmtToDefaultSelfSigned.Should().BeTrue();
+
+        // 4) 管理画面既定自己署名証明書に戻す -> 確認 -> 実行 -> 管理画面ボタンも非表示化＆切替通知
+        vm.OpenMgmtFallbackConfirmCommand.Execute(null);
+        vm.IsMgmtFallbackConfirmOpen.Should().BeTrue();
+        await vm.ConfirmMgmtFallbackToSelfSignedCommand.ExecuteAsync(null);
+        fallbackTargets.Should().Equal("Ftps", "ManagementHttps");
+        vm.CanFallbackMgmtToDefaultSelfSigned.Should().BeFalse();
+        vm.IsManagementTlsCertSwitched.Should().BeTrue();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode code, T payload) =>
         new(code) { Content = JsonContent.Create(payload) };
 

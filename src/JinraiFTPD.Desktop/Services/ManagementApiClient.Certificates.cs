@@ -56,6 +56,120 @@ public sealed partial class ManagementApiClient
             ct: ct);
 
     /// <summary>
+    /// [UploadCertificateWithResultAsync] PEM または PFX 形式の TLS 証明書をアップロードし、HTTP 409 重複検知や上書き更新結果を構造化返却します。
+    /// </summary>
+    public async Task<DesktopCertificateUploadResult> UploadCertificateWithResultAsync(
+        string name,
+        string usage,
+        string certPem,
+        string privateKeyPem,
+        CancellationToken ct = default,
+        string? pfxBase64 = null,
+        string? pfxPassword = null,
+        bool isActive = true,
+        bool autoReloadEnabled = false,
+        string? sourceCertFilePath = null,
+        string? sourceKeyFilePath = null,
+        bool overwriteExisting = false,
+        Guid? overwriteCertificateId = null)
+    {
+        ResetLastErrors();
+        using JsonContent content = JsonContent.Create(new
+        {
+            name,
+            usage,
+            certPem,
+            privateKeyPem,
+            isActive,
+            pfxBase64,
+            pfxPassword,
+            autoReloadEnabled,
+            sourceCertFilePath,
+            sourceKeyFilePath,
+            overwriteExisting,
+            overwriteCertificateId,
+        });
+        using HttpResponseMessage resp = await SendCoreAsync(HttpMethod.Post, "/api/v1/certificates", content, notifyUnauthorized: true, ct);
+        if (resp.StatusCode == HttpStatusCode.Conflict)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            try
+            {
+                DesktopCertificateDuplicateConflict? conflict =
+                    System.Text.Json.JsonSerializer.Deserialize<DesktopCertificateDuplicateConflict>(body, s_jsonOpts);
+                if (conflict is not null && string.Equals(conflict.Code, "DUPLICATE_CERTIFICATE", StringComparison.OrdinalIgnoreCase))
+                {
+                    LastErrorMessage = conflict.Message;
+                    LastErrorMessages = [conflict.Message];
+                    return new DesktopCertificateUploadResult(
+                        Succeeded: false,
+                        IsDuplicateConflict: true,
+                        DuplicateConflict: conflict,
+                        Message: conflict.Message);
+                }
+            }
+            catch
+            {
+                // 非構造化 409 の場合は通常エラー捕捉へフォールバック
+            }
+
+            string errMsg = ExtractErrorMessageFromBody(body, resp);
+            LastErrorMessage = errMsg;
+            LastErrorMessages = [errMsg];
+            return new DesktopCertificateUploadResult(false, false, Message: errMsg);
+        }
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            string err = await CaptureErrorAsync(resp, "証明書のインポートに失敗しました。", ct);
+            return new DesktopCertificateUploadResult(false, false, Message: err);
+        }
+
+        string okBody = await resp.Content.ReadAsStringAsync(ct);
+        if (!string.IsNullOrWhiteSpace(okBody))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(okBody);
+                if (doc.RootElement.TryGetProperty("overwritten", out System.Text.Json.JsonElement owEl) && owEl.GetBoolean())
+                {
+                    bool reFtps = doc.RootElement.TryGetProperty("reappliedFtps", out var fEl) && fEl.GetBoolean();
+                    bool reMgmt = doc.RootElement.TryGetProperty("reappliedManagement", out var mEl) && mEl.GetBoolean();
+                    bool mgmtSwitched = doc.RootElement.TryGetProperty("managementCertSwitched", out var msEl) && msEl.GetBoolean();
+                    string? msg = doc.RootElement.TryGetProperty("message", out var msgEl) ? msgEl.GetString() : null;
+                    return new DesktopCertificateUploadResult(
+                        Succeeded: true,
+                        IsDuplicateConflict: false,
+                        Overwritten: true,
+                        ReappliedFtps: reFtps,
+                        ReappliedManagement: reMgmt,
+                        ManagementCertSwitched: mgmtSwitched,
+                        Message: msg);
+                }
+            }
+            catch
+            {
+                // 通常の 201 応答はそのまま成功扱い
+            }
+        }
+
+        return new DesktopCertificateUploadResult(Succeeded: true, IsDuplicateConflict: false);
+    }
+
+    /// <summary>
+    /// [FallbackCertificateToSelfSignedAsync] 指定用途（Ftps / ManagementHttps / Both）の証明書をシステム既定自己署名証明書へ戻します。
+    /// </summary>
+    public Task<DesktopCertificateFallbackResult?> FallbackCertificateToSelfSignedAsync(
+        string target,
+        CancellationToken ct = default) =>
+        SendJsonAsync<DesktopCertificateFallbackResult>(
+            HttpMethod.Post,
+            "/api/v1/certificates/fallback-self-signed",
+            new { target },
+            fallbackError: "既定の自己署名証明書への切替に失敗しました。",
+            ct: ct);
+
+    /// <summary>
     /// [UpdateCertificateAutoReloadAsync] 登録済み手動インポート証明書のファイル監視自動更新設定を更新します。
     /// </summary>
     public Task<DesktopCertificateDetail?> UpdateCertificateAutoReloadAsync(

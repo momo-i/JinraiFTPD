@@ -28,12 +28,16 @@ namespace JinraiFTPD.Management.Api.Services;
 /// <param name="Thumbprint">正常読み込み時の証明書 SHA-256 サムプリント（破損・未存在時は <see langword="null"/>）。</param>
 /// <param name="IsDefaultSystemSelfSigned">システム既定自己署名証明書（CN=JinraiFTPD 系）である場合は <see langword="true"/>。</param>
 /// <param name="ThumbprintSha1">互換比較用の SHA-1 サムプリント（破損・未存在時は <see langword="null"/>）。</param>
+/// <param name="ChainCount">ランタイム出力に含まれる一意な証明書枚数（チェーン長）。</param>
+/// <param name="HasChainFile">FTPS ランタイムにおいて有効な <c>ftps-cert-chain.pem</c> が存在する場合は <see langword="true"/>。</param>
 public sealed record RuntimeCertificateInspection(
     bool Exists,
     bool IsCorrupted,
     string? Thumbprint,
     bool IsDefaultSystemSelfSigned,
-    string? ThumbprintSha1 = null)
+    string? ThumbprintSha1 = null,
+    int ChainCount = 1,
+    bool HasChainFile = true)
 {
     /// <summary>
     /// [MatchesThumbprint] 指定されたサムプリント（SHA-256 64 桁または旧形式 SHA-1 40 桁）がランタイム証明書と一致するか判定します。
@@ -151,6 +155,18 @@ public sealed class ManagementCertificateHolder
         lock (_sync)
         {
             return _certificateContext;
+        }
+    }
+
+    /// <summary>
+    /// [GetIntermediateCount] 現在メモリ上で保持している中間証明書枚数を返します。
+    /// </summary>
+    /// <returns>中間証明書件数（未保持時は 0）。</returns>
+    public int GetIntermediateCount()
+    {
+        lock (_sync)
+        {
+            return _intermediates?.Count ?? 0;
         }
     }
 
@@ -535,18 +551,46 @@ public sealed class TlsCertificateRuntimeService
                     }
                 }
 
-                return keyMatched
-                    ? new RuntimeCertificateInspection(
-                        true,
-                        false,
-                        cert.GetCertHashString(HashAlgorithmName.SHA256),
-                        IsDefaultSystemSelfSigned(cert),
-                        cert.Thumbprint)
-                    : new RuntimeCertificateInspection(true, true, null, false);
+                if (!keyMatched)
+                {
+                    return new RuntimeCertificateInspection(true, true, null, false, ChainCount: 0, HasChainFile: false);
+                }
+
+                string leafSha256 = cert.GetCertHashString(HashAlgorithmName.SHA256);
+                string chainPemPath = Path.Combine(_dataDirectory, "ftps-cert-chain.pem");
+                bool hasValidChainFile = false;
+                int chainCount = 1;
+                if (File.Exists(chainPemPath))
+                {
+                    try
+                    {
+                        string chainText = File.ReadAllText(chainPemPath, Encoding.UTF8);
+                        IReadOnlyList<string> chainHashes = TlsCertificateHelper.NormalizeChainPemThumbprints(chainText);
+                        if (chainHashes.Count > 0 && string.Equals(chainHashes[0], leafSha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasValidChainFile = true;
+                            chainCount = chainHashes.Count;
+                        }
+                    }
+                    catch
+                    {
+                        hasValidChainFile = false;
+                        chainCount = 1;
+                    }
+                }
+
+                return new RuntimeCertificateInspection(
+                    true,
+                    false,
+                    leafSha256,
+                    IsDefaultSystemSelfSigned(cert),
+                    cert.Thumbprint,
+                    ChainCount: chainCount,
+                    HasChainFile: hasValidChainFile);
             }
             catch
             {
-                return new RuntimeCertificateInspection(true, true, null, false);
+                return new RuntimeCertificateInspection(true, true, null, false, ChainCount: 0, HasChainFile: false);
             }
         }
 
@@ -558,30 +602,59 @@ public sealed class TlsCertificateRuntimeService
 
             if (hasPfx)
             {
+                X509Certificate2Collection? diskCollection = null;
                 try
                 {
-                    using X509Certificate2 diskCert = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, password: null);
-                    if (!diskCert.HasPrivateKey)
+                    diskCollection = X509CertificateLoader.LoadPkcs12CollectionFromFile(pfxPath, password: null);
+                    X509Certificate2? diskCert = null;
+                    var seenDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (X509Certificate2 c in diskCollection)
                     {
-                        return new RuntimeCertificateInspection(true, true, null, false);
+                        seenDisk.Add(c.GetCertHashString(HashAlgorithmName.SHA256));
+                        if (diskCert is null && c.HasPrivateKey)
+                        {
+                            diskCert = c;
+                        }
+                    }
+
+                    if (diskCert is null || !diskCert.HasPrivateKey)
+                    {
+                        return new RuntimeCertificateInspection(true, true, null, false, ChainCount: 0, HasChainFile: false);
                     }
 
                     X509Certificate2 activeCert = holderCert ?? diskCert;
                     if (!activeCert.HasPrivateKey)
                     {
-                        return new RuntimeCertificateInspection(true, true, null, false);
+                        return new RuntimeCertificateInspection(true, true, null, false, ChainCount: 0, HasChainFile: false);
                     }
+
+                    int diskChainCount = Math.Max(1, seenDisk.Count);
+                    int effectiveChainCount = holderCert is not null
+                        ? Math.Min(diskChainCount, 1 + _mgmtHolder!.GetIntermediateCount())
+                        : diskChainCount;
 
                     return new RuntimeCertificateInspection(
                         true,
                         false,
                         activeCert.GetCertHashString(HashAlgorithmName.SHA256),
                         IsDefaultSystemSelfSigned(activeCert),
-                        activeCert.Thumbprint);
+                        activeCert.Thumbprint,
+                        ChainCount: effectiveChainCount,
+                        HasChainFile: true);
                 }
                 catch
                 {
-                    return new RuntimeCertificateInspection(true, true, null, false);
+                    return new RuntimeCertificateInspection(true, true, null, false, ChainCount: 0, HasChainFile: false);
+                }
+                finally
+                {
+                    if (diskCollection is not null)
+                    {
+                        foreach (X509Certificate2 c in diskCollection)
+                        {
+                            c.Dispose();
+                        }
+                    }
                 }
             }
 
@@ -593,11 +666,13 @@ public sealed class TlsCertificateRuntimeService
                         false,
                         holderCert.GetCertHashString(HashAlgorithmName.SHA256),
                         IsDefaultSystemSelfSigned(holderCert),
-                        holderCert.Thumbprint)
-                    : new RuntimeCertificateInspection(true, true, null, false);
+                        holderCert.Thumbprint,
+                        ChainCount: 1 + _mgmtHolder!.GetIntermediateCount(),
+                        HasChainFile: true)
+                    : new RuntimeCertificateInspection(true, true, null, false, ChainCount: 0, HasChainFile: false);
             }
 
-            return new RuntimeCertificateInspection(false, false, null, false);
+            return new RuntimeCertificateInspection(false, false, null, false, ChainCount: 0, HasChainFile: false);
         }
 
         return new RuntimeCertificateInspection(false, false, null, false);

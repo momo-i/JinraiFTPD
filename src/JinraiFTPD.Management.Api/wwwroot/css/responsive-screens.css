@@ -906,6 +906,14 @@
     max-width: calc(100vw - 24px);
   }
 
+  .cert-fallback-trigger-btn,
+  .cert-fallback-exec-btn,
+  .cert-fallback-cancel-btn,
+  .cert-duplicate-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
   .smb-form-grid {
     grid-template-columns: 1fr;
   }

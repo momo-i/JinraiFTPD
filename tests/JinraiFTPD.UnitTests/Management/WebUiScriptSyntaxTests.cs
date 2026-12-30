@@ -496,6 +496,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/log-viewer.js",
                 "js/holiday-calendar.js",
                 "js/certificates-auto-reload.js",
+                "js/certificates-actions.js",
                 "js/smb-shares.js",
                 "js/smb-credentials.js",
                 "js/certificates-file-browser.js",
@@ -3212,6 +3213,56 @@ public sealed class WebUiScriptSyntaxTests
             "ConfirmCertFileBrowserCommand",
             "CancelCertFileBrowserCommand",
             "OnCertFileBrowserDoubleTapped",
+        })
+        {
+            axaml.Should().Contain(token);
+        }
+
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_CERT_ACTIONS_001_DuplicateOverwriteAndFallbackSelfSigned_ZeroInlineAndBindingsValid]
+    /// 同一証明書上書き確認 UI および既定自己署名証明書切替 UI（Web UI / Desktop UI）の
+    /// ゼロインライン・textContent 安全描画・要素 ID・AXAML バインディング・XML 整形式を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_CERT_ACTIONS_001_DuplicateOverwriteAndFallbackSelfSigned_ZeroInlineAndBindingsValid()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = WebUiTestAssetLoader.LoadIndexHtml();
+        string js = File.ReadAllText(Path.Combine(webRoot, "js", "certificates-actions.js"), Encoding.UTF8);
+
+        js.Should().NotContain(".innerHTML");
+        js.Should().NotContain("window.confirm");
+        js.Should().NotContain("onclick=");
+        js.Should().NotContain("onchange=");
+        js.Should().NotContain("style=");
+        js.Should().Contain("document.createElement");
+        js.Should().Contain("textContent");
+        js.Should().Contain("addEventListener");
+        js.Should().Contain("DUPLICATE_CERTIFICATE");
+        js.Should().Contain("/api/v1/certificates/fallback-self-signed");
+        js.Should().Contain("既定の自己署名証明書に戻す");
+        js.Should().Contain("既存の証明書を上書き更新する");
+
+        indexHtml.Should().Contain("id=\"cert-manual-duplicate-confirm\"");
+        indexHtml.Should().Contain("src=\"/js/certificates-actions.js\"");
+
+        string axamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(axamlPath, Encoding.UTF8);
+        foreach (string token in new[]
+        {
+            "IsManualCertDuplicateConfirmOpen",
+            "ConfirmOverwriteDuplicateCertificateCommand",
+            "CancelOverwriteDuplicateCertificateCommand",
+            "CanFallbackFtpsToDefaultSelfSigned",
+            "CanFallbackMgmtToDefaultSelfSigned",
+            "OpenFtpsFallbackConfirmCommand",
+            "ConfirmFtpsFallbackToSelfSignedCommand",
+            "OpenMgmtFallbackConfirmCommand",
+            "ConfirmMgmtFallbackToSelfSignedCommand",
         })
         {
             axaml.Should().Contain(token);

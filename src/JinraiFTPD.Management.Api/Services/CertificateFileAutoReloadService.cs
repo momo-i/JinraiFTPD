@@ -361,8 +361,36 @@ public sealed class CertificateFileAutoReloadService(
                 ? entity.Thumbprint.Trim()
                 : (TlsCertificateHelper.ParseCertificatePem(entity.CertPem)?.Thumbprint ?? string.Empty);
 
-            if (!string.IsNullOrWhiteSpace(currentThumbprint)
-                && string.Equals(currentThumbprint, newMeta.Thumbprint, StringComparison.OrdinalIgnoreCase))
+            bool useLegacyActive = entity.IsActive && !entity.IsActiveForFtps && !entity.IsActiveForManagement;
+            bool applyFtps = entity.IsActiveForFtps || (useLegacyActive && entity.Usage is "Ftps" or "Both");
+            bool applyMgmt = entity.IsActiveForManagement || (useLegacyActive && entity.Usage is "ManagementHttps" or "Both");
+
+            bool sameLeafThumbprint = !string.IsNullOrWhiteSpace(currentThumbprint)
+                && string.Equals(currentThumbprint, newMeta.Thumbprint, StringComparison.OrdinalIgnoreCase);
+
+            IReadOnlyList<string> currentChainHashes = TlsCertificateHelper.NormalizeChainPemThumbprints(entity.CertPem);
+            IReadOnlyList<string> incomingChainHashes = TlsCertificateHelper.NormalizeChainPemThumbprints(certPem);
+            bool chainChanged = !currentChainHashes.SequenceEqual(incomingChainHashes, StringComparer.OrdinalIgnoreCase);
+            bool runtimeChainIncomplete = false;
+            int incomingChainCount = Math.Max(1, incomingChainHashes.Count);
+            if (sameLeafThumbprint && applyFtps)
+            {
+                RuntimeCertificateInspection ftpsRuntime = runtimeService.InspectRuntimeCertificate("Ftps");
+                if (!ftpsRuntime.Exists || ftpsRuntime.IsCorrupted || !ftpsRuntime.HasChainFile || ftpsRuntime.ChainCount < incomingChainCount)
+                {
+                    runtimeChainIncomplete = true;
+                }
+            }
+            if (sameLeafThumbprint && applyMgmt && !runtimeChainIncomplete)
+            {
+                RuntimeCertificateInspection mgmtRuntime = runtimeService.InspectRuntimeCertificate("ManagementHttps");
+                if (!mgmtRuntime.Exists || mgmtRuntime.IsCorrupted || mgmtRuntime.ChainCount < incomingChainCount)
+                {
+                    runtimeChainIncomplete = true;
+                }
+            }
+
+            if (sameLeafThumbprint && !chainChanged && !runtimeChainIncomplete)
             {
                 entity.LastAutoReloadError = null;
                 await db.SaveChangesAsync(ct);
@@ -380,8 +408,9 @@ public sealed class CertificateFileAutoReloadService(
             bool currentExpired = entity.NotAfter.ToUniversalTime() <= now.ToUniversalTime();
             bool newIsValid = newMeta.NotAfterUtc.ToUniversalTime() > now.ToUniversalTime();
             bool newIsNewer = newMeta.NotAfterUtc.ToUniversalTime() > entity.NotAfter.ToUniversalTime();
+            bool chainOnlyRefresh = sameLeafThumbprint && (chainChanged || runtimeChainIncomplete);
 
-            if (!newIsValid || (!newIsNewer && !currentExpired))
+            if (!newIsValid || (!chainOnlyRefresh && !newIsNewer && !currentExpired))
             {
                 const string skipMsg = "監視ファイルの証明書有効期限が現在の証明書より新しくないか、すでに期限切れのため更新をスキップしました。";
                 entity.LastAutoReloadError = skipMsg;
@@ -402,10 +431,6 @@ public sealed class CertificateFileAutoReloadService(
             string trimmedCertPem = certPem.Trim();
             string trimmedKeyPem = keyPem.Trim();
             DateTimeOffset prevNotAfter = entity.NotAfter;
-
-            bool useLegacyActive = entity.IsActive && !entity.IsActiveForFtps && !entity.IsActiveForManagement;
-            bool applyFtps = entity.IsActiveForFtps || (useLegacyActive && entity.Usage is "Ftps" or "Both");
-            bool applyMgmt = entity.IsActiveForManagement || (useLegacyActive && entity.Usage is "ManagementHttps" or "Both");
 
             string? runtimeUsage = (applyFtps, applyMgmt) switch
             {

@@ -3,7 +3,7 @@
  * @description TLS 証明書管理・概要表示・手動インポート・適用/失効/削除・管理 TLS 再読み込み通知・DNS 待機表示
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-29
+ * @updated 2026-12-30
  */
 
 /**
@@ -392,6 +392,9 @@ function renderCertificatesView() {
   if (typeof enhanceCertTableWithAutoReloadUi === 'function') {
     enhanceCertTableWithAutoReloadUi(items);
   }
+  if (typeof enhanceActiveCertCardsWithFallbackUi === 'function') {
+    enhanceActiveCertCardsWithFallbackUi(ov);
+  }
 }
 
 let activePendingBind9Text = '';
@@ -681,6 +684,9 @@ function switchCertTab(tab) {
   document.getElementById('cert-tab-btn-acme')?.classList.toggle('active', isAcme);
   document.getElementById('cert-tab-btn-manual')?.classList.toggle('active', !isAcme);
   showManualCertError([]);
+  if (typeof clearManualCertDuplicateConfirm === 'function') {
+    clearManualCertDuplicateConfirm();
+  }
 }
 
 /**
@@ -959,6 +965,9 @@ function validateManualCertInput() {
  */
 async function uploadCert() {
   showManualCertError([]);
+  if (typeof clearManualCertDuplicateConfirm === 'function') {
+    clearManualCertDuplicateConfirm();
+  }
   const clientErrors = validateManualCertInput();
   if (clientErrors.length > 0) {
     showManualCertError(clientErrors);
@@ -974,7 +983,7 @@ async function uploadCert() {
   const autoReload = typeof getManualCertAutoReloadPayload === 'function'
     ? getManualCertAutoReloadPayload()
     : { autoReloadEnabled: false, sourceCertFilePath: null, sourceKeyFilePath: null };
-  const r = await api('/api/v1/certificates', 'POST', {
+  const payload = {
     name: v('c-name'),
     usage,
     certPem: v('c-cert'),
@@ -983,8 +992,20 @@ async function uploadCert() {
     autoReloadEnabled: autoReload.autoReloadEnabled,
     sourceCertFilePath: autoReload.sourceCertFilePath,
     sourceKeyFilePath: autoReload.sourceKeyFilePath
-  });
+  };
+  const r = await api('/api/v1/certificates', 'POST', payload);
   if (!r.ok) {
+    if (r.status === 409 && r.data?.code === 'DUPLICATE_CERTIFICATE') {
+      if (affectsMgmt) {
+        isManagementTlsSwitching = false;
+      }
+      if (typeof showManualCertDuplicateConfirm === 'function') {
+        showManualCertDuplicateConfirm(r.data, payload);
+      } else {
+        showManualCertError(extractApiErrorList(r));
+      }
+      return;
+    }
     if (affectsMgmt && (r.tlsChanged || r.networkError)) {
       showManagementTlsReloadNotice();
       showCertFeedback('管理画面の TLS 証明書が切り替わりました。新しい証明書で再接続するため、ページを再読み込みしてください。', false);
