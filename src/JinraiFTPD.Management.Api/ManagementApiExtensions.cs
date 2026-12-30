@@ -60,6 +60,7 @@ public static class ManagementApiExtensions
         services.TryAddSingleton<ISshHostKeyRuntimeProvider>(sp => sp.GetRequiredService<SshHostKeyService>());
         services.AddSingleton<AcmeChallengeStore>();
         services.TryAddSingleton<ManagementCertificateHolder>();
+        services.TryAddSingleton<ManagementTlsPolicyHolder>();
         services.AddSingleton<TlsCertificateRuntimeService>();
         services.AddSingleton<ZeroSslEabService>();
         services.AddSingleton<AcmeWizardDraftService>();

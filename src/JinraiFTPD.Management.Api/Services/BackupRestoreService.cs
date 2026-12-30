@@ -84,7 +84,8 @@ public sealed partial class BackupRestoreService(
     IIpBlockService? ipBlockService = null,
     SshHostKeyService? sshHostKeyService = null,
     HolidayCalendarService? holidayCalendarService = null,
-    SmbShareConnectionService? smbShareService = null)
+    SmbShareConnectionService? smbShareService = null,
+    ManagementTlsPolicyHolder? tlsPolicyHolder = null)
 {
     /// <summary>自動バックアップ設定の DB 設定キー。</summary>
     public const string AutoBackupSettingsKey = "backup.auto.settings";
@@ -961,9 +962,9 @@ public sealed partial class BackupRestoreService(
 
         if (settingsNotifier is not null)
         {
-            await settingsNotifier.NotifySettingsUpdatedAsync(
-                ManagementResourceEndpoints.BuildRuntimeSnapshot(restored.Value, restored.Generation),
-                ct);
+            var restoredSnapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(restored.Value, restored.Generation);
+            await settingsNotifier.NotifySettingsUpdatedAsync(restoredSnapshot, ct);
+            tlsPolicyHolder?.UpdatePolicy(restoredSnapshot.TlsVersionPolicy);
         }
 
         notificationService?.UpdateConfiguration(

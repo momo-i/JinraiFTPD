@@ -3,7 +3,7 @@
 //! 機能概要   : モック gRPC IPC サーバーと実 russh / russh-sftp クライアントを用いた SFTP v3 結合テスト
 //! 作成者     : momo-i
 //! 作成日     : 2026-12-27
-//! 更新日     : 2026-12-27
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use std::collections::{HashMap, HashSet};
@@ -740,6 +740,11 @@ impl TestHarness {
     /// # 注意点
     /// テスト終了時に `shutdown.cancel()` を呼び出して停止してください。
     async fn start(limits: RuntimeLimits) -> TestResult<Self> {
+        let host_key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
+        Self::start_with_host_key(limits, host_key).await
+    }
+
+    async fn start_with_host_key(limits: RuntimeLimits, host_key: PrivateKey) -> TestResult<Self> {
         let mock = MockEngineControl::new();
         let grpc_listener = TcpListener::bind("127.0.0.1:0").await?;
         let grpc_addr = grpc_listener.local_addr()?;
@@ -763,7 +768,6 @@ impl TestHarness {
         let (limits_tx, limits_rx) = watch::channel(limits);
         let registry = SessionRegistry::new();
         let metrics = Arc::new(EngineMetrics::default());
-        let host_key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)?;
         let (sftp_addr, sftp_task) = start_sftp_listener_for_test(
             ipc,
             limits_rx,
@@ -1074,6 +1078,154 @@ async fn test_sftp_kick_and_graceful_shutdown() -> TestResult {
 
     let closed = harness.mock.state.lock().await.closed_sessions.clone();
     assert!(closed.iter().any(|t| t == "sess-pw-1"));
+
+    harness.shutdown.cancel();
+    Ok(())
+}
+
+/// [test_sftp_preferred_algorithms_are_hardened] SFTP サーバー設定から弱暗号・非 EtM MAC・圧縮・NIST ECDH・DH-GEX/DH-G14 が除外され、安全アルゴリズムと strict-kex が維持されることを検証します。
+#[test]
+fn test_sftp_preferred_algorithms_are_hardened() {
+    use jinraiftpd_engine::sftp::build_ssh_server_config;
+
+    for prefer_pqc in [true, false] {
+        let mut limits = default_sftp_limits();
+        limits.prefer_post_quantum_key_exchange = prefer_pqc;
+        let cfg = build_ssh_server_config(&limits, Vec::new());
+        let pref = &cfg.preferred;
+
+        let kex_names: Vec<&str> = pref.kex.iter().map(|n| n.as_ref()).collect();
+        let cipher_names: Vec<&str> = pref.cipher.iter().map(|n| n.as_ref()).collect();
+        let mac_names: Vec<&str> = pref.mac.iter().map(|n| n.as_ref()).collect();
+        let comp_names: Vec<&str> = pref.compression.iter().map(|n| n.as_ref()).collect();
+
+        // KEX assertions
+        assert_eq!(
+            kex_names.contains(&"mlkem768x25519-sha256"),
+            prefer_pqc,
+            "PQC KEX must match prefer_post_quantum_key_exchange"
+        );
+        assert!(kex_names.contains(&"curve25519-sha256"));
+        assert!(kex_names.contains(&"curve25519-sha256@libssh.org"));
+        assert!(kex_names.contains(&"ext-info-s"));
+        assert!(kex_names.contains(&"kex-strict-s-v00@openssh.com"));
+        for weak in [
+            "ecdh-sha2-nistp256",
+            "ecdh-sha2-nistp384",
+            "ecdh-sha2-nistp521",
+            "diffie-hellman-group-exchange-sha256",
+            "diffie-hellman-group14-sha256",
+            "diffie-hellman-group14-sha1",
+            "diffie-hellman-group1-sha1",
+        ] {
+            assert!(
+                !kex_names.contains(&weak),
+                "Weak or deprecated KEX '{weak}' must be excluded"
+            );
+        }
+
+        // Cipher assertions (AEAD + CTR only, no CBC)
+        assert_eq!(
+            cipher_names,
+            vec![
+                "chacha20-poly1305@openssh.com",
+                "aes256-gcm@openssh.com",
+                "aes256-ctr",
+                "aes192-ctr",
+                "aes128-ctr",
+            ]
+        );
+        for c in &cipher_names {
+            assert!(!c.contains("cbc"), "CBC cipher '{c}' must be excluded");
+        }
+
+        // MAC assertions (EtM only)
+        assert_eq!(
+            mac_names,
+            vec![
+                "hmac-sha2-512-etm@openssh.com",
+                "hmac-sha2-256-etm@openssh.com",
+            ]
+        );
+
+        // Compression assertions (none only)
+        assert_eq!(comp_names, vec!["none"]);
+    }
+}
+
+/// [encode_pem_private_key] テスト用 PKCS#8 DER 秘密鍵を PEM ブロックへ変換します。
+fn encode_pem_private_key(der: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::with_capacity(der.len().div_ceil(3) * 4);
+    for chunk in der.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = if chunk.len() > 1 { chunk[1] } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] } else { 0 };
+        b64.push(TABLE[(b0 >> 2) as usize] as char);
+        b64.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            b64.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            b64.push('=');
+        }
+        if chunk.len() > 2 {
+            b64.push(TABLE[(b2 & 0x3f) as usize] as char);
+        } else {
+            b64.push('=');
+        }
+    }
+    let mut out = String::from("-----BEGIN PRIVATE KEY-----\n");
+    for line in b64.as_bytes().chunks(64) {
+        if let Ok(s) = std::str::from_utf8(line) {
+            out.push_str(s);
+            out.push('\n');
+        }
+    }
+    out.push_str("-----END PRIVATE KEY-----\n");
+    out
+}
+
+/// [test_sftp_ed25519_pkcs8_host_key_decode_and_handshake] BouncyCastle 互換の RFC 8410 PKCS#8 Ed25519 PEM ホスト鍵が decode_ssh_host_keys で復号でき、実 SFTP ハンドシェイク・認証が成立することを検証します。
+#[tokio::test]
+async fn test_sftp_ed25519_pkcs8_host_key_decode_and_handshake() -> TestResult {
+    use jinraiftpd_engine::ipc::proto::v1::SshHostKeyData;
+    use jinraiftpd_engine::sftp::decode_ssh_host_keys;
+
+    // RFC 8410 Ed25519 PrivateKeyInfo DER prefix (BouncyCastle PrivateKeyInfoFactory と同一構造)
+    const PKCS8_ED25519_PREFIX: [u8; 16] = [
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
+        0x20,
+    ];
+    let mut der = Vec::with_capacity(48);
+    der.extend_from_slice(&PKCS8_ED25519_PREFIX);
+    der.extend_from_slice(&[0x42u8; 32]);
+    let pkcs8_pem = encode_pem_private_key(&der);
+
+    let decoded = decode_ssh_host_keys(&[SshHostKeyData {
+        algorithm: String::from("ssh-ed25519"),
+        private_key_pem: pkcs8_pem,
+        fingerprint_sha256: String::from("SHA256:test"),
+    }]);
+    assert_eq!(
+        decoded.len(),
+        1,
+        "BouncyCastle-compatible PKCS#8 Ed25519 PEM must decode"
+    );
+    let host_key = decoded
+        .into_iter()
+        .next()
+        .ok_or("Expected decoded Ed25519 host key")?;
+    assert_eq!(host_key.algorithm(), Algorithm::Ed25519);
+
+    let harness = TestHarness::start_with_host_key(default_sftp_limits(), host_key).await?;
+    let mut client = harness.connect_client().await?;
+    assert!(client
+        .authenticate_password("alice", "sftp-pass")
+        .await?
+        .success());
+    let channel = client.channel_open_session().await?;
+    channel.request_subsystem(true, "sftp").await?;
+    let _sftp = SftpSession::new(channel.into_stream()).await?;
 
     harness.shutdown.cancel();
     Ok(())

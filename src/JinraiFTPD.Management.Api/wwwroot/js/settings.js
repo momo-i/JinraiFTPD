@@ -132,7 +132,7 @@ function togglePlainWarn() { document.getElementById('plaintext-warn').classList
 function renderSettingsIpLists() {
   const render = (arr, kind) => arr.length === 0
     ? '<span class="muted">なし</span>'
-    : arr.map((ip, i) => `<span style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 6px;margin:2px;"><code>${esc(ip)}</code><button class="small" type="button" onclick="removeSettingsIp(${escJsAttr(kind)},${i})">×</button></span>`).join('');
+    : arr.map((ip, i) => `<span class="u-st-425"><code>${esc(ip)}</code><button class="small" type="button" data-ui-click="removeSettingsIp" data-ui-arg0="${esc(kind)}" data-ui-arg1="${esc(i)}">×</button></span>`).join('');
   document.getElementById('s-add-ip-list').innerHTML = render(settingsAddIps, 'add');
   document.getElementById('s-ex-ip-list').innerHTML = render(settingsExIps, 'ex');
 }

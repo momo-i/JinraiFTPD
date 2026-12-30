@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定・ネットワーク待受アドレス・通知テスト送信エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 using System.Text.Json;
 using FluentValidation;
@@ -191,6 +191,8 @@ public static partial class ManagementResourceEndpoints
             {
                 await notifier.NotifySettingsUpdatedAsync(BuildRuntimeSnapshot(normalized, setting.Generation), ct);
             }
+
+            http.RequestServices.GetService<ManagementTlsPolicyHolder>()?.UpdatePolicy(normalized.TlsVersionPolicy);
 
             INotificationService? notificationService = http.RequestServices.GetService<INotificationService>();
             notificationService?.UpdateConfiguration(ExtractNotificationConfiguration(json, secretProtector));

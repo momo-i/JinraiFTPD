@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Net;
@@ -566,6 +566,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
             var store = scope.ServiceProvider.GetRequiredService<EngineRuntimeSettingsStore>();
             var snapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(settingRow.Value, settingRow.Generation);
             store.Initialize(snapshot);
+            scope.ServiceProvider.GetService<ManagementTlsPolicyHolder>()?.UpdatePolicy(snapshot.TlsVersionPolicy);
             if (notificationSvcForStartup is not null && secretProtectorForStartup is not null)
             {
                 notificationSvcForStartup.UpdateConfiguration(
@@ -607,7 +608,9 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
                     Generation = 1,
                 });
                 await db.SaveChangesAsync();
-                runtimeStoreInit.Initialize(ManagementResourceEndpoints.BuildRuntimeSnapshot(initialJson, 1));
+                var initialSnapshot = ManagementResourceEndpoints.BuildRuntimeSnapshot(initialJson, 1);
+                runtimeStoreInit.Initialize(initialSnapshot);
+                scope.ServiceProvider.GetService<ManagementTlsPolicyHolder>()?.UpdatePolicy(initialSnapshot.TlsVersionPolicy);
             }
             else
             {

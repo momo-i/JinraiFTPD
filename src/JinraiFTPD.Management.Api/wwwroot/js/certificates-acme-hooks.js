@@ -424,14 +424,14 @@ function renderAcmeHookBuilder() {
   if (!previewEl) return;
   previewEl.innerHTML = generated.files.map((f, idx) => `
     <div class="acme-script-file-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div class="u-st-342">
         <div>
-          <strong style="color:#7dd3fc;"><code>${esc(f.fileName)}</code></strong>
-          <span class="muted" style="margin-left:8px;">${esc(f.description)}</span>
+          <strong class="u-st-238"><code>${esc(f.fileName)}</code></strong>
+          <span class="muted u-st-054">${esc(f.description)}</span>
         </div>
         <div>
-          <button type="button" class="small" onclick="copyGeneratedHookFile(${idx})">コピー</button>
-          <button type="button" class="small" style="margin-left:4px;background:#0284c7;" onclick="downloadGeneratedHookFile(${idx})">ダウンロード</button>
+          <button type="button" class="small" data-ui-click="copyGeneratedHookFile" data-ui-arg0="${esc(idx)}">コピー</button>
+          <button type="button" class="small u-st-408" data-ui-click="downloadGeneratedHookFile" data-ui-arg0="${esc(idx)}">ダウンロード</button>
         </div>
       </div>
       <pre class="acme-script-code">${esc(f.content)}</pre>

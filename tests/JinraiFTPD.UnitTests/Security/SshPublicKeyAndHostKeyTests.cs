@@ -3,7 +3,7 @@
 // 機能概要   : SshPublicKeyHelper・SshHostKeyService・ServerSettingsValidator(SFTP) の単体テスト群
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Buffers.Binary;
@@ -168,7 +168,8 @@ public sealed class SshPublicKeyAndHostKeyTests
 
             SshHostKeyService svc = sp.GetRequiredService<SshHostKeyService>();
             SshHostKeyDto created = await svc.EnsureActiveHostKeyAsync();
-            created.Algorithm.Should().Be("ecdsa-sha2-nistp256");
+            created.Algorithm.Should().Be("ssh-ed25519");
+            created.PublicKeyOpenSsh.Should().StartWith("ssh-ed25519 ");
             created.FingerprintSha256.Should().StartWith("SHA256:");
             created.IsActive.Should().BeTrue();
 
@@ -187,23 +188,37 @@ public sealed class SshPublicKeyAndHostKeyTests
             reloaded.FingerprintSha256.Should().Be(created.FingerprintSha256);
             svc.GetActiveHostKeys().Should().ContainSingle(k => k.FingerprintSha256 == created.FingerprintSha256 && k.PrivateKeyPem.Contains("BEGIN PRIVATE KEY", StringComparison.Ordinal));
 
-            // ローテーションで旧鍵が無効化され、新鍵が有効になること
+            // ローテーションで旧鍵が無効化され、新鍵（既定 ssh-ed25519 および ecdsa-sha2-nistp256 指定）が有効になること
             SshHostKeyDto rotated = await svc.RotateHostKeyAsync();
             rotated.Id.Should().NotBe(created.Id);
+            rotated.Algorithm.Should().Be("ssh-ed25519");
             rotated.FingerprintSha256.Should().NotBe(created.FingerprintSha256);
             rotated.IsActive.Should().BeTrue();
             svc.GetActiveHostKeys().Should().ContainSingle(k => k.FingerprintSha256 == rotated.FingerprintSha256);
+
+            // 明示指定での ecdsa-sha2-nistp256 ローテーション、および既存 ECDSA 鍵が EnsureActiveHostKeyAsync で上書きされないこと
+            SshHostKeyDto rotatedEcdsa = await svc.RotateHostKeyAsync("ecdsa-sha2-nistp256");
+            rotatedEcdsa.Algorithm.Should().Be("ecdsa-sha2-nistp256");
+            rotatedEcdsa.IsActive.Should().BeTrue();
+            SshHostKeyDto preservedEcdsa = await svc.EnsureActiveHostKeyAsync();
+            preservedEcdsa.Id.Should().Be(rotatedEcdsa.Id);
+            preservedEcdsa.Algorithm.Should().Be("ecdsa-sha2-nistp256");
+
+            // 未対応アルゴリズム指定は ArgumentException
+            Func<Task> invalidAct = () => svc.RotateHostKeyAsync("ssh-rsa");
+            await invalidAct.Should().ThrowAsync<ArgumentException>();
 
             using (IServiceScope afterRotateScope = sp.CreateScope())
             {
                 var db = afterRotateScope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
                 List<SshHostKeyEntity> rows = await db.SshHostKeys.ToListAsync();
-                rows.Should().HaveCount(2);
+                rows.Should().HaveCount(3);
                 rows.Single(r => r.Id == created.Id).IsActive.Should().BeFalse();
-                rows.Single(r => r.Id == rotated.Id).IsActive.Should().BeTrue();
+                rows.Single(r => r.Id == rotated.Id).IsActive.Should().BeFalse();
+                rows.Single(r => r.Id == rotatedEcdsa.Id).IsActive.Should().BeTrue();
             }
 
-            // 外部生成済み鍵（将来の Rust ssh-ed25519 等）の暗号化登録
+            // 外部生成済み鍵の暗号化登録
             SshHostKeyDto imported = await svc.RegisterHostKeyAsync(
                 "ssh-ed25519",
                 SampleEd25519KeyLine,

@@ -3,11 +3,12 @@
 // 機能概要   : Kestrel の IPC（Named Pipe / Unix Socket）および管理 API 用 HTTPS 待受設定を行う構成ヘルパー。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-20
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.IO.Pipes;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
@@ -17,6 +18,7 @@ using System.Security.Principal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.AspNetCore.Server.Kestrel.Transport.NamedPipes;
 using JinraiFTPD.Management.Api.Services;
 
@@ -204,11 +206,18 @@ public static class IpcTransportConfigurator
             });
         }
 
-        X509Certificate2? mgmtCert = managementOptions is not null
-            ? LoadOrCreateManagementCertificate(managementOptions.CertificatePath)
-            : null;
+        var mgmtTlsPolicyHolder = new ManagementTlsPolicyHolder();
+        builder.Services.AddSingleton(mgmtTlsPolicyHolder);
+
+        X509Certificate2? mgmtCert = null;
+        X509Certificate2Collection? mgmtIntermediates = null;
+        if (managementOptions is not null)
+        {
+            (mgmtCert, mgmtIntermediates) = LoadOrCreateManagementCertificateWithChain(managementOptions.CertificatePath);
+        }
+
         ManagementCertificateHolder? mgmtCertHolder = mgmtCert is not null
-            ? new ManagementCertificateHolder(mgmtCert)
+            ? new ManagementCertificateHolder(mgmtCert, mgmtIntermediates)
             : null;
         if (mgmtCertHolder is not null)
         {
@@ -223,6 +232,7 @@ public static class IpcTransportConfigurator
 
         builder.WebHost.ConfigureKestrel(serverOptions =>
         {
+            serverOptions.AddServerHeader = false;
             serverOptions.Limits.Http2.InitialStreamWindowSize = Http2InitialStreamWindowSizeBytes;
             serverOptions.Limits.Http2.InitialConnectionWindowSize = Http2InitialConnectionWindowSizeBytes;
             serverOptions.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(30);
@@ -252,10 +262,25 @@ public static class IpcTransportConfigurator
                     serverOptions.Listen(ep, listenOptions =>
                     {
                         listenOptions.Protocols = HttpProtocols.Http1AndHttp2;
-                        listenOptions.UseHttps(httpsOptions =>
+                        listenOptions.UseHttps(new TlsHandshakeCallbackOptions
                         {
-                            httpsOptions.ServerCertificateSelector = (_, _) =>
-                                mgmtCertHolder?.GetCertificate() ?? mgmtCert;
+                            OnConnection = _ =>
+                            {
+                                var sslOptions = new SslServerAuthenticationOptions
+                                {
+                                    EnabledSslProtocols = mgmtTlsPolicyHolder.GetAllowedProtocols(),
+                                };
+                                if (mgmtCertHolder?.GetServerCertificateContext() is { } certCtx)
+                                {
+                                    sslOptions.ServerCertificateContext = certCtx;
+                                }
+                                else
+                                {
+                                    sslOptions.ServerCertificate = mgmtCertHolder?.GetCertificate() ?? mgmtCert;
+                                }
+
+                                return ValueTask.FromResult(sslOptions);
+                            },
                         });
                     });
                 }
@@ -272,11 +297,22 @@ public static class IpcTransportConfigurator
     /// 注意点：親ディレクトリが存在しない場合は自動的に作成し、ループバック IP と localhost を SAN に含めます。
     /// </remarks>
     public static X509Certificate2 LoadOrCreateManagementCertificate(string pfxPath)
+        => LoadOrCreateManagementCertificateWithChain(pfxPath).Leaf;
+
+    /// <summary>
+    /// [LoadOrCreateManagementCertificateWithChain] 指定パスから管理用 PFX のリーフ証明書および中間証明書群を読み込み、未存在時は自己署名証明書を生成します。
+    /// </summary>
+    /// <param name="pfxPath">PFX 証明書ファイルのパス。</param>
+    /// <returns>秘密鍵付きリーフ証明書と中間証明書コレクションのタプル。</returns>
+    /// <remarks>
+    /// 注意点：Windows Schannel TLS 1.3 対応のため <c>EphemeralKeySet</c> を回避したストレージフラグで読み込みます。
+    /// </remarks>
+    public static (X509Certificate2 Leaf, X509Certificate2Collection Intermediates) LoadOrCreateManagementCertificateWithChain(string pfxPath)
     {
         string fullPath = Path.GetFullPath(pfxPath);
         if (File.Exists(fullPath))
         {
-            return X509CertificateLoader.LoadPkcs12FromFile(fullPath, password: null);
+            return ManagementCertificateHolder.LoadPfxCollectionForKestrel(fullPath);
         }
 
         string? dir = Path.GetDirectoryName(fullPath);
@@ -303,7 +339,7 @@ public static class IpcTransportConfigurator
 
         byte[] pfxBytes = ephemeral.Export(X509ContentType.Pfx);
         File.WriteAllBytes(fullPath, pfxBytes);
-        return X509CertificateLoader.LoadPkcs12(pfxBytes, password: null);
+        return ManagementCertificateHolder.LoadPfxBytesForKestrel(pfxBytes);
     }
 
     /// <summary>

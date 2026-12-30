@@ -3,12 +3,15 @@
 //! 機能概要   : TLS 1.2 / 1.3 における制御・データチャネル間の TLS セッション再開結合テスト
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-26
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use jinraiftpd_engine::connection::PassiveDataListener;
 use jinraiftpd_engine::server::ControlStream;
-use jinraiftpd_engine::tls::{build_shared_server_config, create_tls_acceptor};
+use jinraiftpd_engine::tls::{
+    build_shared_server_config, create_tls_acceptor, parse_certificate_chain,
+    resolve_sibling_chain_pem_path,
+};
 use rustls::client::Resumption;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, HandshakeKind, RootCertStore};
@@ -418,4 +421,113 @@ async fn tls13_control_graceful_shutdown_delivers_421_and_clean_eof(
 async fn tls12_control_graceful_shutdown_delivers_421_and_clean_eof(
 ) -> Result<(), Box<dyn std::error::Error>> {
     verify_graceful_control_shutdown(&[&rustls::version::TLS12]).await
+}
+
+/// [encode_pem_cert] テスト用 DER 証明書を PEM ブロックへ変換します。
+fn encode_pem_cert(der: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::with_capacity(der.len().div_ceil(3) * 4);
+    for chunk in der.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = if chunk.len() > 1 { chunk[1] } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] } else { 0 };
+        b64.push(TABLE[(b0 >> 2) as usize] as char);
+        b64.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            b64.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            b64.push('=');
+        }
+        if chunk.len() > 2 {
+            b64.push(TABLE[(b2 & 0x3f) as usize] as char);
+        } else {
+            b64.push('=');
+        }
+    }
+    let mut out = String::from("-----BEGIN CERTIFICATE-----\n");
+    for line in b64.as_bytes().chunks(64) {
+        if let Ok(s) = std::str::from_utf8(line) {
+            out.push_str(s);
+            out.push('\n');
+        }
+    }
+    out.push_str("-----END CERTIFICATE-----\n");
+    out
+}
+
+/// [ftps_cert_chain_pem_loads_all_certs_and_falls_back_to_der] フルチェーン PEM 読み込み・DER フォールバック・不正 PEM エラー・実ハンドシェイク 2 枚返却を検証します。
+#[tokio::test]
+async fn ftps_cert_chain_pem_loads_all_certs_and_falls_back_to_der(
+) -> Result<(), Box<dyn std::error::Error>> {
+    // 1. sibling path resolution
+    let sibling = resolve_sibling_chain_pem_path("/var/lib/jinraiftpd/ftps-cert.der");
+    assert_eq!(
+        sibling,
+        std::path::PathBuf::from("/var/lib/jinraiftpd/ftps-cert-chain.pem")
+    );
+
+    // 2. 2-cert PEM chain
+    let cert_pem = encode_pem_cert(TEST_CERT_DER);
+    let full_chain_pem = format!("{cert_pem}\n{cert_pem}");
+    let loaded = parse_certificate_chain(Some(full_chain_pem.as_bytes()), TEST_CERT_DER)?;
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded[0].as_ref(), TEST_CERT_DER);
+    assert_eq!(loaded[1].as_ref(), TEST_CERT_DER);
+
+    // 3. Fallback to single DER when PEM absent
+    let fallback = parse_certificate_chain(None, TEST_CERT_DER)?;
+    assert_eq!(fallback.len(), 1);
+    assert_eq!(fallback[0].as_ref(), TEST_CERT_DER);
+
+    // 4. Malformed / empty PEM returns Err
+    assert!(parse_certificate_chain(Some(b""), TEST_CERT_DER).is_err());
+    assert!(
+        parse_certificate_chain(Some(b"-----BEGIN CERTIFICATE-----\nAAAA"), TEST_CERT_DER).is_err()
+    );
+    assert!(parse_certificate_chain(
+        Some(b"-----BEGIN CERTIFICATE-----\n!!!=\n-----END CERTIFICATE-----"),
+        TEST_CERT_DER
+    )
+    .is_err());
+
+    // 5. Real TLS handshake delivers full 2-cert chain to client
+    let key = PrivateKeyDer::Pkcs8(TEST_KEY_DER.to_vec().into());
+    let server_cfg = build_shared_server_config(loaded, key)?;
+    let acceptor = create_tls_acceptor(server_cfg);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let srv_task = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await?;
+        let _tls = acceptor.accept(tcp).await?;
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    });
+
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from(TEST_CERT_DER.to_vec()))?;
+    let client_cfg = Arc::new(
+        ClientConfig::builder_with_provider(
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        )
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth(),
+    );
+    let connector = TlsConnector::from(client_cfg);
+    let tcp = TcpStream::connect(addr).await?;
+    let server_name = ServerName::try_from("localhost")?;
+    let client_tls = connector.connect(server_name, tcp).await?;
+    let peer_certs = client_tls
+        .get_ref()
+        .1
+        .peer_certificates()
+        .ok_or("Missing peer certificates")?;
+    assert_eq!(
+        peer_certs.len(),
+        2,
+        "FTPS server must send leaf + intermediate certificate chain during TLS handshake"
+    );
+
+    let _ = srv_task.await;
+    Ok(())
 }

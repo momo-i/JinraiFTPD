@@ -3,11 +3,14 @@
 // 機能概要   : 管理画面 HTTPS 証明書および FTPS 証明書のファイル反映・Kestrel 動的切替・初回フォールバック参照を担うサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-14
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Net;
+using System.Net.Security;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Text;
 using System.Security.Cryptography.X509Certificates;
 using JinraiFTPD.Application.Settings;
 using JinraiFTPD.Application.Telemetry;
@@ -53,20 +56,78 @@ public sealed record RuntimeCertificateInspection(
 }
 
 /// <summary>
-/// [ManagementCertificateHolder] Kestrel 管理 HTTPS リスナーが現在使用する証明書をスレッドセーフに保持し動的更新可能にするホルダーです。
+/// [ManagementTlsPolicyHolder] Kestrel 管理 HTTPS リスナーが許可する TLS プロトコルバージョンをスレッドセーフに保持し動的更新するホルダーです。
+/// </summary>
+public sealed class ManagementTlsPolicyHolder
+{
+    private int _allowedProtocols = (int)(SslProtocols.Tls12 | SslProtocols.Tls13);
+
+    /// <summary>
+    /// [ManagementTlsPolicyHolder] 初期 TLS ポリシー文字列を指定してホルダーを初期化します。
+    /// </summary>
+    /// <param name="initialPolicy">サーバー設定の <c>TlsVersionPolicy</c>（既定値は <c>"Tls12And13"</c>）。</param>
+    public ManagementTlsPolicyHolder(string? initialPolicy = null)
+    {
+        UpdatePolicy(initialPolicy);
+    }
+
+    /// <summary>
+    /// [ResolveAllowedProtocols] 設定文字列を安全な <see cref="SslProtocols"/> 値へ変換します。TLS 1.0/1.1 や <c>None</c> は決して許可しません。
+    /// </summary>
+    /// <param name="tlsVersionPolicy">サーバー設定の <c>TlsVersionPolicy</c> 文字列。</param>
+    /// <returns><c>Tls13Only</c> の場合は <see cref="SslProtocols.Tls13"/>、それ以外は <c>SslProtocols.Tls12 | SslProtocols.Tls13</c>。</returns>
+    public static SslProtocols ResolveAllowedProtocols(string? tlsVersionPolicy)
+    {
+        if (string.Equals(tlsVersionPolicy?.Trim(), "Tls13Only", StringComparison.OrdinalIgnoreCase))
+        {
+            return SslProtocols.Tls13;
+        }
+
+        return SslProtocols.Tls12 | SslProtocols.Tls13;
+    }
+
+    /// <summary>
+    /// [GetAllowedProtocols] 現在有効な許可 <see cref="SslProtocols"/> を取得します。
+    /// </summary>
+    /// <returns>許可されている TLS プロトコルフラグ。</returns>
+    public SslProtocols GetAllowedProtocols() => (SslProtocols)Volatile.Read(ref _allowedProtocols);
+
+    /// <summary>
+    /// [UpdatePolicy] サーバー設定の <c>TlsVersionPolicy</c> 変更を次回 TLS ハンドシェイクから即時反映します。
+    /// </summary>
+    /// <param name="tlsVersionPolicy">更新後の <c>TlsVersionPolicy</c> 文字列。</param>
+    public void UpdatePolicy(string? tlsVersionPolicy)
+    {
+        SslProtocols resolved = ResolveAllowedProtocols(tlsVersionPolicy);
+        Volatile.Write(ref _allowedProtocols, (int)resolved);
+    }
+}
+
+/// <summary>
+/// [ManagementCertificateHolder] Kestrel 管理 HTTPS リスナーが現在使用する証明書と中間チェーンコンテキストをスレッドセーフに保持し動的更新可能にするホルダーです。
 /// </summary>
 public sealed class ManagementCertificateHolder
 {
     private readonly Lock _sync = new();
     private X509Certificate2? _currentCertificate;
+    private X509Certificate2Collection? _intermediates;
+    private SslStreamCertificateContext? _certificateContext;
 
     /// <summary>
-    /// [ManagementCertificateHolder] 初期証明書を指定してホルダーを初期化します。
+    /// [ManagementCertificateHolder] 初期証明書および任意の中間証明書群を指定してホルダーを初期化します。
     /// </summary>
     /// <param name="initialCertificate">起動時に読み込まれた初期管理用 HTTPS 証明書（任意）。</param>
-    public ManagementCertificateHolder(X509Certificate2? initialCertificate = null)
+    /// <param name="intermediates">中間証明書コレクション（任意）。</param>
+    public ManagementCertificateHolder(
+        X509Certificate2? initialCertificate = null,
+        X509Certificate2Collection? intermediates = null)
     {
-        _currentCertificate = initialCertificate;
+        if (initialCertificate is not null)
+        {
+            _currentCertificate = initialCertificate;
+            _intermediates = intermediates;
+            _certificateContext = TryCreateCertificateContext(initialCertificate, intermediates);
+        }
     }
 
     /// <summary>
@@ -82,15 +143,145 @@ public sealed class ManagementCertificateHolder
     }
 
     /// <summary>
+    /// [GetServerCertificateContext] 中間証明書チェーンを含む Kestrel 用 <see cref="SslStreamCertificateContext"/> を取得します。
+    /// </summary>
+    /// <returns>保持されている証明書コンテキスト（未構築時は <see langword="null"/>）。</returns>
+    public SslStreamCertificateContext? GetServerCertificateContext()
+    {
+        lock (_sync)
+        {
+            return _certificateContext;
+        }
+    }
+
+    /// <summary>
     /// [UpdateCertificate] Kestrel が新規 TLS ハンドシェイクで返す管理 HTTPS 証明書を即時差し替えます。
     /// </summary>
     /// <param name="newCertificate">新しく適用する <see cref="X509Certificate2"/>。</param>
-    public void UpdateCertificate(X509Certificate2 newCertificate)
+    /// <param name="intermediates">同時に配信する中間証明書コレクション（任意）。</param>
+    public void UpdateCertificate(X509Certificate2 newCertificate, X509Certificate2Collection? intermediates = null)
     {
         ArgumentNullException.ThrowIfNull(newCertificate);
+        SslStreamCertificateContext? ctx = TryCreateCertificateContext(newCertificate, intermediates);
         lock (_sync)
         {
             _currentCertificate = newCertificate;
+            _intermediates = intermediates;
+            _certificateContext = ctx;
+        }
+    }
+
+    /// <summary>
+    /// [LoadPfxCollectionForKestrel] Windows Schannel の TLS 1.3 要件（<c>EphemeralKeySet</c> 回避）に配慮して PFX ファイルからリーフ証明書と中間証明書を読み込みます。
+    /// </summary>
+    /// <param name="pfxPath">PFX ファイルパス。</param>
+    /// <returns>秘密鍵付きリーフ証明書と中間証明書コレクションのタプル。</returns>
+    public static (X509Certificate2 Leaf, X509Certificate2Collection Intermediates) LoadPfxCollectionForKestrel(string pfxPath)
+    {
+        string fullPath = Path.GetFullPath(pfxPath);
+        X509Certificate2Collection loaded = LoadPkcs12CollectionWithFallback(
+            flags => X509CertificateLoader.LoadPkcs12CollectionFromFile(fullPath, password: null, flags));
+        return SplitLeafAndIntermediates(loaded);
+    }
+
+    /// <summary>
+    /// [LoadPfxBytesForKestrel] Windows Schannel の TLS 1.3 要件（<c>EphemeralKeySet</c> 回避）に配慮して PFX バイト列からリーフ証明書と中間証明書を読み込みます。
+    /// </summary>
+    /// <param name="pfxBytes">PFX バイト配列。</param>
+    /// <returns>秘密鍵付きリーフ証明書と中間証明書コレクションのタプル。</returns>
+    public static (X509Certificate2 Leaf, X509Certificate2Collection Intermediates) LoadPfxBytesForKestrel(byte[] pfxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(pfxBytes);
+        X509Certificate2Collection loaded = LoadPkcs12CollectionWithFallback(
+            flags => X509CertificateLoader.LoadPkcs12Collection(pfxBytes, password: null, flags));
+        return SplitLeafAndIntermediates(loaded);
+    }
+
+    /// <summary>
+    /// [LoadPkcs12CollectionWithFallback] OS ごとの適切な <see cref="X509KeyStorageFlags"/> で PKCS#12 コレクションを読み込みます。
+    /// </summary>
+    /// <param name="loader">ストレージフラグを受け取る読み込みデリゲート。</param>
+    /// <returns>読み込まれた証明書コレクション。</returns>
+    private static X509Certificate2Collection LoadPkcs12CollectionWithFallback(
+        Func<X509KeyStorageFlags, X509Certificate2Collection> loader)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return loader(X509KeyStorageFlags.DefaultKeySet);
+        }
+
+        // Windows Schannel は EphemeralKeySet だと TLS 1.3 を無効化するため、永続キーセットを使用する
+        try
+        {
+            return loader(X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet);
+        }
+        catch (CryptographicException)
+        {
+            return loader(X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet);
+        }
+    }
+
+    /// <summary>
+    /// [SplitLeafAndIntermediates] PFX コレクションから秘密鍵付きリーフ証明書とそれ以外の中間証明書群を分離します。
+    /// </summary>
+    /// <param name="collection">PKCS#12 から読み込まれた全証明書コレクション。</param>
+    /// <returns>リーフ証明書と中間証明書コレクション。</returns>
+    private static (X509Certificate2 Leaf, X509Certificate2Collection Intermediates) SplitLeafAndIntermediates(
+        X509Certificate2Collection collection)
+    {
+        X509Certificate2? leaf = null;
+        foreach (X509Certificate2 c in collection)
+        {
+            if (c.HasPrivateKey)
+            {
+                leaf = c;
+                break;
+            }
+        }
+
+        leaf ??= collection.Count > 0
+            ? collection[0]
+            : throw new InvalidOperationException("PFX ファイルに証明書が含まれていません。");
+
+        var intermediates = new X509Certificate2Collection();
+        string leafHash = leaf.GetCertHashString(HashAlgorithmName.SHA256);
+        foreach (X509Certificate2 c in collection)
+        {
+            if (!ReferenceEquals(c, leaf)
+                && !string.Equals(c.GetCertHashString(HashAlgorithmName.SHA256), leafHash, StringComparison.OrdinalIgnoreCase))
+            {
+                intermediates.Add(c);
+            }
+        }
+
+        return (leaf, intermediates);
+    }
+
+    /// <summary>
+    /// [TryCreateCertificateContext] リーフ証明書と中間証明書群から <see cref="SslStreamCertificateContext"/> の構築を試みます。
+    /// </summary>
+    /// <param name="leaf">秘密鍵付きリーフ証明書。</param>
+    /// <param name="intermediates">中間証明書コレクション（任意）。</param>
+    /// <returns>構築成功時はコンテキスト、失敗時は <see langword="null"/>。</returns>
+    private static SslStreamCertificateContext? TryCreateCertificateContext(
+        X509Certificate2 leaf,
+        X509Certificate2Collection? intermediates)
+    {
+        if (!leaf.HasPrivateKey)
+        {
+            return null;
+        }
+
+        try
+        {
+            return SslStreamCertificateContext.Create(
+                leaf,
+                additionalCertificates: intermediates is { Count: > 0 } ? intermediates : null,
+                offline: true);
+        }
+        catch
+        {
+            return null;
         }
     }
 }
@@ -169,29 +360,43 @@ public sealed class TlsCertificateRuntimeService
             throw new InvalidOperationException("証明書に対応する秘密鍵を抽出できませんでした。");
         }
 
-        if (applyFtps)
+        X509Certificate2Collection parsedChain = ExtractCertificateChain(entity.CertPem);
+        try
         {
-            string certDerPath = Path.Combine(_dataDirectory, "ftps-cert.der");
-            string keyDerPath = Path.Combine(_dataDirectory, "ftps-key.der");
-            File.WriteAllBytes(certDerPath, certWithKey.Export(X509ContentType.Cert));
-            File.WriteAllBytes(keyDerPath, asymKey.ExportPkcs8PrivateKey());
-            _telemetry?.AppendLog(
-                JinraiFtpdLogLevel.Notice,
-                "TLS",
-                $"FTPS 用 TLS 証明書をファイルへ反映しました。証明書: '{entity.Name}'");
-        }
+            if (applyFtps)
+            {
+                string certDerPath = Path.Combine(_dataDirectory, "ftps-cert.der");
+                string certChainPemPath = Path.Combine(_dataDirectory, "ftps-cert-chain.pem");
+                string keyDerPath = Path.Combine(_dataDirectory, "ftps-key.der");
+                File.WriteAllBytes(certDerPath, certWithKey.Export(X509ContentType.Cert));
+                File.WriteAllText(certChainPemPath, BuildFullChainPem(certWithKey, parsedChain), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                File.WriteAllBytes(keyDerPath, asymKey.ExportPkcs8PrivateKey());
+                _telemetry?.AppendLog(
+                    JinraiFtpdLogLevel.Notice,
+                    "TLS",
+                    $"FTPS 用 TLS 証明書をファイルへ反映しました。証明書: '{entity.Name}' (チェーン件数: {CountUniqueChainCertificates(certWithKey, parsedChain)})");
+            }
 
-        if (applyMgmt)
+            if (applyMgmt)
+            {
+                byte[] pfxBytes = ExportPfxWithChain(certWithKey, parsedChain);
+                string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
+                File.WriteAllBytes(pfxPath, pfxBytes);
+                (X509Certificate2 reloaded, X509Certificate2Collection intermediates) =
+                    ManagementCertificateHolder.LoadPfxBytesForKestrel(pfxBytes);
+                _mgmtHolder?.UpdateCertificate(reloaded, intermediates);
+                _telemetry?.AppendLog(
+                    JinraiFtpdLogLevel.Notice,
+                    "TLS",
+                    $"管理画面 HTTPS 用 TLS 証明書を更新しました。証明書: '{entity.Name}'");
+            }
+        }
+        finally
         {
-            byte[] pfxBytes = certWithKey.Export(X509ContentType.Pfx);
-            string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
-            File.WriteAllBytes(pfxPath, pfxBytes);
-            X509Certificate2 reloaded = X509CertificateLoader.LoadPkcs12(pfxBytes, password: null);
-            _mgmtHolder?.UpdateCertificate(reloaded);
-            _telemetry?.AppendLog(
-                JinraiFtpdLogLevel.Notice,
-                "TLS",
-                $"管理画面 HTTPS 用 TLS 証明書を更新しました。証明書: '{entity.Name}'");
+            foreach (X509Certificate2 c in parsedChain)
+            {
+                c.Dispose();
+            }
         }
 
         if (_settingsNotifier is not null && _settingsNotifier.GetCurrentSnapshot() is { } current)
@@ -237,8 +442,10 @@ public sealed class TlsCertificateRuntimeService
                 DateTimeOffset.UtcNow.AddYears(2));
 
             string certDerPath = Path.Combine(_dataDirectory, "ftps-cert.der");
+            string certChainPemPath = Path.Combine(_dataDirectory, "ftps-cert-chain.pem");
             string keyDerPath = Path.Combine(_dataDirectory, "ftps-key.der");
             File.WriteAllBytes(certDerPath, cert.Export(X509ContentType.Cert));
+            File.WriteAllText(certChainPemPath, cert.ExportCertificatePem() + "\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             File.WriteAllBytes(keyDerPath, rsa.ExportPkcs8PrivateKey());
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Notice,
@@ -263,8 +470,9 @@ public sealed class TlsCertificateRuntimeService
             byte[] pfxBytes = cert.Export(X509ContentType.Pfx);
             string pfxPath = Path.Combine(_dataDirectory, "management-https.pfx");
             File.WriteAllBytes(pfxPath, pfxBytes);
-            X509Certificate2 reloaded = X509CertificateLoader.LoadPkcs12(pfxBytes, password: null);
-            _mgmtHolder?.UpdateCertificate(reloaded);
+            (X509Certificate2 reloaded, X509Certificate2Collection intermediates) =
+                ManagementCertificateHolder.LoadPfxBytesForKestrel(pfxBytes);
+            _mgmtHolder?.UpdateCertificate(reloaded, intermediates);
             _telemetry?.AppendLog(
                 JinraiFtpdLogLevel.Notice,
                 "TLS",
@@ -393,6 +601,95 @@ public sealed class TlsCertificateRuntimeService
         }
 
         return new RuntimeCertificateInspection(false, false, null, false);
+    }
+
+    /// <summary>
+    /// [ExtractCertificateChain] PEM 文字列からすべての X.509 証明書（リーフおよび中間／ルート）を抽出します。
+    /// </summary>
+    /// <param name="certPem">PEM 形式の証明書またはフルチェーン文字列。</param>
+    /// <returns>抽出された証明書コレクション。呼び出し元で各要素を破棄してください。</returns>
+    internal static X509Certificate2Collection ExtractCertificateChain(string certPem)
+    {
+        var collection = new X509Certificate2Collection();
+        if (!string.IsNullOrWhiteSpace(certPem))
+        {
+            collection.ImportFromPem(certPem.Trim());
+        }
+
+        return collection;
+    }
+
+    /// <summary>
+    /// [BuildFullChainPem] リーフ証明書を先頭にし、重複を除いた中間・ルート証明書を後続へ連結した PEM 文字列を構築します。
+    /// </summary>
+    /// <param name="leaf">秘密鍵に紐づくリーフ証明書。</param>
+    /// <param name="fullChain">元 PEM から抽出された全証明書コレクション。</param>
+    /// <returns>リーフ先頭のフルチェーン PEM 文字列（末尾改行付き）。</returns>
+    internal static string BuildFullChainPem(X509Certificate2 leaf, X509Certificate2Collection fullChain)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sb = new StringBuilder();
+
+        string leafHash = leaf.GetCertHashString(HashAlgorithmName.SHA256);
+        seen.Add(leafHash);
+        sb.Append(leaf.ExportCertificatePem().TrimEnd()).Append('\n');
+
+        foreach (X509Certificate2 candidate in fullChain)
+        {
+            string hash = candidate.GetCertHashString(HashAlgorithmName.SHA256);
+            if (seen.Add(hash))
+            {
+                sb.Append(candidate.ExportCertificatePem().TrimEnd()).Append('\n');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// [CountUniqueChainCertificates] リーフ証明書および重複を除いたチェーン証明書の総件数を返します。
+    /// </summary>
+    /// <param name="leaf">リーフ証明書。</param>
+    /// <param name="fullChain">抽出済み証明書コレクション。</param>
+    /// <returns>一意な証明書の総件数。</returns>
+    private static int CountUniqueChainCertificates(X509Certificate2 leaf, X509Certificate2Collection fullChain)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            leaf.GetCertHashString(HashAlgorithmName.SHA256),
+        };
+        foreach (X509Certificate2 candidate in fullChain)
+        {
+            seen.Add(candidate.GetCertHashString(HashAlgorithmName.SHA256));
+        }
+
+        return seen.Count;
+    }
+
+    /// <summary>
+    /// [ExportPfxWithChain] 秘密鍵付きリーフ証明書および中間証明書を含めた PKCS#12 (PFX) バイト列を生成します。
+    /// </summary>
+    /// <param name="leafWithKey">秘密鍵を保持したリーフ証明書。</param>
+    /// <param name="fullChain">抽出済み証明書コレクション。</param>
+    /// <returns>PFX バイト配列。</returns>
+    private static byte[] ExportPfxWithChain(X509Certificate2 leafWithKey, X509Certificate2Collection fullChain)
+    {
+        var pfxCollection = new X509Certificate2Collection();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        pfxCollection.Add(leafWithKey);
+        seen.Add(leafWithKey.GetCertHashString(HashAlgorithmName.SHA256));
+
+        foreach (X509Certificate2 candidate in fullChain)
+        {
+            string hash = candidate.GetCertHashString(HashAlgorithmName.SHA256);
+            if (seen.Add(hash))
+            {
+                pfxCollection.Add(candidate);
+            }
+        }
+
+        return pfxCollection.Export(X509ContentType.Pfx) ?? leafWithKey.Export(X509ContentType.Pfx);
     }
 
     /// <summary>

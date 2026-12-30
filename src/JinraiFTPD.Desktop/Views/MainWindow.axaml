@@ -2547,6 +2547,13 @@
                 <StackPanel Spacing="6">
                   <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                      <ComboBox ItemsSource="{Binding SshHostKeyAlgorithmOptions}"
+                                SelectedItem="{Binding SelectedSshHostKeyAlgorithmOption}"
+                                DisplayMemberBinding="{Binding Label}"
+                                IsEnabled="{Binding CanAdminister}"
+                                MinWidth="170"
+                                FontSize="12"
+                                VerticalAlignment="Center" />
                       <Button Content="再読み込み" Command="{Binding LoadSshHostKeysCommand}" Padding="8,3" FontSize="12" />
                       <Button Content="ホスト鍵をローテーション" Command="{Binding RequestRotateSshHostKeyCommand}" IsEnabled="{Binding CanAdminister}" Padding="8,3" FontSize="12" />
                     </StackPanel>

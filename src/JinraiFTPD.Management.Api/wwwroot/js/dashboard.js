@@ -67,11 +67,13 @@ function renderDashboardLogs() {
   const visible = dashLogsBuffer.filter(l => (LOG_LEVEL_RANK[(l.level || 'INFO').toUpperCase()] ?? 2) >= minRank);
   logEl.innerHTML = visible.map(l => {
     const lvl = (l.level || 'INFO').toUpperCase();
-    const col = LOG_LEVEL_COLOR[lvl] || '#38bdf8';
-    return `<div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
-      `<span style="display:inline-block; min-width:58px; font-weight:700; color:${col};">[${esc(lvl)}]</span> ` +
-      `<span style="color:var(--muted);">${esc(formatLogTimestamp(l.timestampUtc))}</span> ` +
-      `<span style="color:#cbd5e1;">[${esc(l.category)}]</span> ` +
+    const lvlCls = ['INFO', 'NOTICE', 'WARN', 'ERROR', 'FATAL', 'DEBUG', 'TRACE'].includes(lvl)
+      ? `u-log-lvl-${lvl.toLowerCase()}`
+      : 'u-log-lvl-info';
+    return `<div class="u-log-row">` +
+      `<span class="u-log-lvl ${lvlCls}">[${esc(lvl)}]</span> ` +
+      `<span class="u-log-ts">${esc(formatLogTimestamp(l.timestampUtc))}</span> ` +
+      `<span class="u-log-cat">[${esc(l.category)}]</span> ` +
       `<span>${esc(l.message)}</span></div>`;
   }).join('');
   if (document.getElementById('dash-autoscroll')?.checked) {
@@ -415,7 +417,7 @@ function renderTrafficChart() {
     const tip = document.getElementById('traffic-chart-tooltip');
     if (tip) {
       const timeText = formatDisplayDateTime(pt.timestampUtc, 'time-sec');
-      tip.innerHTML = `<div>${esc(timeText)}</div><div style="color:#38bdf8;">送信(Out): ${esc(formatTrafficRate(pt.outBytesPerSec))}</div><div style="color:#10b981;">受信(In): ${esc(formatTrafficRate(pt.inBytesPerSec))}</div>`;
+      tip.innerHTML = `<div>${esc(timeText)}</div><div class="u-st-422">送信(Out): ${esc(formatTrafficRate(pt.outBytesPerSec))}</div><div class="u-st-423">受信(In): ${esc(formatTrafficRate(pt.inBytesPerSec))}</div>`;
       tip.classList.remove('hidden');
       const tipW = tip.offsetWidth || 160;
       const leftPos = Math.min(Math.max(8, hx + 12), Math.max(8, width - tipW - 8));

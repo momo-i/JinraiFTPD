@@ -3,7 +3,7 @@
 // 機能概要   : Rust 製 FTP/FTPS エンジンプロセスの起動・死活監視・自動再起動・停止制御を行うホステッドサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.ComponentModel;
@@ -495,6 +495,11 @@ public sealed class RustEngineSupervisorService(
         env["JINRAIFTPD_PASV_START"] = plan.EffectivePasvMin.ToString();
         env["JINRAIFTPD_PASV_END"] = plan.EffectivePasvMax.ToString();
         env["JINRAIFTPD_TLS_CERT_DER"] = certDerPath;
+        string? certDir = Path.GetDirectoryName(certDerPath);
+        string chainPemPath = string.IsNullOrEmpty(certDir)
+            ? "ftps-cert-chain.pem"
+            : Path.Combine(certDir, "ftps-cert-chain.pem");
+        env["JINRAIFTPD_TLS_CERT_CHAIN_PEM"] = chainPemPath;
         env["JINRAIFTPD_TLS_KEY_DER"] = keyDerPath;
         env["RUST_LOG"] = "info";
     }

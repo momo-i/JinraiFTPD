@@ -3,7 +3,7 @@
 // 機能概要   : SFTP SSH ホスト鍵一覧／ローテーションおよび FTP ユーザー別 SSH 公開鍵 CRUD 管理 API エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Text.Json;
@@ -58,7 +58,37 @@ public static partial class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            SshHostKeyDto rotated = await hostKeyService.RotateHostKeyAsync(ct);
+            string? requestedAlgorithm = null;
+            if (http.Request.ContentLength is > 0 || http.Request.HasJsonContentType())
+            {
+                try
+                {
+                    using var reader = new StreamReader(http.Request.Body);
+                    string rawBody = await reader.ReadToEndAsync(ct);
+                    if (!string.IsNullOrWhiteSpace(rawBody))
+                    {
+                        SshHostKeyRotateRequest? payload = JsonSerializer.Deserialize<SshHostKeyRotateRequest>(
+                            rawBody,
+                            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                        requestedAlgorithm = payload?.Algorithm;
+                    }
+                }
+                catch (JsonException)
+                {
+                    return Results.BadRequest(new { error = "リクエスト JSON が不正です。" });
+                }
+            }
+
+            SshHostKeyDto rotated;
+            try
+            {
+                rotated = await hostKeyService.RotateHostKeyAsync(requestedAlgorithm, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+
             IServerSettingsRuntimeNotifier? notifier = http.RequestServices.GetService<IServerSettingsRuntimeNotifier>();
             if (notifier is not null)
             {

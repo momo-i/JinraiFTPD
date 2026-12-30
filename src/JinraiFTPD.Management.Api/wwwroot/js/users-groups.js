@@ -56,7 +56,7 @@ function formatLockBadgeHtml(isLocked, lockedUntilUtc) {
     const mins = totalMin % 60;
     label = `ロック中(残り ${hrs}時間${mins}分)`;
   }
-  return `<span style="display:inline-block;background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:2px 6px;font-size:11px;font-weight:600;">${esc(label)}</span>`;
+  return `<span class="u-st-426">${esc(label)}</span>`;
 }
 
 /**
@@ -135,9 +135,9 @@ function renderUsersTable() {
     const expirationLabel = u.expiresAtUtc ? formatDateYmd(u.expiresAtUtc) : '無期限';
     const lastLoginLabel = u.lastOnlineAtUtc ? formatDateTimeYmdHm(u.lastOnlineAtUtc) : '-';
     const lockCell = u.isEnabled && u.isLocked
-      ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small" style="margin-left:4px;" onclick="event.stopPropagation(); unlockFtpUser(${escJsAttr(u.id)}, ${escJsAttr(u.username)})">ロック解除</button>`
+      ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small u-st-383" data-ui-click="unlockFtpUser" data-ui-stop="1" data-ui-arg0="${esc(u.id)}" data-ui-arg1="${esc(u.username)}">ロック解除</button>`
       : formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc);
-    return `<tr class="user-row ${sel}" onclick="selectUserRow(${escJsAttr(u.id)})" ondblclick="selectUserRow(${escJsAttr(u.id)}); openDetailModal();">
+    return `<tr class="user-row ${sel}" data-ui-click="selectUserRow" data-ui-arg0="${esc(u.id)}" ondblclick="selectUserRow(${escJsAttr(u.id)}); openDetailModal();">
       <td data-label="ユーザー名">${esc(u.username)}</td>
       <td data-label="権限レベル">${esc(u.userLevel || 'Normal')}</td>
       <td data-label="グループ">${esc(resolveUserGroupLabel(u))}</td>

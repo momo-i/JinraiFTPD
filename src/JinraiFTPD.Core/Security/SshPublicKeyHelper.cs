@@ -3,7 +3,7 @@
 // 機能概要   : OpenSSH 公開鍵（authorized_keys 形式および SSH wire blob）の厳格パース・検証・SHA256 フィンガープリント算出ヘルパー
 // 作成者     : momo-i
 // 作成日     : 2026-12-27
-// 更新日     : 2026-12-27
+// 更新日     : 2026-12-30
 // ============================================================================
 
 using System.Buffers.Binary;
@@ -266,6 +266,40 @@ public static class SshPublicKeyHelper
             Comment: cleanComment,
             NormalizedOpenSsh: normalizedLine);
         return true;
+    }
+
+    /// <summary>
+    /// [FormatEd25519PublicKey] 生の Ed25519 公開鍵 32 バイト列を RFC 8709 OpenSSH wire format および 1 行形式へ変換します。
+    /// </summary>
+    /// <param name="publicKey32Bytes">32 バイトの Ed25519 公開鍵バイト列。</param>
+    /// <param name="comment">公開鍵末尾へ付与する任意のコメント文字列。</param>
+    /// <returns>生成・検証済みの <see cref="ParsedSshPublicKey"/>。</returns>
+    /// <exception cref="ArgumentException">公開鍵長が 32 バイトでない場合。</exception>
+    public static ParsedSshPublicKey FormatEd25519PublicKey(ReadOnlySpan<byte> publicKey32Bytes, string? comment = null)
+    {
+        if (publicKey32Bytes.Length != 32)
+        {
+            throw new ArgumentException($"Ed25519 公開鍵は 32 バイトである必要があります。実際は {publicKey32Bytes.Length} バイトです。", nameof(publicKey32Bytes));
+        }
+
+        const string algorithm = "ssh-ed25519";
+        byte[] algBytes = Encoding.ASCII.GetBytes(algorithm);
+        byte[] blob = new byte[(4 + algBytes.Length) + (4 + publicKey32Bytes.Length)];
+
+        int offset = 0;
+        WriteWireString(blob, ref offset, algBytes);
+        WriteWireString(blob, ref offset, publicKey32Bytes);
+
+        string line = string.IsNullOrWhiteSpace(comment)
+            ? $"{algorithm} {Convert.ToBase64String(blob)}"
+            : $"{algorithm} {Convert.ToBase64String(blob)} {comment.Trim()}";
+
+        if (!TryParse(line, out ParsedSshPublicKey? parsed, out string? error) || parsed is null)
+        {
+            throw new InvalidOperationException(error ?? "生成した Ed25519 SSH 公開鍵の検証に失敗しました。");
+        }
+
+        return parsed;
     }
 
     /// <summary>

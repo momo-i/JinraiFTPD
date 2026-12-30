@@ -3,7 +3,7 @@
 //! 機能概要   : rustls (aws-lc-rs) による FTPS サーバー設定・耐量子ハイブリッド鍵交換優先化・セッション再開構築および PROT 検証
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-28
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 use rustls::crypto::aws_lc_rs::kx_group;
@@ -11,6 +11,7 @@ use rustls::crypto::SupportedKxGroup;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::ServerSessionMemoryCache;
 use rustls::{NamedGroup, ServerConfig, ServerConnection};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
 use tokio_rustls::TlsAcceptor;
@@ -130,6 +131,127 @@ pub fn extract_tls_handshake_info(conn: &ServerConnection) -> TlsHandshakeInfo {
         protocol_version,
         cipher_suite,
     }
+}
+
+/// [resolve_sibling_chain_pem_path] `ftps-cert.der` と同一ディレクトリにある `ftps-cert-chain.pem` のパスを返します。
+pub fn resolve_sibling_chain_pem_path(cert_der_path: &str) -> PathBuf {
+    let path = Path::new(cert_der_path);
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join("ftps-cert-chain.pem"),
+        _ => PathBuf::from("ftps-cert-chain.pem"),
+    }
+}
+
+/// [parse_certificate_chain] PEM フルチェーン（存在時）または単一 DER 証明書から `rustls` 用証明書チェーンを構築します。
+///
+/// # 引数
+/// * `chain_pem_bytes` - `ftps-cert-chain.pem` の内容（未配置時は `None`）
+/// * `fallback_der_bytes` - 単一リーフ証明書 `ftps-cert.der` の内容
+///
+/// # 戻り値
+/// リーフ先頭の証明書チェーン。`chain_pem_bytes` が明示されつつ不正または 0 件の場合は `Err(TlsError)` を返します。
+pub fn parse_certificate_chain(
+    chain_pem_bytes: Option<&[u8]>,
+    fallback_der_bytes: &[u8],
+) -> Result<Vec<CertificateDer<'static>>, TlsError> {
+    if let Some(raw_pem) = chain_pem_bytes {
+        let pem_text = std::str::from_utf8(raw_pem).map_err(|e| {
+            TlsError::Configuration(format!("Invalid UTF-8 in certificate chain PEM: {e}"))
+        })?;
+        let certs = parse_pem_certificates(pem_text)?;
+        if certs.is_empty() {
+            return Err(TlsError::Configuration(String::from(
+                "Certificate chain PEM does not contain any CERTIFICATE blocks",
+            )));
+        }
+        return Ok(certs);
+    }
+
+    if fallback_der_bytes.is_empty() {
+        return Err(TlsError::Configuration(String::from(
+            "Fallback DER certificate is empty",
+        )));
+    }
+    Ok(vec![CertificateDer::from(fallback_der_bytes.to_vec())])
+}
+
+/// [parse_pem_certificates] PEM テキストからすべての `CERTIFICATE` ブロックを DER 形式へデコードします。
+fn parse_pem_certificates(pem: &str) -> Result<Vec<CertificateDer<'static>>, TlsError> {
+    const BEGIN_MARKER: &str = "-----BEGIN CERTIFICATE-----";
+    const END_MARKER: &str = "-----END CERTIFICATE-----";
+
+    let mut certs = Vec::new();
+    let mut rest = pem;
+
+    while let Some(begin_idx) = rest.find(BEGIN_MARKER) {
+        let after_begin = &rest[begin_idx + BEGIN_MARKER.len()..];
+        let Some(end_idx) = after_begin.find(END_MARKER) else {
+            return Err(TlsError::Configuration(String::from(
+                "Unterminated CERTIFICATE PEM block",
+            )));
+        };
+        let b64_body = &after_begin[..end_idx];
+        let der = decode_base64_ignoring_whitespace(b64_body)?;
+        if der.is_empty() {
+            return Err(TlsError::Configuration(String::from(
+                "Empty CERTIFICATE PEM block",
+            )));
+        }
+        certs.push(CertificateDer::from(der));
+        rest = &after_begin[end_idx + END_MARKER.len()..];
+    }
+
+    Ok(certs)
+}
+
+/// [decode_base64_ignoring_whitespace] ASCII 空白を無視して標準 Base64（パディング付き）をデコードします。
+fn decode_base64_ignoring_whitespace(input: &str) -> Result<Vec<u8>, TlsError> {
+    fn sextet(b: u8) -> Result<Option<u8>, TlsError> {
+        match b {
+            b'A'..=b'Z' => Ok(Some(b - b'A')),
+            b'a'..=b'z' => Ok(Some(b - b'a' + 26)),
+            b'0'..=b'9' => Ok(Some(b - b'0' + 52)),
+            b'+' => Ok(Some(62)),
+            b'/' => Ok(Some(63)),
+            b'=' => Ok(None),
+            _ => Err(TlsError::Configuration(format!(
+                "Invalid base64 character in certificate PEM: 0x{b:02x}"
+            ))),
+        }
+    }
+
+    let cleaned: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if cleaned.len() % 4 != 0 {
+        return Err(TlsError::Configuration(String::from(
+            "Invalid base64 length in certificate PEM",
+        )));
+    }
+
+    let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);
+    for chunk in cleaned.as_chunks::<4>().0 {
+        let a = sextet(chunk[0])?.ok_or_else(|| {
+            TlsError::Configuration(String::from("Invalid base64 padding in certificate PEM"))
+        })?;
+        let b = sextet(chunk[1])?.ok_or_else(|| {
+            TlsError::Configuration(String::from("Invalid base64 padding in certificate PEM"))
+        })?;
+        let c = sextet(chunk[2])?;
+        let d = sextet(chunk[3])?;
+
+        out.push((a << 2) | (b >> 4));
+        if let Some(c_val) = c {
+            out.push((b << 4) | (c_val >> 2));
+            if let Some(d_val) = d {
+                out.push((c_val << 6) | d_val);
+            }
+        } else if d.is_some() {
+            return Err(TlsError::Configuration(String::from(
+                "Invalid base64 padding sequence in certificate PEM",
+            )));
+        }
+    }
+
+    Ok(out)
 }
 
 /// [build_shared_server_config_with_pqc] 耐量子ハイブリッド鍵交換優先化オプション付きで共有 `rustls::ServerConfig` を構築します。

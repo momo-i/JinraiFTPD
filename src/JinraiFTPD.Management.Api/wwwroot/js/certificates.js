@@ -248,7 +248,7 @@ function formatCertStatusBadgeHtml(status) {
     case 'PendingChallenge': return '<span class="health-badge health-warn">待機中</span>';
     case 'Revoked': return '<span class="health-badge health-error">失効済</span>';
     case 'Expired': return '<span class="health-badge health-error">期限切れ</span>';
-    default: return '<span class="health-badge" style="border:1px solid var(--border);color:var(--muted);">待機 / 非適用</span>';
+    default: return '<span class="health-badge u-st-409">待機 / 非適用</span>';
   }
 }
 
@@ -263,20 +263,20 @@ function renderActiveCertCard(elementId, title, card) {
   const el = document.getElementById(elementId);
   if (!el) return;
   if (!card) {
-    el.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">${esc(title)}</h3><div class="muted">未設定(適用中の証明書はありません)</div>`;
+    el.innerHTML = `<h3 class="u-st-252">${esc(title)}</h3><div class="muted">未設定(適用中の証明書はありません)</div>`;
     return;
   }
   const domainsText = (card.domains && card.domains.length > 0) ? card.domains.join(', ') : (card.subject || '-');
   const expText = card.notAfterUtc ? formatDisplayDateTime(card.notAfterUtc, 'datetime-sec') : '-';
   const srcBadge = card.isFallbackSelfSigned
     ? '<span class="health-badge health-warn">自己署名 (既定)</span>'
-    : `<span class="health-badge" style="border:1px solid #38bdf8;color:#7dd3fc;">${esc(card.sourceType === 'Acme' ? 'ACME' : '手動')}</span>`;
+    : `<span class="health-badge u-st-410">${esc(card.sourceType === 'Acme' ? 'ACME' : '手動')}</span>`;
   el.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-      <h3 style="margin:0;color:#38bdf8;">${esc(title)}</h3>
+    <div class="u-st-411">
+      <h3 class="u-st-218">${esc(title)}</h3>
       ${srcBadge}
     </div>
-    <div style="font-size:13px;line-height:1.7;">
+    <div class="u-st-412">
       <div><span class="muted">表示名:</span> <strong>${esc(card.name || '-')}</strong></div>
       <div><span class="muted">対象ドメイン (CN/SAN):</span> <code>${esc(domainsText)}</code></div>
       <div><span class="muted">発行者:</span> ${esc(card.issuer || '-')}</div>
@@ -296,10 +296,10 @@ function renderActiveCertCard(elementId, title, card) {
  */
 function formatVerificationStatusMini(status) {
   switch (status) {
-    case 'Running': return '<div style="font-size:10px;color:#fde68a;font-weight:600;margin-top:2px;">実行中</div>';
-    case 'Succeeded': return '<div style="font-size:10px;color:#86efac;font-weight:600;margin-top:2px;">完了</div>';
-    case 'Failed': return '<div style="font-size:10px;color:#fecaca;font-weight:600;margin-top:2px;">失敗</div>';
-    case 'Cancelled': return '<div style="font-size:10px;color:#cbd5e1;font-weight:600;margin-top:2px;">中止</div>';
+    case 'Running': return '<div class="u-st-413">実行中</div>';
+    case 'Succeeded': return '<div class="u-st-414">完了</div>';
+    case 'Failed': return '<div class="u-st-415">失敗</div>';
+    case 'Cancelled': return '<div class="u-st-416">中止</div>';
     default: return '';
   }
 }
@@ -342,7 +342,7 @@ function renderCertificatesView() {
     const certIdLower = String(c.id || '').toLowerCase();
     const isAppliedFtps = activeFtpsId ? (certIdLower === activeFtpsId) : !!c.isActiveForFtps;
     const isAppliedMgmt = activeMgmtId ? (certIdLower === activeMgmtId) : !!c.isActiveForManagement;
-    const radioCell = `<td data-label="進捗" style="text-align:center;vertical-align:middle;">
+    const radioCell = `<td class="u-st-417" data-label="進捗">
       <input type="radio"
              name="cert-progress-radio"
              class="cert-progress-radio"
@@ -350,26 +350,26 @@ function renderCertificatesView() {
              ${isChecked ? 'checked' : ''}
              ${canSelectProg ? '' : 'disabled'}
              title="${canSelectProg ? '選択した証明書の検証進捗ログを表示します' : 'ACME 証明書以外には進捗ログはありません'}"
-             onchange="selectCertProgress(${escJsAttr(c.id)})" />
+             data-ui-change="selectCertProgress" data-ui-arg0="${esc(c.id)}" />
       ${progMini}
     </td>`;
 
     const actions = [];
     if (c.status !== 'Revoked' && c.status !== 'PendingChallenge') {
-      actions.push(`<button type="button" class="small" ${isAppliedFtps ? 'disabled title="FTPS 用として適用済みです"' : ''} onclick="applyCertificate(${escJsAttr(c.id)}, 'Ftps')">FTPSへ適用</button>`);
-      actions.push(`<button type="button" class="small" ${isAppliedMgmt ? 'disabled title="管理画面用として適用済みです"' : ''} onclick="applyCertificate(${escJsAttr(c.id)}, 'ManagementHttps')">管理画面へ適用</button>`);
+      actions.push(`<button type="button" class="small" ${isAppliedFtps ? 'disabled title="FTPS 用として適用済みです"' : ''} data-ui-click="applyCertificate" data-ui-arg0="${esc(c.id)}" data-ui-arg1="Ftps">FTPSへ適用</button>`);
+      actions.push(`<button type="button" class="small" ${isAppliedMgmt ? 'disabled title="管理画面用として適用済みです"' : ''} data-ui-click="applyCertificate" data-ui-arg0="${esc(c.id)}" data-ui-arg1="ManagementHttps">管理画面へ適用</button>`);
     }
     if (c.sourceType === 'Acme' && c.status === 'PendingChallenge') {
-      actions.push(`<button type="button" class="primary" style="padding:3px 8px;font-size:11px;" onclick="completeAcmeDns01(${escJsAttr(c.id)})">DNS検証完了</button>`);
-      actions.push(`<button type="button" class="small" style="background:#0284c7;padding:3px 8px;font-size:11px;" onclick="recheckAcmeCertificate(${escJsAttr(c.id)})">認証状況を再確認</button>`);
+      actions.push(`<button type="button" class="primary u-st-076" data-ui-click="completeAcmeDns01" data-ui-arg0="${esc(c.id)}">DNS検証完了</button>`);
+      actions.push(`<button type="button" class="small u-st-418" data-ui-click="recheckAcmeCertificate" data-ui-arg0="${esc(c.id)}">認証状況を再確認</button>`);
     } else if (c.sourceType === 'Acme') {
-      actions.push(`<button type="button" class="small" onclick="reissueCertificate(${escJsAttr(c.id)})">今すぐ更新/再取得</button>`);
+      actions.push(`<button type="button" class="small" data-ui-click="reissueCertificate" data-ui-arg0="${esc(c.id)}">今すぐ更新/再取得</button>`);
     }
     if (c.sourceType === 'Acme' && c.status !== 'Revoked') {
-      actions.push(`<button type="button" class="danger" style="padding:3px 8px;font-size:11px;" onclick="openRevokeCertModal(${escJsAttr(c.id)})">失効 (Revoke)</button>`);
+      actions.push(`<button type="button" class="danger u-st-076" data-ui-click="openRevokeCertModal" data-ui-arg0="${esc(c.id)}">失効 (Revoke)</button>`);
     }
     if (!(c.isActiveForFtps || c.isActiveForManagement) || c.status === 'Revoked') {
-      actions.push(`<button type="button" class="small" onclick="deleteCertificate(${escJsAttr(c.id)})">削除</button>`);
+      actions.push(`<button type="button" class="small" data-ui-click="deleteCertificate" data-ui-arg0="${esc(c.id)}">削除</button>`);
     }
 
     return `<tr data-cert-id="${esc(c.id)}">
@@ -381,7 +381,7 @@ function renderCertificatesView() {
       <td data-label="取得方式">${esc(method)}</td>
       <td data-label="有効期限(残り日数)">${esc(expStr)}<br />${remHtml}</td>
       <td data-label="状態">${formatCertStatusBadgeHtml(c.status)}</td>
-      <td data-label="操作" style="white-space:nowrap;"><div style="display:flex;flex-wrap:wrap;gap:4px;">${actions.join('')}</div></td>
+      <td class="u-st-404" data-label="操作"><div class="u-st-419">${actions.join('')}</div></td>
     </tr>`;
   }).join('');
 
@@ -490,13 +490,13 @@ function renderPendingDnsPanel(certId, challenges) {
   activePendingDigCommand = formatDigVerifyCommands(challenges);
   box.classList.remove('hidden');
   list.innerHTML = challenges.map(ch => `
-    <div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:var(--bg);margin-bottom:6px;font-size:13px;">
+    <div class="u-st-420">
       <div><strong>対象ドメイン:</strong> <code>${esc(ch.domain)}</code></div>
-      <div style="margin-top:4px;"><strong>TXT レコード名:</strong> <code>${esc(ch.recordName)}</code>
-        <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback(${escJsAttr(ch.recordName)}); showCertFeedback('レコード名をコピーしました');">コピー</button>
+      <div class="u-st-131"><strong>TXT レコード名:</strong> <code>${esc(ch.recordName)}</code>
+        <button type="button" class="small u-st-117" data-ui-click="__copyWithFeedback" data-ui-arg0="${esc(ch.recordName)}" data-ui-arg1="レコード名をコピーしました">コピー</button>
       </div>
-      <div style="margin-top:4px;"><strong>TXT レコード値:</strong> <code>${esc(ch.txtValue)}</code>
-        <button type="button" class="small" style="margin-left:6px;" onclick="copyTextWithFeedback(${escJsAttr(ch.txtValue)}); showCertFeedback('TXT 値をコピーしました');">コピー</button>
+      <div class="u-st-131"><strong>TXT レコード値:</strong> <code>${esc(ch.txtValue)}</code>
+        <button type="button" class="small u-st-117" data-ui-click="__copyWithFeedback" data-ui-arg0="${esc(ch.txtValue)}" data-ui-arg1="TXT 値をコピーしました">コピー</button>
       </div>
     </div>
   `).join('');
@@ -614,15 +614,15 @@ function renderCertificatesLoadError(errMsg) {
   const safeErr = esc(errMsg || '証明書情報の取得に失敗しました。');
   const ftpsEl = document.getElementById('cert-card-ftps');
   if (ftpsEl) {
-    ftpsEl.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">FTPS サーバー用アクティブ証明書</h3><div style="color:#fecaca;">読み込み失敗: ${safeErr}</div>`;
+    ftpsEl.innerHTML = `<h3 class="u-st-252">FTPS サーバー用アクティブ証明書</h3><div class="u-st-421">読み込み失敗: ${safeErr}</div>`;
   }
   const mgmtEl = document.getElementById('cert-card-mgmt');
   if (mgmtEl) {
-    mgmtEl.innerHTML = `<h3 style="margin-top:0;color:#38bdf8;">管理画面(Web UI / API)用アクティブ証明書</h3><div style="color:#fecaca;">読み込み失敗: ${safeErr}</div>`;
+    mgmtEl.innerHTML = `<h3 class="u-st-252">管理画面(Web UI / API)用アクティブ証明書</h3><div class="u-st-421">読み込み失敗: ${safeErr}</div>`;
   }
   const tbody = document.getElementById('cert-tbody');
   if (tbody) {
-    tbody.innerHTML = `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${safeErr}(「再読み込み」ボタンでお試しください)</td></tr>`;
+    tbody.innerHTML = `<tr><td class="u-st-421" colspan="9">証明書一覧の読み込みに失敗しました: ${safeErr}(「再読み込み」ボタンでお試しください)</td></tr>`;
   }
 }
 
@@ -643,7 +643,7 @@ function clearStaleCertLoadingPlaceholders(errMsg) {
   const tbody = document.getElementById('cert-tbody');
   if (tbody && tbody.textContent && tbody.textContent.includes('読み込み中...')) {
     tbody.innerHTML = errMsg
-      ? `<tr><td colspan="9" style="color:#fecaca;">証明書一覧の読み込みに失敗しました: ${esc(errMsg)}</td></tr>`
+      ? `<tr><td class="u-st-421" colspan="9">証明書一覧の読み込みに失敗しました: ${esc(errMsg)}</td></tr>`
       : '<tr><td colspan="9" class="muted">登録済みの証明書はありません(上段の既定自己署名証明書で稼働中)</td></tr>';
   }
 }
@@ -901,19 +901,19 @@ async function previewManualCert() {
     privateKeyPem: v('c-key').trim() || null
   });
   if (!r.ok || !r.data) {
-    previewEl.innerHTML = `<span style="color:#fecaca;">${esc(extractApiError(r) || 'プレビューに失敗しました。')}</span>`;
+    previewEl.innerHTML = `<span class="u-st-421">${esc(extractApiError(r) || 'プレビューに失敗しました。')}</span>`;
     return;
   }
   const d = r.data;
   if (!d.isValid) {
-    previewEl.innerHTML = `<span style="color:#fecaca;">${esc(d.errorMessage || '無効な PEM 証明書です。')}</span>`;
+    previewEl.innerHTML = `<span class="u-st-421">${esc(d.errorMessage || '無効な PEM 証明書です。')}</span>`;
     return;
   }
   const keyStatus = d.keyMatched === null
     ? '<span class="muted">秘密鍵未入力</span>'
-    : (d.keyMatched ? '<span style="color:#86efac;">一致 (OK)</span>' : `<span style="color:#fecaca;">不一致: ${esc(d.errorMessage || '')}</span>`);
+    : (d.keyMatched ? '<span class="u-st-388">一致 (OK)</span>' : `<span class="u-st-421">不一致: ${esc(d.errorMessage || '')}</span>`);
   previewEl.innerHTML = `
-    <div style="font-size:13px;line-height:1.7;">
+    <div class="u-st-412">
       <div><strong>Subject:</strong> <code>${esc(d.subject)}</code></div>
       <div><strong>対象ドメイン:</strong> <code>${esc((d.domains || []).join(', ') || '-')}</code></div>
       <div><strong>発行者:</strong> ${esc(d.issuer || '-')}</div>

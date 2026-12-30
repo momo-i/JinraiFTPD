@@ -3,7 +3,7 @@
 //! 機能概要   : FTP/FTPSサーバーの公開型定義・リスナー起動・接続受付およびサブモジュール統合を担うモジュール
 //! 作成者     : momo-i
 //! 作成日     : 2026-11-21
-//! 更新日     : 2026-12-29
+//! 更新日     : 2026-12-30
 //! ============================================================================
 
 mod auth;
@@ -493,6 +493,7 @@ impl FtpServer {
                 metrics: self.metrics.clone(),
                 conn_semaphore: conn_semaphore.clone(),
                 ip_tracker: ip_tracker.clone(),
+                rate_limiter: crate::sftp::rate_limiter::SftpConnectionRateLimiter::new(),
                 fallback_bind_addrs: sftp_fallback_addrs,
             },
             shutdown.clone(),
