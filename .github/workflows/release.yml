@@ -939,7 +939,13 @@ jobs:
           elif [[ "$RELEASE_TAG" == v0.* ]]; then
             edit_args+=(--title "${RELEASE_TAG} (Beta)" --prerelease --latest=false)
           else
-            edit_args+=(--title "${RELEASE_TAG}" --prerelease=false --latest)
+            HIGHEST_STABLE_TAG="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -z "$HIGHEST_STABLE_TAG" || "$HIGHEST_STABLE_TAG" == "$RELEASE_TAG" ]]; then
+              edit_args+=(--title "${RELEASE_TAG}" --prerelease=false --latest)
+            else
+              echo "Backport/older series tag '${RELEASE_TAG}' detected (highest stable tag is '${HIGHEST_STABLE_TAG}'); publishing with --latest=false."
+              edit_args+=(--title "${RELEASE_TAG}" --prerelease=false --latest=false)
+            fi
           fi
 
           gh release edit "$RELEASE_TAG" "${edit_args[@]}"

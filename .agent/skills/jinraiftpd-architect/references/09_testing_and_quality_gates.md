@@ -63,3 +63,23 @@
 ### 7.2 重要セキュリティ領域のスポット・ミューテーション検証
 - 全テストへの常時ツール実行は行わず、破壊されると致命的な中核領域（ACL 評価・パストラバーサル／OS ハンドル走査・パスワードスプレー／自動 IP ブロック・RBAC 認可・証明書ペア検証・仮想ドライブ UNC 変換など）を大きく改修した際やリリース前点検時にスポット検証を実施すること。
 - 対象ロジックの条件式やガードを 1 箇所だけ一時的に意図的に破壊して該当テストを実行し、確実に失敗（Killed）することを確認した後、即座に元へ戻して全テスト合格を確認すること（破壊変更をコミットへ絶対に残さないこと）。
+
+## 8. リリース前定型セキュリティ・負荷・公開順序チェック
+
+正式リリース前およびセキュリティパッチ作成時は、通常のビルド・自動テストゲートに加えて以下の定型点検を実施すること。
+
+### 8.1 プロトコル実機診断
+- **Explicit FTPS**: `testssl.sh --starttls ftp <host>:<port>`（TLS 1.2 / 1.3 限定、弱暗号・旧プロトコル・圧縮無効、フルチェーン配信、耐量子ハイブリッド鍵交換優先を確認）
+- **管理 Web UI / API (HTTPS)**: `testssl.sh <host>:<mgmt-port>`（TLS 1.2 / 1.3 限定、`Server` ヘッダ非表示、HSTS・中間証明書チェーンを確認）
+- **SFTP**: `ssh-audit <host>:<sftp-port>`（`mlkem768x25519-sha256` 優先 / `curve25519`・AEAD/CTR 暗号・EtM MAC・圧縮無効・`kex-strict`・`ssh-ed25519` ホスト鍵を確認）
+
+### 8.2 統合セキュリティ・負荷・回復ハーネス
+- **ローカルフル検証**: `python scripts/security-load-harness.py --mode local-full` を実行し、全 12 件 PASS（`ST-001/002/004/005/007/008`, `CT-001`, `PT-001〜PT-005`）を確認すること。
+- **実機向け非破壊検証**: 必要に応じて `python scripts/security-load-harness.py --mode remote-safe` を実行し、本番または検証機で安全な攻撃シナリオ・TLS セッション再利用強制を確認すること。
+
+### 8.3 Web DAST（安全モード）
+- **OWASP ZAP** を安全モード（Passive スキャン中心）で管理 Web UI / 公開共有ページへ実行し、CSP（`connect-src 'self'`・`'unsafe-inline'` 不使用）・`X-Frame-Options`・`X-Content-Type-Options`・`Referrer-Policy`・Cookie 属性に High / Medium 警告がないことを確認すること。
+
+### 8.4 リリース公開順序ルール（厳守）
+- 複数系列を同時リリースする場合は、必ず **保守対象バックポート系列（例：`v1.8.x`）を先行公開し、最新系列（例：`v1.9.x`）を後行公開する** こと。
+- `.github/workflows/release.yml` が SemVer 最上位タグ比較によりバックポート系列を `--latest=false` で公開すること、および `.github/workflows/docs.yml` が `refs/heads/master` のみで GitHub Pages をデプロイすることを確認すること。
