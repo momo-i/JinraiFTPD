@@ -71,6 +71,11 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 /* セキュア共有リンク設定・管理画面 (SCR-040 / SCR-046) */
 .scr040-section-surface { background: #0f172a; margin-bottom: 14px; }
 .scr040-section-title { margin-top: 0; }
+.scr040-db-policy-note { background: #0f172a; border: 1px solid #334155; margin-top: 14px; margin-bottom: 14px; padding: 14px 16px; }
+.scr040-db-policy-title { margin: 0 0 8px 0; font-size: 14px; color: #7dd3fc; }
+.scr040-db-policy-list { margin: 0 0 8px 18px; padding: 0; font-size: 12.5px; line-height: 1.6; color: #cbd5e1; }
+.scr040-db-policy-links { margin: 0; font-size: 12px; }
+.scr040-db-policy-link { color: #7dd3fc; text-decoration: underline; }
 .share-disabled-banner-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .share-disabled-banner-text { display: flex; flex-direction: column; gap: 4px; }
 .share-disabled-banner-note { font-size: 11.5px; opacity: 0.9; }

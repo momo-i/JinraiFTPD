@@ -3338,6 +3338,42 @@ public sealed class WebUiScriptSyntaxTests
         }
     }
 
+    /// <summary>
+    /// [UT_WEBUI_DB_POLICY_001_ServerSettingsBottomContainsReadOnlyDatabasePolicyNote]
+    /// サーバー設定画面 (SCR-040) 下部に、SQLite / PostgreSQL の管理方針およびマニュアル参照の読み取り専用ガイドが
+    /// Web UI / Desktop UI の両方に配置されていることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_DB_POLICY_001_ServerSettingsBottomContainsReadOnlyDatabasePolicyNote()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string indexHtml = File.ReadAllText(Path.Combine(webRoot, "index.html"), Encoding.UTF8);
+        string desktopAxamlPath = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop", "Views", "MainWindow.axaml"));
+        string axaml = File.ReadAllText(desktopAxamlPath, Encoding.UTF8);
+
+        Match noteMatch = Regex.Match(
+            indexHtml,
+            @"<aside\s+id=""scr040-db-policy-note""[\s\S]*?</aside>",
+            RegexOptions.CultureInvariant);
+        noteMatch.Success.Should().BeTrue("SCR-040 must include the read-only DB policy note block");
+        string noteHtml = noteMatch.Value;
+        noteHtml.Should().Contain("SQLite");
+        noteHtml.Should().Contain("PostgreSQL");
+        noteHtml.Should().Contain("appsettings.Production.json");
+        noteHtml.Should().Contain("https://momo-i.github.io/JinraiFTPD/database-postgresql/");
+        noteHtml.Should().NotContain("style=");
+        noteHtml.Should().NotContain("onclick=");
+        noteHtml.Should().NotContain("scr040-section");
+
+        axaml.Should().Contain("x:Name=\"Scr040DbPolicyNote\"");
+        axaml.Should().Contain("SQLite");
+        axaml.Should().Contain("PostgreSQL");
+        axaml.Should().Contain("appsettings.Production.json");
+        axaml.Should().Contain("https://momo-i.github.io/JinraiFTPD/database-postgresql/");
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
     private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);
 }
 

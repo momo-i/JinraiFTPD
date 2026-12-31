@@ -2431,6 +2431,18 @@
             </div>
           </div>
         </div>
+        <aside id="scr040-db-policy-note" class="card scr040-db-policy-note" aria-label="データベース管理方針">
+          <h4 class="scr040-db-policy-title">データベース管理方針 (SQLite / PostgreSQL)</h4>
+          <ul class="scr040-db-policy-list">
+            <li>標準のデータベースは <strong>SQLite</strong> です。</li>
+            <li>データベース種別および接続先は、セキュリティ保護と誤設定によるロックアウト防止のため、管理画面 (GUI) からの直接変更を無効化しており、サーバー側の設定ファイル (<code>appsettings.Production.json</code> 等) で管理します。</li>
+            <li>PostgreSQL を利用する場合は、必ず事前にバックアップ (<code>.jfbak</code> 等) を取得したうえで、マニュアルの「データベース設定 (PostgreSQL)」手順を参照してください。</li>
+          </ul>
+          <p class="muted scr040-db-policy-links">
+            <a class="scr040-db-policy-link" href="https://momo-i.github.io/JinraiFTPD/database-postgresql/" target="_blank" rel="noopener noreferrer">オンラインマニュアル「データベース設定 (PostgreSQL)」を開く</a>
+            <span>(オフライン環境では「ヘルプ &amp; バージョン情報」から配置済みマニュアルを参照してください)</span>
+          </p>
+        </aside>
         <div id="settings-error-box" class="danger-box hidden" role="alert"></div>
         <div id="settings-feedback-box" class="section-feedback-ok hidden" role="status"></div>
       </section>

@@ -71,4 +71,5 @@ nav:
   - サーバー間設定同期 (クラスタ): cluster-sync.md
   - 耐量子ハイブリッド鍵交換 (PQC): post-quantum-cryptography.md
   - 監視・ログ連携: observability.md
+  - データベース設定 (PostgreSQL): database-postgresql.md
   - 用語集: glossary.md

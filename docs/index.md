@@ -59,6 +59,7 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 | [サーバー間設定同期 (クラスタ)](cluster-sync.md) | プライマリ / レプリカ暗号化設定同期、証明書ピンニング、分散 Push 通知、2 台構成手順 |
 | [耐量子ハイブリッド鍵交換 (PQC)](post-quantum-cryptography.md) | FTPS / SFTP の耐量子ハイブリッド鍵交換優先化、自動フォールバック、動作確認・OS 側設定 |
 | [監視・ログ連携](observability.md) | SIEM & ログ転送 (Syslog / HTTP / Windows イベントログ) および Prometheus / Zabbix 連携 |
+| [データベース設定 (PostgreSQL)](database-postgresql.md) | 標準 SQLite 方針、GUI 変更無効化の理由、PostgreSQL 切替・TLS・バックアップ手順 |
 | [用語集](glossary.md) | JinraiFTPD の統一用語および表記ルール |
 
 ## オンライン版とオフライン版について

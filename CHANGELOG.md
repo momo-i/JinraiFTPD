@@ -3,6 +3,14 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.9.5] - 2026-12-31
+
+### 機能改善・ドキュメント整備
+- サーバー設定画面（`SCR-040`）最下部へデータベース管理方針（標準 SQLite・GUI 変更無効・設定ファイル管理・PostgreSQL マニュアル参照）の読み取り専用ガイド枠を追加（Web UI / Desktop UI 両対応）
+- PostgreSQL 利用手順マニュアル（`docs/database-postgresql.md`）を新設し、標準 SQLite の位置づけ・最小権限ロール／TLS 要件・`appsettings.Production.json` による切替手順・バックアップ／再起動・アップグレード時の制約事項を整備
+- 初期ドキュメント（`docs/getting-started.md` / `docs/getting-started/install-and-first-run.md`）の初回セットアップウィザード Step 1〜6 表記を実装に合わせて整合し、`SECURITY.md` のサポート表（`1.9.x` / `1.8.x` / `< 1.8.0`）を日英で再確認
+- ソース RPM（`.src.rpm`）向けの `packaging/rpm/jinraiftpd.spec` ひな形および設計メモ（`packaging/rpm/README.md`）を追加（現行の nFPM バイナリ RPM ビルドは変更せず維持）
+
 ## [1.9.4] - 2026-12-30
 
 ### セキュリティ強化（CSP `connect-src` 引き締め）
@@ -339,6 +347,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.9.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.4...v1.9.5
 [1.9.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.3...v1.9.4
 [1.9.3]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.1...v1.9.2
