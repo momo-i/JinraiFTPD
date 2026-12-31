@@ -11,16 +11,16 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 - **最新版リリースページ**: [GitHub Releases 最新版を開く](https://github.com/momo-i/JinraiFTPD/releases/latest)
 - **初めて導入する方**: [インストールから初回起動まで](getting-started/install-and-first-run.md)
 
-| 用途・環境 | 配布ファイル名 (`v1.9.5` の例) | 備考 |
+| 用途・環境 | 配布ファイル名 (`v1.9.6` の例) | 備考 |
 | :--- | :--- | :--- |
-| Windows インストーラー (推奨) | `JinraiFTPD-Setup-v1.9.5.exe` | ウィザード形式・Windows サービス登録・上書き更新対応 |
-| Windows サーバー (ポータブル) | `jinraiftpd-server-win-x64-v1.9.5.zip` / `jinraiftpd-server-win-x64-singlefile-v1.9.5.zip` | 展開して利用可能 (`singlefile` 版は `wwwroot` 埋め込み) |
-| Windows デスクトップ管理アプリ | `jinraiftpd-desktop-win-x64-v1.9.5.zip` / `jinraiftpd-desktop-win-x64-singlefile-v1.9.5.zip` | Avalonia GUI 管理クライアント |
-| Linux パッケージ (Debian / Ubuntu) | `jinraiftpd_1.9.5_amd64.deb` | `systemd` 登録・セットアップウィザード対応 |
-| Linux パッケージ (RHEL / Fedora) | `jinraiftpd-1.9.5-1.x86_64.rpm` | `systemd` 登録・`setcap` 自動設定 |
-| Linux ポータブル | `jinraiftpd-server-linux-x64-v1.9.5.tar.gz` | Rust エンジン `musl` 静的リンク版 |
-| オフラインマニュアル | `jinraiftpd-docs-v1.9.5.zip` | 閉域網閲覧・日本語全文検索対応 |
-| 改ざん検証・SBOM | `SHA256SUMS.txt` / `JinraiFTPD-v1.9.5-sbom.cdx.json` | 配布物 SHA-256 ハッシュおよび CycloneDX SBOM |
+| Windows インストーラー (推奨) | `JinraiFTPD-Setup-v1.9.6.exe` | ウィザード形式・Windows サービス登録・上書き更新対応 |
+| Windows サーバー (ポータブル) | `jinraiftpd-server-win-x64-v1.9.6.zip` / `jinraiftpd-server-win-x64-singlefile-v1.9.6.zip` | 展開して利用可能 (`singlefile` 版は `wwwroot` 埋め込み) |
+| Windows デスクトップ管理アプリ | `jinraiftpd-desktop-win-x64-v1.9.6.zip` / `jinraiftpd-desktop-win-x64-singlefile-v1.9.6.zip` | Avalonia GUI 管理クライアント |
+| Linux パッケージ (Debian / Ubuntu) | `jinraiftpd_1.9.6_amd64.deb` | `systemd` 登録・セットアップウィザード対応 |
+| Linux パッケージ (RHEL / Fedora) | `jinraiftpd-1.9.6-1.x86_64.rpm` | `systemd` 登録・`setcap` 自動設定 |
+| Linux ポータブル | `jinraiftpd-server-linux-x64-v1.9.6.tar.gz` | Rust エンジン `musl` 静的リンク版 |
+| オフラインマニュアル | `jinraiftpd-docs-v1.9.6.zip` | 閉域網閲覧・日本語全文検索対応 |
+| 改ざん検証・SBOM | `SHA256SUMS.txt` / `JinraiFTPD-v1.9.6-sbom.cdx.json` | 配布物 SHA-256 ハッシュおよび CycloneDX SBOM |
 
 !!! note "ダウンロードリンクについて"
     ダウンロードリンクはインターネット接続時のみ利用できます。オフライン環境で本マニュアルを参照する場合は、事前に接続端末から取得してください。
@@ -35,6 +35,25 @@ JinraiFTPD は、Windows および Linux でネイティブ動作する C# (.NET
 3. ブラウザで `https://127.0.0.1:8443` を開き、データディレクトリの `bootstrap.token` を用いて初回セットアップウィザードを完了します。
 
 詳しい OS 別手順および Linux (`.deb` / `.rpm` / `tar.gz`) の導入方法は [インストールから初回起動まで](getting-started/install-and-first-run.md) を参照してください。
+
+## システム要件
+
+JinraiFTPD を運用する際の必須要件および推奨要件は以下の通りです。標準構成は SQLite での運用を前提としています。
+
+| 区分 | 必須 (最小要件) | 推奨 (本番・実運用向け) |
+| :--- | :--- | :--- |
+| **OS** | Windows Server 2019 以降 / Windows 10・11 (x64)、または対応 Linux ディストリビューション (x64) | Windows Server 2022 以降、または LTS 系 Linux (`systemd` 運用) |
+| **CPU** | 2 コア / 2 vCPU (x64) | 4 コア / 4 vCPU 以上 (並列転送・TLS ハンドシェイク・監査処理を想定) |
+| **メモリ** | 2 GB RAM (小規模・低同時接続) | 4〜8 GB 以上 (同時接続・モジュール有効化・キャッシュ余裕) |
+| **ストレージ** | バイナリ・DB・ログ用に空き 5〜10 GB 以上 | NVMe / SSD、データ領域とログ／バックアップ領域の分離 (空き容量に余裕) |
+| **ソフトウェア・ランタイム** | 配布パッケージ同梱ランタイム (または対応 .NET 10 / エンジン実行環境)、CA 信頼ストア | 最新セキュリティパッチ適用済み OS、時刻同期 (NTP / W32Time・TOTP／証明書検証用) |
+| **ネットワーク・保管** | 管理 HTTPS／FTPS／パッシブ用ポートの到達性、SQLite 運用前提 | 1 Gbps 以上の LAN 帯域 (目安)、ファイアウォール最小化、TLS 証明書管理、別ディスク／NAS 等への定期バックアップ |
+
+### 運用上の補足
+
+- **OS による暗号機能制約**: Windows Server 2019 など OS 側の制約がある場合、一部プロトコル／暗号スイート (TLS 1.3 等) の挙動が制限されることがあります。
+- **外部データベース (PostgreSQL 等)**: 標準は SQLite です。PostgreSQL 等を利用する場合は、事前にバックアップを取得したうえで [データベース設定 (PostgreSQL)](database-postgresql.md) の前提条件・権限分離・再起動手順に従ってください。
+- **ストレージ／SMB 連携**: ネットワーク共有 (SMB/UNC) や S3 互換ストレージを併用する場合は、回線帯域だけでなく共有先のレイテンシと認証・暗号化設定もあわせて確認してください。
 
 ## クイックナビゲーション
 
