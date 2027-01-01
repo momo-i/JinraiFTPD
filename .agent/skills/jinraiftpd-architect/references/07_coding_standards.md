@@ -149,5 +149,4 @@
 - 新規画面・テーブル・フォームを Web UI へ追加する際は、`wwwroot/css/responsive.css` または `wwwroot/css/responsive-screens.css`（1 ファイル 800 行目安を超えないよう責務別分割）へブレークポイント（`1024px` / `768px` / `480px`）対応を必ず含めること。
 - データテーブルには `.mobile-card-table` クラスおよび各 `<td>` への `data-label` 属性を付与し、モバイル幅（`<= 768px`）で横スクロール不要な縦積みカード表示へ変換できること。
 - モバイル幅では入力欄 `font-size >= 16px`（iOS 自動ズーム防止）、主要ボタン・リンク・チェックボックスのタップ領域 `min-height: 44px`、パス・ドメイン・ハッシュ等の長文折り返し（`overflow-wrap: anywhere`）を徹底し、デスクトップ幅（`> 1024px`）のレイアウトへ副作用を出さないこと。
-
-
+- 共通ピル型バッジ（`.badge-success` / `.badge-danger` / `.badge-warning` / `.badge-muted`）およびヘッダーのテーマ切替コントロール（`data-theme`・`system` 既定・FOUC 防止早期適用）は、ライト／ダーク両テーマおよびモバイル縦積みカード表示（`.mobile-card-table`）で視認性とレイアウトが崩れないこと。

@@ -1,20 +1,25 @@
-# 09. 自動テスト仕様 ＆ CI品質ゲート (テスト設計書 v0.1 準拠)
+# 09. 自動テスト仕様 ＆ CI品質ゲート (テスト設計書 v0.3 準拠・全75項目)
 
 機能実装時は、以下のテストID体系に沿って自動テストコードを同時に作成・更新すること。
 
-## 1. 単体テスト (Unit Tests)
-- **C# (`UT-001`〜`010`)**：`VfsPathNormalizer`（相対解決、トラバーサル、Windows予約名・ADS、一時ファイル直指定拒否）、`AclEvaluator`（Explicit Deny最優先、継承、Default Deny）、`QuotaCalculator`（一時ファイル算入）、`VfsDirectoryFilter`（一時ファイル隠蔽）、`AuditHashChain`（改ざん検知）。
-- **Rust (`UT-101`〜`107`)**：コマンド行4,096B上限、制御文字拒否、未認証拒否、コマンド順序違反（`RNFR`/`RNTO`）、データチャネル未準備拒否、`ErrorCode`⇔FTPコード変換、`PASS` ログマスク。
+## 1. 単体テスト (Unit Tests: 全33項目)
+- **C# (`UT-001`〜`026`：26項目)**：
+  - 基盤（`UT-001`〜`010`）：`VfsPathNormalizer`（相対解決、トラバーサル、Windows予約名・ADS、一時ファイル直指定拒否）、`AclEvaluator`（Explicit Deny最優先、継承、Default Deny）、`QuotaCalculator`（一時ファイル算入）、`VfsDirectoryFilter`（一時ファイル隠蔽）、`AuditHashChain`（改ざん検知）。
+  - 運用拡張（`UT-011`〜`019`）：暗号化+圧縮バックアップ往復/後方互換、ドライブ使用率80%ガード＆世代管理、個別カテゴリ復元/SuperAdmin 0名防止、Webhook整形/クールダウン/SMTP暗号化、自動IPブロック/IPv6射影正規化/CIDR除外、ACL重複409＆更新削除、1秒トラフィックリングバッファ（600件上限）、ログローテーション/.gz圧縮/監査ログ保護、`wwwroot/index.html` JS構文＆CRLF統一検証。
+  - v1.10.0 拡張・モジュール基盤（`UT-020`〜`026`）：CPU/メモリ分離計測（全体 vs Host+Engine）、ストレージ容量の物理重複排除・キャッシュ・SMB 3秒タイムアウト、動的レイアウトJSON保存＆後方互換（未知ID無視・欠損補完・破損時フォールバック）、日次ロールアップ統計蓄積（`daily_rollup_stats`）、年/月/日 TZ境界集約＆CSV UTF-8 BOM付出力、世界主要IANA 34件検証＆既存値フォールバック、モジュール依存順ロード（トポロジカルソート・循環依存検知）＆フック例外隔離（`FailOpen` / `FailClose`）。
+- **Rust (`UT-101`〜`107`：7項目)**：コマンド行4,096B上限、制御文字拒否、未認証拒否、コマンド順序違反（`RNFR`/`RNTO`）、データチャネル未準備拒否、`ErrorCode`⇔FTPコード変換、`PASS` ログマスク。
 
-## 2. 結合テスト (Integration Tests: `IT-001`〜`009`)
-- Named Pipe / UDS 経由 `RegisterEngine` バージョン検証、`RETR` ストリーミング転送、`STOR` 3フェーズ書き込み・原子的リネーム、`CommitWrite` 冪等性、切断時 `AbortWrite` 即時削除、`REST` 転送再開、孤立一時ファイルGC（24時間超過削除）、Engine再起動後旧Handle拒否、`WatchEngineEvents` 強制切断。
+## 2. 結合テスト (Integration Tests: `IT-001`〜`012`：12項目)
+- IPC・ストレージ基盤（`IT-001`〜`010`）：Named Pipe / UDS 経由 `RegisterEngine` バージョン検証、`RETR` ストリーミング転送、`STOR` 3フェーズ書き込み・原子的リネーム、`CommitWrite` 冪等性、切断時 `AbortWrite` 即時削除、`REST` 転送再開、孤立一時ファイルGC（24時間超過削除）、Engine再起動後旧Handle拒否、`WatchEngineEvents` 強制切断、メンテナンスドレイン421拒否＆転送完了後グレースフル停止（`IT-010`）。
+- v1.10.0 API 連携（`IT-011`〜`012`）：転送完了/ログイン失敗→日次ロールアップ→統計API（`/stats/transfers`, `/logs`, `/export`）一気通貫検証（`IT-011`）、テレメトリ分離取得（`/system/telemetry`, `/telemetry/storage`）＆クラスタログページング/結果フィルタ（`/cluster/logs`）検証（`IT-012`）。
 
-## 3. セキュリティテスト (Security Tests: `ST-001`〜`009` — 100%合格必須)
-- `ST-001` シンボリックリンク/ジャンクション脱出遮断、`ST-002` PORT/EPRT Bounce拒否、`ST-003` PASV IP不一致ハイジャック拒否、`ST-004` 平文FTP/PROT C拒否、`ST-005` TLS 1.0/1.1・弱暗号拒否、`ST-006` 他ユーザーHandle流用拒否、`ST-007` 管理API 5回失敗ロックアウト、`ST-008` RBAC権限昇格防止、`ST-009` Ed25519ナンスリプレイ防止。
+## 3. セキュリティテスト (Security Tests: `ST-001`〜`013`：13項目 — 100%合格必須)
+- `ST-001` シンボリックリンク/ジャンクション脱出遮断、`ST-002` PORT/EPRT Bounce拒否、`ST-003` PASV IP不一致ハイジャック拒否、`ST-004` 平文FTP/PROT C拒否、`ST-005` TLS 1.0/1.1・弱暗号拒否、`ST-006` 他ユーザーHandle流用拒否、`ST-007` 管理API 5回失敗ロックアウト、`ST-008` RBAC権限昇格防止、`ST-009` Ed25519ナンスリプレイ防止、`ST-010` 自動IPブロックによるブルートフォース遮断、`ST-011` バックアップ/ログDLパストラバーサル防止、`ST-012` Long Password DoS（128文字超過）拒否、`ST-013` DB接続先改ざん拒否（GUI/API変更不可）＆応答JSONへの資格情報・内部スタックトレース非露出。
 
-## 4. 互換性・UI E2E・負荷障害テスト (`CT-001〜002`, `UI-001〜005`, `PT-001〜005`)
-- FileZilla / WinSCP での Explicit FTPS データ接続 TLS セッション再利用成立（`CT-001`）。
-- 2,000同時制御接続維持（`PT-001`）、低速クライアント接続時の HTTP/2 バックプレッシャーメモリ抑制（`PT-003`）、Engine強制終了からの自動回復（`PT-004`）、Host停止時の `421` 安全縮退（`PT-005`）。
+## 4. 互換性・UI E2E・負荷障害テスト (`CT-001〜002`, `UI-001〜010`, `PT-001〜005`：17項目)
+- **FTPS互換（`CT-001`〜`002`）**：FileZilla / WinSCP での Explicit FTPS データ接続 TLS セッション再利用成立（`CT-001`）、Cyberduck / lftp / curl での Implicit FTPS + EPSV（`CT-002`）。
+- **UI E2E（`UI-001`〜`010`）**：初回ブートストラップ（`UI-001`）、Passkey/Ed25519認証（`UI-002`）、VFS/ACL即時反映（`UI-003`）、サーバー設定即時vs再起動（`UI-004`）、全パラメーター境界値 `PRM-001〜088`（`UI-005`）、`SCR-010` テレメトリ表示＆動的レイアウト編集・永続化・初期配置リセット（`UI-006`）、全画面ヘッダーテーマ切替・FOUC防止・OS追従（`UI-007`）、`SCR-040`/`041` 世界TZ 34件保存・最下部DB方針ガイド・証明書用途既定値 `Both`（`UI-008`）、`SCR-047`/`043`/`020` クラスタログページング・結果 `成功`/`失敗` ＆ユーザー状態ピル型バッジ統一（`UI-009`）、`SCR-048` 統計情報一覧・ダッシュボード遷移・CSV(UTF-8 BOM付)/JSON出力（`UI-010`）。
+- **負荷・障害回復（`PT-001`〜`005`）**：2,000同時制御接続維持（`PT-001`）、200並列1GB転送（`PT-002`）、低速クライアント接続時の HTTP/2 バックプレッシャーメモリ抑制（`PT-003`）、Engine強制終了からの自動回復（`PT-004`）、Host停止時の `421` 安全縮退（`PT-005`）。
 
 ## 5. Windows インストーラー（`installer/jinraiftpd.iss`）実コンパイル検証
 - ローカル環境の Inno Setup コンパイラパスは **`C:\Program Files\Inno Setup 7\ISCC.exe`** を最優先で確認する（未検出時のみ `C:\Program Files (x86)\Inno Setup 6\ISCC.exe` や `PATH` を探索する）。

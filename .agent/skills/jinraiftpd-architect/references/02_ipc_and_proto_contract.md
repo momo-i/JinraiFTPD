@@ -35,3 +35,6 @@ Rust 側は `OperationStatus.code`（`ErrorCode` enum）のみに基づき以下
 | `ERROR_CODE_RATE_LIMITED` | `450` | `450 Too many concurrent requests, try again later.`（認証時は `421` IPブロック切断） |
 | `ERROR_CODE_MAINTENANCE_MODE` | `421` | `421 Service not available, maintenance in progress.` |
 | `ERROR_CODE_INTERNAL_ERROR` | `451` | `451 Requested action aborted: local error in processing.` |
+
+## 5. テレメトリ・メトリクス連携（v1.10.0 拡張）
+- `ReportEngineStatus` により、アクティブ接続数・転送数・1秒トラフィックリングバッファ（最大 600 秒）に加え、Rust Engine 自身のプロセス CPU 時間および RSS メモリ使用量を C# Host へ定期報告し、`GET /api/v1/system/telemetry` のサーバー全体（Host + Engine）集計へ統合する（後方互換のフィールド追加のみ）。

@@ -15,6 +15,7 @@
 - **外部依存の無断追加禁止**: 新規 NuGet / Cargo パッケージや外部 CDN を無断追加しないこと。必要な場合は [`.agent/skills/jinraiftpd-architect/references/08_oss_license_compliance.md`](.agent/skills/jinraiftpd-architect/references/08_oss_license_compliance.md) に従い事前報告・承認を得ること。
 - **テスト改ざん禁止**: テストを通すためだけの期待値変更・アサーション削除／緩和・`Skip` 化・回避用条件分岐を禁止すること（詳細は [`.agent/skills/jinraiftpd-architect/references/09_testing_and_quality_gates.md`](.agent/skills/jinraiftpd-architect/references/09_testing_and_quality_gates.md) 第 6 章を参照）。
 - **信頼境界・機密情報保護**: Rust エンジン（`rust/jinraiftpd-engine`）側へ実体 OS パス・DB 接続・ACL 判定・ストレージ資格情報を置かないこと。ログ・トレース・API 応答・例外メッセージへパスワード・秘密鍵・トークン等の機密情報を出力しないこと。
+- **DB 接続先の GUI 直接変更禁止**: 標準データベースは組み込み SQLite（WAL モード）とし、PostgreSQL 等の外部 DB 接続先は設定ファイル管理のみとする。GUI／API 経由で DB 種別・接続文字列を変更する機能や平文返却を追加しないこと（`SCR-040` 最下部へ読み取り専用ガイドのみ掲示）。
 - **Web UI ゼロインライン**: `src/JinraiFTPD.Management.Api/wwwroot/index.html` へインライン `<style>` / `<script>` / `style=` / `onclick=` 属性を追加しないこと。JS の DOM 更新は `document.createElement` + `textContent` のみ、イベント登録は `addEventListener` とし、`.innerHTML` と `window.confirm` を禁止すること。
 - **大型 AXAML 保護**: `src/JinraiFTPD.Desktop/Views/MainWindow.axaml`（512 KB 超）を編集した後は、XML 整形式および `</Window>` 終端の欠落がないことを必ず検証すること。
 - **改行コード・BOM**: 通常ファイルは **CRLF・UTF-8 BOM なし**、Linux 向け `*.sh` / `*.service` のみ **LF・UTF-8 BOM なし** を維持すること。

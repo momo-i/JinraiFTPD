@@ -43,3 +43,7 @@
 - マウントルートディレクトリの `SafeFileHandle` を起点に、相対パスセグメントを1階層ずつオープンする：
   - **Linux**：`openat` with `O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC`。
   - **Windows**：`CreateFileW` with `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT` で再解析ポイントを検査し、マウント境界外へのリンク脱出・TOCTOUを遮断する。
+
+## 6. ディスク容量テレメトリ取得時の安全制御（v1.10.0 拡張）
+- ダッシュボードのストレージ容量監視（`GET /api/v1/system/telemetry/storage`）では、CPU・メモリ取得とは別間隔のキャッシュ（既定 60 秒）で物理ドライブ（重複排除）および登録済み VFS マウント（Local / SMB / S3 等）の容量・到達可否を収集する。
+- SMB/UNC 共有先や外部ストレージは応答遅延によるスレッド枯渇・UI ハングを防ぐため、個別 **3 秒タイムアウト**（`telemetry.storage.smb_timeout_sec`）で打ち切り、`reachable: false`（`statusCode: "TIMEOUT"`）として他マウントや VFS 本体処理へ波及させない。

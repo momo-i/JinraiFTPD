@@ -3,17 +3,17 @@
 | 項目 | 内容 |
 | :--- | :--- |
 | **対象システム** | JinraiFTPD（.NET 10 Host + Rust FTPS Engine） |
-| **文書種別** | 基本設計書・ロードマップ |
-| **版数** | v1.0 (Draft) |
-| **作成日** | 2026-12-15 |
-| **適用対象** | v1.1.0 以降の機能拡張フェーズ |
+| **文書種別** | 拡張アーキテクチャ設計書・段階的導入ロードマップ |
+| **版数** | v1.1（v1.10.0 テレメトリ・統計連携・最新設計書体系整合版） |
+| **作成日 / 改訂日** | 2026-12-15 / 2027-01-01 |
+| **上位・関連設計書** | 要件定義書 v0.3 / 基本設計書 v0.4 / 詳細設計書 v0.3 / テスト設計書 v0.3（`UT-026`） |
 
 ---
 
 ## 1. 目的と設計方針
 
 ### 1.1 背景と目的
-JinraiFTPD は v1.0.0 に向けてコア機能（FTPS サーバー、VFS/ACL、TLS 証明書管理、バックアップ、監査ログ、Web/Desktop 管理 UI）の実装をほぼ完了した。
+JinraiFTPD は v1.0.0〜v1.9.6 を通じてコア機能（FTPS サーバー、VFS/ACL、TLS 証明書管理、暗号化バックアップ、監査ログ、Web/Desktop 管理 UI）および公式モジュール（S3 互換ストレージ、ClamAV 連携等）を実装し、v1.10.0 以降へ向けて監視・統計・UI 統合を進めている。
 今後、ストレージ追加（S3 互換等）、外部認証（LDAP/OIDC）、ウイルススキャン連携などの新機能を **1 機能単位で安全かつ疎結合に追加・保守できる拡張基盤** を定義する。
 
 ### 1.2 基本方針（ハイブリッド拡張モデル）
@@ -26,8 +26,8 @@ FTPS サーバーは外部ネットワークに公開するセキュリティ境
    - サードパーティ連携や高リスク処理（ウイルススキャン、外部変換、カスタム通知）はプロセス外へ委譲し、プラグインのクラッシュやメモリリークがサーバー本体へ波及しない構造とする。
 
 ### 1.3 非目標（スコープ外）
-- **v1.0.0 までの破壊的変更は行わない**：まずは現行の安定構成で `v0.9.0 (RC1)` → `v1.0.0` をリリースする。
-- **未署名 DLL の無制限な動的ロード（`AssemblyLoadContext`）は初期スコープ外**：SingleFile 環境での依存解決の複雑化および任意コード実行リスクを避けるため、必要になった場合のみ v1.3 以降で署名検証付きで検討する。
+- **後方互換と信頼境界の厳守**：モジュール導入・更新においても既存の SQLite DB スキーマ・設定ファイル・API 契約・証明書 `usage` 等の後方互換性を破壊しない（外部 DB 接続先の GUI 直接変更禁止・資格情報非露出を含む）。
+- **未署名 DLL の無制限な動的ロード（`AssemblyLoadContext`）は除外**：SingleFile 環境での依存解決の複雑化および任意コード実行リスクを避けるため、未署名サードパーティ DLL の同一プロセス内動的ロードは行わない。
 
 ---
 
@@ -66,7 +66,7 @@ namespace JinraiFTPD.Contracts.Modules;
 public sealed record JinraiModuleManifest(
     string Id,                  // 例: "jinrai.storage.s3"
     string Name,                // 例: "S3互換ストレージ"
-    string Version,             // 例: "1.0.0"
+    string Version,             // 例: "1.10.0"
     string Category,            // "Storage" | "Auth" | "Security" | "Notification" | "System"
     string Description,
     bool DefaultEnabled = false,
@@ -132,11 +132,12 @@ public interface IFtpEventHook
 ### 3.3 ドメイン別拡張ポイント（既存抽象化の活用）
 イベントフックに加え、以下の 3 領域は既存の抽象化レイヤーを拡張ポイントとして標準化する。
 
-| 領域 | インターフェース | 拡張例 |
+| 領域 | インターフェース / 連携先 | 拡張例・v1.10.0 連携要件 |
 | :--- | :--- | :--- |
-| **ストレージ** | `IStorageProvider`（既存 `Storage.Abstractions` 拡張） | S3 互換 / MinIO、Azure Blob、SMB/CIFS |
-| **認証** | `IAuthProvider` | LDAP / Active Directory、OIDC / OAuth2 |
-| **通知** | `INotificationChannel` | Slack / Discord / Teams、メール、Syslog |
+| **ストレージ** | `IStorageProvider`（既存 `Storage.Abstractions` 拡張） | S3 互換 / MinIO、Azure Blob、SMB/CIFS。ダッシュボードのストレージ容量テレメトリ（`/api/v1/system/telemetry/storage`）では **3 秒タイムアウト＋キャッシュ制御** に従い、応答遅延時に UI をハングさせないこと。 |
+| **認証** | `IAuthProvider` | LDAP / Active Directory、OIDC / OAuth2。ログイン成否は日次ロールアップ（Access 統計）および自動 IP ブロックと連動する。 |
+| **通知** | `INotificationChannel` | Slack / Discord / Teams、メール、Syslog（非同期・クールダウン付・資格情報暗号化）。 |
+| **監視・統計** | `IFtpEventHook` → `daily_rollup_stats` | 転送完了・認証イベントをフックして SQLite 日次ロールアップ統計（`SCR-048`）へ低負荷で積み上げる（`FailurePolicy = FailOpen` により統計書込失敗でも本番転送を阻害しない）。 |
 
 ---
 
@@ -186,7 +187,7 @@ src/
 ## 5. 実行時ライフサイクルとフェイルセーフ設計
 
 1. **依存順ロード（トポロジカルソート）**
-   - 起動時に `Manifest.Dependencies` を解決し、依存先モジュールから順に `ConfigureServices` / `StartAsync` を実行する。循環依存や必須依存の欠落がある場合は起動時に明確なエラーログを出力する。
+   - 起動時に `Manifest.Dependencies` を解決し、依存先モジュールから順に `ConfigureServices` / `StartAsync` を実行する。循環依存や必須依存の欠落がある場合は起動時に明確なエラーログを出力して安全に停止する（テスト設計書 v0.3 `UT-026` で自動検証）。
 2. **フックの例外隔離とタイムアウト制御**
    - `FtpEventHookDispatcher` が全フックを `Priority` 順に実行し、個別に `CancellationTokenSource(hook.Timeout)` と `try-catch` でラップする。
    - 例外またはタイムアウト発生時は監査ログへ記録し、`FailurePolicy`（`FailOpen` / `FailClose`）に従って続行または安全に拒否する。
@@ -198,16 +199,17 @@ src/
 ## 6. 管理 UI（Web UI / Desktop）との連携
 
 - **モジュール一覧 API**：`GET /api/v1/modules` を新設し、組み込まれている全モジュールの `Manifest`・稼働状態（`Enabled` / `Disabled` / `Error`）を返す。
-- **管理画面表示**：設定画面に「モジュール管理」タブを追加し、有効なモジュールの一覧・バージョン・状態を可視化する。
+- **管理画面表示・バッジ統一**：管理画面の設定エリアへ組み込みモジュール一覧を表示し、稼働状態は他画面（`SCR-020` / `SCR-043` / `SCR-047`）と共通のピル型バッジ（有効＝緑、無効＝グレー、エラー＝赤）で統一表現する。
 - **UI 拡張の段階化**：v1.1 ではモジュール固有設定の JSON/フォーム表示を共通コンポーネントで扱い、複雑な専用画面が必要な公式モジュールのみ Web UI / Desktop 側にビューを追加する。
 
 ---
 
-## 7. 段階的導入ロードマップ
+## 7. 段階的導入ロードマップ（実績反映・最新計画）
 
-| フェーズ | 目標バージョン | 主な実施内容 | 完了条件（マイルストーン） |
+| フェーズ | バージョン / 状態 | 主な実施内容 | マイルストーン / 状況 |
 | :--- | :--- | :--- | :--- |
-| **Phase 0**<br>正式版リリース | `v0.9.0 (RC1)`<br>↓<br>`v1.0.0` | ・現行機能の最終実機検証（Win/Linux）<br>・ドキュメント・セキュリティポリシー整備<br>・正式版 `v1.0.0` リリース | 既存機能のみで安定した本番運用が可能な状態 |
-| **Phase 1**<br>モジュール基盤導入 | `v1.1.0` | ・`IJinraiModule` / `IFtpEventHook` 契約実装<br>・Host へのモジュールローダー・ディスパッチャ導入<br>・既存機能 1〜2 個（例：Webhook 通知）をモジュール化してリファレンス実装を作成<br>・管理 UI に「モジュール一覧」表示を追加 | 新規機能を `src/Modules/` 配下に 1 プロジェクト追加するだけで組み込める状態 |
-| **Phase 2**<br>公式モジュール拡充 | `v1.2.x` | ・需要の高い機能を 1 機能単位で順次モジュール追加<br> - S3 互換ストレージ（`Module.Storage.S3`）<br> - LDAP / OIDC 認証（`Module.Auth.Ldap`）<br> - ClamAV 連携（`Module.Security.ClamAv`） | コア本体を肥大化させずに機能追加を継続できる状態 |
-| **Phase 3**<br>外部プラグイン開放 | `v1.3.x` 以降 | ・`Module.PluginBridge`（ローカル gRPC / Webhook / CLI フック）実装<br>・プラグイン開発者向け SDK / 仕様書公開<br>・（必要に応じて）署名検証付き動的 DLL ロードの検討 | ユーザーが任意の言語で独自拡張を作成・連携できる状態 |
+| **Phase 0**<br>正式版リリース | `v1.0.0`<br>（完了済） | ・コア機能の Win/Linux 実機検証・セキュリティ強化<br>・ドキュメント・セキュリティポリシー整備・正式版リリース | 完了（2026年12月達成） |
+| **Phase 1**<br>モジュール基盤導入 | `v1.1.0`<br>（完了済） | ・`IJinraiModule` / `IFtpEventHook` 契約およびローダー実装<br>・ディスパッチャ導入・CI/CD リリース自動化 | 完了（2026年12月達成） |
+| **Phase 2**<br>公式モジュール拡充 | `v1.2.x` 〜 `v1.9.6`<br>（完了・継続） | ・S3 互換ストレージ、ClamAV 連携、クラスタ同期、バックアップ/通知強化<br>・OWASP ZAP DAST 検証・必須/推奨システム要件整備 | 完了（`v1.9.6` リリース済） |
+| **Phase 2.5（現行）**<br>監視・統計・UI統合 | `v1.10.0`<br>（次期目標） | ・テレメトリ拡張（S3/SMB 3秒タイムアウト対応）<br>・日次ロールアップ統計（`IFtpEventHook` 連動）・動的レイアウト<br>・`GET /api/v1/modules` 整合および UI/バッジ統一 | 設計完了・実装待機中 |
+| **Phase 3**<br>外部プラグイン開放 | `v1.11.x` / `v2.x` 以降<br>（将来計画） | ・`Module.PluginBridge`（ローカル gRPC / Webhook / CLI フック）実装<br>・プラグイン開発者向け SDK / 仕様書公開<br>・（必要時のみ）署名検証付き動的ロードの検討 | 将来拡張フェーズ |
