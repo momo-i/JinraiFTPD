@@ -1,4 +1,4 @@
-%global app_version %{?app_version}%{!?app_version:1.9.6}
+%global app_version %{?app_version}%{!?app_version:1.10.0}
 %global rust_target x86_64-unknown-linux-musl
 %global debug_package %{nil}
 

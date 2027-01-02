@@ -3,6 +3,27 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.10.0] - 2027-01-02
+
+### Added
+- **ダッシュボード テレメトリ拡張**: ホスト全体および自プロセス（Host + Engine）の CPU・メモリ分離計測、物理ドライブおよび VFS / SMB マウントのディスク容量表示（重複排除・キャッシュ・SMB 3 秒タイムアウト）を追加
+- **ダッシュボード動的レイアウト**: ウィジェットの表示・非表示・並び替え・初期配置リセットおよび JSON 永続化（未知 ID 無視・欠損補完・破損時フォールバック）を追加
+- **統計情報一覧ページ（`SCR-048`）**: 日次ロールアップテーブル（`daily_rollup_stats`）による年・月・日別の転送／ログイン／監査統計集計、および CSV（UTF-8 BOM 付）/ JSON エクスポートを追加
+- **Web UI ヘッダーテーマ切替**: 全画面ヘッダーおよびモバイルトップバーへ `システム`（既定・OS 設定追従）/ `ライト` / `ダーク` の切替を追加し、外部同期スクリプトによる FOUC 防止を実装
+- **サーバー設定の拡張**: 世界主要 IANA タイムゾーン 34 件プリセット（`auto`・`UTC` 含め計 36 件・既存カスタム有効値の保持対応）への拡張、および `SCR-040` 最下部へのデータベース管理方針ガイド（標準 SQLite (WAL モード)・GUI 変更無効・設定ファイル管理・PostgreSQL 手順参照）の掲示を追加
+- **Linux `root` 直接起動ガード**: サーバー起動モードでの `root`（`UID=0`）直接起動をブロックして安全な起動手順を案内するガード（`--allow-root` / `JINRAIFTPD_ALLOW_ROOT=1` 例外付、保守サブコマンドは除外）を追加
+
+### Changed
+- **TLS 証明書管理の既定用途変更**: ACME ウィザードおよび手動インポートの「用途」既定値を `FTPS & 管理画面 両方`（`Both`）へ変更
+- **クラスタ / 同期履歴（`SCR-047`）のページング化**: 100 件固定表示を廃止し、表示件数切替（20 / 50 / 100 / 200）・ページング・結果フィルター（`すべて` / `成功` / `失敗`）へ統一
+- **結果ラベルと状態バッジの統一**: 監査ログ（`SCR-043`）・クラスタ履歴（`SCR-047`）の結果表記（`成功` / `失敗`）および FTP ユーザー一覧（`SCR-020`）の状態（`有効` / `無効` / `正常` / `ロック中`）を共通ピル型バッジへ統一（Web UI / Desktop UI 両対応）
+
+### Fixed
+- **空 `wwwroot` ディレクトリ生成の廃止**: 本番環境および物理 `wwwroot` 未存在時の `WebRootPath` を `null` とし、インストール／起動時に空の `wwwroot` が生成されないよう修正（RPM spec にも混入拒否チェックを追加）
+- **`--log-dir` 優先度の修正**: 明示的な `--log-dir` 指定時に DB 既定の相対パス `"logs"` へフォールバックせず指定先ディレクトリを優先するよう修正（`ProtectSystem=strict` 環境対策）
+- **ホスト終了・起動失敗時の例外修正**: 起動失敗や停止時に破棄済み `IServiceProvider` を参照して `ObjectDisposedException` が発生する不具合を修正
+- **Linux コンソール終了時の TTY モード復元**: 非リダイレクト TTY での終了時にアプリケーションカーソルモード復元シーケンス（`\x1b[?1l\x1b>`）を送出し、Tera Term 等でのマウスホイール異常を解消
+
 ## [1.9.6] - 2026-12-31
 
 ### ドキュメント整備
@@ -353,6 +374,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.10.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.6...v1.10.0
 [1.9.6]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.5...v1.9.6
 [1.9.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.4...v1.9.5
 [1.9.4]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.3...v1.9.4
