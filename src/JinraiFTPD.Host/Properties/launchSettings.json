@@ -3,6 +3,7 @@
   "profiles": {
     "JinraiFTPD.Host (Development)": {
       "commandName": "Project",
+      "commandLineArgs": "run",
       "dotnetRunMessages": true,
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -11,6 +12,7 @@
     },
     "JinraiFTPD.Host (Development - Web UI Only)": {
       "commandName": "Project",
+      "commandLineArgs": "run",
       "dotnetRunMessages": true,
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -20,4 +22,3 @@
     }
   }
 }
-
