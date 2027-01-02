@@ -857,7 +857,7 @@ jobs:
           fi
 
           for asset in "${expected_assets[@]}"; do
-            matched="$(printf '%s' "$release_json" | jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .size' | head -n 1)"
+            matched="$(printf '%s' "$release_json" | jq -r --arg name "$asset" '[.assets[] | select(.name == $name) | .size] | first // empty')"
             if [[ -z "$matched" || "$matched" -le 0 ]]; then
               echo "Expected asset missing or empty on draft release '${RELEASE_TAG}': ${asset}" >&2
               exit 1
@@ -866,9 +866,10 @@ jobs:
 
           rm -f release-notes.md
           if [[ -f CHANGELOG.md ]]; then
-            extracted="$(tr -d '\r' < CHANGELOG.md | awk -v ver="$VER" '
-              BEGIN { in_sec = 0 }
+            extracted="$(awk -v ver="$VER" '
+              BEGIN { in_sec = 0; count = 0 }
               {
+                sub(/\r$/, "")
                 if (in_sec == 0) {
                   if (index($0, "## [" ver "]") == 1) {
                     in_sec = 1
@@ -878,32 +879,31 @@ jobs:
                   if ($0 ~ /^## \[/ || $0 ~ /^\[[0-9A-Za-z._-]+\]:[[:space:]]+https?:\/\//) {
                     exit
                   }
-                  print
+                  lines[++count] = $0
                 }
               }
-            ' | awk '
-              { lines[NR] = $0 }
               END {
                 start = 1
-                while (start <= NR && lines[start] ~ /^[[:space:]]*$/) start++
-                end = NR
+                while (start <= count && lines[start] ~ /^[[:space:]]*$/) start++
+                end = count
                 while (end >= start && lines[end] ~ /^[[:space:]]*$/) end--
                 for (i = start; i <= end; i++) print lines[i]
               }
-            ')"
+            ' CHANGELOG.md)"
 
             if [[ -n "$extracted" ]]; then
-              PREV_TAG="$(git tag --list 'v*' --sort=-version:refname | awk -v cur="$RELEASE_TAG" '
+              ALL_TAGS="$(git tag --list 'v*' --sort=-version:refname)"
+              PREV_TAG="$(awk -v cur="$RELEASE_TAG" '
                 BEGIN { seen = 0 }
                 {
                   if ($0 == cur) { seen = 1; next }
                   if (seen == 1 && $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) { print; exit }
                 }
-              ')"
+              ' <<< "$ALL_TAGS")"
               if [[ -z "$PREV_TAG" ]]; then
-                PREV_TAG="$(git tag --list 'v*' --sort=-version:refname | awk -v cur="$RELEASE_TAG" '
+                PREV_TAG="$(awk -v cur="$RELEASE_TAG" '
                   $0 != cur && $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print; exit }
-                ')"
+                ' <<< "$ALL_TAGS")"
               fi
 
               {
