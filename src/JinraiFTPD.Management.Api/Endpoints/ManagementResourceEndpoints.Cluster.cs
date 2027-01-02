@@ -3,7 +3,7 @@
 // 機能概要   : クラスタ設定・ピア管理・疎通確認・手動同期・同期履歴の管理 API エンドポイント (/api/v1/cluster/*)
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using JinraiFTPD.Core.Security;
@@ -190,6 +190,9 @@ public static partial class ManagementResourceEndpoints
 
         group.MapGet("/cluster/logs", async (
             int? limit,
+            int? page,
+            int? pageSize,
+            string? result,
             HttpContext http,
             ClusterSyncService syncService,
             CancellationToken ct) =>
@@ -197,7 +200,12 @@ public static partial class ManagementResourceEndpoints
             if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
                 return err;
 
-            return Results.Ok(await syncService.ListSyncLogsAsync(limit ?? 100, ct));
+            if (limit.HasValue && !page.HasValue && !pageSize.HasValue && string.IsNullOrWhiteSpace(result))
+            {
+                return Results.Ok(await syncService.ListSyncLogsAsync(limit.Value, ct));
+            }
+
+            return Results.Ok(await syncService.QuerySyncLogsPageAsync(page ?? 1, pageSize ?? 20, result, ct));
         });
     }
 }

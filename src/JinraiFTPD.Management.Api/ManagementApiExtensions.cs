@@ -70,7 +70,10 @@ public static class ManagementApiExtensions
         services.AddSingleton<AcmeV2Client>();
         services.AddSingleton<AcmeCertificateOrchestrator>();
         services.TryAddSingleton<INetworkInterfaceAddressProvider, SystemNetworkInterfaceAddressProvider>();
-        services.TryAddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
+        services.TryAddSingleton<IDashboardTelemetryService>(sp => new DashboardTelemetryService(
+            sp.GetService<TimeProvider>(),
+            sp.GetService<IDailyRollupStatsRecorder>(),
+            sp.GetService<ManagementHostRuntimeInfo>()?.DefaultLogDirectory));
         services.TryAddSingleton<DailyRollupStatsRecorder>();
         services.TryAddSingleton<IDailyRollupStatsRecorder>(sp => sp.GetRequiredService<DailyRollupStatsRecorder>());
         services.AddHostedService(sp => sp.GetRequiredService<DailyRollupStatsRecorder>());

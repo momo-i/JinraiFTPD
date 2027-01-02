@@ -3,7 +3,7 @@
  * @description ACME v2 証明書取得ウィザード・ドラフト保存/復元・ZeroSSL EAB・ドメイン検証実行
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-21
+ * @updated 2027-01-02
  */
 
 let acmeWizardStep = 1;
@@ -61,7 +61,7 @@ function collectAcmeWizardDraftRequest() {
     payload: {
       acmeProvider: v('acme-provider') || 'LetsEncrypt',
       customDirectoryUrl: v('acme-custom-url').trim(),
-      usage: v('acme-usage') || 'Ftps',
+      usage: v('acme-usage') || 'Both',
       certName: v('acme-name').trim(),
       email: v('acme-email').trim(),
       domainsText: v('acme-domains').trim(),
@@ -147,7 +147,7 @@ function applyAcmeWizardDraft(draft) {
     setInputVal('acme-custom-url', p.customDirectoryUrl || '');
     setInputVal('acme-eab-kid', draft.eabKid || '');
     setInputVal('acme-eab-hmac', draft.eabHmacKey || '');
-    setInputVal('acme-usage', p.usage || 'Ftps');
+    setInputVal('acme-usage', p.usage || 'Both');
     setInputVal('acme-name', p.certName || '');
     setInputVal('acme-email', p.email || '');
     setInputVal('acme-domains', p.domainsText || '');
@@ -226,7 +226,7 @@ function resetAcmeWizardToInitialState() {
     setInputVal('acme-eab-kid', '');
     setInputVal('acme-eab-hmac', '');
     setInputVal('acme-zssl-apikey', '');
-    setInputVal('acme-usage', 'Ftps');
+    setInputVal('acme-usage', 'Both');
     setInputVal('acme-name', '');
     setInputVal('acme-email', '');
     setInputVal('acme-domains', '');

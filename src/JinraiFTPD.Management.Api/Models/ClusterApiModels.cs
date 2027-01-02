@@ -3,7 +3,7 @@
 // 機能概要   : クラスタ管理 API (/api/v1/cluster/*) およびノード間プロトコル API (/api/cluster/v1/*) DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using JinraiFTPD.Core.Security;
@@ -131,6 +131,23 @@ public sealed record ClusterSyncLogDto(
     string Message,
     DateTimeOffset StartedAtUtc,
     DateTimeOffset CompletedAtUtc);
+
+/// <summary>[ClusterSyncLogPageResponse] クラスタ同期・分散通知履歴のページング応答 DTO。</summary>
+/// <param name="Items">現在ページの履歴一覧。</param>
+/// <param name="TotalCount">フィルタ適用後の総件数。</param>
+/// <param name="Page">現在ページ番号（1 始まり）。</param>
+/// <param name="PageSize">1 ページあたりの表示件数。</param>
+/// <param name="TotalPages">総ページ数（0 件時は 0）。</param>
+/// <param name="HasPreviousPage">前ページが存在する場合は true。</param>
+/// <param name="HasNextPage">次ページが存在する場合は true。</param>
+public sealed record ClusterSyncLogPageResponse(
+    IReadOnlyList<ClusterSyncLogDto> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage);
 
 /// <summary>[ClusterEncryptedEnvelope] ノード間通信で使用する AES-256-GCM 暗号化エンベロープ DTO。</summary>
 public sealed record ClusterEncryptedEnvelope(

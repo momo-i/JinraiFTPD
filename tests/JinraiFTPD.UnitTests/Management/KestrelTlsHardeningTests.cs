@@ -3,7 +3,7 @@
 // 機能概要   : Kestrel 管理 HTTPS の TLS 1.2/1.3 強制・Server ヘッダ抑止・PFX 中間証明書コンテキスト読込の単体/結合テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-30
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Net;
@@ -88,6 +88,7 @@ public sealed class KestrelTlsHardeningTests
             }
 
             leaf.Dispose();
+            TryRemoveTestIntermediateFromUserCaStore(interSha256);
         }
     }
 
@@ -97,7 +98,7 @@ public sealed class KestrelTlsHardeningTests
     [Fact]
     public async Task UT_KESTREL_TLS_003_RealKestrel_SuppressesServerHeader_AndEnforcesTlsPolicy()
     {
-        byte[] pfxBytes = CreateLeafAndIntermediatePfx(out _, out _);
+        byte[] pfxBytes = CreateLeafAndIntermediatePfx(out _, out string interSha256);
         (X509Certificate2 leaf, X509Certificate2Collection intermediates) =
             ManagementCertificateHolder.LoadPfxBytesForKestrel(pfxBytes);
         var certHolder = new ManagementCertificateHolder(leaf, intermediates);
@@ -192,21 +193,32 @@ public sealed class KestrelTlsHardeningTests
             }
 
             leaf.Dispose();
+            TryRemoveTestIntermediateFromUserCaStore(interSha256);
         }
     }
 
+    /// <summary>
+    /// [CreateLeafAndIntermediatePfx] テスト用の一意な中間 CA と SKI/AKI 付きリーフ証明書を含む PFX バイト列を生成します。
+    /// </summary>
+    /// <param name="leafSha256">生成したリーフ証明書の SHA-256 サムプリント出力先。</param>
+    /// <param name="interSha256">生成した中間 CA 証明書の SHA-256 サムプリント出力先。</param>
+    /// <returns>リーフ証明書（秘密鍵付き）と中間 CA 証明書を格納した PFX バイト配列。</returns>
     private static byte[] CreateLeafAndIntermediatePfx(out string leafSha256, out string interSha256)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        string uniqueCaSubject = $"CN=Test Kestrel Intermediate CA {Guid.NewGuid():N}";
         using var caKey = RSA.Create(2048);
-        var caReq = new CertificateRequest("CN=Test Kestrel Intermediate CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var caReq = new CertificateRequest(uniqueCaSubject, caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         caReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         caReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        caReq.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(caReq.PublicKey, critical: false));
         using X509Certificate2 caCert = caReq.CreateSelfSigned(now.AddDays(-2), now.AddYears(2));
 
         using var leafKey = RSA.Create(2048);
         var leafReq = new CertificateRequest("CN=localhost", leafKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         leafReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        leafReq.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(leafReq.PublicKey, critical: false));
+        leafReq.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(caCert, includeKeyIdentifier: true, includeIssuerAndSerial: false));
         var san = new SubjectAlternativeNameBuilder();
         san.AddDnsName("localhost");
         san.AddIpAddress(IPAddress.Loopback);
@@ -219,5 +231,46 @@ public sealed class KestrelTlsHardeningTests
 
         var col = new X509Certificate2Collection { leafWithKey, caCert };
         return col.Export(X509ContentType.Pfx) ?? leafWithKey.Export(X509ContentType.Pfx);
+    }
+
+    /// <summary>
+    /// [TryRemoveTestIntermediateFromUserCaStore] Windows 環境で SslStreamCertificateContext が CurrentUser\CA に保持した該当テスト中間 CA のみを削除します。
+    /// </summary>
+    /// <param name="interSha256">削除対象の中間 CA 証明書の SHA-256 サムプリント。</param>
+    /// <remarks>他の証明書へ一切触れず、権限不足等の例外はテスト後処理として安全に無視します。</remarks>
+    private static void TryRemoveTestIntermediateFromUserCaStore(string interSha256)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(interSha256))
+        {
+            return;
+        }
+
+        try
+        {
+            using var store = new X509Store(StoreName.CertificateAuthority, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadWrite);
+            X509Certificate2Collection snapshot = store.Certificates;
+            try
+            {
+                foreach (X509Certificate2 cert in snapshot)
+                {
+                    if (string.Equals(cert.GetCertHashString(HashAlgorithmName.SHA256), interSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        store.Remove(cert);
+                    }
+                }
+            }
+            finally
+            {
+                foreach (X509Certificate2 cert in snapshot)
+                {
+                    cert.Dispose();
+                }
+            }
+        }
+        catch
+        {
+            // ベストエフォートのクリーンアップ
+        }
     }
 }

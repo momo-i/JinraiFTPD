@@ -3,7 +3,7 @@
 // 機能概要   : TLS 証明書一覧/詳細表示・手動アップロード・適用・失効/再発行・バッジ整形ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -105,7 +105,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _certName = string.Empty;
     [ObservableProperty] private string _certPem = string.Empty;
     [ObservableProperty] private string _certPrivateKeyPem = string.Empty;
-    [ObservableProperty] private string _manualCertUsage = "Ftps";
+    [ObservableProperty] private string _manualCertUsage = "Both";
     [ObservableProperty] private bool _manualCertApplyImmediately = true;
     [ObservableProperty] private string _manualCertPreviewSummary = "PEM 証明書を読み込むか貼り付けるとドメイン・有効期限・鍵整合性を表示します。";
     [ObservableProperty] private string _manualCertPreviewColor = "#94A3B8";

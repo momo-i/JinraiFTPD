@@ -3,7 +3,7 @@
 // 機能概要   : SCR-043 監査ログエクスポート(UTF-8 BOM 付き CSV / JSON)およびアクセスログ・システムログファイル一覧/ダウンロード機能
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Globalization;
@@ -502,6 +502,11 @@ public sealed class LogExportService(
         ManagementHostRuntimeInfo? runtimeInfo,
         IDashboardTelemetryService? telemetry = null)
     {
+        if (runtimeInfo?.HasExplicitLogDirectoryOverride == true && !string.IsNullOrWhiteSpace(runtimeInfo.DefaultLogDirectory))
+        {
+            return Path.GetFullPath(runtimeInfo.DefaultLogDirectory.Trim());
+        }
+
         string? telemetryDir = telemetry?.GetConfiguredLogDirectory();
         string fallbackLogDir;
         if (!string.IsNullOrWhiteSpace(runtimeInfo?.DefaultLogDirectory))

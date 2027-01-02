@@ -48,6 +48,11 @@ dotnet publish src/JinraiFTPD.Host/JinraiFTPD.Host.csproj \
   -p:Version=%{version} \
   -o %{_builddir}/linux-stage
 
+if [ -d %{_builddir}/linux-stage/wwwroot ]; then
+  echo "Unexpected external wwwroot directory found in %{_builddir}/linux-stage/wwwroot" >&2
+  exit 1
+fi
+
 CC_x86_64_unknown_linux_musl=musl-gcc \
   cargo build --release \
   --manifest-path rust/jinraiftpd-engine/Cargo.toml \

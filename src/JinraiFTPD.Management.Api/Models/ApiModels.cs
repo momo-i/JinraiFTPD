@@ -1616,7 +1616,8 @@ public sealed record ManagementHostRuntimeInfo(
     string DataDirectory,
     DateTimeOffset ServerStartedAtUtc,
     string? FallbackEngineVersion = null,
-    string? DefaultLogDirectory = null);
+    string? DefaultLogDirectory = null,
+    bool HasExplicitLogDirectoryOverride = false);
 
 /// <summary>
 /// [FilesystemBrowseEntry] サーバー側ドライブまたはサブディレクトリの単一参照エントリ DTO です。

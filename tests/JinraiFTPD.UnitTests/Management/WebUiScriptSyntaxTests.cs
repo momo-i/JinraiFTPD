@@ -459,13 +459,14 @@ public sealed class WebUiScriptSyntaxTests
         Regex.IsMatch(html, @"<style\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Should().BeFalse("index.html に <style> 開始タグが残ってはいけません");
         WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html)
-            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css", "css/responsive.css", "css/extracted-styles.css", "css/responsive-screens.css");
+            .Should().Equal("css/base.css", "css/layout.css", "css/components.css", "css/screens.css", "css/responsive.css", "css/extracted-styles.css", "css/responsive-screens.css", "css/theme-light.css");
         WebUiTestAssetLoader.ExtractInlineScriptBlocks(html)
             .Should().BeEmpty("index.html にインライン <script> ブロックを残してはいけません");
         Regex.Matches(html, @"<script\b(?![^>]*\bsrc\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             .Count.Should().Be(0, "index.html 内の全 <script> タグには src 属性が必要です");
         WebUiTestAssetLoader.ExtractLocalScriptLinks(html)
             .Should().Equal(
+                "js/theme-init.js",
                 "js/core.js",
                 "js/auth.js",
                 "js/dashboard.js",
@@ -690,7 +691,7 @@ public sealed class WebUiScriptSyntaxTests
         }
 
         string usersGroupsJs = File.ReadAllText(Path.Combine(webRoot, "js", "users-groups.js"), Encoding.UTF8);
-        usersGroupsJs.Should().Contain("data-label=\"ユーザー名\"");
+        usersGroupsJs.Should().Contain("setAttribute('data-label', 'ユーザー名')");
         usersGroupsJs.Should().Contain("setAttribute('data-label', 'グループ名')");
 
         string adminsJs = File.ReadAllText(Path.Combine(webRoot, "js", "admins.js"), Encoding.UTF8);

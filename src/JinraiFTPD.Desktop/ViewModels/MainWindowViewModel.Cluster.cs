@@ -3,7 +3,7 @@
 // 機能概要   : クラスタ / 同期画面 (SCR-047) およびダッシュボード概要表示の ViewModel ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -30,6 +30,9 @@ public sealed record DesktopClusterPeerRow(
     string ErrorDisplay,
     bool HasError);
 
+/// <summary>[ClusterLogResultChoice] 同期履歴の結果フィルタ選択肢です。</summary>
+public sealed record ClusterLogResultChoice(string Value, string Label);
+
 /// <summary>[DesktopClusterSyncLogRow] 同期・分散通知履歴一覧表示用行レコードです。</summary>
 public sealed record DesktopClusterSyncLogRow(
     string CompletedAtDisplay,
@@ -40,7 +43,9 @@ public sealed record DesktopClusterSyncLogRow(
     string SizeDisplay,
     string ResultLabel,
     string ResultForeground,
-    string Message);
+    string Message,
+    string ResultBadgeBackground = "#064E3B",
+    string ResultBadgeBorderBrush = "#10B981");
 
 /// <summary>[DesktopClusterPathMappingRow] レプリカ用 VFS 物理パス置換マップ一覧行レコードです。</summary>
 public sealed record DesktopClusterPathMappingRow(
@@ -69,10 +74,29 @@ public sealed partial class MainWindowViewModel
         new("primary", "プライマリ"),
     ];
 
+    public IReadOnlyList<ClusterLogResultChoice> ClusterLogResultFilterOptions { get; } =
+    [
+        new("all", "すべて"),
+        new("success", "成功"),
+        new("failure", "失敗"),
+    ];
+
+    public IReadOnlyList<int> ClusterLogPageSizeOptions { get; } = [20, 50, 100, 200];
+
     public ObservableCollection<DesktopClusterPeerRow> ClusterPeerRows { get; } = [];
     public ObservableCollection<DesktopClusterSyncLogRow> ClusterSyncLogRows { get; } = [];
     public ObservableCollection<DesktopClusterPathMappingRow> ClusterPathMappingRows { get; } = [];
     public ObservableCollection<DesktopClusterMissingVfsPathRow> ClusterMissingVfsPathRows { get; } = [];
+
+    private bool _suppressClusterLogAutoReload;
+    [ObservableProperty] private ClusterLogResultChoice? _selectedClusterLogResultFilter;
+    [ObservableProperty] private int _selectedClusterLogPageSize = 20;
+    [ObservableProperty] private int _clusterLogCurrentPage = 1;
+    [ObservableProperty] private int _clusterLogTotalPages;
+    [ObservableProperty] private int _clusterLogTotalCount;
+    [ObservableProperty] private bool _clusterLogHasPreviousPage;
+    [ObservableProperty] private bool _clusterLogHasNextPage;
+    [ObservableProperty] private string _clusterLogPaginationSummaryText = "全 0 件 (ページ 0 / 0)";
 
     [ObservableProperty] private bool _isClusterBusy;
     [ObservableProperty] private bool _isClusterConfigSaving;
@@ -172,6 +196,18 @@ public sealed partial class MainWindowViewModel
     partial void OnPendingDeleteClusterPeerRowChanged(DesktopClusterPeerRow? value) => OnPropertyChanged(nameof(HasPendingDeleteClusterPeer));
     partial void OnClusterPeerModalErrorChanged(string value) => OnPropertyChanged(nameof(HasClusterPeerModalError));
     partial void OnIsEditingClusterPeerChanged(bool value) => OnPropertyChanged(nameof(IsNewClusterPeer));
+    partial void OnSelectedClusterLogResultFilterChanged(ClusterLogResultChoice? value)
+    {
+        if (_suppressClusterLogAutoReload) return;
+        ClusterLogCurrentPage = 1;
+        if (IsAuthenticated) _ = LoadClusterLogsAsync(1);
+    }
+    partial void OnSelectedClusterLogPageSizeChanged(int value)
+    {
+        if (_suppressClusterLogAutoReload) return;
+        ClusterLogCurrentPage = 1;
+        if (IsAuthenticated) _ = LoadClusterLogsAsync(1);
+    }
 
     /// <summary>[NavigateToClusterScreen] ダッシュボードから SCR-047 へ遷移します。</summary>
     [RelayCommand]
@@ -210,17 +246,67 @@ public sealed partial class MainWindowViewModel
             OnPropertyChanged(nameof(IsClusterPeersEmpty));
         }
 
-        List<DesktopClusterSyncLog>? logs = await _apiClient.GetClusterLogsAsync(100, ct);
-        if (logs is not null)
+        await LoadClusterLogsAsync(ClusterLogCurrentPage, ct);
+    }
+
+    /// <summary>[LoadClusterLogsAsync] 結果フィルタ・ページング指定付きで同期履歴を取得し一覧を更新します。</summary>
+    [RelayCommand]
+    public async Task LoadClusterLogsAsync(int? targetPage = null, CancellationToken ct = default)
+    {
+        if (!IsAuthenticated) return;
+        int reqPage = Math.Max(1, targetPage ?? ClusterLogCurrentPage);
+        int reqSize = ClusterLogPageSizeOptions.Contains(SelectedClusterLogPageSize) ? SelectedClusterLogPageSize : 20;
+        string reqResult = SelectedClusterLogResultFilter?.Value ?? "all";
+
+        DesktopClusterSyncLogPage? page = await _apiClient.GetClusterLogsPageAsync(reqPage, reqSize, reqResult, ct);
+        if (page is null)
         {
-            ClusterSyncLogRows.Clear();
-            foreach (DesktopClusterSyncLog l in logs)
-            {
-                ClusterSyncLogRows.Add(ToClusterSyncLogRow(l));
-            }
-            OnPropertyChanged(nameof(IsClusterLogsEmpty));
+            return;
+        }
+
+        _suppressClusterLogAutoReload = true;
+        try
+        {
+            SelectedClusterLogResultFilter ??= ClusterLogResultFilterOptions[0];
+            ClusterLogCurrentPage = Math.Max(1, page.Page);
+            ClusterLogTotalPages = Math.Max(0, page.TotalPages);
+            ClusterLogTotalCount = Math.Max(0, page.TotalCount);
+            ClusterLogHasPreviousPage = page.HasPreviousPage;
+            ClusterLogHasNextPage = page.HasNextPage;
+        }
+        finally
+        {
+            _suppressClusterLogAutoReload = false;
+        }
+
+        ClusterSyncLogRows.Clear();
+        foreach (DesktopClusterSyncLog l in page.Items)
+        {
+            ClusterSyncLogRows.Add(ToClusterSyncLogRow(l));
+        }
+        OnPropertyChanged(nameof(IsClusterLogsEmpty));
+
+        if (ClusterLogTotalCount == 0)
+        {
+            ClusterLogPaginationSummaryText = "全 0 件 (ページ 0 / 0)";
+        }
+        else
+        {
+            int startIdx = ((ClusterLogCurrentPage - 1) * reqSize) + 1;
+            int endIdx = Math.Min(ClusterLogTotalCount, startIdx + page.Items.Count - 1);
+            ClusterLogPaginationSummaryText = $"全 {ClusterLogTotalCount} 件中 {startIdx}〜{endIdx} 件を表示 (ページ {ClusterLogCurrentPage} / {ClusterLogTotalPages})";
         }
     }
+
+    /// <summary>[ClusterLogPreviousPageAsync] 同期履歴の前ページを取得します。</summary>
+    [RelayCommand]
+    public Task ClusterLogPreviousPageAsync(CancellationToken ct = default) =>
+        ClusterLogHasPreviousPage ? LoadClusterLogsAsync(ClusterLogCurrentPage - 1, ct) : Task.CompletedTask;
+
+    /// <summary>[ClusterLogNextPageAsync] 同期履歴の次ページを取得します。</summary>
+    [RelayCommand]
+    public Task ClusterLogNextPageAsync(CancellationToken ct = default) =>
+        ClusterLogHasNextPage ? LoadClusterLogsAsync(ClusterLogCurrentPage + 1, ct) : Task.CompletedTask;
 
     /// <summary>[RefreshDashboardClusterStatusAsync] ダッシュボード用のクラスタ状態カードを更新します。</summary>
     public async Task RefreshDashboardClusterStatusAsync(CancellationToken ct = default)
@@ -748,7 +834,9 @@ public sealed partial class MainWindowViewModel
         FormatBytes(l.PayloadBytes),
         l.Succeeded ? "成功" : "失敗",
         l.Succeeded ? "#86EFAC" : "#FECACA",
-        l.Message);
+        l.Message,
+        l.Succeeded ? "#064E3B" : "#7F1D1D",
+        l.Succeeded ? "#10B981" : "#EF4444");
 
     private static string FormatClusterRoleLabel(string? role) => (role ?? string.Empty).ToLowerInvariant() switch
     {

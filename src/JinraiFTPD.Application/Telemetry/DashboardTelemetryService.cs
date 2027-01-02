@@ -359,15 +359,19 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// </summary>
     /// <param name="timeProvider">現在時刻の取得に使用するタイムプロバイダー（省略時はシステム時刻）。</param>
     /// <param name="rollupRecorder">日次ロールアップ統計レコーダー（省略可）。</param>
+    /// <param name="initialLogDirectory">起動時に確定済みの初期ログ出力先ディレクトリ（省略時は既定値）。</param>
     /// <remarks>
     /// 注意点：スレッドセーフ。内部で <see cref="RollingLogFileSink"/> を生成し、ファイルログの初期化を行います。
     /// </remarks>
-    public DashboardTelemetryService(TimeProvider? timeProvider = null, IDailyRollupStatsRecorder? rollupRecorder = null)
+    public DashboardTelemetryService(
+        TimeProvider? timeProvider = null,
+        IDailyRollupStatsRecorder? rollupRecorder = null,
+        string? initialLogDirectory = null)
     {
         _time = timeProvider ?? TimeProvider.System;
         _rollupRecorder = rollupRecorder;
         _startedAtUtc = _time.GetUtcNow();
-        _fileSink = new RollingLogFileSink(_time, RecordInternalWarning);
+        _fileSink = new RollingLogFileSink(_time, RecordInternalWarning, initialLogDirectory);
     }
 
     private readonly object _engineLock = new();

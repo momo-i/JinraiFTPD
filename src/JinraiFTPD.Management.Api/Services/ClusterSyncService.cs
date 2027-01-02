@@ -3,7 +3,7 @@
 // 機能概要   : ピア CRUD・暗号化スナップショット生成/検証/適用・署名付き Heartbeat / Push 通知 / Pull 同期サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Diagnostics;
@@ -392,6 +392,74 @@ public sealed partial class ClusterSyncService(
             l.Message,
             l.StartedAtUtc,
             l.CompletedAtUtc)).ToArray();
+    }
+
+    /// <summary>
+    /// [QuerySyncLogsPageAsync] 結果フィルタおよびページング指定付きで同期・分散通知・疎通確認履歴を取得します。
+    /// </summary>
+    /// <param name="page">取得ページ番号（1 始まり、範囲外は有効範囲へクランプ）。</param>
+    /// <param name="pageSize">1 ページあたりの表示件数（1〜200 にクランプ、既定 20）。</param>
+    /// <param name="result">結果フィルタ（<c>all</c> / <c>success</c> / <c>failure</c>）。</param>
+    /// <param name="ct">キャンセルトークン。</param>
+    /// <returns>ページングメタデータおよび履歴項目を含む <see cref="ClusterSyncLogPageResponse"/>。</returns>
+    public async Task<ClusterSyncLogPageResponse> QuerySyncLogsPageAsync(
+        int page = 1,
+        int pageSize = 20,
+        string? result = null,
+        CancellationToken ct = default)
+    {
+        int safePageSize = Math.Clamp(pageSize, 1, 200);
+        string normalizedResult = (result ?? string.Empty).Trim().ToLowerInvariant();
+
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+        IQueryable<ClusterSyncLogEntity> query = db.ClusterSyncLogs.AsNoTracking();
+
+        if (normalizedResult == "success")
+        {
+            query = query.Where(static l => l.Succeeded);
+        }
+        else if (normalizedResult == "failure")
+        {
+            query = query.Where(static l => !l.Succeeded);
+        }
+
+        int totalCount = await query.CountAsync(ct);
+        int totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)safePageSize);
+        int effectivePage = totalPages == 0 ? 1 : Math.Clamp(page, 1, totalPages);
+
+        List<ClusterSyncLogEntity> rows = totalCount == 0
+            ? []
+            : await query
+                .OrderByDescending(static l => l.StartedAtUtc)
+                .ThenByDescending(static l => l.Id)
+                .Skip((effectivePage - 1) * safePageSize)
+                .Take(safePageSize)
+                .ToListAsync(ct);
+
+        ClusterSyncLogDto[] items = rows.Select(static l => new ClusterSyncLogDto(
+            l.Id,
+            l.PeerId,
+            l.PeerNodeId,
+            l.PeerName,
+            l.Direction,
+            l.Trigger,
+            l.Revision,
+            l.SnapshotHash,
+            l.PayloadBytes,
+            l.Succeeded,
+            l.Message,
+            l.StartedAtUtc,
+            l.CompletedAtUtc)).ToArray();
+
+        return new ClusterSyncLogPageResponse(
+            Items: items,
+            TotalCount: totalCount,
+            Page: effectivePage,
+            PageSize: safePageSize,
+            TotalPages: totalPages,
+            HasPreviousPage: totalPages > 0 && effectivePage > 1,
+            HasNextPage: totalPages > 0 && effectivePage < totalPages);
     }
 
     /// <summary>

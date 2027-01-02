@@ -1246,3 +1246,13 @@ public sealed record DesktopClusterSyncLog(
     string Message,
     DateTimeOffset StartedAtUtc,
     DateTimeOffset CompletedAtUtc);
+
+/// <summary>クラスタ同期・分散通知履歴ページング応答 DTO です。</summary>
+public sealed record DesktopClusterSyncLogPage(
+    IReadOnlyList<DesktopClusterSyncLog> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage);

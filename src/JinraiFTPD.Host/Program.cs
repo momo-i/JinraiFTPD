@@ -109,15 +109,47 @@ string connectionString = (!string.IsNullOrWhiteSpace(cli.DataDir) || !string.Is
 
 if (cli.Mode != HostCliMode.RunServer)
 {
-    int exitCode = await HostCli.ExecuteAsync(
-        cli,
-        dbProvider,
-        connectionString,
-        rawEngineOptions.ExecutablePath,
-        serverConfigPath: serverConfigPath);
-    Environment.ExitCode = exitCode;
+    try
+    {
+        int exitCode = await HostCli.ExecuteAsync(
+            cli,
+            dbProvider,
+            connectionString,
+            rawEngineOptions.ExecutablePath,
+            serverConfigPath: serverConfigPath);
+        Environment.ExitCode = exitCode;
+    }
+    finally
+    {
+        HostCli.TryRestoreLinuxTerminalModes();
+    }
     return;
 }
+
+LinuxRootStartupCheckResult rootCheck = HostCli.CheckLinuxRootStartup(
+    cli.Mode,
+    OperatingSystem.IsLinux(),
+    HostCli.TryGetLinuxEffectiveUid(),
+    cli.AllowRoot,
+    Environment.GetEnvironmentVariable(HostCli.AllowRootEnvVarName));
+if (rootCheck.IsBlocked)
+{
+    if (!string.IsNullOrWhiteSpace(rootCheck.Message))
+    {
+        await Console.Error.WriteLineAsync(rootCheck.Message);
+    }
+    HostCli.TryRestoreLinuxTerminalModes();
+    Environment.ExitCode = 1;
+    return;
+}
+
+if (rootCheck.IsAllowedWithWarning && !string.IsNullOrWhiteSpace(rootCheck.Message))
+{
+    await Console.Error.WriteLineAsync(rootCheck.Message);
+}
+
+bool hasExplicitLogDirOverride = !string.IsNullOrWhiteSpace(cli.LogDir)
+    || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HostCli.LogDirEnvVarName));
 
 // サイクルごとに構成ファイル (appsettings.json / server-config.json / modules.json) を再読込して内側 WebApplication を構築・起動する
 async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, CancellationToken cycleOuterStopToken)
@@ -199,6 +231,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
         connectionString,
         effectiveDataDir,
         effectiveLogDir,
+        hasExplicitLogDirOverride,
         effectiveContentRoot,
         hostingMode,
         bootstrapEnvironmentName,
@@ -224,6 +257,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
             connectionString,
             effectiveDataDir,
             effectiveLogDir,
+            hasExplicitLogDirOverride,
             effectiveContentRoot,
             hostingMode,
             bootstrapEnvironmentName,
@@ -244,6 +278,18 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
             await app.DisposeAsync();
             throw;
         }
+        catch
+        {
+            try
+            {
+                await app.DisposeAsync();
+            }
+            catch
+            {
+                // Best-effort cleanup on startup failure
+            }
+            throw;
+        }
     }
     catch (Exception ex) when (IsBindFailureException(ex))
     {
@@ -254,6 +300,18 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
         app.Logger.LogCritical(ex, "{Guidance}", guidance);
         await Console.Error.WriteLineAsync(guidance);
         await app.DisposeAsync();
+        throw;
+    }
+    catch
+    {
+        try
+        {
+            await app.DisposeAsync();
+        }
+        catch
+        {
+            // Best-effort cleanup on startup failure
+        }
         throw;
     }
 
@@ -299,9 +357,17 @@ if (isWindowsServiceHost || isSystemdServiceHost)
     outerBuilder.Services.AddHostedService(sp => sp.GetRequiredService<OuterServiceHostSupervisor>());
 
     using IHost outerHost = outerBuilder.Build();
-    await outerHost.RunAsync();
-    var supervisor = outerHost.Services.GetRequiredService<OuterServiceHostSupervisor>();
-    Environment.ExitCode = supervisor.ExitCode;
+    OuterServiceHostSupervisor supervisor = outerHost.Services.GetRequiredService<OuterServiceHostSupervisor>();
+    try
+    {
+        await outerHost.RunAsync();
+        Environment.ExitCode = supervisor.ExitCode;
+    }
+    catch (Exception ex)
+    {
+        await Console.Error.WriteLineAsync($"[Host][FATAL] サービスホストの実行中に致命的エラーが発生しました: {ex.Message}");
+        Environment.ExitCode = supervisor.ExitCode != 0 ? supervisor.ExitCode : 1;
+    }
     return;
 }
 
@@ -309,10 +375,19 @@ using var consoleStopCts = new CancellationTokenSource();
 ConsoleCancelEventHandler cancelHandler = (_, e) =>
 {
     e.Cancel = true;
-    consoleStopCts.Cancel();
+    HostCli.TryRestoreLinuxTerminalModes();
+    try
+    {
+        consoleStopCts.Cancel();
+    }
+    catch (ObjectDisposedException)
+    {
+        // Already exiting
+    }
 };
 EventHandler processExitHandler = (_, _) =>
 {
+    HostCli.TryRestoreLinuxTerminalModes();
     try
     {
         consoleStopCts.Cancel();
@@ -339,6 +414,7 @@ finally
 {
     Console.CancelKeyPress -= cancelHandler;
     AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
+    HostCli.TryRestoreLinuxTerminalModes();
 }
 
 /// <summary>
@@ -398,6 +474,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     string connectionString,
     string dataDir,
     string defaultLogDir,
+    bool hasExplicitLogDirOverride,
     string contentRoot,
     string hostingMode,
     string environmentName,
@@ -415,7 +492,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     }
 
     bool isDevelopment = string.Equals(environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
-    string resolvedWebRootPath = HostCli.ResolveDevelopmentWebRootPath(
+    string? resolvedWebRootPath = HostCli.ResolveWebRootPathOption(
         isDevelopment,
         contentRoot,
         AppContext.BaseDirectory);
@@ -463,13 +540,15 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IServerLifecycleCoordinator, ServerLifecycleCoordinator>();
     builder.Services.AddSingleton(ipcOptions);
     builder.Services.AddSingleton(engineOptions);
+    string normalizedDefaultLogDir = Path.GetFullPath(defaultLogDir);
     builder.Services.AddSingleton(new ManagementHostRuntimeInfo(
         ProductName: "JinraiFTPD",
         HostVersion: SystemInfoService.ResolveAssemblyVersion(typeof(HostCli).Assembly),
         DataDirectory: Path.GetFullPath(dataDir),
         ServerStartedAtUtc: DateTimeOffset.UtcNow,
         FallbackEngineVersion: HostCli.TryProbeRustEngineVersion(engineOptions.ExecutablePath, isDevelopment, contentRoot),
-        DefaultLogDirectory: Path.GetFullPath(defaultLogDir)));
+        DefaultLogDirectory: normalizedDefaultLogDir,
+        HasExplicitLogDirectoryOverride: hasExplicitLogDirOverride));
     builder.Services.AddSingleton<VfsPathNormalizer>();
     builder.Services.AddSingleton<AclEvaluator>();
     builder.Services.AddSingleton<VfsService>();
@@ -478,7 +557,10 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddSingleton<IActiveHandleRegistry>(sp => sp.GetRequiredService<HandleTable>());
     builder.Services.AddSingleton<EngineEventHub>();
     builder.Services.AddSingleton<ISessionKickNotifier>(sp => sp.GetRequiredService<EngineEventHub>());
-    builder.Services.AddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
+    builder.Services.AddSingleton<IDashboardTelemetryService>(sp => new DashboardTelemetryService(
+        sp.GetService<TimeProvider>(),
+        sp.GetService<IDailyRollupStatsRecorder>(),
+        normalizedDefaultLogDir));
     builder.Services.AddSingleton<EngineRuntimeSettingsStore>();
     builder.Services.AddSingleton<IServerSettingsRuntimeNotifier>(sp => sp.GetRequiredService<EngineRuntimeSettingsStore>());
     builder.Services.TryAddSingleton<IFtpAuthProviderRegistry, FtpAuthProviderRegistry>();
@@ -510,6 +592,8 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     builder.Services.AddHostedService<RustEngineSupervisorService>();
 
     WebApplication app = builder.Build();
+    try
+    {
     foreach (JinraiModuleStatus modStatus in moduleLoadResult.Registry.GetModules())
     {
         if (modStatus.State == ModuleState.Error)
@@ -590,7 +674,11 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
                 lockPolicy.FtpLockoutEnabled,
                 lockPolicy.FtpMaxFailedAttempts,
                 lockPolicy.FtpLockoutDurationHours);
-            string resolvedLogDir = HostCli.ResolveConfiguredLogDirectory(snapshot.LogDirectory, defaultLogDir, contentRoot);
+            string resolvedLogDir = HostCli.ResolveConfiguredLogDirectory(
+                snapshot.LogDirectory,
+                defaultLogDir,
+                contentRoot,
+                hasExplicitLogDirOverride);
             telemetrySvc.ConfigureFileLogging(
                 snapshot.EnableFileLogging,
                 resolvedLogDir,
@@ -767,6 +855,19 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     moduleLoadResult.MapAllEndpoints(app, app.Logger);
     app.MapGrpcService<EngineIpcService>();
     return app;
+    }
+    catch
+    {
+        try
+        {
+            await app.DisposeAsync();
+        }
+        catch
+        {
+            // Best-effort cleanup when host initialization fails before returning app
+        }
+        throw;
+    }
 }
 
 /// <summary>

@@ -3,7 +3,7 @@
  * @description 管理画面 (SCR-047) のクラスタ設定・ピア管理・疎通確認・手動同期・同期履歴およびダッシュボード概要制御
  * @author momo-i
  * @created 2026-12-28
- * @updated 2026-12-28
+ * @updated 2027-01-02
  */
 
 (function () {
@@ -12,6 +12,13 @@
   let clusterStatusCache = null;
   let clusterPeersCache = [];
   let clusterLogsCache = [];
+  let clusterLogsPage = 1;
+  let clusterLogsPageSize = 20;
+  let clusterLogsResultFilter = 'all';
+  let clusterLogsTotalCount = 0;
+  let clusterLogsTotalPages = 0;
+  let clusterLogsHasPrev = false;
+  let clusterLogsHasNext = false;
   let clusterConfigBusy = false;
   let clusterSyncBusy = false;
   let clusterPeerSaveBusy = false;
@@ -502,6 +509,27 @@
   }
 
   /**
+   * [updateClusterLogsPaginationUi] 同期履歴の件数サマリーおよび前後ページボタン活性状態を更新します。
+   * @returns {void} なし
+   */
+  function updateClusterLogsPaginationUi() {
+    const summaryEl = byId('cluster-logs-page-summary');
+    const prevBtn = byId('btn-cluster-logs-prev');
+    const nextBtn = byId('btn-cluster-logs-next');
+    if (summaryEl) {
+      if (clusterLogsTotalCount === 0) {
+        summaryEl.textContent = '全 0 件 (ページ 0 / 0)';
+      } else {
+        const startIdx = ((clusterLogsPage - 1) * clusterLogsPageSize) + 1;
+        const endIdx = Math.min(clusterLogsTotalCount, startIdx + clusterLogsCache.length - 1);
+        summaryEl.textContent = `全 ${clusterLogsTotalCount} 件中 ${startIdx}〜${endIdx} 件を表示 (ページ ${clusterLogsPage} / ${clusterLogsTotalPages})`;
+      }
+    }
+    if (prevBtn) prevBtn.disabled = !clusterLogsHasPrev;
+    if (nextBtn) nextBtn.disabled = !clusterLogsHasNext;
+  }
+
+  /**
    * [renderClusterLogs] 同期・分散通知履歴テーブルを描画します。
    * @param {Array<object>} logs - 履歴配列
    * @returns {void} なし
@@ -526,7 +554,7 @@
       const resTd = document.createElement('td');
       resTd.setAttribute('data-label', '結果');
       const badge = document.createElement('span');
-      badge.className = log.succeeded ? 'cluster-badge cluster-badge-ok' : 'cluster-badge cluster-badge-err';
+      badge.className = log.succeeded ? 'badge-pill badge-success' : 'badge-pill badge-danger';
       badge.textContent = log.succeeded ? '成功' : '失敗';
       resTd.appendChild(badge);
       tr.appendChild(resTd);
@@ -534,6 +562,54 @@
       tr.appendChild(createTableCell(log.message || '-', 'メッセージ'));
       tbody.appendChild(tr);
     });
+    updateClusterLogsPaginationUi();
+  }
+
+  /**
+   * [loadClusterLogs] ページング・結果フィルタ指定付きで同期履歴 API を取得して描画します。
+   * @param {number} [targetPage] - 取得対象ページ番号
+   * @returns {Promise<void>} 完了時に解決する Promise
+   */
+  async function loadClusterLogs(targetPage) {
+    if (!isAuthenticated || !isServerConnected) return;
+    const reqPage = Math.max(1, Number(targetPage || clusterLogsPage || 1));
+    const sizeSel = byId('cluster-logs-page-size');
+    const filterSel = byId('cluster-logs-result-filter');
+    clusterLogsPageSize = Number(sizeSel?.value || clusterLogsPageSize || 20);
+    clusterLogsResultFilter = String(filterSel?.value || clusterLogsResultFilter || 'all');
+
+    const params = new URLSearchParams();
+    params.set('page', String(reqPage));
+    params.set('pageSize', String(clusterLogsPageSize));
+    params.set('result', clusterLogsResultFilter);
+
+    const logsRes = await api('/api/v1/cluster/logs?' + params.toString());
+    if (!logsRes.ok || !logsRes.data) {
+      clusterLogsTotalCount = 0;
+      clusterLogsTotalPages = 0;
+      clusterLogsHasPrev = false;
+      clusterLogsHasNext = false;
+      renderClusterLogs([]);
+      return;
+    }
+
+    const payload = logsRes.data;
+    if (Array.isArray(payload)) {
+      clusterLogsPage = 1;
+      clusterLogsTotalCount = payload.length;
+      clusterLogsTotalPages = payload.length > 0 ? 1 : 0;
+      clusterLogsHasPrev = false;
+      clusterLogsHasNext = false;
+      renderClusterLogs(payload);
+    } else {
+      clusterLogsPage = Number(payload.page ?? reqPage);
+      clusterLogsPageSize = Number(payload.pageSize ?? clusterLogsPageSize);
+      clusterLogsTotalCount = Number(payload.totalCount ?? 0);
+      clusterLogsTotalPages = Number(payload.totalPages ?? 0);
+      clusterLogsHasPrev = !!payload.hasPreviousPage;
+      clusterLogsHasNext = !!payload.hasNextPage;
+      renderClusterLogs(Array.isArray(payload.items) ? payload.items : []);
+    }
   }
 
   /**
@@ -543,10 +619,9 @@
   async function loadClusterScreen() {
     if (!isAuthenticated || !isServerConnected) return;
     closeInlineDeleteConfirm();
-    const [statusRes, peersRes, logsRes] = await Promise.all([
+    const [statusRes, peersRes] = await Promise.all([
       api('/api/v1/cluster/status'),
-      api('/api/v1/cluster/peers'),
-      api('/api/v1/cluster/logs?limit=100')
+      api('/api/v1/cluster/peers')
     ]);
 
     if (statusRes.ok && statusRes.data) {
@@ -559,9 +634,7 @@
       renderClusterPeers(peersRes.data);
     }
 
-    if (logsRes.ok && Array.isArray(logsRes.data)) {
-      renderClusterLogs(logsRes.data);
-    }
+    await loadClusterLogs(clusterLogsPage);
   }
 
   /**
@@ -874,7 +947,37 @@
     if (reloadBtn) reloadBtn.addEventListener('click', () => void loadClusterScreen());
 
     const logsReloadBtn = byId('btn-cluster-logs-reload');
-    if (logsReloadBtn) logsReloadBtn.addEventListener('click', () => void loadClusterScreen());
+    if (logsReloadBtn) logsReloadBtn.addEventListener('click', () => void loadClusterLogs(clusterLogsPage));
+
+    const logsFilterSel = byId('cluster-logs-result-filter');
+    if (logsFilterSel) {
+      logsFilterSel.addEventListener('change', () => {
+        clusterLogsPage = 1;
+        void loadClusterLogs(1);
+      });
+    }
+
+    const logsSizeSel = byId('cluster-logs-page-size');
+    if (logsSizeSel) {
+      logsSizeSel.addEventListener('change', () => {
+        clusterLogsPage = 1;
+        void loadClusterLogs(1);
+      });
+    }
+
+    const logsPrevBtn = byId('btn-cluster-logs-prev');
+    if (logsPrevBtn) {
+      logsPrevBtn.addEventListener('click', () => {
+        if (clusterLogsHasPrev) void loadClusterLogs(clusterLogsPage - 1);
+      });
+    }
+
+    const logsNextBtn = byId('btn-cluster-logs-next');
+    if (logsNextBtn) {
+      logsNextBtn.addEventListener('click', () => {
+        if (clusterLogsHasNext) void loadClusterLogs(clusterLogsPage + 1);
+      });
+    }
 
     const copyIdBtn = byId('btn-cluster-copy-node-id');
     if (copyIdBtn) {

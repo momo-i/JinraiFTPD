@@ -3,7 +3,7 @@
  * @description 監査ログ閲覧/ページング/ハッシュ検証・自動 IP ブロック管理・ログファイルエクスポート/ダウンロード
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-29
+ * @updated 2027-01-02
  */
 
 let cachedAudits = [];
@@ -43,16 +43,25 @@ function formatAuditCategoryBadgeHtml(category) {
 }
 
 /**
+ * [isAuditFailureResult] 監査ログ結果文字列が失敗系かどうかを判定します。
+ * @param {string} result - 結果文字列
+ * @returns {boolean} 失敗系の場合は true
+ */
+function isAuditFailureResult(result) {
+  const upper = String(result || '').toUpperCase();
+  return upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
+}
+
+/**
  * [formatAuditResultBadgeHtml] 監査ログ結果文字列の成功/失敗バッジ HTML を返します。
  * @param {string} result - 結果文字列
  * @returns {string} バッジ HTML 文字列
  */
 function formatAuditResultBadgeHtml(result) {
-  const r = String(result || '');
-  const upper = r.toUpperCase();
-  const isFail = upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
-  const cls = isFail ? 'u-audit-res-fail' : 'u-audit-res-ok';
-  return `<span class="u-audit-badge ${cls}">${esc(r || 'Unknown')}</span>`;
+  const isFail = isAuditFailureResult(result);
+  const cls = isFail ? 'badge-pill badge-danger' : 'badge-pill badge-success';
+  const label = isFail ? '失敗' : '成功';
+  return `<span class="${cls}">${label}</span>`;
 }
 
 /**
@@ -96,30 +105,15 @@ function createAuditCategoryBadgeElement(category) {
 }
 
 /**
- * [createAuditResultBadgeElement] 監査ログ結果文字列の成功/失敗バッジ要素を生成します。
+ * [createAuditResultBadgeElement] 監査ログ結果文字列の成功/失敗ピルバッジ要素を生成します。
  * @param {string} result - 結果文字列
  * @returns {HTMLSpanElement} バッジ要素
  */
 function createAuditResultBadgeElement(result) {
-  const r = String(result || '');
-  const upper = r.toUpperCase();
-  const isFail = upper.includes('FAIL') || upper.includes('DENY') || upper.includes('DENIED') || upper.includes('ERROR') || upper.includes('BLOCK') || upper.includes('LOCK');
+  const isFail = isAuditFailureResult(result);
   const span = document.createElement('span');
-  span.style.display = 'inline-block';
-  span.style.padding = '2px 6px';
-  span.style.borderRadius = '4px';
-  span.style.fontSize = '11px';
-  span.style.fontWeight = '600';
-  if (isFail) {
-    span.style.background = '#7f1d1d';
-    span.style.border = '1px solid #ef4444';
-    span.style.color = '#fecaca';
-  } else {
-    span.style.background = '#064e3b';
-    span.style.border = '1px solid #10b981';
-    span.style.color = '#a7f3d0';
-  }
-  span.textContent = r || 'Unknown';
+  span.className = isFail ? 'badge-pill badge-danger' : 'badge-pill badge-success';
+  span.textContent = isFail ? '失敗' : '成功';
   return span;
 }
 

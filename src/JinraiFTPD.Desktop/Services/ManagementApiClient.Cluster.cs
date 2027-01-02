@@ -3,7 +3,7 @@
 // 機能概要   : クラスタ設定・ピア管理・疎通確認・手動同期・同期履歴の管理 API クライアント (/api/v1/cluster/*)
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-28
+// 更新日     : 2027-01-02
 // ============================================================================
 
 namespace JinraiFTPD.Desktop.Services;
@@ -91,5 +91,35 @@ public sealed partial class ManagementApiClient
             $"/api/v1/cluster/logs?limit={Math.Clamp(limit, 1, 200)}",
             fallbackError: "同期履歴の取得に失敗しました。",
             ct: ct);
+
+    /// <summary>[GetClusterLogsPageAsync] ページング・結果フィルタ指定付きでクラスタ同期履歴を取得します（旧配列応答互換対応）。</summary>
+    public async Task<DesktopClusterSyncLogPage?> GetClusterLogsPageAsync(
+        int page = 1,
+        int pageSize = 20,
+        string result = "all",
+        CancellationToken ct = default)
+    {
+        int safePage = Math.Max(1, page);
+        int safePageSize = Math.Clamp(pageSize, 1, 200);
+        string safeResult = string.IsNullOrWhiteSpace(result) ? "all" : result.Trim().ToLowerInvariant();
+        string path = $"/api/v1/cluster/logs?page={safePage}&pageSize={safePageSize}&result={Uri.EscapeDataString(safeResult)}";
+        System.Text.Json.JsonElement? json = await SendJsonAsync<System.Text.Json.JsonElement?>(
+            HttpMethod.Get,
+            path,
+            fallbackError: "同期履歴の取得に失敗しました。",
+            ct: ct);
+        if (json is not { ValueKind: var kind })
+        {
+            return null;
+        }
+
+        if (kind == System.Text.Json.JsonValueKind.Array)
+        {
+            List<DesktopClusterSyncLog> arr = System.Text.Json.JsonSerializer.Deserialize<List<DesktopClusterSyncLog>>(json.Value.GetRawText(), s_jsonOpts) ?? [];
+            return new DesktopClusterSyncLogPage(arr, arr.Count, 1, safePageSize, arr.Count == 0 ? 0 : 1, false, false);
+        }
+
+        return System.Text.Json.JsonSerializer.Deserialize<DesktopClusterSyncLogPage>(json.Value.GetRawText(), s_jsonOpts);
+    }
 }
 

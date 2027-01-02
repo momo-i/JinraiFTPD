@@ -177,7 +177,21 @@ public sealed record DesktopUserGridRow(
     string DownText,
     DesktopFtpUser Raw,
     bool IsLocked = false,
-    string LockStatusText = "正常");
+    string LockStatusText = "正常")
+{
+    /// <summary>有効状態ピルバッジの背景色。</summary>
+    public string StatusBadgeBackground => Raw.IsEnabled ? "#064E3B" : "#334155";
+    /// <summary>有効状態ピルバッジの枠線色。</summary>
+    public string StatusBadgeBorderBrush => Raw.IsEnabled ? "#10B981" : "#64748B";
+    /// <summary>有効状態ピルバッジの文字色。</summary>
+    public string StatusBadgeForeground => Raw.IsEnabled ? "#86EFAC" : "#CBD5E1";
+    /// <summary>ロック状態ピルバッジの背景色。</summary>
+    public string LockBadgeBackground => IsLocked ? "#7F1D1D" : "#334155";
+    /// <summary>ロック状態ピルバッジの枠線色。</summary>
+    public string LockBadgeBorderBrush => IsLocked ? "#EF4444" : "#64748B";
+    /// <summary>ロック状態ピルバッジの文字色。</summary>
+    public string LockBadgeForeground => IsLocked ? "#FECACA" : "#CBD5E1";
+}
 
 /// <summary>
 /// [AdminRoleOption] SCR-042 管理者ロール選択ドロップダウンの選択肢を表します。

@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="/css/responsive.css" />
   <link rel="stylesheet" href="/css/extracted-styles.css" />
   <link rel="stylesheet" href="/css/responsive-screens.css" />
+  <link rel="stylesheet" href="/css/theme-light.css" />
+  <script src="/js/theme-init.js"></script>
 </head>
 <body class="auth-initializing">
   <div id="auth-boot-loading" class="auth-boot-loading" role="status" aria-live="polite">
@@ -35,7 +37,12 @@
       <strong>JinraiFTPD</strong>
       <span id="status-screen" class="muted">管理者ログイン</span>
     </div>
-    <div>
+    <div class="header-actions">
+      <select id="header-theme-select" class="theme-switcher-select" aria-label="表示テーマ">
+        <option value="system">テーマ: システム</option>
+        <option value="light">テーマ: ライト</option>
+        <option value="dark">テーマ: ダーク</option>
+      </select>
       <span id="status-user">未ログイン</span>
       <button id="btn-logout" class="small hidden u-st-003" data-ui-click="doLogout">ログアウト</button>
     </div>
@@ -44,6 +51,11 @@
     <button id="mobile-menu-btn" type="button" class="mobile-menu-btn" aria-label="メニューを開く" aria-expanded="false" aria-controls="sidebar" data-ui-click="toggleMobileNav">&#9776;</button>
     <span id="mobile-page-title" class="mobile-page-title">管理者ログイン</span>
     <div class="mobile-topbar-actions">
+      <select id="mobile-theme-select" class="theme-switcher-select mobile-theme-select" aria-label="表示テーマ">
+        <option value="system">システム</option>
+        <option value="light">ライト</option>
+        <option value="dark">ダーク</option>
+      </select>
       <span id="mobile-user-status" class="mobile-user-status">未ログイン</span>
       <button id="mobile-logout-btn" type="button" class="small hidden" data-ui-click="doLogout">ログアウト</button>
     </div>
@@ -2172,13 +2184,48 @@
               <select class="u-st-196" id="s-display-timezone" data-ui-change="updateDisplayTimeZonePreview">
                 <option value="auto">auto (クライアントOS / ブラウザ自動)</option>
                 <option value="UTC">UTC (協定世界時)</option>
-                <option value="Asia/Tokyo">Asia/Tokyo (JST / UTC+09:00)</option>
-                <option value="America/New_York">America/New_York (EST / EDT)</option>
-                <option value="America/Los_Angeles">America/Los_Angeles (PST / PDT)</option>
-                <option value="Europe/London">Europe/London (GMT / BST)</option>
-                <option value="Europe/Berlin">Europe/Berlin (CET / CEST)</option>
-                <option value="Asia/Singapore">Asia/Singapore (SGT / UTC+08:00)</option>
-                <option value="Australia/Sydney">Australia/Sydney (AEST / AEDT)</option>
+                <optgroup label="アジア・オセアニア">
+                  <option value="Asia/Tokyo">Asia/Tokyo (JST / UTC+09:00)</option>
+                  <option value="Asia/Seoul">Asia/Seoul (KST / UTC+09:00)</option>
+                  <option value="Asia/Shanghai">Asia/Shanghai (CST / UTC+08:00)</option>
+                  <option value="Asia/Taipei">Asia/Taipei (CST / UTC+08:00)</option>
+                  <option value="Asia/Hong_Kong">Asia/Hong_Kong (HKT / UTC+08:00)</option>
+                  <option value="Asia/Singapore">Asia/Singapore (SGT / UTC+08:00)</option>
+                  <option value="Asia/Bangkok">Asia/Bangkok (ICT / UTC+07:00)</option>
+                  <option value="Asia/Jakarta">Asia/Jakarta (WIB / UTC+07:00)</option>
+                  <option value="Asia/Kolkata">Asia/Kolkata (IST / UTC+05:30)</option>
+                  <option value="Asia/Dubai">Asia/Dubai (GST / UTC+04:00)</option>
+                  <option value="Australia/Sydney">Australia/Sydney (AEST / AEDT)</option>
+                  <option value="Australia/Perth">Australia/Perth (AWST / UTC+08:00)</option>
+                  <option value="Pacific/Auckland">Pacific/Auckland (NZST / NZDT)</option>
+                </optgroup>
+                <optgroup label="ヨーロッパ">
+                  <option value="Europe/London">Europe/London (GMT / BST)</option>
+                  <option value="Europe/Dublin">Europe/Dublin (GMT / IST)</option>
+                  <option value="Europe/Paris">Europe/Paris (CET / CEST)</option>
+                  <option value="Europe/Berlin">Europe/Berlin (CET / CEST)</option>
+                  <option value="Europe/Amsterdam">Europe/Amsterdam (CET / CEST)</option>
+                  <option value="Europe/Zurich">Europe/Zurich (CET / CEST)</option>
+                  <option value="Europe/Madrid">Europe/Madrid (CET / CEST)</option>
+                  <option value="Europe/Rome">Europe/Rome (CET / CEST)</option>
+                  <option value="Europe/Stockholm">Europe/Stockholm (CET / CEST)</option>
+                  <option value="Europe/Helsinki">Europe/Helsinki (EET / EEST)</option>
+                  <option value="Europe/Moscow">Europe/Moscow (MSK / UTC+03:00)</option>
+                </optgroup>
+                <optgroup label="北米・中南米">
+                  <option value="America/New_York">America/New_York (EST / EDT)</option>
+                  <option value="America/Chicago">America/Chicago (CST / CDT)</option>
+                  <option value="America/Denver">America/Denver (MST / MDT)</option>
+                  <option value="America/Los_Angeles">America/Los_Angeles (PST / PDT)</option>
+                  <option value="America/Toronto">America/Toronto (EST / EDT)</option>
+                  <option value="America/Vancouver">America/Vancouver (PST / PDT)</option>
+                  <option value="America/Sao_Paulo">America/Sao_Paulo (BRT / UTC-03:00)</option>
+                  <option value="America/Mexico_City">America/Mexico_City (CST / UTC-06:00)</option>
+                </optgroup>
+                <optgroup label="アフリカ">
+                  <option value="Africa/Johannesburg">Africa/Johannesburg (SAST / UTC+02:00)</option>
+                  <option value="Africa/Cairo">Africa/Cairo (EET / EEST)</option>
+                </optgroup>
               </select>
             </label>
             <span id="s-display-timezone-preview" class="muted u-st-060"></span>
@@ -2627,7 +2674,7 @@
         <aside id="scr040-db-policy-note" class="card scr040-db-policy-note" aria-label="データベース管理方針">
           <h4 class="scr040-db-policy-title">データベース管理方針 (SQLite / PostgreSQL)</h4>
           <ul class="scr040-db-policy-list">
-            <li>標準のデータベースは <strong>SQLite</strong> です。</li>
+            <li>標準のデータベースは組み込み <strong>SQLite (WAL モード)</strong> です。</li>
             <li>データベース種別および接続先は、セキュリティ保護と誤設定によるロックアウト防止のため、管理画面 (GUI) からの直接変更を無効化しており、サーバー側の設定ファイル (<code>appsettings.Production.json</code> 等) で管理します。</li>
             <li>PostgreSQL を利用する場合は、必ず事前にバックアップ (<code>.jfbak</code> 等) を取得したうえで、マニュアルの「データベース設定 (PostgreSQL)」手順を参照してください。</li>
           </ul>
@@ -2836,7 +2883,7 @@
                     <select class="u-st-203" id="acme-usage" data-ui-change="updateAcmeStep4ManagementNotice">
                       <option value="Ftps">FTPS サーバー用</option>
                       <option value="ManagementHttps">管理画面 HTTPS 用</option>
-                      <option value="Both">FTPS &amp; 管理画面 両方</option>
+                      <option value="Both" selected>FTPS &amp; 管理画面 両方</option>
                     </select>
                   </label>
                 </div>
@@ -3122,7 +3169,7 @@
                   <select class="u-st-203" id="c-usage">
                     <option value="Ftps">FTPS サーバー用</option>
                     <option value="ManagementHttps">管理画面 HTTPS 用</option>
-                    <option value="Both">FTPS &amp; 管理画面 両方</option>
+                    <option value="Both" selected>FTPS &amp; 管理画面 両方</option>
                   </select>
                 </label><br />
                 <label><input type="checkbox" id="c-apply" checked /> 登録後すぐに適用する</label><br />
@@ -4010,8 +4057,25 @@
 
         <div class="cluster-card-section">
           <div class="cluster-header-row">
-            <h3 class="cluster-section-title">同期・分散通知履歴 (最新 100 件)</h3>
+            <h3 class="cluster-section-title">同期・分散通知履歴</h3>
             <button id="btn-cluster-logs-reload" type="button" class="small">再読み込み</button>
+          </div>
+          <div class="cluster-logs-toolbar">
+            <label>結果フィルター:
+              <select id="cluster-logs-result-filter">
+                <option value="all" selected>すべて</option>
+                <option value="success">成功</option>
+                <option value="failure">失敗</option>
+              </select>
+            </label>
+            <label>表示件数:
+              <select id="cluster-logs-page-size">
+                <option value="20" selected>20 件</option>
+                <option value="50">50 件</option>
+                <option value="100">100 件</option>
+                <option value="200">200 件</option>
+              </select>
+            </label>
           </div>
           <div class="table-wrap">
             <table id="cluster-logs-table" class="mobile-card-table">
@@ -4031,6 +4095,13 @@
             </table>
           </div>
           <div id="cluster-logs-empty" class="cluster-empty muted hidden">同期・分散通知の履歴はまだありません。</div>
+          <div class="cluster-logs-pagination">
+            <span id="cluster-logs-page-summary" class="muted">全 0 件 (ページ 0 / 0)</span>
+            <div class="cluster-logs-page-actions">
+              <button id="btn-cluster-logs-prev" type="button" class="small" disabled>← 前へ</button>
+              <button id="btn-cluster-logs-next" type="button" class="small" disabled>次へ →</button>
+            </div>
+          </div>
         </div>
       </section>
 

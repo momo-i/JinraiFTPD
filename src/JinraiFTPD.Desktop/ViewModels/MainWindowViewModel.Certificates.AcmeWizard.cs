@@ -3,7 +3,7 @@
 // 機能概要   : ACME 無料証明書取得ウィザード・ZeroSSL EAB・DNS/HTTP 外部フックスクリプト生成・ドラフト自動保存ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-26
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -96,7 +96,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowAcmeStep4ManagementSwitchNote))]
     [NotifyPropertyChangedFor(nameof(AcmeStep4ManagementSwitchNote))]
-    private string _acmeUsage = "Ftps";
+    private string _acmeUsage = "Both";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcmeHttpBuiltIn))]
@@ -379,7 +379,7 @@ public sealed partial class MainWindowViewModel
             AcmeCustomDirectoryUrl = p.CustomDirectoryUrl ?? string.Empty;
             AcmeEabKid = draft.EabKid ?? string.Empty;
             AcmeEabHmacKey = draft.EabHmacKey ?? string.Empty;
-            AcmeUsage = string.IsNullOrWhiteSpace(p.Usage) ? "Ftps" : p.Usage;
+            AcmeUsage = string.IsNullOrWhiteSpace(p.Usage) ? "Both" : p.Usage;
             AcmeCertName = p.CertName ?? string.Empty;
             AcmeEmail = p.Email ?? string.Empty;
             AcmeDomainsText = p.DomainsText ?? string.Empty;
@@ -591,7 +591,7 @@ public sealed partial class MainWindowViewModel
             AcmeCertName = string.Empty;
             AcmeEmail = string.Empty;
             AcmeDomainsText = string.Empty;
-            AcmeUsage = "Ftps";
+            AcmeUsage = "Both";
             AcmeChallengeType = "Http01BuiltIn";
             AcmeHttpPort = 80;
             AcmeWebrootPath = string.Empty;

@@ -3,7 +3,7 @@
  * @description FTP ユーザー管理・追加ウィザード・詳細編集モーダル・FTP グループ管理
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-29
+ * @updated 2027-01-02
  */
 
 let cachedUsers = [];
@@ -40,23 +40,34 @@ function sortUsers(key) {
 }
 
 /**
- * [formatLockBadgeHtml] アカウントロック状態を表す赤いステータスバッジ HTML を生成します。
+ * [resolveLockBadgeState] アカウントロック状態から共通ピルバッジの表示文言・CSS クラス・ロック有効有無を返します。
  * @param {boolean} isLocked - ロック中フラグ
  * @param {string|null} lockedUntilUtc - 自動解除予定の UTC ISO 8601 文字列（無期限時は null）
- * @returns {string} HTML 断片文字列
+ * @returns {{label: string, cssClass: string, isCurrentlyLocked: boolean}} バッジ状態情報
  */
-function formatLockBadgeHtml(isLocked, lockedUntilUtc) {
-  if (!isLocked) return '<span class="muted">正常</span>';
+function resolveLockBadgeState(isLocked, lockedUntilUtc) {
+  if (!isLocked) return { label: '正常', cssClass: 'badge-pill badge-muted', isCurrentlyLocked: false };
   let label = 'ロック中(無期限)';
   if (lockedUntilUtc) {
     const ms = new Date(lockedUntilUtc).getTime() - Date.now();
-    if (ms <= 0) return '<span class="muted">正常</span>';
+    if (ms <= 0) return { label: '正常', cssClass: 'badge-pill badge-muted', isCurrentlyLocked: false };
     const totalMin = Math.max(1, Math.ceil(ms / 60000));
     const hrs = Math.floor(totalMin / 60);
     const mins = totalMin % 60;
     label = `ロック中(残り ${hrs}時間${mins}分)`;
   }
-  return `<span class="u-st-426">${esc(label)}</span>`;
+  return { label, cssClass: 'badge-pill badge-danger', isCurrentlyLocked: true };
+}
+
+/**
+ * [formatLockBadgeHtml] アカウントロック状態を表す共通ピル型バッジ HTML を生成します。
+ * @param {boolean} isLocked - ロック中フラグ
+ * @param {string|null} lockedUntilUtc - 自動解除予定の UTC ISO 8601 文字列（無期限時は null）
+ * @returns {string} HTML 断片文字列
+ */
+function formatLockBadgeHtml(isLocked, lockedUntilUtc) {
+  const st = resolveLockBadgeState(isLocked, lockedUntilUtc);
+  return `<span class="${st.cssClass}">${esc(st.label)}</span>`;
 }
 
 /**
@@ -109,12 +120,13 @@ function showUsersFeedback(message) {
 }
 
 /**
- * [renderUsersTable] cachedUsers を現在のソート条件で並び替え、ユーザー一覧テーブルを日本語表記で描画します。
+ * [renderUsersTable] cachedUsers を現在のソート条件で並び替え、安全な DOM API でユーザー一覧テーブルを描画します。
  * @returns {void} なし
  * @note users-tbody 要素の存在を前提とし、選択中行には selected クラスを付与します
  */
 function renderUsersTable() {
   const tbody = document.getElementById('users-tbody');
+  if (!tbody) return;
   const sorted = [...cachedUsers].sort((a, b) => {
     let va, vb;
     if (userSortKey === 'group') { va = resolveUserGroupLabel(a); vb = resolveUserGroupLabel(b); }
@@ -129,26 +141,71 @@ function renderUsersTable() {
     if (va > vb) return userSortAsc ? 1 : -1;
     return 0;
   });
-  tbody.innerHTML = sorted.map(u => {
-    const sel = u.id === selectedUserId ? 'selected' : '';
-    const statusLabel = u.isEnabled ? '有効' : '無効';
+
+  tbody.replaceChildren();
+  const makeCell = (label, text) => {
+    const td = document.createElement('td');
+    td.setAttribute('data-label', label);
+    td.textContent = text;
+    return td;
+  };
+
+  for (const u of sorted) {
+    const tr = document.createElement('tr');
+    tr.className = u.id === selectedUserId ? 'user-row selected' : 'user-row';
+    tr.addEventListener('click', () => selectUserRow(u.id));
+    tr.addEventListener('dblclick', () => {
+      selectUserRow(u.id);
+      openDetailModal();
+    });
+
+    const userTd = document.createElement('td');
+    userTd.setAttribute('data-label', 'ユーザー名');
+    userTd.textContent = u.username || '';
+    tr.appendChild(userTd);
+    tr.appendChild(makeCell('権限レベル', u.userLevel || 'Normal'));
+    tr.appendChild(makeCell('グループ', resolveUserGroupLabel(u)));
+
+    const statusTd = document.createElement('td');
+    statusTd.setAttribute('data-label', '状態');
+    const statusBadge = document.createElement('span');
+    statusBadge.className = u.isEnabled ? 'badge-pill badge-success' : 'badge-pill badge-muted';
+    statusBadge.textContent = u.isEnabled ? '有効' : '無効';
+    statusTd.appendChild(statusBadge);
+    tr.appendChild(statusTd);
+
     const expirationLabel = u.expiresAtUtc ? formatDateYmd(u.expiresAtUtc) : '無期限';
     const lastLoginLabel = u.lastOnlineAtUtc ? formatDateTimeYmdHm(u.lastOnlineAtUtc) : '-';
-    const lockCell = u.isEnabled && u.isLocked
-      ? `${formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc)} <button type="button" class="small u-st-383" data-ui-click="unlockFtpUser" data-ui-stop="1" data-ui-arg0="${esc(u.id)}" data-ui-arg1="${esc(u.username)}">ロック解除</button>`
-      : formatLockBadgeHtml(u.isLocked, u.lockedUntilUtc);
-    return `<tr class="user-row ${sel}" data-ui-click="selectUserRow" data-ui-arg0="${esc(u.id)}" ondblclick="selectUserRow(${escJsAttr(u.id)}); openDetailModal();">
-      <td data-label="ユーザー名">${esc(u.username)}</td>
-      <td data-label="権限レベル">${esc(u.userLevel || 'Normal')}</td>
-      <td data-label="グループ">${esc(resolveUserGroupLabel(u))}</td>
-      <td data-label="状態">${esc(statusLabel)}</td>
-      <td data-label="有効期限">${esc(expirationLabel)}</td>
-      <td data-label="最終ログイン">${esc(lastLoginLabel)}</td>
-      <td data-label="アップロード量">${esc(formatBytes(u.uploadedBytes))}</td>
-      <td data-label="ダウンロード量">${esc(formatBytes(u.downloadedBytes))}</td>
-      <td data-label="ロック状態 / 操作">${lockCell}</td>
-    </tr>`;
-  }).join('');
+    tr.appendChild(makeCell('有効期限', expirationLabel));
+    tr.appendChild(makeCell('最終ログイン', lastLoginLabel));
+    tr.appendChild(makeCell('アップロード量', formatBytes(u.uploadedBytes)));
+    tr.appendChild(makeCell('ダウンロード量', formatBytes(u.downloadedBytes)));
+
+    const lockTd = document.createElement('td');
+    lockTd.setAttribute('data-label', 'ロック状態 / 操作');
+    const lockWrap = document.createElement('span');
+    lockWrap.className = 'user-lock-cell';
+    const lockState = resolveLockBadgeState(u.isLocked, u.lockedUntilUtc);
+    const lockBadge = document.createElement('span');
+    lockBadge.className = lockState.cssClass;
+    lockBadge.textContent = lockState.label;
+    lockWrap.appendChild(lockBadge);
+    if (u.isEnabled && u.isLocked) {
+      const unlockBtn = document.createElement('button');
+      unlockBtn.type = 'button';
+      unlockBtn.className = 'small u-st-383';
+      unlockBtn.textContent = 'ロック解除';
+      unlockBtn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        void unlockFtpUser(u.id, u.username);
+      });
+      lockWrap.appendChild(unlockBtn);
+    }
+    lockTd.appendChild(lockWrap);
+    tr.appendChild(lockTd);
+
+    tbody.appendChild(tr);
+  }
 }
 
 /**
@@ -201,7 +258,7 @@ async function loadUsers(options = {}) {
     if (!uRes.ok || !Array.isArray(uRes.data)) {
       const errs = extractApiErrorList(uRes);
       showUsersError(errs.length > 0 ? errs : ['FTPユーザー一覧の取得に失敗しました。']);
-      document.getElementById('users-tbody').innerHTML = '';
+      document.getElementById('users-tbody')?.replaceChildren();
       return;
     }
     cachedUsers = uRes.data;

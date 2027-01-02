@@ -1246,15 +1246,16 @@
                   <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding UserLevel}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="2" Text="{Binding GroupName}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="3" Text="{Binding EnableText}" VerticalAlignment="Center" />
+                  <Border Grid.Column="3" Background="{Binding StatusBadgeBackground}" BorderBrush="{Binding StatusBadgeBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding EnableText}" Foreground="{Binding StatusBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                  </Border>
                   <TextBlock Grid.Column="4" Text="{Binding ExpirationText}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="5" Text="{Binding LastOnlineText}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="6" Text="{Binding UpText}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="7" Text="{Binding DownText}" VerticalAlignment="Center" />
-                  <Border Grid.Column="8" Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="6,2" IsVisible="{Binding IsLocked}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding LockStatusText}" Foreground="#FECACA" FontSize="11" FontWeight="SemiBold" />
+                  <Border Grid.Column="8" Background="{Binding LockBadgeBackground}" BorderBrush="{Binding LockBadgeBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding LockStatusText}" Foreground="{Binding LockBadgeForeground}" FontSize="11" FontWeight="Bold" />
                   </Border>
-                  <TextBlock Grid.Column="8" Text="{Binding LockStatusText}" Foreground="#94A3B8" FontSize="11" IsVisible="{Binding !IsLocked}" VerticalAlignment="Center" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -3912,7 +3913,7 @@
           <Border x:Name="Scr040DbPolicyNote" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="6">
               <TextBlock Text="データベース管理方針 (SQLite / PostgreSQL)" FontWeight="SemiBold" Foreground="#7DD3FC" FontSize="13.5" />
-              <TextBlock Text="・標準のデータベースは SQLite です。" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+              <TextBlock Text="・標準のデータベースは組み込み SQLite (WAL モード) です。" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
               <TextBlock Text="・データベース種別および接続先は、セキュリティ保護と誤設定によるロックアウト防止のため、管理画面 (GUI) からの直接変更を無効化しており、サーバー側の設定ファイル (appsettings.Production.json 等) で管理します。" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
               <TextBlock Text="・PostgreSQL を利用する場合は、必ず事前にバックアップ (.jfbak 等) を取得したうえで、マニュアルの「データベース設定 (PostgreSQL)」手順を参照してください。" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
               <SelectableTextBlock Text="オンラインマニュアル: https://momo-i.github.io/JinraiFTPD/database-postgresql/" FontSize="12" Foreground="#7DD3FC" TextWrapping="Wrap" />
@@ -5210,8 +5211,8 @@
                         <TextBlock Text="{Binding Category}" Foreground="{Binding CategoryBadgeForeground}" FontSize="10" FontWeight="Bold" />
                       </Border>
                       <TextBlock Grid.Column="2" Text="{Binding Action}" FontFamily="Consolas" FontSize="11" Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <Border Grid.Column="3" Background="{Binding ResultBadgeBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Result}" Foreground="{Binding ResultBadgeForeground}" FontSize="10" FontWeight="Bold" />
+                      <Border Grid.Column="3" Background="{Binding ResultBadgeBackground}" CornerRadius="999" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Result}" Foreground="{Binding ResultBadgeForeground}" FontSize="11" FontWeight="Bold" />
                       </Border>
                       <TextBlock Grid.Column="4" Text="{Binding ActorDisplay}" FontSize="11" Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                       <TextBlock Grid.Column="5" Text="{Binding SourceIp}" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" />
@@ -7674,26 +7675,48 @@
           <!-- 同期履歴 -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="8">
-              <TextBlock Text="同期・分散通知履歴" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" />
+              <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="再読み込み" Command="{Binding LoadClusterLogsCommand}" Padding="10,4" />
+                <TextBlock Text="同期・分散通知履歴" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" />
+              </DockPanel>
+              <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4" VerticalAlignment="Center">
+                  <TextBlock Text="結果フィルター:" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" />
+                  <ComboBox Width="120" ItemsSource="{Binding ClusterLogResultFilterOptions}" SelectedItem="{Binding SelectedClusterLogResultFilter}" DisplayMemberBinding="{Binding Label}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,4" VerticalAlignment="Center">
+                  <TextBlock Text="表示件数:" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" />
+                  <ComboBox Width="90" ItemsSource="{Binding ClusterLogPageSizeOptions}" SelectedItem="{Binding SelectedClusterLogPageSize}" />
+                </StackPanel>
+              </WrapPanel>
               <ItemsControl ItemsSource="{Binding ClusterSyncLogRows}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:DesktopClusterSyncLogRow">
                     <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,4">
                       <WrapPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding CompletedAtDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding DirectionLabel}" Foreground="#7DD3FC" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding TriggerLabel}" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding PeerDisplay}" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding RevisionDisplay, StringFormat=#{0}}" FontFamily="Consolas, Courier New, monospace" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding SizeDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding ResultLabel}" Foreground="{Binding ResultForeground}" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,12,0" />
-                        <TextBlock Text="{Binding Message}" Foreground="#CBD5E1" FontSize="11.5" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding CompletedAtDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding DirectionLabel}" Foreground="#7DD3FC" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TriggerLabel}" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding PeerDisplay}" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding RevisionDisplay, StringFormat=#{0}}" FontFamily="Consolas, Courier New, monospace" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding SizeDisplay}" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <Border Background="{Binding ResultBadgeBackground}" BorderBrush="{Binding ResultBadgeBorderBrush}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="0,0,12,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding ResultLabel}" Foreground="{Binding ResultForeground}" FontWeight="Bold" FontSize="11" />
+                        </Border>
+                        <TextBlock Text="{Binding Message}" Foreground="#CBD5E1" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center" />
                       </WrapPanel>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Text="同期履歴はまだありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsClusterLogsEmpty}" />
+              <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                  <Button Content="← 前へ" Command="{Binding ClusterLogPreviousPageCommand}" IsEnabled="{Binding ClusterLogHasPreviousPage}" Padding="10,4" />
+                  <Button Content="次へ →" Command="{Binding ClusterLogNextPageCommand}" IsEnabled="{Binding ClusterLogHasNextPage}" Padding="10,4" />
+                </StackPanel>
+                <TextBlock Text="{Binding ClusterLogPaginationSummaryText}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+              </DockPanel>
             </StackPanel>
           </Border>
         </StackPanel>

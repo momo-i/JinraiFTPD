@@ -3,7 +3,7 @@
 // 機能概要   : 日次・サイズ上限によるローテーション、GZip アーカイブ圧縮、保持期間 GC を備えたファイルログシンクを実装します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-14
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Globalization;
@@ -130,13 +130,18 @@ public sealed partial class RollingLogFileSink : IDisposable
     /// </summary>
     /// <param name="timeProvider">現在時刻の取得に使用するタイムプロバイダー(省略時はシステム時刻)。</param>
     /// <param name="onWarning">ログ書き込みや GC 失敗時の警告通知コールバック(省略可)。</param>
+    /// <param name="initialLogDirectory">起動時に確定済みの初期ログディレクトリパス(省略時は "logs")。</param>
     /// <remarks>
-    /// 注意点：<paramref name="timeProvider"/> および <paramref name="onWarning"/> は null を許容します。
+    /// 注意点：<paramref name="timeProvider"/>・<paramref name="onWarning"/>・<paramref name="initialLogDirectory"/> は null を許容します。
     /// </remarks>
-    public RollingLogFileSink(TimeProvider? timeProvider = null, Action<string>? onWarning = null)
+    public RollingLogFileSink(TimeProvider? timeProvider = null, Action<string>? onWarning = null, string? initialLogDirectory = null)
     {
         _time = timeProvider ?? TimeProvider.System;
         _onWarning = onWarning;
+        if (!string.IsNullOrWhiteSpace(initialLogDirectory))
+        {
+            _logDirectory = Path.GetFullPath(initialLogDirectory.Trim());
+        }
     }
 
     /// <summary>

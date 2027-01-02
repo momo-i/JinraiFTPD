@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host.exe の CLI 引数パーサー・help/version 表示・--data-dir 解決・保守サブコマンド振り分け
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-25
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Diagnostics;
@@ -110,6 +110,7 @@ public enum HostCliHelpTopic
 /// <param name="PasvMinPort">CLI で指定された PASV 最小ポート番号。</param>
 /// <param name="PasvMaxPort">CLI で指定された PASV 最大ポート番号。</param>
 /// <param name="StartMode"><c>service install --start-mode</c> で指定された起動種別。</param>
+/// <param name="AllowRoot">Linux サーバー起動モードで root (UID=0) 実行を明示許可する <c>--allow-root</c> が指定された場合 true。</param>
 public sealed record HostCliParseResult(
     HostCliMode Mode,
     HostCliHelpTopic HelpTopic = HostCliHelpTopic.Root,
@@ -125,7 +126,19 @@ public sealed record HostCliParseResult(
     int? ManagementPort = null,
     int? PasvMinPort = null,
     int? PasvMaxPort = null,
-    ServiceStartMode StartMode = ServiceStartMode.Auto);
+    ServiceStartMode StartMode = ServiceStartMode.Auto,
+    bool AllowRoot = false);
+
+/// <summary>
+/// [LinuxRootStartupCheckResult] Linux サーバー起動時の root 権限チェック結果を表します。
+/// </summary>
+/// <param name="IsBlocked">起動を拒否して終了コード 1 で即時終了すべき場合は true。</param>
+/// <param name="IsAllowedWithWarning"><c>--allow-root</c> 等により警告付きで起動継続を許可した場合は true。</param>
+/// <param name="Message">標準エラー出力へ表示する日本語案内または警告メッセージ。</param>
+public sealed record LinuxRootStartupCheckResult(
+    bool IsBlocked,
+    bool IsAllowedWithWarning,
+    string? Message);
 
 /// <summary>
 /// [HostCli] <c>JinraiFTPD.Host.exe</c> の CLI 引数パース、Usage / バージョン出力、および保守サブコマンド実行を統括する静的クラスです。
@@ -137,6 +150,15 @@ public static class HostCli
 
     /// <summary>ログディレクトリ上書き用環境変数名。</summary>
     public const string LogDirEnvVarName = "JINRAIFTPD_LOG_DIR";
+
+    /// <summary>Linux サーバー起動時に root 実行を明示許可する環境変数名。</summary>
+    public const string AllowRootEnvVarName = "JINRAIFTPD_ALLOW_ROOT";
+
+    /// <summary>Linux コンソール終了時にアプリケーションカーソル・キーパッドモードを解除する制御シーケンス（rmkx 相当）。</summary>
+    public const string TerminalModeResetSequence = "\x1b[?1l\x1b>";
+
+    [DllImport("libc", ExactSpelling = true)]
+    private static extern uint geteuid();
 
     /// <summary>systemd 配下起動時に渡される環境変数名。</summary>
     public const string SystemdInvocationEnvVarName = "INVOCATION_ID";
@@ -170,14 +192,21 @@ public static class HostCli
             ? Directory.GetCurrentDirectory()
             : baseDirectory;
 
-        // First pass: extract global --data-dir, --log-dir and --contentRoot options while keeping remaining tokens intact for subcommand parsing
+        // First pass: extract global --data-dir, --log-dir, --contentRoot and --allow-root options while keeping remaining tokens intact for subcommand parsing
         string? dataDir = null;
         string? contentRoot = null;
         string? logDir = null;
+        bool allowRoot = false;
         var tokens = new List<string>(args.Length);
         for (int i = 0; i < args.Length; i++)
         {
             string token = args[i] ?? string.Empty;
+            if (string.Equals(token, "--allow-root", StringComparison.OrdinalIgnoreCase))
+            {
+                allowRoot = true;
+                continue;
+            }
+
             if (string.Equals(token, "--data-dir", StringComparison.OrdinalIgnoreCase))
             {
                 if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith('-'))
@@ -291,7 +320,7 @@ public static class HostCli
 
         if (tokens.Count == 0)
         {
-            return new HostCliParseResult(HostCliMode.RunServer, DataDir: dataDir, ContentRoot: contentRoot, LogDir: logDir);
+            return new HostCliParseResult(HostCliMode.RunServer, DataDir: dataDir, ContentRoot: contentRoot, LogDir: logDir, AllowRoot: allowRoot);
         }
 
         string head = tokens[0].Trim();
@@ -299,32 +328,32 @@ public static class HostCli
 
         if (headLower is "help" or "-h" or "--help")
         {
-            return ParseHelpCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+            return ParseHelpCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir, AllowRoot = allowRoot };
         }
 
         if (headLower is "version" or "-v" or "--version")
         {
-            return ParseVersionCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+            return ParseVersionCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir, AllowRoot = allowRoot };
         }
 
         if (headLower == "admin")
         {
-            return ParseAdminCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+            return ParseAdminCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir, AllowRoot = allowRoot };
         }
 
         if (headLower == "service")
         {
-            return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+            return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir, AllowRoot = allowRoot };
         }
 
         if (headLower == "setup")
         {
-            return ParseSetupCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir };
+            return ParseSetupCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir, AllowRoot = allowRoot };
         }
 
         if (IsPortOverrideOption(headLower))
         {
-            return ParseRunServerPortFlags(tokens, dataDir, contentRoot, logDir);
+            return ParseRunServerPortFlags(tokens, dataDir, contentRoot, logDir) with { AllowRoot = allowRoot };
         }
 
         return new HostCliParseResult(
@@ -333,7 +362,8 @@ public static class HostCli
             dataDir,
             ErrorMessage: $"未知のコマンドまたはオプション '{head}' です。",
             ContentRoot: contentRoot,
-            LogDir: logDir);
+            LogDir: logDir,
+            AllowRoot: allowRoot);
     }
 
     /// <summary>
@@ -523,6 +553,138 @@ public static class HostCli
         }
 
         return defaultWebRoot;
+    }
+
+    /// <summary>
+    /// [ResolveWebRootPathOption] <see cref="Microsoft.AspNetCore.Builder.WebApplicationOptions.WebRootPath"/> へ設定するパスを解決します。
+    /// 本番環境（<c>Production</c>）または物理ディレクトリ未存在時は <c>null</c> を返し、ASP.NET Core による空の <c>wwwroot</c> ディレクトリ自動生成を抑止します。
+    /// </summary>
+    /// <param name="isDevelopment">開発環境（<c>Development</c>）かどうか。</param>
+    /// <param name="contentRoot">コンテンツルート。</param>
+    /// <param name="appBaseDirectory">アプリケーション基底ディレクトリ。</param>
+    /// <returns>実在する開発用物理 <c>wwwroot</c> パス、または自動生成させないための <c>null</c>。</returns>
+    public static string? ResolveWebRootPathOption(
+        bool isDevelopment,
+        string contentRoot,
+        string? appBaseDirectory = null)
+    {
+        if (!isDevelopment)
+        {
+            return null;
+        }
+
+        string candidate = ResolveDevelopmentWebRootPath(isDevelopment: true, contentRoot, appBaseDirectory);
+        return Directory.Exists(candidate) ? candidate : null;
+    }
+
+    /// <summary>
+    /// [TryGetLinuxEffectiveUid] Linux 実行時に現在の実効ユーザー ID（<c>geteuid()</c>）を返します（非 Linux 環境では null）。
+    /// </summary>
+    /// <returns>Linux 上の実効 UID、または非 Linux 時は null。</returns>
+    public static uint? TryGetLinuxEffectiveUid()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+
+        try
+        {
+            return geteuid();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// [CheckLinuxRootStartup] Linux サーバー起動モード（<see cref="HostCliMode.RunServer"/>）における root (UID=0) 直接起動を検査します。
+    /// CLI 保守サブコマンド（<c>service</c> / <c>setup</c> / <c>admin</c> / <c>help</c> / <c>version</c>）は対象外として許可します。
+    /// </summary>
+    /// <param name="mode">解析された CLI 実行モード。</param>
+    /// <param name="isLinux">Linux OS であるか。</param>
+    /// <param name="effectiveUid">実効 UID（<c>geteuid()</c>）。</param>
+    /// <param name="cliAllowRoot"><c>--allow-root</c> フラグが指定されたか。</param>
+    /// <param name="envAllowRoot"><c>JINRAIFTPD_ALLOW_ROOT</c> 環境変数値。</param>
+    /// <returns>ブロック要否・警告要否・案内文を含む <see cref="LinuxRootStartupCheckResult"/>。</returns>
+    public static LinuxRootStartupCheckResult CheckLinuxRootStartup(
+        HostCliMode mode,
+        bool isLinux,
+        uint? effectiveUid,
+        bool cliAllowRoot,
+        string? envAllowRoot = null)
+    {
+        if (mode != HostCliMode.RunServer || !isLinux || effectiveUid != 0)
+        {
+            return new LinuxRootStartupCheckResult(IsBlocked: false, IsAllowedWithWarning: false, Message: null);
+        }
+
+        string trimmedEnv = (envAllowRoot ?? string.Empty).Trim();
+        bool envAllowed = string.Equals(trimmedEnv, "1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmedEnv, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmedEnv, "yes", StringComparison.OrdinalIgnoreCase);
+
+        if (cliAllowRoot || envAllowed)
+        {
+            return new LinuxRootStartupCheckResult(
+                IsBlocked: false,
+                IsAllowedWithWarning: true,
+                Message: "[WARN] root 権限 (UID=0) でのサーバー直接起動が明示許可されました (--allow-root / JINRAIFTPD_ALLOW_ROOT=1)。本番運用では専用サービスユーザー (jinraiftpd) および systemd サービスでの稼働を推奨します。");
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine("[ERROR] セキュリティ保護およびファイル所有者汚染防止のため、Linux 上での root (UID=0) による JinraiFTPD.Host サーバー直接起動は既定で禁止されています。");
+        sb.AppendLine("root 権限で直接起動すると DB・証明書・ログファイルが root 所有で作成され、後から systemd サービス (jinraiftpd ユーザー) が起動できなくなる原因となります。");
+        sb.AppendLine();
+        sb.AppendLine("推奨される起動方法:");
+        sb.AppendLine("  1. systemd サービスとして起動する場合:");
+        sb.AppendLine("     sudo systemctl start jinraiftpd");
+        sb.AppendLine("  2. サービスユーザー権限でフォアグラウンド検証起動する場合:");
+        sb.AppendLine("     sudo -u jinraiftpd /opt/jinraiftpd/JinraiFTPD.Host --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
+        sb.AppendLine();
+        sb.Append("コンテナや検証環境で意図的に root 起動を許可する場合は '--allow-root' オプションまたは環境変数 'JINRAIFTPD_ALLOW_ROOT=1' を指定してください。");
+        return new LinuxRootStartupCheckResult(
+            IsBlocked: true,
+            IsAllowedWithWarning: false,
+            Message: sb.ToString());
+    }
+
+    /// <summary>
+    /// [TryRestoreLinuxTerminalModes] Linux かつ標準出力が TTY（非リダイレクト）の場合に、アプリケーションカーソル・キーパッドモード解除シーケンスを送出します。
+    /// </summary>
+    /// <param name="writer">出力先ライター（省略時は <see cref="Console.Out"/>）。</param>
+    /// <param name="isLinuxOverride">テスト用 Linux 判定上書き。</param>
+    /// <param name="isOutputRedirectedOverride">テスト用リダイレクト判定上書き。</param>
+    /// <returns>制御シーケンスを送出した場合は true、スキップまたは失敗時は false。</returns>
+    public static bool TryRestoreLinuxTerminalModes(
+        TextWriter? writer = null,
+        bool? isLinuxOverride = null,
+        bool? isOutputRedirectedOverride = null)
+    {
+        bool isLinux = isLinuxOverride ?? OperatingSystem.IsLinux();
+        if (!isLinux)
+        {
+            return false;
+        }
+
+        try
+        {
+            bool isRedirected = isOutputRedirectedOverride ?? Console.IsOutputRedirected;
+            if (isRedirected)
+            {
+                return false;
+            }
+
+            TextWriter target = writer ?? Console.Out;
+            target.Write(TerminalModeResetSequence);
+            target.Flush();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -746,17 +908,24 @@ public static class HostCli
     }
 
     /// <summary>
-    /// [ResolveConfiguredLogDirectory] DB 設定上の <c>logDirectory</c> 文字列を、既定 <c>logs</c> の場合は起動時解決先へマッピングして絶対パス化します。
+    /// [ResolveConfiguredLogDirectory] DB 設定上の <c>logDirectory</c> 文字列を、既定 <c>logs</c> または CLI/環境変数での明示 <c>--log-dir</c> 指定時は起動時解決先へ優先マッピングして絶対パス化します。
     /// </summary>
     /// <param name="configuredLogDirectory">DB 設定に保存されたログディレクトリ文字列。</param>
     /// <param name="effectiveLogDir">CLI・環境変数・ProgramData/Portable ルールで解決済みの既定ログディレクトリ。</param>
     /// <param name="contentRoot">通常の基準コンテンツルート。</param>
+    /// <param name="hasExplicitLogDirOverride">CLI <c>--log-dir</c> または環境変数 <c>JINRAIFTPD_LOG_DIR</c> が明示指定されている場合は true。</param>
     /// <returns>ファイルロガーへ渡す絶対ログディレクトリパス。</returns>
     public static string ResolveConfiguredLogDirectory(
         string? configuredLogDirectory,
         string effectiveLogDir,
-        string contentRoot)
+        string contentRoot,
+        bool hasExplicitLogDirOverride = false)
     {
+        if (hasExplicitLogDirOverride)
+        {
+            return Path.GetFullPath(effectiveLogDir);
+        }
+
         if (string.IsNullOrWhiteSpace(configuredLogDirectory))
         {
             return Path.GetFullPath(effectiveLogDir);
@@ -1174,6 +1343,7 @@ public static class HostCli
                 sb.AppendLine("  --contentRoot <パス>  設定ファイル・wwwroot を解決する基準ディレクトリを指定");
                 sb.AppendLine("  --data-dir <パス>     DB・証明書・トークンを格納するデータディレクトリを上書き指定（相対パスは絶対パスへ正規化）");
                 sb.AppendLine("  --log-dir <パス>      アクセス/システムログ出力先ディレクトリを上書き指定");
+                sb.AppendLine("  --allow-root          Linux 環境での root (UID=0) によるサーバー直接起動を明示許可（検証・コンテナ用）");
                 sb.AppendLine("  -h, --help            このヘルプを表示（各サブコマンド後ろでの指定も可）");
                 sb.AppendLine("  -v, --version         バージョン情報を表示");
                 break;

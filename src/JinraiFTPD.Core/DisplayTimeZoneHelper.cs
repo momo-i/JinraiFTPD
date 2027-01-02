@@ -2,7 +2,7 @@
 // ファイル名 : DisplayTimeZoneHelper.cs
 // 概要       : UI 表示用タイムゾーンの検証・解決・時刻フォーマットを行う共通ヘルパー
 // 作成者     : momo-i
-// 更新日     : 2026-12-14
+// 更新日     : 2027-01-02
 // =============================================================================
 using System.Globalization;
 
@@ -26,18 +26,49 @@ public static class DisplayTimeZoneHelper
     /// <summary>協定世界時を表す識別子。</summary>
     public const string Utc = "UTC";
 
-    /// <summary>UI で選択候補として提示する標準タイムゾーンプリセット一覧。</summary>
+    /// <summary>UI で選択候補として提示する標準タイムゾーンプリセット一覧（auto / UTC + 世界主要 IANA 34 件）。</summary>
     public static IReadOnlyList<DisplayTimeZonePreset> Presets { get; } =
     [
         new(Auto, "auto (クライアントOS / ブラウザ自動)"),
         new(Utc, "UTC (協定世界時)"),
+        // アジア・オセアニア (13)
         new("Asia/Tokyo", "Asia/Tokyo (JST / UTC+09:00)"),
-        new("America/New_York", "America/New_York (EST / EDT)"),
-        new("America/Los_Angeles", "America/Los_Angeles (PST / PDT)"),
-        new("Europe/London", "Europe/London (GMT / BST)"),
-        new("Europe/Berlin", "Europe/Berlin (CET / CEST)"),
+        new("Asia/Seoul", "Asia/Seoul (KST / UTC+09:00)"),
+        new("Asia/Shanghai", "Asia/Shanghai (CST / UTC+08:00)"),
+        new("Asia/Taipei", "Asia/Taipei (CST / UTC+08:00)"),
+        new("Asia/Hong_Kong", "Asia/Hong_Kong (HKT / UTC+08:00)"),
         new("Asia/Singapore", "Asia/Singapore (SGT / UTC+08:00)"),
-        new("Australia/Sydney", "Australia/Sydney (AEST / AEDT)")
+        new("Asia/Bangkok", "Asia/Bangkok (ICT / UTC+07:00)"),
+        new("Asia/Jakarta", "Asia/Jakarta (WIB / UTC+07:00)"),
+        new("Asia/Kolkata", "Asia/Kolkata (IST / UTC+05:30)"),
+        new("Asia/Dubai", "Asia/Dubai (GST / UTC+04:00)"),
+        new("Australia/Sydney", "Australia/Sydney (AEST / AEDT)"),
+        new("Australia/Perth", "Australia/Perth (AWST / UTC+08:00)"),
+        new("Pacific/Auckland", "Pacific/Auckland (NZST / NZDT)"),
+        // ヨーロッパ (11)
+        new("Europe/London", "Europe/London (GMT / BST)"),
+        new("Europe/Dublin", "Europe/Dublin (GMT / IST)"),
+        new("Europe/Paris", "Europe/Paris (CET / CEST)"),
+        new("Europe/Berlin", "Europe/Berlin (CET / CEST)"),
+        new("Europe/Amsterdam", "Europe/Amsterdam (CET / CEST)"),
+        new("Europe/Zurich", "Europe/Zurich (CET / CEST)"),
+        new("Europe/Madrid", "Europe/Madrid (CET / CEST)"),
+        new("Europe/Rome", "Europe/Rome (CET / CEST)"),
+        new("Europe/Stockholm", "Europe/Stockholm (CET / CEST)"),
+        new("Europe/Helsinki", "Europe/Helsinki (EET / EEST)"),
+        new("Europe/Moscow", "Europe/Moscow (MSK / UTC+03:00)"),
+        // 北米・中南米 (8)
+        new("America/New_York", "America/New_York (EST / EDT)"),
+        new("America/Chicago", "America/Chicago (CST / CDT)"),
+        new("America/Denver", "America/Denver (MST / MDT)"),
+        new("America/Los_Angeles", "America/Los_Angeles (PST / PDT)"),
+        new("America/Toronto", "America/Toronto (EST / EDT)"),
+        new("America/Vancouver", "America/Vancouver (PST / PDT)"),
+        new("America/Sao_Paulo", "America/Sao_Paulo (BRT / UTC-03:00)"),
+        new("America/Mexico_City", "America/Mexico_City (CST / UTC-06:00)"),
+        // アフリカ (2)
+        new("Africa/Johannesburg", "Africa/Johannesburg (SAST / UTC+02:00)"),
+        new("Africa/Cairo", "Africa/Cairo (EET / EEST)"),
     ];
 
     /// <summary>

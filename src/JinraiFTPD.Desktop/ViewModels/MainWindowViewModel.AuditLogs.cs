@@ -3,7 +3,7 @@
 // 機能概要   : 監査ログ検索・期間フィルタ・ページング・ハッシュチェーン整合性検証・表示整形ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -536,7 +536,8 @@ public sealed partial class MainWindowViewModel
             };
 
             string resBg = isFail ? "#7F1D1D" : "#064E3B";
-            string resFg = isFail ? "#FECACA" : "#A7F3D0";
+            string resFg = isFail ? "#FECACA" : "#86EFAC";
+            string resLabel = isFail ? "失敗" : "成功";
             string actorDisplayName = !string.IsNullOrWhiteSpace(item.ActorDisplayName)
                 ? item.ActorDisplayName
                 : (item.ActorId ?? string.Empty);
@@ -560,7 +561,7 @@ public sealed partial class MainWindowViewModel
                 catBg,
                 catFg,
                 item.Action,
-                item.Result,
+                resLabel,
                 isFail,
                 resBg,
                 resFg,
