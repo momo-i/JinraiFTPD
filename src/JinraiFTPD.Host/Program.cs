@@ -116,7 +116,8 @@ if (cli.Mode != HostCliMode.RunServer)
             dbProvider,
             connectionString,
             rawEngineOptions.ExecutablePath,
-            serverConfigPath: serverConfigPath);
+            serverConfigPath: serverConfigPath,
+            dataDirectory: effectiveDataDir);
         Environment.ExitCode = exitCode;
     }
     finally
@@ -212,8 +213,21 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
         HttpsPort = resolvedPorts.Config.ManagementPort,
     };
 
+    ManagementAccessSeedApplyResult? seedResult = await TryApplyStartupManagementAccessSeedAsync(
+        effectiveDataDir,
+        dbProvider,
+        connectionString,
+        resolvedPorts.Config,
+        cycleOuterStopToken);
+
     (IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
         await ReadStartupManagementBindSettingsAsync(dbProvider, connectionString, resolvedPorts.Config.ManagementPort);
+    if (seedResult?.Status == ManagementAccessSeedApplyStatus.Applied
+        && seedResult.AppliedBindAddresses is { Count: > 0 } seededBindAddresses)
+    {
+        configuredBindAddresses = seededBindAddresses;
+    }
+
     if (resolvedPorts.HasExplicitManagementPortOverride)
     {
         configuredMgmtPort = resolvedPorts.Config.ManagementPort;
@@ -415,6 +429,74 @@ finally
     Console.CancelKeyPress -= cancelHandler;
     AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
     HostCli.TryRestoreLinuxTerminalModes();
+}
+
+/// <summary>
+/// [TryApplyStartupManagementAccessSeedAsync] Kestrel 待受アドレス解決および管理アクセス制御初期化の前に、
+/// データディレクトリ内のワンタイムシードファイル（<c>management-access.seed.json</c>）を DB へ反映します。
+/// </summary>
+static async Task<ManagementAccessSeedApplyResult?> TryApplyStartupManagementAccessSeedAsync(
+    string dataDir,
+    DatabaseProvider provider,
+    string connectionString,
+    ServerPortConfig fallbackPorts,
+    CancellationToken ct)
+{
+    string seedPath = ManagementAccessSeedService.GetSeedFilePath(dataDir);
+    if (!File.Exists(seedPath))
+    {
+        return null;
+    }
+
+    if (provider == DatabaseProvider.Sqlite)
+    {
+        try
+        {
+            var csb = new SqliteConnectionStringBuilder(connectionString);
+            if (!string.IsNullOrWhiteSpace(csb.DataSource)
+                && !string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+            {
+                string? parent = Path.GetDirectoryName(Path.GetFullPath(csb.DataSource));
+                if (!string.IsNullOrWhiteSpace(parent) && !Directory.Exists(parent))
+                {
+                    Directory.CreateDirectory(parent);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore path creation error here; DB initialization below will report details
+        }
+    }
+
+    try
+    {
+        var services = new ServiceCollection();
+        services.AddJinraiFtpdPersistence(new DatabaseOptions(provider, connectionString));
+        services.AddScoped<IAuditLogService, AuditLogService>();
+        await using ServiceProvider sp = services.BuildServiceProvider();
+        using IServiceScope scope = sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
+        var auditSvc = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+
+        await db.Database.EnsureCreatedAsync(ct);
+        await db.EnsureSqliteWalModeAsync(ct);
+        await db.EnsureSqliteSchemaColumnsAsync(ct);
+
+        return await ManagementAccessSeedService.TryApplyPendingSeedAsync(
+            dataDir,
+            db,
+            auditSvc,
+            fallbackPorts,
+            logInfo: msg => Console.WriteLine($"[Host] {msg}"),
+            logError: msg => Console.Error.WriteLine($"[Host][ERROR] {msg}"),
+            ct: ct);
+    }
+    catch (Exception ex)
+    {
+        await Console.Error.WriteLineAsync($"[Host][ERROR] 起動時ワンタイムシードの反映に失敗しました: {ex.Message}");
+        return new ManagementAccessSeedApplyResult(ManagementAccessSeedApplyStatus.Error, ex.Message);
+    }
 }
 
 /// <summary>

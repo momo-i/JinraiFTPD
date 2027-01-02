@@ -111,6 +111,8 @@ public enum HostCliHelpTopic
 /// <param name="PasvMaxPort">CLI で指定された PASV 最大ポート番号。</param>
 /// <param name="StartMode"><c>service install --start-mode</c> で指定された起動種別。</param>
 /// <param name="AllowRoot">Linux サーバー起動モードで root (UID=0) 実行を明示許可する <c>--allow-root</c> が指定された場合 true。</param>
+/// <param name="SetupBindAddressesRaw"><c>setup --bind</c> で指定された管理画面待受 IP 一覧（カンマ区切り生文字列）。</param>
+/// <param name="SetupAllowedClientsRaw"><c>setup --allow</c> で指定された管理画面アクセス許可リスト（カンマ区切り生文字列）。</param>
 public sealed record HostCliParseResult(
     HostCliMode Mode,
     HostCliHelpTopic HelpTopic = HostCliHelpTopic.Root,
@@ -127,7 +129,9 @@ public sealed record HostCliParseResult(
     int? PasvMinPort = null,
     int? PasvMaxPort = null,
     ServiceStartMode StartMode = ServiceStartMode.Auto,
-    bool AllowRoot = false);
+    bool AllowRoot = false,
+    string? SetupBindAddressesRaw = null,
+    string? SetupAllowedClientsRaw = null);
 
 /// <summary>
 /// [LinuxRootStartupCheckResult] Linux サーバー起動時の root 権限チェック結果を表します。
@@ -1305,20 +1309,25 @@ public static class HostCli
 
             case HostCliHelpTopic.Setup:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe setup [--data-dir <パス>]");
+                sb.AppendLine("  JinraiFTPD.Host.exe setup [--data-dir <パス>] [--bind <IP一覧>] [--allow <IP/CIDR/ホスト一覧>] [--yes]");
                 sb.AppendLine("  JinraiFTPD.Host.exe setup --non-interactive [--ftp-port <N>] [--ftps-port <N>] [--mgmt-port <N>] [--pasv-min <N>] [--pasv-max <N>] [--data-dir <パス>]");
                 sb.AppendLine();
                 sb.AppendLine("説明:");
-                sb.AppendLine("  FTP / FTPS / 管理 Web UI / PASV ポートを設定し、空きポートチェックの上で server-config.json へ永続保存します。");
+                sb.AppendLine("  FTP / FTPS / 管理 Web UI / PASV ポートを設定して server-config.json へ保存します。");
+                sb.AppendLine("  あわせて管理画面待受アドレス・アクセス許可リストのワンタイムシード (management-access.seed.json) を出力します。");
+                sb.AppendLine("  シードファイルは次回のサーバー起動時に DB へ自動反映され、記録後に自動削除されます。");
                 sb.AppendLine();
                 sb.AppendLine("Options:");
-                sb.AppendLine("  --non-interactive   対話プロンプトを省略し引数および既定値で即時保存します");
+                sb.AppendLine("  --bind <IP一覧>         管理画面待受 IPv4 / IPv6 アドレスをカンマ区切りで指定");
+                sb.AppendLine("  --allow <許可一覧>      管理画面アクセス許可 IP / CIDR / ホスト名をカンマ区切りで指定");
+                sb.AppendLine("  -y, --yes               シードファイル出力時の確認プロンプトを省略");
+                sb.AppendLine("  --non-interactive       対話プロンプトを省略し引数および既定値で即時保存");
                 sb.AppendLine("  --ftp-port <1-65535>    FTP 制御ポート番号(既定: 21)");
                 sb.AppendLine("  --ftps-port <1-65535>   Implicit FTPS ポート番号(既定: 990)");
                 sb.AppendLine("  --mgmt-port <1-65535>   管理 Web UI ポート番号(既定: 8443)");
                 sb.AppendLine("  --pasv-min <1-65535>    PASV 最小ポート番号(既定: 50000)");
                 sb.AppendLine("  --pasv-max <1-65535>    PASV 最大ポート番号(既定: 50100)");
-                sb.AppendLine("  --data-dir <パス>       設定ファイルおよび DB 保存先ディレクトリを上書き指定");
+                sb.AppendLine("  --data-dir <パス>       設定ファイルおよびシードファイル保存先ディレクトリを上書き指定");
                 sb.AppendLine("  -h, --help              このヘルプを表示します");
                 break;
 
@@ -1331,7 +1340,7 @@ public static class HostCli
                 sb.AppendLine();
                 sb.AppendLine("Commands:");
                 sb.AppendLine("  (引数なし / --data-dir のみ)    JinraiFTPD サーバー本体（管理 API・FTP/FTPS エンジン）を起動");
-                sb.AppendLine("  setup [options]                 初回セットアップウィザード(ポート設定・空き確認・設定保存)を実行");
+                sb.AppendLine("  setup [options]                 セットアップウィザード(ポート設定・管理画面アクセス設定シード出力)を実行");
                 sb.AppendLine("  help [command]                  CLI ヘルプまたは指定コマンドの Usage を表示");
                 sb.AppendLine("  version                         JinraiFTPD / .NET / Rust エンジンのバージョンを表示");
                 sb.AppendLine("  service <status|install|...>    OS サービス(Windows サービス / systemd)を管理");
@@ -1412,6 +1421,7 @@ public static class HostCli
     /// <param name="serverConfigPath">テストまたはホスト解決済みの <c>server-config.json</c> パス。</param>
     /// <param name="setupHandler">テスト用に差し替え可能な <see cref="SetupCommandHandler"/>。</param>
     /// <param name="setupReadLine">対話 <c>setup</c> 用入力デリゲート。</param>
+    /// <param name="dataDirectory">ホスト側で解決済みのデータディレクトリパス（<c>setup</c> シード出力先）。</param>
     /// <returns>終了コード（0 または 1）。</returns>
     public static async Task<int> ExecuteAsync(
         HostCliParseResult parsed,
@@ -1427,7 +1437,8 @@ public static class HostCli
         OsServiceManager? serviceManager = null,
         string? serverConfigPath = null,
         SetupCommandHandler? setupHandler = null,
-        Func<string, string?>? setupReadLine = null)
+        Func<string, string?>? setupReadLine = null,
+        string? dataDirectory = null)
     {
         TextWriter outWriter = stdout ?? Console.Out;
         TextWriter errWriter = stderr ?? Console.Error;
@@ -1482,11 +1493,14 @@ public static class HostCli
 
             case HostCliMode.Setup:
             {
+                string resolvedDataDir = !string.IsNullOrWhiteSpace(dataDirectory)
+                    ? Path.GetFullPath(dataDirectory)
+                    : ResolveEffectiveDataDirectory(parsed.DataDir);
                 string resolvedConfigPath = !string.IsNullOrWhiteSpace(serverConfigPath)
                     ? Path.GetFullPath(serverConfigPath)
                     : ResolveServerConfigPath(
                         parsed.DataDir,
-                        ResolveEffectiveDataDirectory(parsed.DataDir),
+                        resolvedDataDir,
                         isWindowsService: false,
                         isSystemdService: false);
                 return await (setupHandler ?? new SetupCommandHandler()).ExecuteAsync(
@@ -1495,7 +1509,8 @@ public static class HostCli
                     outWriter,
                     errWriter,
                     setupReadLine,
-                    ct);
+                    ct,
+                    dataDirectory: resolvedDataDir);
             }
 
             default:
@@ -1711,6 +1726,9 @@ public static class HostCli
     private static HostCliParseResult ParseSetupCommand(List<string> tokens, string? dataDir)
     {
         bool nonInteractive = false;
+        bool assumeYes = false;
+        string? bindRaw = null;
+        string? allowRaw = null;
         int? ftpPort = null;
         int? ftpsPort = null;
         int? mgmtPort = null;
@@ -1729,6 +1747,75 @@ public static class HostCli
             if (string.Equals(opt, "--non-interactive", StringComparison.OrdinalIgnoreCase))
             {
                 nonInteractive = true;
+                continue;
+            }
+
+            if (string.Equals(opt, "--yes", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(opt, "-y", StringComparison.OrdinalIgnoreCase))
+            {
+                assumeYes = true;
+                continue;
+            }
+
+            if (string.Equals(opt, "--bind", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= tokens.Count || string.IsNullOrWhiteSpace(tokens[i + 1]) || tokens[i + 1].StartsWith('-'))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Setup,
+                        dataDir,
+                        ErrorMessage: "--bind にはカンマ区切りの IPv4 / IPv6 アドレス一覧を指定してください。");
+                }
+
+                bindRaw = tokens[++i].Trim();
+                continue;
+            }
+
+            if (opt.StartsWith("--bind=", StringComparison.OrdinalIgnoreCase))
+            {
+                string rawVal = opt["--bind=".Length..].Trim();
+                if (string.IsNullOrWhiteSpace(rawVal))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Setup,
+                        dataDir,
+                        ErrorMessage: "--bind= には空でない IPv4 / IPv6 アドレス一覧を指定してください。");
+                }
+
+                bindRaw = rawVal;
+                continue;
+            }
+
+            if (string.Equals(opt, "--allow", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= tokens.Count || string.IsNullOrWhiteSpace(tokens[i + 1]) || tokens[i + 1].StartsWith('-'))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Setup,
+                        dataDir,
+                        ErrorMessage: "--allow にはカンマ区切りの IP / CIDR / ホスト名一覧を指定してください。");
+                }
+
+                allowRaw = tokens[++i].Trim();
+                continue;
+            }
+
+            if (opt.StartsWith("--allow=", StringComparison.OrdinalIgnoreCase))
+            {
+                string rawVal = opt["--allow=".Length..].Trim();
+                if (string.IsNullOrWhiteSpace(rawVal))
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Setup,
+                        dataDir,
+                        ErrorMessage: "--allow= には空でない IP / CIDR / ホスト名一覧を指定してください。");
+                }
+
+                allowRaw = rawVal;
                 continue;
             }
 
@@ -1798,12 +1885,15 @@ public static class HostCli
             HostCliMode.Setup,
             HostCliHelpTopic.Setup,
             dataDir,
+            AssumeYes: assumeYes,
             NonInteractive: nonInteractive,
             FtpPort: ftpPort,
             ImplicitFtpsPort: ftpsPort,
             ManagementPort: mgmtPort,
             PasvMinPort: pasvMin,
-            PasvMaxPort: pasvMax);
+            PasvMaxPort: pasvMax,
+            SetupBindAddressesRaw: bindRaw,
+            SetupAllowedClientsRaw: allowRaw);
     }
 
     private static HostCliParseResult ParseRunServerPortFlags(

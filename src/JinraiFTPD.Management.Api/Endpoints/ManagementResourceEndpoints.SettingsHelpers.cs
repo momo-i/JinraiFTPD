@@ -3,7 +3,7 @@
 // 機能概要   : サーバー設定 JSON の正規化・抽出・ランタイムスナップショット構築ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 using System.Net;
 using System.Text.Json;
@@ -130,6 +130,54 @@ public static partial class ManagementResourceEndpoints
         {
             return (ManagementAccessControlService.DefaultAllowedClients, true);
         }
+    }
+
+    /// <summary>
+    /// [ApplyManagementAccessToSettingsJson] 既存設定 JSON（または既定設定）へ管理画面の待受アドレスおよびアクセス許可リストを安全にマージします。
+    /// </summary>
+    /// <param name="existingSettingsJson">DB に保存済みの <c>ftp.settings</c> JSON 文字列（初回未作成時は null）。</param>
+    /// <param name="bindAddresses">検証・正規化済みの管理画面待受 IP アドレス一覧。</param>
+    /// <param name="allowedClients">検証・正規化済みの管理画面アクセス許可リスト。</param>
+    /// <param name="alwaysAllowLocalhost">ループバック常時許可フラグ。</param>
+    /// <param name="fallbackPorts">既存 JSON が未作成の場合に初期適用するポート構成（任意）。</param>
+    /// <returns>マージ・正規化済みの <c>ftp.settings</c> JSON 文字列。</returns>
+    public static string ApplyManagementAccessToSettingsJson(
+        string? existingSettingsJson,
+        IReadOnlyList<string> bindAddresses,
+        IReadOnlyList<string> allowedClients,
+        bool alwaysAllowLocalhost,
+        JinraiFTPD.Core.Configuration.ServerPortConfig? fallbackPorts = null)
+    {
+        ServerSettingsUpdateRequest baseReq = CreateDefaultSettingsRequest();
+        if (!string.IsNullOrWhiteSpace(existingSettingsJson))
+        {
+            ServerSettingsUpdateRequest? parsed = JsonSerializer.Deserialize<ServerSettingsUpdateRequest>(existingSettingsJson);
+            if (parsed is not null)
+            {
+                baseReq = parsed;
+            }
+        }
+        else if (fallbackPorts is not null)
+        {
+            baseReq = baseReq with
+            {
+                FtpPort = fallbackPorts.FtpPort,
+                ExplicitFtpsPort = fallbackPorts.FtpPort,
+                ImplicitFtpsPort = fallbackPorts.ImplicitFtpsPort,
+                ManagementHttpsPort = fallbackPorts.ManagementPort,
+                ManagementPort = fallbackPorts.ManagementPort,
+                PasvPortMin = fallbackPorts.PasvMinPort,
+                PasvPortMax = fallbackPorts.PasvMaxPort,
+            };
+        }
+
+        ServerSettingsUpdateRequest merged = NormalizeSettingsRequest(baseReq with
+        {
+            ManagementBindAddresses = bindAddresses.ToArray(),
+            ManagementAllowedClients = allowedClients.ToArray(),
+            ManagementAlwaysAllowLocalhost = alwaysAllowLocalhost,
+        });
+        return JsonSerializer.Serialize(merged);
     }
 
     /// <summary>
