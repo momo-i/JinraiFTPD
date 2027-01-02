@@ -16,7 +16,7 @@
 
 インターネットに接続できない閉域環境では、以下の手順でローカルマニュアルを利用できます。
 
-1. GitHub Releases の該当バージョンページ (未配置時は案内内のリンクから移動可能) から、同一バージョンの `jinraiftpd-docs-vX.Y.Z.zip` (例: `jinraiftpd-docs-v1.10.0.zip`) をダウンロードします。
+1. GitHub Releases の該当バージョンページ (未配置時は案内内のリンクから移動可能) から、同一バージョンの `jinraiftpd-docs-vX.Y.Z.zip` (例: `jinraiftpd-docs-v1.10.1.zip`) をダウンロードします。
 2. サーバーのデータディレクトリ内にある `docs` フォルダへ、ZIP 内の **`index.html` だけでなく、すべてのファイルとサブフォルダ (`assets` の CSS / JS / 画像、`screens`、`search` 等) をフォルダ構造を保ったまま** 展開します。
    - **配置例 (Windows)**: `C:\ProgramData\JinraiFTPD\docs\index.html`
    - **配置例 (Linux)**: `/var/lib/jinraiftpd/docs/index.html`
@@ -26,7 +26,7 @@
 !!! tip "展開時の注意"
     - `docs` フォルダの直下に `index.html`、`THIRD-PARTY-DOCS-NOTICES.txt`、`assets` フォルダ、`screens` フォルダ等の全ファイル一式が配置されていることを確認してください。
     - `index.html` 等だけを抜き出して配置すると、スタイル (CSS)・スクリプト (JS)・スクリーンショット画像・各画面ページが正しく表示されません。
-    - `docs\jinraiftpd-docs-v1.10.0\index.html` のように 1 階層余分に作成すると検出されません。
+    - `docs\jinraiftpd-docs-v1.10.1\index.html` のように 1 階層余分に作成すると検出されません。
 
 ## アップデート確認
 
@@ -39,5 +39,8 @@ GitHub Releases と連携し、利用中のバージョンより新しい正式�
 
 - **バージョン & システム情報**: アプリケーションバージョン、.NET ランタイム、OS、データディレクトリを確認できます。
 - **CLI コマンド**: 管理者パスワードリセットやサービス制御など、`JinraiFTPD.Host` の主な管理コマンドを参照できます。
+  - `run` / `start`: サーバー本体をフォアグラウンド (`run` 既定) またはバックグラウンド (`run --background` / `start`) で起動します。非サービス環境での引数なし実行は Usage とオンラインマニュアル URL を表示して終了コード `1` で終了します。
+  - `setup`: ポート設定および管理画面待受 IP・アクセス許可リストを設定し、ワンタイムシード (`management-access.seed.json`) を出力します。次回起動時に DB へ自動反映され、監査ログ記録後に削除されます。
+  - `help` / `version`: 実行 OS に応じたバイナリ名 (`JinraiFTPD.Host.exe` / `JinraiFTPD.Host`) および公式ドキュメント URL を表示します。
 - **OSS ライセンス**: 同梱されている主要オープンソースソフトウェアのライセンス情報を確認できます。
 

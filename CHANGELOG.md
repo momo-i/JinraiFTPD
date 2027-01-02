@@ -3,6 +3,21 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.10.1] - 2027-01-02
+
+### Added
+- **CLI `setup` への管理画面アクセス設定統合**: 対話プリセットおよび非対話オプション（`--bind`・`--allow`・`--yes`・`--data-dir`）による管理画面待受 IP・アクセス許可リスト設定、ロックアウト防止の `127.0.0.1` / `::1` 自動補完、`<data-dir>/management-access.seed.json` ワンタイムシード出力（Linux `0600`・`root` 実行時かつ `jinraiftpd` 存在時は `chown`）、および起動時の DB `ftp.settings` 部分マージ・`CLI_SETUP_MANAGEMENT_ACCESS` 監査ログ記録・自動削除を追加
+- **明示的な起動サブコマンド `run` / `start`**: サーバー本体を起動する `run`（既定 `--foreground`、`--background` / `-b` でデタッチ起動）および `start` エイリアス（`<data-dir>/jinraiftpd.pid` 保存・停止コマンドおよび OS サービス推奨案内を出力）を追加
+- **公式ドキュメント URL 導線**: `help` および引数エラー出力の末尾へ `Documentation:` として公式オンラインマニュアル URL を表示する導線を追加
+
+### Changed
+- **OS 別実行ファイル名表記の動的切替**: `HostCli` のヘルプ・Usage 等の実行ファイル名表記を OS 別に動的切替（Windows: `JinraiFTPD.Host.exe` / Linux: `JinraiFTPD.Host`）
+- **非サービス起動時の引数なし実行挙動の変更**: コンソール等の非サービス環境で引数なし実行した場合はサーバーを起動せずエラー・Usage・ドキュメント URL を表示して終了コード `1` で終了するよう変更（Windows サービス・systemd［`INVOCATION_ID` / `NOTIFY_SOCKET`］起動時は後方互換としてサーバー起動を維持）
+- **サービス定義の `run` 明示化**: `packaging/jinraiftpd.service` および `service install`（`ExecStart` / `binPath`）を `run` 明示形式へ更新
+
+### Fixed / Operations
+- **Linux `/var/log/messages` 汚染防止とログ出力分離**: OS サービスおよびバックグラウンド稼働時のコンソールログを `Warning` 以上（`LogToStandardErrorThreshold = LogLevel.Warning`、EF Core SQL / ASP.NET Hosting Diagnostics / Routing EndpointMiddleware の `Information` 出力抑制）に制限し、`packaging/jinraiftpd.service` へ `StandardOutput=null`・`StandardError=journal` を追加して通常ログを `--log-dir` 配下へ集中出力するよう改善
+
 ## [1.10.0] - 2027-01-02
 
 ### Added
@@ -374,6 +389,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.10.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.6...v1.10.0
 [1.9.6]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.5...v1.9.6
 [1.9.5]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.4...v1.9.5

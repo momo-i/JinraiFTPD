@@ -13,7 +13,7 @@
 
 === "Windows (PowerShell)"
     ```powershell
-    Get-FileHash .\JinraiFTPD-Setup-v1.10.0.exe -Algorithm SHA256
+    Get-FileHash .\JinraiFTPD-Setup-v1.10.1.exe -Algorithm SHA256
     # SHA256SUMS.txt 内の同一ファイル行とハッシュが一致することを確認
     ```
 
@@ -24,16 +24,16 @@
 
 ## Step 2: インストール & サービス起動
 
-### Windows インストーラー (`JinraiFTPD-Setup-v1.10.0.exe`) — 推奨
+### Windows インストーラー (`JinraiFTPD-Setup-v1.10.1.exe`) — 推奨
 
 1. インストーラーを起動し、表示言語・インストール先・データフォルダ (`DataDirectory`、既定 `C:\ProgramData\JinraiFTPD\data`) を指定します。
 2. FTP / Implicit FTPS / 管理 Web UI / PASV ポートを設定します。次へ進む際に待受ポート競合チェックが自動実行されます。
 3. **「Windows サービスとして登録する」** および **「Windows 起動時に自動起動し、インストール直後に開始する」** を有効にしてインストールを完了します。
 4. 完了画面で **「Web UI を起動する」** をチェックしたまま終了すると、既定ブラウザで管理画面が開きます。
 
-### Windows ポータブル ZIP (`jinraiftpd-server-win-x64-singlefile-v1.10.0.zip`)
+### Windows ポータブル ZIP (`jinraiftpd-server-win-x64-singlefile-v1.10.1.zip`)
 
-展開後、管理者権限の PowerShell で初回ポート設定と Windows サービス登録を行います。コンソールで直接起動する場合は `.\JinraiFTPD.Host.exe` を実行してください。
+展開後、管理者権限の PowerShell で初回ポート設定・管理画面アクセス設定および Windows サービス登録を行います。コンソールで直接起動する場合は `.\JinraiFTPD.Host.exe run`（フォアグラウンド）または `.\JinraiFTPD.Host.exe start`（`run --background` の別名）を実行してください。引数なしで実行すると Usage と公式ドキュメント URL が表示され、終了コード `1` で終了します。
 
 ```powershell
 .\JinraiFTPD.Host.exe setup
@@ -47,18 +47,21 @@ DEB / RPM パッケージ導入後、対話型セットアップを実行して 
 
 ```bash
 # DEB (Debian / Ubuntu)
-sudo dpkg -i jinraiftpd_1.10.0_amd64.deb
+sudo dpkg -i jinraiftpd_1.10.1_amd64.deb
 
 # RPM (RHEL / Fedora)
-sudo rpm -Uvh jinraiftpd-1.10.0-1.x86_64.rpm
+sudo rpm -Uvh jinraiftpd-1.10.1-1.x86_64.rpm
 
-# 初回ポート設定と systemd サービス起動
+# 初回ポート・管理画面アクセス設定と systemd サービス起動
 sudo /opt/jinraiftpd/JinraiFTPD.Host setup
 sudo systemctl status jinraiftpd
 ```
 
 !!! note "Linux 起動時の注意"
-    Linux サーバーモードは `root` (`UID=0`) での直接起動をブロックするため、手動起動時は `sudo systemctl start jinraiftpd` または `sudo -u jinraiftpd` を使用してください。検証用例外として `--allow-root` / `JINRAIFTPD_ALLOW_ROOT=1` を指定でき、`setup` 等の保守サブコマンドは対象外です。また Web UI はバイナリ内蔵配信のため、空の `wwwroot` ディレクトリは作成されません。
+    - Linux サーバーモードは `root` (`UID=0`) での直接起動をブロックするため、通常運用は `sudo systemctl start jinraiftpd`、手動検証時は `sudo -u jinraiftpd /opt/jinraiftpd/JinraiFTPD.Host run`（バックグラウンド起動時は `start` または `run --background`）を使用してください。検証用例外として `--allow-root` / `JINRAIFTPD_ALLOW_ROOT=1` を指定でき、`setup` 等の保守サブコマンドは対象外です。
+    - `setup` ではポート設定に加えて管理画面待受 IP・アクセス許可リストを設定し、ワンタイムシード (`management-access.seed.json`) を出力します。次回起動時に DB へ自動反映・監査ログ記録された後に削除されます。
+    - `systemd` 稼働時は `/var/log/messages` の肥大化・汚染を防ぐため `StandardOutput=null`・`StandardError=journal` で警告・エラーのみ journald へ出し、通常の INFO ログは `--log-dir` (`/var/log/jinraiftpd`) 配下へ集中出力します。
+    - Web UI はバイナリ内蔵配信のため、空の `wwwroot` ディレクトリは作成されません。
 
 ## Step 3: 管理画面へ初回アクセス
 
