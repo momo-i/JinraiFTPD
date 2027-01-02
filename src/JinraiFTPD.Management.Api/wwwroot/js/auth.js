@@ -3,7 +3,7 @@
  * @description 認証・ログアウト・Passkey (WebAuthn)・初回セットアップウィザード・画面ルーティング・設定サブメニュー制御
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-29
+ * @updated 2027-01-02
  */
 
 /**
@@ -102,6 +102,7 @@ function handleSessionExpired(reason = 'セッションが終了しました。�
   document.getElementById('login-pass').value = '';
   toggleDashboardAuto();
   stopTrafficAuto();
+  if (typeof stopDashboardTelemetryPolling === 'function') stopDashboardTelemetryPolling();
   resetMaintenanceUiOnLogout();
   if (typeof stopUpdateStatusPolling === 'function') stopUpdateStatusPolling();
   if (typeof syncUpdateNavBadge === 'function') syncUpdateNavBadge(null);
@@ -134,6 +135,7 @@ async function doLogout() {
   showLoginNotice('');
   toggleDashboardAuto();
   stopTrafficAuto();
+  if (typeof stopDashboardTelemetryPolling === 'function') stopDashboardTelemetryPolling();
   resetMaintenanceUiOnLogout();
   if (typeof stopUpdateStatusPolling === 'function') stopUpdateStatusPolling();
   if (typeof syncUpdateNavBadge === 'function') syncUpdateNavBadge(null);
@@ -179,6 +181,7 @@ function showScreen(id) {
   }
   if (currentActiveScreenId === 'SCR-010' && id !== 'SCR-010') {
     if (typeof stopTrafficAuto === 'function') stopTrafficAuto();
+    if (typeof stopDashboardTelemetryPolling === 'function') stopDashboardTelemetryPolling();
     if (typeof dashTimer !== 'undefined' && dashTimer) {
       clearInterval(dashTimer);
       dashTimer = null;
@@ -201,6 +204,8 @@ function showScreen(id) {
     if (typeof toggleDashboardAuto === 'function') toggleDashboardAuto();
     if (typeof loadTrafficHistory === 'function') loadTrafficHistory();
     if (typeof toggleTrafficAuto === 'function') toggleTrafficAuto();
+    if (typeof loadDashboardLayout === 'function' && !dashLayoutInitialized) void loadDashboardLayout();
+    if (typeof startDashboardTelemetryPolling === 'function') startDashboardTelemetryPolling();
   }
 }
 
@@ -852,6 +857,8 @@ function setAuth(u, r) {
     toggleDashboardAuto();
     loadTrafficHistory();
     toggleTrafficAuto();
+    if (typeof loadDashboardLayout === 'function') void loadDashboardLayout();
+    if (typeof startDashboardTelemetryPolling === 'function') startDashboardTelemetryPolling();
     if (typeof loadUpdateStatus === 'function') void loadUpdateStatus({ silent: true });
     if (typeof startUpdateStatusPolling === 'function') startUpdateStatusPolling();
   });

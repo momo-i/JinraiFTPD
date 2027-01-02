@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード向けのリアルタイムログ・エンジン統計・セッション監視情報を集計します。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.Concurrent;
@@ -36,7 +36,11 @@ public sealed record EngineTelemetrySnapshot(
     double OutSpeedKbps,
     double InSpeedKbps,
     long MemoryRssBytes,
-    string? EngineVersion = null);
+    string? EngineVersion = null,
+    double ProcessCpuPercent = 0,
+    long ProcessCpuTimeMs = 0,
+    int ProcessPid = 0,
+    DateTimeOffset? LastStatusAtUtc = null);
 
 /// <summary>
 /// アクティブセッションごとの接続情報・転送速度・進捗を表すスナップショットレコード。
@@ -195,6 +199,29 @@ public interface IDashboardTelemetryService
     void RecordEngineStatus(int activeConnections, int activeTransfers, long bytesSentTotal, long bytesReceivedTotal, long memoryRssBytes);
 
     /// <summary>
+    /// [RecordEngineStatus] プロセス CPU 時間および PID を含めてエンジンの稼働統計を記録します。
+    /// </summary>
+    /// <param name="activeConnections">現在のアクティブ接続数。</param>
+    /// <param name="activeTransfers">現在のアクティブ転送数。</param>
+    /// <param name="bytesSentTotal">エンジン起動からの累計送信バイト数。</param>
+    /// <param name="bytesReceivedTotal">エンジン起動からの累計受信バイト数。</param>
+    /// <param name="memoryRssBytes">エンジンの現在の常駐セットメモリサイズ（バイト）。</param>
+    /// <param name="processCpuTimeMs">エンジンプロセスの累計 CPU 時間（ミリ秒）。</param>
+    /// <param name="processPid">エンジンプロセスの PID。</param>
+    /// <remarks>
+    /// 注意点：既定実装は既存の 5 引数オーバーロードへ委譲し、後方互換を維持します。
+    /// </remarks>
+    void RecordEngineStatus(
+        int activeConnections,
+        int activeTransfers,
+        long bytesSentTotal,
+        long bytesReceivedTotal,
+        long memoryRssBytes,
+        long processCpuTimeMs,
+        int processPid) =>
+        RecordEngineStatus(activeConnections, activeTransfers, bytesSentTotal, bytesReceivedTotal, memoryRssBytes);
+
+    /// <summary>
     /// [RecordSessionAuthenticated] セッションの認証成功イベントを記録し、セッション追跡を開始します。
     /// </summary>
     /// <param name="session">認証に成功したセッション情報。</param>
@@ -349,6 +376,9 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     private double _outSpeedKbps;
     private double _inSpeedKbps;
     private long _memoryRssBytes;
+    private long _engineProcessCpuTimeMs;
+    private int _engineProcessPid;
+    private double _engineProcessCpuPercent;
     private string? _engineVersion;
     private DateTimeOffset _lastStatusAtUtc = DateTimeOffset.MinValue;
 
@@ -568,6 +598,10 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
             _engineConnected = false;
             _outSpeedKbps = 0;
             _inSpeedKbps = 0;
+            _memoryRssBytes = 0;
+            _engineProcessCpuTimeMs = 0;
+            _engineProcessCpuPercent = 0;
+            _lastStatusAtUtc = DateTimeOffset.MinValue;
         }
 
         string message = !string.IsNullOrWhiteSpace(reason)
@@ -587,17 +621,43 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// <remarks>
     /// 注意点：スレッドセーフ。経過時間が 0.1 秒以下の場合は速度の再計算をスキップします。
     /// </remarks>
-    public void RecordEngineStatus(int activeConnections, int activeTransfers, long bytesSentTotal, long bytesReceivedTotal, long memoryRssBytes)
+    public void RecordEngineStatus(int activeConnections, int activeTransfers, long bytesSentTotal, long bytesReceivedTotal, long memoryRssBytes) =>
+        RecordEngineStatus(activeConnections, activeTransfers, bytesSentTotal, bytesReceivedTotal, memoryRssBytes, processCpuTimeMs: 0, processPid: 0);
+
+    /// <summary>
+    /// [RecordEngineStatus] プロセス CPU 時間と PID を含めてエンジンステータスを更新し、スループットと CPU 使用率を算出します。
+    /// </summary>
+    /// <param name="activeConnections">アクティブ接続数。</param>
+    /// <param name="activeTransfers">アクティブ転送数。</param>
+    /// <param name="bytesSentTotal">累計送信バイト数。</param>
+    /// <param name="bytesReceivedTotal">累計受信バイト数。</param>
+    /// <param name="memoryRssBytes">メモリ RSS 使用量（バイト）。</param>
+    /// <param name="processCpuTimeMs">エンジンプロセスの累計 CPU 時間（ミリ秒）。</param>
+    /// <param name="processPid">エンジンプロセスの PID。</param>
+    /// <remarks>
+    /// 注意点：スレッドセーフ。経過時間が 0.1 秒以下の場合は速度・CPU 使用率の再計算をスキップします。
+    /// </remarks>
+    public void RecordEngineStatus(
+        int activeConnections,
+        int activeTransfers,
+        long bytesSentTotal,
+        long bytesReceivedTotal,
+        long memoryRssBytes,
+        long processCpuTimeMs,
+        int processPid)
     {
         DateTimeOffset now = _time.GetUtcNow();
+        long safeCpuMs = Math.Max(0, processCpuTimeMs);
+        int safePid = Math.Max(0, processPid);
         lock (_engineLock)
         {
+            bool pidChanged = safePid > 0 && _engineProcessPid > 0 && safePid != _engineProcessPid;
             _engineConnected = true;
             _activeConnections = Math.Max(0, activeConnections);
             _activeTransfers = Math.Max(0, activeTransfers);
             _memoryRssBytes = Math.Max(0, memoryRssBytes);
 
-            if (_lastStatusAtUtc != DateTimeOffset.MinValue)
+            if (!pidChanged && _lastStatusAtUtc != DateTimeOffset.MinValue)
             {
                 double elapsedSec = (now - _lastStatusAtUtc).TotalSeconds;
                 if (elapsedSec > 0.1)
@@ -606,9 +666,26 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                     long deltaRecv = Math.Max(0, bytesReceivedTotal - _bytesReceivedTotal);
                     _outSpeedKbps = (deltaSent / 1024.0) / elapsedSec;
                     _inSpeedKbps = (deltaRecv / 1024.0) / elapsedSec;
+
+                    if (safeCpuMs >= _engineProcessCpuTimeMs && (_engineProcessCpuTimeMs > 0 || safeCpuMs > 0))
+                    {
+                        double elapsedMs = elapsedSec * 1000.0;
+                        double deltaCpuMs = safeCpuMs - _engineProcessCpuTimeMs;
+                        int cpuCount = Math.Max(1, Environment.ProcessorCount);
+                        _engineProcessCpuPercent = Math.Clamp((deltaCpuMs / (elapsedMs * cpuCount)) * 100.0, 0.0, 100.0);
+                    }
                 }
             }
+            else if (pidChanged)
+            {
+                _engineProcessCpuPercent = 0;
+            }
 
+            if (safePid > 0)
+            {
+                _engineProcessPid = safePid;
+            }
+            _engineProcessCpuTimeMs = safeCpuMs;
             _bytesSentTotal = Math.Max(_bytesSentTotal, bytesSentTotal);
             _bytesReceivedTotal = Math.Max(_bytesReceivedTotal, bytesReceivedTotal);
             _lastStatusAtUtc = now;
@@ -637,7 +714,11 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
                 OutSpeedKbps: Math.Round(_outSpeedKbps, 2),
                 InSpeedKbps: Math.Round(_inSpeedKbps, 2),
                 MemoryRssBytes: _memoryRssBytes,
-                EngineVersion: _engineVersion);
+                EngineVersion: _engineVersion,
+                ProcessCpuPercent: Math.Round(_engineProcessCpuPercent, 1),
+                ProcessCpuTimeMs: _engineProcessCpuTimeMs,
+                ProcessPid: _engineProcessPid,
+                LastStatusAtUtc: _lastStatusAtUtc == DateTimeOffset.MinValue ? null : _lastStatusAtUtc);
         }
     }
 

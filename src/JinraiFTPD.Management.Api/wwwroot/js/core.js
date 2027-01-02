@@ -3,7 +3,7 @@
  * @description 共有状態変数・DOM/XSS ユーティリティ・API 通信基盤・ヘルスチェック・タイムゾーン・インライン通知ヘルパー
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-26
+ * @updated 2027-01-02
  */
 
 let accessToken = '';
@@ -151,6 +151,7 @@ function markServerDisconnected() {
   applyDisconnectedUiBlock(true);
   toggleDashboardAuto();
   stopTrafficAuto();
+  if (typeof stopDashboardTelemetryPolling === 'function') stopDashboardTelemetryPolling();
   if (wasConnected) {
     scheduleHealthCheck();
   }
@@ -193,6 +194,9 @@ async function handleServerReconnected(healthData) {
             loadTrafficHistory();
           }
           toggleTrafficAuto();
+          if (typeof startDashboardTelemetryPolling === 'function' && currentActiveScreenId === 'SCR-010') {
+            startDashboardTelemetryPolling();
+          }
           scheduleHealthCheck();
           return;
         }

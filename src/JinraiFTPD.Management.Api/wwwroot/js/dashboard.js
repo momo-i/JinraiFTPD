@@ -3,7 +3,7 @@
  * @description ダッシュボード監視・ライブシステムログ・転送トラフィックグラフ・セッションツリー・OS サービス登録案内
  * @author momo-i
  * @created 2026-12-21
- * @updated 2026-12-28
+ * @updated 2027-01-02
  */
 
 let dashTimer = null;
@@ -105,6 +105,9 @@ async function loadDashboard() {
     if (typeof renderDashboardExpiringAlert === 'function') {
       renderDashboardExpiringAlert(srv);
     }
+  }
+  if (typeof updateDashboardKpiSummary === 'function') {
+    updateDashboardKpiSummary(srv, dashSystemStatus);
   }
   if (Array.isArray(r.data.logs) && r.data.logs.length > 0) {
     for (const l of r.data.logs) {

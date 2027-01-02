@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API の DI サービス登録およびミドルウェア・エンドポイント構成を行う拡張メソッド定義
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using FluentValidation;
@@ -70,6 +70,11 @@ public static class ManagementApiExtensions
         services.AddSingleton<AcmeCertificateOrchestrator>();
         services.TryAddSingleton<INetworkInterfaceAddressProvider, SystemNetworkInterfaceAddressProvider>();
         services.TryAddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
+        services.TryAddSingleton<IHostResourceProbe, OsHostResourceProbe>();
+        services.TryAddSingleton<ISystemTelemetryService, SystemTelemetryService>();
+        services.TryAddSingleton<IStorageVolumeProbe, OsStorageVolumeProbe>();
+        services.TryAddSingleton<IStorageTelemetryService, StorageTelemetryService>();
+        services.TryAddSingleton<DashboardLayoutService>();
         services.TryAddSingleton<ITrafficMetricsCollector, TrafficMetricsCollector>();
         services.TryAddSingleton<INotificationWebhookTransport, HttpNotificationWebhookTransport>();
         services.TryAddSingleton<INotificationEmailTransport, SmtpNotificationEmailTransport>();

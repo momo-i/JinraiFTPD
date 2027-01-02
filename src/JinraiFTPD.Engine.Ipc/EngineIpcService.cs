@@ -3,7 +3,7 @@
 // 機能概要   : Rust エンジンからの gRPC IPC リクエスト（登録・認証・VFS・転送）を処理するサービス。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Buffers;
@@ -177,7 +177,9 @@ public sealed partial class EngineIpcService(
             (int)request.ActiveTransfers,
             (long)request.BytesSentTotal,
             (long)request.BytesReceivedTotal,
-            (long)request.MemoryRssBytes);
+            (long)request.MemoryRssBytes,
+            (long)request.ProcessCpuTimeMs,
+            (int)request.ProcessPid);
         maintenanceCoordinator?.NotifyTransferCountChanged();
 
         return Task.FromResult(new ReportEngineStatusResponse

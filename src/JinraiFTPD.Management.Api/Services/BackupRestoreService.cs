@@ -3,7 +3,7 @@
 // 機能概要   : SCR-044 暗号化バックアップ作成・プレビュー・トランザクションリストア・自動退避・安全ガードサービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-08
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Reflection;
@@ -484,6 +484,30 @@ public sealed partial class BackupRestoreService(
                     {
                         existingSmb.Value = reprotectedSmbJson;
                         existingSmb.Generation++;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(payload.ServerSettings.DashboardLayoutJson))
+                {
+                    DashboardLayoutDto normalizedLayout = DashboardLayoutService.NormalizeFromJson(
+                        payload.ServerSettings.DashboardLayoutJson, out _);
+                    string normalizedLayoutJson = DashboardLayoutService.SerializeLayout(normalizedLayout);
+                    SettingEntity? existingLayout = await db.Settings.FirstOrDefaultAsync(
+                        s => s.Key == DashboardLayoutService.SettingsKey, ct);
+                    if (existingLayout is null)
+                    {
+                        db.Settings.Add(new SettingEntity
+                        {
+                            Key = DashboardLayoutService.SettingsKey,
+                            Value = normalizedLayoutJson,
+                            Generation = 1,
+                            RequiresRestart = false,
+                        });
+                    }
+                    else
+                    {
+                        existingLayout.Value = normalizedLayoutJson;
+                        existingLayout.Generation++;
                     }
                 }
             }
@@ -1060,6 +1084,7 @@ public sealed partial class BackupRestoreService(
             SettingEntity? clusterSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == ClusterSettingKeys.Config, ct);
             SettingEntity? holidaySetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == HolidayCalendarSettingKeys.Config, ct);
             SettingEntity? smbSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == SmbShareSettingKeys.Config, ct);
+            SettingEntity? layoutSetting = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == DashboardLayoutService.SettingsKey, ct);
             string? autoBackupJson = autoSetting is not null && !string.IsNullOrWhiteSpace(autoSetting.Value)
                 ? UnprotectAutoBackupSettingsForBackup(autoSetting.Value)
                 : null;
@@ -1072,6 +1097,9 @@ public sealed partial class BackupRestoreService(
             string? smbSharesJson = smbSetting is not null && !string.IsNullOrWhiteSpace(smbSetting.Value)
                 ? UnprotectSmbSharesForBackup(smbSetting.Value)
                 : null;
+            string? dashboardLayoutJson = layoutSetting is not null && !string.IsNullOrWhiteSpace(layoutSetting.Value)
+                ? layoutSetting.Value
+                : null;
 
             if (setting is not null)
             {
@@ -1082,11 +1110,12 @@ public sealed partial class BackupRestoreService(
                     autoBackupJson,
                     clusterConfigJson,
                     holidayCalendarJson,
-                    smbSharesJson);
+                    smbSharesJson,
+                    dashboardLayoutJson);
             }
             else
             {
-                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson, holidayCalendarJson, smbSharesJson);
+                serverSettings = new BackupServerSettingsSection("{}", 1, false, autoBackupJson, clusterConfigJson, holidayCalendarJson, smbSharesJson, dashboardLayoutJson);
             }
         }
 
@@ -1536,7 +1565,8 @@ public sealed partial class BackupRestoreService(
         string? AutoBackupSettingsJson = null,
         string? ClusterConfigJson = null,
         string? HolidayCalendarJson = null,
-        string? SmbSharesJson = null);
+        string? SmbSharesJson = null,
+        string? DashboardLayoutJson = null);
 
     private string UnprotectSmbSharesForBackup(string rawJson)
     {

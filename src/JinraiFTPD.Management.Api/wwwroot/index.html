@@ -341,8 +341,26 @@
       </section>
 
       <section id="SCR-010" class="card screen hidden">
-        <div class="u-st-051">
+        <div class="dash-header-row u-st-051">
           <h2 class="u-st-005">ダッシュボード</h2>
+          <div class="dash-header-actions">
+            <button id="btn-dash-edit-layout" type="button" class="small">レイアウト編集</button>
+          </div>
+        </div>
+        <div id="dash-layout-toolbar" class="dash-layout-toolbar hidden">
+          <div class="dash-layout-toolbar-row">
+            <span class="muted">ドラッグ&amp;ドロップ、または「上へ / 下へ / 非表示」ボタンで配置を変更できます。</span>
+            <div class="dash-layout-toolbar-actions">
+              <button id="btn-dash-layout-save" type="button" class="primary small">保存</button>
+              <button id="btn-dash-layout-reset" type="button" class="small">初期配置に戻す</button>
+              <button id="btn-dash-layout-cancel" type="button" class="small">編集を終了</button>
+            </div>
+          </div>
+          <div id="dash-layout-feedback" class="dash-layout-feedback hidden" role="status"></div>
+          <div id="dash-hidden-widgets-bar" class="dash-hidden-widgets-bar hidden">
+            <span class="muted">非表示のウィジェット:</span>
+            <div id="dash-hidden-widgets-list" class="dash-hidden-widgets-list"></div>
+          </div>
         </div>
         <div id="setup-summary-banner" class="hidden u-st-052"></div>
         <div id="dash-expiring-alert" class="dash-expiring-alert hidden" role="status">
@@ -393,17 +411,145 @@
           <label class="u-st-055"><input type="checkbox" id="dash-autoscroll" checked /> 自動最下部スクロール</label>
         </div>
 
-        <!-- 上部ペイン: SYSTEM LOG -->
-        <div class="u-st-026">
-          <div class="dash-syslog-header">
-            <div class="dash-syslog-title">SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)</div>
-            <button id="btn-dash-open-log-files" type="button" class="small dash-syslog-link-btn">過去ログ・全ログを確認 →</button>
+        <div id="dash-widgets-container" class="dash-widgets-container">
+          <!-- ウィジェット 1: サーバー概要 KPI -->
+          <div class="dash-widget" data-widget-id="kpi-summary" data-widget-title="サーバー概要 KPI">
+            <div class="dash-panel-card">
+              <div class="dash-panel-header">
+                <span class="dash-panel-title">サーバー概要 KPI</span>
+              </div>
+              <div class="dash-kpi-grid">
+                <div class="dash-kpi-item">
+                  <span class="dash-kpi-label">サーバー状態</span>
+                  <span id="kpi-server-state" class="status-pill badge-muted">取得中</span>
+                </div>
+                <div class="dash-kpi-item">
+                  <span class="dash-kpi-label">アクティブ接続数</span>
+                  <span id="kpi-active-connections" class="dash-kpi-value">0</span>
+                </div>
+                <div class="dash-kpi-item">
+                  <span class="dash-kpi-label">進行中転送数</span>
+                  <span id="kpi-active-transfers" class="dash-kpi-value">0</span>
+                </div>
+                <div class="dash-kpi-item">
+                  <span class="dash-kpi-label">耐量子鍵交換セッション</span>
+                  <span id="kpi-pqc-sessions" class="dash-kpi-value">0</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="u-st-056" id="dash-live-log"></div>
-        </div>
 
-        <!-- 中段ペイン: 転送トラフィックグラフ (全幅) -->
-        <div class="u-st-057" id="dash-traffic-card">
+          <!-- ウィジェット 2: CPU・メモリ使用率 -->
+          <div class="dash-widget" data-widget-id="system-telemetry" data-widget-title="CPU・メモリ使用率">
+            <div class="dash-panel-card">
+              <div class="dash-panel-header">
+                <span class="dash-panel-title">CPU・メモリ使用率</span>
+                <span id="tel-updated-at" class="dash-panel-meta">未取得</span>
+              </div>
+              <div id="telemetry-error-msg" class="danger-box hidden" role="alert"></div>
+              <div class="dash-telemetry-grid">
+                <div class="dash-telemetry-box">
+                  <div class="dash-telemetry-row">
+                    <strong>ホスト全体 CPU</strong>
+                    <span id="tel-host-cpu-val">0.0%</span>
+                  </div>
+                  <progress id="tel-host-cpu-bar" class="telemetry-meter" max="100" value="0"></progress>
+                  <div class="dash-telemetry-row">
+                    <strong>ホスト全体メモリ</strong>
+                    <span id="tel-host-mem-val">0.0%</span>
+                  </div>
+                  <progress id="tel-host-mem-bar" class="telemetry-meter" max="100" value="0"></progress>
+                </div>
+                <div class="dash-telemetry-box">
+                  <div class="dash-telemetry-row">
+                    <strong>JinraiFTPD 合計 CPU</strong>
+                    <span id="tel-comb-cpu-val">0.0%</span>
+                  </div>
+                  <progress id="tel-comb-cpu-bar" class="telemetry-meter" max="100" value="0"></progress>
+                  <div class="dash-telemetry-row">
+                    <strong>JinraiFTPD 合計メモリ</strong>
+                    <span id="tel-comb-mem-val">0 B (0.0%)</span>
+                  </div>
+                </div>
+                <div class="dash-telemetry-box">
+                  <div class="dash-telemetry-row">
+                    <strong>内訳: C# Host</strong>
+                  </div>
+                  <div id="tel-proc-host-val" class="dash-telemetry-sub">CPU 0.0% / メモリ 0 B</div>
+                  <div class="dash-telemetry-row">
+                    <strong>内訳: Rust Engine</strong>
+                    <span id="tel-engine-conn-badge" class="status-pill badge-muted">確認中</span>
+                  </div>
+                  <div id="tel-proc-engine-val" class="dash-telemetry-sub">CPU 0.0% / RSS 0 B</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ウィジェット 3: ディスク容量・VFS ストレージ -->
+          <div class="dash-widget" data-widget-id="storage-capacity" data-widget-title="ディスク容量・VFS ストレージ">
+            <div class="dash-panel-card">
+              <div class="dash-panel-header">
+                <span class="dash-panel-title">ディスク容量・VFS ストレージ</span>
+                <div class="dash-header-actions">
+                  <span id="storage-meta-msg" class="dash-panel-meta">未取得</span>
+                  <button id="btn-storage-refresh" type="button" class="small">更新</button>
+                </div>
+              </div>
+              <div id="storage-error-msg" class="danger-box hidden" role="alert"></div>
+              <div class="dash-storage-section">
+                <div class="dash-storage-subtitle">物理ドライブ</div>
+                <div class="sticky-table-wrap compact">
+                  <table class="mobile-card-table">
+                    <thead>
+                      <tr>
+                        <th>ドライブ</th>
+                        <th>種別 / FS</th>
+                        <th>使用済み / 総容量</th>
+                        <th>空き容量</th>
+                        <th>使用率</th>
+                        <th>状態</th>
+                      </tr>
+                    </thead>
+                    <tbody id="storage-physical-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="dash-storage-section">
+                <div class="dash-storage-subtitle">登録済み VFS マウント</div>
+                <div class="sticky-table-wrap compact">
+                  <table class="mobile-card-table">
+                    <thead>
+                      <tr>
+                        <th>仮想パス</th>
+                        <th>種別</th>
+                        <th>接続先</th>
+                        <th>空き / 総容量</th>
+                        <th>使用率</th>
+                        <th>状態</th>
+                      </tr>
+                    </thead>
+                    <tbody id="storage-mounts-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ウィジェット 4: SYSTEM LOG -->
+          <div class="dash-widget" data-widget-id="system-log" data-widget-title="SYSTEM LOG">
+            <div class="u-st-026">
+              <div class="dash-syslog-header">
+                <div class="dash-syslog-title">SYSTEM LOG(直近 200 件・INFO 以上・転送/VFS/ログイン/警告ライブ表示)</div>
+                <button id="btn-dash-open-log-files" type="button" class="small dash-syslog-link-btn">過去ログ・全ログを確認 →</button>
+              </div>
+              <div class="u-st-056" id="dash-live-log"></div>
+            </div>
+          </div>
+
+          <!-- ウィジェット 5: 転送トラフィック -->
+          <div class="dash-widget" data-widget-id="traffic-chart" data-widget-title="転送トラフィック">
+            <div class="u-st-057" id="dash-traffic-card">
           <div class="dash-traffic-header u-st-058">
             <div class="dash-traffic-metrics u-st-059">
               <strong class="u-st-060">転送トラフィック</strong>
@@ -438,10 +584,12 @@
             <span class="u-st-070"><span class="u-st-071"></span>送信(Out)</span>
             <span class="u-st-070"><span class="u-st-072"></span>受信(In)</span>
           </div>
-        </div>
+            </div>
+          </div>
 
-        <!-- 下部2ペイン: 左=SERVER BROWSER / 右=詳細インスペクター -->
-        <div class="dash-split-grid u-st-073">
+          <!-- ウィジェット 6: SERVER BROWSER & 詳細インスペクター -->
+          <div class="dash-widget" data-widget-id="server-browser" data-widget-title="SERVER BROWSER &amp; 詳細">
+            <div class="dash-split-grid u-st-073">
           <!-- 左下: SERVER BROWSER -->
           <div class="dash-browser-pane u-st-074">
             <div class="dash-browser-header u-st-075">
@@ -465,22 +613,27 @@
               <tbody id="dash-inspector-body"></tbody>
             </table>
           </div>
-        </div>
-
-        <!-- OS サービス登録案内 (コンソール起動中 ＆ 未登録 ＆ SuperAdmin のみ表示) -->
-        <div id="dash-cluster-status-card" class="dash-cluster-card hidden">
-          <div class="dash-cluster-row">
-            <div class="dash-cluster-meta">
-              <strong>クラスタ / 同期状態:</strong>
-              <span id="dash-cluster-role-badge" class="cluster-badge cluster-badge-muted">スタンドアロン</span>
-              <span id="dash-cluster-summary-text" class="muted"></span>
-              <span id="dash-cluster-missing-vfs-text" class="dash-cluster-warn hidden"></span>
             </div>
-            <button id="btn-dash-goto-cluster" type="button" class="small">クラスタ / 同期を開く</button>
           </div>
-        </div>
 
-        <div id="dash-service-install-guide" class="hidden u-st-084">
+          <!-- ウィジェット 7: クラスタ / 同期状態 -->
+          <div class="dash-widget" data-widget-id="cluster-status" data-widget-title="クラスタ / 同期状態">
+            <div id="dash-cluster-status-card" class="dash-cluster-card hidden">
+              <div class="dash-cluster-row">
+                <div class="dash-cluster-meta">
+                  <strong>クラスタ / 同期状態:</strong>
+                  <span id="dash-cluster-role-badge" class="cluster-badge cluster-badge-muted">スタンドアロン</span>
+                  <span id="dash-cluster-summary-text" class="muted"></span>
+                  <span id="dash-cluster-missing-vfs-text" class="dash-cluster-warn hidden"></span>
+                </div>
+                <button id="btn-dash-goto-cluster" type="button" class="small">クラスタ / 同期を開く</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ウィジェット 8: OS サービス登録案内 -->
+          <div class="dash-widget" data-widget-id="service-install-guide" data-widget-title="OS サービス登録案内">
+            <div id="dash-service-install-guide" class="hidden u-st-084">
           <div class="u-st-085">
             <strong class="u-st-086">OS サービス登録案内(コンソール起動中)</strong>
             <span class="u-st-087" id="dash-service-guide-status">現在 OS サービス未登録</span>
@@ -493,10 +646,12 @@
             <button id="btn-copy-service-cmd" type="button" class="small" data-ui-click="copyServiceInstallCommand">コマンドをコピー</button>
           </div>
           <div id="dash-service-copy-msg" class="hidden u-st-090" role="status"></div>
-        </div>
+            </div>
+          </div>
 
-        <!-- メンテナンスモード & サーバー再起動 / 停止 (SuperAdmin のみ表示) -->
-        <div id="dash-maintenance-card" class="hidden u-st-091">
+          <!-- ウィジェット 9: メンテナンスモード & サーバー再起動 / 停止 -->
+          <div class="dash-widget" data-widget-id="maintenance" data-widget-title="メンテナンスモード &amp; サーバー制御">
+            <div id="dash-maintenance-card" class="hidden u-st-091">
           <div class="maint-header-row u-st-092">
             <strong class="u-st-093">メンテナンスモード &amp; サーバー再起動 / 停止</strong>
             <div class="u-st-001">
@@ -565,6 +720,8 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
           </div>
         </div>
       </section>
@@ -4528,6 +4685,8 @@
   <script defer src="/js/smb-shares.js"></script>
   <script defer src="/js/smb-credentials.js"></script>
   <script defer src="/js/certificates-file-browser.js"></script>
+  <script defer src="/js/dashboard-telemetry.js"></script>
+  <script defer src="/js/dashboard-layout.js"></script>
   <script defer src="/js/ui-events.js"></script>
 </body>
 </html>

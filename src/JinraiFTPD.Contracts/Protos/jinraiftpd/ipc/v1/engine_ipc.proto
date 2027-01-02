@@ -138,6 +138,8 @@ message ReportEngineStatusRequest {
   uint64 bytes_received_total = 6;
   uint64 memory_rss_bytes = 7;
   google.protobuf.Timestamp reported_at = 8;
+  uint64 process_cpu_time_ms = 9;
+  uint32 process_pid = 10;
 }
 
 message ReportEngineStatusResponse {

@@ -980,5 +980,46 @@
   .fb-row-left {
     flex-wrap: wrap;
   }
+
+  .dash-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-telemetry-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dash-header-actions button,
+  .dash-layout-toolbar-actions button,
+  .dash-widget-edit-actions button,
+  .dash-restore-widget-btn,
+  #btn-storage-refresh {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .dash-telemetry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .dash-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dash-telemetry-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dash-widget-edit-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dash-widget-edit-actions button {
+    flex: 1 1 auto;
+  }
 }
 

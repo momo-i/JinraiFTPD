@@ -585,11 +585,178 @@
                 </ComboBox.ItemTemplate>
               </ComboBox>
               <CheckBox Content="自動最下部スクロール" IsChecked="{Binding DashboardAutoScroll}" Margin="0,0,12,0" />
+              <Button Content="レイアウト編集" Command="{Binding ToggleDashboardLayoutEditCommand}" Margin="0,0,8,0" />
             </WrapPanel>
           </Border>
 
+          <!-- レイアウト編集パネル -->
+          <Border Background="#0C4A6E" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsDashboardLayoutEditing}">
+            <StackPanel Spacing="8">
+              <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                  <Button Content="保存" Classes="accent" Command="{Binding SaveDashboardLayoutCommand}" />
+                  <Button Content="初期配置に戻す" Command="{Binding ResetDashboardLayoutCommand}" />
+                  <Button Content="閉じる" Command="{Binding ToggleDashboardLayoutEditCommand}" />
+                </StackPanel>
+                <TextBlock Text="各ウィジェットの表示・非表示および順序を調整して「保存」してください。" Foreground="#BAE6FD" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </DockPanel>
+              <TextBlock Text="{Binding DashboardLayoutFeedbackText}" Foreground="#6EE7B7" FontSize="12" IsVisible="{Binding DashboardLayoutFeedbackText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <ItemsControl ItemsSource="{Binding DashboardLayoutItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+DashboardLayoutEditItem">
+                    <Border BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="6,4">
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <CheckBox Grid.Column="0" Content="{Binding Title}" IsChecked="{Binding Visible}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="上へ" Padding="8,2" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveDashboardWidgetUpCommand}" CommandParameter="{Binding}" />
+                        <Button Grid.Column="2" Content="下へ" Padding="8,2" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveDashboardWidgetDownCommand}" CommandParameter="{Binding}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- ウィジェット 1: サーバー概要 KPI -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsWidgetKpiVisible}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="サーバー概要 KPI" FontWeight="SemiBold" FontSize="13" />
+              <UniformGrid Columns="4" HorizontalAlignment="Stretch">
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="サーバー状態" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding KpiServerStateText}" FontWeight="Bold" FontSize="15" Foreground="#38BDF8" />
+                  </StackPanel>
+                </Border>
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="アクティブ接続数" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding KpiActiveConnectionsText}" FontWeight="Bold" FontSize="18" />
+                  </StackPanel>
+                </Border>
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="進行中転送数" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding KpiActiveTransfersText}" FontWeight="Bold" FontSize="18" />
+                  </StackPanel>
+                </Border>
+                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="耐量子鍵交換セッション" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding KpiPqcSessionsText}" FontWeight="Bold" FontSize="18" />
+                  </StackPanel>
+                </Border>
+              </UniformGrid>
+            </StackPanel>
+          </Border>
+
+          <!-- ウィジェット 2: CPU・メモリ使用率 -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsWidgetTelemetryVisible}">
+            <StackPanel Spacing="8">
+              <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding TelemetryUpdatedAtText}" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" />
+                <TextBlock Text="CPU・メモリ使用率" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBlock Text="{Binding TelemetryErrorText}" Foreground="#FCA5A5" FontSize="12" IsVisible="{Binding TelemetryErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="6">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding TelemetryHostCpuText}" FontFamily="Consolas" FontSize="12" />
+                      <TextBlock Text="ホスト全体 CPU" FontWeight="SemiBold" FontSize="12" />
+                    </DockPanel>
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding TelemetryHostCpuPercent}" Height="8" />
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding TelemetryHostMemText}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                      <TextBlock Text="ホスト全体メモリ" FontWeight="SemiBold" FontSize="12" />
+                    </DockPanel>
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding TelemetryHostMemPercent}" Height="8" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="6">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding TelemetryCombinedCpuText}" FontFamily="Consolas" FontSize="12" />
+                      <TextBlock Text="JinraiFTPD 合計 CPU" FontWeight="SemiBold" FontSize="12" />
+                    </DockPanel>
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding TelemetryCombinedCpuPercent}" Height="8" />
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding TelemetryCombinedMemText}" FontFamily="Consolas" FontSize="12" />
+                      <TextBlock Text="JinraiFTPD 合計メモリ" FontWeight="SemiBold" FontSize="12" />
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="内訳: C# Host" FontWeight="SemiBold" FontSize="12" />
+                    <TextBlock Text="{Binding TelemetryHostProcText}" FontFamily="Consolas" FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                    <DockPanel>
+                      <Border DockPanel.Dock="Right" Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="999" Padding="8,1">
+                        <TextBlock Text="{Binding TelemetryEngineBadgeText}" FontSize="10.5" Foreground="#BAE6FD" />
+                      </Border>
+                      <TextBlock Text="内訳: Rust Engine" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding TelemetryEngineProcText}" FontFamily="Consolas" FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- ウィジェット 3: ディスク容量・VFS ストレージ -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsWidgetStorageVisible}">
+            <StackPanel Spacing="8">
+              <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding StorageMetaText}" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" />
+                  <Button Content="更新" Command="{Binding RefreshStorageTelemetryCommand}" Padding="10,3" />
+                </StackPanel>
+                <TextBlock Text="ディスク容量・VFS ストレージ" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBlock Text="{Binding StorageErrorText}" Foreground="#FCA5A5" FontSize="12" IsVisible="{Binding StorageErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Text="物理ドライブ" FontWeight="SemiBold" FontSize="12" Foreground="#CBD5E1" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <ItemsControl ItemsSource="{Binding PhysicalDriveRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+PhysicalDriveDisplayRow">
+                      <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,5">
+                        <Grid ColumnDefinitions="180,120,*,100,120,90" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Text="{Binding DriveLabel}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding KindAndFs}" FontSize="11.5" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding UsageText}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding FreeText}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                          <ProgressBar Grid.Column="4" Minimum="0" Maximum="100" Value="{Binding UsagePercent}" Height="8" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="5" Text="{Binding StatusText}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+              <TextBlock Text="登録済み VFS マウント" FontWeight="SemiBold" FontSize="12" Foreground="#CBD5E1" />
+              <Border BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Background="#0B1220">
+                <ItemsControl ItemsSource="{Binding VfsMountStorageRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+VfsMountStorageDisplayRow">
+                      <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,5">
+                        <Grid ColumnDefinitions="140,90,*,160,70,150" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Text="{Binding VirtualPath}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding StorageKind}" FontSize="11.5" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding TargetDisplay}" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding CapacityText}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="4" Text="{Binding UsagePercentText}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="5" Text="{Binding StatusText}" FontSize="11.5" Foreground="#FDE68A" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- 上部ペイン: SYSTEM LOG -->
-          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding IsWidgetSystemLogVisible}">
             <StackPanel Spacing="4">
               <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Right" Content="過去ログ・全ログを確認 →" FontSize="11" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding OpenSystemAccessLogsFromDashboardCommand}" />
@@ -617,7 +784,7 @@
           </Border>
 
           <!-- 中段ペイン: 転送トラフィックグラフ (全幅) -->
-          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsWidgetTrafficVisible}">
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
@@ -712,7 +879,7 @@
           </Border>
 
           <!-- 下部 2ペイン: SERVER BROWSER + 詳細インスペクター -->
-          <Grid ColumnDefinitions="340,*" ColumnSpacing="12">
+          <Grid ColumnDefinitions="340,*" ColumnSpacing="12" IsVisible="{Binding IsWidgetServerBrowserVisible}">
             <!-- 左下: SERVER BROWSER -->
             <Border Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8">
               <StackPanel Spacing="6">
@@ -777,7 +944,7 @@
                   BorderThickness="1"
                   CornerRadius="6"
                   Padding="12"
-                  IsVisible="{Binding ShowDashboardClusterCard}">
+                  IsVisible="{Binding ShowDashboardClusterCardWithLayout}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
               <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <TextBlock Text="クラスタ / 同期" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
@@ -799,7 +966,7 @@
                   BorderThickness="1"
                   CornerRadius="6"
                   Padding="12"
-                  IsVisible="{Binding CanAdminister}">
+                  IsVisible="{Binding ShowDashboardMaintenanceCardWithLayout}">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                 <TextBlock Grid.Column="0" Text="メンテナンスモード &amp; サーバー再起動 / 停止" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />

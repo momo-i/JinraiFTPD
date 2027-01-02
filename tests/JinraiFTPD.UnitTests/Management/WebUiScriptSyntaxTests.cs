@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Diagnostics;
@@ -500,6 +500,8 @@ public sealed class WebUiScriptSyntaxTests
                 "js/smb-shares.js",
                 "js/smb-credentials.js",
                 "js/certificates-file-browser.js",
+                "js/dashboard-telemetry.js",
+                "js/dashboard-layout.js",
                 "js/ui-events.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })

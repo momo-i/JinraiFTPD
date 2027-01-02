@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード・システム状態・トラフィック統計・テレメトリ WebSocket・セッション/転送制御エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-27
+// 更新日     : 2027-01-02
 // ============================================================================
 using System.Net;
 using System.Net.NetworkInformation;
@@ -76,6 +76,97 @@ public static partial class ManagementResourceEndpoints
             ManagementHostRuntimeInfo? runtimeInfo = http.RequestServices.GetService<ManagementHostRuntimeInfo>();
             IDashboardTelemetryService? telemetry = http.RequestServices.GetService<IDashboardTelemetryService>();
             return Results.Ok(SystemInfoService.BuildSystemInfo(runtimeInfo, telemetry));
+        });
+
+        group.MapGet("/system/telemetry", async (
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            ISystemTelemetryService telemetryService,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(await telemetryService.GetTelemetryAsync(db, ct));
+        });
+
+        group.MapGet("/system/telemetry/storage", async (
+            bool? refresh,
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            IStorageTelemetryService storageService,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(await storageService.GetStorageTelemetryAsync(db, forceRefresh: refresh == true, ct));
+        });
+
+        group.MapGet("/dashboard/layout", async (
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            DashboardLayoutService layoutService,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            return Results.Ok(await layoutService.GetLayoutAsync(db, ct));
+        });
+
+        group.MapPut("/dashboard/layout", async (
+            DashboardLayoutUpdateRequest req,
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            DashboardLayoutService layoutService,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            DashboardLayoutDto saved = await layoutService.SaveLayoutAsync(db, req, ct);
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    ActorType: "Admin",
+                    ActorId: GetActorId(http),
+                    SourceIp: ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress),
+                    Action: "DASHBOARD_LAYOUT_UPDATED",
+                    TargetResource: DashboardLayoutService.SettingsKey,
+                    Result: "Success",
+                    DetailJson: JsonSerializer.Serialize(new
+                    {
+                        schemaVersion = saved.SchemaVersion,
+                        widgetCount = saved.Widgets.Count,
+                        visibleCount = saved.Widgets.Count(static w => w.Visible),
+                    })),
+                ct);
+            return Results.Ok(saved);
+        });
+
+        group.MapDelete("/dashboard/layout", async (
+            HttpContext http,
+            JinraiFtpdDbContext db,
+            DashboardLayoutService layoutService,
+            IAuditLogService audit,
+            CancellationToken ct) =>
+        {
+            if (CheckRbac(http, ManagementRbac.RoleAuditor, ManagementRbac.RoleOperator, ManagementRbac.RoleSuperAdmin) is { } err)
+                return err;
+
+            DashboardLayoutDto reset = await layoutService.ResetLayoutAsync(db, ct);
+            await audit.RecordAsync(
+                new AuditLogEntryInput(
+                    ActorType: "Admin",
+                    ActorId: GetActorId(http),
+                    SourceIp: ManagementAccessControlService.FormatClientIp(http.Connection.RemoteIpAddress),
+                    Action: "DASHBOARD_LAYOUT_RESET",
+                    TargetResource: DashboardLayoutService.SettingsKey,
+                    Result: "Success",
+                    DetailJson: JsonSerializer.Serialize(new { schemaVersion = reset.SchemaVersion })),
+                ct);
+            return Results.Ok(reset);
         });
 
         group.MapGet("/system/update-status", async (

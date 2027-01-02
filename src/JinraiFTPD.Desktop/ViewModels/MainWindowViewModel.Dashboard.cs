@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード監視・トラフィック履歴グラフ・ライブログ・セッション/転送制御ロジック
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-28
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -306,6 +306,7 @@ public sealed partial class MainWindowViewModel
             !string.Equals(ActiveScreenId, "SCR-010", StringComparison.Ordinal))
         {
             UpdateTrafficPollingLoop();
+            UpdateDashboardTelemetryPollingLoop();
             return;
         }
 
@@ -332,6 +333,7 @@ public sealed partial class MainWindowViewModel
         }, cts.Token);
 
         UpdateTrafficPollingLoop();
+        UpdateDashboardTelemetryPollingLoop();
     }
 
     partial void OnTrafficAutoRefreshChanged(bool value) => UpdateTrafficPollingLoop();
@@ -582,6 +584,7 @@ public sealed partial class MainWindowViewModel
             DesktopDashboardServerInfo srv = snap.Server;
             ApplyHealthDisplay(true, srv.ServerState == "running");
             ApplyDashboardExpiringCounts(srv);
+            ApplyDashboardKpiFromSnapshot(srv);
             DashboardSummary = $"Conn={srv.ActiveConnections}, Transfers={srv.ActiveTransfers}, Gen={srv.ConfigGeneration}";
 
             if (snap.Logs.Count > 0)

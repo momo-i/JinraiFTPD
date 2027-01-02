@@ -3,7 +3,7 @@
 // 機能概要   : ヘルスチェック・システム状態/情報・ダッシュボード・トラフィック履歴・WebSocket テレメトリ・セッション/転送制御 API
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2026-12-25
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Net;
@@ -127,6 +127,54 @@ public sealed partial class ManagementApiClient
             "/api/v1/system/update-notification-preference",
             requestBody: new DesktopUpdateNotificationPreferenceRequest(action, version, snoozeDays),
             fallbackError: "通知抑制設定の更新に失敗しました。",
+            ct: ct);
+
+    /// <summary>
+    /// [GetSystemTelemetryAsync] ホスト全体および JinraiFTPD (Host / Engine) の軽量 CPU・メモリテレメトリを取得します。
+    /// </summary>
+    public Task<DesktopSystemTelemetry?> GetSystemTelemetryAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopSystemTelemetry>(
+            HttpMethod.Get,
+            "/api/v1/system/telemetry",
+            ct: ct);
+
+    /// <summary>
+    /// [GetStorageTelemetryAsync] 物理ドライブおよび VFS マウントの容量・到達可否を取得します。
+    /// </summary>
+    public Task<DesktopStorageTelemetry?> GetStorageTelemetryAsync(bool refresh = false, CancellationToken ct = default) =>
+        SendJsonAsync<DesktopStorageTelemetry>(
+            HttpMethod.Get,
+            refresh ? "/api/v1/system/telemetry/storage?refresh=true" : "/api/v1/system/telemetry/storage",
+            ct: ct);
+
+    /// <summary>
+    /// [GetDashboardLayoutAsync] 保存済みのダッシュボード動的レイアウトを取得します。
+    /// </summary>
+    public Task<DesktopDashboardLayout?> GetDashboardLayoutAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopDashboardLayout>(
+            HttpMethod.Get,
+            "/api/v1/dashboard/layout",
+            ct: ct);
+
+    /// <summary>
+    /// [SaveDashboardLayoutAsync] ダッシュボード動的レイアウトをサーバーへ保存します。
+    /// </summary>
+    public Task<DesktopDashboardLayout?> SaveDashboardLayoutAsync(DesktopDashboardLayout layout, CancellationToken ct = default) =>
+        SendJsonAsync<DesktopDashboardLayout>(
+            HttpMethod.Put,
+            "/api/v1/dashboard/layout",
+            requestBody: layout,
+            fallbackError: "ダッシュボードレイアウトの保存に失敗しました。",
+            ct: ct);
+
+    /// <summary>
+    /// [ResetDashboardLayoutAsync] ダッシュボード動的レイアウトを初期配置へ戻します。
+    /// </summary>
+    public Task<DesktopDashboardLayout?> ResetDashboardLayoutAsync(CancellationToken ct = default) =>
+        SendJsonAsync<DesktopDashboardLayout>(
+            HttpMethod.Delete,
+            "/api/v1/dashboard/layout",
+            fallbackError: "ダッシュボードレイアウトの初期化に失敗しました。",
             ct: ct);
 
     /// <summary>
