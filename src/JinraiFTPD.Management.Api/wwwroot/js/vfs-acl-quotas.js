@@ -312,10 +312,8 @@ function showQuotaFeedback(message, isError = false) {
     return;
   }
   el.textContent = message;
-  el.style.border = isError ? '1px solid #ef4444' : '1px solid #22c55e';
-  el.style.background = isError ? 'rgba(127,29,29,0.28)' : 'rgba(6,78,59,0.28)';
-  el.style.color = isError ? '#fecaca' : '#86efac';
-  el.classList.remove('hidden');
+  el.classList.remove('hidden', 'js-feedback-ok', 'js-feedback-err');
+  el.classList.add(isError ? 'js-feedback-err' : 'js-feedback-ok');
 }
 
 /**
@@ -561,13 +559,11 @@ function renderTempGcResult() {
 
   card.classList.remove('hidden');
   const ok = !!lastTempGcResult.ok;
-  card.style.borderColor = ok ? '#22c55e' : '#ef4444';
-  card.style.background = ok ? 'rgba(6,78,59,0.25)' : 'rgba(127,29,29,0.25)';
+  card.classList.remove('js-test-card-ok', 'js-test-card-err');
+  card.classList.add(ok ? 'js-test-card-ok' : 'js-test-card-err');
   if (badge) {
     badge.textContent = ok ? '成功' : 'エラー';
-    badge.style.background = ok ? '#064e3b' : '#7f1d1d';
-    badge.style.border = ok ? '1px solid #10b981' : '1px solid #ef4444';
-    badge.style.color = ok ? '#a7f3d0' : '#fecaca';
+    badge.className = ok ? 'js-badge-ok' : 'js-badge-err';
   }
   const d = lastTempGcResult.data || {};
   if (execEl) execEl.textContent = formatDisplayDateTime(d.executedAtUtc || lastTempGcResult.clientExecutedAt, 'datetime-sec');

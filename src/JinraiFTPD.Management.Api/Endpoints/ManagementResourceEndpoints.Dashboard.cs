@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボード・システム状態・トラフィック統計・テレメトリ WebSocket・セッション/転送制御エンドポイントを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-12-21
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 using System.Net;
 using System.Net.NetworkInformation;
@@ -140,6 +140,7 @@ public static partial class ManagementResourceEndpoints
                         schemaVersion = saved.SchemaVersion,
                         widgetCount = saved.Widgets.Count,
                         visibleCount = saved.Widgets.Count(static w => w.Visible),
+                        ignoredStorageMountsCount = saved.IgnoredStorageMounts?.Count ?? 0,
                     })),
                 ct);
             return Results.Ok(saved);

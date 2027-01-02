@@ -187,19 +187,11 @@ function formatSessionClientBadgeHtml(clientType) {
 function createSessionClientBadgeElement(clientType) {
   const span = document.createElement('span');
   const isDesktop = String(clientType).toLowerCase() === 'desktop';
-  span.style.display = 'inline-block';
-  span.style.padding = '2px 6px';
-  span.style.borderRadius = '4px';
-  span.style.fontSize = '12px';
   if (isDesktop) {
-    span.style.background = '#1e3a8a';
-    span.style.border = '1px solid #3b82f6';
-    span.style.color = '#bfdbfe';
+    span.className = 'js-badge-info';
     span.textContent = 'Desktop';
   } else {
-    span.style.background = '#064e3b';
-    span.style.border = '1px solid #10b981';
-    span.style.color = '#a7f3d0';
+    span.className = 'js-badge-ok';
     span.textContent = 'Web UI';
   }
   return span;
@@ -282,14 +274,7 @@ async function loadActiveSessions() {
     tdAction.setAttribute('data-label', '操作');
     if (s.isCurrentSession) {
       const curSpan = document.createElement('span');
-      curSpan.style.display = 'inline-block';
-      curSpan.style.padding = '2px 8px';
-      curSpan.style.borderRadius = '4px';
-      curSpan.style.background = '#1e293b';
-      curSpan.style.border = '1px solid #38bdf8';
-      curSpan.style.color = '#7dd3fc';
-      curSpan.style.fontSize = '12px';
-      curSpan.style.fontWeight = '600';
+      curSpan.className = 'js-badge-current';
       curSpan.textContent = '現在のセッション';
       tdAction.appendChild(curSpan);
     } else {

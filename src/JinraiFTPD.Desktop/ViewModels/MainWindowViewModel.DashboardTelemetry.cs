@@ -3,7 +3,7 @@
 // 機能概要   : Desktop UI ダッシュボードの CPU/メモリ監視・ストレージ容量・動的レイアウト制御ロジック
 // 作成者     : momo-i
 // 作成日     : 2027-01-02
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -382,7 +382,8 @@ public sealed partial class MainWindowViewModel
         ReindexLayoutItems();
         var payload = new DesktopDashboardLayout(
             SchemaVersion: 1,
-            Widgets: DashboardLayoutItems.Select(x => new DesktopDashboardLayoutWidget(x.Id, x.Visible, x.Order)).ToArray());
+            Widgets: DashboardLayoutItems.Select(x => new DesktopDashboardLayoutWidget(x.Id, x.Visible, x.Order)).ToArray(),
+            IgnoredStorageMounts: _ignoredStorageMounts);
         DesktopDashboardLayout? saved = await _apiClient.SaveDashboardLayoutAsync(payload, ct);
         if (saved is null)
         {
@@ -418,11 +419,16 @@ public sealed partial class MainWindowViewModel
         });
     });
 
+    private IReadOnlyList<string>? _ignoredStorageMounts;
+
     /// <summary>
     /// [ApplyDesktopLayout] サーバーから取得したレイアウト定義を編集リストおよび各セクション表示状態へ適用します。
     /// </summary>
     private void ApplyDesktopLayout(DesktopDashboardLayout layout)
     {
+        _ignoredStorageMounts = layout.IgnoredStorageMounts is not null
+            ? layout.IgnoredStorageMounts.ToArray()
+            : [];
         Dictionary<string, string> titleMap = DefaultDesktopWidgets.ToDictionary(static x => x.Id, static x => x.Title, StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var ordered = new List<DashboardLayoutEditItem>();

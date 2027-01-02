@@ -3,7 +3,7 @@
  * 機能概要   : ヘッダーのテーマ切替ドロップダウンおよびライトテーマ配色オーバーライド
  * 作成者     : momo-i
  * 作成日     : 2027-01-02
- * 更新日     : 2027-01-02
+ * 更新日     : 2027-01-03
  * ============================================================================ */
 
 /* ヘッダー / モバイルバーのテーマ切替 UI */
@@ -66,6 +66,27 @@ html[data-theme="light"] pre {
   background: #ffffff;
   color: #0f172a;
   border-color: #cbd5e1;
+}
+
+html[data-theme="light"] select.policy-select:disabled,
+html[data-theme="light"] .module-edit-panel input:disabled,
+html[data-theme="light"] .module-edit-panel textarea:disabled,
+html[data-theme="light"] .module-edit-panel select:disabled {
+  background: #e2e8f0;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] select.policy-select.policy-tone-deny {
+  background-color: rgba(220, 38, 38, 0.1);
+  color: #991b1b;
+  border-color: #dc2626;
+}
+
+html[data-theme="light"] select.policy-select.policy-tone-allow {
+  background-color: rgba(22, 163, 74, 0.12);
+  color: #166534;
+  border-color: #16a34a;
 }
 
 html[data-theme="light"] button.primary {
@@ -131,9 +152,100 @@ html[data-theme="light"] .modal-backdrop {
   background: rgba(15, 23, 42, 0.45);
 }
 
+html[data-theme="light"] .mobile-nav-backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+
 html[data-theme="light"] .disconnect-overlay,
 html[data-theme="light"] .server-restart-overlay {
   background: rgba(241, 245, 249, 0.88);
+}
+
+/* モバイルカードテーブル・行選択・リスト区切り */
+html[data-theme="light"] table.mobile-card-table tr {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] table.mobile-card-table tr.selected {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: #0284c7;
+}
+
+html[data-theme="light"] table.mobile-card-table td,
+html[data-theme="light"] .ac-rule-row,
+html[data-theme="light"] .maint-summary-grid > div {
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] tr.user-row:hover,
+html[data-theme="light"] .fb-row:hover {
+  background: rgba(2, 132, 199, 0.1);
+}
+
+html[data-theme="light"] tr.user-row.selected,
+html[data-theme="light"] .fb-row.selected,
+html[data-theme="light"] .u-vfs-mount-row.is-selected,
+html[data-theme="light"] .dash-tree-server.selected,
+html[data-theme="light"] .dash-tree-client.selected,
+html[data-theme="light"] .acme-choice-card.selected {
+  background: rgba(2, 132, 199, 0.16);
+}
+
+html[data-theme="light"] .dash-tree-client.selected {
+  outline-color: rgba(2, 132, 199, 0.55);
+}
+
+/* ソリッドアクセントボタンの白文字コントラスト維持 */
+html[data-theme="light"] .nav-update-badge,
+html[data-theme="light"] .update-release-link,
+html[data-theme="light"] .u-st-018,
+html[data-theme="light"] .u-st-289,
+html[data-theme="light"] .u-st-408,
+html[data-theme="light"] .u-st-418,
+html[data-theme="light"] .setup-pill-active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .update-release-link:hover {
+  background: #0369a1;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .setup-pill-done {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .setup-pill-pending {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+html[data-theme="light"] .u-st-019 {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+html[data-theme="light"] .u-st-107 {
+  background: #b45309;
+  color: #fef3c7;
+  border-color: #d97706;
+}
+
+html[data-theme="light"] .u-st-108,
+html[data-theme="light"] .u-st-361,
+html[data-theme="light"] .u-st-363 {
+  background: #d97706;
+  color: #ffffff;
+  border-color: #b45309;
+}
+
+html[data-theme="light"] .u-st-427 {
+  background: #b91c1c;
+  color: #ffffff;
 }
 
 html[data-theme="light"] .u-st-007 {
@@ -144,17 +256,7 @@ html[data-theme="light"] .u-st-008 {
   color: #0f172a;
 }
 
-html[data-theme="light"] .u-st-018 {
-  background: #0284c7;
-  color: #ffffff;
-}
-
-html[data-theme="light"] .u-st-019 {
-  background: #e2e8f0;
-  color: #334155;
-}
-
-/* 暗色ハードコードされたサブパネル / カードのライト背景対応 */
+/* 暗色ハードコードされたサブパネル / カード / extracted-styles(.u-st-*) のライト背景対応 */
 html[data-theme="light"] .scr040-section-surface,
 html[data-theme="light"] .scr040-db-policy-note,
 html[data-theme="light"] .sftp-subcard,
@@ -163,14 +265,34 @@ html[data-theme="light"] .pqc-setting-block,
 html[data-theme="light"] .cluster-card-section,
 html[data-theme="light"] .cluster-summary-grid,
 html[data-theme="light"] .cluster-scope-box,
+html[data-theme="light"] .cluster-banner-muted,
 html[data-theme="light"] .dash-cluster-card,
+html[data-theme="light"] .dash-panel-card,
+html[data-theme="light"] .dash-kpi-card,
+html[data-theme="light"] .dash-kpi-item,
+html[data-theme="light"] .dash-telemetry-box,
+html[data-theme="light"] .dash-resource-card,
+html[data-theme="light"] .dash-storage-item,
+html[data-theme="light"] .dash-today-stat-card,
+html[data-theme="light"] .dash-layout-widget,
+html[data-theme="light"] .dash-widget.is-editing,
+html[data-theme="light"] .dash-widget-edit-bar,
+html[data-theme="light"] .dash-storage-ignored-bar,
+html[data-theme="light"] .dash-storage-ignored-list,
+html[data-theme="light"] .stats-summary-card,
+html[data-theme="light"] .stats-table-wrap,
+html[data-theme="light"] .stats-tab-btn,
+html[data-theme="light"] .stats-filter-bar,
 html[data-theme="light"] .log-files-card,
 html[data-theme="light"] .log-viewer-toolbar,
 html[data-theme="light"] .log-viewer-pre,
 html[data-theme="light"] .audit-detail-kv-list,
 html[data-theme="light"] .audit-detail-kv-pre,
 html[data-theme="light"] .audit-detail-empty,
+html[data-theme="light"] .module-card-surface,
+html[data-theme="light"] .module-sub-box,
 html[data-theme="light"] .module-edit-panel,
+html[data-theme="light"] .module-readonly-tag,
 html[data-theme="light"] .share-settings-subblock,
 html[data-theme="light"] .share-upload-options,
 html[data-theme="light"] .share-meta-grid,
@@ -178,12 +300,14 @@ html[data-theme="light"] .share-vfs-browser,
 html[data-theme="light"] .share-vfs-entry,
 html[data-theme="light"] .share-selected-files,
 html[data-theme="light"] .share-selected-item,
+html[data-theme="light"] .share-banner-muted,
 html[data-theme="light"] .hc-subcard,
 html[data-theme="light"] .hc-summary-item,
 html[data-theme="light"] .hc-entry-row,
 html[data-theme="light"] .hc-readonly-notice,
 html[data-theme="light"] .smb-form-panel,
 html[data-theme="light"] .smb-auth-mode-group,
+html[data-theme="light"] .smb-readonly-box,
 html[data-theme="light"] .cfb-list,
 html[data-theme="light"] .cfb-current-path,
 html[data-theme="light"] .retention-schedule-bar,
@@ -192,6 +316,7 @@ html[data-theme="light"] .update-status-grid,
 html[data-theme="light"] .update-release-notes,
 html[data-theme="light"] .webhook-crosslink-box,
 html[data-theme="light"] .cert-tab-btn,
+html[data-theme="light"] .cert-duplicate-meta,
 html[data-theme="light"] .acme-step-pill,
 html[data-theme="light"] .acme-submode-btn,
 html[data-theme="light"] .acme-script-file-card,
@@ -208,24 +333,169 @@ html[data-theme="light"] .u-st-089,
 html[data-theme="light"] .u-st-091,
 html[data-theme="light"] .u-st-098,
 html[data-theme="light"] .u-st-100,
-html[data-theme="light"] .dash-kpi-card,
-html[data-theme="light"] .dash-resource-card,
-html[data-theme="light"] .dash-storage-item,
-html[data-theme="light"] .stats-summary-card,
-html[data-theme="light"] .stats-table-wrap,
-html[data-theme="light"] .dash-layout-widget {
+html[data-theme="light"] .u-st-128,
+html[data-theme="light"] .u-st-146,
+html[data-theme="light"] .u-st-155,
+html[data-theme="light"] .u-st-166,
+html[data-theme="light"] .u-st-167,
+html[data-theme="light"] .u-st-193,
+html[data-theme="light"] .u-st-197,
+html[data-theme="light"] .u-st-198,
+html[data-theme="light"] .u-st-201,
+html[data-theme="light"] .u-st-212,
+html[data-theme="light"] .u-st-224,
+html[data-theme="light"] .u-st-230,
+html[data-theme="light"] .u-st-237,
+html[data-theme="light"] .u-st-241,
+html[data-theme="light"] .u-st-248,
+html[data-theme="light"] .u-st-251,
+html[data-theme="light"] .u-st-253,
+html[data-theme="light"] .u-st-263,
+html[data-theme="light"] .u-st-269,
+html[data-theme="light"] .u-st-279,
+html[data-theme="light"] .u-st-287,
+html[data-theme="light"] .u-st-303,
+html[data-theme="light"] .u-st-307,
+html[data-theme="light"] .u-st-311,
+html[data-theme="light"] .u-st-314,
+html[data-theme="light"] .u-st-317,
+html[data-theme="light"] .u-st-321,
+html[data-theme="light"] .u-st-323,
+html[data-theme="light"] .u-st-324,
+html[data-theme="light"] .u-st-327,
+html[data-theme="light"] .u-st-335,
+html[data-theme="light"] .u-st-352,
+html[data-theme="light"] .u-st-353,
+html[data-theme="light"] .u-st-362,
+html[data-theme="light"] .u-st-364,
+html[data-theme="light"] .u-st-370,
+html[data-theme="light"] .u-st-372,
+html[data-theme="light"] .u-st-375,
+html[data-theme="light"] .u-st-387,
+html[data-theme="light"] .u-st-400,
+html[data-theme="light"] .u-st-425 {
   background: #f8fafc;
   color: #0f172a;
   border-color: #cbd5e1;
 }
 
+/* SCR-040 等の暗色カード内ボーダーとカード影 */
+html[data-theme="light"] .u-st-166,
+html[data-theme="light"] .u-st-197,
+html[data-theme="light"] .u-st-251,
+html[data-theme="light"] .u-st-253,
+html[data-theme="light"] .u-st-314,
+html[data-theme="light"] .u-st-321,
+html[data-theme="light"] .u-st-324 {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] .u-st-167,
+html[data-theme="light"] .u-st-170,
+html[data-theme="light"] .u-st-176,
+html[data-theme="light"] .u-st-224,
+html[data-theme="light"] .u-st-241,
+html[data-theme="light"] .u-st-248,
+html[data-theme="light"] .u-st-364,
+html[data-theme="light"] .u-st-425 {
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] .u-st-237 {
+  background: #f0f9ff;
+  border-color: #0284c7;
+}
+
+html[data-theme="light"] .u-st-362,
+html[data-theme="light"] .u-st-400 {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+html[data-theme="light"] .u-st-400 {
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+}
+
+html[data-theme="light"] .dash-today-stat-card:hover {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: #0284c7;
+}
+
 html[data-theme="light"] .cert-tab-btn.active,
-html[data-theme="light"] .acme-submode-btn.active {
+html[data-theme="light"] .acme-submode-btn.active,
+html[data-theme="light"] .stats-tab-btn.active {
   background: #0284c7;
   color: #ffffff;
   border-color: #0284c7;
 }
 
+html[data-theme="light"] .acme-step-pill.active {
+  background: rgba(2, 132, 199, 0.16);
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
+html[data-theme="light"] .acme-step-pill.done {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: #16a34a;
+  color: #166534;
+}
+
+/* プログレスバーのライトトラック配色 */
+html[data-theme="light"] .telemetry-meter,
+html[data-theme="light"] .telemetry-meter::-webkit-progress-bar,
+html[data-theme="light"] .u-quota-progress,
+html[data-theme="light"] .u-quota-progress::-webkit-progress-bar,
+html[data-theme="light"] .u-st-244,
+html[data-theme="light"] .u-st-329 {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] .telemetry-meter.is-danger::-webkit-progress-value,
+html[data-theme="light"] .telemetry-meter.is-danger::-moz-progress-bar,
+html[data-theme="light"] .u-quota-prog-danger::-webkit-progress-value,
+html[data-theme="light"] .u-quota-prog-danger::-moz-progress-bar {
+  background: #dc2626;
+}
+
+html[data-theme="light"] .acme-prog-fill-idle {
+  background: #cbd5e1;
+}
+
+html[data-theme="light"] .acme-prog-fill-ok,
+html[data-theme="light"] .bk-bar-ok {
+  background: #16a34a;
+}
+
+html[data-theme="light"] .acme-prog-fill-fail,
+html[data-theme="light"] .bk-bar-danger {
+  background: #dc2626;
+}
+
+html[data-theme="light"] .acme-prog-fill-run {
+  background: #0284c7;
+}
+
+html[data-theme="light"] .bk-bar-warn {
+  background: #d97706;
+}
+
+/* リリースノート内 Markdown 表示 */
+html[data-theme="light"] .md-release-notes .md-heading { color: #0f172a; }
+html[data-theme="light"] .md-release-notes .md-h2 { color: #0369a1; }
+html[data-theme="light"] .md-release-notes .md-h3 { color: #0284c7; }
+html[data-theme="light"] .md-release-notes .md-h4 { color: #1e293b; }
+html[data-theme="light"] .md-release-notes .md-code {
+  background: #e2e8f0;
+  color: #92400e;
+  border-color: #cbd5e1;
+}
+html[data-theme="light"] .md-release-notes .md-link { color: #0284c7; }
+html[data-theme="light"] .md-release-notes .md-link:hover { color: #0369a1; }
+
+/* アクセント・見出し文字色 */
 html[data-theme="light"] .scr040-db-policy-title,
 html[data-theme="light"] .scr040-db-policy-link,
 html[data-theme="light"] .cluster-section-title,
@@ -237,6 +507,7 @@ html[data-theme="light"] .share-detail-subtitle,
 html[data-theme="light"] .share-vfs-path,
 html[data-theme="light"] .share-vfs-entry-dir,
 html[data-theme="light"] .hc-subcard-title,
+html[data-theme="light"] .hc-entry-date,
 html[data-theme="light"] .ipblock-spray-title,
 html[data-theme="light"] .log-files-title,
 html[data-theme="light"] .log-viewer-title,
@@ -245,11 +516,31 @@ html[data-theme="light"] .smb-form-title,
 html[data-theme="light"] .cfb-title,
 html[data-theme="light"] .cfb-selected-path,
 html[data-theme="light"] .module-section-heading,
+html[data-theme="light"] .module-sub-heading,
+html[data-theme="light"] .cert-autoreload-modal-title,
 html[data-theme="light"] .fb-crumb,
-html[data-theme="light"] .u-st-086 {
+html[data-theme="light"] .u-bk-kind-default,
+html[data-theme="light"] .u-log-lvl,
+html[data-theme="light"] .u-log-lvl-trace,
+html[data-theme="light"] .u-log-lvl-debug,
+html[data-theme="light"] .u-log-lvl-info,
+html[data-theme="light"] .u-st-061,
+html[data-theme="light"] .u-st-086,
+html[data-theme="light"] .u-st-171,
+html[data-theme="light"] .u-st-202,
+html[data-theme="light"] .u-st-218,
+html[data-theme="light"] .u-st-238,
+html[data-theme="light"] .u-st-252,
+html[data-theme="light"] .u-st-264,
+html[data-theme="light"] .u-st-273,
+html[data-theme="light"] .u-st-277,
+html[data-theme="light"] .u-st-318,
+html[data-theme="light"] .u-st-410,
+html[data-theme="light"] .u-st-422 {
   color: #0369a1;
 }
 
+/* 本文・ラベル文字色 */
 html[data-theme="light"] .scr040-db-policy-list,
 html[data-theme="light"] .audit-detail-kv-val,
 html[data-theme="light"] .audit-detail-section-title,
@@ -269,6 +560,7 @@ html[data-theme="light"] .log-viewer-control-label,
 html[data-theme="light"] .log-viewer-wrap-label,
 html[data-theme="light"] .module-field-label,
 html[data-theme="light"] .module-check-row,
+html[data-theme="light"] .module-desc-text,
 html[data-theme="light"] .smb-list-title,
 html[data-theme="light"] .smb-last-time,
 html[data-theme="light"] .smb-flag-line,
@@ -276,97 +568,301 @@ html[data-theme="light"] .smb-auth-mode-legend,
 html[data-theme="light"] .cert-autoreload-field label,
 html[data-theme="light"] .cert-autoreload-time,
 html[data-theme="light"] .ac-rule-cidr,
+html[data-theme="light"] .dash-widget-edit-title,
+html[data-theme="light"] .dash-panel-title,
+html[data-theme="light"] .dash-kpi-value,
+html[data-theme="light"] .dash-telemetry-sub,
+html[data-theme="light"] .dash-storage-subtitle,
+html[data-theme="light"] .dash-today-stat-card,
+html[data-theme="light"] .dash-today-stat-value,
+html[data-theme="light"] .stats-filter-field,
 html[data-theme="light"] .u-log-cat,
 html[data-theme="light"] .u-st-063,
-html[data-theme="light"] .u-st-088 {
+html[data-theme="light"] .u-st-088,
+html[data-theme="light"] .u-st-270,
+html[data-theme="light"] .u-st-292,
+html[data-theme="light"] .u-st-402,
+html[data-theme="light"] .u-st-416 {
   color: #1e293b;
 }
 
 html[data-theme="light"] .cluster-cert-meta,
 html[data-theme="light"] .u-st-087,
-html[data-theme="light"] .cert-autoreload-path {
+html[data-theme="light"] .cert-autoreload-path,
+html[data-theme="light"] .dash-drag-handle,
+html[data-theme="light"] .dash-panel-meta,
+html[data-theme="light"] .dash-kpi-label,
+html[data-theme="light"] .hc-status-muted,
+html[data-theme="light"] .js-text-muted,
+html[data-theme="light"] .acme-prog-badge-muted {
   color: #475569;
 }
 
+html[data-theme="light"] .acme-prog-badge-muted {
+  border-color: #94a3b8;
+}
+
+html[data-theme="light"] .webhook-crosslink-text {
+  color: var(--muted);
+}
+
+/* ステータス・プロトコル・役割バッジ（成功） */
 html[data-theme="light"] .health-ok,
+html[data-theme="light"] .badge-success,
 html[data-theme="light"] .badge-pill.badge-success,
 html[data-theme="light"] .cluster-badge-ok,
-html[data-theme="light"] .policy-badge.policy-tone-allow {
+html[data-theme="light"] .policy-badge.policy-tone-allow,
+html[data-theme="light"] .dash-proto-badge.is-sftp,
+html[data-theme="light"] .dash-pqc-badge,
+html[data-theme="light"] .module-secret-set-badge,
+html[data-theme="light"] .module-state-active,
+html[data-theme="light"] .share-badge-active,
+html[data-theme="light"] .log-viewer-gz-badge,
+html[data-theme="light"] .hc-source-official,
+html[data-theme="light"] .cert-autoreload-badge-on,
+html[data-theme="light"] .smb-cred-set,
+html[data-theme="light"] .smb-status-ok,
+html[data-theme="light"] .fb-kind-dir,
+html[data-theme="light"] .js-badge-ok,
+html[data-theme="light"] .u-st-133,
+html[data-theme="light"] .u-st-406 {
   background: rgba(22, 163, 74, 0.14);
   border-color: #16a34a;
   color: #166534;
 }
 
+html[data-theme="light"] .js-text-ok,
+html[data-theme="light"] .share-log-ok,
+html[data-theme="light"] .hc-status-ok,
+html[data-theme="light"] .dash-layout-feedback,
+html[data-theme="light"] .u-log-lvl-notice,
+html[data-theme="light"] .u-st-062,
+html[data-theme="light"] .u-st-090,
+html[data-theme="light"] .u-st-290,
+html[data-theme="light"] .u-st-388,
+html[data-theme="light"] .u-st-414,
+html[data-theme="light"] .u-st-423 {
+  color: #166534;
+}
+
+html[data-theme="light"] .dash-tree-status-dot.is-running {
+  color: #16a34a;
+}
+
+/* ステータス・プロトコル・役割バッジ（エラー / 危険） */
 html[data-theme="light"] .health-error,
+html[data-theme="light"] .badge-danger,
 html[data-theme="light"] .badge-pill.badge-danger,
 html[data-theme="light"] .cluster-badge-err,
-html[data-theme="light"] .policy-badge.policy-tone-deny {
+html[data-theme="light"] .policy-badge.policy-tone-deny,
+html[data-theme="light"] .module-state-error,
+html[data-theme="light"] .share-badge-revoked,
+html[data-theme="light"] .hc-source-excluded,
+html[data-theme="light"] .smb-status-err,
+html[data-theme="light"] .js-badge-err,
+html[data-theme="light"] .u-ipblock-auto,
+html[data-theme="light"] .u-st-426 {
   background: rgba(220, 38, 38, 0.12);
   border-color: #dc2626;
   color: #991b1b;
 }
 
+html[data-theme="light"] .js-text-err,
+html[data-theme="light"] .dash-layout-feedback.is-error,
+html[data-theme="light"] .sftp-confirm-msg,
+html[data-theme="light"] .module-secret-clear-label,
+html[data-theme="light"] .share-log-fail,
+html[data-theme="light"] .hc-confirm-msg,
+html[data-theme="light"] .cert-autoreload-error-text,
+html[data-theme="light"] .smb-delete-confirm-msg,
+html[data-theme="light"] .smb-last-error,
+html[data-theme="light"] .u-st-110,
+html[data-theme="light"] .u-st-134,
+html[data-theme="light"] .u-st-175,
+html[data-theme="light"] .u-st-222,
+html[data-theme="light"] .u-st-234,
+html[data-theme="light"] .u-st-236,
+html[data-theme="light"] .u-st-345,
+html[data-theme="light"] .u-st-356,
+html[data-theme="light"] .u-st-415,
+html[data-theme="light"] .u-st-421 {
+  color: #991b1b;
+}
+
+/* ステータス・プロトコル・役割バッジ（警告） */
 html[data-theme="light"] .health-warn,
-html[data-theme="light"] .badge-pill.badge-warning {
+html[data-theme="light"] .badge-warning,
+html[data-theme="light"] .badge-pill.badge-warning,
+html[data-theme="light"] .dash-proto-badge.is-ftp,
+html[data-theme="light"] .module-restart-badge,
+html[data-theme="light"] .share-badge-expired,
+html[data-theme="light"] .hc-source-custom,
+html[data-theme="light"] .cfb-kind-file,
+html[data-theme="light"] .u-ipblock-manual {
   background: rgba(217, 119, 6, 0.14);
   border-color: #d97706;
   color: #92400e;
 }
 
+html[data-theme="light"] .js-text-warn,
+html[data-theme="light"] .module-warn-box,
+html[data-theme="light"] .share-confirm-text,
+html[data-theme="light"] .share-btn-warn,
+html[data-theme="light"] .cert-autoreload-unc-note,
+html[data-theme="light"] .cert-duplicate-title,
+html[data-theme="light"] .cert-duplicate-desc,
+html[data-theme="light"] .u-bk-kind-prerestore,
+html[data-theme="light"] .u-log-lvl-warn,
+html[data-theme="light"] .u-st-104,
+html[data-theme="light"] .u-st-286,
+html[data-theme="light"] .u-st-401,
+html[data-theme="light"] .u-st-413,
+html[data-theme="light"] #server-restart-elapsed {
+  color: #92400e;
+}
+
+/* ステータス・役割バッジ（中立 / ミュート） */
+html[data-theme="light"] .badge-muted,
 html[data-theme="light"] .badge-pill.badge-muted,
-html[data-theme="light"] .cluster-badge-muted {
+html[data-theme="light"] .cluster-badge-muted,
+html[data-theme="light"] .module-cat-badge,
+html[data-theme="light"] .module-state-disabled,
+html[data-theme="light"] .share-badge-exhausted,
+html[data-theme="light"] .log-file-badge-system,
+html[data-theme="light"] .cert-autoreload-badge-off,
+html[data-theme="light"] .smb-cred-none,
+html[data-theme="light"] .smb-status-off,
+html[data-theme="light"] .smb-cred-anon-badge,
+html[data-theme="light"] .fb-kind-drive,
+html[data-theme="light"] .u-vfs-badge-local {
   background: #e2e8f0;
   border-color: #94a3b8;
   color: #334155;
 }
 
-html[data-theme="light"] .cluster-badge-info {
+/* ステータス・プロトコル・情報バッジ（ブルー / シアン / インディゴ / パープル / ティール） */
+html[data-theme="light"] .cluster-badge-info,
+html[data-theme="light"] .dash-proto-badge.is-ftps,
+html[data-theme="light"] .retention-badge-zip,
+html[data-theme="light"] .module-ver-badge,
+html[data-theme="light"] .log-file-badge-access,
+html[data-theme="light"] .smb-cred-profile-badge,
+html[data-theme="light"] .fb-kind-smb,
+html[data-theme="light"] .cfb-filter-badge,
+html[data-theme="light"] .js-badge-current,
+html[data-theme="light"] .u-vfs-badge-s3 {
   background: rgba(2, 132, 199, 0.14);
   border-color: #0284c7;
   color: #075985;
 }
 
-html[data-theme="light"] .cluster-badge-primary {
-  background: rgba(79, 70, 229, 0.14);
+html[data-theme="light"] .cluster-badge-primary,
+html[data-theme="light"] .hc-source-auto,
+html[data-theme="light"] .fb-kind-net,
+html[data-theme="light"] .js-badge-info,
+html[data-theme="light"] .u-st-405 {
+  background: rgba(79, 70, 229, 0.12);
   border-color: #4f46e5;
   color: #3730a3;
 }
 
+html[data-theme="light"] .fb-kind-vdrive,
+html[data-theme="light"] .smb-vdrive-badge,
+html[data-theme="light"] .u-quota-group {
+  background: #f3e8ff;
+  border-color: #9333ea;
+  color: #6b21a8;
+}
+
+html[data-theme="light"] .u-quota-user {
+  background: #ccfbf1;
+  border-color: #0d9488;
+  color: #115e59;
+}
+
+/* フィードバック・バナー・確認ボックス（成功） */
 html[data-theme="light"] .section-feedback-ok,
 html[data-theme="light"] .cluster-banner-ok,
 html[data-theme="light"] .share-banner-ok,
 html[data-theme="light"] .smb-feedback-box,
+html[data-theme="light"] .smb-test-ok,
 html[data-theme="light"] .log-files-feedback-wrap,
+html[data-theme="light"] .log-viewer-feedback,
 html[data-theme="light"] .update-feedback-box,
+html[data-theme="light"] .cert-reload-inline-msg,
+html[data-theme="light"] .stats-feedback-box,
 html[data-theme="light"] .dash-kick-feedback.is-success,
 html[data-theme="light"] .help-docs-feedback.is-success,
+html[data-theme="light"] .js-feedback-ok,
+html[data-theme="light"] .js-test-card-ok,
+html[data-theme="light"] .maint-tone-ok,
 html[data-theme="light"] .u-st-033,
 html[data-theme="light"] .u-st-094,
-html[data-theme="light"] .u-st-096 {
+html[data-theme="light"] .u-st-096,
+html[data-theme="light"] .u-st-112,
+html[data-theme="light"] .u-st-115,
+html[data-theme="light"] .u-st-125,
+html[data-theme="light"] .u-st-141,
+html[data-theme="light"] .u-st-221,
+html[data-theme="light"] .u-st-242,
+html[data-theme="light"] .u-st-316,
+html[data-theme="light"] .u-st-366 {
   background: rgba(22, 163, 74, 0.12);
   border-color: #16a34a;
   color: #166534;
 }
 
+/* フィードバック・バナー・確認ボックス（エラー） */
 html[data-theme="light"] .danger-box,
+html[data-theme="light"] .ac-inline-error,
 html[data-theme="light"] .cluster-error-text,
+html[data-theme="light"] .cluster-inline-confirm,
+html[data-theme="light"] .cert-reload-inline-msg.error,
+html[data-theme="light"] .hc-confirm-box,
+html[data-theme="light"] .smb-test-ng,
 html[data-theme="light"] .dash-kick-feedback.is-error,
 html[data-theme="light"] .help-docs-feedback.is-error,
+html[data-theme="light"] .js-feedback-err,
+html[data-theme="light"] .js-test-card-err,
+html[data-theme="light"] .maint-tone-danger,
 html[data-theme="light"] .u-st-095,
-html[data-theme="light"] .u-st-097 {
+html[data-theme="light"] .u-st-097,
+html[data-theme="light"] .u-st-109,
+html[data-theme="light"] .u-st-124,
+html[data-theme="light"] .u-st-140,
+html[data-theme="light"] .u-st-233,
+html[data-theme="light"] .u-st-246,
+html[data-theme="light"] .u-st-261,
+html[data-theme="light"] .u-st-306,
+html[data-theme="light"] .u-st-331,
+html[data-theme="light"] .u-st-355 {
   background: rgba(220, 38, 38, 0.1);
   border-color: #dc2626;
   color: #991b1b;
 }
 
+/* フィードバック・バナー・確認ボックス（警告） */
 html[data-theme="light"] .global-maintenance-banner,
 html[data-theme="light"] .dash-expiring-alert,
+html[data-theme="light"] .update-suppression-bar,
 html[data-theme="light"] .cluster-banner-warn,
 html[data-theme="light"] .cluster-missing-vfs-box,
 html[data-theme="light"] .cluster-secret-box,
 html[data-theme="light"] .share-banner-warn,
+html[data-theme="light"] .share-inline-confirm,
+html[data-theme="light"] .share-created-warning,
+html[data-theme="light"] .cert-duplicate-confirm,
+html[data-theme="light"] .cert-fallback-confirm,
 html[data-theme="light"] .smb-info-box,
-html[data-theme="light"] .log-viewer-truncated-note {
+html[data-theme="light"] .log-viewer-truncated-note,
+html[data-theme="light"] .maint-tone-warn,
+html[data-theme="light"] .u-st-103,
+html[data-theme="light"] .u-st-127,
+html[data-theme="light"] .u-st-188,
+html[data-theme="light"] .u-st-260,
+html[data-theme="light"] .u-st-278,
+html[data-theme="light"] .u-st-283,
+html[data-theme="light"] .u-st-359 {
   background: rgba(245, 158, 11, 0.15);
   border-color: #d97706;
   color: #92400e;
@@ -380,10 +876,35 @@ html[data-theme="light"] .cluster-scope-note {
   color: #92400e;
 }
 
+/* フィードバック・バナー（情報） */
+html[data-theme="light"] .cluster-missing-vfs-item,
+html[data-theme="light"] .dash-layout-toolbar,
+html[data-theme="light"] .global-update-banner,
+html[data-theme="light"] .update-available-banner,
+html[data-theme="light"] .tls-reload-banner,
+html[data-theme="light"] .smb-guide-box,
+html[data-theme="light"] .bk-res-server-banner,
+html[data-theme="light"] .retention-preview-panel,
+html[data-theme="light"] .u-st-047,
+html[data-theme="light"] .u-st-052,
+html[data-theme="light"] .u-st-256,
+html[data-theme="light"] .u-st-293 {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
 html[data-theme="light"] .module-help-btn {
   background: #ffffff;
   border-color: #94a3b8;
   color: #0369a1;
+}
+
+html[data-theme="light"] .module-help-btn:hover,
+html[data-theme="light"] .module-help-btn.is-active {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0c4a6e;
 }
 
 html[data-theme="light"] .module-help-popover {
@@ -393,23 +914,52 @@ html[data-theme="light"] .module-help-popover {
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
 }
 
-html[data-theme="light"] .u-audit-cat-auth { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
-html[data-theme="light"] .u-audit-cat-settings { background: #f3e8ff; border-color: #9333ea; color: #6b21a8; }
-html[data-theme="light"] .u-audit-cat-user { background: #ccfbf1; border-color: #0d9488; color: #115e59; }
-html[data-theme="light"] .u-audit-cat-vfs { background: #fef3c7; border-color: #d97706; color: #92400e; }
-html[data-theme="light"] .u-audit-cat-other { background: #e2e8f0; border-color: #64748b; color: #334155; }
-html[data-theme="light"] .u-audit-res-ok { background: rgba(22, 163, 74, 0.14); border-color: #16a34a; color: #166534; }
-html[data-theme="light"] .u-audit-res-fail { background: rgba(220, 38, 38, 0.12); border-color: #dc2626; color: #991b1b; }
+/* 監査ログカテゴリ / 結果ピル（CSS および JS 付与クラス両対応） */
+html[data-theme="light"] .u-audit-cat-auth,
+html[data-theme="light"] .audit-pill-auth {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1e40af;
+}
 
-html[data-theme="light"] .cluster-missing-vfs-item,
-html[data-theme="light"] .dash-layout-toolbar,
-html[data-theme="light"] .global-update-banner,
-html[data-theme="light"] .update-available-banner,
-html[data-theme="light"] .tls-reload-banner,
-html[data-theme="light"] .smb-guide-box {
-  background: rgba(2, 132, 199, 0.1);
-  border-color: #0284c7;
-  color: #0c4a6e;
+html[data-theme="light"] .u-audit-cat-settings,
+html[data-theme="light"] .audit-pill-settings {
+  background: #f3e8ff;
+  border-color: #9333ea;
+  color: #6b21a8;
+}
+
+html[data-theme="light"] .u-audit-cat-user,
+html[data-theme="light"] .audit-pill-user {
+  background: #ccfbf1;
+  border-color: #0d9488;
+  color: #115e59;
+}
+
+html[data-theme="light"] .u-audit-cat-vfs,
+html[data-theme="light"] .audit-pill-vfs {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+html[data-theme="light"] .u-audit-cat-other,
+html[data-theme="light"] .audit-pill-other {
+  background: #e2e8f0;
+  border-color: #64748b;
+  color: #334155;
+}
+
+html[data-theme="light"] .u-audit-res-ok {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: #16a34a;
+  color: #166534;
+}
+
+html[data-theme="light"] .u-audit-res-fail {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: #dc2626;
+  color: #991b1b;
 }
 
 html[data-theme="light"] .dash-cluster-warn {
@@ -434,3 +984,7 @@ html[data-theme="light"] .dash-syslog-link-btn {
   color: #0369a1;
 }
 
+html[data-theme="light"] .dash-syslog-link-btn:hover {
+  background: rgba(2, 132, 199, 0.22);
+  color: #0c4a6e;
+}

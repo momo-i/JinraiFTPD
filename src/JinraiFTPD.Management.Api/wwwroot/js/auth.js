@@ -233,7 +233,8 @@ function goSetupStep(step) {
   }
   document.querySelectorAll('.setup-pill').forEach(p => {
     const s = Number(p.dataset.s);
-    p.style.background = s === step ? '#0284c7' : (s < step ? '#0f766e' : '#334155');
+    p.classList.remove('setup-pill-active', 'setup-pill-done', 'setup-pill-pending');
+    p.classList.add(s === step ? 'setup-pill-active' : (s < step ? 'setup-pill-done' : 'setup-pill-pending'));
   });
   if (step === 1 && setupStep1Authenticated) {
     document.getElementById('bs-step1').classList.add('hidden');
@@ -555,7 +556,19 @@ function bufferToBase64Url(buffer) {
 }
 
 /**
- * [resetMfaUiState] MFA 入力セクション（パスキーおよび TOTP 入力欄）を初期状態へ戻します。
+ * [setLoginMfaStepActive] SCR-003 ログイン画面を 1 段階目（ID/PW）と 2 段階目（MFA）の表示状態へ切り替えます。
+ * @param {boolean} isMfaStep - MFA 入力ステップを表示する場合は true
+ * @returns {void} なし
+ */
+function setLoginMfaStepActive(isMfaStep) {
+  const step1Box = document.getElementById('login-step1-box');
+  if (step1Box) {
+    step1Box.classList.toggle('hidden', !!isMfaStep);
+  }
+}
+
+/**
+ * [resetMfaUiState] MFA 入力セクション（パスキーおよび TOTP 入力欄）を初期状態へ戻し、1 段階目のログイン画面を表示します。
  * @returns {void} なし
  */
 function resetMfaUiState() {
@@ -566,6 +579,19 @@ function resetMfaUiState() {
   document.getElementById('mfa-box').classList.add('hidden');
   document.getElementById('mfa-box-ip-note').classList.add('hidden');
   document.getElementById('link-back-passkey').classList.add('hidden');
+  setLoginMfaStepActive(false);
+}
+
+/**
+ * [returnToLoginStep1] MFA 入力ステップを取り消して 1 段階目の ID / パスワード入力画面へ戻ります。
+ * @returns {void} なし
+ */
+function returnToLoginStep1() {
+  resetMfaUiState();
+  showLoginNotice('');
+  const passInput = document.getElementById('login-pass');
+  const userInput = document.getElementById('login-user');
+  setTimeout(() => (passInput?.value ? passInput : userInput)?.focus(), 0);
 }
 
 /**
@@ -573,6 +599,7 @@ function resetMfaUiState() {
  * @returns {void} なし
  */
 function showPasskeyPrimary() {
+  setLoginMfaStepActive(true);
   document.getElementById('mfa-passkey-box').classList.remove('hidden');
   document.getElementById('mfa-box').classList.add('hidden');
   document.getElementById('mfa-box-ip-note').classList.add('hidden');
@@ -586,6 +613,7 @@ function showPasskeyPrimary() {
  * @returns {void} なし
  */
 function showTotpFallback(showBackLink) {
+  setLoginMfaStepActive(true);
   document.getElementById('mfa-passkey-box').classList.add('hidden');
   document.getElementById('mfa-box').classList.remove('hidden');
   const backLink = document.getElementById('link-back-passkey');
@@ -812,9 +840,26 @@ async function doPasskeyMfaLogin() {
  */
 async function doTotp() {
   showLoginNotice('');
-  const r = await api('/api/v1/auth/totp', 'POST', { mfaToken: v('login-mfa-token'), code: v('login-totp') });
+  const mfaToken = v('login-mfa-token');
+  if (!mfaToken) {
+    resetMfaUiState();
+    showLoginNotice('認証セッションが無効または期限切れです。もう一度 ID・パスワードでログインしてください。');
+    return;
+  }
+  const r = await api('/api/v1/auth/totp', 'POST', { mfaToken, code: v('login-totp') });
   if (!r.ok || !r.data) {
-    showLoginNotice(extractApiError(r) || 'MFA 検証に失敗しました。');
+    const errMsg = extractApiError(r) || 'MFA 検証に失敗しました。';
+    const isExpiredToken = r.status === 401 && /expired|期限|invalid mfa|無効な|セッション|先にユーザー/i.test(errMsg);
+    if (isExpiredToken) {
+      resetMfaUiState();
+    } else {
+      const totpInput = document.getElementById('login-totp');
+      if (totpInput) {
+        totpInput.focus();
+        totpInput.select?.();
+      }
+    }
+    showLoginNotice(errMsg);
     return;
   }
   if (r.data.accessToken || r.data.username) {

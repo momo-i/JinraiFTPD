@@ -1,9 +1,9 @@
 // ============================================================================
 // ファイル名 : DashboardTelemetryAndLayoutTests.cs
-// 機能概要   : UT-020〜022 / IT-012 ダッシュボード CPU・メモリ分離、ストレージ重複排除・キャッシュ・SMB タイムアウト、動的レイアウト・バックアップ・API RBAC 検証
+// 機能概要   : UT-020〜024 / IT-012 ダッシュボード CPU・メモリ分離、ストレージ重複排除・Linux mountinfo フィルタ・手動除外・動的レイアウト検証
 // 作成者     : momo-i
 // 作成日     : 2027-01-02
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 
 using System.Diagnostics;
@@ -452,6 +452,131 @@ public sealed class DashboardTelemetryAndLayoutTests
                 try { Directory.Delete(tempDir, recursive: true); } catch { /* ignore temp cleanup */ }
             }
         }
+    }
+
+    /// <summary>
+    /// [UT_023_LinuxMountInfo_ExcludesSingleFileBindAndPseudoMounts_AndDeduplicatesBtrfsSubvolumes]
+    /// Linux <c>/proc/self/mountinfo</c> 解析で、単一ファイル bind mount・疑似/仮想/ネットワーク FS・chroot 配下・同一 major:minor のサブパス bind mount が除外され、
+    /// Btrfs サブボリューム（同一 <c>major:minor</c>）が <c>/</c> 優先で重複排除されることを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_023_LinuxMountInfo_ExcludesSingleFileBindAndPseudoMounts_AndDeduplicatesBtrfsSubvolumes()
+    {
+        const string mountInfo = """
+            22 28 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:14 - proc proc rw
+            23 28 0:22 / /sys rw,nosuid,nodev,noexec,relatime shared:15 - sysfs sysfs rw
+            24 28 0:23 / /run rw,nosuid,nodev shared:16 - tmpfs tmpfs rw
+            25 28 0:24 / /dev/shm rw,nosuid,nodev shared:17 - tmpfs tmpfs rw
+            26 28 0:30 / /mnt/nas rw,relatime shared:18 - cifs //nas/share rw
+            27 28 0:31 / /snap/core/1 ro,nodev,relatime shared:19 - squashfs /dev/loop0 ro
+            28 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
+            29 28 259:2 /etc/resolv.conf /var/spool/postfix/etc/resolv.conf rw,relatime - ext4 /dev/nvme0n1p2 rw
+            30 28 259:2 /srv/data /var/lib/chroot/data rw,relatime - ext4 /dev/nvme0n1p2 rw
+            31 28 259:2 /home/user /var/www/bind-sub rw,relatime - ext4 /dev/nvme0n1p2 rw
+            32 28 0:35 /@ /data rw,relatime shared:20 - btrfs /dev/sda1 rw,subvol=/@
+            33 28 0:35 /@var /data/var rw,relatime shared:21 - btrfs /dev/sda1 rw,subvol=/@var
+            34 28 8:16 / /backup\040disk rw,relatime shared:22 - ext4 /dev/sdb1 rw
+            35 28 259:2 /etc/hosts /mnt/single-file.conf ro,relatime - ext4 /dev/nvme0n1p2 rw
+            """;
+
+        IReadOnlyList<LinuxMountInfoEntry> entries = OsStorageVolumeProbe.ParseLinuxMountInfo(mountInfo);
+        entries.Should().NotBeEmpty();
+
+        var nonDirs = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "/var/spool/postfix/etc/resolv.conf",
+            "/mnt/single-file.conf",
+        };
+
+        IReadOnlyList<RawPhysicalDriveSample> drives = OsStorageVolumeProbe.FilterAndDeduplicateLinuxMounts(
+            entries,
+            isDirectoryPredicate: path => !nonDirs.Contains(path),
+            capacityReader: path => path switch
+            {
+                "/" => new RawPathCapacitySample(true, 100_000, 40_000),
+                "/data" => new RawPathCapacitySample(true, 500_000, 200_000),
+                "/backup disk" => new RawPathCapacitySample(true, 800_000, 600_000),
+                _ => new RawPathCapacitySample(true, 100_000, 40_000),
+            });
+
+        drives.Select(d => d.DriveKey).Should().Equal("/", "/backup disk", "/data");
+        RawPhysicalDriveSample btrfs = drives.Single(d => d.DriveKey == "/data");
+        btrfs.Label.Should().Be("/data (/data, /data/var)");
+        btrfs.FileSystem.Should().Be("btrfs");
+
+        drives.Select(d => d.DriveKey).Should().NotContain(p => p.Contains("resolv.conf", StringComparison.Ordinal));
+        drives.Select(d => d.DriveKey).Should().NotContain(p => p.Contains("single-file.conf", StringComparison.Ordinal));
+        drives.Select(d => d.DriveKey).Should().NotContain(p => p.Contains("chroot", StringComparison.Ordinal));
+        drives.Select(d => d.DriveKey).Should().NotContain("/var/www/bind-sub");
+        drives.Select(d => d.DriveKey).Should().NotContain("/mnt/nas");
+        drives.Select(d => d.DriveKey).Should().NotContain("/snap/core/1");
+    }
+
+    /// <summary>
+    /// [UT_024_DashboardLayout_IgnoredStorageMounts_PersistsRestoresHandlesCorruptAndResets]
+    /// <c>dashboard.layout.json</c> の <c>ignoredStorageMounts</c> が保存・復元・null 時保持・不正型フォールバック・重複排除・リセットを正しく処理することを検証します。
+    /// </summary>
+    [Fact]
+    public async Task UT_024_DashboardLayout_IgnoredStorageMounts_PersistsRestoresHandlesCorruptAndResets()
+    {
+        await using SqliteConnection conn = new("DataSource=:memory:");
+        await conn.OpenAsync();
+        DbContextOptions<JinraiFtpdDbContext> dbOpts = new DbContextOptionsBuilder<JinraiFtpdDbContext>()
+            .UseSqlite(conn).Options;
+        await using var db = new JinraiFtpdDbContext(dbOpts);
+        await db.Database.EnsureCreatedAsync();
+
+        var layoutSvc = new DashboardLayoutService();
+
+        // 既定は空配列
+        DashboardLayoutDto initial = await layoutSvc.GetLayoutAsync(db);
+        initial.IgnoredStorageMounts.Should().NotBeNull();
+        initial.IgnoredStorageMounts.Should().BeEmpty();
+
+        // 正規化（トリム・空文字除外・重複排除）して保存
+        DashboardLayoutDto saved = await layoutSvc.SaveLayoutAsync(db, new DashboardLayoutUpdateRequest(
+            SchemaVersion: 1,
+            Widgets: [new DashboardLayoutWidgetDto("system-log", false, 0)],
+            IgnoredStorageMounts: [" /mnt/tmp ", "", "   ", "/mnt/tmp", "/var/lib/snap"]));
+        saved.IgnoredStorageMounts.Should().Equal("/mnt/tmp", "/var/lib/snap");
+
+        // IgnoredStorageMounts を null（省略）で保存した場合は既存一覧が保持されること
+        DashboardLayoutDto kept = await layoutSvc.SaveLayoutAsync(db, new DashboardLayoutUpdateRequest(
+            SchemaVersion: 1,
+            Widgets: [new DashboardLayoutWidgetDto("system-log", true, 0)],
+            IgnoredStorageMounts: null));
+        kept.IgnoredStorageMounts.Should().Equal("/mnt/tmp", "/var/lib/snap");
+        kept.Widgets.Single(w => w.Id == "system-log").Visible.Should().BeTrue();
+
+        // JSON 内の ignoredStorageMounts が不正型でもウィジェット設定を失わず空配列へフォールバックすること
+        const string corruptIgnoredJson = """
+            {
+              "schemaVersion": 1,
+              "widgets": [ { "id": "storage-capacity", "visible": false, "order": 0 } ],
+              "ignoredStorageMounts": "not-an-array"
+            }
+            """;
+        DashboardLayoutDto recovered = DashboardLayoutService.NormalizeFromJson(corruptIgnoredJson, out bool fellBack);
+        fellBack.Should().BeFalse();
+        recovered.Widgets[0].Id.Should().Be("storage-capacity");
+        recovered.Widgets[0].Visible.Should().BeFalse();
+        recovered.IgnoredStorageMounts.Should().BeEmpty();
+
+        // 明示的な空配列で全解除できること
+        DashboardLayoutDto cleared = await layoutSvc.SaveLayoutAsync(db, new DashboardLayoutUpdateRequest(
+            SchemaVersion: 1,
+            Widgets: [new DashboardLayoutWidgetDto("system-log", true, 0)],
+            IgnoredStorageMounts: []));
+        cleared.IgnoredStorageMounts.Should().BeEmpty();
+
+        // リセットで空配列になること
+        await layoutSvc.SaveLayoutAsync(db, new DashboardLayoutUpdateRequest(
+            SchemaVersion: 1,
+            Widgets: [],
+            IgnoredStorageMounts: ["/mnt/extra"]));
+        DashboardLayoutDto reset = await layoutSvc.ResetLayoutAsync(db);
+        reset.IgnoredStorageMounts.Should().BeEmpty();
+        reset.Widgets.Select(w => w.Id).Should().Equal(DashboardLayoutService.DefaultWidgetIds);
     }
 
     private sealed class FakeAuditLogService : IAuditLogService

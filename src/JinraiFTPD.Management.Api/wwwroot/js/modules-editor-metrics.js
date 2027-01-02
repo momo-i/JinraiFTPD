@@ -33,17 +33,10 @@ const METRICS_FIELD_HELP = {
  */
 function createMetricsSectionBox(panel, titleText) {
   const box = document.createElement('div');
-  box.style.marginTop = '12px';
-  box.style.padding = '10px';
-  box.style.borderRadius = '6px';
-  box.style.border = '1px solid #334155';
-  box.style.background = 'rgba(15,23,42,0.55)';
+  box.className = 'module-sub-box';
 
   const heading = document.createElement('div');
-  heading.style.fontSize = '13px';
-  heading.style.fontWeight = '700';
-  heading.style.color = '#7dd3fc';
-  heading.style.marginBottom = '8px';
+  heading.className = 'module-sub-heading';
   heading.textContent = titleText;
   box.appendChild(heading);
 

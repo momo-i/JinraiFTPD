@@ -223,7 +223,8 @@ function renderAutoBackupLastRun() {
   }
   if (barEl) {
     barEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-    barEl.style.background = pct >= 80 ? '#ef4444' : (pct >= 65 ? '#f59e0b' : '#10b981');
+    barEl.classList.remove('bk-bar-ok', 'bk-bar-warn', 'bk-bar-danger');
+    barEl.classList.add(pct >= 80 ? 'bk-bar-danger' : (pct >= 65 ? 'bk-bar-warn' : 'bk-bar-ok'));
   }
   if (warnEl) {
     if (d.driveCapacityWarning) {

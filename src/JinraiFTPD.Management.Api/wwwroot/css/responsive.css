@@ -760,5 +760,10 @@
   .maint-summary-grid {
     grid-template-columns: 1fr !important;
   }
+
+  .mfa-code-input {
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 

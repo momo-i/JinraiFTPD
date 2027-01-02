@@ -32,24 +32,19 @@ function updateGlobalMaintenanceBanner(isMaintenance, reason, isShuttingDown, is
     return;
   }
 
+  banner.classList.remove('maint-tone-warn', 'maint-tone-danger', 'maint-tone-ok');
   if (isRestarting) {
-    banner.style.borderColor = '#f59e0b';
-    banner.style.background = 'rgba(120,53,15,0.55)';
-    banner.style.color = '#fde68a';
+    banner.classList.add('maint-tone-warn');
     textEl.textContent = reason
       ? `サーバー再起動処理中: 進行中の FTP 転送完了後に再起動します(理由: ${reason})`
       : 'サーバー再起動処理中: 進行中の FTP 転送完了後に構成を再読み込みして再起動します。';
   } else if (isShuttingDown) {
-    banner.style.borderColor = '#ef4444';
-    banner.style.background = 'rgba(127,29,29,0.55)';
-    banner.style.color = '#fecaca';
+    banner.classList.add('maint-tone-danger');
     textEl.textContent = reason
       ? `サーバー停止処理中: 進行中の FTP 転送完了後に終了します(理由: ${reason})`
       : 'サーバー停止処理中: 進行中の FTP 転送完了後にサーバーを終了します。';
   } else {
-    banner.style.borderColor = '#f59e0b';
-    banner.style.background = 'rgba(120,53,15,0.45)';
-    banner.style.color = '#fde68a';
+    banner.classList.add('maint-tone-warn');
     textEl.textContent = reason
       ? `メンテナンスモード稼働中: 新規 FTP 接続を停止しています(理由: ${reason})`
       : 'メンテナンスモード稼働中: 新規 FTP 接続を停止しています。';
@@ -123,47 +118,41 @@ function renderMaintenanceStatus() {
   const lifecycleBusy = !!d.isShuttingDown || !!d.isRestarting || isServerRestartPolling;
 
   if (badge) {
+    badge.classList.remove('maint-tone-warn', 'maint-tone-danger', 'maint-tone-ok');
     if (d.isRestarting) {
       badge.textContent = '再起動処理中';
-      badge.style.borderColor = '#f59e0b';
-      badge.style.color = '#fde68a';
-      badge.style.background = 'rgba(120,53,15,0.55)';
+      badge.classList.add('maint-tone-warn');
     } else if (d.isShuttingDown) {
       badge.textContent = '停止処理中';
-      badge.style.borderColor = '#ef4444';
-      badge.style.color = '#fecaca';
-      badge.style.background = 'rgba(127,29,29,0.45)';
+      badge.classList.add('maint-tone-danger');
     } else if (d.isMaintenanceMode) {
       badge.textContent = 'メンテナンス中';
-      badge.style.borderColor = '#f59e0b';
-      badge.style.color = '#fde68a';
-      badge.style.background = 'rgba(120,53,15,0.45)';
+      badge.classList.add('maint-tone-warn');
     } else {
       badge.textContent = '通常稼働';
-      badge.style.borderColor = '#10b981';
-      badge.style.color = '#86efac';
-      badge.style.background = 'rgba(6,78,59,0.35)';
+      badge.classList.add('maint-tone-ok');
     }
   }
 
   if (sessEl) sessEl.textContent = String(d.activeSessionCount ?? 0);
   if (txEl) txEl.textContent = String(d.activeTransferCount ?? 0);
   if (safeEl) {
+    safeEl.classList.remove('js-text-warn', 'js-text-err', 'js-text-ok', 'js-text-muted');
     if (d.isRestarting) {
       safeEl.textContent = 'サーバー再起動処理中';
-      safeEl.style.color = '#fde68a';
+      safeEl.classList.add('js-text-warn');
     } else if (d.isShuttingDown) {
       safeEl.textContent = 'サーバー停止処理中';
-      safeEl.style.color = '#fecaca';
+      safeEl.classList.add('js-text-err');
     } else if (d.canShutdownSafely) {
       safeEl.textContent = '安全に停止可能';
-      safeEl.style.color = '#86efac';
+      safeEl.classList.add('js-text-ok');
     } else if ((d.activeTransferCount ?? 0) > 0) {
       safeEl.textContent = '転送完了待ち';
-      safeEl.style.color = '#fde68a';
+      safeEl.classList.add('js-text-warn');
     } else {
       safeEl.textContent = '通常稼働中';
-      safeEl.style.color = '#cbd5e1';
+      safeEl.classList.add('js-text-muted');
     }
   }
   if (enteredEl) {
@@ -632,10 +621,8 @@ async function loadSystemInfo() {
     const msgEl = document.getElementById('sysinfo-copy-msg');
     if (msgEl) {
       msgEl.textContent = extractApiError(r) || 'システム情報の取得に失敗しました。';
-      msgEl.style.borderColor = '#ef4444';
-      msgEl.style.background = 'rgba(127,29,29,0.28)';
-      msgEl.style.color = '#fecaca';
-      msgEl.classList.remove('hidden');
+      msgEl.classList.remove('hidden', 'js-feedback-ok');
+      msgEl.classList.add('js-feedback-err');
     }
     return;
   }
@@ -724,9 +711,7 @@ async function copySystemEnvironmentInfo() {
     msgEl.textContent = ok
       ? '環境情報をクリップボードへコピーしました。'
       : 'クリップボードへのコピーに失敗しました。ブラウザ権限をご確認ください。';
-    msgEl.style.borderColor = ok ? '#22c55e' : '#ef4444';
-    msgEl.style.background = ok ? 'rgba(6,78,59,0.28)' : 'rgba(127,29,29,0.28)';
-    msgEl.style.color = ok ? '#86efac' : '#fecaca';
-    msgEl.classList.remove('hidden');
+    msgEl.classList.remove('hidden', 'js-feedback-ok', 'js-feedback-err');
+    msgEl.classList.add(ok ? 'js-feedback-ok' : 'js-feedback-err');
   }
 }

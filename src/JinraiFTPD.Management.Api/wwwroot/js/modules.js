@@ -307,12 +307,9 @@ function renderModulesList(modules) {
   emptyEl?.classList.add('hidden');
   for (const mod of list) {
     const card = document.createElement('div');
-    card.className = 'card module-card';
+    card.className = 'card module-card module-card-surface';
     card.dataset.moduleId = String(mod?.id || '').toLowerCase();
     card.tabIndex = -1;
-    card.style.marginBottom = '0';
-    card.style.background = '#0f172a';
-    card.style.border = '1px solid #334155';
 
     const header = document.createElement('div');
     header.className = 'module-card-header';
@@ -335,24 +332,12 @@ function renderModulesList(modules) {
     titleWrap.appendChild(titleEl);
 
     const verBadge = document.createElement('span');
-    verBadge.style.padding = '2px 8px';
-    verBadge.style.borderRadius = '999px';
-    verBadge.style.fontSize = '11px';
-    verBadge.style.fontWeight = '600';
-    verBadge.style.background = 'rgba(2,132,199,0.22)';
-    verBadge.style.border = '1px solid #38bdf8';
-    verBadge.style.color = '#bae6fd';
+    verBadge.className = 'module-ver-badge';
     verBadge.textContent = `v${String(mod?.version || '-')}`;
     titleWrap.appendChild(verBadge);
 
     const catBadge = document.createElement('span');
-    catBadge.style.padding = '2px 8px';
-    catBadge.style.borderRadius = '999px';
-    catBadge.style.fontSize = '11px';
-    catBadge.style.fontWeight = '600';
-    catBadge.style.background = 'rgba(51,65,85,0.65)';
-    catBadge.style.border = '1px solid #475569';
-    catBadge.style.color = '#e2e8f0';
+    catBadge.className = 'module-cat-badge';
     catBadge.textContent = String(mod?.category || 'General');
     titleWrap.appendChild(catBadge);
 
@@ -371,26 +356,14 @@ function renderModulesList(modules) {
     const isRuntimeEnabled = String(mod?.state || '').toLowerCase() === 'enabled';
     if (mod?.restartRequired === true || configuredEnabled !== isRuntimeEnabled) {
       const restartBadge = document.createElement('span');
-      restartBadge.style.padding = '3px 10px';
-      restartBadge.style.borderRadius = '999px';
-      restartBadge.style.fontSize = '11px';
-      restartBadge.style.fontWeight = '700';
-      restartBadge.style.background = 'rgba(120,53,15,0.65)';
-      restartBadge.style.border = '1px solid #f59e0b';
-      restartBadge.style.color = '#fde68a';
+      restartBadge.className = 'module-restart-badge';
       restartBadge.textContent = `再起動待ち (次回起動時: ${configuredEnabled ? '有効' : '無効'})`;
       badgeGroup.appendChild(restartBadge);
     }
 
     const stateStyle = formatModuleStateBadge(mod?.state);
     const stateBadge = document.createElement('span');
-    stateBadge.style.padding = '3px 10px';
-    stateBadge.style.borderRadius = '999px';
-    stateBadge.style.fontSize = '12px';
-    stateBadge.style.fontWeight = '700';
-    stateBadge.style.background = stateStyle.bg;
-    stateBadge.style.border = `1px solid ${stateStyle.border}`;
-    stateBadge.style.color = stateStyle.color;
+    stateBadge.className = `module-state-badge ${stateStyle.cls}`;
     stateBadge.textContent = stateStyle.label;
     badgeGroup.appendChild(stateBadge);
 
@@ -410,9 +383,7 @@ function renderModulesList(modules) {
 
     if (mod?.description) {
       const descEl = document.createElement('div');
-      descEl.style.marginTop = '6px';
-      descEl.style.fontSize = '13px';
-      descEl.style.color = '#e2e8f0';
+      descEl.className = 'module-desc-text';
       descEl.textContent = String(mod.description);
       card.appendChild(descEl);
     }
@@ -696,10 +667,8 @@ async function runModuleHealthCheck({ setTesting, endpoint, method = 'GET', body
 
   const showHealthResult = (isSuccess, text) => {
     if (!resultEl) return;
-    resultEl.classList.remove('hidden');
-    resultEl.style.border = isSuccess ? '1px solid #22c55e' : '1px solid #ef4444';
-    resultEl.style.background = isSuccess ? 'rgba(6,78,59,0.28)' : 'rgba(127,29,29,0.32)';
-    resultEl.style.color = isSuccess ? '#86efac' : '#fecaca';
+    resultEl.classList.remove('hidden', 'js-feedback-ok', 'js-feedback-err');
+    resultEl.classList.add(isSuccess ? 'js-feedback-ok' : 'js-feedback-err');
     resultEl.textContent = text;
   };
 

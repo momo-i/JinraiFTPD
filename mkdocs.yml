@@ -55,16 +55,16 @@ nav:
   - はじめに: getting-started.md
   - 画面別ガイド:
       - ダッシュボード・監視: screens/dashboard.md
-      - 統計情報: screens/statistics.md
       - ユーザー・グループ管理: screens/users-and-groups.md
-      - 共有リンク管理: screens/share-links.md
       - 仮想フォルダ (VFS)・マウント: screens/vfs-and-mounts.md
       - ストレージ・保持ポリシー: screens/storage-and-retention.md
       - サーバー設定・通知: screens/server-settings.md
       - TLS 証明書・ACME: screens/tls-certificates.md
       - 管理者・セキュリティ: screens/admin-and-security.md
       - モジュール管理: screens/modules.md
+      - 共有リンク管理: screens/share-links.md
       - クラスタ・同期: screens/cluster-sync.md
+      - 統計情報: screens/statistics.md
       - ヘルプ・アップデート: screens/help-and-updates.md
   - SFTP 接続ガイド: sftp.md
   - アクセス制御高度化: access-control.md

@@ -770,7 +770,8 @@ function confirmFolderBrowser() {
       } else {
         const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
         if (fbEl) {
-          fbEl.style.color = '#86efac';
+          fbEl.classList.remove('js-text-warn', 'js-text-err');
+          fbEl.classList.add('js-text-ok');
           fbEl.textContent = `フォルダパスを設定しました: ${selected}`;
         }
       }
@@ -792,11 +793,12 @@ function confirmFolderBrowser() {
     } else {
       const fbEl = document.getElementById(folderBrowserState.feedbackElementId);
       if (fbEl) {
+        fbEl.classList.remove('js-text-ok', 'js-text-warn', 'js-text-err');
         if (res.isDuplicate) {
-          fbEl.style.color = '#fde68a';
+          fbEl.classList.add('js-text-warn');
           fbEl.textContent = 'すでに追加済みのパスです。';
         } else if (res.added) {
-          fbEl.style.color = '#86efac';
+          fbEl.classList.add('js-text-ok');
           fbEl.textContent = `物理パスを追加しました: ${selected}`;
         }
       }

@@ -391,12 +391,12 @@ function createCheckRowWithHelp(labelText, helpText, checked, toneConfig) {
 function formatModuleStateBadge(state) {
   const normalized = String(state || '').toLowerCase();
   if (normalized === 'enabled') {
-    return { label: '有効 (Enabled)', bg: 'rgba(6,78,59,0.55)', border: '#22c55e', color: '#86efac' };
+    return { label: '有効 (Enabled)', cls: 'module-state-active' };
   }
   if (normalized === 'error') {
-    return { label: '異常 (Error)', bg: 'rgba(127,29,29,0.55)', border: '#ef4444', color: '#fecaca' };
+    return { label: '異常 (Error)', cls: 'module-state-error' };
   }
-  return { label: '無効 (Disabled)', bg: 'rgba(30,41,59,0.85)', border: '#64748b', color: '#cbd5e1' };
+  return { label: '無効 (Disabled)', cls: 'module-state-disabled' };
 }
 
 /**

@@ -135,9 +135,7 @@ function showEmptyAcmeProgressPanel(certId) {
   const matched = (cachedCertOverview?.items || []).find(c => String(c.id).toLowerCase() === String(certId || '').toLowerCase());
   const badge = document.getElementById('acme-prog-badge');
   if (badge) {
-    badge.className = 'health-badge';
-    badge.style.border = '1px solid #475569';
-    badge.style.color = '#cbd5e1';
+    badge.className = 'health-badge acme-prog-badge-muted';
     badge.textContent = '進捗ログなし';
   }
 
@@ -158,7 +156,8 @@ function showEmptyAcmeProgressPanel(certId) {
   const fill = document.getElementById('acme-prog-bar-fill');
   if (fill) {
     fill.style.width = '0%';
-    fill.style.background = '#475569';
+    fill.classList.remove('acme-prog-fill-ok', 'acme-prog-fill-fail', 'acme-prog-fill-run');
+    fill.classList.add('acme-prog-fill-idle');
   }
   const logsPre = document.getElementById('acme-prog-logs-pre');
   if (logsPre) logsPre.textContent = '';
@@ -196,8 +195,6 @@ function renderAcmeProgressPanel(prog, options = {}) {
 
   const badge = document.getElementById('acme-prog-badge');
   if (badge) {
-    badge.style.border = '';
-    badge.style.color = '';
     badge.className = 'health-badge ' + (
       status === 'Succeeded' ? 'health-ok' : (status === 'Failed' ? 'health-error' : 'health-warn')
     );
@@ -262,7 +259,8 @@ function renderAcmeProgressPanel(prog, options = {}) {
       ? 100
       : Math.min(100, Math.max(isRunning ? 5 : 0, Math.round((elapsedSec / timeoutSec) * 100)));
     fill.style.width = `${pct}%`;
-    fill.style.background = status === 'Succeeded' ? '#22c55e' : (status === 'Failed' ? '#ef4444' : '#38bdf8');
+    fill.classList.remove('acme-prog-fill-idle', 'acme-prog-fill-ok', 'acme-prog-fill-fail', 'acme-prog-fill-run');
+    fill.classList.add(status === 'Succeeded' ? 'acme-prog-fill-ok' : (status === 'Failed' ? 'acme-prog-fill-fail' : 'acme-prog-fill-run'));
   }
 
   const errBox = document.getElementById('acme-prog-error-box');

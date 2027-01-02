@@ -450,7 +450,8 @@ async function copyGeneratedHookFile(index) {
   await copyTextWithFeedback(f.content);
   const msgEl = document.getElementById('acme-hb-apply-msg');
   if (msgEl) {
-    msgEl.style.color = '#86efac';
+    msgEl.classList.remove('js-text-warn', 'js-text-err');
+    msgEl.classList.add('js-text-ok');
     msgEl.textContent = `${f.fileName} の内容をクリップボードへコピーしました。`;
   }
 }
@@ -476,7 +477,8 @@ function downloadGeneratedHookFile(index) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   const msgEl = document.getElementById('acme-hb-apply-msg');
   if (msgEl) {
-    msgEl.style.color = '#86efac';
+    msgEl.classList.remove('js-text-warn', 'js-text-err');
+    msgEl.classList.add('js-text-ok');
     msgEl.textContent = `${f.fileName} をダウンロードしました。`;
   }
 }
@@ -505,7 +507,8 @@ function applyHookDeployPaths() {
 
   const msgEl = document.getElementById('acme-hb-apply-msg');
   if (msgEl) {
-    msgEl.style.color = '#86efac';
+    msgEl.classList.remove('js-text-warn', 'js-text-err');
+    msgEl.classList.add('js-text-ok');
     msgEl.textContent = `フック設定へ自動セットしました (${ct}): create=${createPath} / cleanup=${cleanupPath}`;
   }
   showCertFeedback(`外部フック設定へ配置パスを反映しました (${ct})`, false);

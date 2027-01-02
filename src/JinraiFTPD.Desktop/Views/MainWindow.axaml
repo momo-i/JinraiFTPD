@@ -487,9 +487,11 @@
               <Border Grid.Column="2" Height="1" Background="#334155" VerticalAlignment="Center" />
             </Grid>
           </StackPanel>
-          <TextBox x:Name="LoginUsernameBox" Watermark="ユーザー名" Text="{Binding LoginUsername}" KeyDown="OnLoginInputKeyDown" />
-          <TextBox x:Name="LoginPasswordBox" Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" KeyDown="OnLoginInputKeyDown" />
-          <Button Content="ログイン" Command="{Binding LoginCommand}" />
+          <StackPanel Spacing="8" IsVisible="{Binding IsLoginStep1Visible}">
+            <TextBox x:Name="LoginUsernameBox" Watermark="ユーザー名" Text="{Binding LoginUsername}" KeyDown="OnLoginInputKeyDown" />
+            <TextBox x:Name="LoginPasswordBox" Watermark="パスワード" PasswordChar="*" Text="{Binding LoginPassword}" KeyDown="OnLoginInputKeyDown" />
+            <Button Content="ログイン" Command="{Binding LoginCommand}" />
+          </StackPanel>
           <StackPanel Spacing="8" IsVisible="{Binding IsMfaRequired}">
             <Border BorderBrush="#38BDF8" BorderThickness="1" Background="#0F172A" CornerRadius="6" Padding="10" IsVisible="{Binding HasPasskeys}">
               <StackPanel Spacing="6">
@@ -501,9 +503,12 @@
                 </StackPanel>
               </StackPanel>
             </Border>
-            <TextBlock Text="または TOTP アプリの 6 桁コード / リカバリーコードで認証:" Foreground="#94A3B8" />
-            <TextBox x:Name="LoginTotpBox" Watermark="6桁 TOTP / リカバリーコード" Text="{Binding LoginTotpCode}" KeyDown="OnTotpInputKeyDown" />
-            <Button Content="MFA 検証(TOTP / リカバリー)" Command="{Binding VerifyTotpCommand}" />
+            <TextBlock Text="二要素認証コード" FontWeight="SemiBold" Foreground="#E2E8F0" />
+            <TextBox x:Name="LoginTotpBox" MinWidth="300" MaxWidth="360" HorizontalAlignment="Left" Watermark="6桁 TOTP または リカバリーコード" Text="{Binding LoginTotpCode}" KeyDown="OnTotpInputKeyDown" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="ログイン" Command="{Binding VerifyTotpCommand}" />
+              <Button Content="戻る" Command="{Binding ReturnToLoginStep1Command}" />
+            </StackPanel>
           </StackPanel>
         </StackPanel>
 

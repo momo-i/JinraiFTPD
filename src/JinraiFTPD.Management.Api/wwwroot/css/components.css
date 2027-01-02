@@ -264,3 +264,48 @@ select.policy-select option,
 .ac-row-actions button { margin: 0; }
 .wiz-field-hint { margin: 2px 0 6px 0; font-size: 12px; }
 
+/* JS 動的付与用セマンティッククラス（テーマ切替追従・ハードコード色廃止） */
+.js-feedback-ok { border: 1px solid #22c55e; background: rgba(6,78,59,0.28); color: #86efac; }
+.js-feedback-err { border: 1px solid #ef4444; background: rgba(127,29,29,0.28); color: #fecaca; }
+.js-test-card-ok { border-color: #22c55e; background: rgba(6,78,59,0.25); }
+.js-test-card-err { border-color: #ef4444; background: rgba(127,29,29,0.28); }
+.js-text-ok { color: #86efac; }
+.js-text-warn { color: #fde68a; }
+.js-text-err { color: #fecaca; }
+.js-text-muted { color: #cbd5e1; }
+.js-badge-info { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 12px; background: #1e3a8a; border: 1px solid #3b82f6; color: #bfdbfe; }
+.js-badge-ok { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 12px; background: #064e3b; border: 1px solid #10b981; color: #a7f3d0; }
+.js-badge-err { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 12px; background: #7f1d1d; border: 1px solid #ef4444; color: #fecaca; }
+.js-badge-current { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; background: #1e293b; border: 1px solid #38bdf8; color: #7dd3fc; }
+.setup-pill-active { background: #0284c7; color: #ffffff; }
+.setup-pill-done { background: #0f766e; color: #ffffff; }
+.setup-pill-pending { background: #334155; color: #f8fafc; }
+.acme-prog-badge-muted { border: 1px solid #475569; color: #cbd5e1; }
+.acme-prog-fill-idle { background: #475569; }
+.acme-prog-fill-ok { background: #22c55e; }
+.acme-prog-fill-fail { background: #ef4444; }
+.acme-prog-fill-run { background: #38bdf8; }
+.bk-bar-ok { background: #10b981; }
+.bk-bar-warn { background: #f59e0b; }
+.bk-bar-danger { background: #ef4444; }
+.maint-tone-warn { border-color: #f59e0b; background: rgba(120,53,15,0.45); color: #fde68a; }
+.maint-tone-danger { border-color: #ef4444; background: rgba(127,29,29,0.5); color: #fecaca; }
+.maint-tone-ok { border-color: #10b981; background: rgba(6,78,59,0.35); color: #86efac; }
+.module-card-surface { margin-bottom: 0; background: #0f172a; border: 1px solid #334155; }
+.module-sub-box { margin-top: 12px; padding: 10px; border-radius: 6px; border: 1px solid #334155; background: rgba(15,23,42,0.55); }
+.module-sub-heading { font-size: 13px; font-weight: 700; color: #7dd3fc; margin-bottom: 8px; }
+.module-ver-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(2,132,199,0.22); border: 1px solid #38bdf8; color: #bae6fd; }
+.module-cat-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(51,65,85,0.65); border: 1px solid #475569; color: #e2e8f0; }
+.module-restart-badge { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(120,53,15,0.65); border: 1px solid #f59e0b; color: #fde68a; }
+.module-desc-text { margin-top: 6px; font-size: 13px; color: #e2e8f0; }
+.module-state-badge { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid transparent; }
+.module-state-active { background: rgba(6,78,59,0.55); border-color: #22c55e; color: #86efac; }
+.module-state-error { background: rgba(127,29,29,0.55); border-color: #ef4444; color: #fecaca; }
+.module-state-disabled { background: rgba(30,41,59,0.85); border-color: #64748b; color: #cbd5e1; }
+.audit-pill-auth { background: #1e3a8a; border: 1px solid #3b82f6; color: #bfdbfe; }
+.audit-pill-settings { background: #3b0764; border: 1px solid #a855f7; color: #e9d5ff; }
+.audit-pill-user { background: #0f766e; border: 1px solid #14b8a6; color: #ccfbf1; }
+.audit-pill-vfs { background: #78350f; border: 1px solid #f59e0b; color: #fef3c7; }
+.audit-pill-other { background: #1e293b; border: 1px solid #475569; color: #cbd5e1; }
+.audit-cat-pill { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+

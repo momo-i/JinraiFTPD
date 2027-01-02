@@ -464,10 +464,8 @@ function showZeroSslEabFeedback(message, isError) {
     el.textContent = '';
     return;
   }
-  el.classList.remove('hidden');
-  el.style.border = isError ? '1px solid #ef4444' : '1px solid #22c55e';
-  el.style.background = isError ? 'rgba(127,29,29,0.28)' : 'rgba(6,78,59,0.28)';
-  el.style.color = isError ? '#fecaca' : '#86efac';
+  el.classList.remove('hidden', 'js-feedback-ok', 'js-feedback-err');
+  el.classList.add(isError ? 'js-feedback-err' : 'js-feedback-ok');
   el.textContent = message;
 }
 

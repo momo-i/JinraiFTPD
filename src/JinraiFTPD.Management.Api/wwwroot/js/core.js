@@ -212,6 +212,7 @@ async function handleServerReconnected(healthData) {
     }
   } else {
     updateSidebar();
+    if (typeof resetMfaUiState === 'function') resetMfaUiState();
     showScreen('SCR-003');
     showLoginNotice('サーバーへ再接続しました。ログインしてください。');
     void refreshBootstrapPasskeyFlag();

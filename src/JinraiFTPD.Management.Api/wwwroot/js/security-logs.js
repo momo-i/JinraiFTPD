@@ -83,23 +83,16 @@ function resolveAuditActorDisplay(item) {
  * @returns {HTMLSpanElement} バッジ要素
  */
 function createAuditCategoryBadgeElement(category) {
-  const palette = {
-    AUTH: { bg: '#1e3a8a', border: '#3b82f6', color: '#bfdbfe' },
-    SETTINGS: { bg: '#3b0764', border: '#a855f7', color: '#e9d5ff' },
-    USER: { bg: '#0f766e', border: '#14b8a6', color: '#ccfbf1' },
-    VFS: { bg: '#78350f', border: '#f59e0b', color: '#fef3c7' },
-    OTHER: { bg: '#1e293b', border: '#475569', color: '#cbd5e1' }
+  const clsMap = {
+    AUTH: 'audit-pill-auth',
+    SETTINGS: 'audit-pill-settings',
+    USER: 'audit-pill-user',
+    VFS: 'audit-pill-vfs',
+    OTHER: 'audit-pill-other'
   };
-  const st = palette[category] || palette.OTHER;
+  const cls = clsMap[category] || clsMap.OTHER;
   const span = document.createElement('span');
-  span.style.display = 'inline-block';
-  span.style.padding = '2px 6px';
-  span.style.borderRadius = '4px';
-  span.style.fontSize = '11px';
-  span.style.fontWeight = '600';
-  span.style.background = st.bg;
-  span.style.border = `1px solid ${st.border}`;
-  span.style.color = st.color;
+  span.className = `audit-cat-pill ${cls}`;
   span.textContent = String(category || 'OTHER');
   return span;
 }
@@ -756,10 +749,11 @@ async function verifyAudit() {
   if (!card || !statusEl || !metaEl || !detailEl) return;
 
   if (!r.ok || !r.data) {
-    card.style.borderColor = '#ef4444';
-    card.style.background = 'rgba(127,29,29,0.25)';
+    card.classList.remove('js-test-card-ok');
+    card.classList.add('js-test-card-err');
     statusEl.textContent = '⚠ 整合性検証の実行に失敗しました。';
-    statusEl.style.color = '#fecaca';
+    statusEl.classList.remove('js-text-ok');
+    statusEl.classList.add('js-text-err');
     metaEl.textContent = '';
     detailEl.textContent = extractApiError(r);
     return;
@@ -770,18 +764,20 @@ async function verifyAudit() {
   metaEl.textContent = `検証時刻: ${verifiedStr} / 検証件数: ${d.checkedCount ?? 0} 件`;
 
   if (d.isValid) {
-    card.style.borderColor = '#22c55e';
-    card.style.background = 'rgba(6,78,59,0.28)';
+    card.classList.remove('js-test-card-err');
+    card.classList.add('js-test-card-ok');
     statusEl.textContent = `✓ ハッシュチェーン整合性: 正常(全 ${d.checkedCount ?? 0} 件の改ざんなし)`;
-    statusEl.style.color = '#86efac';
+    statusEl.classList.remove('js-text-err');
+    statusEl.classList.add('js-text-ok');
     detailEl.innerHTML = d.checkedCount > 0
       ? `先頭ハッシュ: <code>${esc(d.firstEntryHash || '-')}</code><br />末尾ハッシュ: <code>${esc(d.lastEntryHash || '-')}</code>`
       : '監査ログレコードはまだ 0 件です。ジェネシス状態で正常です。';
   } else {
-    card.style.borderColor = '#ef4444';
-    card.style.background = 'rgba(127,29,29,0.32)';
+    card.classList.remove('js-test-card-ok');
+    card.classList.add('js-test-card-err');
     statusEl.textContent = '⚠ ハッシュチェーン不整合(改ざんの可能性)を検出しました。';
-    statusEl.style.color = '#fecaca';
+    statusEl.classList.remove('js-text-ok');
+    statusEl.classList.add('js-text-err');
     detailEl.innerHTML = `不整合レコード ID: <code>${esc(d.mismatchRecordId || '-')}</code><br />期待された直前ハッシュ: <code>${esc(d.expectedPrevHash || '-')}</code><br />記録されていた直前ハッシュ: <code>${esc(d.actualPrevHash || '-')}</code>`;
   }
 }

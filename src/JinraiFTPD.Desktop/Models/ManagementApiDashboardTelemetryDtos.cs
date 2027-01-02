@@ -3,7 +3,7 @@
 // 機能概要   : Desktop UI 向け CPU/メモリテレメトリ・ストレージ容量・動的レイアウト DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2027-01-02
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 
 namespace JinraiFTPD.Desktop.Services;
@@ -93,5 +93,6 @@ public sealed record DesktopDashboardLayoutWidget(
 /// <summary>ダッシュボード動的レイアウト応答・更新 DTO。</summary>
 public sealed record DesktopDashboardLayout(
     int SchemaVersion,
-    IReadOnlyList<DesktopDashboardLayoutWidget> Widgets);
+    IReadOnlyList<DesktopDashboardLayoutWidget> Widgets,
+    IReadOnlyList<string>? IgnoredStorageMounts = null);
 

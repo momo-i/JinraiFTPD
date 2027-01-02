@@ -322,33 +322,42 @@
       <section id="SCR-003" class="card screen">
         <h2>管理者ログイン</h2>
         <div id="login-notice" class="danger-box hidden"></div>
-        <div id="passkey-login-section" class="hidden u-st-043">
-          <button id="btn-passkey-login" type="button" class="primary u-st-044" data-ui-click="doPasswordlessPasskeyLogin">パスキーでログイン</button>
-          <div class="u-st-045">
-            <span class="u-st-046"></span>
-            <span>または ID・パスワードでログイン</span>
-            <span class="u-st-046"></span>
+        <div id="login-step1-box">
+          <div id="passkey-login-section" class="hidden u-st-043">
+            <button id="btn-passkey-login" type="button" class="primary u-st-044" data-ui-click="doPasswordlessPasskeyLogin">パスキーでログイン</button>
+            <div class="u-st-045">
+              <span class="u-st-046"></span>
+              <span>または ID・パスワードでログイン</span>
+              <span class="u-st-046"></span>
+            </div>
           </div>
+          <form id="login-form" data-ui-submit="__submitLogin">
+            <input id="login-user" placeholder="Username" autocomplete="username" />
+            <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
+            <button type="submit" class="primary">ログイン</button>
+          </form>
         </div>
-        <form id="login-form" data-ui-submit="__submitLogin">
-          <input id="login-user" placeholder="Username" autocomplete="username" />
-          <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
-          <button type="submit" class="primary">ログイン</button>
-        </form>
         <input id="login-mfa-token" type="hidden" />
         <div id="mfa-passkey-box" class="hidden u-st-047">
           <div class="u-st-048">二要素認証(MFA):パスキー(Windows Hello / セキュリティキー)</div>
-          <button id="btn-passkey-mfa" type="button" class="primary" data-ui-click="doPasskeyMfaLogin">パスキーで認証(Windows Hello / セキュリティキー)</button>
-          <a class="u-st-049" href="#" data-ui-click="act_054_showTotpFallback_true_return_false">TOTP アプリの 6 桁コードで認証する</a>
+          <div class="mfa-actions-row">
+            <button id="btn-passkey-mfa" type="button" class="primary" data-ui-click="doPasskeyMfaLogin">パスキーで認証(Windows Hello / セキュリティキー)</button>
+            <button id="btn-mfa-passkey-back" type="button" class="small" data-ui-click="returnToLoginStep1">戻る</button>
+            <a class="u-st-049" href="#" data-ui-click="act_054_showTotpFallback_true_return_false">TOTP アプリの 6 桁コードで認証する</a>
+          </div>
         </div>
         <div id="mfa-box" class="hidden u-st-035">
           <div id="mfa-box-ip-note" class="hidden u-st-050">
             パスキーは https://localhost:8443/ またはドメイン名でアクセス時に利用できます。現在は TOTP / リカバリーコードで認証してください。
           </div>
           <form id="totp-form" data-ui-submit="__submitTotp">
-            <input id="login-totp" placeholder="6桁 TOTP または リカバリーコード" autocomplete="one-time-code" />
-            <button type="submit" class="primary">MFA 検証</button>
-            <a id="link-back-passkey" class="hidden u-st-049" href="#" data-ui-click="act_056_showPasskeyPrimary_return_false">パスキーで認証する</a>
+            <label for="login-totp" class="mfa-code-label">二要素認証コード</label>
+            <input id="login-totp" class="mfa-code-input" placeholder="6桁 TOTP または リカバリーコード" autocomplete="one-time-code" />
+            <div class="mfa-actions-row">
+              <button id="btn-totp-submit" type="submit" class="primary">ログイン</button>
+              <button id="btn-mfa-back" type="button" class="small" data-ui-click="returnToLoginStep1">戻る</button>
+              <a id="link-back-passkey" class="hidden u-st-049" href="#" data-ui-click="act_056_showPasskeyPrimary_return_false">パスキーで認証する</a>
+            </div>
           </form>
         </div>
       </section>
@@ -557,11 +566,18 @@
                         <th>空き容量</th>
                         <th>使用率</th>
                         <th>状態</th>
+                        <th>操作</th>
                       </tr>
                     </thead>
                     <tbody id="storage-physical-tbody"></tbody>
                   </table>
                 </div>
+                <div id="storage-ignored-bar" class="dash-storage-ignored-bar hidden">
+                  <span id="storage-ignored-count" class="dash-panel-meta"></span>
+                  <button id="btn-storage-ignored-toggle" type="button" class="small">除外済みを表示</button>
+                  <button id="btn-storage-ignored-clear" type="button" class="small">すべて解除</button>
+                </div>
+                <div id="storage-ignored-list" class="dash-storage-ignored-list hidden"></div>
               </div>
               <div class="dash-storage-section">
                 <div class="dash-storage-subtitle">登録済み VFS マウント</div>

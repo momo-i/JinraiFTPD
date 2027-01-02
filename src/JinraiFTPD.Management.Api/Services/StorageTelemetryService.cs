@@ -3,7 +3,7 @@
 // 機能概要   : 物理ドライブ(重複排除)および VFS マウント(Local / SMB・UNC)の容量・到達可否を 60 秒キャッシュ＋SMB 3 秒タイムアウトで取得するサービス
 // 作成者     : momo-i
 // 作成日     : 2027-01-02
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 
 using System.Runtime.InteropServices;
@@ -70,23 +70,52 @@ public interface IStorageTelemetryService
 }
 
 /// <summary>
-/// [OsStorageVolumeProbe] .NET DriveInfo および Windows GetDiskFreeSpaceExW による容量計測実装。
+/// [LinuxMountInfoEntry] Linux の <c>/proc/self/mountinfo</c> 1 行分の解析結果。
+/// </summary>
+internal sealed record LinuxMountInfoEntry(
+    int MountId,
+    int ParentId,
+    string MajorMinor,
+    string Root,
+    string MountPoint,
+    string FileSystemType,
+    string MountSource);
+
+/// <summary>
+/// [OsStorageVolumeProbe] .NET DriveInfo・Linux /proc/self/mountinfo・Windows GetDiskFreeSpaceExW による容量計測実装。
 /// </summary>
 public sealed class OsStorageVolumeProbe : IStorageVolumeProbe
 {
+    private const string LinuxMountInfoPath = "/proc/self/mountinfo";
+
     private static readonly HashSet<string> LinuxPseudoFileSystems = new(StringComparer.OrdinalIgnoreCase)
     {
         "tmpfs", "devtmpfs", "proc", "sysfs", "cgroup", "cgroup2", "squashfs",
         "overlay", "autofs", "tracefs", "debugfs", "fusectl", "mqueue", "hugetlbfs",
         "pstore", "nsfs", "configfs", "securityfs", "efivarfs", "binfmt_misc",
-        "rpc_pipefs", "fuse.lxcfs", "ramfs", "devpts", "bpf",
+        "rpc_pipefs", "fuse.lxcfs", "ramfs", "devpts", "bpf", "selinuxfs", "sunrpc",
+        "cifs", "smb3", "nfs", "nfs4", "iso9660", "udf",
     };
 
+    private static readonly string[] LinuxExcludedMountPrefixes =
+    [
+        "/proc", "/sys", "/dev", "/run", "/var/named/chroot",
+    ];
+
     /// <summary>
-    /// [EnumeratePhysicalDrives] ネットワーク・光学・仮想擬似ファイルシステムを除いた物理ドライブ一覧を返します。
+    /// [EnumeratePhysicalDrives] ネットワーク・光学・仮想擬似・単一ファイル bind mount を除き、Btrfs サブボリュームを重複排除した物理ドライブ一覧を返します。
     /// </summary>
     public IReadOnlyList<RawPhysicalDriveSample> EnumeratePhysicalDrives()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            IReadOnlyList<RawPhysicalDriveSample>? fromMountInfo = TryEnumerateLinuxFromMountInfo();
+            if (fromMountInfo is not null)
+            {
+                return fromMountInfo;
+            }
+        }
+
         var list = new List<RawPhysicalDriveSample>();
         DriveInfo[] drives;
         try
@@ -109,7 +138,18 @@ public sealed class OsStorageVolumeProbe : IStorageVolumeProbe
 
                 if (OperatingSystem.IsLinux())
                 {
-                    if (drive.IsReady && LinuxPseudoFileSystems.Contains(drive.DriveFormat))
+                    if (IsExcludedLinuxMountPath(drive.Name))
+                    {
+                        continue;
+                    }
+
+                    if (drive.IsReady && IsExcludedLinuxFileSystem(drive.DriveFormat))
+                    {
+                        continue;
+                    }
+
+                    if (drive.DriveType == DriveType.Unknown
+                        && (!drive.IsReady || drive.TotalSize <= 0 || string.IsNullOrWhiteSpace(drive.DriveFormat)))
                     {
                         continue;
                     }
@@ -146,6 +186,274 @@ public sealed class OsStorageVolumeProbe : IStorageVolumeProbe
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// [TryEnumerateLinuxFromMountInfo] Linux 環境で <c>/proc/self/mountinfo</c> を解析し物理ドライブ一覧を生成します。読取不可時は null を返します。
+    /// </summary>
+    private static IReadOnlyList<RawPhysicalDriveSample>? TryEnumerateLinuxFromMountInfo()
+    {
+        try
+        {
+            if (!File.Exists(LinuxMountInfoPath))
+            {
+                return null;
+            }
+
+            string content = File.ReadAllText(LinuxMountInfoPath);
+            IReadOnlyList<LinuxMountInfoEntry> entries = ParseLinuxMountInfo(content);
+            if (entries.Count == 0)
+            {
+                return null;
+            }
+
+            return FilterAndDeduplicateLinuxMounts(
+                entries,
+                isDirectoryPredicate: static mp => Directory.Exists(mp) && !File.Exists(mp),
+                capacityReader: static mp =>
+                {
+                    try
+                    {
+                        var drive = new DriveInfo(mp);
+                        if (!drive.IsReady || drive.TotalSize <= 0)
+                        {
+                            return null;
+                        }
+
+                        long total = Math.Max(0, drive.TotalSize);
+                        long free = Math.Clamp(drive.AvailableFreeSpace, 0, total);
+                        return new RawPathCapacitySample(true, total, free);
+                    }
+                    catch
+                    {
+                        return null;
+                    }
+                });
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// [IsExcludedLinuxFileSystem] 疑似・仮想・ネットワーク・光学ファイルシステム種別を判定します。
+    /// </summary>
+    internal static bool IsExcludedLinuxFileSystem(string? fsType)
+    {
+        if (string.IsNullOrWhiteSpace(fsType))
+        {
+            return true;
+        }
+
+        string trimmed = fsType.Trim();
+        return LinuxPseudoFileSystems.Contains(trimmed)
+            || trimmed.StartsWith("fuse.", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("cgroup", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// [IsExcludedLinuxMountPath] 仮想・chroot 系マウントパスかどうかを判定します。
+    /// </summary>
+    internal static bool IsExcludedLinuxMountPath(string? mountPoint)
+    {
+        if (string.IsNullOrWhiteSpace(mountPoint))
+        {
+            return true;
+        }
+
+        string normalized = mountPoint.Trim();
+        if (normalized.Length > 1)
+        {
+            normalized = normalized.TrimEnd('/');
+        }
+
+        if (normalized.Contains("/chroot/", StringComparison.Ordinal)
+            || normalized.EndsWith("/chroot", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (string prefix in LinuxExcludedMountPrefixes)
+        {
+            if (string.Equals(normalized, prefix, StringComparison.Ordinal)
+                || normalized.StartsWith(prefix + "/", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// [ParseLinuxMountInfo] Linux <c>/proc/self/mountinfo</c> テキストを構造化エントリ配列へ解析します。
+    /// </summary>
+    internal static IReadOnlyList<LinuxMountInfoEntry> ParseLinuxMountInfo(string? content)
+    {
+        var entries = new List<LinuxMountInfoEntry>();
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return entries;
+        }
+
+        foreach (string rawLine in content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            int sepIdx = line.IndexOf(" - ", StringComparison.Ordinal);
+            if (sepIdx <= 0)
+            {
+                continue;
+            }
+
+            string[] left = line[..sepIdx].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string[] right = line[(sepIdx + 3)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (left.Length < 5 || right.Length < 1)
+            {
+                continue;
+            }
+
+            if (!int.TryParse(left[0], out int mountId) || !int.TryParse(left[1], out int parentId))
+            {
+                continue;
+            }
+
+            string majorMinor = left[2].Trim();
+            string root = UnescapeMountInfoField(left[3]);
+            string mountPoint = UnescapeMountInfoField(left[4]);
+            if (mountPoint.Length > 1)
+            {
+                mountPoint = mountPoint.TrimEnd('/');
+            }
+
+            string fsType = right[0].Trim();
+            string source = right.Length >= 2 ? UnescapeMountInfoField(right[1]) : string.Empty;
+
+            entries.Add(new LinuxMountInfoEntry(mountId, parentId, majorMinor, root, mountPoint, fsType, source));
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// [FilterAndDeduplicateLinuxMounts] 解析済み mountinfo エントリから単一ファイル bind mount・疑似/仮想 FS・重複 Btrfs サブボリュームを整理します。
+    /// </summary>
+    internal static IReadOnlyList<RawPhysicalDriveSample> FilterAndDeduplicateLinuxMounts(
+        IReadOnlyList<LinuxMountInfoEntry> entries,
+        Func<string, bool> isDirectoryPredicate,
+        Func<string, RawPathCapacitySample?> capacityReader)
+    {
+        var candidates = new List<LinuxMountInfoEntry>();
+        var rootMountMajMin = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (LinuxMountInfoEntry entry in entries)
+        {
+            if (IsExcludedLinuxFileSystem(entry.FileSystemType))
+            {
+                continue;
+            }
+
+            if (IsExcludedLinuxMountPath(entry.MountPoint))
+            {
+                continue;
+            }
+
+            if (!isDirectoryPredicate(entry.MountPoint))
+            {
+                continue;
+            }
+
+            candidates.Add(entry);
+            if (string.Equals(entry.Root, "/", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(entry.MajorMinor))
+            {
+                rootMountMajMin.Add(entry.MajorMinor);
+            }
+        }
+
+        var filtered = new List<LinuxMountInfoEntry>();
+        foreach (LinuxMountInfoEntry entry in candidates)
+        {
+            bool isBtrfs = string.Equals(entry.FileSystemType, "btrfs", StringComparison.OrdinalIgnoreCase);
+            if (!isBtrfs
+                && !string.Equals(entry.Root, "/", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(entry.MajorMinor)
+                && rootMountMajMin.Contains(entry.MajorMinor))
+            {
+                // Sub-path bind mount whose parent root mount already exists on the same major:minor
+                continue;
+            }
+
+            filtered.Add(entry);
+        }
+
+        var results = new List<RawPhysicalDriveSample>();
+        IEnumerable<IGrouping<string, LinuxMountInfoEntry>> groups = filtered.GroupBy(
+            static e => !string.IsNullOrWhiteSpace(e.MajorMinor) ? $"dev:{e.MajorMinor}" : $"mp:{e.MountPoint}",
+            StringComparer.Ordinal);
+
+        foreach (IGrouping<string, LinuxMountInfoEntry> group in groups)
+        {
+            List<LinuxMountInfoEntry> ordered = group
+                .OrderBy(static e => string.Equals(e.MountPoint, "/", StringComparison.Ordinal) ? 0 : 1)
+                .ThenBy(static e => e.MountPoint.Length)
+                .ThenBy(static e => e.MountPoint, StringComparer.Ordinal)
+                .ToList();
+
+            LinuxMountInfoEntry rep = ordered[0];
+            RawPathCapacitySample? cap = capacityReader(rep.MountPoint);
+            if (cap is null || !cap.Reachable || cap.TotalBytes <= 0)
+            {
+                continue;
+            }
+
+            string[] distinctMounts = ordered
+                .Select(static e => e.MountPoint)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            string label = distinctMounts.Length > 1
+                ? $"{rep.MountPoint} ({string.Join(", ", distinctMounts)})"
+                : rep.MountPoint;
+
+            long total = Math.Max(0, cap.TotalBytes);
+            long free = Math.Clamp(cap.FreeBytes, 0, total);
+            results.Add(new RawPhysicalDriveSample(
+                DriveKey: rep.MountPoint,
+                Label: label,
+                FileSystem: rep.FileSystemType,
+                DriveType: "Fixed",
+                TotalBytes: total,
+                FreeBytes: free,
+                Reachable: true,
+                ErrorCode: null));
+        }
+
+        return results
+            .OrderBy(static r => string.Equals(r.DriveKey, "/", StringComparison.Ordinal) ? 0 : 1)
+            .ThenBy(static r => r.DriveKey, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// [UnescapeMountInfoField] mountinfo フィールド内の 8 進エスケープを通常文字へ復元します。
+    /// </summary>
+    private static string UnescapeMountInfoField(string value)
+    {
+        if (!value.Contains('\\', StringComparison.Ordinal))
+        {
+            return value;
+        }
+
+        return value
+            .Replace(@"\040", " ", StringComparison.Ordinal)
+            .Replace(@"\011", "\t", StringComparison.Ordinal)
+            .Replace(@"\012", "\n", StringComparison.Ordinal)
+            .Replace(@"\134", @"\", StringComparison.Ordinal);
     }
 
     /// <summary>

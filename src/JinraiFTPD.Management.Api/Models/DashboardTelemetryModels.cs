@@ -3,7 +3,7 @@
 // 機能概要   : ダッシュボードの CPU/メモリテレメトリ・ストレージ容量・動的レイアウト API DTO 定義
 // 作成者     : momo-i
 // 作成日     : 2027-01-02
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 
 namespace JinraiFTPD.Management.Api.Models;
@@ -113,11 +113,13 @@ public sealed record DashboardLayoutWidgetDto(
 /// </summary>
 public sealed record DashboardLayoutDto(
     int SchemaVersion,
-    IReadOnlyList<DashboardLayoutWidgetDto> Widgets);
+    IReadOnlyList<DashboardLayoutWidgetDto> Widgets,
+    IReadOnlyList<string>? IgnoredStorageMounts = null);
 
 /// <summary>
 /// [DashboardLayoutUpdateRequest] ダッシュボード動的レイアウト更新リクエスト。
 /// </summary>
 public sealed record DashboardLayoutUpdateRequest(
     int? SchemaVersion,
-    IReadOnlyList<DashboardLayoutWidgetDto>? Widgets);
+    IReadOnlyList<DashboardLayoutWidgetDto>? Widgets,
+    IReadOnlyList<string>? IgnoredStorageMounts = null);

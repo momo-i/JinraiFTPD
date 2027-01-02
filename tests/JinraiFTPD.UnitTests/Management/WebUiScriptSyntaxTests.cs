@@ -3,7 +3,7 @@
 // 機能概要   : Web 管理 UI（wwwroot/index.html）内 JavaScript の構文エラー（括弧・テンプレートリテラル・重複関数等）を検証する単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-06
-// 更新日     : 2027-01-02
+// 更新日     : 2027-01-03
 // ============================================================================
 
 using System.Diagnostics;
@@ -3376,6 +3376,107 @@ public sealed class WebUiScriptSyntaxTests
         axaml.Should().Contain("https://momo-i.github.io/JinraiFTPD/database-postgresql/");
         axaml.TrimEnd().Should().EndWith("</Window>");
         _ = System.Xml.Linq.XDocument.Parse(axaml);
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_MFA_LOGIN_001_TwoStepMfaUiAndDesktopParity]
+    /// Web UI および Desktop UI の 2 段階 MFA ログイン（Step 1 非表示・幅広コード入力・「ログイン」ボタン・戻るボタン・状態リセット）を検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_MFA_LOGIN_001_TwoStepMfaUiAndDesktopParity()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        string authJs = File.ReadAllText(Path.Combine(webRoot, "js", "auth.js"), Encoding.UTF8);
+        string coreJs = File.ReadAllText(Path.Combine(webRoot, "js", "core.js"), Encoding.UTF8);
+        string uiEventsJs = File.ReadAllText(Path.Combine(webRoot, "js", "ui-events.js"), Encoding.UTF8);
+
+        html.Should().Contain("id=\"login-step1-box\"");
+        html.Should().Contain("二要素認証コード");
+        html.Should().Contain("6桁 TOTP または リカバリーコード");
+        html.Should().Contain("id=\"btn-mfa-back\"");
+        html.Should().Contain("id=\"btn-totp-submit\"");
+        html.Should().Contain("class=\"mfa-code-input\"");
+        html.Should().NotContain(">MFA 検証</button>");
+
+        authJs.Should().Contain("function setLoginMfaStepActive(");
+        authJs.Should().Contain("function returnToLoginStep1(");
+        authJs.Should().Contain("resetMfaUiState");
+        uiEventsJs.Should().Contain("returnToLoginStep1");
+        coreJs.Should().Contain("resetMfaUiState");
+
+        string desktopRoot = Path.GetFullPath(Path.Combine(webRoot, "..", "..", "JinraiFTPD.Desktop"));
+        string axaml = File.ReadAllText(Path.Combine(desktopRoot, "Views", "MainWindow.axaml"), Encoding.UTF8);
+        string vmAuth = File.ReadAllText(Path.Combine(desktopRoot, "ViewModels", "MainWindowViewModel.Auth.cs"), Encoding.UTF8);
+
+        axaml.Should().Contain("IsVisible=\"{Binding IsLoginStep1Visible}\"");
+        axaml.Should().Contain("二要素認証コード");
+        axaml.Should().Contain("6桁 TOTP または リカバリーコード");
+        axaml.Should().Contain("ReturnToLoginStep1Command");
+        axaml.Should().NotContain("Content=\"MFA 検証\"");
+        axaml.TrimEnd().Should().EndWith("</Window>");
+        _ = System.Xml.Linq.XDocument.Parse(axaml);
+
+        vmAuth.Should().Contain("IsLoginStep1Visible => !IsMfaRequired");
+        vmAuth.Should().Contain("public void ReturnToLoginStep1()");
+    }
+
+    /// <summary>
+    /// [UT_WEBUI_LIGHT_THEME_001_ThemeLightCssOrderCoversDarkContainersAndZeroJsHardcodedColors]
+    /// <c>theme-light.css</c> が最後に読み込まれ、主要な暗色コンテナ・SCR-040 カード・ダッシュボード・モバイルカード・JS セマンティッククラスを網羅して上書きしていること、
+    /// および <c>wwwroot/js/*.js</c> にハードコードされた色リテラル（<c>style.color</c>/<c>style.background</c>/<c>style.border</c> 等）が残っていないことを検証します。
+    /// </summary>
+    [Fact]
+    public void UT_WEBUI_LIGHT_THEME_001_ThemeLightCssOrderCoversDarkContainersAndZeroJsHardcodedColors()
+    {
+        string webRoot = WebUiTestAssetLoader.FindWebRootDirectory();
+        string html = WebUiTestAssetLoader.LoadIndexHtml();
+        IReadOnlyList<string> stylesheets = WebUiTestAssetLoader.ExtractLocalStylesheetLinks(html);
+        stylesheets.Last().Should().Be("css/theme-light.css");
+
+        string themeLightCss = File.ReadAllText(Path.Combine(webRoot, "css", "theme-light.css"), Encoding.UTF8);
+        string[] requiredLightSelectors =
+        [
+            "html[data-theme=\"light\"]",
+            ".u-st-166",
+            ".u-st-167",
+            ".u-st-197",
+            ".u-st-251",
+            ".u-st-314",
+            ".u-st-321",
+            ".u-st-324",
+            ".u-st-400",
+            ".dash-panel-card",
+            ".dash-kpi-item",
+            ".dash-telemetry-box",
+            ".dash-today-stat-card",
+            ".dash-storage-ignored-bar",
+            ".dash-storage-ignored-list",
+            ".stats-tab-btn.active",
+            ".stats-filter-bar",
+            "table.mobile-card-table tr",
+            ".module-card-surface",
+            ".module-sub-box",
+            ".js-feedback-ok",
+            ".js-feedback-err",
+            ".setup-pill-active",
+            ".audit-pill-auth",
+        ];
+        foreach (string selector in requiredLightSelectors)
+        {
+            themeLightCss.Should().Contain(selector, $"theme-light.css は '{selector}' をライトモード向けに上書きする必要があります");
+        }
+
+        // JS に色リテラルの直接代入が残っていないこと（borderRadius 等の非色プロパティは許容）
+        var colorAssignRegex = new Regex(@"\.style\.(?:color|background(?:Color)?|border(?:Color|TopColor|RightColor|BottomColor|LeftColor)?)\s*=", RegexOptions.CultureInvariant);
+        string jsDir = Path.Combine(webRoot, "js");
+        foreach (string jsPath in Directory.EnumerateFiles(jsDir, "*.js", SearchOption.TopDirectoryOnly).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            string name = Path.GetFileName(jsPath);
+            string js = File.ReadAllText(jsPath, Encoding.UTF8);
+            colorAssignRegex.Matches(js).Count.Should().Be(0, $"js/{name} にハードコード色のインライン style 代入を残してはいけません");
+            js.Should().NotContain("style.cssText", $"js/{name} は style.cssText を使用せずセマンティッククラスを使用してください");
+        }
     }
 
     private readonly record struct DelimiterFrame(char OpenChar, int Line, int Column, bool IsTemplateExpr);

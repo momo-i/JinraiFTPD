@@ -263,6 +263,7 @@ const UI_DELEGATED_ACTIONS = {
   "resetDetailTransferStats": (el, ev) => { resetDetailTransferStats(); },
   "resetRetentionForm": (el, ev) => { resetRetentionForm(); },
   "retryHealthCheckNow": (el, ev) => { retryHealthCheckNow(); },
+  "returnToLoginStep1": (el, ev) => { returnToLoginStep1(); },
   "reuseSavedZeroSslEab": (el, ev) => { reuseSavedZeroSslEab(); },
   "revokeOtherSessions": (el, ev) => { revokeOtherSessions(); },
   "runAllArchivePolicies": (el, ev) => { runAllArchivePolicies(); },

@@ -3,13 +3,15 @@
  * @description ダッシュボード KPI サマリ・CPU/メモリ軽量ポーリング・ディスク容量/VFS ストレージ監視 (60 秒キャッシュ + 手動更新)
  * @author momo-i
  * @created 2027-01-02
- * @updated 2027-01-02
+ * @updated 2027-01-03
  */
 
 let dashTelemetryTimer = null;
 let dashStorageTimer = null;
 let dashTelemetryIntervalMs = 3000;
 let dashStorageBusy = false;
+let lastStoragePhysicalDrives = [];
+let showIgnoredStorageDrives = false;
 
 /**
  * [isDashboardWidgetCurrentlyVisible] 指定したウィジェット ID が現在のレイアウト上で表示中かを判定します。
@@ -264,6 +266,96 @@ function renderEmptyStorageRow(tbody, colSpan, message) {
 }
 
 /**
+ * [renderPhysicalDrivesTable] 最新の物理ドライブ一覧を手動除外設定でフィルタリングしてテーブルおよび除外済み管理 UI を描画します。
+ * @returns {void} なし
+ */
+function renderPhysicalDrivesTable() {
+  const physBody = document.getElementById('storage-physical-tbody');
+  const ignoredSet = new Set(typeof getIgnoredStorageMounts === 'function' ? getIgnoredStorageMounts() : []);
+  const drives = Array.isArray(lastStoragePhysicalDrives) ? lastStoragePhysicalDrives : [];
+  const visibleDrives = drives.filter(drv => !ignoredSet.has(drv.driveKey));
+
+  if (physBody) {
+    physBody.replaceChildren();
+    if (visibleDrives.length === 0) {
+      const msg = drives.length > 0 && ignoredSet.size > 0
+        ? '表示対象の物理ドライブはすべて除外されています。'
+        : '表示可能な物理ドライブはありません。';
+      renderEmptyStorageRow(physBody, 7, msg);
+    } else {
+      for (const drv of visibleDrives) {
+        const tr = document.createElement('tr');
+        tr.appendChild(createTextCell('ドライブ', drv.label || drv.driveKey, 'mono-cell'));
+        tr.appendChild(createTextCell('種別 / FS', [drv.driveType, drv.fileSystem].filter(Boolean).join(' / ') || '-'));
+        tr.appendChild(createTextCell('使用済み / 総容量', drv.reachable ? `${formatBytes(drv.usedBytes)} / ${formatBytes(drv.totalBytes)}` : '-'));
+        tr.appendChild(createTextCell('空き容量', drv.reachable ? formatBytes(drv.freeBytes) : '-'));
+        tr.appendChild(createUsageBarCell('使用率', drv.usagePercent, drv.reachable));
+        const statusCls = !drv.reachable ? 'badge-danger' : (drv.status === 'HIGH' ? 'badge-warning' : 'badge-success');
+        const statusTxt = !drv.reachable ? '取得不可' : (drv.status === 'HIGH' ? '容量注意' : '正常');
+        tr.appendChild(createStorageBadgeCell('状態', statusTxt, statusCls));
+
+        const opTd = document.createElement('td');
+        opTd.setAttribute('data-label', '操作');
+        const ignoreBtn = document.createElement('button');
+        ignoreBtn.type = 'button';
+        ignoreBtn.className = 'small';
+        ignoreBtn.textContent = '除外';
+        ignoreBtn.addEventListener('click', () => {
+          if (typeof ignoreStorageDrive === 'function') {
+            void ignoreStorageDrive(drv.driveKey);
+          }
+        });
+        opTd.appendChild(ignoreBtn);
+        tr.appendChild(opTd);
+        physBody.appendChild(tr);
+      }
+    }
+  }
+
+  const ignoredList = Array.from(ignoredSet);
+  const bar = document.getElementById('storage-ignored-bar');
+  const countEl = document.getElementById('storage-ignored-count');
+  const toggleBtn = document.getElementById('btn-storage-ignored-toggle');
+  const listEl = document.getElementById('storage-ignored-list');
+  if (bar && countEl && toggleBtn && listEl) {
+    if (ignoredList.length === 0) {
+      showIgnoredStorageDrives = false;
+      bar.classList.add('hidden');
+      listEl.classList.add('hidden');
+      listEl.replaceChildren();
+      return;
+    }
+
+    bar.classList.remove('hidden');
+    countEl.textContent = `手動で除外されたドライブ: ${ignoredList.length} 件`;
+    toggleBtn.textContent = showIgnoredStorageDrives ? '除外済みを隠す' : '除外済みを表示';
+    listEl.classList.toggle('hidden', !showIgnoredStorageDrives);
+    listEl.replaceChildren();
+    if (showIgnoredStorageDrives) {
+      for (const key of ignoredList) {
+        const row = document.createElement('div');
+        row.className = 'dash-storage-ignored-row';
+        const label = document.createElement('code');
+        const matched = drives.find(d => d.driveKey === key);
+        label.textContent = matched ? (matched.label || key) : key;
+        const restoreBtn = document.createElement('button');
+        restoreBtn.type = 'button';
+        restoreBtn.className = 'small';
+        restoreBtn.textContent = '解除';
+        restoreBtn.addEventListener('click', () => {
+          if (typeof unignoreStorageDrive === 'function') {
+            void unignoreStorageDrive(key);
+          }
+        });
+        row.appendChild(label);
+        row.appendChild(restoreBtn);
+        listEl.appendChild(row);
+      }
+    }
+  }
+}
+
+/**
  * [loadStorageTelemetry] GET /api/v1/system/telemetry/storage を取得し、物理ドライブ・VFS マウント容量を描画します。
  * @param {boolean} [forceRefresh=false] - キャッシュをバイパスして再計測する場合は true
  * @returns {Promise<void>} 完了時に解決する Promise
@@ -298,27 +390,8 @@ async function loadStorageTelemetry(forceRefresh = false) {
       metaEl.textContent = `取得: ${ts} (${cacheTag} / キャッシュ ${d.cacheSeconds} 秒・SMB タイムアウト ${d.smbTimeoutSeconds} 秒)`;
     }
 
-    const physBody = document.getElementById('storage-physical-tbody');
-    if (physBody) {
-      physBody.replaceChildren();
-      const drives = Array.isArray(d.physicalDrives) ? d.physicalDrives : [];
-      if (drives.length === 0) {
-        renderEmptyStorageRow(physBody, 6, '表示可能な物理ドライブはありません。');
-      } else {
-        for (const drv of drives) {
-          const tr = document.createElement('tr');
-          tr.appendChild(createTextCell('ドライブ', drv.label || drv.driveKey, 'mono-cell'));
-          tr.appendChild(createTextCell('種別 / FS', [drv.driveType, drv.fileSystem].filter(Boolean).join(' / ') || '-'));
-          tr.appendChild(createTextCell('使用済み / 総容量', drv.reachable ? `${formatBytes(drv.usedBytes)} / ${formatBytes(drv.totalBytes)}` : '-'));
-          tr.appendChild(createTextCell('空き容量', drv.reachable ? formatBytes(drv.freeBytes) : '-'));
-          tr.appendChild(createUsageBarCell('使用率', drv.usagePercent, drv.reachable));
-          const statusCls = !drv.reachable ? 'badge-danger' : (drv.status === 'HIGH' ? 'badge-warning' : 'badge-success');
-          const statusTxt = !drv.reachable ? '取得不可' : (drv.status === 'HIGH' ? '容量注意' : '正常');
-          tr.appendChild(createStorageBadgeCell('状態', statusTxt, statusCls));
-          physBody.appendChild(tr);
-        }
-      }
-    }
+    lastStoragePhysicalDrives = Array.isArray(d.physicalDrives) ? d.physicalDrives : [];
+    renderPhysicalDrivesTable();
 
     const mountBody = document.getElementById('storage-mounts-tbody');
     if (mountBody) {
@@ -364,6 +437,21 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btn) {
     btn.addEventListener('click', () => {
       void loadStorageTelemetry(true);
+    });
+  }
+  const toggleIgnoredBtn = document.getElementById('btn-storage-ignored-toggle');
+  if (toggleIgnoredBtn) {
+    toggleIgnoredBtn.addEventListener('click', () => {
+      showIgnoredStorageDrives = !showIgnoredStorageDrives;
+      renderPhysicalDrivesTable();
+    });
+  }
+  const clearIgnoredBtn = document.getElementById('btn-storage-ignored-clear');
+  if (clearIgnoredBtn) {
+    clearIgnoredBtn.addEventListener('click', () => {
+      if (typeof clearIgnoredStorageDrives === 'function') {
+        void clearIgnoredStorageDrives();
+      }
     });
   }
 });

@@ -3,7 +3,7 @@
  * @description ダッシュボード動的レイアウト (追加/非表示/ドラッグ&ドロップおよび上下ボタン並び替え/永続化/初期化)
  * @author momo-i
  * @created 2027-01-02
- * @updated 2027-01-02
+ * @updated 2027-01-03
  */
 
 let dashSavedLayout = null;
@@ -32,7 +32,35 @@ function getDefaultLayoutFromDom() {
     visible: true,
     order: idx
   }));
-  return { schemaVersion: 1, widgets };
+  return { schemaVersion: 1, widgets, ignoredStorageMounts: [] };
+}
+
+/**
+ * [normalizeIgnoredStorageMounts] 除外対象物理ドライブキー配列をトリム・重複排除して正規化します。
+ * @param {unknown} raw - 入力値
+ * @returns {string[]} 正規化済み配列
+ */
+function normalizeIgnoredStorageMounts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const normalized = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
+}
+
+/**
+ * [getIgnoredStorageMounts] 現在有効なレイアウト上の除外済み物理ドライブキー一覧を返します。
+ * @returns {string[]} 除外済みキー配列
+ */
+function getIgnoredStorageMounts() {
+  const src = dashDraftLayout || dashSavedLayout;
+  return normalizeIgnoredStorageMounts(src?.ignoredStorageMounts);
 }
 
 /**
@@ -45,7 +73,8 @@ function cloneLayout(layout) {
     schemaVersion: Number(layout?.schemaVersion || 1),
     widgets: Array.isArray(layout?.widgets)
       ? layout.widgets.map((w, idx) => ({ id: String(w.id), visible: w.visible !== false, order: typeof w.order === 'number' ? w.order : idx }))
-      : []
+      : [],
+    ignoredStorageMounts: normalizeIgnoredStorageMounts(layout?.ignoredStorageMounts)
   };
 }
 
@@ -184,7 +213,11 @@ function normalizeClientLayout(layout) {
     seen.add(def.id);
     result.push({ id: def.id, visible: true, order: result.length });
   }
-  return { schemaVersion: 1, widgets: result };
+  return {
+    schemaVersion: 1,
+    widgets: result,
+    ignoredStorageMounts: normalizeIgnoredStorageMounts(layout?.ignoredStorageMounts)
+  };
 }
 
 /**
@@ -243,6 +276,9 @@ function applyDashboardLayout(layout) {
     }
   }
 
+  if (typeof renderPhysicalDrivesTable === 'function') {
+    renderPhysicalDrivesTable();
+  }
   if (typeof scheduleTrafficChartRedraw === 'function') {
     scheduleTrafficChartRedraw();
   }
@@ -383,6 +419,64 @@ async function resetDashboardLayout() {
   dashDraftLayout = dashLayoutEditMode ? cloneLayout(dashSavedLayout) : null;
   applyDashboardLayout(dashDraftLayout || dashSavedLayout);
   setDashboardLayoutFeedback('初期配置に戻しました。');
+}
+
+/**
+ * [updateIgnoredStorageMounts] 現在のウィジェット配置を保持したまま除外済み物理ドライブ一覧を更新・永続化します。
+ * @param {string[]} nextIgnored - 更新後の除外キー一覧
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function updateIgnoredStorageMounts(nextIgnored) {
+  const base = normalizeClientLayout(dashSavedLayout || getDefaultLayoutFromDom());
+  const payload = {
+    schemaVersion: base.schemaVersion,
+    widgets: base.widgets,
+    ignoredStorageMounts: normalizeIgnoredStorageMounts(nextIgnored)
+  };
+  const r = await api('/api/v1/dashboard/layout', 'PUT', payload);
+  if (!r || !r.ok || !r.data) {
+    setDashboardLayoutFeedback('除外設定の保存に失敗しました。', true);
+    return;
+  }
+  dashSavedLayout = normalizeClientLayout(r.data);
+  if (dashDraftLayout) {
+    dashDraftLayout.ignoredStorageMounts = normalizeIgnoredStorageMounts(dashSavedLayout.ignoredStorageMounts);
+  }
+  if (typeof renderPhysicalDrivesTable === 'function') {
+    renderPhysicalDrivesTable();
+  }
+}
+
+/**
+ * [ignoreStorageDrive] 指定の物理ドライブを手動除外リストへ追加して保存します。
+ * @param {string} driveKey - 対象ドライブキー
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function ignoreStorageDrive(driveKey) {
+  const key = String(driveKey || '').trim();
+  if (!key) return;
+  const current = getIgnoredStorageMounts();
+  if (current.includes(key)) return;
+  await updateIgnoredStorageMounts([...current, key]);
+}
+
+/**
+ * [unignoreStorageDrive] 指定の物理ドライブを手動除外リストから解除して保存します。
+ * @param {string} driveKey - 対象ドライブキー
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function unignoreStorageDrive(driveKey) {
+  const key = String(driveKey || '').trim();
+  if (!key) return;
+  await updateIgnoredStorageMounts(getIgnoredStorageMounts().filter(k => k !== key));
+}
+
+/**
+ * [clearIgnoredStorageDrives] 手動除外リストをすべて解除して保存します。
+ * @returns {Promise<void>} 完了時に解決する Promise
+ */
+async function clearIgnoredStorageDrives() {
+  await updateIgnoredStorageMounts([]);
 }
 
 document.addEventListener('DOMContentLoaded', () => {

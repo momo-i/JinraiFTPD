@@ -76,7 +76,11 @@ public sealed partial class MainWindowViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowPasswordlessPasskeySection))]
+    [NotifyPropertyChangedFor(nameof(IsLoginStep1Visible))]
     private bool _isMfaRequired;
+
+    /// <summary>ログイン 1 段階目（ID / パスワード入力およびパスキーログイン）を表示するかどうかを取得します。</summary>
+    public bool IsLoginStep1Visible => !IsMfaRequired;
 
     [ObservableProperty]
     private bool _hasPasskeys;
@@ -484,6 +488,22 @@ public sealed partial class MainWindowViewModel
     /// </summary>
     [RelayCommand]
     public void FocusTotpFallback() => FocusLoginTotpInput?.Invoke();
+
+    /// <summary>
+    /// [ReturnToLoginStep1] MFA 入力ステップをキャンセルし、1 段階目の ID / パスワード入力画面へ戻ります。
+    /// </summary>
+    [RelayCommand]
+    public void ReturnToLoginStep1()
+    {
+        PendingMfaToken = null;
+        LoginTotpCode = string.Empty;
+        IsMfaRequired = false;
+        HasPasskeys = false;
+        CanUseDesktopPasskey = false;
+        PasskeyNoticeMessage = string.Empty;
+        LoginNoticeMessage = string.Empty;
+        OperationFeedback = string.Empty;
+    }
 
     /// <summary>
     /// [VerifyPasskeyMfaAsync] Windows Hello / セキュリティキーを用いたネイティブ WebAuthn Assertion 検証でログインを完了します。
