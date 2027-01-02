@@ -1,14 +1,15 @@
 // ============================================================================
 // ファイル名 : HostEventLogConfigurator.cs
-// 機能概要   : Windows サービス稼働時のみ EventLogLoggerProvider を有効化し、非サービス・テスト稼働時の出力を抑制する共通ヘルパー
+// 機能概要   : Windows サービス稼働時の EventLog 制御および OS サービス/バックグラウンド起動時のコンソール出力分離ヘルパー
 // 作成者     : momo-i
 // 作成日     : 2026-12-29
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Runtime.Versioning;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Logging.EventLog;
 
 namespace JinraiFTPD.Management.Api.Logging;
@@ -46,6 +47,36 @@ public static class HostEventLogConfigurator
         {
             DisableEventLogFilterWindows(logging);
         }
+
+        return logging;
+    }
+
+    /// <summary>
+    /// [ConfigureHostConsoleLogging] OS サービス（systemd / Windows サービス）およびバックグラウンド起動時に、
+    /// コンソール出力を <see cref="LogLevel.Warning"/> 以上に制限し、通常の INFO ログをファイルログへ分離します。
+    /// </summary>
+    /// <param name="logging">構成対象のロギングビルダー。</param>
+    /// <param name="restrictToWarningsAndErrors">true の場合はコンソール出力を Warning 以上へ制限し標準エラーへ出力します。</param>
+    /// <returns>構成後の <see cref="ILoggingBuilder"/>。</returns>
+    public static ILoggingBuilder ConfigureHostConsoleLogging(
+        this ILoggingBuilder logging,
+        bool restrictToWarningsAndErrors)
+    {
+        ArgumentNullException.ThrowIfNull(logging);
+
+        if (!restrictToWarningsAndErrors)
+        {
+            return logging;
+        }
+
+        logging.AddFilter<ConsoleLoggerProvider>(null, LogLevel.Warning);
+        logging.AddFilter<ConsoleLoggerProvider>("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
+        logging.AddFilter<ConsoleLoggerProvider>("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+        logging.AddFilter<ConsoleLoggerProvider>("Microsoft.AspNetCore.Routing.EndpointMiddleware", LogLevel.Warning);
+        logging.Services.Configure<ConsoleLoggerOptions>(options =>
+        {
+            options.LogToStandardErrorThreshold = LogLevel.Warning;
+        });
 
         return logging;
     }

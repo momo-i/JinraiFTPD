@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host CLI 引数パーサー（help / version / usage / --data-dir / admin reset-mfa）の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-03
-// 更新日     : 2026-12-25
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using FluentAssertions;
@@ -29,14 +29,23 @@ namespace JinraiFTPD.UnitTests.Host;
 public sealed class HostCliTests
 {
     /// <summary>
-    /// [UT_CLI_001_NoArgsOrDataDirOnly_SelectsRunServerAndNormalizesRelativeDataDir] 引数なしおよび --data-dir のみ指定時にサーバー起動モードとなり相対パスが絶対パスへ正規化されることを検証します。
+    /// [UT_CLI_001_NoArgsOrDataDirOnly_SelectsRunServerAndNormalizesRelativeDataDir] 非サービス起動時の引数なし拒否、OS サービス起動時の引数なし後方互換、および run / --data-dir の正規化を検証します。
     /// </summary>
     [Fact]
     public void UT_CLI_001_NoArgsOrDataDirOnly_SelectsRunServerAndNormalizesRelativeDataDir()
     {
-        HostCliParseResult noArgs = HostCli.Parse([]);
-        noArgs.Mode.Should().Be(HostCliMode.RunServer);
-        noArgs.DataDir.Should().BeNull();
+        HostCliParseResult noArgsConsole = HostCli.Parse([]);
+        noArgsConsole.Mode.Should().Be(HostCliMode.Error);
+        noArgsConsole.HelpTopic.Should().Be(HostCliHelpTopic.Root);
+        noArgsConsole.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+
+        HostCliParseResult noArgsService = HostCli.Parse([], isOsServiceHost: true);
+        noArgsService.Mode.Should().Be(HostCliMode.RunServer);
+        noArgsService.DataDir.Should().BeNull();
+
+        HostCliParseResult explicitRun = HostCli.Parse(["run"]);
+        explicitRun.Mode.Should().Be(HostCliMode.RunServer);
+        explicitRun.RunInBackground.Should().BeFalse();
 
         string baseDir = Path.Combine(Path.GetTempPath(), "jinrai-cli-base");
         HostCliParseResult onlyDataDir = HostCli.Parse(["--data-dir", "custom-data/node1"], baseDir);
@@ -61,7 +70,7 @@ public sealed class HostCliTests
     [Theory]
     [InlineData(new[] { "help" }, HostCliHelpTopic.Root, "admin reset-mfa")]
     [InlineData(new[] { "-h" }, HostCliHelpTopic.Root, "--data-dir")]
-    [InlineData(new[] { "--help" }, HostCliHelpTopic.Root, "JinraiFTPD.Host.exe")]
+    [InlineData(new[] { "--help" }, HostCliHelpTopic.Root, "JinraiFTPD.Host")]
     [InlineData(new[] { "admin", "--help" }, HostCliHelpTopic.Admin, "reset-password")]
     [InlineData(new[] { "admin", "-h" }, HostCliHelpTopic.Admin, "reset-mfa")]
     [InlineData(new[] { "admin", "unlock", "--help" }, HostCliHelpTopic.AdminUnlock, "admin unlock --user")]

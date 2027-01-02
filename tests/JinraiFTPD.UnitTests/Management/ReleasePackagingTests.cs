@@ -3,7 +3,7 @@
 // 機能概要   : GitHub Actions / Inno Setup / nFPM / systemd リリース基盤設定および改行コード規約の検証テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-27
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Text.RegularExpressions;
@@ -228,7 +228,9 @@ public sealed class ReleasePackagingTests
         service.Should().Contain("StateDirectory=jinraiftpd");
         service.Should().Contain("LogsDirectory=jinraiftpd");
         service.Should().Contain("Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/cache/jinraiftpd");
-        service.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
+        service.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host run --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
+        service.Should().Contain("StandardOutput=null");
+        service.Should().Contain("StandardError=journal");
         service.Should().Contain("AmbientCapabilities=CAP_NET_BIND_SERVICE");
         service.Should().Contain("ProtectSystem=strict");
         service.Should().Contain("ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /var/cache/jinraiftpd /run/jinraiftpd /srv/ftp_mounts");

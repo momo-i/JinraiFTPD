@@ -3,7 +3,7 @@
 // 機能概要   : Windows サービス/systemd CLI・ユニット生成・動作モードAPI・wwwroot埋め込みフォールバック・Desktopサービス管理の単体テスト
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-21
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Net;
@@ -125,7 +125,9 @@ public sealed class OsServiceAndEmbeddedWebUiTests
         unit.Should().Contain("StateDirectory=jinraiftpd");
         unit.Should().Contain("LogsDirectory=jinraiftpd");
         unit.Should().Contain("Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/cache/jinraiftpd");
-        unit.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
+        unit.Should().Contain("ExecStart=/opt/jinraiftpd/JinraiFTPD.Host run --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
+        unit.Should().Contain("StandardOutput=null");
+        unit.Should().Contain("StandardError=journal");
         unit.Should().Contain("AmbientCapabilities=CAP_NET_BIND_SERVICE");
         unit.Should().Contain("ProtectSystem=strict");
         unit.Should().Contain("ReadWritePaths=/var/lib/jinraiftpd /var/log/jinraiftpd /var/cache/jinraiftpd /run/jinraiftpd /srv/ftp_mounts");
@@ -489,6 +491,7 @@ public sealed class OsServiceAndEmbeddedWebUiTests
             dataDir: null,
             logDir: null,
             commonAppDataOverride: programData);
+        defaultBinPath.Should().Contain("\" run --contentRoot ");
         defaultBinPath.Should().Contain($"--data-dir \"{expectedPdData}\"");
         defaultBinPath.Should().Contain($"--log-dir \"{expectedPdLogs}\"");
     }

@@ -14,6 +14,7 @@ using Microsoft.Data.Sqlite;
 using JinraiFTPD.Core;
 using JinraiFTPD.Core.Configuration;
 using JinraiFTPD.Infrastructure.Persistence;
+using JinraiFTPD.Management.Api.Services;
 
 namespace JinraiFTPD.Host;
 
@@ -90,6 +91,9 @@ public enum HostCliHelpTopic
 
     /// <summary><c>setup</c> サブコマンドの詳細。</summary>
     Setup = 7,
+
+    /// <summary><c>run</c> / <c>start</c> サブコマンドの詳細。</summary>
+    Run = 8,
 }
 
 /// <summary>
@@ -113,6 +117,7 @@ public enum HostCliHelpTopic
 /// <param name="AllowRoot">Linux サーバー起動モードで root (UID=0) 実行を明示許可する <c>--allow-root</c> が指定された場合 true。</param>
 /// <param name="SetupBindAddressesRaw"><c>setup --bind</c> で指定された管理画面待受 IP 一覧（カンマ区切り生文字列）。</param>
 /// <param name="SetupAllowedClientsRaw"><c>setup --allow</c> で指定された管理画面アクセス許可リスト（カンマ区切り生文字列）。</param>
+/// <param name="RunInBackground"><c>run --background</c> / <c>-b</c> または <c>start</c> によるバックグラウンド起動が指定された場合 true。</param>
 public sealed record HostCliParseResult(
     HostCliMode Mode,
     HostCliHelpTopic HelpTopic = HostCliHelpTopic.Root,
@@ -131,7 +136,8 @@ public sealed record HostCliParseResult(
     ServiceStartMode StartMode = ServiceStartMode.Auto,
     bool AllowRoot = false,
     string? SetupBindAddressesRaw = null,
-    string? SetupAllowedClientsRaw = null);
+    string? SetupAllowedClientsRaw = null,
+    bool RunInBackground = false);
 
 /// <summary>
 /// [LinuxRootStartupCheckResult] Linux サーバー起動時の root 権限チェック結果を表します。
@@ -167,6 +173,21 @@ public static class HostCli
     /// <summary>systemd 配下起動時に渡される環境変数名。</summary>
     public const string SystemdInvocationEnvVarName = "INVOCATION_ID";
 
+    /// <summary>systemd 通知ソケット環境変数名。</summary>
+    public const string SystemdNotifySocketEnvVarName = "NOTIFY_SOCKET";
+
+    /// <summary>
+    /// [GetExecutableDisplayName] 実行 OS に応じた <c>JinraiFTPD.Host</c> の表示用実行ファイル名を返します。
+    /// </summary>
+    /// <param name="isWindowsOverride">テスト用の Windows OS 判定上書き。</param>
+    /// <returns>Windows では <c>JinraiFTPD.Host.exe</c>、非 Windows では <c>JinraiFTPD.Host</c>。</returns>
+    public static string GetExecutableDisplayName(bool? isWindowsOverride = null)
+    {
+        return (isWindowsOverride ?? OperatingSystem.IsWindows())
+            ? "JinraiFTPD.Host.exe"
+            : "JinraiFTPD.Host";
+    }
+
     /// <summary>Linux システム稼働時（パッケージ導入 / systemd）の既定データディレクトリ。</summary>
     public const string LinuxSystemDataDirectory = "/var/lib/jinraiftpd";
 
@@ -181,15 +202,21 @@ public static class HostCli
     /// </summary>
     /// <param name="args">コマンドライン引数配列。</param>
     /// <param name="baseDirectory">相対 <c>--data-dir</c> パスの基準ディレクトリ。省略時はカレントディレクトリを使用します。</param>
+    /// <param name="isOsServiceHost">OS サービス（Windows サービス / systemd）として起動された場合は true。</param>
     /// <returns>正規化済みパスおよび検証済みオプションを含む <see cref="HostCliParseResult"/>。</returns>
     /// <remarks>
-    /// 注意点：引数なし、または <c>--data-dir &lt;パス&gt;</c> のみ指定された場合は <see cref="HostCliMode.RunServer"/> となります。
+    /// 注意点：非サービスコンソールで引数なし起動された場合はサーバーを起動せず <see cref="HostCliMode.Error"/> を返します。
     /// </remarks>
-    public static HostCliParseResult Parse(string[]? args, string? baseDirectory = null)
+    public static HostCliParseResult Parse(string[]? args, string? baseDirectory = null, bool isOsServiceHost = false)
     {
         if (args is null || args.Length == 0)
         {
-            return new HostCliParseResult(HostCliMode.RunServer);
+            return isOsServiceHost
+                ? new HostCliParseResult(HostCliMode.RunServer)
+                : new HostCliParseResult(
+                    HostCliMode.Error,
+                    HostCliHelpTopic.Root,
+                    ErrorMessage: "起動コマンドを指定してください。サーバーを起動するには 'run' または 'start' を指定してください。");
         }
 
         string effectiveBase = string.IsNullOrWhiteSpace(baseDirectory)
@@ -348,6 +375,16 @@ public static class HostCli
         if (headLower == "service")
         {
             return ParseServiceCommand(tokens, dataDir) with { ContentRoot = contentRoot, LogDir = logDir, AllowRoot = allowRoot };
+        }
+
+        if (headLower == "run")
+        {
+            return ParseRunCommand(tokens, dataDir, contentRoot, logDir, allowRoot);
+        }
+
+        if (headLower == "start")
+        {
+            return ParseStartCommand(tokens, dataDir, contentRoot, logDir, allowRoot);
         }
 
         if (headLower == "setup")
@@ -645,7 +682,7 @@ public static class HostCli
         sb.AppendLine("  1. systemd サービスとして起動する場合:");
         sb.AppendLine("     sudo systemctl start jinraiftpd");
         sb.AppendLine("  2. サービスユーザー権限でフォアグラウンド検証起動する場合:");
-        sb.AppendLine("     sudo -u jinraiftpd /opt/jinraiftpd/JinraiFTPD.Host --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
+        sb.AppendLine("     sudo -u jinraiftpd /opt/jinraiftpd/JinraiFTPD.Host run --data-dir /var/lib/jinraiftpd --log-dir /var/log/jinraiftpd");
         sb.AppendLine();
         sb.Append("コンテナや検証環境で意図的に root 起動を許可する場合は '--allow-root' オプションまたは環境変数 'JINRAIFTPD_ALLOW_ROOT=1' を指定してください。");
         return new LinuxRootStartupCheckResult(
@@ -784,12 +821,16 @@ public static class HostCli
     }
 
     /// <summary>
-    /// [IsSystemdInvocation] systemd からの起動（ホスト通知または <c>INVOCATION_ID</c> 環境変数）であるかを判定します。
+    /// [IsSystemdInvocation] systemd からの起動（ホスト通知または <c>INVOCATION_ID</c> / <c>NOTIFY_SOCKET</c> 環境変数）であるかを判定します。
     /// </summary>
     /// <param name="isSystemdService"><see cref="Microsoft.Extensions.Hosting.Systemd.SystemdHelpers.IsSystemdService"/> による判定結果。</param>
     /// <param name="invocationIdOverride">テスト用 <c>INVOCATION_ID</c> 上書き値。</param>
+    /// <param name="notifySocketOverride">テスト用 <c>NOTIFY_SOCKET</c> 上書き値。</param>
     /// <returns>systemd 配下起動と判定された場合は true。</returns>
-    public static bool IsSystemdInvocation(bool isSystemdService, string? invocationIdOverride = null)
+    public static bool IsSystemdInvocation(
+        bool isSystemdService,
+        string? invocationIdOverride = null,
+        string? notifySocketOverride = null)
     {
         if (isSystemdService)
         {
@@ -797,7 +838,30 @@ public static class HostCli
         }
 
         string? inv = invocationIdOverride ?? Environment.GetEnvironmentVariable(SystemdInvocationEnvVarName);
-        return !string.IsNullOrWhiteSpace(inv);
+        if (!string.IsNullOrWhiteSpace(inv))
+        {
+            return true;
+        }
+
+        string? notify = notifySocketOverride ?? Environment.GetEnvironmentVariable(SystemdNotifySocketEnvVarName);
+        return !string.IsNullOrWhiteSpace(notify);
+    }
+
+    /// <summary>
+    /// [IsOsServiceHost] Windows サービスまたは systemd 配下で稼働しているかどうかを判定します。
+    /// </summary>
+    /// <param name="isWindowsService">Windows サービス判定結果。</param>
+    /// <param name="isSystemdService">systemd サービス判定結果。</param>
+    /// <param name="invocationIdOverride">テスト用 <c>INVOCATION_ID</c> 上書き値。</param>
+    /// <param name="notifySocketOverride">テスト用 <c>NOTIFY_SOCKET</c> 上書き値。</param>
+    /// <returns>OS サービスホスト配下であれば true。</returns>
+    public static bool IsOsServiceHost(
+        bool isWindowsService,
+        bool isSystemdService,
+        string? invocationIdOverride = null,
+        string? notifySocketOverride = null)
+    {
+        return isWindowsService || IsSystemdInvocation(isSystemdService, invocationIdOverride, notifySocketOverride);
     }
 
     /// <summary>
@@ -1217,24 +1281,50 @@ public static class HostCli
     /// [FormatUsage] 指定されたトピックに対応するヘルプ・Usage 文字列を生成します。
     /// </summary>
     /// <param name="topic">出力対象のヘルプトピック。</param>
+    /// <param name="isWindowsOverride">テスト用の Windows OS 判定上書き。</param>
     /// <returns>標準出力または標準エラー出力向けのフォーマット済みヘルプ文字列。</returns>
-    public static string FormatUsage(HostCliHelpTopic topic)
+    public static string FormatUsage(HostCliHelpTopic topic, bool? isWindowsOverride = null)
     {
+        string exe = GetExecutableDisplayName(isWindowsOverride);
         var sb = new StringBuilder();
         switch (topic)
         {
             case HostCliHelpTopic.Version:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe version");
-                sb.AppendLine("  JinraiFTPD.Host.exe --version | -v");
+                sb.AppendLine($"  {exe} version");
+                sb.AppendLine($"  {exe} --version | -v");
                 sb.AppendLine();
                 sb.AppendLine("説明:");
                 sb.AppendLine("  JinraiFTPD.Host 本体、.NET ランタイム、および同梱 Rust エンジンのバージョン情報を表示します。");
                 break;
 
+            case HostCliHelpTopic.Run:
+                sb.AppendLine("Usage:");
+                sb.AppendLine($"  {exe} run [--foreground | --background | -b] [options]");
+                sb.AppendLine($"  {exe} start [options]");
+                sb.AppendLine();
+                sb.AppendLine("説明:");
+                sb.AppendLine("  JinraiFTPD サーバー本体(管理 API・FTP/FTPS エンジン)を起動します。");
+                sb.AppendLine("  run の既定はフォアグラウンド起動(--foreground)です。start は run --background の別名です。");
+                sb.AppendLine();
+                sb.AppendLine("Options:");
+                sb.AppendLine("  --foreground            フォアグラウンドで起動します(run の既定値)");
+                sb.AppendLine("  -b, --background        子プロセスをデタッチしてバックグラウンドで起動し PID を保存します");
+                sb.AppendLine("  --contentRoot <パス>    設定ファイルを解決する基準ディレクトリを指定");
+                sb.AppendLine("  --data-dir <パス>       DB・証明書・PID ファイルを格納するデータディレクトリを指定");
+                sb.AppendLine("  --log-dir <パス>        アクセス/システムログ出力先ディレクトリを指定");
+                sb.AppendLine("  --ftp-port <1-65535>    FTP 制御ポート番号を上書き");
+                sb.AppendLine("  --ftps-port <1-65535>   Implicit FTPS ポート番号を上書き");
+                sb.AppendLine("  --mgmt-port <1-65535>   管理 Web UI ポート番号を上書き");
+                sb.AppendLine("  --pasv-min <1-65535>    PASV 最小ポート番号を上書き");
+                sb.AppendLine("  --pasv-max <1-65535>    PASV 最大ポート番号を上書き");
+                sb.AppendLine("  --allow-root            Linux 環境での root (UID=0) 直接起動を明示許可");
+                sb.AppendLine("  -h, --help              このヘルプを表示します");
+                break;
+
             case HostCliHelpTopic.Admin:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe admin <subcommand> [options]");
+                sb.AppendLine($"  {exe} admin <subcommand> [options]");
                 sb.AppendLine();
                 sb.AppendLine("Subcommands:");
                 sb.AppendLine("  unlock           ロックされた管理者アカウントのロックを解除し連続失敗回数をリセットします");
@@ -1243,12 +1333,12 @@ public static class HostCli
                 sb.AppendLine();
                 sb.AppendLine("Global Options:");
                 sb.AppendLine("  --data-dir <パス>   SQLite DB 等を格納するデータディレクトリを指定します");
-                sb.AppendLine("  -h, --help          各サブコマンドの詳細ヘルプを表示します（例: admin unlock --help）");
+                sb.AppendLine("  -h, --help          各サブコマンドの詳細ヘルプを表示します(例: admin unlock --help)");
                 break;
 
             case HostCliHelpTopic.AdminUnlock:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe admin unlock --user <管理者IDまたはユーザー名> [--data-dir <パス>]");
+                sb.AppendLine($"  {exe} admin unlock --user <管理者IDまたはユーザー名> [--data-dir <パス>]");
                 sb.AppendLine();
                 sb.AppendLine("説明:");
                 sb.AppendLine("  指定された管理者のロック状態（is_locked / locked_until / failed_login_count）を解除します。");
@@ -1261,7 +1351,7 @@ public static class HostCli
 
             case HostCliHelpTopic.AdminResetPassword:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe admin reset-password --user <管理者IDまたはユーザー名> [--data-dir <パス>]");
+                sb.AppendLine($"  {exe} admin reset-password --user <管理者IDまたはユーザー名> [--data-dir <パス>]");
                 sb.AppendLine();
                 sb.AppendLine("説明:");
                 sb.AppendLine("  対話プロンプト（マスク入力・確認用再入力）により管理者パスワードを再設定し、ロックを解除します。");
@@ -1275,7 +1365,7 @@ public static class HostCli
 
             case HostCliHelpTopic.AdminResetMfa:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe admin reset-mfa --user <管理者IDまたはユーザー名> [--yes | -y] [--data-dir <パス>]");
+                sb.AppendLine($"  {exe} admin reset-mfa --user <管理者IDまたはユーザー名> [--yes | -y] [--data-dir <パス>]");
                 sb.AppendLine();
                 sb.AppendLine("説明:");
                 sb.AppendLine("  TOTP デバイスおよびセキュリティキー（パスキー）紛失時の緊急復旧コマンドです。");
@@ -1290,11 +1380,11 @@ public static class HostCli
 
             case HostCliHelpTopic.Service:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe service status");
-                sb.AppendLine("  JinraiFTPD.Host.exe service install [--start-mode auto|manual] [--data-dir <パス>] [--log-dir <パス>]");
-                sb.AppendLine("  JinraiFTPD.Host.exe service uninstall");
-                sb.AppendLine("  JinraiFTPD.Host.exe service start");
-                sb.AppendLine("  JinraiFTPD.Host.exe service stop");
+                sb.AppendLine($"  {exe} service status");
+                sb.AppendLine($"  {exe} service install [--start-mode auto|manual] [--data-dir <パス>] [--log-dir <パス>]");
+                sb.AppendLine($"  {exe} service uninstall");
+                sb.AppendLine($"  {exe} service start");
+                sb.AppendLine($"  {exe} service stop");
                 sb.AppendLine();
                 sb.AppendLine("Subcommands:");
                 sb.AppendLine("  status      現在の OS サービス登録状態および稼働状態を表示");
@@ -1309,8 +1399,8 @@ public static class HostCli
 
             case HostCliHelpTopic.Setup:
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe setup [--data-dir <パス>] [--bind <IP一覧>] [--allow <IP/CIDR/ホスト一覧>] [--yes]");
-                sb.AppendLine("  JinraiFTPD.Host.exe setup --non-interactive [--ftp-port <N>] [--ftps-port <N>] [--mgmt-port <N>] [--pasv-min <N>] [--pasv-max <N>] [--data-dir <パス>]");
+                sb.AppendLine($"  {exe} setup [--data-dir <パス>] [--bind <IP一覧>] [--allow <IP/CIDR/ホスト一覧>] [--yes]");
+                sb.AppendLine($"  {exe} setup --non-interactive [--ftp-port <N>] [--ftps-port <N>] [--mgmt-port <N>] [--pasv-min <N>] [--pasv-max <N>] [--data-dir <パス>]");
                 sb.AppendLine();
                 sb.AppendLine("説明:");
                 sb.AppendLine("  FTP / FTPS / 管理 Web UI / PASV ポートを設定して server-config.json へ保存します。");
@@ -1335,11 +1425,11 @@ public static class HostCli
                 sb.AppendLine("JinraiFTPD (JinraiFTPD.Host) CLI");
                 sb.AppendLine();
                 sb.AppendLine("Usage:");
-                sb.AppendLine("  JinraiFTPD.Host.exe [--contentRoot <パス>] [--data-dir <パス>] [--log-dir <パス>]");
-                sb.AppendLine("  JinraiFTPD.Host.exe <command> [options]");
+                sb.AppendLine($"  {exe} <command> [options]");
                 sb.AppendLine();
                 sb.AppendLine("Commands:");
-                sb.AppendLine("  (引数なし / --data-dir のみ)    JinraiFTPD サーバー本体（管理 API・FTP/FTPS エンジン）を起動");
+                sb.AppendLine("  run [options]                   JinraiFTPD サーバー本体を起動(既定: フォアグラウンド、--background でデタッチ起動)");
+                sb.AppendLine("  start [options]                 JinraiFTPD サーバー本体をバックグラウンドで起動(run --background の別名)");
                 sb.AppendLine("  setup [options]                 セットアップウィザード(ポート設定・管理画面アクセス設定シード出力)を実行");
                 sb.AppendLine("  help [command]                  CLI ヘルプまたは指定コマンドの Usage を表示");
                 sb.AppendLine("  version                         JinraiFTPD / .NET / Rust エンジンのバージョンを表示");
@@ -1357,6 +1447,10 @@ public static class HostCli
                 sb.AppendLine("  -v, --version         バージョン情報を表示");
                 break;
         }
+
+        sb.AppendLine();
+        sb.AppendLine("Documentation:");
+        sb.Append("  ").Append(LocalDocsService.OnlineDocsUrl);
 
         return sb.ToString().TrimEnd();
     }
@@ -1547,6 +1641,11 @@ public static class HostCli
             return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Setup, dataDir);
         }
 
+        if (target1 is "run" or "start")
+        {
+            return new HostCliParseResult(HostCliMode.Help, HostCliHelpTopic.Run, dataDir);
+        }
+
         if (target1 == "admin")
         {
             if (tokens.Count == 2)
@@ -1721,6 +1820,174 @@ public static class HostCli
 
         startMode = ServiceStartMode.Auto;
         return false;
+    }
+
+    private static HostCliParseResult ParseRunCommand(
+        List<string> tokens,
+        string? dataDir,
+        string? contentRoot,
+        string? logDir,
+        bool allowRoot)
+    {
+        return ParseRunOrStartCommand(tokens, dataDir, contentRoot, logDir, allowRoot, isStartAlias: false);
+    }
+
+    private static HostCliParseResult ParseStartCommand(
+        List<string> tokens,
+        string? dataDir,
+        string? contentRoot,
+        string? logDir,
+        bool allowRoot)
+    {
+        return ParseRunOrStartCommand(tokens, dataDir, contentRoot, logDir, allowRoot, isStartAlias: true);
+    }
+
+    private static HostCliParseResult ParseRunOrStartCommand(
+        List<string> tokens,
+        string? dataDir,
+        string? contentRoot,
+        string? logDir,
+        bool allowRoot,
+        bool isStartAlias)
+    {
+        bool hasForeground = false;
+        bool hasBackground = isStartAlias;
+        int? ftpPort = null;
+        int? ftpsPort = null;
+        int? mgmtPort = null;
+        int? pasvMin = null;
+        int? pasvMax = null;
+
+        for (int i = 1; i < tokens.Count; i++)
+        {
+            string opt = tokens[i].Trim();
+            if (string.Equals(opt, "-h", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(opt, "--help", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HostCliParseResult(
+                    HostCliMode.Help,
+                    HostCliHelpTopic.Run,
+                    DataDir: dataDir,
+                    ContentRoot: contentRoot,
+                    LogDir: logDir,
+                    AllowRoot: allowRoot);
+            }
+
+            if (string.Equals(opt, "--foreground", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isStartAlias)
+                {
+                    return new HostCliParseResult(
+                        HostCliMode.Error,
+                        HostCliHelpTopic.Run,
+                        DataDir: dataDir,
+                        ErrorMessage: "start コマンドはバックグラウンド起動専用です。フォアグラウンドで起動する場合は 'run --foreground' を使用してください。",
+                        ContentRoot: contentRoot,
+                        LogDir: logDir,
+                        AllowRoot: allowRoot);
+                }
+
+                hasForeground = true;
+                continue;
+            }
+
+            if (string.Equals(opt, "--background", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(opt, "-b", StringComparison.OrdinalIgnoreCase))
+            {
+                hasBackground = true;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--ftp-port", out int? parsedFtp, out string? ftpErr))
+            {
+                if (ftpErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Run, dataDir, ErrorMessage: ftpErr, ContentRoot: contentRoot, LogDir: logDir, AllowRoot: allowRoot);
+                }
+
+                ftpPort = parsedFtp;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--ftps-port", out int? parsedFtps, out string? ftpsErr))
+            {
+                if (ftpsErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Run, dataDir, ErrorMessage: ftpsErr, ContentRoot: contentRoot, LogDir: logDir, AllowRoot: allowRoot);
+                }
+
+                ftpsPort = parsedFtps;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--mgmt-port", out int? parsedMgmt, out string? mgmtErr))
+            {
+                if (mgmtErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Run, dataDir, ErrorMessage: mgmtErr, ContentRoot: contentRoot, LogDir: logDir, AllowRoot: allowRoot);
+                }
+
+                mgmtPort = parsedMgmt;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--pasv-min", out int? parsedPasvMin, out string? minErr))
+            {
+                if (minErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Run, dataDir, ErrorMessage: minErr, ContentRoot: contentRoot, LogDir: logDir, AllowRoot: allowRoot);
+                }
+
+                pasvMin = parsedPasvMin;
+                continue;
+            }
+
+            if (TryConsumePortOption(tokens, ref i, opt, "--pasv-max", out int? parsedPasvMax, out string? maxErr))
+            {
+                if (maxErr is not null)
+                {
+                    return new HostCliParseResult(HostCliMode.Error, HostCliHelpTopic.Run, dataDir, ErrorMessage: maxErr, ContentRoot: contentRoot, LogDir: logDir, AllowRoot: allowRoot);
+                }
+
+                pasvMax = parsedPasvMax;
+                continue;
+            }
+
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Run,
+                DataDir: dataDir,
+                ErrorMessage: $"未知のオプション '{opt}' です。",
+                ContentRoot: contentRoot,
+                LogDir: logDir,
+                AllowRoot: allowRoot);
+        }
+
+        if (hasForeground && hasBackground)
+        {
+            return new HostCliParseResult(
+                HostCliMode.Error,
+                HostCliHelpTopic.Run,
+                DataDir: dataDir,
+                ErrorMessage: "--foreground と --background (-b) は同時に指定できません。",
+                ContentRoot: contentRoot,
+                LogDir: logDir,
+                AllowRoot: allowRoot);
+        }
+
+        return new HostCliParseResult(
+            HostCliMode.RunServer,
+            HostCliHelpTopic.Run,
+            DataDir: dataDir,
+            ContentRoot: contentRoot,
+            LogDir: logDir,
+            FtpPort: ftpPort,
+            ImplicitFtpsPort: ftpsPort,
+            ManagementPort: mgmtPort,
+            PasvMinPort: pasvMin,
+            PasvMaxPort: pasvMax,
+            AllowRoot: allowRoot,
+            RunInBackground: hasBackground);
     }
 
     private static HostCliParseResult ParseSetupCommand(List<string> tokens, string? dataDir)
@@ -2194,7 +2461,28 @@ public static class HostCli
     /// <returns>推定された <see cref="HostCliHelpTopic"/>。</returns>
     private static HostCliHelpTopic InferTopicFromTokens(List<string> parsedTokensSoFar)
     {
-        if (parsedTokensSoFar.Count == 0 || !string.Equals(parsedTokensSoFar[0], "admin", StringComparison.OrdinalIgnoreCase))
+        if (parsedTokensSoFar.Count == 0)
+        {
+            return HostCliHelpTopic.Root;
+        }
+
+        string head = parsedTokensSoFar[0].ToLowerInvariant();
+        if (head is "run" or "start")
+        {
+            return HostCliHelpTopic.Run;
+        }
+
+        if (head == "service")
+        {
+            return HostCliHelpTopic.Service;
+        }
+
+        if (head == "setup")
+        {
+            return HostCliHelpTopic.Setup;
+        }
+
+        if (head != "admin")
         {
             return HostCliHelpTopic.Root;
         }

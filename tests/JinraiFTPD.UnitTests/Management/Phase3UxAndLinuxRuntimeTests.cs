@@ -222,13 +222,18 @@ public sealed class Phase3UxAndLinuxRuntimeTests
     [Fact]
     public void UT_HOST_ROOT_001_LinuxRootStartupGuard_BlocksRunServerAsRootAndAllowsSubcommandsOrExplicitOverride()
     {
-        HostCliParseResult parsedDefault = HostCli.Parse([]);
+        HostCliParseResult parsedDefault = HostCli.Parse(["run"]);
         parsedDefault.Mode.Should().Be(HostCliMode.RunServer);
         parsedDefault.AllowRoot.Should().BeFalse();
 
-        HostCliParseResult parsedAllow = HostCli.Parse(["--allow-root"]);
+        HostCliParseResult parsedAllow = HostCli.Parse(["run", "--allow-root"]);
         parsedAllow.Mode.Should().Be(HostCliMode.RunServer);
         parsedAllow.AllowRoot.Should().BeTrue();
+
+        HostCliParseResult parsedStart = HostCli.Parse(["start"]);
+        parsedStart.Mode.Should().Be(HostCliMode.RunServer);
+        parsedStart.RunInBackground.Should().BeTrue();
+        parsedStart.AllowRoot.Should().BeFalse();
 
         LinuxRootStartupCheckResult blocked = HostCli.CheckLinuxRootStartup(
             HostCliMode.RunServer, isLinux: true, effectiveUid: 0, cliAllowRoot: false, envAllowRoot: null);

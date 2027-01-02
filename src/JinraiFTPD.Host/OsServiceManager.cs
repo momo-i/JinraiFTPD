@@ -3,7 +3,7 @@
 // 機能概要   : Windows サービス(sc.exe) および Linux systemd の登録・解除・起動・停止・状態確認とユニット生成を行う管理クラス
 // 作成者     : momo-i
 // 作成日     : 2026-12-14
-// 更新日     : 2026-12-15
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Diagnostics;
@@ -270,7 +270,7 @@ public sealed class OsServiceManager
             : HostCli.LinuxSystemLogDirectory;
 
         var execStartBuilder = new StringBuilder();
-        execStartBuilder.Append(exe);
+        execStartBuilder.Append(exe).Append(" run");
         if (!string.IsNullOrWhiteSpace(workingDirectory)
             && !string.Equals(workDir, exeDir, StringComparison.Ordinal))
         {
@@ -317,6 +317,8 @@ public sealed class OsServiceManager
             "RuntimeDirectoryMode=0750",
             $"Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR={HostCli.LinuxSystemCacheDirectory}",
             $"ExecStart={execStartBuilder}",
+            "StandardOutput=null",
+            "StandardError=journal",
             "AmbientCapabilities=CAP_NET_BIND_SERVICE",
             "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
             "NoNewPrivileges=true",
@@ -383,7 +385,7 @@ public sealed class OsServiceManager
             : HostCli.GetWindowsProgramDataLogDirectory(commonAppDataOverride);
 
         var sb = new StringBuilder();
-        sb.Append('"').Append(exe).Append("\" --contentRoot \"").Append(contentRoot).Append('"');
+        sb.Append('"').Append(exe).Append("\" run --contentRoot \"").Append(contentRoot).Append('"');
         sb.Append(" --data-dir \"").Append(effectiveDataDir).Append('"');
         sb.Append(" --log-dir \"").Append(effectiveLogDir).Append('"');
         return sb.ToString();

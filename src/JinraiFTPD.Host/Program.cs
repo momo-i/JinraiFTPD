@@ -51,15 +51,23 @@ using JinraiFTPD.Management.Api.Security;
 using JinraiFTPD.Management.Api.Services;
 using JinraiFTPD.Vfs;
 
-HostCliParseResult cli = HostCli.Parse(args);
 bool isWindowsServiceHost = WindowsServiceHelpers.IsWindowsService();
 bool isSystemdServiceHost = HostCli.IsSystemdInvocation(SystemdHelpers.IsSystemdService());
+bool isOsServiceHost = HostCli.IsOsServiceHost(isWindowsServiceHost, isSystemdServiceHost);
+bool isBackgroundChild = HostBackgroundLauncher.IsBackgroundChildProcess();
+bool restrictConsoleOutput = isOsServiceHost || isBackgroundChild;
+if (isBackgroundChild)
+{
+    try { Console.SetIn(TextReader.Null); } catch { }
+    try { Console.SetOut(TextWriter.Null); } catch { }
+}
+HostCliParseResult cli = HostCli.Parse(args, isOsServiceHost: isOsServiceHost);
 string hostingMode = isWindowsServiceHost
     ? "WindowsService"
     : (isSystemdServiceHost ? "Systemd" : "Console");
 string effectiveContentRoot = HostCli.ResolveEffectiveContentRoot(
     cli.ContentRoot,
-    isWindowsServiceHost || isSystemdServiceHost);
+    isOsServiceHost);
 
 string bootstrapEnvironmentName = HostCli.ResolveHostEnvironmentName();
 bool isDevelopmentEnv = string.Equals(bootstrapEnvironmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
@@ -149,6 +157,17 @@ if (rootCheck.IsAllowedWithWarning && !string.IsNullOrWhiteSpace(rootCheck.Messa
     await Console.Error.WriteLineAsync(rootCheck.Message);
 }
 
+if (cli.RunInBackground && !isOsServiceHost)
+{
+    int launchExit = await HostBackgroundLauncher.StartDetachedAsync(
+        cli,
+        effectiveDataDir,
+        effectiveLogDir);
+    HostCli.TryRestoreLinuxTerminalModes();
+    Environment.ExitCode = launchExit;
+    return;
+}
+
 bool hasExplicitLogDirOverride = !string.IsNullOrWhiteSpace(cli.LogDir)
     || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HostCli.LogDirEnvVarName));
 
@@ -218,6 +237,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
         dbProvider,
         connectionString,
         resolvedPorts.Config,
+        restrictConsoleOutput,
         cycleOuterStopToken);
 
     (IReadOnlyList<string> configuredBindAddresses, int configuredMgmtPort) =
@@ -249,6 +269,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
         effectiveContentRoot,
         hostingMode,
         bootstrapEnvironmentName,
+        restrictConsoleOutput,
         bindResolution,
         resolvedPorts);
 
@@ -275,6 +296,7 @@ async Task<ServerRestartCycle> BuildAndStartCycleAsync(int cycleNumber, Cancella
             effectiveContentRoot,
             hostingMode,
             bootstrapEnvironmentName,
+            restrictConsoleOutput,
             bindResolution,
             resolvedPorts);
         try
@@ -351,6 +373,7 @@ if (isWindowsServiceHost || isSystemdServiceHost)
         ContentRootPath = effectiveContentRoot,
     });
     outerBuilder.Logging.ConfigureWindowsEventLog(isWindowsServiceHost);
+    outerBuilder.Logging.ConfigureHostConsoleLogging(restrictToWarningsAndErrors: true);
     if (isWindowsServiceHost)
     {
         outerBuilder.Services.AddWindowsService(o => o.ServiceName = OsServiceManager.WindowsServiceName);
@@ -419,7 +442,7 @@ try
         BuildAndStartCycleAsync,
         ServerRestartHostRunner.DefaultRestartDelay,
         maxConsecutiveStartupFailures: 2,
-        logInfo: msg => Console.WriteLine($"[Host] {msg}"),
+        logInfo: restrictConsoleOutput ? null : msg => Console.WriteLine($"[Host] {msg}"),
         logError: (ex, msg) => Console.Error.WriteLine($"[Host][ERROR] {msg} {ex}"),
         outerStopToken: consoleStopCts.Token);
     Environment.ExitCode = exitCode;
@@ -440,6 +463,7 @@ static async Task<ManagementAccessSeedApplyResult?> TryApplyStartupManagementAcc
     DatabaseProvider provider,
     string connectionString,
     ServerPortConfig fallbackPorts,
+    bool suppressStdout,
     CancellationToken ct)
 {
     string seedPath = ManagementAccessSeedService.GetSeedFilePath(dataDir);
@@ -488,7 +512,7 @@ static async Task<ManagementAccessSeedApplyResult?> TryApplyStartupManagementAcc
             db,
             auditSvc,
             fallbackPorts,
-            logInfo: msg => Console.WriteLine($"[Host] {msg}"),
+            logInfo: suppressStdout ? null : msg => Console.WriteLine($"[Host] {msg}"),
             logError: msg => Console.Error.WriteLine($"[Host][ERROR] {msg}"),
             ct: ct);
     }
@@ -560,6 +584,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     string contentRoot,
     string hostingMode,
     string environmentName,
+    bool restrictConsoleOutput,
     ManagementBindResolution bindResolution,
     ServerPortResolutionResult resolvedPorts)
 {
@@ -586,6 +611,7 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
         WebRootPath = resolvedWebRootPath,
     });
     builder.Logging.ConfigureWindowsEventLog(string.Equals(hostingMode, "WindowsService", StringComparison.Ordinal));
+    builder.Logging.ConfigureHostConsoleLogging(restrictConsoleOutput);
     if (!string.IsNullOrWhiteSpace(resolvedPorts.ServerConfigFilePath))
     {
         builder.Configuration.AddJsonFile(resolvedPorts.ServerConfigFilePath, optional: true, reloadOnChange: false);
