@@ -3,6 +3,21 @@
 All notable changes to **JinraiFTPD** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/lang/ja/).
 
+## [1.10.2] - 2027-01-03
+
+### Added
+- **ダッシュボード物理ドライブの手動除外機能**: `dashboard.layout.json` へ `ignoredStorageMounts` を追加し、画面上から `除外` / `除外済みを表示` / `解除` / `すべて解除` を操作可能化（省略時は既存設定を保持し、不正型 JSON でもウィジェット設定を維持して安全にフォールバック）
+
+### Changed
+- **MFA 2 段階ログイン UI の改善**: Web UI / Desktop UI の両方で MFA コード入力時に Step 1（ID・パスワード・パスキー・ログインボタン）を非表示化し、`二要素認証コード` ラベル・幅広入力欄（`6桁 TOTP または リカバリーコード`）・`ログイン` ボタン・`戻る` ボタンおよび状態リセット／自動フォーカスを実装
+- **MkDocs マニュアル「画面別ガイド」の順序整合**: `mkdocs.yml` の「画面別ガイド」の並び順を Web UI / Desktop UI サイドバー順へ統一（`mkdocs.offline.yml` へ自動継承）
+- **開発用 `launchSettings.json` の起動引数整理**: `src/JinraiFTPD.Host/Properties/launchSettings.json` の開発プロファイルへ `"commandLineArgs": "run"` を追加
+
+### Fixed
+- **Linux 物理ドライブ列挙のノイズ除去・Btrfs 重複排除**: `/proc/self/mountinfo` 解析により単一ファイル bind mount・疑似／仮想／ネットワークファイルシステム・chroot 配下・同一 `major:minor` のサブパス bind mount を自動除外し、Btrfs サブボリュームを `/` 優先で重複排除（読取不可時は `DriveInfo` へフォールバック）
+- **Web UI ライトモード配色の一括修正**: 16 個の JS ファイルからインライン色リテラル代入を撤廃してセマンティッククラスへ移行し、`theme-light.css` でサーバー設定・ダッシュボード・統計・モジュール・モバイルカードテーブル・再起動オーバーレイ・各バッジ／バナー等の暗色背景・淡色文字を全面対応
+- **リリースワークフローの SIGPIPE 解消**: `.github/workflows/release.yml` の `CHANGELOG.md` 抽出における `tr` パイプ途中終了（`Broken pipe`）を単一 `awk` 読み込みへ置換
+
 ## [1.10.1] - 2027-01-02
 
 ### Added
@@ -389,6 +404,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/),
 - 運用・セキュリティ機能（暗号化バックアップ `.jfbak`、Webhook / SMTP 通知、自動 IP ブロック、メンテナンスモード & 安全停止、SHA-256 ハッシュチェーン監査ログ、ログローテーション）
 - Windows サービス / Linux `systemd` ネイティブ統合、Windows Inno Setup インストーラー（ポート競合チェック・上書き更新・ダウングレード防止・外部ファイアウォール検知）、Linux DEB / RPM / `tar.gz`（`musl` 静的リンク）パッケージング、および GitHub Actions 自動リリース基盤
 
+[1.10.2]: https://github.com/momo-i/JinraiFTPD/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/momo-i/JinraiFTPD/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.6...v1.10.0
 [1.9.6]: https://github.com/momo-i/JinraiFTPD/compare/v1.9.5...v1.9.6
