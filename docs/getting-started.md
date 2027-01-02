@@ -34,6 +34,10 @@ sudo systemctl status jinraiftpd
 sudo journalctl -u jinraiftpd -n 50 --no-pager
 ```
 
+!!! note "Linux での安全な起動と Web UI 配信"
+    - サーバー起動モードではセキュリティ保護のため `root` (`UID=0`) での直接起動をブロックします。通常運用では `sudo systemctl start jinraiftpd` または `sudo -u jinraiftpd /opt/jinraiftpd/JinraiFTPD.Host` を使用してください。コンテナや検証環境で例外的に許可する場合のみ `--allow-root` (または環境変数 `JINRAIFTPD_ALLOW_ROOT=1`) を指定できます。なお `setup` や `service` などの保守サブコマンドは本ガードの対象外です。
+    - Web 管理 UI の静的アセットは実行バイナリへ内蔵されているため、インストールおよび起動時に空の `wwwroot` ディレクトリは作成されません。
+
 ## 初回セットアップウィザード
 
 初回起動時は、セキュリティ保護のためデータディレクトリ内にブートストラップトークン (`bootstrap.token`) が生成されます。

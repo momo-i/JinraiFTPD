@@ -57,6 +57,9 @@ sudo /opt/jinraiftpd/JinraiFTPD.Host setup
 sudo systemctl status jinraiftpd
 ```
 
+!!! note "Linux 起動時の注意"
+    Linux サーバーモードは `root` (`UID=0`) での直接起動をブロックするため、手動起動時は `sudo systemctl start jinraiftpd` または `sudo -u jinraiftpd` を使用してください。検証用例外として `--allow-root` / `JINRAIFTPD_ALLOW_ROOT=1` を指定でき、`setup` 等の保守サブコマンドは対象外です。また Web UI はバイナリ内蔵配信のため、空の `wwwroot` ディレクトリは作成されません。
+
 ## Step 3: 管理画面へ初回アクセス
 
 ブラウザから以下の URL を開きます (インストール時に管理ポートを変更した場合はそのポートを指定してください)。

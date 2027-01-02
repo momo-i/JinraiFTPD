@@ -5,7 +5,7 @@ Overview   : Serve wwwroot locally, intercept API calls with RFC-reserved/fictio
              and capture all Web UI & public share page screenshots for the MkDocs manual.
 Author     : momo-i
 Created    : 2026-12-29
-Updated    : 2026-12-30
+Updated    : 2027-01-02
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ SHARE_UPLOAD_TOKEN = "ManualDemoUploadToken0000000000002"
 USER_ALICE_ID = "11111111-1111-4111-8111-111111111101"
 USER_BOB_ID = "11111111-1111-4111-8111-111111111102"
 USER_CAROL_ID = "11111111-1111-4111-8111-111111111103"
+USER_DAVE_ID = "11111111-1111-4111-8111-111111111104"
 
 GROUP_ADMINS_ID = "22222222-2222-4222-8222-222222222201"
 GROUP_USERS_ID = "22222222-2222-4222-8222-222222222202"
@@ -63,7 +64,7 @@ AUDIT_ID_3 = "66666666-6666-4666-8666-666666666603"
 AUDIT_ID_4 = "66666666-6666-4666-8666-666666666604"
 AUDIT_ID_5 = "66666666-6666-4666-8666-666666666605"
 
-BASE_TIME = datetime(2026, 12, 30, 4, 0, 0, tzinfo=timezone.utc)
+BASE_TIME = datetime(2027, 1, 2, 4, 0, 0, tzinfo=timezone.utc)
 
 SMB_PROFILE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01"
 SMB_SHARE_DATA_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01"
@@ -200,6 +201,23 @@ def build_mock_data(app_version: str) -> dict[str, Any]:
             "lockedUntilUtc": None,
             "maxConcurrentSessions": 1,
             "memo": "参照専用アカウント",
+            "ipAccessRules": [],
+        },
+        {
+            "id": USER_DAVE_ID,
+            "username": "dave",
+            "userLevel": "Normal",
+            "isEnabled": False,
+            "groupIds": [GROUP_USERS_ID],
+            "groupNames": ["ftp-users"],
+            "expiresAtUtc": iso(BASE_TIME + timedelta(days=14)),
+            "lastOnlineAtUtc": iso(BASE_TIME - timedelta(days=3)),
+            "uploadedBytes": 18_432_000,
+            "downloadedBytes": 54_210_560,
+            "isLocked": True,
+            "lockedUntilUtc": iso(datetime.now(timezone.utc) + timedelta(hours=3)),
+            "maxConcurrentSessions": 1,
+            "memo": "一時停止・ロック例",
             "ipAccessRules": [],
         },
     ]
@@ -476,6 +494,8 @@ def build_mock_data(app_version: str) -> dict[str, Any]:
                 "maxUsers": 100,
                 "timeoutSeconds": 300,
                 "startupTimeUtc": iso(BASE_TIME - timedelta(hours=4)),
+                "activeConnections": 3,
+                "activeTransfers": 2,
                 "outputBytesTotal": 1_845_493_760,
                 "inputBytesTotal": 964_689_920,
                 "preferPostQuantumKeyExchange": True,
@@ -1285,53 +1305,297 @@ def build_mock_data(app_version: str) -> dict[str, Any]:
                 "updatedAtUtc": iso(BASE_TIME - timedelta(minutes=1)),
             }
         ],
-        "cluster_logs": [
-            {
-                "id": "clog-1",
-                "peerId": "peer-1",
-                "peerNodeId": "node-replica-01-example",
-                "peerName": "ftp-replica-01",
-                "direction": "heartbeat",
-                "trigger": "scheduled",
-                "revision": 42,
-                "snapshotHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-                "payloadBytes": 512,
-                "succeeded": True,
-                "message": "疎通確認成功 (12 ms)",
-                "startedAtUtc": iso(BASE_TIME - timedelta(seconds=36)),
-                "completedAtUtc": iso(BASE_TIME - timedelta(seconds=35)),
+        "system_telemetry": {
+            "timestampUtc": iso(BASE_TIME),
+            "pollIntervalSeconds": 3,
+            "processorCount": 8,
+            "host": {
+                "cpuUsagePercent": 18.4,
+                "memoryUsedBytes": 11_811_160_064,
+                "memoryTotalBytes": 34_359_738_368,
+                "memoryUsagePercent": 34.4,
             },
-            {
-                "id": "clog-2",
-                "peerId": "peer-1",
-                "peerNodeId": "node-replica-01-example",
-                "peerName": "ftp-replica-01",
-                "direction": "push_notify",
-                "trigger": "push",
-                "revision": 42,
-                "snapshotHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-                "payloadBytes": 1024,
-                "succeeded": True,
-                "message": "暗号化 Push 通知を送信しました。",
-                "startedAtUtc": iso(BASE_TIME - timedelta(minutes=20)),
-                "completedAtUtc": iso(BASE_TIME - timedelta(minutes=19)),
+            "process": {
+                "combined": {
+                    "cpuUsagePercent": 2.6,
+                    "memoryBytes": 188_743_680,
+                    "memoryUsagePercentOfHost": 0.5,
+                },
+                "host": {
+                    "pid": 4120,
+                    "cpuUsagePercent": 1.5,
+                    "memoryBytes": 138_412_032,
+                },
+                "engine": {
+                    "connected": True,
+                    "pid": 4188,
+                    "cpuUsagePercent": 1.1,
+                    "memoryBytes": 50_331_648,
+                },
             },
-            {
-                "id": "clog-3",
-                "peerId": "peer-1",
-                "peerNodeId": "node-replica-01-example",
-                "peerName": "ftp-replica-01",
-                "direction": "serve_snapshot",
-                "trigger": "push",
-                "revision": 42,
-                "snapshotHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-                "payloadBytes": 18_432,
-                "succeeded": True,
-                "message": "暗号化スナップショットを配信しました。",
-                "startedAtUtc": iso(BASE_TIME - timedelta(minutes=19)),
-                "completedAtUtc": iso(BASE_TIME - timedelta(minutes=19)),
+        },
+        "storage_telemetry": {
+            "sampledAtUtc": iso(BASE_TIME),
+            "fromCache": False,
+            "cacheSeconds": 60,
+            "smbTimeoutSeconds": 3,
+            "physicalDrives": [
+                {
+                    "driveKey": "C:\\",
+                    "label": "C:\\",
+                    "driveType": "Fixed",
+                    "fileSystem": "NTFS",
+                    "reachable": True,
+                    "totalBytes": 512_000_000_000,
+                    "usedBytes": 216_576_000_000,
+                    "freeBytes": 295_424_000_000,
+                    "usagePercent": 42.3,
+                    "status": "NORMAL",
+                },
+                {
+                    "driveKey": "D:\\",
+                    "label": "D:\\",
+                    "driveType": "Fixed",
+                    "fileSystem": "NTFS",
+                    "reachable": True,
+                    "totalBytes": 1_000_000_000_000,
+                    "usedBytes": 618_000_000_000,
+                    "freeBytes": 382_000_000_000,
+                    "usagePercent": 61.8,
+                    "status": "NORMAL",
+                },
+            ],
+            "vfsMounts": [
+                {
+                    "virtualPath": "/",
+                    "storageKind": "Local",
+                    "providerType": "Local",
+                    "targetDisplay": r"D:\ftproot",
+                    "reachable": True,
+                    "totalBytes": 1_000_000_000_000,
+                    "freeBytes": 382_000_000_000,
+                    "usagePercent": 61.8,
+                    "status": "NORMAL",
+                    "errorCode": None,
+                    "errorMessage": None,
+                },
+                {
+                    "virtualPath": "/shared",
+                    "storageKind": "SMB",
+                    "providerType": "Local",
+                    "targetDisplay": r"E:\shared (\\fileserver.example.local\shared)",
+                    "reachable": True,
+                    "totalBytes": 2_000_000_000_000,
+                    "freeBytes": 436_000_000_000,
+                    "usagePercent": 78.2,
+                    "status": "HIGH",
+                    "errorCode": None,
+                    "errorMessage": None,
+                },
+                {
+                    "virtualPath": "/archive-s3",
+                    "storageKind": "S3",
+                    "providerType": "S3",
+                    "targetDisplay": "s3://example-archive-bucket/jinrai/",
+                    "reachable": True,
+                    "totalBytes": None,
+                    "freeBytes": None,
+                    "usagePercent": None,
+                    "status": "NORMAL",
+                    "errorCode": None,
+                    "errorMessage": None,
+                },
+            ],
+        },
+        "dashboard_layout": {"schemaVersion": 1, "widgets": []},
+        "stats_today": {
+            "dateDisplay": "2027-01-02",
+            "displayTimeZone": "Asia/Tokyo",
+            "downloadBytes": 5_912_480_256,
+            "uploadBytes": 2_480_120_832,
+            "transferCount": 142,
+            "transferErrorCount": 1,
+            "loginSuccessCount": 58,
+            "loginFailureCount": 3,
+            "ipBlockCount": 1,
+            "warnErrorLogCount": 2,
+        },
+        "stats_transfers": {
+            "displayTimeZone": "Asia/Tokyo",
+            "generatedAtDisplay": "2027-01-02 13:00:00",
+            "availableGroups": ["ftp-admins", "ftp-users"],
+            "summary": {
+                "totalDownloadBytes": 8_211_806_720,
+                "totalUploadBytes": 3_446_743_552,
+                "totalTransferCount": 286,
+                "totalErrorCount": 2,
+                "uniqueUsers": 3,
             },
-        ],
+            "items": [
+                {
+                    "period": "2027-01-02",
+                    "username": "alice",
+                    "groupName": "ftp-admins",
+                    "protocol": "FTPS",
+                    "downloadBytes": 4_120_480_000,
+                    "uploadBytes": 1_840_120_000,
+                    "transferCount": 112,
+                    "errorCount": 0,
+                },
+                {
+                    "period": "2027-01-02",
+                    "username": "bob",
+                    "groupName": "ftp-users",
+                    "protocol": "SFTP",
+                    "downloadBytes": 2_980_210_000,
+                    "uploadBytes": 1_120_640_000,
+                    "transferCount": 98,
+                    "errorCount": 1,
+                },
+                {
+                    "period": "2027-01-01",
+                    "username": "alice",
+                    "groupName": "ftp-admins",
+                    "protocol": "FTPS",
+                    "downloadBytes": 754_600_880,
+                    "uploadBytes": 361_465_152,
+                    "transferCount": 48,
+                    "errorCount": 0,
+                },
+                {
+                    "period": "2027-01-01",
+                    "username": "carol",
+                    "groupName": "ftp-users",
+                    "protocol": "FTPS",
+                    "downloadBytes": 356_515_840,
+                    "uploadBytes": 124_518_400,
+                    "transferCount": 28,
+                    "errorCount": 1,
+                },
+            ],
+        },
+        "stats_logs": {
+            "displayTimeZone": "Asia/Tokyo",
+            "generatedAtDisplay": "2027-01-02 13:00:00",
+            "accessSummary": {
+                "loginSuccessCount": 58,
+                "loginFailureCount": 3,
+                "ipBlockCount": 1,
+                "aclDeniedCount": 2,
+            },
+            "accessItems": [
+                {
+                    "period": "2027-01-02",
+                    "eventType": "LOGIN_SUCCESS",
+                    "target": "192.0.2.10",
+                    "component": "FTPS",
+                    "eventCount": 42,
+                    "errorCount": 0,
+                },
+                {
+                    "period": "2027-01-02",
+                    "eventType": "LOGIN_FAILURE",
+                    "target": "198.51.100.42",
+                    "component": "FTPS",
+                    "eventCount": 3,
+                    "errorCount": 3,
+                },
+            ],
+            "systemSummary": {
+                "infoCount": 124,
+                "noticeCount": 18,
+                "warnCount": 4,
+                "errorCount": 1,
+                "fatalCount": 0,
+                "totalEvents": 147,
+            },
+            "systemItems": [
+                {
+                    "period": "2027-01-02",
+                    "level": "INFO",
+                    "component": "HOST",
+                    "eventCount": 124,
+                    "errorCount": 0,
+                },
+                {
+                    "period": "2027-01-02",
+                    "level": "WARN",
+                    "component": "ENGINE",
+                    "eventCount": 4,
+                    "errorCount": 4,
+                },
+            ],
+        },
+        "cluster_logs": {
+            "page": 1,
+            "pageSize": 20,
+            "totalCount": 24,
+            "totalPages": 2,
+            "hasPreviousPage": False,
+            "hasNextPage": True,
+            "items": [
+                {
+                    "id": "clog-1",
+                    "peerId": "peer-1",
+                    "peerNodeId": "node-replica-01-example",
+                    "peerName": "ftp-replica-01",
+                    "direction": "heartbeat",
+                    "trigger": "scheduled",
+                    "revision": 42,
+                    "snapshotHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+                    "payloadBytes": 512,
+                    "succeeded": True,
+                    "message": "疎通確認成功 (12 ms)",
+                    "startedAtUtc": iso(BASE_TIME - timedelta(seconds=36)),
+                    "completedAtUtc": iso(BASE_TIME - timedelta(seconds=35)),
+                },
+                {
+                    "id": "clog-2",
+                    "peerId": "peer-1",
+                    "peerNodeId": "node-replica-01-example",
+                    "peerName": "ftp-replica-01",
+                    "direction": "push_notify",
+                    "trigger": "push",
+                    "revision": 42,
+                    "snapshotHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+                    "payloadBytes": 1024,
+                    "succeeded": True,
+                    "message": "暗号化 Push 通知を送信しました。",
+                    "startedAtUtc": iso(BASE_TIME - timedelta(minutes=20)),
+                    "completedAtUtc": iso(BASE_TIME - timedelta(minutes=19)),
+                },
+                {
+                    "id": "clog-3",
+                    "peerId": "peer-1",
+                    "peerNodeId": "node-replica-01-example",
+                    "peerName": "ftp-replica-01",
+                    "direction": "serve_snapshot",
+                    "trigger": "push",
+                    "revision": 42,
+                    "snapshotHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+                    "payloadBytes": 18_432,
+                    "succeeded": True,
+                    "message": "暗号化スナップショットを配信しました。",
+                    "startedAtUtc": iso(BASE_TIME - timedelta(minutes=19)),
+                    "completedAtUtc": iso(BASE_TIME - timedelta(minutes=19)),
+                },
+                {
+                    "id": "clog-4",
+                    "peerId": "peer-1",
+                    "peerNodeId": "node-replica-01-example",
+                    "peerName": "ftp-replica-01",
+                    "direction": "push_notify",
+                    "trigger": "scheduled",
+                    "revision": 41,
+                    "snapshotHash": "09f8e7d6c5b4a39281706f5e4d3c2b1a",
+                    "payloadBytes": 1024,
+                    "succeeded": False,
+                    "message": "一時的なタイムアウトにより再試行待ちです。",
+                    "startedAtUtc": iso(BASE_TIME - timedelta(hours=1)),
+                    "completedAtUtc": iso(BASE_TIME - timedelta(hours=1) + timedelta(seconds=5)),
+                },
+            ],
+        },
         "share_public_download": {
             "shareType": "download",
             "displayName": "2026年Q4レポート一式",
@@ -1385,8 +1649,14 @@ def create_api_router(mock: dict[str, Any], auth_state: dict[str, bool]):
             "/api/v1/system/maintenance": mock["maintenance"],
             "/api/v1/system/info": mock["system_info"],
             "/api/v1/system/update-status": mock["update_status"],
+            "/api/v1/system/telemetry": mock["system_telemetry"],
+            "/api/v1/system/telemetry/storage": mock["storage_telemetry"],
             "/api/v1/dashboard/snapshot": mock["dashboard_snapshot"],
+            "/api/v1/dashboard/layout": mock["dashboard_layout"],
             "/api/v1/dashboard/traffic-history": mock["traffic_history"],
+            "/api/v1/stats/today": mock["stats_today"],
+            "/api/v1/stats/transfers": mock["stats_transfers"],
+            "/api/v1/stats/logs": mock["stats_logs"],
             "/api/v1/users": mock["users"],
             "/api/v1/groups": mock["groups"],
             "/api/v1/mounts": mock["mounts"],
@@ -1630,6 +1900,7 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
                 locale="ja-JP",
                 timezone_id="Asia/Tokyo",
                 device_scale_factor=1,
+                color_scheme="dark",
             )
             context.route("**/api/**", create_api_router(mock, auth_state))
             page = context.new_page()
@@ -1665,7 +1936,18 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
             page.locator("#dash-tree .dash-pqc-badge").first.wait_for(state="visible")
             page.wait_for_function("() => document.querySelectorAll('#dash-live-log > div').length >= 5")
             page.wait_for_function("() => document.getElementById('traffic-out-rate')?.textContent !== '0.00 KB/s'")
+            page.wait_for_function("() => document.getElementById('tel-host-cpu-val')?.textContent !== '0.0%'")
+            page.wait_for_function("() => document.querySelectorAll('#storage-physical-tbody tr').length >= 1")
+            page.evaluate("() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
             save_shot(page, out_dir, "dashboard.png")
+
+            # 2b. Dashboard Telemetry (Storage Capacity) & Dynamic Layout Edit UI
+            page.locator("#btn-dash-edit-layout").click()
+            page.locator("#dash-layout-toolbar").wait_for(state="visible")
+            page.evaluate("() => { const el = document.querySelector('.dash-widget[data-widget-id=\"storage-capacity\"]'); if (el) el.scrollIntoView({block: 'center'}); }")
+            save_shot(page, out_dir, "dashboard-telemetry.png")
+            page.locator("#btn-dash-layout-cancel").click()
+            page.evaluate("() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
 
             # 3. FTP Users (SCR-020)
             click_sidebar(page, "SCR-020")
@@ -1698,11 +1980,19 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
             page.evaluate("() => { const sb = document.getElementById('sidebar'); if (sb) sb.scrollTop = 0; }")
             save_shot(page, out_dir, "server-settings.png")
 
-            # 6b. Server Settings - Section 12 Holiday Calendar (SCR-040)
+            # 6b. Server Settings - Section 7 Display Time Zone (SCR-040)
+            page.evaluate("() => { const el = document.getElementById('scr040-sec-7'); if (el) el.scrollIntoView({block: 'start'}); }")
+            save_shot(page, out_dir, "server-settings-timezone.png")
+
+            # 6c. Server Settings - Section 12 Holiday Calendar (SCR-040)
             page.locator("#nav-scr040-sec-12").click()
             page.locator("#hc-preview-tbody tr").first.wait_for(state="visible")
             page.evaluate("() => { const el = document.getElementById('scr040-sec-12'); if (el) el.scrollIntoView({block: 'start'}); }")
             save_shot(page, out_dir, "server-settings-holidays.png")
+
+            # 6d. Server Settings - Database Policy Read-Only Guide (SCR-040 bottom)
+            page.evaluate("() => { const el = document.getElementById('scr040-db-policy-note'); if (el) el.scrollIntoView({block: 'end'}); }")
+            save_shot(page, out_dir, "server-settings-db-policy.png")
 
             # 7. TLS Certificates (SCR-041)
             click_sidebar(page, "SCR-041")
@@ -1710,8 +2000,13 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
             page.wait_for_function("() => !(document.getElementById('cert-card-ftps')?.textContent || '').includes('読み込み中')")
             save_shot(page, out_dir, "certificates.png")
 
-            # 7b. TLS Certificates - File Browser Modal (SCR-041 Manual import tab)
+            # 7b. TLS Certificates - Manual Import Default Usage (Both)
             page.locator("#cert-tab-btn-manual").click()
+            page.locator("#c-usage").wait_for(state="visible")
+            page.evaluate("() => { const el = document.getElementById('c-usage'); if (el) el.scrollIntoView({block: 'center'}); }")
+            save_shot(page, out_dir, "certificates-usage.png")
+
+            # 7c. TLS Certificates - File Browser Modal (SCR-041 Manual import tab)
             page.locator("#c-auto-reload-enabled").check()
             page.locator("#btn-browse-manual-cert-path").wait_for(state="visible")
             page.locator("#btn-browse-manual-cert-path").click()
@@ -1766,7 +2061,19 @@ def capture_all(wwwroot: pathlib.Path, out_dir: pathlib.Path, channel: str | Non
             # 14. Cluster / Sync (SCR-047)
             click_sidebar(page, "SCR-047")
             page.wait_for_function("() => (document.getElementById('cluster-self-node-id')?.textContent || '').includes('node-primary-01')")
+            page.locator("#cluster-logs-tbody tr").first.wait_for(state="visible")
+            page.evaluate("() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
             save_shot(page, out_dir, "cluster.png")
+
+            # 14b. Cluster / Sync Logs (Result Filter, Pagination & Japanese Pill Badges)
+            page.evaluate("() => { const el = document.querySelector('.cluster-logs-toolbar'); if (el) el.scrollIntoView({block: 'start'}); }")
+            save_shot(page, out_dir, "cluster-logs.png")
+
+            # 14c. Statistics (SCR-048)
+            click_sidebar(page, "SCR-048")
+            page.locator("#stats-transfers-tbody tr").first.wait_for(state="visible")
+            page.evaluate("() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; }")
+            save_shot(page, out_dir, "stats.png")
 
             # 15. Help & Updates (SCR-050)
             click_sidebar(page, "SCR-050")

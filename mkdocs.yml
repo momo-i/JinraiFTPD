@@ -55,6 +55,7 @@ nav:
   - はじめに: getting-started.md
   - 画面別ガイド:
       - ダッシュボード・監視: screens/dashboard.md
+      - 統計情報: screens/statistics.md
       - ユーザー・グループ管理: screens/users-and-groups.md
       - 共有リンク管理: screens/share-links.md
       - 仮想フォルダ (VFS)・マウント: screens/vfs-and-mounts.md
