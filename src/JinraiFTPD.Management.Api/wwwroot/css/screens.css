@@ -531,3 +531,24 @@ pre.acme-script-code { max-height: 220px; overflow: auto; margin: 6px 0 0 0; fon
 .badge-danger { background: rgba(127, 29, 29, 0.45); border-color: #ef4444; color: #fca5a5; }
 .badge-muted { background: rgba(51, 65, 85, 0.65); border-color: #64748b; color: #cbd5e1; }
 
+/* SCR-010: 本日の統計サマリー / SCR-048: 統計情報一覧 */
+.dash-today-stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.dash-today-stat-card { text-align: left; background: rgba(2, 6, 23, 0.5); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; margin: 0; color: #f1f5f9; transition: border-color 0.15s ease, background 0.15s ease; }
+.dash-today-stat-card:hover { border-color: #38bdf8; background: rgba(14, 116, 144, 0.18); }
+.dash-today-stat-value { font-size: 16px; font-weight: 700; color: #f1f5f9; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.stats-feedback-box { margin: 8px 0; padding: 8px 12px; border: 1px solid #10b981; border-radius: 6px; background: rgba(6, 78, 59, 0.35); color: #6ee7b7; font-size: 12.5px; }
+.stats-tab-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.stats-tab-btn { margin: 0; background: #0f172a; border: 1px solid var(--border); color: #cbd5e1; }
+.stats-tab-btn.active { background: #0c4a6e; border-color: #38bdf8; color: #e0f2fe; font-weight: 700; }
+.stats-filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 10px 12px; margin-bottom: 12px; background: #0f172a; border: 1px solid var(--border); border-radius: 6px; }
+.stats-filter-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; min-width: 120px; }
+.stats-filter-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.stats-quick-ranges { display: flex; flex-wrap: wrap; gap: 6px; }
+.stats-quick-ranges button { margin: 0; }
+.stats-action-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.stats-action-buttons button { margin: 0; }
+.stats-panel { display: flex; flex-direction: column; gap: 12px; }
+.stats-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.stats-kpi-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+

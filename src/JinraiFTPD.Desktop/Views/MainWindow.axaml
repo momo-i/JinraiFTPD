@@ -650,6 +650,49 @@
             </StackPanel>
           </Border>
 
+          <!-- ウィジェット: 本日の統計サマリー -->
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsWidgetTodayStatsVisible}">
+            <StackPanel Spacing="8">
+              <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="統計情報を開く →" Command="{Binding OpenStatsFromDashboardCommand}" CommandParameter="transfers" Padding="10,3" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="本日の統計サマリー" FontWeight="SemiBold" FontSize="13" />
+                  <TextBlock Text="{Binding TodayStatsDateText}" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" />
+                </StackPanel>
+              </DockPanel>
+              <UniformGrid Columns="4" HorizontalAlignment="Stretch">
+                <Button Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding OpenStatsFromDashboardCommand}" CommandParameter="transfers">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="転送量 (DL / UL)" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding TodayStatsTransferBytesText}" FontWeight="Bold" FontSize="13" />
+                    <TextBlock Text="{Binding TodayStatsTransferCountText}" Foreground="#94A3B8" FontSize="11" />
+                  </StackPanel>
+                </Button>
+                <Button Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding OpenStatsFromDashboardCommand}" CommandParameter="access">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="ログイン (成功 / 失敗)" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding TodayStatsLoginText}" FontWeight="Bold" FontSize="14" />
+                    <TextBlock Text="アクセスログ統計へ" Foreground="#94A3B8" FontSize="11" />
+                  </StackPanel>
+                </Button>
+                <Button Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding OpenStatsFromDashboardCommand}" CommandParameter="access">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="IP ブロック発火" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding TodayStatsIpBlockText}" FontWeight="Bold" FontSize="14" />
+                    <TextBlock Text="セキュリティ統計へ" Foreground="#94A3B8" FontSize="11" />
+                  </StackPanel>
+                </Button>
+                <Button Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding OpenStatsFromDashboardCommand}" CommandParameter="system">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="警告 / エラーログ" Foreground="#94A3B8" FontSize="11.5" />
+                    <TextBlock Text="{Binding TodayStatsWarnErrorText}" FontWeight="Bold" FontSize="14" />
+                    <TextBlock Text="システムログ統計へ" Foreground="#94A3B8" FontSize="11" />
+                  </StackPanel>
+                </Button>
+              </UniformGrid>
+            </StackPanel>
+          </Border>
+
           <!-- ウィジェット 2: CPU・メモリ使用率 -->
           <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" IsVisible="{Binding IsWidgetTelemetryVisible}">
             <StackPanel Spacing="8">
@@ -7653,6 +7696,198 @@
               <TextBlock Text="同期履歴はまだありません。" Foreground="#94A3B8" FontSize="12" IsVisible="{Binding IsClusterLogsEmpty}" />
             </StackPanel>
           </Border>
+        </StackPanel>
+
+        <!-- SCR-048 -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsScr048}">
+          <DockPanel LastChildFill="True">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding StatsTimeZoneBadgeText}" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" />
+            <TextBlock Text="統計情報" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+          </DockPanel>
+          <Border Background="#7F1D1D" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding StatsErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="{Binding StatsErrorMessage}" Foreground="#FECACA" TextWrapping="Wrap" />
+          </Border>
+          <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="6" Padding="8" IsVisible="{Binding StatsFeedbackMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="{Binding StatsFeedbackMessage}" Foreground="#6EE7B7" TextWrapping="Wrap" />
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="ユーザー別転送統計" Command="{Binding SelectStatsTabCommand}" CommandParameter="transfers" />
+            <Button Content="アクセスログ統計" Command="{Binding SelectStatsTabCommand}" CommandParameter="access" />
+            <Button Content="システムログ統計" Command="{Binding SelectStatsTabCommand}" CommandParameter="system" />
+          </StackPanel>
+
+          <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+            <WrapPanel Orientation="Horizontal">
+              <StackPanel Spacing="2" Margin="0,0,10,6">
+                <TextBlock Text="集計粒度" FontSize="11.5" Foreground="#CBD5E1" />
+                <ComboBox Width="100" ItemsSource="{Binding StatsGranularityOptions}" SelectedItem="{Binding SelectedStatsGranularity}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+StatsOptionItem">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6">
+                <TextBlock Text="開始日" FontSize="11.5" Foreground="#CBD5E1" />
+                <TextBox Width="120" Text="{Binding StatsFromDateText}" Watermark="yyyy-MM-dd" />
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6">
+                <TextBlock Text="終了日" FontSize="11.5" Foreground="#CBD5E1" />
+                <TextBox Width="120" Text="{Binding StatsToDateText}" Watermark="yyyy-MM-dd" />
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6" IsVisible="{Binding IsStatsTransfersTab}">
+                <TextBlock Text="ユーザー名" FontSize="11.5" Foreground="#CBD5E1" />
+                <TextBox Width="130" Text="{Binding StatsFilterUser}" Watermark="部分一致" />
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6" IsVisible="{Binding IsStatsTransfersTab}">
+                <TextBlock Text="グループ" FontSize="11.5" Foreground="#CBD5E1" />
+                <ComboBox Width="130" ItemsSource="{Binding StatsGroupOptions}" SelectedItem="{Binding SelectedStatsGroup}" />
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6" IsVisible="{Binding IsStatsTransfersTab}">
+                <TextBlock Text="プロトコル" FontSize="11.5" Foreground="#CBD5E1" />
+                <ComboBox Width="100" ItemsSource="{Binding StatsProtocolOptions}" SelectedItem="{Binding SelectedStatsProtocol}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+StatsOptionItem">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6" IsVisible="{Binding IsStatsLogTab}">
+                <TextBlock Text="キーワード" FontSize="11.5" Foreground="#CBD5E1" />
+                <TextBox Width="160" Text="{Binding StatsFilterKeyword}" Watermark="IP・パス・カテゴリ" />
+              </StackPanel>
+              <StackPanel Spacing="2" Margin="0,0,10,6" IsVisible="{Binding IsStatsSystemTab}">
+                <TextBlock Text="ログレベル" FontSize="11.5" Foreground="#CBD5E1" />
+                <ComboBox Width="110" ItemsSource="{Binding StatsLevelOptions}" SelectedItem="{Binding SelectedStatsLevel}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MainWindowViewModel+StatsOptionItem">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,16,0,6">
+                <Button Content="集計を更新" Classes="accent" Command="{Binding LoadStatsScreenCommand}" />
+                <Button Content="CSV出力" Command="{Binding ExportStatsCsvCommand}" />
+                <Button Content="JSON出力" Command="{Binding ExportStatsJsonCommand}" />
+              </StackPanel>
+            </WrapPanel>
+          </Border>
+
+          <!-- タブ 1: ユーザー別転送統計 -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsStatsTransfersTab}">
+            <UniformGrid Columns="5">
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="ダウンロード合計" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsTransferDlTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="アップロード合計" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsTransferUlTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="転送完了回数" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsTransferCountTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="エラー/中断件数" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsTransferErrTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel><TextBlock Text="対象ユーザー数" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsTransferUsersTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+            </UniformGrid>
+            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
+              <ItemsControl ItemsSource="{Binding TransferStatRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+TransferStatDisplayRow">
+                    <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,5">
+                      <Grid ColumnDefinitions="100,*,120,80,100,100,80,80" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding Period}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="1" Text="{Binding Username}" FontSize="12" />
+                        <TextBlock Grid.Column="2" Text="{Binding GroupName}" FontSize="12" Foreground="#CBD5E1" />
+                        <TextBlock Grid.Column="3" Text="{Binding Protocol}" FontSize="11.5" Foreground="#7DD3FC" />
+                        <TextBlock Grid.Column="4" Text="{Binding DownloadText}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="5" Text="{Binding UploadText}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="6" Text="{Binding TransferCountText}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="7" Text="{Binding ErrorCountText}" FontFamily="Consolas" FontSize="11.5" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
+
+          <!-- タブ 2: アクセスログ統計 -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsStatsAccessTab}">
+            <UniformGrid Columns="4">
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="ログイン成功" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsAccessOkTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="ログイン失敗" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsAccessFailTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="IP ブロック発火" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsAccessBlockTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel><TextBlock Text="ACL 拒否" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsAccessAclTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+            </UniformGrid>
+            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
+              <ItemsControl ItemsSource="{Binding AccessStatRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+AccessStatDisplayRow">
+                    <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,5">
+                      <Grid ColumnDefinitions="100,130,*,110,80,80" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding Period}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="1" Text="{Binding EventLabel}" FontSize="12" />
+                        <TextBlock Grid.Column="2" Text="{Binding Target}" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="3" Text="{Binding Component}" FontSize="12" Foreground="#CBD5E1" />
+                        <TextBlock Grid.Column="4" Text="{Binding EventCountText}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="5" Text="{Binding ErrorCountText}" FontFamily="Consolas" FontSize="11.5" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
+
+          <!-- タブ 3: システムログ統計 -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsStatsSystemTab}">
+            <UniformGrid Columns="4">
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="INFO / NOTICE" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsSystemInfoTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="WARN" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsSystemWarnTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,6,0">
+                <StackPanel><TextBlock Text="ERROR / FATAL" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsSystemErrTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+              <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel><TextBlock Text="合計ログ件数" Foreground="#94A3B8" FontSize="11.5" /><TextBlock Text="{Binding StatsSystemAllTotalText}" FontWeight="Bold" FontSize="15" /></StackPanel>
+              </Border>
+            </UniformGrid>
+            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6">
+              <ItemsControl ItemsSource="{Binding SystemStatRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MainWindowViewModel+SystemStatDisplayRow">
+                    <Border BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,5">
+                      <Grid ColumnDefinitions="100,100,*,90,100" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding Period}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="1" Text="{Binding Level}" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Grid.Column="2" Text="{Binding Component}" FontSize="12" Foreground="#CBD5E1" />
+                        <TextBlock Grid.Column="3" Text="{Binding EventCountText}" FontFamily="Consolas" FontSize="11.5" />
+                        <TextBlock Grid.Column="4" Text="{Binding ErrorCountText}" FontFamily="Consolas" FontSize="11.5" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
         </StackPanel>
 
         <!-- SCR-050 -->

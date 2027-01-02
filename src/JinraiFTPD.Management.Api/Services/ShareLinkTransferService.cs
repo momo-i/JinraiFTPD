@@ -3,7 +3,7 @@
 // 機能概要   : セキュア共有リンクの VFS/ACL 検証・クォータ評価・ClamAV 検証連携・ストリーミング送受信サービス
 // 作成者     : momo-i
 // 作成日     : 2026-12-28
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Buffers;
@@ -47,7 +47,8 @@ public sealed class ShareLinkTransferService(
     IDashboardTelemetryService? telemetry = null,
     IUserTransferStatsRecorder? statsRecorder = null,
     ManagementHostRuntimeInfo? runtimeInfo = null,
-    ILocalVfsPathResolver? localPathResolver = null)
+    ILocalVfsPathResolver? localPathResolver = null,
+    IDailyRollupStatsRecorder? rollupRecorder = null)
 {
     private const int StreamBufferBytes = 65_536;
     private const long MaxZipTotalBytes = 2L * 1024L * 1024L * 1024L;
@@ -748,6 +749,7 @@ public sealed class ShareLinkTransferService(
         try
         {
             telemetry?.RecordTransferCompleted($"share:{link.Id:N}", isDownload: true, bytesSent, succeeded: true);
+            rollupRecorder?.RecordTransfer(link.OwnerFtpUser.Username, "share-link", "HTTPS", isDownload: true, bytesSent, succeeded: true);
         }
         catch (Exception ex)
         {
@@ -1140,6 +1142,7 @@ public sealed class ShareLinkTransferService(
             }
 
             telemetry?.RecordTransferCompleted($"share:{link.Id:N}", isDownload: false, finalBytes, succeeded: true);
+            rollupRecorder?.RecordTransfer(link.OwnerFtpUser.Username, "share-link", "HTTPS", isDownload: false, finalBytes, succeeded: true);
 
             if (hookDispatcher is not null)
             {

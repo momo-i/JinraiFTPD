@@ -359,7 +359,7 @@ public sealed class WebUiScriptSyntaxTests
         html.Should().Contain("<section id=\"SCR-045\"");
         html.Should().Contain(">モジュール管理</h2>");
         combined.Should().Contain("'SCR-045': 'モジュール管理'");
-        combined.Should().Contain("'SCR-045', 'SCR-046', 'SCR-047', 'SCR-050'");
+        combined.Should().Contain("'SCR-045', 'SCR-046', 'SCR-047', 'SCR-048', 'SCR-050'");
         html.Should().Contain("id=\"btn-modules-reload\"");
         html.Should().Contain("id=\"modules-list-container\"");
         html.Should().Contain("id=\"modules-error-box\"");
@@ -502,6 +502,7 @@ public sealed class WebUiScriptSyntaxTests
                 "js/certificates-file-browser.js",
                 "js/dashboard-telemetry.js",
                 "js/dashboard-layout.js",
+                "js/stats.js",
                 "js/ui-events.js");
 
         foreach (string coreAsset in new[] { "index.html", "app-icon.png", "favicon.ico" })

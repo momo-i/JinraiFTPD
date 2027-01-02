@@ -48,6 +48,7 @@ public sealed partial class MainWindowViewModel
     private static readonly IReadOnlyList<(string Id, string Title)> DefaultDesktopWidgets =
     [
         ("kpi-summary", "サーバー概要 KPI"),
+        ("today-stats", "本日の統計サマリー"),
         ("system-telemetry", "CPU・メモリ使用率"),
         ("storage-capacity", "ディスク容量・VFS ストレージ"),
         ("system-log", "SYSTEM LOG"),
@@ -86,6 +87,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private bool _isDashboardLayoutEditing;
     [ObservableProperty] private string _dashboardLayoutFeedbackText = string.Empty;
     [ObservableProperty] private bool _isWidgetKpiVisible = true;
+    [ObservableProperty] private bool _isWidgetTodayStatsVisible = true;
     [ObservableProperty] private bool _isWidgetTelemetryVisible = true;
     [ObservableProperty] private bool _isWidgetStorageVisible = true;
     [ObservableProperty] private bool _isWidgetSystemLogVisible = true;
@@ -154,14 +156,19 @@ public sealed partial class MainWindowViewModel
         _ = Task.Run(async () =>
         {
             await RefreshStorageTelemetryCoreAsync(forceRefresh: false, storageCts.Token);
+            if (IsWidgetTodayStatsVisible)
+            {
+                await RefreshTodayStatsSummaryAsync(storageCts.Token);
+            }
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60));
             try
             {
                 while (await timer.WaitForNextTickAsync(storageCts.Token))
                 {
-                    if (ActiveScreenId == "SCR-010" && IsAuthenticated && IsWidgetStorageVisible)
+                    if (ActiveScreenId == "SCR-010" && IsAuthenticated)
                     {
-                        await RefreshStorageTelemetryCoreAsync(forceRefresh: false, storageCts.Token);
+                        if (IsWidgetStorageVisible) await RefreshStorageTelemetryCoreAsync(forceRefresh: false, storageCts.Token);
+                        if (IsWidgetTodayStatsVisible) await RefreshTodayStatsSummaryAsync(storageCts.Token);
                     }
                 }
             }
@@ -453,6 +460,7 @@ public sealed partial class MainWindowViewModel
         switch (id)
         {
             case "kpi-summary": IsWidgetKpiVisible = visible; break;
+            case "today-stats": IsWidgetTodayStatsVisible = visible; break;
             case "system-telemetry": IsWidgetTelemetryVisible = visible; break;
             case "storage-capacity": IsWidgetStorageVisible = visible; break;
             case "system-log": IsWidgetSystemLogVisible = visible; break;

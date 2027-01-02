@@ -53,11 +53,16 @@ function startDashboardTelemetryPolling() {
     }, dashTelemetryIntervalMs);
   }
 
+  if (isDashboardWidgetCurrentlyVisible('today-stats') && typeof loadTodayStatsSummary === 'function') {
+    void loadTodayStatsSummary();
+  }
+
   if (isDashboardWidgetCurrentlyVisible('storage-capacity')) {
     void loadStorageTelemetry(false);
     dashStorageTimer = setInterval(() => {
-      if (isAuthenticated && isServerConnected && currentActiveScreenId === 'SCR-010' && isDashboardWidgetCurrentlyVisible('storage-capacity')) {
-        void loadStorageTelemetry(false);
+      if (isAuthenticated && isServerConnected && currentActiveScreenId === 'SCR-010') {
+        if (isDashboardWidgetCurrentlyVisible('storage-capacity')) void loadStorageTelemetry(false);
+        if (isDashboardWidgetCurrentlyVisible('today-stats') && typeof loadTodayStatsSummary === 'function') void loadTodayStatsSummary();
       }
     }, 60000);
   }

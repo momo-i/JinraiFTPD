@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD.Host のエントリーポイント。CLI 引数解析・DI 構成・DB 初期化・gRPC/管理 API 起動を行う。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Net;
@@ -522,6 +522,10 @@ static async Task<WebApplication> BuildAndInitializeHostAsync(
     {
         var db = scope.ServiceProvider.GetRequiredService<JinraiFtpdDbContext>();
         var telemetrySvc = scope.ServiceProvider.GetRequiredService<IDashboardTelemetryService>();
+        if (telemetrySvc is DashboardTelemetryService concreteTelemetry)
+        {
+            concreteTelemetry.SetRollupRecorder(scope.ServiceProvider.GetService<IDailyRollupStatsRecorder>());
+        }
         try
         {
             await db.Database.EnsureCreatedAsync();

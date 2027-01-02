@@ -3,7 +3,7 @@
 // 機能概要   : JinraiFTPD の全エンティティマッピングおよび SQLite 互換性・WAL モード初期化を担う EF Core DbContext
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +44,7 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
     public DbSet<ShareLinkAccessLogEntity> ShareLinkAccessLogs => Set<ShareLinkAccessLogEntity>();
     public DbSet<ClusterPeerEntity> ClusterPeers => Set<ClusterPeerEntity>();
     public DbSet<ClusterSyncLogEntity> ClusterSyncLogs => Set<ClusterSyncLogEntity>();
+    public DbSet<DailyRollupStatEntity> DailyRollupStats => Set<DailyRollupStatEntity>();
 
     /// <summary>
     /// [OnModelCreating] 各エンティティのテーブル・カラム・インデックス・リレーションシップおよび SQLite 用値コンバータを構成します。
@@ -77,6 +78,7 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
         ConfigureShareLinkAccessLogs(modelBuilder);
         ConfigureClusterPeers(modelBuilder);
         ConfigureClusterSyncLogs(modelBuilder);
+        ConfigureDailyRollupStats(modelBuilder);
 
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
@@ -428,6 +430,23 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
             );
             CREATE INDEX IF NOT EXISTS "IX_cluster_sync_logs_peer_id" ON "cluster_sync_logs" ("peer_id");
             CREATE INDEX IF NOT EXISTS "IX_cluster_sync_logs_started_at_utc" ON "cluster_sync_logs" ("started_at_utc");
+            CREATE TABLE IF NOT EXISTS "daily_rollup_stats" (
+                "id" TEXT NOT NULL CONSTRAINT "PK_daily_rollup_stats" PRIMARY KEY,
+                "stat_date_utc" TEXT NOT NULL,
+                "category" TEXT NOT NULL,
+                "dimension_key" TEXT NOT NULL,
+                "dimension_sub" TEXT NOT NULL DEFAULT '',
+                "upload_bytes" INTEGER NOT NULL DEFAULT 0,
+                "download_bytes" INTEGER NOT NULL DEFAULT 0,
+                "transfer_count" INTEGER NOT NULL DEFAULT 0,
+                "error_count" INTEGER NOT NULL DEFAULT 0,
+                "event_count" INTEGER NOT NULL DEFAULT 0,
+                "updated_at" TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_daily_rollup_stats_stat_date_utc_category_dimension_key_dimension_sub"
+                ON "daily_rollup_stats" ("stat_date_utc", "category", "dimension_key", "dimension_sub");
+            CREATE INDEX IF NOT EXISTS "IX_daily_rollup_stats_stat_date_utc" ON "daily_rollup_stats" ("stat_date_utc");
+            CREATE INDEX IF NOT EXISTS "IX_daily_rollup_stats_category_stat_date_utc" ON "daily_rollup_stats" ("category", "stat_date_utc");
             """,
             ct);
     }
@@ -1153,6 +1172,33 @@ public sealed class JinraiFtpdDbContext(DbContextOptions<JinraiFtpdDbContext> op
                 .WithMany(p => p.SyncLogs)
                 .HasForeignKey(x => x.PeerId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+    }
+
+    /// <summary>
+    /// [ConfigureDailyRollupStats] <see cref="DailyRollupStatEntity"/> のテーブル・複合一意制約・検索用インデックスを構成します。
+    /// </summary>
+    /// <param name="modelBuilder">EF Core のモデルビルダー。</param>
+    private static void ConfigureDailyRollupStats(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<DailyRollupStatEntity>(b =>
+        {
+            b.ToTable("daily_rollup_stats");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.StatDateUtc).HasColumnName("stat_date_utc").HasMaxLength(10).IsRequired();
+            b.Property(x => x.Category).HasColumnName("category").HasMaxLength(32).IsRequired();
+            b.Property(x => x.DimensionKey).HasColumnName("dimension_key").HasMaxLength(256).IsRequired();
+            b.Property(x => x.DimensionSub).HasColumnName("dimension_sub").HasMaxLength(128).HasDefaultValue(string.Empty).IsRequired();
+            b.Property(x => x.UploadBytes).HasColumnName("upload_bytes").HasDefaultValue(0L);
+            b.Property(x => x.DownloadBytes).HasColumnName("download_bytes").HasDefaultValue(0L);
+            b.Property(x => x.TransferCount).HasColumnName("transfer_count").HasDefaultValue(0L);
+            b.Property(x => x.ErrorCount).HasColumnName("error_count").HasDefaultValue(0L);
+            b.Property(x => x.EventCount).HasColumnName("event_count").HasDefaultValue(0L);
+            b.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            b.HasIndex(x => new { x.StatDateUtc, x.Category, x.DimensionKey, x.DimensionSub }).IsUnique();
+            b.HasIndex(x => x.StatDateUtc);
+            b.HasIndex(x => new { x.Category, x.StatDateUtc });
         });
     }
 

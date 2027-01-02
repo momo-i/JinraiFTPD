@@ -110,6 +110,7 @@
       <button data-scr="SCR-045" data-ui-click="act_029_showScreen_SCR_045_loadModules">モジュール管理</button>
       <button id="nav-btn-scr046" type="button" data-scr="SCR-046">共有リンク</button>
       <button id="nav-btn-scr047" type="button" data-scr="SCR-047">クラスタ / 同期</button>
+      <button id="nav-btn-scr048" type="button" data-scr="SCR-048">統計情報</button>
       <button data-scr="SCR-050" class="sidebar-help-btn u-st-016" data-ui-click="act_030_showScreen_SCR_050_loadSystemInfo"><span>ヘルプ &amp; バージョン情報</span><span id="nav-update-badge" class="nav-update-badge hidden" aria-label="新しいバージョンがあります">NEW</span></button>
     </nav>
     <main>
@@ -435,6 +436,41 @@
                   <span class="dash-kpi-label">耐量子鍵交換セッション</span>
                   <span id="kpi-pqc-sessions" class="dash-kpi-value">0</span>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ウィジェット: 本日の統計サマリー -->
+          <div class="dash-widget" data-widget-id="today-stats" data-widget-title="本日の統計サマリー">
+            <div class="dash-panel-card">
+              <div class="dash-panel-header">
+                <div class="dash-header-actions">
+                  <span class="dash-panel-title">本日の統計サマリー</span>
+                  <span id="today-stats-date" class="dash-panel-meta">-</span>
+                </div>
+                <button id="btn-dash-goto-stats" type="button" class="small">統計情報を開く →</button>
+              </div>
+              <div class="dash-today-stats-grid">
+                <button type="button" class="dash-today-stat-card" data-dash-stats-tab="transfers">
+                  <span class="dash-kpi-label">転送量 (DL / UL)</span>
+                  <span id="today-stats-transfer-bytes" class="dash-today-stat-value">0 B / 0 B</span>
+                  <span id="today-stats-transfer-count" class="dash-panel-meta">完了 0 件 / エラー 0 件</span>
+                </button>
+                <button type="button" class="dash-today-stat-card" data-dash-stats-tab="access">
+                  <span class="dash-kpi-label">ログイン (成功 / 失敗)</span>
+                  <span id="today-stats-login" class="dash-today-stat-value">0 / 0</span>
+                  <span class="dash-panel-meta">アクセスログ統計へ</span>
+                </button>
+                <button type="button" class="dash-today-stat-card" data-dash-stats-tab="access">
+                  <span class="dash-kpi-label">IP ブロック発火</span>
+                  <span id="today-stats-ipblock" class="dash-today-stat-value">0 件</span>
+                  <span class="dash-panel-meta">セキュリティ統計へ</span>
+                </button>
+                <button type="button" class="dash-today-stat-card" data-dash-stats-tab="system">
+                  <span class="dash-kpi-label">警告 / エラーログ</span>
+                  <span id="today-stats-warnerr" class="dash-today-stat-value">0 件</span>
+                  <span class="dash-panel-meta">システムログ統計へ</span>
+                </button>
               </div>
             </div>
           </div>
@@ -3998,6 +4034,165 @@
         </div>
       </section>
 
+      <section id="SCR-048" class="card screen hidden">
+        <div class="dash-header-row">
+          <h2 class="u-st-005">統計情報</h2>
+          <span id="stats-tz-badge" class="dash-panel-meta"></span>
+        </div>
+        <div id="stats-error-box" class="danger-box hidden" role="alert"></div>
+        <div id="stats-feedback-box" class="stats-feedback-box hidden" role="status"></div>
+
+        <div class="stats-tab-bar" role="tablist" aria-label="統計情報タブ">
+          <button type="button" class="stats-tab-btn active" role="tab" aria-selected="true" data-stats-tab="transfers">ユーザー別転送統計</button>
+          <button type="button" class="stats-tab-btn" role="tab" aria-selected="false" data-stats-tab="access">アクセスログ統計</button>
+          <button type="button" class="stats-tab-btn" role="tab" aria-selected="false" data-stats-tab="system">システムログ統計</button>
+        </div>
+
+        <div class="stats-filter-bar">
+          <label class="stats-filter-field">
+            <span>集計粒度</span>
+            <select id="stats-granularity">
+              <option value="day" selected>日別</option>
+              <option value="month">月別</option>
+              <option value="year">年別</option>
+            </select>
+          </label>
+          <label class="stats-filter-field">
+            <span>開始日</span>
+            <input id="stats-from-date" type="date" />
+          </label>
+          <label class="stats-filter-field">
+            <span>終了日</span>
+            <input id="stats-to-date" type="date" />
+          </label>
+          <div class="stats-quick-ranges">
+            <button id="btn-stats-range-1" type="button" class="small">本日</button>
+            <button id="btn-stats-range-7" type="button" class="small">直近7日間</button>
+            <button id="btn-stats-range-30" type="button" class="small">直近30日間</button>
+          </div>
+          <div id="stats-filter-transfer-group" class="stats-filter-inline">
+            <label class="stats-filter-field">
+              <span>ユーザー名</span>
+              <input id="stats-filter-user" type="text" placeholder="部分一致" />
+            </label>
+            <label class="stats-filter-field">
+              <span>グループ</span>
+              <select id="stats-filter-group">
+                <option value="ALL">すべてのグループ</option>
+              </select>
+            </label>
+            <label class="stats-filter-field">
+              <span>プロトコル</span>
+              <select id="stats-filter-protocol">
+                <option value="ALL">すべて</option>
+                <option value="FTPS">FTPS</option>
+                <option value="FTP">FTP</option>
+                <option value="SFTP">SFTP</option>
+                <option value="HTTPS">HTTPS</option>
+              </select>
+            </label>
+          </div>
+          <div id="stats-filter-log-group" class="stats-filter-inline hidden">
+            <label class="stats-filter-field">
+              <span>キーワード</span>
+              <input id="stats-filter-keyword" type="text" placeholder="IP・パス・カテゴリ" />
+            </label>
+            <label id="stats-filter-level-wrap" class="stats-filter-field hidden">
+              <span>ログレベル</span>
+              <select id="stats-filter-level">
+                <option value="ALL">すべて</option>
+                <option value="TRACE">TRACE</option>
+                <option value="DEBUG">DEBUG</option>
+                <option value="INFO">INFO</option>
+                <option value="NOTICE">NOTICE</option>
+                <option value="WARN">WARN</option>
+                <option value="ERROR">ERROR</option>
+                <option value="FATAL">FATAL</option>
+              </select>
+            </label>
+          </div>
+          <div class="stats-action-buttons">
+            <button id="btn-stats-reload" type="button" class="primary">集計を更新</button>
+            <button id="btn-stats-export-csv" type="button" class="small">CSV出力</button>
+            <button id="btn-stats-export-json" type="button" class="small">JSON出力</button>
+          </div>
+        </div>
+
+        <div id="stats-panel-transfers" class="stats-panel">
+          <div class="stats-kpi-grid">
+            <div class="dash-kpi-item"><span class="dash-kpi-label">ダウンロード合計</span><span id="stats-tr-dl" class="dash-kpi-value">0 B</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">アップロード合計</span><span id="stats-tr-ul" class="dash-kpi-value">0 B</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">転送完了回数</span><span id="stats-tr-count" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">エラー/中断件数</span><span id="stats-tr-err" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">対象ユーザー数</span><span id="stats-tr-users" class="dash-kpi-value">0 名</span></div>
+          </div>
+          <div class="sticky-table-wrap">
+            <table class="mobile-card-table">
+              <thead>
+                <tr>
+                  <th>期間</th>
+                  <th>ユーザー名</th>
+                  <th>グループ</th>
+                  <th>プロトコル</th>
+                  <th>ダウンロード</th>
+                  <th>アップロード</th>
+                  <th>転送回数</th>
+                  <th>エラー/中断</th>
+                </tr>
+              </thead>
+              <tbody id="stats-transfers-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="stats-panel-access" class="stats-panel hidden">
+          <div class="stats-kpi-grid stats-kpi-grid-4">
+            <div class="dash-kpi-item"><span class="dash-kpi-label">ログイン成功</span><span id="stats-acc-ok" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">ログイン失敗</span><span id="stats-acc-fail" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">IP ブロック発火</span><span id="stats-acc-block" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">ACL 拒否</span><span id="stats-acc-acl" class="dash-kpi-value">0 件</span></div>
+          </div>
+          <div class="sticky-table-wrap">
+            <table class="mobile-card-table">
+              <thead>
+                <tr>
+                  <th>期間</th>
+                  <th>イベント種別</th>
+                  <th>接続元 IP / パス</th>
+                  <th>コンポーネント</th>
+                  <th>件数</th>
+                  <th>エラー件数</th>
+                </tr>
+              </thead>
+              <tbody id="stats-access-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="stats-panel-system" class="stats-panel hidden">
+          <div class="stats-kpi-grid stats-kpi-grid-4">
+            <div class="dash-kpi-item"><span class="dash-kpi-label">INFO / NOTICE</span><span id="stats-sys-info" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">WARN</span><span id="stats-sys-warn" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">ERROR / FATAL</span><span id="stats-sys-err" class="dash-kpi-value">0 件</span></div>
+            <div class="dash-kpi-item"><span class="dash-kpi-label">合計ログ件数</span><span id="stats-sys-total" class="dash-kpi-value">0 件</span></div>
+          </div>
+          <div class="sticky-table-wrap">
+            <table class="mobile-card-table">
+              <thead>
+                <tr>
+                  <th>期間</th>
+                  <th>レベル</th>
+                  <th>カテゴリ</th>
+                  <th>件数</th>
+                  <th>警告/エラー件数</th>
+                </tr>
+              </thead>
+              <tbody id="stats-system-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section id="SCR-050" class="screen hidden">
         <div class="card" id="help-docs-card">
           <h3 class="help-docs-title">ドキュメント &amp; マニュアル</h3>
@@ -4687,6 +4882,7 @@
   <script defer src="/js/certificates-file-browser.js"></script>
   <script defer src="/js/dashboard-telemetry.js"></script>
   <script defer src="/js/dashboard-layout.js"></script>
+  <script defer src="/js/stats.js"></script>
   <script defer src="/js/ui-events.js"></script>
 </body>
 </html>

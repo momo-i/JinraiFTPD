@@ -29,6 +29,7 @@ public sealed class DashboardLayoutService(ILogger<DashboardLayoutService>? logg
     public static readonly IReadOnlyList<string> DefaultWidgetIds =
     [
         "kpi-summary",
+        "today-stats",
         "system-telemetry",
         "storage-capacity",
         "system-log",

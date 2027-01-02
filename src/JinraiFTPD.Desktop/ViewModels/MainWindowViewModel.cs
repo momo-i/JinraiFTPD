@@ -3,7 +3,7 @@
 // 機能概要   : デスクトップ管理 UI のコア状態・DI/API クライアント・ナビゲーション・共通ヘルパーを管理する ViewModel
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-30
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Collections.ObjectModel;
@@ -272,6 +272,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsScr045))]
     [NotifyPropertyChangedFor(nameof(IsScr046))]
     [NotifyPropertyChangedFor(nameof(IsScr047))]
+    [NotifyPropertyChangedFor(nameof(IsScr048))]
     [NotifyPropertyChangedFor(nameof(IsScr050))]
     private string _activeScreenId = "SCR-001";
 
@@ -299,6 +300,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         new("SCR-045", "モジュール管理"),
         new("SCR-046", "共有リンク"),
         new("SCR-047", "クラスタ / 同期"),
+        new("SCR-048", "統計情報"),
         new("SCR-050", "ヘルプ & バージョン情報"),
     ];
 
@@ -325,6 +327,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsScr045 => ActiveScreenId == "SCR-045";
     public bool IsScr046 => ActiveScreenId == "SCR-046";
     public bool IsScr047 => ActiveScreenId == "SCR-047";
+    public bool IsScr048 => ActiveScreenId == "SCR-048";
     public bool IsScr050 => ActiveScreenId == "SCR-050";
 
 
@@ -441,7 +444,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             "SuperAdmin" => true,
             "Operator" => screenId is not ("SCR-041" or "SCR-044"),
-            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043" or "SCR-045" or "SCR-046" or "SCR-047" or "SCR-050",
+            _ => screenId is "SCR-010" or "SCR-020" or "SCR-030" or "SCR-032" or "SCR-040" or "SCR-042" or "SCR-043" or "SCR-045" or "SCR-046" or "SCR-047" or "SCR-048" or "SCR-050",
         };
     }
 
@@ -1045,6 +1048,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         else if (item.ScreenId == "SCR-047")
         {
             _ = LoadClusterScreenAsync();
+        }
+        else if (item.ScreenId == "SCR-048")
+        {
+            _ = LoadStatsScreenAsync();
         }
     }
 

@@ -93,7 +93,8 @@ public sealed partial class EngineIpcService(
     EngineRuntimeSettingsStore? settingsStore = null,
     IDashboardTelemetryService? telemetry = null,
     IMaintenanceCoordinator? maintenanceCoordinator = null,
-    IFtpEventHookDispatcher? hookDispatcher = null) : EngineControlService.EngineControlServiceBase
+    IFtpEventHookDispatcher? hookDispatcher = null,
+    IDailyRollupStatsRecorder? rollupRecorder = null) : EngineControlService.EngineControlServiceBase
 {
     private readonly EngineIpcOptions _options = options ?? new EngineIpcOptions();
     private ulong _activeConfigGeneration = 1;
@@ -1257,6 +1258,12 @@ public sealed partial class EngineIpcService(
             }
         }
 
+        if (rollupRecorder is not null && validation.Value is not null)
+        {
+            (string dlUser, string dlGroup, string dlProto) = ResolveRollupSessionDimensions(request.EngineId, request.SessionToken);
+            rollupRecorder.RecordTransfer(dlUser, dlGroup, dlProto, isDownload: true, (long)request.BytesSent, request.Completed);
+        }
+
         if (hookDispatcher is not null && validation.Value is not null)
         {
             VfsResult<ActiveSession> sessRes = sessionManager.ValidateSession(request.EngineId, request.SessionToken);
@@ -1663,6 +1670,18 @@ public sealed partial class EngineIpcService(
             }
         }
 
+        if (rollupRecorder is not null)
+        {
+            (_, string ulGroup, string ulProto) = ResolveRollupSessionDimensions(request.EngineId, request.SessionToken);
+            rollupRecorder.RecordTransfer(
+                string.IsNullOrWhiteSpace(username) ? null : username,
+                ulGroup,
+                ulProto,
+                isDownload: false,
+                commitRes.IsSuccess && commitRes.Value is not null ? commitRes.Value.SizeBytes : 0,
+                commitRes.IsSuccess && commitRes.Value is not null);
+        }
+
         if (hookDispatcher is not null)
         {
             await hookDispatcher.DispatchPostUploadAsync(
@@ -1756,6 +1775,11 @@ public sealed partial class EngineIpcService(
         await handleTable.RemoveAndDisposeHandleAsync(request.WriteHandle, abortWrite: true, context.CancellationToken);
         maintenanceCoordinator?.NotifyTransferCountChanged();
         telemetry?.RecordTransferCompleted(request.SessionToken, isDownload: false, 0, succeeded: false);
+        if (rollupRecorder is not null)
+        {
+            (string abortUser, string abortGroup, string abortProto) = ResolveRollupSessionDimensions(request.EngineId, request.SessionToken);
+            rollupRecorder.RecordTransfer(abortUser, abortGroup, abortProto, isDownload: false, 0, succeeded: false);
+        }
         return new AbortWriteResponse
         {
             Status = OkStatus(),
@@ -1780,6 +1804,12 @@ public sealed partial class EngineIpcService(
             request.SessionToken,
             request.TransferId,
             context.CancellationToken);
+
+        if (rollupRecorder is not null)
+        {
+            (string cancelUser, string cancelGroup, string cancelProto) = ResolveRollupSessionDimensions(request.EngineId, request.SessionToken);
+            rollupRecorder.RecordTransfer(cancelUser, cancelGroup, cancelProto, isDownload: false, 0, succeeded: false);
+        }
 
         return new CancelTransferResponse
         {
@@ -1923,6 +1953,11 @@ public sealed partial class EngineIpcService(
                 sessionRes.Value.Username,
                 resolveRes.Value.NormalizedVirtualPath.Value,
                 "ACL denied operation");
+            rollupRecorder?.RecordAccessEvent(
+                "ACL_DENIED",
+                resolveRes.Value.NormalizedVirtualPath.Value,
+                string.IsNullOrWhiteSpace(sessionRes.Value.Protocol) ? "FTPS" : sessionRes.Value.Protocol,
+                isError: true);
             return VfsResult<ResolvedAccessContext>.Failure(CoreErrorCode.AccessDenied, "ACL denied operation.");
         }
 
@@ -1934,6 +1969,23 @@ public sealed partial class EngineIpcService(
 
         return VfsResult<ResolvedAccessContext>.Success(
             new ResolvedAccessContext(sessionRes.Value, targetMount, resolveRes.Value, false, mounts, effectivePerms));
+    }
+
+    /// <summary>
+    /// [ResolveRollupSessionDimensions] セッショントークンから日次統計用のユーザー名・代表グループ・プロトコルを解決します。
+    /// </summary>
+    private (string Username, string GroupName, string Protocol) ResolveRollupSessionDimensions(string engineId, string sessionToken)
+    {
+        VfsResult<ActiveSession> sessRes = sessionManager.ValidateSession(engineId, sessionToken);
+        if (!sessRes.IsSuccess || sessRes.Value is null)
+        {
+            return ("(unknown)", "-", "FTPS");
+        }
+
+        ActiveSession s = sessRes.Value;
+        string group = s.GroupNames is { Count: > 0 } ? s.GroupNames[0] : "-";
+        string proto = string.IsNullOrWhiteSpace(s.Protocol) ? "FTPS" : s.Protocol;
+        return (s.Username, group, proto);
     }
 
     /// <summary>

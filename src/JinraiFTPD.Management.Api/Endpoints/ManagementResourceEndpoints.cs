@@ -3,7 +3,7 @@
 // 機能概要   : 管理 API リソースエンドポイントの登録エントリポイントと共通ヘルパーを提供する。
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-29
+// 更新日     : 2027-01-02
 // ============================================================================
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +36,7 @@ public static partial class ManagementResourceEndpoints
         MapUsersAndGroupsEndpoints(group);
         MapShareLinkEndpoints(group);
         MapClusterEndpoints(group);
+        MapStatsEndpoints(group);
         MapVfsEndpoints(group);
         MapSmbShareEndpoints(group);
         MapRetentionEndpoints(group);

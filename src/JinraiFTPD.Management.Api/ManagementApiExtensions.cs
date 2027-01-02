@@ -18,6 +18,7 @@ using JinraiFTPD.Core.Notifications;
 using JinraiFTPD.Core.Security;
 using JinraiFTPD.Infrastructure.Auditing;
 using JinraiFTPD.Infrastructure.Storage;
+using JinraiFTPD.Infrastructure.Telemetry;
 using JinraiFTPD.Management.Api.Auth;
 using JinraiFTPD.Management.Api.Endpoints;
 using JinraiFTPD.Management.Api.Models;
@@ -70,6 +71,10 @@ public static class ManagementApiExtensions
         services.AddSingleton<AcmeCertificateOrchestrator>();
         services.TryAddSingleton<INetworkInterfaceAddressProvider, SystemNetworkInterfaceAddressProvider>();
         services.TryAddSingleton<IDashboardTelemetryService, DashboardTelemetryService>();
+        services.TryAddSingleton<DailyRollupStatsRecorder>();
+        services.TryAddSingleton<IDailyRollupStatsRecorder>(sp => sp.GetRequiredService<DailyRollupStatsRecorder>());
+        services.AddHostedService(sp => sp.GetRequiredService<DailyRollupStatsRecorder>());
+        services.TryAddSingleton<StatsQueryAndExportService>();
         services.TryAddSingleton<IHostResourceProbe, OsHostResourceProbe>();
         services.TryAddSingleton<ISystemTelemetryService, SystemTelemetryService>();
         services.TryAddSingleton<IStorageVolumeProbe, OsStorageVolumeProbe>();

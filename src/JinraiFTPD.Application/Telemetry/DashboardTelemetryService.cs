@@ -349,6 +349,7 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     private readonly TimeProvider _time;
     private readonly DateTimeOffset _startedAtUtc;
     private readonly RollingLogFileSink _fileSink;
+    private IDailyRollupStatsRecorder? _rollupRecorder;
     private readonly object _logLock = new();
     private readonly Queue<LiveLogEntry> _logs = new(MaxLogEntries + 4);
     private long _nextLogId;
@@ -357,12 +358,14 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     /// [DashboardTelemetryService] <see cref="DashboardTelemetryService"/> の新しいインスタンスを初期化します。
     /// </summary>
     /// <param name="timeProvider">現在時刻の取得に使用するタイムプロバイダー（省略時はシステム時刻）。</param>
+    /// <param name="rollupRecorder">日次ロールアップ統計レコーダー（省略可）。</param>
     /// <remarks>
     /// 注意点：スレッドセーフ。内部で <see cref="RollingLogFileSink"/> を生成し、ファイルログの初期化を行います。
     /// </remarks>
-    public DashboardTelemetryService(TimeProvider? timeProvider = null)
+    public DashboardTelemetryService(TimeProvider? timeProvider = null, IDailyRollupStatsRecorder? rollupRecorder = null)
     {
         _time = timeProvider ?? TimeProvider.System;
+        _rollupRecorder = rollupRecorder;
         _startedAtUtc = _time.GetUtcNow();
         _fileSink = new RollingLogFileSink(_time, RecordInternalWarning);
     }
@@ -450,6 +453,11 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
     public string GetConfiguredLogDirectory() => _fileSink.LogDirectory;
 
     /// <summary>
+    /// [SetRollupRecorder] 後付けで日次ロールアップ統計レコーダーを関連付けます。
+    /// </summary>
+    public void SetRollupRecorder(IDailyRollupStatsRecorder? recorder) => _rollupRecorder = recorder;
+
+    /// <summary>
     /// [RecordInternalWarning] ログシンク内部で発生した警告メッセージをインメモリログキューへ記録します。
     /// </summary>
     /// <param name="warningMessage">警告メッセージ本文。</param>
@@ -514,6 +522,15 @@ public sealed class DashboardTelemetryService : IDashboardTelemetryService, IDis
         DateTimeOffset now = _time.GetUtcNow();
 
         _fileSink.Write(now, level, cat, cleanMsg);
+
+        try
+        {
+            _rollupRecorder?.RecordSystemLog(level, cat, now);
+        }
+        catch
+        {
+            // FailOpen: 統計記録障害がログ出力を阻害しない
+        }
 
         // Dashboard SYSTEM LOG only receives INFO and above so DEBUG/TRACE never flood the UI
         if (level < JinraiFtpdLogLevel.Info)

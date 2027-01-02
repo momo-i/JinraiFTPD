@@ -3,13 +3,14 @@
 // 機能概要   : ハッシュチェーンを用いた改ざん検知対応の監査ログ記録・整合性検証サービス実装
 // 作成者     : momo-i
 // 作成日     : 2026-11-21
-// 更新日     : 2026-12-26
+// 更新日     : 2027-01-02
 // ============================================================================
 
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using JinraiFTPD.Application.Auditing;
+using JinraiFTPD.Application.Telemetry;
 using JinraiFTPD.Contracts.Observability;
 using JinraiFTPD.Core;
 using JinraiFTPD.Infrastructure.Persistence;
@@ -28,7 +29,8 @@ namespace JinraiFTPD.Infrastructure.Auditing;
 public sealed class AuditLogService(
     JinraiFtpdDbContext dbContext,
     TimeProvider? timeProvider = null,
-    IEnumerable<IObservabilityEventSink>? observabilitySinks = null) : IAuditLogService
+    IEnumerable<IObservabilityEventSink>? observabilitySinks = null,
+    IDailyRollupStatsRecorder? rollupRecorder = null) : IAuditLogService
 {
     public static readonly string GenesisHash = new('0', 64);
 
@@ -71,6 +73,8 @@ public sealed class AuditLogService(
         dbContext.AuditLogs.Add(entity);
         await dbContext.SaveChangesAsync(ct);
 
+        RecordRollupAccessEvent(entry, occurredAt);
+
         if (_observabilitySinks.Length > 0)
         {
             string severity = entry.Result is "Denied" or "Failed" or "ValidationFailed"
@@ -103,6 +107,79 @@ public sealed class AuditLogService(
                     // 外部ログ転送障害が監査ログ永続化を妨げてはならない
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// [RecordRollupAccessEvent] ログイン成否・IP ブロック発火の監査イベントを日次ロールアップ統計へ FailOpen で加算します。
+    /// </summary>
+    private void RecordRollupAccessEvent(AuditLogEntryInput entry, DateTimeOffset occurredAtUtc)
+    {
+        if (rollupRecorder is null)
+        {
+            return;
+        }
+
+        try
+        {
+            string action = entry.Action?.Trim().ToUpperInvariant() ?? string.Empty;
+            string sourceIp = string.IsNullOrWhiteSpace(entry.SourceIp) ? "unknown" : entry.SourceIp.Trim();
+            bool isSuccess = string.Equals(entry.Result, "Success", StringComparison.OrdinalIgnoreCase);
+
+            switch (action)
+            {
+                case "FTP_LOGIN_SUCCESS":
+                    rollupRecorder.RecordAccessEvent("LOGIN_SUCCESS", sourceIp, "FTPS", isError: false, occurredAtUtc);
+                    break;
+                case "FTP_LOGIN_FAILED":
+                case "FTP_LOGIN_LOCKED":
+                    rollupRecorder.RecordAccessEvent("LOGIN_FAILURE", sourceIp, "FTPS", isError: true, occurredAtUtc);
+                    break;
+                case "SFTP_LOGIN_SUCCESS":
+                    rollupRecorder.RecordAccessEvent("LOGIN_SUCCESS", sourceIp, "SFTP", isError: false, occurredAtUtc);
+                    break;
+                case "SFTP_LOGIN_FAILED":
+                case "SFTP_LOGIN_LOCKED":
+                    rollupRecorder.RecordAccessEvent("LOGIN_FAILURE", sourceIp, "SFTP", isError: true, occurredAtUtc);
+                    break;
+                case "ADMIN_LOGIN":
+                case "ADMIN_LOGIN_MFA":
+                case "ADMIN_LOGIN_PASSKEY":
+                case "ADMIN_LOGIN_PASSKEY_PASSWORDLESS":
+                case "ADMIN_LOGIN_PUBKEY":
+                    rollupRecorder.RecordAccessEvent(
+                        isSuccess ? "LOGIN_SUCCESS" : "LOGIN_FAILURE",
+                        sourceIp,
+                        "Management",
+                        isError: !isSuccess,
+                        occurredAtUtc);
+                    break;
+                case "ADMIN_LOGIN_FAILED":
+                case "ADMIN_LOGIN_MFA_FAILED":
+                case "ADMIN_LOGIN_PASSKEY_FAILED":
+                case "ADMIN_LOGIN_LOCKED":
+                    rollupRecorder.RecordAccessEvent("LOGIN_FAILURE", sourceIp, "Management", isError: true, occurredAtUtc);
+                    break;
+                case "IP_AUTO_BLOCK":
+                case "IP_MANUAL_BLOCK":
+                {
+                    string target = entry.TargetResource?.Trim() ?? string.Empty;
+                    if (target.StartsWith("ip:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        target = target[3..].Trim();
+                    }
+                    if (string.IsNullOrWhiteSpace(target))
+                    {
+                        target = sourceIp;
+                    }
+                    rollupRecorder.RecordAccessEvent("IP_BLOCK", target, "Security", isError: true, occurredAtUtc);
+                    break;
+                }
+            }
+        }
+        catch
+        {
+            // FailOpen
         }
     }
 
